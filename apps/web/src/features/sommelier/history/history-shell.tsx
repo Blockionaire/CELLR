@@ -2,8 +2,16 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { useSearchParams } from "next/navigation";
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import type {
   SommelierConversationList,
   SommelierConversationPage,
@@ -15,22 +23,27 @@ import { ClockIcon, PlusIcon } from "@/ui/icons";
 import { Sheet } from "@/ui/sheet";
 import { useChatAsking } from "../hooks";
 import { HistoryPanel } from "./history-panel";
-import { useActive, useConversationList } from "./hooks";
+import { listHousehold, useActive, useConversationList } from "./hooks";
 import {
   allConversations,
+  historyKeys,
   isUuid,
   newDraft,
   opened,
+  otherScopes,
   setActive,
   slotOf,
-  threadKey,
+  staleThreads,
   waitingSlot,
   type Active,
+  type HistoryKeys,
   type ThreadState,
 } from "./store";
 
 /** What the chat needs to know to be one conversation of the history (see `SommelierChat`). */
 export interface ChatThread {
+  /** Where the history of this person in this household is held. */
+  keys: HistoryKeys;
   active: Active;
   /** The conversation as the page read it, when it is the one that is open. */
   initial: SommelierConversationPage | undefined;
@@ -87,11 +100,17 @@ function usePanelOpen(): [boolean, (open: boolean) => void] {
  * one. An id that is not the person's own shows "no longer there": the server answers the same for every reason.
  */
 export function SommelierHistory({
+  person,
+  household,
   list: initialList,
   conversation,
   requested,
   children,
 }: {
+  /** Whose history: the signed-in person. */
+  person: string;
+  /** The household the page was drawn for (the person's active one then); null when the page could not say. */
+  household: string | null;
   /** The first page of the list, read with the page; left out when it could not be. */
   list: SommelierConversationList | undefined;
   /** The conversation the address named, read with the page. */
@@ -102,8 +121,38 @@ export function SommelierHistory({
 }) {
   const t = useTranslations("sommelier.history");
   const client = useQueryClient();
-  const list = useConversationList(initialList);
-  const active = useActive(() => (isUuid(requested) ? opened(requested) : newDraft()));
+  const router = useRouter();
+  const keys = useMemo(() => historyKeys(person, household), [person, household]);
+  const list = useConversationList(keys, initialList);
+  const active = useActive(keys, () => (isUuid(requested) ? opened(requested) : newDraft()));
+
+  // Only this person's history in this household is held: what another person, or another household, left in the
+  // cache (a switch on another device, then this page drawn again) goes.
+  useEffect(() => {
+    client.removeQueries(otherScopes(keys));
+  }, [client, keys]);
+  // The list came back for another household than the page was drawn for: the household was changed on another
+  // device. The page is drawn again for that one (its history is held under its own name); until then nothing of
+  // this list is offered.
+  const readIn = listHousehold(list.data);
+  const moved = household !== null && readIn !== null && readIn !== household;
+  useEffect(() => {
+    if (moved) router.refresh();
+  }, [moved, router]);
+  // A fresh reading of the list no longer has a conversation the screen holds a copy of: deleted on another device,
+  // or past its time. The copy goes; the open one is read again, and says it is gone if it is.
+  const fetching = list.isFetching;
+  const wasFetching = useRef(false);
+  useEffect(() => {
+    const done = wasFetching.current && !fetching;
+    wasFetching.current = fetching;
+    if (!done || moved || list.status !== "success") return;
+    const listed = new Set(allConversations(list.data).map((c) => c.id));
+    const { stale } = staleThreads(client, keys, listed, active.id);
+    if (stale && active.id)
+      void client.invalidateQueries({ queryKey: keys.thread(active.id), exact: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per reading of the list, when it is done
+  }, [fetching]);
   const [panelOpen, setPanelOpen] = usePanelOpen();
   const [sheetOpen, setSheetOpen] = useState(false);
   const panelId = useId();
@@ -121,7 +170,7 @@ export function SommelierHistory({
       arrived.current = true;
       const named = new URLSearchParams(window.location.search).get("c");
       if (isUuid(named) && active.id !== named) {
-        setActive(client, opened(named));
+        setActive(client, keys, opened(named));
         return;
       }
     }
@@ -135,7 +184,7 @@ export function SommelierHistory({
   const summary = conversations.find((c) => c.id === active.id);
   // The conversation a question is on its way in (it cannot be deleted under that question): read from the turns
   // themselves, so one the list's loaded pages do not hold is found as well.
-  const busyId = asking ? waitingSlot(client) : null;
+  const busyId = asking ? waitingSlot(client, keys) : null;
 
   // Hiding and showing the panel leaves the keyboard on the button that undoes it.
   const showButton = useRef<HTMLButtonElement>(null);
@@ -150,21 +199,23 @@ export function SommelierHistory({
     window.setTimeout(() => document.getElementById("sommelier-question")?.focus(), 0);
   const open = (id: string) => {
     setSheetOpen(false);
-    if (active.id !== id) setActive(client, opened(id));
+    if (active.id !== id) setActive(client, keys, opened(id));
   };
   const startNew = () => {
     setSheetOpen(false);
     // Already a conversation without a question: it is the new one.
     const empty =
       active.id === null &&
-      (client.getQueryData<ThreadState>(threadKey(slotOf(active)))?.turns.length ?? 0) === 0;
-    if (!empty) setActive(client, newDraft());
+      (client.getQueryData<ThreadState>(keys.thread(slotOf(active)))?.turns.length ?? 0) === 0;
+    if (!empty) setActive(client, keys, newDraft());
     focusQuestion();
   };
 
   const panel = (variant: "aside" | "sheet") => (
     <HistoryPanel
+      keys={keys}
       list={list}
+      moved={moved}
       activeId={active.id}
       busyId={busyId}
       busy={asking}
@@ -255,16 +306,19 @@ export function SommelierHistory({
 
       <div className="min-w-0">
         {children({
+          keys,
           active,
           initial: conversation,
           knownActivity: summary?.lastActivityAt,
           // The list's row when it is loaded; otherwise the title the conversation itself was read with.
           title:
             summary?.title ??
-            (active.id ? client.getQueryData<ThreadState>(threadKey(active.id))?.title : undefined),
+            (active.id
+              ? client.getQueryData<ThreadState>(keys.thread(active.id))?.title
+              : undefined),
           actions,
           onNew: startNew,
-          recent: conversations.slice(0, 3),
+          recent: moved ? [] : conversations.slice(0, 3),
           onOpen: open,
         })}
       </div>

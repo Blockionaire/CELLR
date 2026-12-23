@@ -24,19 +24,26 @@ import { Menu } from "@/ui/menu";
 import { Skeleton } from "@/ui/skeleton";
 import { useToast } from "@/ui/toast";
 import {
+  changeFailedMessage,
+  confirmationStands,
   useConversationSearch,
   householdChanged,
+  listHousehold,
   useDeleteAllConversations,
   useDeleteConversation,
   useUpdateConversation,
+  type DeleteAll,
   type useConversationList,
 } from "./hooks";
-import { allConversations, grouped, today, type Group } from "./store";
+import { allConversations, grouped, today, type Group, type HistoryKeys } from "./store";
 
 const never = () => () => {};
 
 interface HistoryPanelProps {
+  keys: HistoryKeys;
   list: ReturnType<typeof useConversationList>;
+  /** The list came back for another household (changed on another device): the page is being drawn again for it. */
+  moved: boolean;
   /** The open conversation's id; null while a new one is open. */
   activeId: string | null;
   /** A conversation a question is on its way in: it cannot be deleted under that question. */
@@ -60,7 +67,9 @@ interface HistoryPanelProps {
  * and End go to the first and the last, Enter opens, F2 renames; each row's menu is one Tab further.
  */
 export function HistoryPanel({
+  keys,
   list,
+  moved,
   activeId,
   busyId,
   busy,
@@ -71,21 +80,39 @@ export function HistoryPanel({
 }: HistoryPanelProps) {
   const t = useTranslations("sommelier.history");
   const tc = useTranslations("common");
+  const te = useTranslations();
   const toast = useToast();
   const offline = useOffline();
   const [text, setText] = useState("");
-  const search = useConversationSearch(text);
+  const search = useConversationSearch(keys, text);
   const [renaming, setRenaming] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState<SommelierConversationSummary | null>(null);
-  const [deletingAll, setDeletingAll] = useState(false);
-  const update = useUpdateConversation(() => toast.show(t("changeFailed"), { tone: "error" }));
-  const remove = useDeleteConversation();
-  const removeAll = useDeleteAllConversations();
+  // A delete's confirmation holds what the person was shown when it opened: the conversation, the household of the
+  // list on screen, and (for all of them) how many there were. The delete sends that household, never the one the
+  // list holds by the time it is confirmed.
+  const [deleting, setDeleting] = useState<{
+    conversation: SommelierConversationSummary;
+    householdId: string;
+  } | null>(null);
+  const [deletingAll, setDeletingAll] = useState<DeleteAll | null>(null);
+  const update = useUpdateConversation(keys, (error) =>
+    toast.show(
+      changeFailedMessage(error, (k) => te(k), t("changeFailed")),
+      { tone: "error" },
+    ),
+  );
+  const remove = useDeleteConversation(keys);
+  const removeAll = useDeleteAllConversations(keys);
   const rows = useRef<HTMLDivElement>(null);
 
   const conversations = allConversations(list.data);
   const first = list.data?.pages[0];
   const total = first?.total ?? conversations.length;
+  const household = listHousehold(list.data);
+  // The list was read again for another household while a confirmation was open: it no longer says what is on
+  // screen, so it closes (nothing is deleted), for good: set while drawing, as React does for state that follows
+  // what it is given, so it is closed before it is ever drawn with the other household's list.
+  if (!confirmationStands(deleting, list.data)) setDeleting(null);
+  if (!confirmationStands(deletingAll, list.data)) setDeletingAll(null);
   // The day's headings follow this device's clock and time zone, which the server does not know: the page as it
   // arrives lists the conversations without headings, and the browser adds them (no mismatch between the two). The
   // day is read at every drawing, so a list left open overnight regroups with its next change.
@@ -137,7 +164,7 @@ export function HistoryPanel({
       onCancelRename={() => setRenaming(null)}
       onStartRename={() => setRenaming(conversation.id)}
       onPin={() => update.mutate({ conversation, change: { pinned: !conversation.pinned } })}
-      onDelete={() => setDeleting(conversation)}
+      onDelete={() => household && setDeleting({ conversation, householdId: household })}
       deletable={conversation.id !== busyId}
       large={variant === "sheet"}
     />
@@ -246,7 +273,7 @@ export function HistoryPanel({
               </>
             )}
           </section>
-        ) : list.isPending ? (
+        ) : list.isPending || moved ? (
           <RowsSkeleton label={tc("loading")} />
         ) : list.isError && conversations.length === 0 ? (
           <Problem text={t("loadFailed")} retry={tc("retry")} onRetry={() => list.refetch()} />
@@ -304,10 +331,10 @@ export function HistoryPanel({
               : t("keptDays", { days: first.retentionDays })
             : ""}
         </p>
-        {conversations.length > 0 && (
+        {conversations.length > 0 && household && !moved && (
           <button
             type="button"
-            onClick={() => setDeletingAll(true)}
+            onClick={() => setDeletingAll({ householdId: household, count: total })}
             disabled={busy}
             data-testid="history-delete-all"
             className="mt-1 inline-flex h-11 items-center text-small font-medium text-danger underline-offset-4 hover:underline disabled:opacity-45 lg:h-9"
@@ -321,48 +348,52 @@ export function HistoryPanel({
         open={deleting !== null}
         onClose={() => setDeleting(null)}
         title={t("deleteTitle")}
-        body={t("deleteBody", { title: deleting?.title ?? "" })}
+        body={t("deleteBody", { title: deleting?.conversation.title ?? "" })}
         confirmLabel={t("deleteConfirm")}
         loading={remove.isPending}
         onConfirm={() => {
           if (!deleting) return;
-          const wasOpen = deleting.id === activeId;
-          remove.mutate(deleting.id, {
-            onSuccess: () => {
-              setDeleting(null);
-              toast.show(t("deleted"));
-              // The row that had the keyboard is gone: it goes to the new conversation's question box when the
-              // open one was deleted, otherwise to the top of the list (never to nowhere).
-              if (wasOpen && variant === "aside") onOpenDeleted();
-              else
-                window.setTimeout(
-                  () =>
-                    root.current
-                      ?.querySelector<HTMLElement>("[data-testid='history-new']")
-                      ?.focus(),
-                  0,
-                );
+          const wasOpen = deleting.conversation.id === activeId;
+          remove.mutate(
+            { id: deleting.conversation.id, householdId: deleting.householdId },
+            {
+              onSuccess: () => {
+                setDeleting(null);
+                toast.show(t("deleted"));
+                // The row that had the keyboard is gone: it goes to the new conversation's question box when the
+                // open one was deleted, otherwise to the top of the list (never to nowhere).
+                if (wasOpen && variant === "aside") onOpenDeleted();
+                else
+                  window.setTimeout(
+                    () =>
+                      root.current
+                        ?.querySelector<HTMLElement>("[data-testid='history-new']")
+                        ?.focus(),
+                    0,
+                  );
+              },
+              onError: (error) => {
+                setDeleting(null);
+                toast.show(t(householdChanged(error) ? "householdChanged" : "deleteFailed"), {
+                  tone: "error",
+                });
+              },
             },
-            onError: (error) => {
-              setDeleting(null);
-              toast.show(t(householdChanged(error) ? "householdChanged" : "deleteFailed"), {
-                tone: "error",
-              });
-            },
-          });
+          );
         }}
       />
       <ConfirmSheet
-        open={deletingAll}
-        onClose={() => setDeletingAll(false)}
+        open={deletingAll !== null}
+        onClose={() => setDeletingAll(null)}
         title={t("deleteAllTitle")}
-        body={t("deleteAllBody", { count: total })}
+        body={t("deleteAllBody", { count: deletingAll?.count ?? 0 })}
         confirmLabel={t("deleteAllConfirm")}
         loading={removeAll.isPending}
         onConfirm={() =>
-          removeAll.mutate(undefined, {
+          deletingAll &&
+          removeAll.mutate(deletingAll, {
             onSuccess: () => {
-              setDeletingAll(false);
+              setDeletingAll(null);
               toast.show(t("deletedAll"));
               window.setTimeout(
                 () =>
@@ -371,7 +402,7 @@ export function HistoryPanel({
               );
             },
             onError: (error) => {
-              if (householdChanged(error)) setDeletingAll(false);
+              if (householdChanged(error)) setDeletingAll(null);
               toast.show(t(householdChanged(error) ? "householdChanged" : "deleteFailed"), {
                 tone: "error",
               });

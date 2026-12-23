@@ -7,17 +7,17 @@ import type {
   SommelierConversationSummary,
 } from "@cellr/domain";
 import {
-  ACTIVE_KEY,
   allConversations,
   emptied,
   grouped,
+  historyKeys,
   isUuid,
   keptIn,
-  LIST_KEY,
   newDraft,
   opened,
+  otherScopes,
   slotOf,
-  threadKey,
+  staleThreads,
   threadStateFrom,
   today,
   waitingSlot,
@@ -29,6 +29,7 @@ import {
   type ThreadState,
 } from "./store";
 
+const K = historyKeys("p1", "h1");
 const NOON = new Date(2026, 11, 14, 12, 0, 0).getTime();
 const daysAgo = (n: number, hour = 9) => new Date(2026, 11, 14 - n, hour, 0, 0).toISOString();
 const summary = (
@@ -191,28 +192,28 @@ describe("an answer goes to the conversation of its question", () => {
   };
   const client = () => {
     const c = new QueryClient();
-    c.setQueryData<ListData>(LIST_KEY, data(page([summary("old", daysAgo(2))])));
+    c.setQueryData<ListData>(K.list, data(page([summary("old", daysAgo(2))])));
     return c;
   };
 
   it("a new conversation gets its id: its turns move, the open conversation follows, the list shows it on top", () => {
     const c = client();
     const draft = newDraft();
-    c.setQueryData<Active>(ACTIVE_KEY, draft);
-    c.setQueryData(threadKey(slotOf(draft)), asked);
-    const at = keptIn(c, slotOf(draft), {
+    c.setQueryData<Active>(K.active, draft);
+    c.setQueryData(K.thread(slotOf(draft)), asked);
+    const at = keptIn(c, K, slotOf(draft), {
       conversationId: ID,
       conversation: summary(ID, daysAgo(0)),
     });
     expect(at).toBe(ID);
-    expect(c.getQueryData<ThreadState>(threadKey(ID))).toMatchObject({
+    expect(c.getQueryData<ThreadState>(K.thread(ID))).toMatchObject({
       turns: asked.turns,
       nextBefore: null,
     });
-    expect(c.getQueryData(threadKey(draft.key))).toBeUndefined();
+    expect(c.getQueryData(K.thread(draft.key))).toBeUndefined();
     // The same conversation on screen (its key stays, so the question box keeps what is being typed).
-    expect(c.getQueryData<Active>(ACTIVE_KEY)).toEqual({ key: draft.key, id: ID });
-    expect(allConversations(c.getQueryData<ListData>(LIST_KEY)).map((x) => x.id)).toEqual([
+    expect(c.getQueryData<Active>(K.active)).toEqual({ key: draft.key, id: ID });
+    expect(allConversations(c.getQueryData<ListData>(K.list)).map((x) => x.id)).toEqual([
       ID,
       "old",
     ]);
@@ -221,37 +222,37 @@ describe("an answer goes to the conversation of its question", () => {
   it("another conversation was opened meanwhile: it stays open, and the answer still has its own place", () => {
     const c = client();
     const draft = newDraft();
-    c.setQueryData(threadKey(slotOf(draft)), asked);
+    c.setQueryData(K.thread(slotOf(draft)), asked);
     // The person opened an old conversation while the question was on its way.
-    c.setQueryData<Active>(ACTIVE_KEY, opened("old"));
-    c.setQueryData<ThreadState>(threadKey("old"), { turns: [], lastAskedAt: 1 });
-    const at = keptIn(c, slotOf(draft), { conversationId: ID });
+    c.setQueryData<Active>(K.active, opened("old"));
+    c.setQueryData<ThreadState>(K.thread("old"), { turns: [], lastAskedAt: 1 });
+    const at = keptIn(c, K, slotOf(draft), { conversationId: ID });
     expect(at).toBe(ID);
-    expect(c.getQueryData<Active>(ACTIVE_KEY)).toEqual({ key: "old", id: "old" });
-    expect(c.getQueryData<ThreadState>(threadKey("old"))!.turns).toEqual([]);
-    expect(c.getQueryData<ThreadState>(threadKey(ID))!.turns).toEqual(asked.turns);
+    expect(c.getQueryData<Active>(K.active)).toEqual({ key: "old", id: "old" });
+    expect(c.getQueryData<ThreadState>(K.thread("old"))!.turns).toEqual([]);
+    expect(c.getQueryData<ThreadState>(K.thread(ID))!.turns).toEqual(asked.turns);
   });
 
   it("a follow-up stays where it is", () => {
     const c = client();
-    c.setQueryData<Active>(ACTIVE_KEY, opened(ID));
-    c.setQueryData(threadKey(ID), asked);
-    expect(keptIn(c, ID, { conversationId: ID })).toBe(ID);
-    expect(c.getQueryData<ThreadState>(threadKey(ID))).toEqual(asked);
+    c.setQueryData<Active>(K.active, opened(ID));
+    c.setQueryData(K.thread(ID), asked);
+    expect(keptIn(c, K, ID, { conversationId: ID })).toBe(ID);
+    expect(c.getQueryData<ThreadState>(K.thread(ID))).toEqual(asked);
   });
 
   it("a replay that was kept in a conversation already on screen does not replace it", () => {
     const c = client();
     const draft = newDraft();
-    c.setQueryData<Active>(ACTIVE_KEY, draft);
-    c.setQueryData(threadKey(slotOf(draft)), asked);
+    c.setQueryData<Active>(K.active, draft);
+    c.setQueryData(K.thread(slotOf(draft)), asked);
     const held: ThreadState = {
       turns: [{ role: "user", text: "Earlier", id: "q0" }],
       lastAskedAt: 5,
     };
-    c.setQueryData(threadKey(ID), held);
-    keptIn(c, slotOf(draft), { conversationId: ID });
-    expect(c.getQueryData<ThreadState>(threadKey(ID))).toEqual(held);
+    c.setQueryData(K.thread(ID), held);
+    keptIn(c, K, slotOf(draft), { conversationId: ID });
+    expect(c.getQueryData<ThreadState>(K.thread(ID))).toEqual(held);
   });
 });
 
@@ -278,24 +279,24 @@ describe("review fixes", () => {
 
   it("a follow-up in a conversation far down the list moves it up and counts nothing", () => {
     const c = new QueryClient();
-    c.setQueryData<ListData>(LIST_KEY, data(page([summary("a", daysAgo(1))], { total: 40 })));
-    c.setQueryData<ThreadState>(threadKey("z"), { turns: [], lastAskedAt: 1 });
-    keptIn(c, "z", { conversationId: "z", conversation: summary("z", daysAgo(0)) });
-    const list = c.getQueryData<ListData>(LIST_KEY)!;
+    c.setQueryData<ListData>(K.list, data(page([summary("a", daysAgo(1))], { total: 40 })));
+    c.setQueryData<ThreadState>(K.thread("z"), { turns: [], lastAskedAt: 1 });
+    keptIn(c, K, "z", { conversationId: "z", conversation: summary("z", daysAgo(0)) });
+    const list = c.getQueryData<ListData>(K.list)!;
     expect(allConversations(list).map((x) => x.id)).toEqual(["z", "a"]);
     expect(list.pages[0]!.total).toBe(40);
   });
 
   it("finds the conversation a question is on its way in, a draft included", () => {
     const c = new QueryClient();
-    expect(waitingSlot(c)).toBeNull();
-    c.setQueryData<ThreadState>(threadKey("a"), { turns: [], lastAskedAt: 1 });
+    expect(waitingSlot(c, K)).toBeNull();
+    c.setQueryData<ThreadState>(K.thread("a"), { turns: [], lastAskedAt: 1 });
     const draft = newDraft();
-    c.setQueryData<ThreadState>(threadKey(slotOf(draft)), {
+    c.setQueryData<ThreadState>(K.thread(slotOf(draft)), {
       turns: [{ role: "user", text: "Still asking", id: "q" }],
       lastAskedAt: null,
     });
-    expect(waitingSlot(c)).toBe(draft.key);
+    expect(waitingSlot(c, K)).toBe(draft.key);
   });
 
   it("a conversation keeps the title it was read with", () => {
@@ -310,5 +311,82 @@ describe("review fixes", () => {
   it("the day used for the headings is the same number all day", () => {
     expect(today()).toBe(today());
     expect(new Date(today()).getHours()).toBe(0);
+  });
+});
+
+describe("the history is held per person and household", () => {
+  const A = "0b0f6f4e-52f1-4c5e-9a55-0c8b8a1f3c11";
+  const B = "1c1f6f4e-52f1-4c5e-9a55-0c8b8a1f3c22";
+  const C = "2d2f6f4e-52f1-4c5e-9a55-0c8b8a1f3c33";
+  const held = (text: string): ThreadState => ({
+    turns: [
+      { role: "user", text, id: "q" },
+      { role: "sommelier", answer: {} as SommelierAnswer },
+    ],
+    lastAskedAt: 1,
+  });
+
+  it("another person, or another household, has its own entries: nothing of one is read as the other's", () => {
+    const c = new QueryClient();
+    const mine = historyKeys("p1", "h1");
+    const otherHousehold = historyKeys("p1", "h2");
+    const otherPerson = historyKeys("p2", "h1");
+    c.setQueryData<ListData>(mine.list, data(page([summary("a", daysAgo(0))])));
+    c.setQueryData(mine.thread(A), held("mine"));
+    c.setQueryData<Active>(mine.active, opened(A));
+    for (const keys of [otherHousehold, otherPerson]) {
+      expect(c.getQueryData(keys.list)).toBeUndefined();
+      expect(c.getQueryData(keys.thread(A))).toBeUndefined();
+      expect(c.getQueryData(keys.active)).toBeUndefined();
+      expect(waitingSlot(c, keys)).toBeNull();
+    }
+    expect(new Set([mine.scope, otherHousehold.scope, otherPerson.scope]).size).toBe(3);
+  });
+
+  it("drawn for another household, the screen lets the old one's entries go, and keeps its own and the rest", () => {
+    const c = new QueryClient();
+    const before = historyKeys("p1", "h1");
+    const now = historyKeys("p1", "h2");
+    c.setQueryData<ListData>(before.list, data(page([summary("a", daysAgo(0))])));
+    c.setQueryData(before.thread(A), held("old household"));
+    c.setQueryData<Active>(before.active, opened(A));
+    c.setQueryData(now.thread(B), held("this household"));
+    c.setQueryData(["sommelier", "conversation"], { kept: true });
+    c.removeQueries(otherScopes(now));
+    expect(c.getQueryData(before.list)).toBeUndefined();
+    expect(c.getQueryData(before.thread(A))).toBeUndefined();
+    expect(c.getQueryData(before.active)).toBeUndefined();
+    expect(c.getQueryData(now.thread(B))).toEqual(held("this household"));
+    // The one kept conversation of before the history is not the history's.
+    expect(c.getQueryData(["sommelier", "conversation"])).toEqual({ kept: true });
+  });
+
+  it("a copy the list no longer has goes; the open one is read again; a waiting question and a draft stay", () => {
+    const c = new QueryClient();
+    const draft = newDraft();
+    c.setQueryData(K.thread(A), held("still listed"));
+    c.setQueryData(K.thread(B), held("deleted on another device"));
+    c.setQueryData(K.thread(C), held("open, deleted elsewhere"));
+    const waiting = "3e3f6f4e-52f1-4c5e-9a55-0c8b8a1f3c44";
+    c.setQueryData<ThreadState>(K.thread(waiting), {
+      turns: [{ role: "user", text: "On its way", id: "q" }],
+      lastAskedAt: 1,
+    });
+    c.setQueryData<ThreadState>(K.thread(slotOf(draft)), { turns: [], lastAskedAt: null });
+    const { dropped, stale } = staleThreads(c, K, new Set([A]), C);
+    expect(dropped).toEqual([B]);
+    expect(stale).toBe(true);
+    expect(c.getQueryData(K.thread(A))).toBeDefined();
+    expect(c.getQueryData(K.thread(B))).toBeUndefined();
+    // The open one is not dropped from under the screen: it is read again, and says it is gone if it is.
+    expect(c.getQueryData(K.thread(C))).toBeDefined();
+    expect(c.getQueryData(K.thread(waiting))).toBeDefined();
+    expect(c.getQueryData(K.thread(slotOf(draft)))).toBeDefined();
+  });
+
+  it("nothing is stale while the list still has every copy", () => {
+    const c = new QueryClient();
+    c.setQueryData(K.thread(A), held("listed"));
+    expect(staleThreads(c, K, new Set([A]), A)).toEqual({ dropped: [], stale: false });
   });
 });

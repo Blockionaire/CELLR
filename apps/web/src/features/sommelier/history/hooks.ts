@@ -2,13 +2,17 @@
 
 import {
   keepPreviousData,
+  mutationOptions,
   useInfiniteQuery,
   useMutation,
   useQuery,
   useQueryClient,
+  type QueryClient,
 } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import {
+  ERROR_MESSAGES,
+  knownMessage,
   SOMMELIER_SEARCH_MIN,
   type SommelierConversationList,
   type SommelierConversationPage,
@@ -16,24 +20,20 @@ import {
   type SommelierSearchResults,
   type UpdateSommelierConversation,
 } from "@cellr/domain";
-import { api, ApiError } from "@/lib/api";
+import { api, ApiError, errorMessage, type ErrorKey } from "@/lib/api";
 import { EMPTY_CHAT } from "../turns";
 import {
-  ACTIVE_KEY,
   emptied,
-  LIST_KEY,
   newDraft,
   readActive,
-  SEARCH_KEY,
   setActive,
-  THREADS_KEY,
   slotOf,
-  threadKey,
   threadStateFrom,
   withoutSummary,
   withOlder,
   withSummary,
   type Active,
+  type HistoryKeys,
   type ListData,
   type ThreadState,
 } from "./store";
@@ -44,9 +44,17 @@ const PAGE = 30;
  * The list of conversations: a page at a time, the first one brought along by the page. Read again when the app
  * comes back into view (a question asked on another device is then there), never on a timer.
  */
-export function useConversationList(initial: SommelierConversationList | undefined) {
+export function useConversationList(
+  keys: HistoryKeys,
+  initial: SommelierConversationList | undefined,
+) {
+  // The page's first page of the list, unless it was read for another household than the page was drawn for.
+  const first =
+    initial && (keys.household === null || initial.householdId === keys.household)
+      ? initial
+      : undefined;
   return useInfiniteQuery({
-    queryKey: LIST_KEY,
+    queryKey: keys.list,
     initialPageParam: null as string | null,
     queryFn: ({ pageParam, signal }) =>
       api.get<SommelierConversationList>(
@@ -54,7 +62,7 @@ export function useConversationList(initial: SommelierConversationList | undefin
         { signal },
       ),
     getNextPageParam: (last) => last.next,
-    ...(initial ? { initialData: { pages: [initial], pageParams: [null] } } : {}),
+    ...(first ? { initialData: { pages: [first], pageParams: [null] } } : {}),
     gcTime: Infinity,
   });
 }
@@ -70,11 +78,11 @@ export function useSettled<T>(value: T, ms = 250): T {
 }
 
 /** Search in the person's own titles, questions and answers. Nothing is asked for fewer than two characters. */
-export function useConversationSearch(text: string) {
+export function useConversationSearch(keys: HistoryKeys, text: string) {
   const q = useSettled(text.trim());
   const enabled = q.length >= SOMMELIER_SEARCH_MIN;
   const query = useQuery({
-    queryKey: [...SEARCH_KEY, q],
+    queryKey: [...keys.search, q],
     enabled,
     // A POST: the words travel in the body, never in an address a server or a proxy logs.
     queryFn: ({ signal }) =>
@@ -88,12 +96,12 @@ export function useConversationSearch(text: string) {
 }
 
 /** Which conversation is open. Held with the cache, so it is the same one after a wine's page. */
-export function useActive(first: () => Active): Active {
+export function useActive(keys: HistoryKeys, first: () => Active): Active {
   const client = useQueryClient();
   const query = useQuery({
-    queryKey: ACTIVE_KEY,
-    queryFn: () => readActive(client) ?? first(),
-    initialData: () => readActive(client) ?? first(),
+    queryKey: keys.active,
+    queryFn: () => readActive(client, keys) ?? first(),
+    initialData: () => readActive(client, keys) ?? first(),
     staleTime: Infinity,
     gcTime: Infinity,
   });
@@ -105,6 +113,7 @@ export function useActive(first: () => Active): Active {
  * request), and read again only when the list says a question was asked in it since (another device).
  */
 export function useThread(
+  keys: HistoryKeys,
   active: Active,
   initial: SommelierConversationPage | undefined,
   knownActivity: string | undefined,
@@ -114,7 +123,7 @@ export function useThread(
   const client = useQueryClient();
   const slot = slotOf(active);
   const query = useQuery({
-    queryKey: threadKey(slot),
+    queryKey: keys.thread(slot),
     enabled,
     queryFn: async ({ signal }): Promise<ThreadState> =>
       active.id
@@ -123,7 +132,7 @@ export function useThread(
               signal,
             }),
           )
-        : (client.getQueryData<ThreadState>(threadKey(slot)) ?? EMPTY_CHAT),
+        : (client.getQueryData<ThreadState>(keys.thread(slot)) ?? EMPTY_CHAT),
     ...(initial && initial.conversation.id === active.id
       ? { initialData: threadStateFrom(initial) }
       : active.id
@@ -163,12 +172,12 @@ export function useThread(
 }
 
 /** The messages before the ones on screen. */
-export function useOlderMessages(active: Active) {
+export function useOlderMessages(keys: HistoryKeys, active: Active) {
   const client = useQueryClient();
   return useMutation({
     meta: { refresh: false },
     mutationFn: async () => {
-      const key = threadKey(slotOf(active));
+      const key = keys.thread(slotOf(active));
       const before = client.getQueryData<ThreadState>(key)?.nextBefore;
       if (!active.id || !before) return;
       const page = await api.get<SommelierConversationPage>(
@@ -182,21 +191,26 @@ export function useOlderMessages(active: Active) {
 /** The same change in the search results on screen: they are a second copy of the list's rows. */
 const inResults = (
   client: ReturnType<typeof useQueryClient>,
+  keys: HistoryKeys,
   change: (results: SommelierSearchResults["results"]) => SommelierSearchResults["results"],
 ) =>
-  client.setQueriesData<SommelierSearchResults>({ queryKey: SEARCH_KEY }, (data) =>
+  client.setQueriesData<SommelierSearchResults>({ queryKey: keys.search }, (data) =>
     data ? { ...data, results: change(data.results) } : data,
   );
 const resultsWith = (
   client: ReturnType<typeof useQueryClient>,
+  keys: HistoryKeys,
   summary: SommelierConversationSummary,
 ) =>
-  inResults(client, (results) =>
+  inResults(client, keys, (results) =>
     results.map((r) => (r.conversation.id === summary.id ? { ...r, conversation: summary } : r)),
   );
 
-/** Rename, pin or unpin: shown at once, put back if the server refuses. */
-export function useUpdateConversation(onFailed: () => void) {
+/**
+ * Rename, pin or unpin: shown at once, put back if the server refuses. `onFailed` gets the server's reason, so the
+ * screen can say it (a sixth pin is refused with its own sentence).
+ */
+export function useUpdateConversation(keys: HistoryKeys, onFailed: (error: unknown) => void) {
   const client = useQueryClient();
   return useMutation({
     meta: { refresh: false },
@@ -212,8 +226,8 @@ export function useUpdateConversation(onFailed: () => void) {
         change,
       ),
     onMutate: async ({ conversation, change }) => {
-      await client.cancelQueries({ queryKey: LIST_KEY });
-      const before = client.getQueryData<ListData>(LIST_KEY);
+      await client.cancelQueries({ queryKey: keys.list });
+      const before = client.getQueryData<ListData>(keys.list);
       const changed = {
         ...conversation,
         ...(change.title !== undefined
@@ -221,84 +235,132 @@ export function useUpdateConversation(onFailed: () => void) {
           : {}),
         ...(change.pinned !== undefined ? { pinned: change.pinned } : {}),
       };
-      client.setQueryData<ListData>(LIST_KEY, (data) => withSummary(data, changed, false));
-      resultsWith(client, changed);
+      client.setQueryData<ListData>(keys.list, (data) => withSummary(data, changed, false));
+      resultsWith(client, keys, changed);
       return { before };
     },
     onSuccess: (summary) => {
-      client.setQueryData<ListData>(LIST_KEY, (data) => withSummary(data, summary, false));
-      resultsWith(client, summary);
+      client.setQueryData<ListData>(keys.list, (data) => withSummary(data, summary, false));
+      resultsWith(client, keys, summary);
       // The open conversation's own copy of its title (shown when the list does not hold it).
-      client.setQueryData<ThreadState>(threadKey(summary.id), (state) =>
+      client.setQueryData<ThreadState>(keys.thread(summary.id), (state) =>
         state ? { ...state, title: summary.title } : state,
       );
     },
-    onError: (_error, { conversation }, context) => {
-      client.setQueryData(LIST_KEY, context?.before);
-      resultsWith(client, conversation);
-      onFailed();
+    onError: (error, { conversation }, context) => {
+      client.setQueryData(keys.list, context?.before);
+      resultsWith(client, keys, conversation);
+      onFailed(error);
     },
   });
 }
 
 /**
- * The household the list on screen was read in. A delete sends it, so it acts on what the person saw; after a switch
- * of household the server refuses it (409) and the list is read again.
+ * A rename or pin the server refused, in words: its own reason when the app knows that sentence (a pin past the
+ * limit), translated; otherwise the general "that change did not work".
  */
-function shownHousehold(client: ReturnType<typeof useQueryClient>): string {
-  const householdId = client.getQueryData<ListData>(LIST_KEY)?.pages[0]?.householdId;
-  // No list on screen, no delete: the delete is offered from the list only.
-  if (!householdId) throw new ApiError("CONFLICT", "", false);
-  return householdId;
-}
+export const changeFailedMessage = (
+  error: unknown,
+  te: (key: ErrorKey) => string,
+  fallback: string,
+): string =>
+  error instanceof ApiError && knownMessage(error.serverMessage)
+    ? errorMessage(error, te, ERROR_MESSAGES)
+    : fallback;
+
+/** The household the list on screen was read in: the one a delete names, taken when its confirmation opens. */
+export const listHousehold = (data: ListData | undefined): string | null =>
+  data?.pages[0]?.householdId ?? null;
+
+/**
+ * A delete's confirmation still stands while the list on screen is of the household it was opened for. Read again
+ * for another one meanwhile (the household changed on another device), it is closed: it would name what is no longer
+ * on screen.
+ */
+export const confirmationStands = (
+  confirmation: { householdId: string } | null,
+  data: ListData | undefined,
+): boolean => confirmation === null || listHousehold(data) === confirmation.householdId;
+
 /** The household changed under the screen (409): its list is read again, before anything else is deleted. */
 export const householdChanged = (error: unknown) =>
   error instanceof ApiError && error.code === "CONFLICT";
-const readAgainOnConflict =
-  (client: ReturnType<typeof useQueryClient>) => async (error: unknown) => {
-    if (!householdChanged(error)) return;
-    inResults(client, () => []);
-    client.removeQueries({ queryKey: THREADS_KEY });
-    setActive(client, newDraft());
-    await client.invalidateQueries({ queryKey: LIST_KEY });
-  };
+const readAgainOnConflict = (client: QueryClient, keys: HistoryKeys) => async (error: unknown) => {
+  if (!householdChanged(error)) return;
+  inResults(client, keys, () => []);
+  client.removeQueries({ queryKey: keys.threads });
+  setActive(client, keys, newDraft());
+  await client.invalidateQueries({ queryKey: keys.list });
+};
+
+/**
+ * What a delete acts on, as the person saw it when they were asked to confirm: the household of the list on screen
+ * at that moment (never the one the list holds when the request leaves), so a switch of household on another device
+ * in between is refused by the server (409) instead of deleting in the other household.
+ */
+export interface DeleteOne {
+  id: string;
+  householdId: string;
+}
+export interface DeleteAll {
+  householdId: string;
+  /** How many the confirmation said would go: shown to the person, not a limit the server applies. */
+  count: number;
+}
+
+/**
+ * The server deleted in `householdId`: the list on screen shows that by itself only if it is still that household's
+ * (it may have been read again for another one meanwhile); otherwise it is read again.
+ */
+async function deletedIn(
+  client: QueryClient,
+  keys: HistoryKeys,
+  householdId: string,
+  change: () => void,
+) {
+  // A reading of the list that is on its way still holds what was deleted: it is not waited for.
+  await client.cancelQueries({ queryKey: keys.list });
+  if (listHousehold(client.getQueryData<ListData>(keys.list)) === householdId) change();
+  else await client.invalidateQueries({ queryKey: keys.list });
+}
 
 /** Deletes one conversation: on the server first; only then is it gone from the screen. */
-export function useDeleteConversation() {
-  const client = useQueryClient();
-  return useMutation({
+export const deleteOneOptions = (client: QueryClient, keys: HistoryKeys) =>
+  mutationOptions({
     meta: { refresh: false },
-    mutationFn: (id: string) =>
-      api.delete(`/sommelier/conversations/${id}`, { householdId: shownHousehold(client) }),
-    onError: readAgainOnConflict(client),
-    onSuccess: async (_void, id) => {
-      // A reading of the list that is on its way still holds the conversation: it is not waited for.
-      await client.cancelQueries({ queryKey: LIST_KEY });
-      client.setQueryData<ListData>(LIST_KEY, (data) => withoutSummary(data, id));
-      inResults(client, (results) => results.filter((r) => r.conversation.id !== id));
-      client.removeQueries({ queryKey: threadKey(id), exact: true });
-      if (readActive(client)?.id === id) setActive(client, newDraft());
+    mutationFn: ({ id, householdId }: DeleteOne) =>
+      api.delete(`/sommelier/conversations/${id}`, { householdId }),
+    onError: readAgainOnConflict(client, keys),
+    onSuccess: async (_void, { id, householdId }) => {
+      await deletedIn(client, keys, householdId, () =>
+        client.setQueryData<ListData>(keys.list, (data) => withoutSummary(data, id)),
+      );
+      inResults(client, keys, (results) => results.filter((r) => r.conversation.id !== id));
+      client.removeQueries({ queryKey: keys.thread(id), exact: true });
+      if (readActive(client, keys)?.id === id) setActive(client, keys, newDraft());
     },
   });
-}
+export const useDeleteConversation = (keys: HistoryKeys) =>
+  useMutation(deleteOneOptions(useQueryClient(), keys));
 
-/** Deletes every conversation of the person in this household, after they said so. */
-export function useDeleteAllConversations() {
-  const client = useQueryClient();
-  return useMutation({
+/** Deletes every conversation of the person in the household the confirmation named, after they said so. */
+export const deleteAllOptions = (client: QueryClient, keys: HistoryKeys) =>
+  mutationOptions({
     meta: { refresh: false },
-    mutationFn: () =>
+    mutationFn: ({ householdId }: DeleteAll) =>
       api.delete<{ deleted: number }>("/sommelier/conversations", {
         confirm: "delete-all",
-        householdId: shownHousehold(client),
+        householdId,
       }),
-    onError: readAgainOnConflict(client),
-    onSuccess: async () => {
-      await client.cancelQueries({ queryKey: LIST_KEY });
-      client.setQueryData<ListData>(LIST_KEY, (data) => emptied(data));
-      inResults(client, () => []);
-      client.removeQueries({ queryKey: THREADS_KEY });
-      setActive(client, newDraft());
+    onError: readAgainOnConflict(client, keys),
+    onSuccess: async (_result, { householdId }) => {
+      await deletedIn(client, keys, householdId, () =>
+        client.setQueryData<ListData>(keys.list, (data) => emptied(data)),
+      );
+      inResults(client, keys, () => []);
+      client.removeQueries({ queryKey: keys.threads });
+      setActive(client, keys, newDraft());
     },
   });
-}
+export const useDeleteAllConversations = (keys: HistoryKeys) =>
+  useMutation(deleteAllOptions(useQueryClient(), keys));

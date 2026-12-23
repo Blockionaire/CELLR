@@ -1,4 +1,4 @@
-import type { InfiniteData, QueryClient } from "@tanstack/react-query";
+import type { InfiniteData, QueryClient, QueryKey } from "@tanstack/react-query";
 import type {
   SavedSommelierMessage,
   SommelierConversationList,
@@ -10,17 +10,58 @@ import type { ChatState, Turn } from "../turns";
 /**
  * The sommelier's history as the screen holds it (switch `sommelier_conversations`). Everything is in the query
  * cache, like the one kept conversation before it: there again after any other screen, and cleared with the cache
- * when the person changes household or signs out.
+ * when the person changes household on this device or signs out.
  *
  * - the list of conversations (pages, as the server sorted them);
  * - one entry per conversation that was opened, under its id, or under a local name while it has none yet;
- * - which one is open.
+ * - which one is open;
+ * - the search results on screen.
+ *
+ * All of it is held under the person and the household the page was drawn for (`historyKeys`): what was read for
+ * another person, or before the household changed on another device, is never read back as this one's, and the
+ * screen lets it go (`otherScopes`).
  */
-export const LIST_KEY = ["sommelier", "conversations"] as const;
-export const ACTIVE_KEY = ["sommelier", "active"] as const;
-/** Deliberately not a child of the old key `["sommelier", "conversation"]`: the two never share an entry. */
-export const threadKey = (slot: string) => ["sommelier", "thread", slot] as const;
-export type ThreadKey = ReturnType<typeof threadKey>;
+export const HISTORY_ROOT = ["sommelier", "history"] as const;
+
+export interface HistoryKeys {
+  /** Whose history, in which household: `person:household`. */
+  readonly scope: string;
+  /** The household the page was drawn for; null when the page could not say. */
+  readonly household: string | null;
+  readonly root: QueryKey;
+  readonly list: QueryKey;
+  readonly active: QueryKey;
+  readonly search: QueryKey;
+  /** Every conversation's turns. */
+  readonly threads: QueryKey;
+  readonly thread: (slot: string) => QueryKey;
+}
+
+/**
+ * The cache's names for one person's history in one household. Deliberately not under the old key
+ * `["sommelier", "conversation"]`: the history and the one kept conversation never share an entry.
+ */
+export function historyKeys(person: string, household: string | null): HistoryKeys {
+  const scope = `${person}:${household ?? "-"}`;
+  const root = [...HISTORY_ROOT, scope] as const;
+  const threads = [...root, "thread"] as const;
+  return {
+    scope,
+    household,
+    root,
+    list: [...root, "conversations"],
+    active: [...root, "active"],
+    search: [...root, "search"],
+    threads,
+    thread: (slot) => [...threads, slot],
+  };
+}
+
+/** The history's entries of any other person or household than `keys`'s: to be let go. */
+export const otherScopes = (keys: HistoryKeys) => ({
+  queryKey: HISTORY_ROOT,
+  predicate: (q: { queryKey: QueryKey }) => q.queryKey[2] !== keys.scope,
+});
 
 /**
  * The open conversation. `key` names it on screen for as long as it is open (so a conversation that gets its id
@@ -201,19 +242,44 @@ export function grouped(
 
 // ---- Changes to what the screen holds --------------------------------------------------------------------------
 
-export const SEARCH_KEY = ["sommelier", "conversation-search"] as const;
-export const THREADS_KEY = ["sommelier", "thread"] as const;
-
 /** The conversation (or draft) a question is on its way in: the one whose last turn is still a question. */
-export function waitingSlot(client: QueryClient): string | null {
-  for (const [key, state] of client.getQueriesData<ThreadState>({ queryKey: THREADS_KEY }))
-    if (state?.turns.at(-1)?.role === "user") return String(key[2]);
+export function waitingSlot(client: QueryClient, keys: HistoryKeys): string | null {
+  for (const [key, state] of client.getQueriesData<ThreadState>({ queryKey: keys.threads }))
+    if (state?.turns.at(-1)?.role === "user") return String(key.at(-1));
   return null;
 }
 
-export const readActive = (client: QueryClient) => client.getQueryData<Active>(ACTIVE_KEY);
-export const setActive = (client: QueryClient, active: Active) =>
-  client.setQueryData<Active>(ACTIVE_KEY, active);
+export const readActive = (client: QueryClient, keys: HistoryKeys) =>
+  client.getQueryData<Active>(keys.active);
+export const setActive = (client: QueryClient, keys: HistoryKeys, active: Active) =>
+  client.setQueryData<Active>(keys.active, active);
+
+/**
+ * The conversations the screen holds turns of that a fresh reading of the list no longer has: deleted on another
+ * device, or past their time. Their copies go (opened again, they are read again, and say so if they are gone).
+ * Not the one a question is on its way in, nor the open one (`stale` says that one is read again instead), nor a
+ * draft (it has no id yet).
+ */
+export function staleThreads(
+  client: QueryClient,
+  keys: HistoryKeys,
+  listed: ReadonlySet<string>,
+  open: string | null,
+): { dropped: string[]; stale: boolean } {
+  const waiting = waitingSlot(client, keys);
+  const dropped: string[] = [];
+  let stale = false;
+  for (const [key] of client.getQueriesData<ThreadState>({ queryKey: keys.threads })) {
+    const slot = String(key.at(-1));
+    if (!isUuid(slot) || listed.has(slot) || slot === waiting) continue;
+    if (slot === open) stale = true;
+    else {
+      client.removeQueries({ queryKey: keys.thread(slot), exact: true });
+      dropped.push(slot);
+    }
+  }
+  return { dropped, stale };
+}
 
 /**
  * A question's answer was kept: the conversation has an id (now, or already). Its turns move under that id, the
@@ -222,23 +288,24 @@ export const setActive = (client: QueryClient, active: Active) =>
  */
 export function keptIn(
   client: QueryClient,
+  keys: HistoryKeys,
   askedIn: string,
   saved: { conversationId: string; conversation?: SommelierConversationSummary | undefined },
 ): string {
   const id = saved.conversationId;
   if (askedIn !== id) {
-    const draft = client.getQueryData<ThreadState>(threadKey(askedIn));
+    const draft = client.getQueryData<ThreadState>(keys.thread(askedIn));
     // Not over a copy that is already there (the same question answered twice: a retry that was a replay).
-    if (draft && !client.getQueryData<ThreadState>(threadKey(id)))
-      client.setQueryData<ThreadState>(threadKey(id), { ...draft, nextBefore: null });
+    if (draft && !client.getQueryData<ThreadState>(keys.thread(id)))
+      client.setQueryData<ThreadState>(keys.thread(id), { ...draft, nextBefore: null });
     // The open conversation follows first, so nothing on screen is left reading the entry that goes.
-    const active = readActive(client);
+    const active = readActive(client, keys);
     if (active && active.key === askedIn && active.id === null)
-      setActive(client, { ...active, id });
-    client.removeQueries({ queryKey: threadKey(askedIn), exact: true });
+      setActive(client, keys, { ...active, id });
+    client.removeQueries({ queryKey: keys.thread(askedIn), exact: true });
   }
   if (saved.conversation)
-    client.setQueryData<ListData>(LIST_KEY, (data) =>
+    client.setQueryData<ListData>(keys.list, (data) =>
       // A first answer made the conversation; a later one only moved it up.
       withSummary(data, saved.conversation!, askedIn !== id),
     );

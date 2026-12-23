@@ -58,14 +58,13 @@ import { useToast } from "@/ui/toast";
 import { useOlderMessages, useThread } from "./history/hooks";
 import { SommelierHistory, type ChatThread } from "./history/history-shell";
 import {
+  historyKeys,
   keptIn,
-  LIST_KEY,
   newDraft,
   opened,
   readActive,
   setActive,
   slotOf,
-  threadKey,
   withoutSummary,
   type Active,
   type ListData,
@@ -120,6 +119,9 @@ export function SommelierScreen({
    */
   history?:
     | {
+        /** Whose history, in which household (as the page was drawn): everything of it is held under the two. */
+        person: string;
+        household: string | null;
         list: SommelierConversationList | undefined;
         conversation: SommelierConversationPage | undefined;
         requested: string | undefined;
@@ -148,6 +150,8 @@ export function SommelierScreen({
   if (!history) return chat();
   return (
     <SommelierHistory
+      person={history.person}
+      household={history.household}
       list={history.list}
       conversation={history.conversation}
       requested={history.requested}
@@ -159,6 +163,7 @@ export function SommelierScreen({
 
 /** No conversation of the history: what the history's hooks are given when the chat is not part of one. */
 const NO_THREAD: Active = { key: "none", id: null };
+const NO_KEYS = historyKeys("none", null);
 
 const BUDGET_KEY = "cellr.budget";
 
@@ -250,7 +255,9 @@ export function SommelierChat({
   const [budget, setBudget] = useBudget();
   const kept = mode === "chat";
   const single = useChat(kept && !thread, conversation);
+  const keys = thread?.keys ?? NO_KEYS;
   const threaded = useThread(
+    keys,
     thread?.active ?? NO_THREAD,
     thread?.initial,
     thread?.knownActivity,
@@ -258,12 +265,16 @@ export function SommelierChat({
   );
   const chat = thread ? threaded : single;
   /** Where this chat's turns are held: its conversation of the history, or the one kept conversation. */
-  const chatKey: QueryKey = thread ? threadKey(slotOf(thread.active)) : CHAT_KEY;
-  const older = useOlderMessages(thread?.active ?? NO_THREAD);
+  const chatKey: QueryKey = thread ? keys.thread(slotOf(thread.active)) : CHAT_KEY;
+  const older = useOlderMessages(keys, thread?.active ?? NO_THREAD);
   const [localTurns, setLocalTurns] = useState<Turn[]>(() =>
     initialQuestion ? [{ role: "user", text: initialQuestion }] : [],
   );
-  const turns = kept ? (chat.data?.turns ?? []) : localTurns;
+  // A conversation of the history the server no longer has (deleted on another device, or past its time; found out
+  // when it was read again): its old copy is not shown, nor asked in.
+  const gone =
+    thread !== undefined && chat.error instanceof ApiError && chat.error.code === "NOT_FOUND";
+  const turns = kept ? (gone ? [] : (chat.data?.turns ?? [])) : localTurns;
   /**
    * Always from the latest turns: an answer that arrives after the screen was left still lands in the kept chat.
    * `at`: where the turns are held, as it was when the question was sent (another conversation may be open now).
@@ -287,7 +298,7 @@ export function SommelierChat({
   // Only when the page could not bring the conversation along: it is being read, and nothing is asked meanwhile.
   const restoring = kept && chat.isPending;
   // A conversation of the history that could not be read (gone, or no connection): nothing is asked in it.
-  const unreadable = thread !== undefined && chat.isError && chat.data === undefined;
+  const unreadable = thread !== undefined && chat.isError && (chat.data === undefined || gone);
   // A conversation of the history that is being read again (another device asked in it): a question sent now
   // would be overwritten by that reading, so it waits the moment it takes.
   const rereading = thread !== undefined && chat.isFetching && !chat.isPending;
@@ -400,8 +411,9 @@ export function SommelierChat({
       });
       // The history: a first answer gives the conversation its id; its turns move there, and so does this answer.
       // A reading of the list that is still on its way does not know this answer: it is not waited for.
-      if (askedIn !== null && saved) await client.cancelQueries({ queryKey: LIST_KEY });
-      const at = askedIn !== null && saved ? threadKey(keptIn(client, askedIn, saved)) : askedAt;
+      if (askedIn !== null && saved) await client.cancelQueries({ queryKey: keys.list });
+      const at =
+        askedIn !== null && saved ? keys.thread(keptIn(client, keys, askedIn, saved)) : askedAt;
       setTurns(
         (current) => [
           ...current,
@@ -428,28 +440,31 @@ export function SommelierChat({
         );
     } catch (e) {
       const stillOpen = () => {
-        const now = readActive(client);
+        const now = readActive(client, keys);
         return now !== undefined && slotOf(now) === askedIn;
       };
       // The history: the conversation is no longer there (its time ran out, or it was deleted on another device).
       // Nothing more can be asked in it: it leaves the list, and the question is offered again in a new one.
       if (askedIn !== null && conversationId && e instanceof ApiError && e.code === "NOT_FOUND") {
-        await client.cancelQueries({ queryKey: LIST_KEY });
-        client.setQueryData<ListData>(LIST_KEY, (data) => withoutSummary(data, conversationId));
+        await client.cancelQueries({ queryKey: keys.list });
+        client.setQueryData<ListData>(keys.list, (data) => withoutSummary(data, conversationId));
         const wasOpen = stillOpen();
-        client.removeQueries({ queryKey: threadKey(conversationId), exact: true });
+        client.removeQueries({ queryKey: keys.thread(conversationId), exact: true });
         const fresh = newDraft();
-        client.setQueryData<ThreadState>(threadKey(fresh.key), {
+        client.setQueryData<ThreadState>(keys.thread(fresh.key), {
           ...EMPTY_CHAT,
           turns: [
             { role: "error", message: t("history.gone"), retry: asked.text, questionId: undefined },
           ],
         });
-        if (wasOpen) setActive(client, fresh);
+        if (wasOpen) setActive(client, keys, fresh);
         else
           toast.show(t("history.goneElsewhere"), {
             tone: "error",
-            action: { label: t("history.showQuestion"), onClick: () => setActive(client, fresh) },
+            action: {
+              label: t("history.showQuestion"),
+              onClick: () => setActive(client, keys, fresh),
+            },
           });
         return;
       }
@@ -463,6 +478,7 @@ export function SommelierChat({
             onClick: () =>
               setActive(
                 client,
+                keys,
                 conversationId ? opened(conversationId) : { key: askedIn, id: null },
               ),
           },

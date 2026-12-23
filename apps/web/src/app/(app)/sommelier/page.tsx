@@ -55,6 +55,9 @@ export default async function SommelierPage({
         history={
           features.sommelier_conversations
             ? {
+                // The history is held per person and household on the device: what the page was drawn for.
+                person: ctx.userId,
+                household: me?.activeHouseholdId ?? list?.householdId ?? null,
                 list,
                 conversation: open,
                 requested,
