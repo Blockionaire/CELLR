@@ -8,11 +8,13 @@ export interface IconProps {
   size?: number;
   /** A colour of the palette; the accent by default. */
   color?: keyof Palette;
+  /** A colour outside the palette, for a surface that is the same in both appearances (the hero card). */
+  tint?: string;
   weight?: "regular" | "medium" | "semibold";
 }
 
 /** An SF Symbol in a palette colour. Decorative: VoiceOver reads the label next to it, never the icon. */
-export function Icon({ name, size = 22, color = "accentFg", weight = "regular" }: IconProps) {
+export function Icon({ name, size = 22, color = "accentFg", tint, weight = "regular" }: IconProps) {
   const { colors } = useTheme();
   return (
     <SymbolView
@@ -20,7 +22,7 @@ export function Icon({ name, size = 22, color = "accentFg", weight = "regular" }
       importantForAccessibility="no-hide-descendants"
       name={name}
       size={size}
-      tintColor={colors[color]}
+      tintColor={tint ?? colors[color]}
       weight={weight}
     />
   );
