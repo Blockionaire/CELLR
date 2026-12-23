@@ -87,7 +87,12 @@ describe("sign-out", () => {
     expect(url).toBe("http://192.168.1.20:3000/api/v1/auth/sign-out");
     expect(init.method).toBe("POST");
     expect(init.credentials).toBe("omit");
-    expect(init.headers).toEqual({ authorization: "Bearer access-1" });
+    // named like every other request (the person header), with the person of this very token
+    expect(init.headers).toEqual({
+      authorization: "Bearer access-1",
+      "x-cellr-ai-consent": "1",
+      "x-cellr-person": "user-a",
+    });
 
     // the Keychain
     expect(storage.items.size).toBe(0);
@@ -99,6 +104,17 @@ describe("sign-out", () => {
     expect(cached(queryClient)).not.toContain("Château Fictif");
     // every other cleaner
     expect(probeCleaner).toHaveBeenCalledTimes(1);
+  });
+
+  it("never sends the bearer without its person: a token the session cannot name is not sent, the device is still wiped", async () => {
+    const { session, storage } = await signedInAsA();
+    const fetch = vi.fn(async () => jsonResponse(204));
+    const endServerSession = createServerSignOut({ baseUrl: "http://192.168.1.20:3000", fetch });
+    const result = await signOut({ session: { ...session, person: () => null }, endServerSession });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(result).toEqual({ serverSessionEnded: false });
+    expect(storage.items.size).toBe(0);
+    expect(session.getSnapshot()).toEqual({ status: "signedOut", userId: null });
   });
 
   it("tells the server before it wipes: the token is still there to be sent", async () => {
@@ -160,7 +176,7 @@ describe("sign-out", () => {
       serverSessionEnded: true,
     });
     expect(ctx.refresh).toHaveBeenCalledTimes(1);
-    expect(endServerSession).toHaveBeenCalledWith("access-2", expect.anything());
+    expect(endServerSession).toHaveBeenCalledWith("access-2", expect.anything(), "user-a");
     expect(ctx.storage.items.size).toBe(0);
   });
 
@@ -500,7 +516,7 @@ describe("a sign-out interrupted while it waits for the server (re-review of #26
     const endServerSession = vi.fn<EndServerSession>(() => answer.promise); // the server is slow
     const signingOut = signOut({ session, endServerSession });
     await settle();
-    expect(endServerSession).toHaveBeenCalledWith("access-1", expect.anything()); // still sent to the server
+    expect(endServerSession).toHaveBeenCalledWith("access-1", expect.anything(), "user-a"); // still sent to the server
     expect(marker.present).toBe(false); // ...and the intention is already on disk
     // The app is killed here. The next launch deletes the session before reading it.
     const relaunch = launch();

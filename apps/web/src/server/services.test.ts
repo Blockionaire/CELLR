@@ -105,6 +105,13 @@ vi.mock("@/server/households/service", () => ({
 }));
 vi.mock("next-intl/server", () => ({ getTranslations: async () => (key: string) => key }));
 vi.mock("@/server/log", () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }));
+// The PIN's privileged calls: only what servicesFor answers around them is checked here (they are tested in
+// privileged/pin.test.ts and against Postgres).
+vi.mock("@/server/privileged/pin", () => ({
+  pinStatus: vi.fn(async () => ({ ready: true, enabled: true, confirmed: true })),
+  setPin: vi.fn(async () => undefined),
+  removePin: vi.fn(async () => undefined),
+}));
 
 const { servicesFor } = await import("./services");
 
@@ -214,5 +221,36 @@ describe("servicesFor: the sommelier as CELLR_SOMMELIER and CELLR_FEATURES wire 
     expect(world.engines).toEqual([
       { buying: false, offers: null, plans: ["What goes with roast lamb?"] },
     ]);
+  });
+});
+
+describe("servicesFor: the PIN", () => {
+  it("after a change the proof is used up: the answer says another change needs a code first", async () => {
+    const { setPin } = await import("@/server/privileged/pin");
+    expect(await servicesFor(ctx).pin.set("482916")).toEqual({
+      ready: true,
+      enabled: true,
+      confirmed: false,
+    });
+    expect(setPin).toHaveBeenCalledWith("u1", "482916", { sessionId: null });
+  });
+
+  it("switching it off answers the state read back after the removal, not a guess", async () => {
+    const { pinStatus, removePin } = await import("@/server/privileged/pin");
+    const order: string[] = [];
+    vi.mocked(removePin).mockImplementationOnce(async () => {
+      order.push("remove");
+    });
+    vi.mocked(pinStatus).mockImplementationOnce(async () => {
+      order.push("status");
+      return { ready: true, enabled: false, confirmed: false };
+    });
+    expect(await servicesFor(ctx).pin.remove()).toEqual({
+      ready: true,
+      enabled: false,
+      confirmed: false,
+    });
+    expect(order).toEqual(["remove", "status"]);
+    expect(pinStatus).toHaveBeenLastCalledWith("u1", { sessionId: null });
   });
 });

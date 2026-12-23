@@ -2,7 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { DomainError } from "@cellr/domain";
 import type { Db } from "@/server/db/clients";
-import { resolveSession } from "@/server/db/session";
+import { resolveSession, type SignInFacts } from "@/server/db/session";
 
 export interface RequestContext {
   userId: string;
@@ -10,6 +10,8 @@ export interface RequestContext {
   /** Supabase client acting AS the caller: row-level security applies. */
   db: Db;
   via: "cookie" | "bearer";
+  /** How this session began (from its verified token): for the PIN's email-code check. */
+  signIn?: SignInFacts;
 }
 
 /** For API routes: pass the request so `Authorization: Bearer` (native clients) is honoured. */

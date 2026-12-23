@@ -1,7 +1,10 @@
 {
   "title": "Etiketten lezen",
-  "comingSoon": {
-    "title": "Zo leest {app} een etiket",
-    "body": "Hier zie je straks wat er wordt verstuurd als {app} een foto van een etiket leest, en wie die leest, en kun je het uitzetten."
-  }
+  "unreadable": "{app} kon je keuze niet lezen. Tot dat lukt, wordt er geen etiketfoto verstuurd.",
+  "unsure": "Je intrekking is misschien niet aangekomen. Tot dat zeker is, verstuurt {app} geen etiketfoto's. Trek opnieuw in om zeker te zijn, of geef toestemming.",
+  "appTooOld": "Deze versie van {app} kan de nieuwste tekst over de AI niet tonen. Werk {app} bij om hem te lezen en te kiezen.",
+  "notYet": "Tot je keuze kan worden opgeslagen, wordt een etiketfoto die je scant nog steeds verstuurd om te lezen, zoals hier beschreven.",
+  "readNow": "Lees het etiket",
+  "byHandHint": "Stopt de scan, en je vult de wijn zelf in",
+  "backHint": "Gaat terug zonder toestemming te geven"
 }

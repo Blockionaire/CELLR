@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { CLIENT_PERSON_HEADER } from "@cellr/domain";
 import { apiClient, bearer, sql, STACK } from "./helpers";
 
 /**
@@ -102,6 +103,10 @@ export const modelCalls = async (match: string) =>
     }
   ).calls;
 
+/** Whose token it is (its `sub`): a current client says so with every request, or its conversation is not used. */
+const personOf = (token: string) =>
+  (JSON.parse(Buffer.from(token.split(".")[1]!, "base64url").toString()) as { sub: string }).sub;
+
 /** Asks one of the servers directly, as the signed-in person. */
 export async function askAt(
   request: APIRequestContext,
@@ -111,7 +116,7 @@ export async function askAt(
   extra: Record<string, unknown> = {},
 ) {
   const res = await request.post(`${base}/api/v1/sommelier`, {
-    headers: bearer(token),
+    headers: { ...bearer(token), [CLIENT_PERSON_HEADER]: personOf(token) },
     data: {
       messages: typeof messages === "string" ? [{ role: "user", text: messages }] : messages,
       ...extra,

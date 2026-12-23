@@ -11,7 +11,8 @@ import { bindClientPerson } from "@/lib/api";
  * (`x-cellr-person`, packages/domain/src/client-person.ts). The server refuses a request for someone else with a
  * 409 before it does anything, and that answer starts over the same way. A screen that sends who it showed (a
  * consent change, `userId`) is refused in that case too; a read of `/me` (a refocused tab refetches it) is refused
- * as well, since it carries the header.
+ * as well, since it carries the header. The header stays the same after starting over, until the page is gone: what
+ * the old page still sends in that moment (the next photo of a batch) is the previous person's, and must be refused.
  */
 export function watchSession(client: QueryClient, onOtherPerson: () => void): () => void {
   let seen: string | null = null;
@@ -30,7 +31,7 @@ export function watchSession(client: QueryClient, onOtherPerson: () => void): ()
     else if (userId !== seen) startOver();
   };
   check();
-  const unbind = bindClientPerson(() => (done ? null : seen), startOver);
+  const unbind = bindClientPerson(() => seen, startOver);
   const unsubscribe = client.getQueryCache().subscribe((event) => {
     if (event.query.queryKey[0] === "me" && event.query.queryKey.length === 1) check();
   });
