@@ -87,15 +87,16 @@ describe("a call to /api/v1", () => {
       code: "NOT_FOUND",
       serverMessage: "Create or join a household first.",
       retryable: false,
+      status: 404,
     });
     expect(session.renew).not.toHaveBeenCalled();
   });
 
-  it("reads a failure without a body by its status", async () => {
+  it("reads a failure without a body by its status, and keeps that status", async () => {
     const fetch = vi.fn(async () => jsonResponse(503));
     await expect(
       createApiClient({ baseUrl: BASE, session: fakeSession(), fetch }).get("/me"),
-    ).rejects.toMatchObject({ code: "INTERNAL", retryable: true });
+    ).rejects.toMatchObject({ code: "INTERNAL", retryable: true, status: 503 });
   });
 
   it("answers nothing for a 204", async () => {
@@ -105,13 +106,13 @@ describe("a call to /api/v1", () => {
     ).toBeUndefined();
   });
 
-  it("calls an unreachable server a network failure, which can be retried", async () => {
+  it("calls an unreachable server a network failure, which can be retried and has no status", async () => {
     const fetch = vi.fn(async () => {
       throw new TypeError("Network request failed");
     });
     await expect(
       createApiClient({ baseUrl: BASE, session: fakeSession(), fetch }).get("/me"),
-    ).rejects.toMatchObject({ code: "NETWORK", retryable: true });
+    ).rejects.toMatchObject({ code: "NETWORK", retryable: true, status: null });
   });
 
   it("gives up on a request that takes too long", async () => {

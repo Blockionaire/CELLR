@@ -1,27 +1,39 @@
 import { EmailSchema, OtpCodeSchema } from "@cellr/domain";
-import { useState } from "react";
-import {
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { useEffect, useMemo, useState } from "react";
+import { ActivityIndicator, KeyboardAvoidingView, ScrollView, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useTranslations } from "use-intl";
+import { createPinSignIn } from "../auth/pin-sign-in";
+import {
+  adoptFor,
+  createSignInAttempts,
+  runAttempt,
+  type SignInAttempt,
+} from "../auth/sign-in-attempts";
 import { APP_NAME } from "../config/app-name";
+import { PIN_LENGTH } from "../features/security/pin-choice";
+import { PinPad } from "../features/security/pin-pad";
 import { getRuntime, type Runtime } from "../runtime";
-import { signInMessage } from "../ui/copy";
-import { useTheme } from "../ui/theme";
+import { Button } from "../ui/button";
+import { PrivacyCover } from "../ui/privacy-cover";
+import { signInMessage, type SignInMessageKey } from "../ui/copy";
+import { Text } from "../ui/text";
+import { makeStyles, useTheme } from "../ui/theme";
+import { space, spacing } from "../ui/tokens";
+import { useAppActive } from "../ui/use-app-active";
 import { useSession, useWipeIncomplete } from "../ui/use-session";
 
 /**
- * Sign-in with the e-mail code, straight against Supabase Auth (docs/mobile/NATIVE-AUTH-CONTRACT.md §3.1). The
- * address and the code are checked with the same schemas the web app uses, then handed to the Auth gateway; the
- * session that comes back goes to the session manager, which writes it to the Keychain before the app uses it.
+ * Sign-in, in Dutch or English, with the e-mailed code straight against Supabase Auth
+ * (docs/mobile/NATIVE-AUTH-CONTRACT.md §3.1), or with the PIN through `POST /api/v1/auth/pin` and its native branch
+ * (§3.1.1). The address, the code and the PIN are checked with the web's own schemas first. Either way the session
+ * that comes back goes to the session manager's `adopt`, which writes it to the Keychain before the app uses it; the
+ * guard in the root layout then opens the app.
+ *
+ * Every step is one attempt (auth/sign-in-attempts.ts): another address, a newer step, the screen going away or the
+ * session changing hands meanwhile overtakes it, and an overtaken answer is never adopted nor shown. The PIN is typed
+ * on the app's own keypad and kept in this screen's state only until it is sent; it is cleared when the app leaves the
+ * foreground, and the screen is covered while it is not in the foreground.
  */
 export default function SignInScreen() {
   const result = getRuntime();
@@ -31,17 +43,15 @@ export default function SignInScreen() {
 
 /** A build without (valid) configuration says which variables are wrong, by name, and does nothing else. */
 function ConfigProblem({ problems }: { problems: readonly string[] }) {
-  const { shared } = useTheme();
+  const styles = useStyles();
+  const t = useTranslations("mobile.security.config");
   return (
-    <SafeAreaView style={shared.screen}>
+    <SafeAreaView style={styles.screen}>
       <ScrollView contentContainerStyle={styles.form}>
-        <Text style={shared.title}>Configuration needed</Text>
-        <Text style={shared.muted}>
-          This build cannot reach CELLR. Set the variables below (see the app&apos;s README) and
-          start again.
-        </Text>
+        <Text variant="headline">{t("title")}</Text>
+        <Text tone="ink2">{t("body")}</Text>
         {problems.map((problem) => (
-          <Text key={problem} style={shared.error}>
+          <Text key={problem} tone="danger" variant="small">
             {problem}
           </Text>
         ))}
@@ -50,15 +60,32 @@ function ConfigProblem({ problems }: { problems: readonly string[] }) {
   );
 }
 
+type Step = "email" | "code" | "pin";
+
 function SignIn({ runtime }: { runtime: Runtime }) {
+  const styles = useStyles();
   const { colors, shared } = useTheme();
-  const t = useTranslations("mobile.shell");
+  const t = useTranslations();
   const { status } = useSession(runtime.session);
-  const [step, setStep] = useState<"email" | "code">("email");
+  const pinSignIn = useMemo(
+    () => createPinSignIn({ baseUrl: runtime.config.apiBaseUrl }),
+    [runtime.config.apiBaseUrl],
+  );
+  const attempts = useMemo(() => createSignInAttempts(runtime.session), [runtime.session]);
+  useEffect(() => () => attempts.cancel(), [attempts]); // the screen gone: nothing it started is adopted
+  const [step, setStep] = useState<Step>("email");
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
+  const [pin, setPin] = useState("");
+  const active = useAppActive(() => setPin("")); // leaving the app forgets a PIN being typed
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<
+    | SignInMessageKey
+    | "signIn.invalidEmail"
+    | "errors.known.otpCode"
+    | "errors.known.sixDigits"
+    | null
+  >(null);
 
   if (status === "restoring")
     return (
@@ -67,24 +94,33 @@ function SignIn({ runtime }: { runtime: Runtime }) {
       </View>
     );
 
-  const run = async (work: () => Promise<void>) => {
-    setBusy(true);
+  /** One attempt: what it shows (an error, busy) is only shown while it is still this screen's latest. */
+  const run = (work: (attempt: SignInAttempt) => Promise<void>) => {
     setError(null);
-    try {
-      await work();
-    } catch (failure) {
-      setError(signInMessage(failure));
-    } finally {
-      setBusy(false);
+    return runAttempt(attempts, work, {
+      busy: setBusy,
+      failed: (failure) => setError(signInMessage(failure)),
+    });
+  };
+
+  /** The address, checked as the web checks it; null (and the reason shown) when it is not one. */
+  const checkedEmail = (): string | null => {
+    const parsed = EmailSchema.safeParse(email);
+    if (!parsed.success) {
+      setError("signIn.invalidEmail");
+      return null;
     }
+    setEmail(parsed.data);
+    return parsed.data;
   };
 
   const sendCode = () => {
-    const parsed = EmailSchema.safeParse(email);
-    if (!parsed.success) return setError("Enter your email address.");
-    void run(async () => {
-      await runtime.auth.sendCode(parsed.data);
-      setEmail(parsed.data);
+    const address = checkedEmail();
+    if (!address) return;
+    setPin("");
+    void run(async (attempt) => {
+      await runtime.auth.sendCode(address);
+      if (!attempt.current()) return; // overtaken: this screen has moved on
       setCode("");
       setStep("code");
     });
@@ -92,30 +128,59 @@ function SignIn({ runtime }: { runtime: Runtime }) {
 
   const verify = () => {
     const parsed = OtpCodeSchema.safeParse(code);
-    if (!parsed.success) return setError("Enter the 6-digit code from your email.");
-    void run(async () => {
-      const tokens = await runtime.auth.verifyCode(email, parsed.data);
-      await runtime.session.adopt(tokens); // the Keychain first; the guard in the layout then shows the cellar
+    if (!parsed.success) return setError("errors.known.otpCode");
+    const address = email;
+    void run(async (attempt) => {
+      // the Keychain first; the guard in the layout then shows the app. Never for an overtaken attempt.
+      await adoptFor(attempt, runtime.session, () => runtime.auth.verifyCode(address, parsed.data));
     });
   };
 
+  const choosePin = () => {
+    const address = checkedEmail();
+    if (!address) return;
+    attempts.cancel();
+    setBusy(false);
+    setError(null);
+    setPin("");
+    setStep("pin");
+  };
+
+  const signInWithPin = (value: string) => {
+    if (value.length !== PIN_LENGTH) return setError("errors.known.sixDigits");
+    setPin(""); // sent once, kept nowhere: a wrong PIN is typed again
+    const address = email;
+    void run(async (attempt) => {
+      // exactly as for a code session; the call itself is aborted when the attempt is overtaken
+      await adoptFor(attempt, runtime.session, (signal) => pinSignIn(address, value, { signal }));
+    });
+  };
+
+  const otherAddress = () => {
+    attempts.cancel(); // whatever was under way for the old address is never adopted
+    setBusy(false);
+    setError(null);
+    setPin("");
+    setStep("email");
+  };
+
   return (
-    <SafeAreaView style={shared.screen}>
+    <SafeAreaView style={styles.screen}>
       <KeyboardAvoidingView behavior="padding" style={styles.fill}>
         <ScrollView contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
-          <Text style={shared.title}>{APP_NAME}</Text>
+          <Text variant="display">{APP_NAME}</Text>
           {runtime.config.environment === "production" ? null : (
-            <Text style={shared.muted}>
-              {t("testEnvironment")} · {runtime.config.environment}
+            <Text tone="ink2" variant="small">
+              {t("mobile.shell.testEnvironment")} · {runtime.config.environment}
             </Text>
           )}
           <WipeProblem runtime={runtime} />
 
           {step === "email" ? (
             <>
-              <Text style={shared.body}>Sign in with your email. We&apos;ll send you a code.</Text>
+              <Text>{t("signIn.emailHint")}</Text>
               <TextInput
-                accessibilityLabel="Email address"
+                accessibilityLabel={t("signIn.emailLabel")}
                 autoCapitalize="none"
                 autoComplete="email"
                 autoCorrect={false}
@@ -123,20 +188,34 @@ function SignIn({ runtime }: { runtime: Runtime }) {
                 inputMode="email"
                 onChangeText={setEmail}
                 onSubmitEditing={sendCode}
-                placeholder="you@example.com"
+                placeholder={t("signIn.emailPlaceholder")}
                 placeholderTextColor={colors.ink3}
                 returnKeyType="send"
                 style={shared.input}
                 textContentType="emailAddress"
                 value={email}
               />
-              <Button busy={busy} label="Send code" onPress={sendCode} />
+              <Button busy={busy} label={t("signIn.sendCode")} onPress={sendCode} />
+              <Text style={styles.or} tone="ink3" variant="small">
+                {t("mobile.security.signIn.or")}
+              </Text>
+              <Button
+                disabled={busy}
+                icon="lock"
+                kind="secondary"
+                label={t("pin.usePin")}
+                onPress={choosePin}
+              />
+              <Text tone="ink2" variant="small">
+                {t("mobile.security.signIn.pinIntro")}
+              </Text>
             </>
-          ) : (
+          ) : step === "code" ? (
             <>
-              <Text style={shared.body}>Enter the 6-digit code we sent to {email}.</Text>
+              <Text variant="headline">{t("signIn.codeTitle")}</Text>
+              <Text>{t("signIn.codeSubtitle", { email })}</Text>
               <TextInput
-                accessibilityLabel="Sign-in code"
+                accessibilityLabel={t("signIn.codeLabel")}
                 autoComplete="one-time-code"
                 autoFocus
                 editable={!busy}
@@ -151,27 +230,42 @@ function SignIn({ runtime }: { runtime: Runtime }) {
                 textContentType="oneTimeCode"
                 value={code}
               />
-              <Button busy={busy} label="Sign in" onPress={verify} />
-              <Pressable
-                accessibilityRole="button"
+              <Button busy={busy} label={t("signIn.verify")} onPress={verify} />
+              <Button
                 disabled={busy}
-                onPress={() => {
-                  setError(null);
-                  setStep("email");
+                kind="quiet"
+                label={t("signIn.changeEmail")}
+                onPress={otherAddress}
+              />
+            </>
+          ) : (
+            <>
+              <Text variant="headline">{t("pin.welcomeBack")}</Text>
+              <Text>{t("pin.enterFor", { email })}</Text>
+              <PinPad
+                disabled={busy}
+                label={t("pin.enter")}
+                onChange={(value) => {
+                  setPin(value);
+                  if (value.length > 0) setError(null);
                 }}
-              >
-                <Text style={shared.link}>Use another address</Text>
-              </Pressable>
+                onComplete={signInWithPin}
+                value={pin}
+              />
+              {busy ? <ActivityIndicator color={colors.accentFg} /> : null}
+              <Button disabled={busy} kind="quiet" label={t("pin.useCode")} onPress={sendCode} />
+              <Button disabled={busy} kind="quiet" label={t("pin.notYou")} onPress={otherAddress} />
             </>
           )}
 
           {error ? (
-            <Text accessibilityLiveRegion="polite" style={shared.error}>
-              {error}
+            <Text accessibilityLiveRegion="polite" tone="danger" variant="small">
+              {t(error)}
             </Text>
           ) : null}
         </ScrollView>
       </KeyboardAvoidingView>
+      <PrivacyCover shown={!active && step === "pin"} />
     </SafeAreaView>
   );
 }
@@ -182,7 +276,8 @@ function SignIn({ runtime }: { runtime: Runtime }) {
  * before reading anything, unless the install marker could not be taken away either: auth/session.ts).
  */
 function WipeProblem({ runtime }: { runtime: Runtime }) {
-  const { shared } = useTheme();
+  const styles = useStyles();
+  const t = useTranslations();
   const incomplete = useWipeIncomplete(runtime.session);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -200,37 +295,18 @@ function WipeProblem({ runtime }: { runtime: Runtime }) {
   };
   return (
     <View accessibilityLiveRegion="polite" style={styles.problem}>
-      <Text style={shared.error}>
-        The previous session could not be removed from this device completely.
-        {failed ? " It still could not be removed." : ""} Try again before anyone else uses this
-        phone.
+      <Text tone="danger" variant="small">
+        {t(failed ? "mobile.security.wipe.problemAgain" : "mobile.security.wipe.problem")}
       </Text>
-      <Button busy={busy} label="Try again" onPress={() => void retry()} />
+      <Button busy={busy} label={t("common.retry")} onPress={() => void retry()} />
     </View>
   );
 }
 
-function Button({ busy, label, onPress }: { busy: boolean; label: string; onPress: () => void }) {
-  const { colors, shared } = useTheme();
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ busy, disabled: busy }}
-      disabled={busy}
-      onPress={onPress}
-      style={[shared.button, busy && shared.buttonDisabled]}
-    >
-      {busy ? (
-        <ActivityIndicator color={colors.accentInk} />
-      ) : (
-        <Text style={shared.buttonText}>{label}</Text>
-      )}
-    </Pressable>
-  );
-}
-
-const styles = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
+  screen: { flex: 1, backgroundColor: colors.canvas },
   fill: { flex: 1 },
-  form: { flexGrow: 1, justifyContent: "center", padding: 24, gap: 16 },
-  problem: { gap: 8 },
-});
+  form: { flexGrow: 1, justifyContent: "center", padding: spacing.gutter, gap: space.lg },
+  problem: { gap: space.sm },
+  or: { textAlign: "center" },
+}));
