@@ -12,7 +12,6 @@ import { useLocale, useTranslations } from "use-intl";
 import { fetchHistory } from "../../api/cellar";
 import { historyKey } from "../../api/keys";
 import { Button } from "../../ui/button";
-import { Icon } from "../../ui/icon";
 import { Loading } from "../../ui/loading";
 import { OfflineBanner } from "../../ui/offline-banner";
 import { Eyebrow, Text } from "../../ui/text";
@@ -20,7 +19,10 @@ import { makeStyles, useTheme } from "../../ui/theme";
 import { MIN_TOUCH, space, spacing } from "../../ui/tokens";
 import { byMonth, dayLabel } from "./history";
 import { useCellarContext, useWrite, type CellarContext } from "./hooks";
-import { Notice, tintOf, useErrorText } from "./parts";
+import { tintOf } from "../../ui/bottle";
+import { EmptyState } from "../../ui/empty-state";
+import { LoadFailed, Notice, StaleNote } from "../../ui/states";
+import { useErrorText } from "./parts";
 
 /**
  * HISTORY (WP4): `GET /api/v1/cellar/history`, every bottle that left the cellar (opened, given away, removed), by
@@ -41,7 +43,6 @@ function History({ context }: { context: CellarContext }) {
   const locale = useLocale();
   const t = useTranslations("history");
   const tCellar = useTranslations("mobile.cellar");
-  const tCommon = useTranslations("common");
   const errorMessage = useErrorText();
   const router = useRouter();
 
@@ -83,9 +84,12 @@ function History({ context }: { context: CellarContext }) {
         <OfflineBanner />
         {history.error ? (
           <View style={styles.centered}>
-            <Notice
-              action={{ label: tCommon("retry"), onPress: () => void refresh(), busy: pulling }}
-              message={`${tCellar("historyFailed")} ${errorMessage(history.error)}`}
+            <LoadFailed
+              error={history.error}
+              message={errorMessage(history.error)}
+              onRetry={() => void refresh()}
+              retrying={pulling}
+              title={tCellar("historyFailed")}
             />
           </View>
         ) : (
@@ -107,21 +111,23 @@ function History({ context }: { context: CellarContext }) {
         contentContainerStyle={styles.content}
         keyExtractor={(item) => item.bottleId}
         ListEmptyComponent={
-          <View style={styles.empty}>
-            <Icon name="clock.arrow.circlepath" size={36} />
-            <Text style={styles.center} variant="title" serif>
-              {t("emptyTitle")}
-            </Text>
-            <Text style={styles.center} tone="ink2">
-              {t("emptyBody")}
-            </Text>
-          </View>
+          <EmptyState
+            action={
+              <Button
+                kind="secondary"
+                label={tCellar("historyEmptyAction")}
+                onPress={() => router.navigate("/cellar")}
+              />
+            }
+            body={t("emptyBody")}
+            title={t("emptyTitle")}
+          />
         }
         ListHeaderComponent={
           <View style={styles.intro}>
             <Text tone="ink2">{t("subtitle")}</Text>
             {history.error ? (
-              <Notice message={`${tCellar("stale")} ${errorMessage(history.error)}`} tone="info" />
+              <StaleNote message={errorMessage(history.error)} stale={tCellar("stale")} />
             ) : null}
           </View>
         }

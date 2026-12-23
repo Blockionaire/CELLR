@@ -6,7 +6,11 @@ import type { CellarWrites } from "./actions";
 import { checkText } from "./errors";
 import { winePatch, wineFormOf, type WineForm } from "./forms";
 import { useWrite } from "./hooks";
-import { Chip, ChipGroup, Field, Notice, Sheet, useErrorText, wordError } from "./parts";
+import { Chip, ChipGroup } from "../../ui/chip";
+import { Field } from "../../ui/field";
+import { Sheet } from "../../ui/sheet";
+import { Notice } from "../../ui/states";
+import { useErrorText, wordError } from "./parts";
 
 /**
  * EDIT THE WINE: its name, region, country and appellation, as the web's sheet has them (`PATCH /wines/:id`, for a
@@ -69,14 +73,14 @@ export function EditSheet({
         autoCapitalize="words"
         autoComplete="off"
         label={tAdd("nameLabel")}
-        onChangeText={(name) => setForm((f) => ({ ...f, name }))}
+        onChange={(name) => setForm((f) => ({ ...f, name }))}
         value={form.name}
       />
       <Field
         autoCapitalize="words"
         autoComplete="off"
         label={tAdd("regionLabel")}
-        onChangeText={(region) => setForm((f) => ({ ...f, region }))}
+        onChange={(region) => setForm((f) => ({ ...f, region }))}
         placeholder={tAdd("regionPlaceholder")}
         value={form.region}
       />
@@ -98,7 +102,7 @@ export function EditSheet({
       <Field
         autoComplete="off"
         label={tVintage("appellation")}
-        onChangeText={(appellation) => setForm((f) => ({ ...f, appellation }))}
+        onChange={(appellation) => setForm((f) => ({ ...f, appellation }))}
         value={form.appellation}
       />
 
