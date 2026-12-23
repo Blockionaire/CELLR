@@ -13,7 +13,8 @@ import { makeStyles, useTheme } from "../../ui/theme";
 import { space } from "../../ui/tokens";
 import { useAccountScope, useText, type AccountScope } from "./hooks";
 import { legalUrl, versionLine, type LegalDoc } from "./model";
-import { LoadFailed, Section } from "./parts";
+import { Section } from "../../ui/section";
+import { LoadFailed } from "./parts";
 import { useSignOut } from "./use-sign-out";
 
 /**
@@ -78,7 +79,7 @@ function Profile({ scope }: { scope: AccountScope }) {
         <RefreshControl onRefresh={() => void me.refetch()} refreshing={me.isRefetching} />
       }
     >
-      <Section title={t("profile.accountSection")}>
+      <Section variant="group" title={t("profile.accountSection")}>
         <ListRow
           accessibilityHint={t("mobile.profile.name.hint")}
           icon="person"
@@ -89,7 +90,7 @@ function Profile({ scope }: { scope: AccountScope }) {
         <ListRow icon="envelope" subtitle={t("profile.emailLabel")} title={data.email ?? "—"} />
       </Section>
 
-      <Section title={t("profile.householdSection")}>
+      <Section variant="group" title={t("profile.householdSection")}>
         {household ? (
           <ListRow
             icon="house"
@@ -108,7 +109,7 @@ function Profile({ scope }: { scope: AccountScope }) {
         />
       </Section>
 
-      <Section title={t("mobile.profile.settingsSection")}>
+      <Section variant="group" title={t("mobile.profile.settingsSection")}>
         <ListRow
           icon="globe"
           onPress={() => router.push("/profile/language")}
@@ -127,7 +128,7 @@ function Profile({ scope }: { scope: AccountScope }) {
         />
       </Section>
 
-      <Section title={t("mobile.profile.helpSection")}>
+      <Section variant="group" title={t("mobile.profile.helpSection")}>
         <ListRow
           icon="bubble.left"
           onPress={() => router.push("/profile/feedback")}
@@ -158,7 +159,7 @@ function Profile({ scope }: { scope: AccountScope }) {
         onPress={() => void signOut()}
       />
 
-      <Section title={t("profile.dangerSection")} tone="danger">
+      <Section variant="group" title={t("profile.dangerSection")} tone="danger">
         <ListRow
           accessibilityHint={t("mobile.profile.deleteAccount.rowHint")}
           destructive
