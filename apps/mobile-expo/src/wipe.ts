@@ -16,6 +16,11 @@ import type { ScanStore } from "./scan/store";
  * 3. the image view's memory and disk caches;
  * 4. the cache of API answers.
  *
+ * Every cleaner must also be safe to run at launch, with nobody signed in yet: when a wipe may not have finished (a
+ * cleaner failed, the app was killed halfway, a fresh install, an upgrade), the next launch runs them all again before
+ * the Keychain is read (session.ts, rule 8). Data a cleaner can find only through this launch's memory is not found
+ * then: keep it in a place a fresh launch can clear too (as the camera modules' folders are).
+ *
  * The Auth gateway is not on it: it holds nothing between calls (supabase-gateway.ts).
  */
 
