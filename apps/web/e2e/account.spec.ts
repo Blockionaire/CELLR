@@ -236,7 +236,7 @@ test.describe("taking your data with you", () => {
     const res = await api(request, await sessionToken(other.email), "get", "/export");
     expect(res.status()).toBe(200);
     expect(res.headers()["content-disposition"]).toContain("attachment");
-    expect(res.headers()["cache-control"]).toBe("no-store");
+    expect(res.headers()["cache-control"]).toBe("private, no-store");
     const theirs = await res.json();
     expect(theirs.bottles).toEqual([]);
     expect(JSON.stringify(theirs)).not.toContain("Chablis");

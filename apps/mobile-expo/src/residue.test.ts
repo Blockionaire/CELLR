@@ -1373,6 +1373,17 @@ describe("AI consent (WP3): one person's answer is never another's", () => {
     const uploads = server.requests.filter((r) => r.method === "POST" && r.path === "/scans");
     expect(uploads).toHaveLength(1);
     expect(server.consentRefusals).toEqual([]);
+
+    // the next photo, once the server's session is A's again: named like every request before it (the web's gap
+    // was a header that stopped after the first refusal, so waiting photos went out unnamed)
+    server.person(UA, "access-1");
+    await app.openCellar(UA); // what the root layout does once its GET /me answer is gone
+    await app.scan.start(UA, "camera");
+    expect(app.scans.get()?.result ?? null).not.toBeNull();
+    expect(server.requests.filter((r) => r.method === "POST" && r.path === "/scans")).toHaveLength(
+      2,
+    );
+    for (const r of server.requests) expect(r.person).toBe(UA);
   });
 
   it("a server without aiConsent: a production build sends no photo; another build goes on as before", async () => {

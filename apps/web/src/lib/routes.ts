@@ -1,7 +1,8 @@
 /** Which pages need a session? Used by the proxy (and mirrored by the (app) layout as a second layer). */
 export type PathKind = "public" | "auth-only" | "protected";
 
-const PUBLIC_PREFIXES = ["/design"];
+// the legal pages are linked from the sign-in page and from the App Store listing: readable signed out
+const PUBLIC_PREFIXES = ["/design", "/privacy", "/terms", "/support"];
 const AUTH_ONLY_PREFIXES = ["/sign-in"];
 
 const matches = (pathname: string, prefix: string) =>

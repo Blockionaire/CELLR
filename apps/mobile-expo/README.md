@@ -348,7 +348,9 @@ TypeScript next to them and in `src/scan/`. The words are the web's (`scan`, `ad
   nowhere. No scan begins while the household is not known yet. The add-by-hand screen is keyed by person and
   household, so another one starts it again. What remains: the server adds to the household active on the server,
   and a switch made on the web is seen when the app fetches `GET /me` (the scanner and add screens ask it afresh
-  when they open). Between the two, the server alone knows; register risk R-NAT-7.
+  when they open). Between the two, the server alone knows; register risk R-NAT-7. Closing it needs a server
+  change that is described there and not built: an optional header naming the household the client expects, refused
+  with a 409 when it is not the active one.
 - **AI consent (WP3).** Before a label photo is sent to be read, the gate in `src/scan/consent-gate.ts` asks for a
   current consent; without one the photo is kept and the scanner asks there and then (see "AI consent (WP3)" below).
 - **Accessibility**: every control has a VoiceOver label, the kinds are a radio group, the done state announces
@@ -456,7 +458,10 @@ the Sommelier is not in v1. The routes are `src/app/consent.tsx`; the screens an
 - **Every request names its person** (finding H5: `x-cellr-person: <user id>`, the domain's `CLIENT_PERSON_HEADER`, sent from `api/client.ts`),
   built in the one place the headers are built and taken from the same session as the token: the session manager
   answers `person(accessToken)` for a token it issued in this generation, so a token and a person of two accounts
-  are never sent together. The server's refusal, a 409 `PERSON_CHANGED` recognised by its code alone (never by its
+  are never sent together. The sign-out call and the picture requests (`features/cellar/image-source.ts`, a
+  `PictureToken` read with its person) are named too. A token the session can no longer name (signed out, or
+  someone else signed in meanwhile) is not sent at all: no request ever goes out without the header, also after a
+  refusal or while an account switch is handled. The server's refusal, a 409 `PERSON_CHANGED` recognised by its code alone (never by its
   sentence), becomes `PersonChangedError`: never retried, the scan and its photo are dropped (`scan/flow.ts`), and
   the runtime drops what was kept for that person and reads `GET /me` again (`forgetPerson`, `api/query-cache.ts`).
 - **No generation, no choice.** A view whose `generation` is null means the server cannot record a choice yet: the

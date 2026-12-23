@@ -1,3 +1,4 @@
+import { CLIENT_PERSON_HEADER } from "@cellr/domain";
 import { bearer, CONSENT_AWARE, deadline, type Fetch } from "../api/client";
 import type { SessionManager } from "./session";
 
@@ -40,15 +41,21 @@ export type ServerSignOutAnswer = "ended" | "unauthenticated";
 export type EndServerSession = (
   accessToken: string,
   signal: AbortSignal,
+  /** Whose session the token is (session.ts `person`), sent as the person header; null sends none. */
+  person?: string | null,
 ) => Promise<ServerSignOutAnswer>;
 
 /** Asks the server to end the token's session. Rejects on no answer, or on one that is neither 2xx nor 401. */
 export function createServerSignOut(options: { baseUrl: string; fetch?: Fetch }): EndServerSession {
   const doFetch: Fetch = options.fetch ?? ((input, init) => fetch(input, init));
-  return async (accessToken, signal) => {
+  return async (accessToken, signal, person = null) => {
     const response = await doFetch(`${options.baseUrl}/api/v1/auth/sign-out`, {
       method: "POST",
-      headers: { authorization: bearer(accessToken), ...CONSENT_AWARE },
+      headers: {
+        authorization: bearer(accessToken),
+        ...CONSENT_AWARE,
+        ...(person !== null ? { [CLIENT_PERSON_HEADER]: person } : {}),
+      },
       credentials: "omit",
       signal,
     });
@@ -62,7 +69,8 @@ export async function signOut(options: {
   session: Pick<
     SessionManager,
     "accessToken" | "renew" | "wipe" | "epoch" | "finishWipe" | "markEnding"
-  >;
+  > &
+    Partial<Pick<SessionManager, "person">>;
   endServerSession: EndServerSession;
   timeoutMs?: number;
 }): Promise<SignOutResult> {
@@ -82,12 +90,13 @@ export async function signOut(options: {
     const inTime = <T>(work: Promise<T>): Promise<T> => Promise.race([work, aborted]);
 
     const first = await inTime(session.accessToken());
-    let answer = await inTime(endServerSession(first, signal));
+    const named = (token: string) => session.person?.(token) ?? null;
+    let answer = await inTime(endServerSession(first, signal, named(first)));
     if (answer === "unauthenticated") {
       // `renew(first)` hands back the current token when another caller has renewed in the meantime, so this is
       // never a second renewal with a refresh token that was just spent.
       const renewed = await inTime(session.renew(first));
-      answer = await inTime(endServerSession(renewed, signal));
+      answer = await inTime(endServerSession(renewed, signal, named(renewed)));
     }
     serverSessionEnded = answer === "ended";
   } catch {

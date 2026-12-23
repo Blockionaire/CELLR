@@ -3397,5 +3397,133 @@
     "withdraw": "Withdraw",
     "details": "What is sent",
     "offNote": "Not allowed. You can allow it here, or carry on without it."
+  },
+  "legal": {
+    "common": {
+      "draftTitle": "Draft: not final yet",
+      "draftBody": "This text is a draft. Who runs CELLR and how to reach them is not filled in yet, and the text has not been checked by a lawyer. Search engines are asked not to index this page.",
+      "updated": "Last changed {date}",
+      "contactTitle": "Who runs CELLR",
+      "nameLabel": "Name",
+      "emailLabel": "E-mail",
+      "registrationLabel": "Registration number",
+      "missing": "not filled in yet"
+    },
+    "links": {
+      "label": "Privacy, terms and support",
+      "privacy": "Privacy policy",
+      "terms": "Terms of use",
+      "support": "Support",
+      "in_en": "English",
+      "in_nl": "Nederlands"
+    },
+    "privacy": {
+      "title": "Privacy policy",
+      "intro": "CELLR is an app for your wine cellar: you keep track of your bottles, alone or with the people in your household. This page explains which personal data CELLR keeps, why, who else receives it, how long it is kept and how you delete it. It describes what the app does today.",
+      "who": {
+        "title": "Who is responsible",
+        "body": "The person or business named under “Who runs CELLR” above is responsible for your data (the “controller” in the GDPR). Send questions, requests and complaints to the e-mail address given there."
+      },
+      "data": {
+        "title": "What we keep",
+        "body": "Your account:\n- your e-mail address, to sign in with a one-time code\n- your name, your profile picture if you add one, your account name and friend code, and your language\n- a PIN if you set one; we keep only a scrambled form of it (a hash), never the PIN itself\n- your choices about the AI: for each AI feature whether you allowed it, which version of its text you agreed to, and when you allowed or withdrew it\n\nWhat you put in CELLR:\n- your household's cellars, places and bottles: the wine, where a bottle is, what you paid, when and where you bought it, notes, gifts and occasions\n- label photos you take or choose when you scan or add a bottle; hidden details in the photo, such as where it was taken, are removed before it is stored\n- tastings: scores, descriptions and notes\n- your wishlist, favourites and taste preferences\n- the wine profiles, drinking windows and value estimates CELLR makes for your wines\n- your questions to the Sommelier and its answers\n- feedback you send: the message, the screen you were on and, if you include it, a short description of your device\n\nIf you choose to use these:\n- friends: who your friends are, what you share with them, and the wines you recommend to each other\n- reviews you publish for other CELLR users\n- bottle photos you offer to CELLR's shared photo library\n- reminders on your phone or computer: your browser's push address for that device\n\nWhat the app notes while you use it:\n- which features are used (for example “a bottle was added”), linked to your account; these notes hold no IP address, no browser fingerprint and no advertising identifier\n- every AI task: which task it was, its size and cost, and whether it worked\n- how often certain actions were done in a short time, to prevent abuse\n- for every sign-in with a PIN, how many attempts came from the same internet address, to stop anyone guessing PINs: never the address itself, only a scrambled form of it (a hash) made with a random value that is replaced every day (UTC); of an IPv6 address only its first half is used. These counts are not linked to your account\n\nImproving the shared wine list: when CELLR switches this on, the wines you confirm can count towards CELLR's shared wine list. Your profile then shows it and lets you say no; saying no also removes what was counted."
+      },
+      "why": {
+        "title": "Why we use it",
+        "body": "To give you CELLR: to keep your cellar, share it with your household and the friends you choose, read labels, and answer your questions. The usage notes and AI records help us keep CELLR working, stop abuse and keep the cost of the AI in check.\n\nUnder the GDPR the basis for this is our agreement with you (the terms of use); for sending data to the AI, your consent, which you give for each feature and can withdraw at any time; and, for the usage notes, AI records and PIN attempt counts, our legitimate interest in a service that works, stays safe and stays affordable. We do not use your data for advertising and we do not sell it."
+      },
+      "ai": {
+        "title": "What is sent to the AI (OpenAI)",
+        "body": "CELLR's AI features use OpenAI, an American company, so this data can be processed outside the EU. Before a feature sends anything, CELLR asks you, for each feature separately: you choose “Allow” or “Not now”, and saying no is as easy as saying yes. Without your consent nothing is sent for that feature: you fill wines in yourself, and the Sommelier still answers, straight from your cellar. Your choice is yours alone; the others in your household choose for themselves. You can withdraw it at any time in Profile, under “The AI”; from then on nothing is sent for that feature. When what a feature sends changes, CELLR asks you again.\n\nWine recognition and wine information:\n- the label photo you take or choose for a scan\n- the photo of a bottle in a shop, for a purchase check\n- for a wine profile or a value estimate: the wine's producer, name, vintage, type, region, country and appellation as filled in, your currency and language, and for a profile only your household sees, what your household paid on average per bottle; for these OpenAI also searches the web\n\nThe Sommelier:\n- your question, the conversation so far and the language to answer in\n- your household's cellar: the wines and vintages, how many bottles, ratings and favourites, your storage places (the names you gave them, their kind, size and free places) and where in them the bottles lie, when to drink them, and how many bottles are kept for an occasion and for which date, but not what the occasion is called\n- your taste, from your ratings and what you said you like, and what you add yourself, such as a budget, guests or a menu\n- no prices you paid\n\nCELLR does not add your account details, such as your name, your e-mail address or your account id. A photo goes with all that is in it, and what you type in a question or in the name of a place goes as you typed it.\n\nSome devices first read the label's text on the device itself. That text goes to CELLR's server to look the wine up in CELLR's own wine list; it is not sent to OpenAI.\n\nHow long OpenAI keeps what it receives, and what it may do with it, is set by OpenAI's terms for its API, not by CELLR."
+      },
+      "recipients": {
+        "title": "Who else receives your data",
+        "body": "CELLR uses these services to run:\n- Supabase: the database, sign-in and photo storage. Everything you keep in CELLR is stored there.\n- Vercel: hosts the app; its server runs in Frankfurt, Germany.\n- OpenAI: the AI features you allow, as described above.\n- Resend: sends the e-mails with your sign-in code, so it receives your e-mail address.\n- The push services of Google, Mozilla, Apple and Microsoft: they deliver reminders to your browser if you switch them on. The message, for example the name of a wine to drink, is encrypted for your device.\n\nWe do not use analytics, advertising or tracking services from other companies."
+      },
+      "sees": {
+        "title": "Who in CELLR sees what",
+        "body": "- The people in your household see its cellars, bottles, photos, wishlist and tastings, tasting notes included, and your name and profile picture.\n- Friends you accept see what your sharing settings allow. Unless you change them, friends see your ratings with their notes and a summary of your taste, but not your cellar.\n- Reviews you publish are shown to other signed-in CELLR users, with your name.\n- The people who run CELLR can see label photos and photos offered to the shared library in their admin tools, to keep the wine list right, and they read the feedback you send.\n\nNobody else in your household sees your Sommelier conversations, your taste preferences, your PIN or your e-mail address."
+      },
+      "device": {
+        "title": "Cookies and storage on your device",
+        "body": "CELLR stores only what it needs to work. There are no advertising or analytics cookies.\n- Sign-in cookies keep you signed in.\n- Cookies remember your language, your light or dark theme and how you view your cellar, for a year.\n- Your browser remembers the e-mail address you last signed in with and whether it has a PIN, so signing in again is quicker.\n- An unfinished batch scan is kept in your browser so you can pick it up again: 7 days after you last touched it, 14 days at most."
+      },
+      "retention": {
+        "title": "How long we keep it",
+        "body": "- Your account, cellar, photos, tastings and everything else you added: until you delete them or your account.\n- Sommelier conversations: deleted 7 days after you last used them; at most the newest 100 messages are kept.\n- What the AI read from a label photo (producer, wine and type), kept to link a scan to the wine you then confirm: at most 24 hours.\n- An unfinished batch scan on the server: 7 days while it is open; its readings go when it closes, the rest 30 days later.\n- Your choices about the AI: until you delete your account, also after you withdraw one, as the record of what you chose.\n- PIN attempts per internet address: about a day. Each count, in its scrambled form, is deleted at most about 25 hours after the attempt, and each day's random value within about an hour after that day (UTC) ends; from then on no count can be linked to an address.\n- Usage notes, AI task records and feedback: until you delete your account. There is no shorter limit yet.\n- Backups: our database host keeps a daily backup for 7 days, so deleted data can remain in a backup that long. The team also keeps encrypted backup copies of the photos; how long those are kept is not fixed yet."
+      },
+      "deletion": {
+        "title": "Deleting your account",
+        "body": "In CELLR, go to Profile, choose “Delete my account…” and type your e-mail address to confirm. It happens straight away.\n\nWhat is deleted:\n- your sign-in, profile, profile picture and PIN, and your choices about the AI\n- your tastings, also those in a household you share\n- your Sommelier conversations, taste preferences, favourites, friends, recommendations, published reviews and feedback\n- your usage notes and AI task records\n- every household you were the only member of, with all its bottles and photos\n- the bottle photos you offered to the shared library\n\nWhat stays in a household you share with others: the bottles you added, with their notes, prices and places, and their photos; the wishlist, the cellars and the wines you created; wine profiles and value estimates. They belong to the household and stay there, without your name. A bottle picture that CELLR made from your photo and published in the shared wine list also stays, without your name.\n\nIf you are the only owner of a household that still has other members, CELLR first asks you to remove them or to delete the household.\n\nIf you can no longer sign in, write to the e-mail address at the top of this page."
+      },
+      "rights": {
+        "title": "Your rights",
+        "body": "You may ask to see the data we keep about you, to correct it, to have it deleted, to receive it in a file, and to object to or limit its use. Much of this you can do yourself: change your name and picture in Profile, withdraw your consent for an AI feature under “The AI” in Profile, delete bottles and tastings, and choose “Download my data” in Profile for a file with your active household's places, bottles, tastings, favourites and wishlist. For anything else, write to the e-mail address at the top of this page.\n\nIf you think we handle your data wrongly, please tell us. You can also complain to a data protection authority; in the Netherlands that is the Autoriteit Persoonsgegevens."
+      },
+      "changes": {
+        "title": "Changes",
+        "body": "When this text changes, the date at the top changes with it."
+      }
+    },
+    "terms": {
+      "title": "Terms of use",
+      "intro": "These terms apply when you use CELLR. By using CELLR you agree to them.",
+      "what": {
+        "title": "What CELLR is",
+        "body": "CELLR helps you keep track of your wine: what you have, where it is, when to drink it and what you thought of it, alone or with your household. CELLR is still being built and is invite-only for now. Features can change, be switched off or contain mistakes. CELLR is free to use at the moment."
+      },
+      "account": {
+        "title": "Your account",
+        "body": "You sign in with your e-mail address and a code we send to it, or with a PIN you set. Keep your e-mail account safe: whoever can read it can sign in to CELLR. An account is for one person. You must be 18 or older to use CELLR."
+      },
+      "content": {
+        "title": "What you put in",
+        "body": "What you add stays yours. You allow us to store it, show it to the people you share it with (your household, and friends as your settings allow) and process it for the features you use, as the privacy policy describes.\n\nOnly add what you are allowed to share; for example, no photos of other people without their permission. What you add to a shared household belongs to that household too, and stays there if you leave."
+      },
+      "ai": {
+        "title": "AI answers can be wrong",
+        "body": "Label readings, wine profiles, drinking windows, value estimates and the Sommelier's advice are made by AI from incomplete information. Check what matters before you rely on it, for example before you buy, sell or insure a bottle. A value estimate is not an appraisal. The AI features work only after you allow them, for each feature, and you can withdraw that at any time in Profile; what they send is in the privacy policy."
+      },
+      "drinking": {
+        "title": "Drink responsibly",
+        "body": "CELLR is about enjoying wine, not about drinking more. Never drink and drive. If alcohol is a problem for you or someone close to you, ask for help."
+      },
+      "service": {
+        "title": "Using CELLR fairly",
+        "body": "Do not misuse CELLR: do not try to reach other people's data, do not use it automatically or in bulk, do not overload it and do not add unlawful content. We may limit or end the access of anyone who does.\n\nWe work to keep CELLR available and your data safe, but we cannot promise that it is always available or free of mistakes. Keep your own copy of what matters to you (“Download my data” in Profile). As far as the law allows, we are not liable for indirect damage, such as a decision based on a wrong value estimate."
+      },
+      "ending": {
+        "title": "Stopping",
+        "body": "You can stop at any time and delete your account in Profile; the privacy policy says what that removes. We may end an account that breaks these terms."
+      },
+      "changes": {
+        "title": "Changes and questions",
+        "body": "When these terms change, the date at the top changes with it. Questions: write to the e-mail address at the top of this page."
+      }
+    },
+    "support": {
+      "title": "Support",
+      "intro": "Help with CELLR, and how to reach the people who run it.",
+      "contact": {
+        "title": "Contact",
+        "body": "Write to the e-mail address at the top of this page. Tell us what you were doing, what you expected and what happened, and which device and browser you use. Never send your sign-in code or PIN. You can also send feedback from Profile in the app."
+      },
+      "signIn": {
+        "title": "Signing in",
+        "body": "CELLR e-mails you a code to sign in. No code? Check your spam folder and wait a minute before you ask for a new one.\n\nCELLR is invite-only for now: if your address is not on the list yet, you cannot sign up.\n\nWith a PIN, five wrong tries switch the PIN off. Then sign in with an e-mail code, and set a new PIN in Profile if you want one."
+      },
+      "delete": {
+        "title": "Deleting your account",
+        "body": "In Profile, choose “Delete my account…” and type your e-mail address to confirm. Your account is deleted straight away. If you are the only owner of a household that still has other members, first remove them or delete the household.\n\nWhat is deleted and what stays in a household you share is in the privacy policy. If you can no longer sign in, write to us from the e-mail address of your account."
+      },
+      "export": {
+        "title": "Downloading your data",
+        "body": "In Profile, “Download my data” gives you a file with your active household's places, bottles, tastings, favourites and wishlist."
+      },
+      "privacy": {
+        "title": "Privacy",
+        "body": "What CELLR keeps and who receives it is in the privacy policy. Questions about your data go to the same e-mail address."
+      }
+    }
   }
 }

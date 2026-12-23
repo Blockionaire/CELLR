@@ -232,15 +232,17 @@ export function createApiClient(options: {
     payload: Payload,
     outer?: AbortSignal,
   ): Promise<Answer> => {
+    // From the same session state as the token, looked up by the token itself: a token and a person of two
+    // different accounts are never sent together. A session that can name its person and does not know this token
+    // has moved on (signed out, or someone else signed in): the request is not sent at all, never sent unnamed.
+    const person = session.person?.(accessToken) ?? null;
+    if (session.person && person === null) throw new SignedOutError();
     const { signal, done } = deadline(timeoutMs, outer);
     const headers: Record<string, string> = {
       accept: "application/json",
       authorization: bearer(accessToken),
       ...CONSENT_AWARE,
     };
-    // From the same session state as the token, looked up by the token itself: a token and a person of two
-    // different accounts are never sent together.
-    const person = session.person?.(accessToken) ?? null;
     if (person !== null) headers[CLIENT_PERSON_HEADER] = person;
     if (payload.kind === "json") headers["content-type"] = "application/json";
     if (payload.kind === "bytes") {

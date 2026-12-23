@@ -646,6 +646,60 @@ describe("the person header (H5)", () => {
     expect(onPersonChanged).toHaveBeenCalledWith("user-a");
   });
 
+  it("after a PERSON_CHANGED the next requests are still named: the header never stops (the web's gap)", async () => {
+    const session = realSession(vi.fn());
+    await session.adopt(tokens(1));
+    const fetch = vi
+      .fn<Fetch>()
+      .mockResolvedValueOnce(jsonResponse(409, OTHER_PERSON))
+      .mockResolvedValue(jsonResponse(200, {}));
+    const api = createApiClient({ baseUrl: BASE, session, fetch, onPersonChanged: vi.fn() });
+    await expect(api.post("/scans", {})).rejects.toBeInstanceOf(PersonChangedError);
+    await api.post("/scans", {});
+    await api.get("/me");
+    expect(fetch.mock.calls.map((_, i) => sentHeaders(fetch, i)[CLIENT_PERSON_HEADER])).toEqual([
+      "user-a",
+      "user-a",
+      "user-a",
+    ]);
+  });
+
+  it("a session that cannot name the person of its token sends nothing at all, never a request without the header", async () => {
+    const fetch = vi.fn<Fetch>(async () => jsonResponse(200, {}));
+    const session = { ...fakeSession(), person: () => null };
+    const api = createApiClient({ baseUrl: BASE, session, fetch });
+    await expect(api.post("/scans", {})).rejects.toBeInstanceOf(SignedOutError);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("while an account switch is handled no request goes out unnamed: each is the old person's, the new one's, or none", async () => {
+    const session = realSession(vi.fn());
+    await session.adopt(tokens(1));
+    const answer = deferred<Response>();
+    const fetch = vi
+      .fn<Fetch>()
+      .mockImplementationOnce(() => answer.promise)
+      .mockResolvedValue(jsonResponse(200, {}));
+    const api = createApiClient({ baseUrl: BASE, session, fetch });
+    const first = api.get("/me");
+    const switching = session.adopt(tokens(9, { accessToken: "access-b", userId: "user-b" }));
+    const during = api.get("/cellar").catch((error: unknown) => error);
+    await switching;
+    answer.resolve(jsonResponse(200, {}));
+    await first.catch(() => undefined);
+    await during;
+    await api.get("/home");
+    for (let i = 0; i < fetch.mock.calls.length; i += 1) {
+      const sent = sentHeaders(fetch, i);
+      expect([sent.authorization, sent[CLIENT_PERSON_HEADER]]).toEqual(
+        sent.authorization === "Bearer access-b"
+          ? ["Bearer access-b", "user-b"]
+          : ["Bearer access-1", "user-a"],
+      );
+    }
+    expect(sentHeaders(fetch, fetch.mock.calls.length - 1)[CLIENT_PERSON_HEADER]).toBe("user-b");
+  });
+
   it("another 409 is an ordinary conflict, also one with the old sentence: only the code counts", async () => {
     const onPersonChanged = vi.fn();
     const fetch = vi.fn<Fetch>(async () =>

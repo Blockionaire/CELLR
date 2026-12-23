@@ -6,6 +6,7 @@ import {
   type HouseholdDetail,
   type HouseholdSummary,
   type KnownKey,
+  type Me,
 } from "@cellr/domain";
 
 /**
@@ -71,6 +72,18 @@ export function leaveBlock(
   const owners = detail.members.filter((m) => m.role === "owner");
   if (detail.role === "owner" && owners.length <= 1) return "lastOwner";
   return null;
+}
+
+/**
+ * Whether the active household still has to be settled, seen from a household that is gone (left or deleted): the
+ * server forgot my active household while others remain (`me()` answers none), or it still names the gone one. Then
+ * the gone screen offers to finish that (cache.ts `settleActive`) instead of only Back: the removal went through,
+ * but its settling did not, and the screen that remembered it may have started again since.
+ */
+export function needsSettling(me: Me | undefined, goneId: string): boolean {
+  if (!me) return false;
+  if (me.activeHouseholdId === goneId) return true;
+  return me.activeHouseholdId === null && me.households.length > 0;
 }
 
 /** Deleting a household asks for its name, typed exactly (the web's `DeleteSheet`). */

@@ -32,6 +32,7 @@
   "household": {
     "goneTitle": "Dit huishouden is er niet meer",
     "goneBody": "Het is verwijderd, of je zit er niet meer in.",
+    "settleBody": "Het openen van een van je andere huishoudens is niet afgerond. Probeer het opnieuw om het af te ronden.",
     "removeHint": "Verwijdert {name} uit dit huishouden, nadat je het bevestigt",
     "removed": "{name} is verwijderd.",
     "left": "Je hebt {household} verlaten.",

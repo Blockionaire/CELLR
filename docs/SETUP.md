@@ -199,7 +199,9 @@ The free **Hobby** plan is meant for personal, non-commercial use, which fits a 
    what keeps strangers out. To look at a Preview on your phone, sign in to Vercel there, then sign in to CELLR
    with your **staging** account: a Preview runs on staging and says so with a "Staging" pill on every page
    (`docs/review-environment/PREVIEW-ISOLATION.md` §7). In _Settings → Git_, keep **Git Fork Protection** on.
-6. Push to the branch (or merge to `main`). Preview builds appear under _Deployments_; open the URL.
+6. Merge to `main`: Production deploys. Preview builds of other branches are switched off (2026-12-23, see Vercel in
+   `docs/TOOLS.md`): each one counts towards the free plan's daily deployments, and when those are used up `main` does
+   not deploy either. If you switch them on, builds appear under _Deployments_; open the URL.
 
 ## 6. First run — and installing it on your phone
 
@@ -293,6 +295,23 @@ file in the repository.**
    the home screen (Share → Add to Home Screen) and opened from there. Each phone is switched on by itself.
 
 Without these settings the Reminders card simply does not appear; Home still shows which wines are at their best.
+
+### Privacy policy, terms and support pages
+
+`/privacy`, `/terms` and `/support` are public (no sign-in) and linked from the sign-in page and Profile, in Dutch
+and English (`?lang=nl` or `?lang=en` picks one). Who runs CELLR is read from three server-only variables, set in
+Vercel and never written in the repository:
+
+| Name                       | Value                                                                          |
+| -------------------------- | ------------------------------------------------------------------------------ |
+| `CELLR_LEGAL_NAME`         | the person or business responsible for CELLR and its data                      |
+| `CELLR_CONTACT_EMAIL`      | the address for support, privacy questions and account deletion requests       |
+| `CELLR_LEGAL_REGISTRATION` | optional: a business registration number, such as a Chamber of Commerce number |
+
+While the name or the e-mail address is missing, the pages carry a "Draft" notice and ask search engines not to index
+them. The registration number is left out while it is not set. Only the name and the contact e-mail are shown
+publicly: no postal address and no phone number on the website (the owner's decision, 2026-12-23).
+The texts are in `apps/web/messages/{en,nl}.json` (`legal`); they have not been reviewed by a lawyer.
 
 ### Bringing your old Wijnkelder cellar over
 

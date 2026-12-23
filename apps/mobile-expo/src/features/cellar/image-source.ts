@@ -1,4 +1,9 @@
-import { bottleArtUrl, type BottleArtRef, type ImageRef } from "@cellr/domain";
+import {
+  bottleArtUrl,
+  CLIENT_PERSON_HEADER,
+  type BottleArtRef,
+  type ImageRef,
+} from "@cellr/domain";
 import { bearer, CONSENT_AWARE } from "../../api/client";
 
 /**
@@ -19,14 +24,27 @@ export interface PictureSource {
   aspect: number | null;
 }
 
+/**
+ * The access token for picture requests together with the person whose session it is (session.ts `person`), read
+ * at the same moment: a picture request names its person like every other request (the person header).
+ */
+export interface PictureToken {
+  value: string;
+  person: string;
+}
+
 export function pictureSource(
   wine: { image: ImageRef | null; art?: BottleArtRef | null },
   size: "thumb" | "photo",
   base: string,
-  accessToken: string | null,
+  accessToken: PictureToken | null,
 ): PictureSource | null {
   if (!accessToken) return null;
-  const headers = { authorization: bearer(accessToken), ...CONSENT_AWARE };
+  const headers = {
+    authorization: bearer(accessToken.value),
+    ...CONSENT_AWARE,
+    [CLIENT_PERSON_HEADER]: accessToken.person,
+  };
   if (wine.art)
     return {
       uri: `${base}${bottleArtUrl(wine.art.id)}`,
