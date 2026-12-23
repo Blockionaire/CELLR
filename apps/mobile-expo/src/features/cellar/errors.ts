@@ -25,14 +25,8 @@ export function checkText(message: string | undefined): ErrorText {
   return known ? { key: `known.${known}` } : { key: "VALIDATION" };
 }
 
-/**
- * Whether a failed WRITE may still have happened on the server: no answer came (`NETWORK`, which the client also
- * uses for a success whose body was cut off), or the server failed half-way (`INTERNAL`). Anything else is a
- * definite "no", and nothing was changed.
- */
-export function mayHaveHappened(error: unknown): boolean {
-  return error instanceof ApiError && (error.code === "NETWORK" || error.code === "INTERNAL");
-}
+/** Whether a failed WRITE may still have happened on the server: the one write runner's rule, kept at this path. */
+export { mayHaveHappened } from "../../api/write-runner";
 
 /** The server's sentence for this error, as the domain knows it, or null. */
 export function knownOf(error: unknown): KnownKey | null {

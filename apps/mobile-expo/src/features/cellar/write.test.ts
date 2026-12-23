@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../api/client";
+import { SessionEndedError, SignedOutError } from "../../auth/tokens";
 import { deferred, settle } from "../../test/fakes";
 import { createWriteRunner, type WriteState } from "./write";
 
@@ -73,6 +74,20 @@ describe("one write, tried by the person", () => {
     expect(await runner.run(() => Promise.reject(refused()), already)).toMatchObject({
       status: "failed",
       uncertain: false,
+    });
+  });
+
+  it("shows nothing of a write whose session ended or changed hands while it was on its way", async () => {
+    const changes: WriteState<string>[] = [];
+    const runner = createWriteRunner<string>((s) => changes.push(s));
+    await runner.run(() => Promise.reject(lost())); // "may have gone through", for the person before
+    expect(await runner.run(() => Promise.reject(new SignedOutError()))).toEqual({
+      status: "idle",
+    });
+    expect(runner.state()).toEqual({ status: "idle" });
+    expect(changes.at(-1)).toEqual({ status: "idle" });
+    expect(await runner.run(() => Promise.reject(new SessionEndedError()), already)).toEqual({
+      status: "idle",
     });
   });
 
