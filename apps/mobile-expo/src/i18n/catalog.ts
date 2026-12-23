@@ -1,5 +1,7 @@
 import addEn from "./messages/mobile/add.en.json";
 import addNl from "./messages/mobile/add.nl.json";
+import batchEn from "./messages/mobile/batch.en.json";
+import batchNl from "./messages/mobile/batch.nl.json";
 import cellarEn from "./messages/mobile/cellar.en.json";
 import cellarNl from "./messages/mobile/cellar.nl.json";
 import consentEn from "./messages/mobile/consent.en.json";
@@ -34,6 +36,7 @@ import type { Locale } from "./locale";
  *   home        Home (WP7)                      onboarding  Onboarding (WP7)
  *   profile     Profile and account (WP8)       security  PIN sign-in and security (WP1)
  *   consent     AI consent (WP3)                mine      Wishlist, my ratings, taste profile, Insights
+ *   batch       Scanning several bottles in a row
  *
  * Both languages of an area hold the same keys (catalog.test.ts). The app's own files write its name as "{app}",
  * which is APP_NAME here, before any message is read.
@@ -54,6 +57,7 @@ const en = {
     onboarding: onboardingEn,
     cellar: cellarEn,
     add: addEn,
+    batch: batchEn,
     places: placesEn,
     profile: profileEn,
     security: securityEn,
@@ -72,6 +76,7 @@ const nl: Messages = {
     onboarding: onboardingNl,
     cellar: cellarNl,
     add: addNl,
+    batch: batchNl,
     places: placesNl,
     profile: profileNl,
     security: securityNl,

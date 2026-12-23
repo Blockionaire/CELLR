@@ -63,6 +63,7 @@ import { fetchPinStatus, savePin } from "./features/security/api";
 import { createScanFlow, type Camera } from "./scan/flow";
 import { bindScanToScope, scopeOf } from "./scan/scope";
 import { createPhotoFileRegistry } from "./scan/photo-files";
+import { createBatchStore } from "./scan/batch";
 import { createScanStore } from "./scan/store";
 import { fakeCellr, type FakeCellr } from "./test/fake-cellr";
 import {
@@ -145,7 +146,14 @@ function launch(
     store,
     refresh,
     now: () => 5_000,
-    cleaners: wipeCleaners({ queryClient, scans, photoFiles, imageCache, unsureWithdrawals }),
+    cleaners: wipeCleaners({
+      queryClient,
+      scans,
+      batches: createBatchStore(),
+      photoFiles,
+      imageCache,
+      unsureWithdrawals,
+    }),
   });
   const network = vi.fn<Fetch>((input, init) => server.fetch(input, init));
   const { fetch, faults } = withWriteFaults(network);

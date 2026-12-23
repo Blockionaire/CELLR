@@ -101,6 +101,11 @@ export interface BatchItem {
   fields: DraftFields;
   editingNew: boolean;
   year: number | null;
+  /**
+   * The vintage is decided: a year, or non-vintage, as the label says it or the person set it. A missing year is never
+   * guessed: such a photo is not saved until the person gives one (or says NV), as in the single scan.
+   */
+  vintageSet: boolean;
   /** How many bottles this photo stands for by itself: 1 to MAX_BOTTLES_PER_ADD. */
   quantity: number;
   /** Per bottle, in the household's currency; null when not given. */
@@ -173,10 +178,15 @@ const target = (batch: Batch, item: BatchItem): BatchItem | null =>
 export function effective(
   batch: Batch,
   item: BatchItem,
-): { choice: WineChoice | null; year: number | null; wineId: string | null } {
+): { choice: WineChoice | null; year: number | null; vintageSet: boolean; wineId: string | null } {
   const into = target(batch, item);
-  if (into) return { choice: into.choice, year: into.year, wineId: item.wineId ?? into.wineId };
-  return { choice: item.choice, year: item.year, wineId: item.wineId };
+  const from = into ?? item;
+  return {
+    choice: from.choice,
+    year: from.year,
+    vintageSet: from.vintageSet,
+    wineId: item.wineId ?? into?.wineId ?? null,
+  };
 }
 
 /** A reading that needs no decision: a wine chosen, nothing hard to read, a vintage decided. */
@@ -184,7 +194,7 @@ function confident(item: BatchItem): boolean {
   const r = item.result;
   if (!r || !item.choice || r.outcome === "unread" || r.outcome === "choose") return false;
   if (r.facts && Object.values(r.facts.confidence).includes("low")) return false;
-  return item.year !== null || r.facts?.nonVintage === true;
+  return item.vintageSet;
 }
 
 export function stateOf(batch: Batch, item: BatchItem): ItemState {
@@ -223,11 +233,7 @@ export function sameWineAs(batch: Batch, item: BatchItem): BatchItem | null {
   return (
     batch.items.find(
       (i) =>
-        i.n < item.n &&
-        !i.dropped &&
-        !i.mergedInto &&
-        i.read === "read" &&
-        wineKeyOf(i) === key,
+        i.n < item.n && !i.dropped && !i.mergedInto && i.read === "read" && wineKeyOf(i) === key,
     ) ?? null
   );
 }
@@ -274,7 +280,8 @@ export function savable(batch: Batch, item: BatchItem): boolean {
     return false;
   const into = target(batch, item);
   if (item.mergedInto && (!into || into.dropped)) return false;
-  return effective(batch, item).choice !== null;
+  const wine = effective(batch, item);
+  return wine.choice !== null && wine.vintageSet;
 }
 
 export interface BatchSummary {
@@ -308,8 +315,7 @@ export function summaryOf(batch: Batch): BatchSummary {
       (i) => !i.saved && !i.mayHaveSaved && !i.dropped && i.saveAttempts > 0 && i.saveError,
     ).length,
     notAdded: batch.items.filter(
-      (i) =>
-        !i.saved && !i.mayHaveSaved && !i.dropped && !(i.saveAttempts > 0 && i.saveError),
+      (i) => !i.saved && !i.mayHaveSaved && !i.dropped && !(i.saveAttempts > 0 && i.saveError),
     ).length,
     dropped: batch.items.filter((i) => i.dropped && !i.saved && !i.mayHaveSaved).length,
   };
@@ -545,6 +551,7 @@ export function createBatchFlow(deps: {
       fields: review.start,
       editingNew: review.startsNew,
       year: yearOf(result.facts),
+      vintageSet: yearOf(result.facts) !== null || result.facts?.nonVintage === true,
     });
     void releasePhoto(batch, key);
   }
@@ -763,6 +770,7 @@ export function createBatchFlow(deps: {
         fields: EMPTY_FIELDS,
         editingNew: false,
         year: null,
+        vintageSet: false,
         quantity: 1,
         priceCents: null,
         purchasedAt: null,
@@ -789,6 +797,7 @@ export function createBatchFlow(deps: {
         result: null,
         readError: null,
         choice: null,
+        vintageSet: false,
         mergedInto: null,
       });
       // photos that followed this one's wine stand on their own again
@@ -829,7 +838,7 @@ export function createBatchFlow(deps: {
     setYear(key, year) {
       edit(key, () => {
         const parsed = VintageYearSchema.safeParse(year);
-        return parsed.success ? { year: parsed.data } : null;
+        return parsed.success ? { year: parsed.data, vintageSet: true } : null;
       });
     },
 

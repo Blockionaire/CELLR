@@ -18,15 +18,11 @@ import { whereLabel } from "../places/copy";
 import { useRacks, useText } from "../places/hooks";
 import { PlacePicker } from "../places/place-picker";
 import { LoadFailed, useOffline } from "../places/states";
-import { moveFailure, spotTakenMeanwhile } from "../places/writes";
-import {
-  addErrorText,
-  cameraDenied,
-  leaveLabel,
-  savedWine,
-  startNotice,
-  type Translate,
-} from "./copy";
+import type { Spot } from "../../api/bottles";
+import { addErrorText, cameraDenied, leaveLabel, startNotice, type Translate } from "./copy";
+import { CountPriceDate } from "./count-price-date";
+import { checkDetails, EMPTY_DETAILS, type DetailsProblem, type DetailsText } from "./details";
+import { spotTaken } from "./manual";
 import { AddedDone } from "./done";
 import { useAddScope, useMounted, type AddScope } from "./hooks";
 import { ScanReview } from "./scan-review";
@@ -54,6 +50,12 @@ function Scanner({ scope }: { scope: AddScope }) {
   const { runtime, userId, householdId } = scope;
   const [notice, setNotice] = useState<StartResult | null>(null);
   const stored = useSyncExternalStore(runtime.scans.subscribe, runtime.scans.get);
+  const batch = useSyncExternalStore(runtime.batches.subscribe, runtime.batches.get);
+  // A batch of this person and household still open (scan/batch.ts): offered to go on with, never anyone else's.
+  const batchPhotos =
+    batch && batch.userId === userId && batch.householdId === householdId
+      ? batch.items.filter((i) => !i.dropped).length
+      : 0;
   // Never anyone else's, nor another household's (scan/scope.ts drops those; this keeps them off screen meanwhile).
   const draft =
     stored &&
@@ -100,6 +102,7 @@ function Scanner({ scope }: { scope: AddScope }) {
         {draft ? (
           <Draft
             draft={draft}
+            key={draft.id}
             onAnother={() => void start("camera")}
             onCellar={() => void toCellar()}
             onClose={() => void done()}
@@ -110,7 +113,9 @@ function Scanner({ scope }: { scope: AddScope }) {
           <Loading label={t("common.loading")} />
         ) : (
           <Start
+            batchPhotos={batchPhotos}
             disabled={householdId === null}
+            onBatch={() => router.replace("/scan-batch")}
             onByHand={() => router.replace("/add")}
             onStart={(source) => void start(source)}
             t={t}
@@ -143,11 +148,17 @@ function StartNotice({ result, t }: { result: StartResult; t: Translate }) {
 function Start({
   onStart,
   onByHand,
+  onBatch,
+  batchPhotos,
   disabled,
   t,
 }: {
   onStart: (source: PhotoSource) => void;
   onByHand: () => void;
+  /** Scanning several bottles in a row (features/add/batch-screen.tsx). */
+  onBatch: () => void;
+  /** Photos of a batch still open: then it is gone on with, not started anew. */
+  batchPhotos: number;
   disabled: boolean;
   t: Translate;
 }) {
@@ -179,6 +190,18 @@ function Start({
         {t("mobile.add.scan.one")}
       </Text>
       <Button
+        accessibilityHint={t("mobile.batch.entryHint")}
+        disabled={disabled}
+        icon="square.stack.3d.up"
+        kind="secondary"
+        label={
+          batchPhotos > 0
+            ? t("mobile.batch.continue", { count: batchPhotos })
+            : t("mobile.batch.entry")
+        }
+        onPress={onBatch}
+      />
+      <Button
         accessibilityHint={t("mobile.add.byHandHint")}
         kind="quiet"
         label={t("mobile.add.byHand")}
@@ -188,8 +211,8 @@ function Start({
   );
 }
 
-/** The consent prompt of a scan (features/consent): for the person the photo is for. */
-function ScanConsent(props: {
+/** The consent prompt of a scan (features/consent): for the person the photo is for. Also a batch's. */
+export function ScanConsent(props: {
   runtime: Runtime;
   userId: string;
   t: Translate;
@@ -246,11 +269,27 @@ function Draft(props: {
   const { draft, scope, t } = props;
   const flow = scope.runtime.scan;
   const { result } = draft;
-  // "Not placed yet" was chosen after the save: the done state, without a place.
-  const [unplaced, setUnplaced] = useState(false);
+  // How many, their price and date, and where: chosen before the save, as add by hand has them (V1-GAPS item 2).
+  const [details, setDetails] = useState<DetailsText>(EMPTY_DETAILS);
+  const [problem, setProblem] = useState<DetailsProblem | null>(null);
+  /** undefined: not chosen yet; null: not placed yet. */
+  const [place, setPlace] = useState<{ spot: Spot; label: string } | null | undefined>(undefined);
   const errorOf = (error: unknown) => addErrorText(t, error, { offline, locale });
 
-  if (draft.saved && (draft.placed || unplaced))
+  const save = () => {
+    // the vintage is the review's (draft.year); only how many, the price and the date are checked here
+    const checked = checkDetails({ ...details, year: "", nv: true });
+    if (!checked.ok) return setProblem(checked.problem);
+    if (place === undefined) return;
+    void flow.save({
+      quantity: checked.details.quantity,
+      priceCents: checked.details.priceCents,
+      purchasedAt: checked.details.purchasedAt,
+      place,
+    });
+  };
+
+  if (draft.saved)
     return (
       <AddedDone
         anotherLabel={t("scan.another")}
@@ -322,15 +361,38 @@ function Draft(props: {
           flow={flow}
           footer={(vintageReady) => (
             <View style={styles.section}>
+              <Text accessibilityRole="header" variant="title">
+                {t("addBottle.detailsTitle")}
+              </Text>
+              <CountPriceDate
+                currency={scope.household?.currency ?? "EUR"}
+                details={details}
+                onChange={(next) => {
+                  setDetails(next);
+                  setProblem(null);
+                }}
+                problem={problem}
+                t={t}
+              />
+              <SpotChoice
+                draft={draft}
+                onPlace={setPlace}
+                place={place}
+                quantity={details.quantity}
+                scope={scope}
+                t={t}
+              />
               <Button
                 busy={draft.busy === "saving"}
-                disabled={!draft.choice || !vintageReady || draft.busy !== null}
+                disabled={
+                  !draft.choice || !vintageReady || draft.busy !== null || place === undefined
+                }
                 label={
                   draft.attempts > 0
                     ? t("mobile.add.scan.saveAgain")
-                    : t("addBottle.submit", { count: 1 })
+                    : t("addBottle.submit", { count: details.quantity })
                 }
-                onPress={() => void flow.save()}
+                onPress={save}
               />
               {!draft.choice && !draft.editingNew ? (
                 <Text tone="ink2" variant="small">
@@ -365,44 +427,47 @@ function Draft(props: {
           t={t}
         />
       ) : null}
-
-      {draft.saved ? (
-        <>
-          <View accessible style={styles.saved}>
-            <Text variant="title">{t("common.saved")}</Text>
-            <Text>{savedWine(draft.saved)}</Text>
-          </View>
-          <Placement draft={draft} onUnplaced={() => setUnplaced(true)} scope={scope} t={t} />
-        </>
-      ) : null}
     </View>
   );
 }
 
-/** After the save: where the bottle goes, on the real PlacePicker, or "Not placed yet". */
-function Placement({
+/**
+ * Before the save: where the bottles go, on the real PlacePicker (the first on the spot tapped, the others on the
+ * place's next free spots), or "Not placed yet". A spot taken meanwhile (409) is certain: nothing was added; the
+ * places are reloaded and the spot let go, so another is picked.
+ */
+function SpotChoice({
   draft,
   scope,
+  place,
+  onPlace,
+  quantity,
   t,
-  onUnplaced,
 }: {
   draft: ScanDraft;
   scope: AddScope;
+  place: { spot: Spot; label: string } | null | undefined;
+  onPlace: (place: { spot: Spot; label: string } | null | undefined) => void;
+  quantity: number;
   t: Translate;
-  onUnplaced: () => void;
 }) {
   const styles = useStyles();
   const router = useRouter();
   const racks = useRacks(scope);
-  const failure = draft.error && draft.busy === null ? moveFailure(draft.error) : null;
-  // A 409 is certain: someone else took the spot, nothing moved. Reload the places so it shows as taken.
-  const reload = failure === "reload";
+  const taken = draft.error !== null && draft.busy === null && spotTaken(draft.error);
+  const [seenTaken, setSeenTaken] = useState<unknown>(null);
+  if (taken && draft.error !== seenTaken) {
+    // Adjusted while rendering (React's pattern for state that follows a change), once per refusal.
+    setSeenTaken(draft.error);
+    onPlace(undefined);
+  }
   const refetch = racks.refetch;
   useEffect(() => {
-    if (reload) void refetch();
-  }, [reload, refetch]);
+    if (taken) void refetch();
+  }, [taken, refetch]);
 
   const units: RackView["units"] = racks.data?.units ?? [];
+  const unit = place ? (units.find((u) => u.id === place.spot.locationId) ?? null) : null;
   return (
     <View style={styles.section}>
       <Text accessibilityRole="header" variant="title">
@@ -429,31 +494,39 @@ function Placement({
         </Text>
       )}
       <PlacePicker
-        disabled={draft.busy !== null}
-        notPlaced={{ onPick: onUnplaced, label: t("addBottle.notPlaced") }}
-        onPick={(spot, label) => void scope.runtime.scan.place(spot, label)}
+        disabled={draft.busy !== null || uncertain(draft)}
+        notPlaced={{
+          onPick: () => onPlace(null),
+          label: t("addBottle.notPlaced"),
+          selected: place === null,
+        }}
+        onPick={(spot, label) => onPlace({ spot, label })}
         units={units}
       />
-      {draft.busy === "placing" ? <Loading label={t("mobile.add.where.placing")} /> : null}
-      {failure ? (
-        <View accessible style={styles.section}>
-          <Text accessibilityLiveRegion="assertive" tone="danger">
-            {addErrorText(t, draft.error)}
+      {place !== undefined ? (
+        <View style={styles.saved}>
+          <Text accessibilityLiveRegion="polite" weight="medium">
+            {t("mobile.add.where.chosen", {
+              where: place
+                ? whereLabel(t, { unit: place.label, row: place.spot.row, col: place.spot.col })
+                : t("addBottle.notPlaced"),
+            })}
           </Text>
-          <Text tone="ink2" variant="small">
-            {failure === "uncertain"
-              ? t("mobile.add.where.placeUncertain")
-              : spotTakenMeanwhile(draft.error) || reload
-                ? t("mobile.add.where.reloaded")
-                : null}
-          </Text>
+          {place && quantity > 1 ? (
+            <Text tone="ink2" variant="small">
+              {t("addBottle.spotFirst", { count: quantity - 1 })}
+            </Text>
+          ) : null}
+          {place && unit && unit.free < quantity ? (
+            <Text tone="ink2" variant="small">
+              {t("addBottle.notEnough", { free: unit.free, rest: quantity - unit.free })}
+            </Text>
+          ) : null}
         </View>
       ) : null}
-      {draft.placed ? (
-        <Text>
-          {t("mobile.add.where.placed", {
-            where: whereLabel(t, { unit: draft.placed.label, ...draft.placed.spot }),
-          })}
+      {taken ? (
+        <Text tone="ink2" variant="small">
+          {t("mobile.add.where.reloaded")}
         </Text>
       ) : null}
     </View>

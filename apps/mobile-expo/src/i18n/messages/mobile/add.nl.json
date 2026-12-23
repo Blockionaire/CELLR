@@ -9,7 +9,7 @@
   },
   "scan": {
     "pending": "De vorige fles is misschien al bewaard. Rond die scan eerst af of gooi hem weg.",
-    "one": "Eén fles per scan. Meer van dezelfde wijn? Voeg ze met de hand toe.",
+    "one": "Na de scan geef je aan hoeveel flessen van de wijn, wat ze kostten en waar ze heen gaan. Meerdere verschillende wijnen? Scan ze achter elkaar.",
     "saveAgain": "Opnieuw bewaren",
     "discard": "Deze scan weggooien",
     "discardTitle": "Deze scan weggooien?",

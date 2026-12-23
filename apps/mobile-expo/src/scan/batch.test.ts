@@ -5,11 +5,13 @@ import {
   type ScanResult,
   type WineSummary,
 } from "@cellr/domain";
+import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError, PersonChangedError, type ApiClient, type RequestOptions } from "../api/client";
 import type { MultipartBody } from "../api/multipart";
 import type { LocalPhoto } from "../api/scan";
-import { deferred, fakeFiles } from "../test/fakes";
+import { deferred, fakeFiles, fakeWipeParts } from "../test/fakes";
+import { wipeCleaners } from "../wipe";
 import {
   canReadAgain,
   countOf,
@@ -160,8 +162,10 @@ function fakeApi() {
     api,
     calls,
     handlers,
-    scans: () => calls.filter((c) => c.path === "/scans").map((c) => c.body as Record<string, string>),
-    adds: () => calls.filter((c) => c.path === "/bottles").map((c) => c.body as Record<string, unknown>),
+    scans: () =>
+      calls.filter((c) => c.path === "/scans").map((c) => c.body as Record<string, string>),
+    adds: () =>
+      calls.filter((c) => c.path === "/bottles").map((c) => c.body as Record<string, unknown>),
     nextGeneration: () => (generation += 1),
   };
 }
@@ -772,5 +776,45 @@ describe("saving everything once", () => {
     await ctx.flow.save();
     expect(ctx.adds()).toHaveLength(0);
     expect(ctx.store.get()).toBeNull();
+  });
+});
+
+describe("a missing year is never guessed", () => {
+  it("does not save a photo whose vintage is not decided until the person gives one, or says NV", async () => {
+    const ctx = setup();
+    ctx.handlers.scan = async () =>
+      ({ ...found(), facts: facts({ year: null }) }) as unknown as ScanResult;
+    await ctx.shoot(2);
+    expect(stateOf(ctx.batch(), ctx.item(1))).toBe("check");
+    ctx.flow.merge(ctx.item(2).key);
+    await ctx.flow.save();
+    expect(ctx.adds()).toHaveLength(0);
+    ctx.flow.setYear(ctx.item(1).key, null); // NV, said by the person
+    await ctx.flow.save();
+    expect(ctx.adds().map((a) => [a.idempotencyKey, a.year])).toEqual([
+      [key(1), null],
+      [key(2), null],
+    ]);
+  });
+});
+
+describe("the wipe list", () => {
+  it("clears the batch on every wipe (sign-out, a session that ends), with the photo files", async () => {
+    const wipe = fakeWipeParts(new QueryClient());
+    const batches = createBatchStore();
+    batches.set({
+      id: 1,
+      userId: "user-a",
+      householdId: HOME,
+      sessionId: SESSION,
+      items: [],
+      counter: 0,
+      limit: 20,
+      place: null,
+      stop: null,
+      saving: false,
+    });
+    for (const clean of wipeCleaners({ ...wipe.parts, batches })) await clean();
+    expect(batches.get()).toBeNull();
   });
 });
