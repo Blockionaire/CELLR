@@ -25,7 +25,7 @@ export function createSafetyService(repo: SafetyRepository) {
     async report(report: ContentReport): Promise<{ ok: true }> {
       const done = await repo.report(report);
       if (done === "missing") throw new DomainError("INTERNAL", NOT_READY);
-      if (!done) throw new DomainError("NOT_FOUND", "There is nothing there to report (any more).");
+      if (!done) throw new DomainError("NOT_FOUND");
       return { ok: true };
     },
   };

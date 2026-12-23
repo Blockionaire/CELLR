@@ -362,6 +362,6 @@ test.describe("blocking and reporting", () => {
     const refused = (
       await call<{ error: { message: string } }>("put", "/me/handle", { handle: "klootzak" }, 422)
     ).body;
-    expect(refused.error.message).toBe("Choose a different name: this one can offend people.");
+    expect(refused.error.message).toBe("Some of these words can offend people. Choose others.");
   });
 });

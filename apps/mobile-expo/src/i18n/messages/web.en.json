@@ -398,9 +398,7 @@
       "pushDeviceLimit": "Notifications are already on for ten devices. Turn them off on one of them first.",
       "bottlePhotoRoles": "Bottle photos need one front photo, and at most one back and one extra view.",
       "addedAndGone": "These bottles were already added, and they are no longer in the cellar.",
-      "nameObjectionable": "Choose a different name: this one can offend people.",
-      "textObjectionable": "There are words in it that can offend people. Change them and try again.",
-      "reportGone": "There is nothing there to report (any more)."
+      "offensiveWords": "Some of these words can offend people. Choose others."
     },
     "limit": {
       "until": "You've reached the limit of {max} {what} an hour. You can go on at {time}. Everything you did so far is kept.",

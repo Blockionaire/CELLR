@@ -1088,9 +1088,7 @@
       "pushDeviceLimit": "Notifications are already on for ten devices. Turn them off on one of them first.",
       "bottlePhotoRoles": "Bottle photos need one front photo, and at most one back and one extra view.",
       "addedAndGone": "These bottles were already added, and they are no longer in the cellar.",
-      "nameObjectionable": "Choose a different name: this one can offend people.",
-      "textObjectionable": "There are words in it that can offend people. Change them and try again.",
-      "reportGone": "There is nothing there to report (any more)."
+      "offensiveWords": "Some of these words can offend people. Choose others."
     },
     "limit": {
       "until": "You've reached the limit of {max} {what} an hour. You can go on at {time}. Everything you did so far is kept.",
@@ -2126,37 +2124,37 @@
     "activityCount": "{count, plural, one {# thing waiting} other {# things waiting}}",
     "activityInvite": "{name} wants to be friends",
     "activityRecommendation": "{name} recommends {wine}",
-    "someone": "Someone",
-    "safety": {
-      "open": "Report or block",
-      "title": "Report or block {name}",
-      "reportTitle": "Report to CELLR",
-      "reportBody": {
-        "person": "The people who run CELLR look at it. The other person is not told.",
-        "recommendation": "The people who run CELLR get this recommendation with its note. The sender is not told.",
-        "review": "The people who run CELLR get this review. Its writer is not told.",
-        "note": "The people who run CELLR get this note. Its writer is not told."
-      },
-      "reasonLabel": "What is wrong?",
-      "reason": {
-        "offensive": "Offensive",
-        "harassment": "Harassment",
-        "impersonation": "Pretends to be someone else",
-        "spam": "Spam",
-        "other": "Something else"
-      },
-      "detailLabel": "Anything to add? (optional)",
-      "send": "Send report",
-      "reported": "Thank you. We will look at it.",
-      "blockTitle": "Block {name}",
-      "blockBody": "You can no longer find each other, send requests or recommend wines. If you are friends, that ends, and the recommendations between you go. They are not told. If you share a household, that stays as it is: the owner can remove someone, and anyone can leave.",
-      "block": "Block",
-      "blocked": "Blocked.",
-      "unblocked": "No longer blocked.",
-      "listTitle": "Blocked people",
-      "unblock": "Unblock",
-      "listNote": "After unblocking you can find each other again. You are not friends until one of you asks and the other accepts."
-    }
+    "someone": "Someone"
+  },
+  "safety": {
+    "open": "Report or block",
+    "title": "Report or block {name}",
+    "reportTitle": "Report to CELLR",
+    "reportBody": {
+      "person": "The people who run CELLR look at it. The other person is not told.",
+      "recommendation": "The people who run CELLR get this recommendation with its note. The sender is not told.",
+      "review": "The people who run CELLR get this review. Its writer is not told.",
+      "note": "The people who run CELLR get this note. Its writer is not told."
+    },
+    "reasonLabel": "What is wrong?",
+    "reason": {
+      "offensive": "Offensive",
+      "harassment": "Harassment",
+      "impersonation": "Pretends to be someone else",
+      "spam": "Spam",
+      "other": "Something else"
+    },
+    "detailLabel": "Anything to add? (optional)",
+    "send": "Send report",
+    "reported": "Thank you. We will look at it.",
+    "blockTitle": "Block {name}",
+    "blockBody": "You can no longer find each other, send requests or recommend wines. If you are friends, that ends, and the recommendations between you go. They are not told. If you share a household, that stays as it is: the owner can remove someone, and anyone can leave.",
+    "block": "Block",
+    "blocked": "Blocked.",
+    "unblocked": "No longer blocked.",
+    "listTitle": "Blocked people",
+    "unblock": "Unblock",
+    "listNote": "After unblocking you can find each other again. You are not friends until one of you asks and the other accepts."
   },
   "pin": {
     "usePin": "Sign in with my PIN",

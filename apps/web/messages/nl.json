@@ -1088,9 +1088,7 @@
       "pushDeviceLimit": "Meldingen staan al aan op tien apparaten. Zet ze eerst op een daarvan uit.",
       "bottlePhotoRoles": "Flesfoto’s hebben één foto van de voorkant nodig, en hooguit één van de achterkant en één extra.",
       "addedAndGone": "Deze flessen waren al toegevoegd en staan niet meer in de kelder.",
-      "nameObjectionable": "Kies een andere naam: deze kan mensen kwetsen.",
-      "textObjectionable": "Er staan woorden in die mensen kunnen kwetsen. Pas ze aan en probeer het opnieuw.",
-      "reportGone": "Er is daar niets (meer) om te melden."
+      "offensiveWords": "Hier staan woorden in die mensen kunnen kwetsen. Kies andere."
     },
     "limit": {
       "until": "Je hebt het maximum van {max} {what} per uur bereikt. Om {time} kun je verder. Wat je al deed, blijft bewaard.",
@@ -2126,37 +2124,37 @@
     "activityCount": "{count, plural, one {# ding wacht} other {# dingen wachten}}",
     "activityInvite": "{name} wil vrienden worden",
     "activityRecommendation": "{name} raadt {wine} aan",
-    "someone": "Iemand",
-    "safety": {
-      "open": "Melden of blokkeren",
-      "title": "{name} melden of blokkeren",
-      "reportTitle": "Melden bij CELLR",
-      "reportBody": {
-        "person": "De mensen die CELLR beheren, kijken ernaar. De ander krijgt er geen bericht van.",
-        "recommendation": "De mensen die CELLR beheren, krijgen deze aanrader met de notitie erbij. De afzender krijgt er geen bericht van.",
-        "review": "De mensen die CELLR beheren, krijgen deze recensie. De schrijver krijgt er geen bericht van.",
-        "note": "De mensen die CELLR beheren, krijgen deze notitie. De schrijver krijgt er geen bericht van."
-      },
-      "reasonLabel": "Wat is er mis?",
-      "reason": {
-        "offensive": "Kwetsend",
-        "harassment": "Lastigvallen",
-        "impersonation": "Doet zich voor als iemand anders",
-        "spam": "Spam",
-        "other": "Iets anders"
-      },
-      "detailLabel": "Wil je iets toevoegen? (mag, hoeft niet)",
-      "send": "Melding versturen",
-      "reported": "Bedankt. We kijken ernaar.",
-      "blockTitle": "{name} blokkeren",
-      "blockBody": "Jullie kunnen elkaar niet meer vinden, geen verzoek sturen en geen wijnen aanraden. Zijn jullie vrienden, dan stopt dat, en de aanraders tussen jullie verdwijnen. De ander krijgt er geen bericht van. Delen jullie een huishouden, dan blijft dat zoals het is: de eigenaar kan iemand verwijderen en iedereen kan zelf weggaan.",
-      "block": "Blokkeren",
-      "blocked": "Geblokkeerd.",
-      "unblocked": "Niet meer geblokkeerd.",
-      "listTitle": "Geblokkeerde mensen",
-      "unblock": "Deblokkeren",
-      "listNote": "Na het deblokkeren kunnen jullie elkaar weer vinden. Vrienden zijn jullie pas als de een het vraagt en de ander accepteert."
-    }
+    "someone": "Iemand"
+  },
+  "safety": {
+    "open": "Melden of blokkeren",
+    "title": "{name} melden of blokkeren",
+    "reportTitle": "Melden bij CELLR",
+    "reportBody": {
+      "person": "De mensen die CELLR beheren, kijken ernaar. De ander krijgt er geen bericht van.",
+      "recommendation": "De mensen die CELLR beheren, krijgen deze aanrader met de notitie erbij. De afzender krijgt er geen bericht van.",
+      "review": "De mensen die CELLR beheren, krijgen deze recensie. De schrijver krijgt er geen bericht van.",
+      "note": "De mensen die CELLR beheren, krijgen deze notitie. De schrijver krijgt er geen bericht van."
+    },
+    "reasonLabel": "Wat is er mis?",
+    "reason": {
+      "offensive": "Kwetsend",
+      "harassment": "Lastigvallen",
+      "impersonation": "Doet zich voor als iemand anders",
+      "spam": "Spam",
+      "other": "Iets anders"
+    },
+    "detailLabel": "Wil je iets toevoegen? (mag, hoeft niet)",
+    "send": "Melding versturen",
+    "reported": "Bedankt. We kijken ernaar.",
+    "blockTitle": "{name} blokkeren",
+    "blockBody": "Jullie kunnen elkaar niet meer vinden, geen verzoek sturen en geen wijnen aanraden. Zijn jullie vrienden, dan stopt dat, en de aanraders tussen jullie verdwijnen. De ander krijgt er geen bericht van. Delen jullie een huishouden, dan blijft dat zoals het is: de eigenaar kan iemand verwijderen en iedereen kan zelf weggaan.",
+    "block": "Blokkeren",
+    "blocked": "Geblokkeerd.",
+    "unblocked": "Niet meer geblokkeerd.",
+    "listTitle": "Geblokkeerde mensen",
+    "unblock": "Deblokkeren",
+    "listNote": "Na het deblokkeren kunnen jullie elkaar weer vinden. Vrienden zijn jullie pas als de een het vraagt en de ander accepteert."
   },
   "pin": {
     "usePin": "Inloggen met mijn pincode",

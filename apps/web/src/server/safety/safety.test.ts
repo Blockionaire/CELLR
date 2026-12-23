@@ -74,11 +74,10 @@ describe("reporting", () => {
     });
   });
 
-  it("nothing there to report is said in words the screens can translate", async () => {
+  it("nothing there to report is not found", async () => {
     answers("not_found");
     const error = await safety.report(report).catch((e: unknown) => e as Error & { code: string });
     expect(error).toMatchObject({ code: "NOT_FOUND" });
-    expect(knownMessage((error as Error).message)).toBe("reportGone");
   });
 
   it("takes only a known kind and reason, and at most 500 characters", () => {
@@ -113,8 +112,8 @@ describe("before the database step (0086)", () => {
 
 describe("the filter's refusals", () => {
   it.each([
-    ["objectionable_name", "nameObjectionable"],
-    ["objectionable_text", "textObjectionable"],
+    ["objectionable_name", "offensiveWords"],
+    ["objectionable_text", "offensiveWords"],
   ])("%s is a sentence the screens know", (message, key) => {
     const error = mapDbError({ code: "23514", message });
     expect(error.code).toBe("VALIDATION");

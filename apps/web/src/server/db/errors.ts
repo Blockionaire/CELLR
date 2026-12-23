@@ -29,13 +29,8 @@ export function mapDbError(error: DbError): DomainError {
   if (message === "already_contributed")
     return new DomainError("CONFLICT", "You already sent photos of this wine. Thank you!");
   // The filter for names and notes others see (0086).
-  if (message === "objectionable_name")
-    return new DomainError("VALIDATION", "Choose a different name: this one can offend people.");
-  if (message === "objectionable_text")
-    return new DomainError(
-      "VALIDATION",
-      "There are words in it that can offend people. Change them and try again.",
-    );
+  if (message === "objectionable_name" || message === "objectionable_text")
+    return new DomainError("VALIDATION", "Some of these words can offend people. Choose others.");
   if (message === "slot_out_of_bounds")
     return new DomainError("VALIDATION", "That spot doesn't exist in this rack.");
   if (message === "location_in_use") {

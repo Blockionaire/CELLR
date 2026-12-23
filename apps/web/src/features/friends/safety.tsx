@@ -13,7 +13,7 @@ import { Button } from "@/ui/button";
 import { Chip } from "@/ui/chip";
 import { Sheet } from "@/ui/sheet";
 import { Textarea } from "@/ui/textarea";
-import { useBlocks, useReport, useSetBlock } from "./hooks";
+import { useBlocks, useReport, useSetBlock } from "./safety-hooks";
 import { Card, PersonRow, usePersonName } from "./person";
 
 /**
@@ -27,7 +27,7 @@ export function SafetyButton(props: {
   /** After blocking them: this screen may be about someone who is no longer there. */
   onBlocked?: () => void;
 }) {
-  const t = useTranslations("friends.safety");
+  const t = useTranslations("safety");
   const ready = useBlocks().data?.ready === true;
   const [open, setOpen] = useState(false);
   if (!ready) return null;
@@ -48,7 +48,7 @@ function SafetySheet({
   onBlocked,
   onClose,
 }: Parameters<typeof SafetyButton>[0] & { onClose: () => void }) {
-  const t = useTranslations("friends.safety");
+  const t = useTranslations("safety");
   const name = usePersonName()(person);
   const [reason, setReason] = useState<ContentReportReason | null>(null);
   const [detail, setDetail] = useState("");
@@ -123,7 +123,7 @@ function SafetySheet({
 
 /** Whom I block, with the way back. Not there while there is nobody. */
 export function BlockedCard() {
-  const t = useTranslations("friends.safety");
+  const t = useTranslations("safety");
   const people = useBlocks().data?.people ?? [];
   const block = useSetBlock();
   if (people.length === 0) return null;
