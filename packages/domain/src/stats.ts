@@ -1,5 +1,5 @@
 import { estimateDrinkWindow, type DrinkPhase, drinkStatus } from "./drink-window";
-import type { WineType } from "./cellar";
+import type { CellarItem, WineType } from "./cellar";
 
 /**
  * THE CELLAR IN NUMBERS. Everything here is worked out from what the household already keeps — bottles,
@@ -356,4 +356,136 @@ function decadeOrder(key: string): number {
   if (key === "older") return 0;
   if (key === "nv") return 9999;
   return Number.parseInt(key, 10);
+}
+
+/*
+ * HOW THE NUMBERS ARE SHOWN: what the charts of the web (features/stats) and of the iPhone app (features/insights)
+ * share, so that both always draw the same thing. Only numbers and order; colours and words are each client's own.
+ */
+
+/** The stages of a drinking window in the order of a wine's life, which is the order every chart shows them in. */
+export const STAGE_ORDER = [
+  "young",
+  "developing",
+  "peak",
+  "ready",
+  "past",
+  "unknown",
+] as const satisfies readonly DrinkPhase[];
+
+/** The stages that have bottles today, in the order of a wine's life. */
+export const stageCounts = (byPhase: StatsView["byPhase"]): Count<DrinkPhase>[] =>
+  STAGE_ORDER.flatMap((key) => {
+    const count = byPhase.find((x) => x.key === key)?.count ?? 0;
+    return count > 0 ? [{ key, count }] : [];
+  });
+
+/**
+ * Whether what was paid and what it is worth may stand side by side: only when both totals cover the very same
+ * bottles. The gain as a share of what was paid goes with it (0.12 = 12 %), else null.
+ */
+export function moneyComparison(money: StatsView["money"]): {
+  comparable: boolean;
+  gainShare: number | null;
+} {
+  const { spentCents, worthCents, gainCents, pricedCount, valuedCount, comparedCount } = money;
+  const comparable =
+    spentCents !== null &&
+    spentCents > 0 &&
+    worthCents !== null &&
+    pricedCount === valuedCount &&
+    valuedCount === comparedCount;
+  return {
+    comparable,
+    gainShare: comparable && gainCents !== null ? gainCents / spentCents : null,
+  };
+}
+
+/** How many wines the "when to drink" timeline shows: the ones that need you first. */
+export const PRESSING_WINDOWS = 6;
+
+/**
+ * The wines whose windows are most pressing, for the timeline. A rough window the table is unsure about is left out:
+ * a bar ending before "today" would say "past it".
+ */
+export const pressingWindows = <
+  T extends Pick<CellarItem, "wineName"> & {
+    drink: Pick<CellarItem["drink"], "from" | "until" | "uncertain" | "urgency">;
+  },
+>(
+  items: readonly T[],
+  count = PRESSING_WINDOWS,
+): Array<{ item: T; from: number; until: number }> =>
+  items
+    .flatMap((item) =>
+      item.drink.from !== null && item.drink.until !== null && !item.drink.uncertain
+        ? [{ item, from: item.drink.from, until: item.drink.until }]
+        : [],
+    )
+    .sort(
+      (a, b) =>
+        a.item.drink.urgency - b.item.drink.urgency ||
+        a.item.wineName.localeCompare(b.item.wineName),
+    )
+    .slice(0, count);
+
+/** One shared year axis for a list of windows: where a year sits (0 to 100), and the years to write under it. */
+export function windowAxis(
+  rows: ReadonlyArray<{ from: number; until: number }>,
+  /** Today as a fractional year (2026.78). */
+  now: number,
+): { at: (year: number) => number; ticks: number[] } {
+  const nowYear = Math.floor(now);
+  const lo = Math.min(nowYear, ...rows.map((r) => r.from));
+  const hi = Math.max(nowYear + 1, ...rows.map((r) => r.until + 1));
+  const span = Math.max(hi - lo, 4);
+  const step = [1, 2, 5, 10, 20].find((s) => span / s <= 5) ?? 25;
+  const ticks: number[] = [];
+  for (let y = lo; y <= lo + span; y += step) ticks.push(y);
+  return { at: (year) => Math.min(100, Math.max(0, ((year - lo) / span) * 100)), ticks };
+}
+
+/** A line of amounts in a box of `width` by `height`: its points, the line and the area under it as SVG paths. */
+export function valueLineShape(
+  values: readonly number[],
+  { width = 320, height = 120, pad = 6 }: { width?: number; height?: number; pad?: number } = {},
+): {
+  points: Array<{ x: number; y: number }>;
+  line: string;
+  area: string;
+  min: number;
+  max: number;
+} {
+  if (values.length === 0) return { points: [], line: "", area: "", min: 0, max: 0 };
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  // a flat line sits in the middle rather than at the floor
+  const span = max - min || Math.max(1, max * 0.2);
+  const lo = max === min ? min - span / 2 : min;
+  const points = values.map((v, i) => ({
+    x: values.length === 1 ? width / 2 : pad + (i / (values.length - 1)) * (width - 2 * pad),
+    y: height - pad - ((v - lo) / span) * (height - 2 * pad),
+  }));
+  const line = points
+    .map((p, i) => `${i === 0 ? "M" : "L"}${p.x.toFixed(1)},${p.y.toFixed(1)}`)
+    .join(" ");
+  const area = `${line} L${points.at(-1)!.x.toFixed(1)},${height} L${points[0]!.x.toFixed(1)},${height} Z`;
+  return { points, line, area, min, max };
+}
+
+/** Each count's part of a ring of circumference `around`, with a small gap between two parts (SVG dashes). */
+export function ringSegments(
+  counts: readonly number[],
+  around: number,
+): Array<{ dash: number; rest: number; offset: number }> {
+  const total = counts.reduce((a, n) => a + n, 0);
+  const gap = counts.length > 1 ? 3 : 0;
+  let before = 0;
+  return counts.map((n) => {
+    const length = total > 0 ? (n / total) * around : 0;
+    const dash = Math.max(length - gap, 0.5);
+    const offset = -((total > 0 ? (before / total) * around : 0) + gap / 2);
+    before += n;
+    return { dash, rest: around - dash, offset };
+  });
 }

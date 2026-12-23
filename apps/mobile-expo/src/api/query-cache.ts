@@ -1,6 +1,7 @@
+import type { Me } from "@cellr/domain";
 import { QueryClient } from "@tanstack/react-query";
 import type { Cleaner } from "../auth/session";
-import { AFTER_BOTTLE_CHANGE, isHouseholdKind } from "./keys";
+import { AFTER_BOTTLE_CHANGE, isHouseholdKind, meKey, type HouseholdKind } from "./keys";
 
 /**
  * The one cache of API answers. It lives in memory only (nothing is persisted to disk), and nothing in it outlives
@@ -53,4 +54,29 @@ export function dropOtherHouseholds(
       return isHouseholdKind(kind) && owner === userId && household !== householdId;
     },
   });
+}
+
+/**
+ * Whether this person is still in this household here, as the last `GET /me` said: for a write that may finish after
+ * its screen went away, but must not leave for another household. A sign-out empties the cache, so it says no then.
+ */
+export const stillInHousehold = (
+  client: QueryClient,
+  userId: string,
+  householdId: string | null,
+): boolean =>
+  householdId !== null && client.getQueryData<Me>(meKey(userId))?.activeHouseholdId === householdId;
+
+/**
+ * After a write that changes only some kinds of answers (a wish, the taste preferences): those are fetched again, in
+ * the same order as `refreshAfterChange` and for the same reason: cancelled first, then invalidated.
+ */
+export async function refreshKinds(
+  client: QueryClient,
+  userId: string,
+  kinds: readonly HouseholdKind[],
+): Promise<void> {
+  const groups = kinds.map((kind) => ({ queryKey: [kind, userId] }));
+  await Promise.all(groups.map((filters) => client.cancelQueries(filters)));
+  await Promise.all(groups.map((filters) => client.invalidateQueries(filters)));
 }

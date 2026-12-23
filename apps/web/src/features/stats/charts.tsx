@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import type { WineType } from "@cellr/domain";
+import { ringSegments, valueLineShape, windowAxis, type WineType } from "@cellr/domain";
 import { STAGE } from "@/features/cellar/wine-card";
 import { labelMark, shapeFor } from "@/features/cellar/wine-visuals";
 import { BottleGlyph } from "@/ui/bottle-glyph";
@@ -105,16 +105,17 @@ export function Donut({
   const total = rows.reduce((a, r) => a + r.count, 0);
   const R = 54;
   const C = 2 * Math.PI * R;
-  const gap = rows.length > 1 ? 3 : 0;
+  const segments = ringSegments(
+    rows.map((r) => r.count),
+    C,
+  );
   return (
     <div className="flex items-center gap-4">
       <div className="relative size-32 shrink-0">
         <svg viewBox="0 0 140 140" role="img" aria-label={chartLabel} className="size-full">
           <g transform="rotate(-90 70 70)">
             {rows.map((r, i) => {
-              const before = rows.slice(0, i).reduce((a, x) => a + x.count, 0);
-              const len = total > 0 ? (r.count / total) * C : 0;
-              const dash = Math.max(len - gap, 0.5);
+              const { dash, rest, offset } = segments[i]!;
               return (
                 <circle
                   key={r.key}
@@ -123,8 +124,8 @@ export function Donut({
                   r={R}
                   fill="none"
                   strokeWidth="16"
-                  strokeDasharray={`${dash.toFixed(2)} ${(C - dash).toFixed(2)}`}
-                  strokeDashoffset={-((total > 0 ? (before / total) * C : 0) + gap / 2)}
+                  strokeDasharray={`${dash.toFixed(2)} ${rest.toFixed(2)}`}
+                  strokeDashoffset={offset}
                   style={{ stroke: r.colour }}
                 />
               );
@@ -271,14 +272,7 @@ export function WindowTimeline({
   now: number;
   todayLabel: string;
 }) {
-  const nowYear = Math.floor(now);
-  const lo = Math.min(nowYear, ...rows.map((r) => r.from));
-  const hi = Math.max(nowYear + 1, ...rows.map((r) => r.until + 1));
-  const span = Math.max(hi - lo, 4);
-  const pct = (year: number) => Math.min(100, Math.max(0, ((year - lo) / span) * 100));
-  const step = [1, 2, 5, 10, 20].find((s) => span / s <= 5) ?? 25;
-  const ticks: number[] = [];
-  for (let y = lo; y <= lo + span; y += step) ticks.push(y);
+  const { at: pct, ticks } = windowAxis(rows, now);
   return (
     <div>
       <ul aria-label={label} className="flex flex-col gap-4">
@@ -371,21 +365,13 @@ export function ValueLine({
 }) {
   const W = 320;
   const H = 120;
-  const pad = 6;
-  const values = points.map((p) => p.cents);
-  const min = Math.min(...values);
-  const max = Math.max(...values);
-  // a flat line sits in the middle rather than at the floor
-  const span = max - min || Math.max(1, max * 0.2);
-  const lo = max === min ? min - span / 2 : min;
-  const x = (i: number) =>
-    points.length === 1 ? W / 2 : pad + (i / (points.length - 1)) * (W - 2 * pad);
-  const y = (v: number) => H - pad - ((v - lo) / span) * (H - 2 * pad);
-  const line = points
-    .map((p, i) => `${i === 0 ? "M" : "L"}${x(i).toFixed(1)},${y(p.cents).toFixed(1)}`)
-    .join(" ");
-  const area = `${line} L${x(points.length - 1).toFixed(1)},${H} L${x(0).toFixed(1)},${H} Z`;
+  const shape = valueLineShape(
+    points.map((p) => p.cents),
+    { width: W, height: H },
+  );
+  const { line, area, min, max } = shape;
   const last = points.at(-1)!;
+  const end = shape.points.at(-1)!;
   return (
     <figure className="flex flex-col gap-2">
       <svg
@@ -411,8 +397,8 @@ export function ValueLine({
           vectorEffect="non-scaling-stroke"
         />
         <circle
-          cx={x(points.length - 1)}
-          cy={y(last.cents)}
+          cx={end.x}
+          cy={end.y}
           r="3.5"
           fill="var(--accent-fg)"
           vectorEffect="non-scaling-stroke"

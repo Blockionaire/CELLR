@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { myRatingSummary, summarizeJournal } from "./journal";
-import { ratingInsights } from "./rating-insights";
+import { hasRatingInsights, ratingInsights } from "./rating-insights";
 import { buildTasteProfile, NO_PREFERENCES, type TasteTasting } from "./taste";
 
 let n = 0;
@@ -121,6 +121,9 @@ describe("ratings insights are honest", () => {
       overTime: null,
       discovery: null,
     });
+    expect(hasRatingInsights(r)).toBe(false);
+    const overTime = [{ year: 2025, wines: 3, average: 4 }];
+    expect(hasRatingInsights({ ...r, overTime })).toBe(true);
     expect(myRatingSummary([{ wineId: "a", score: null }])).toEqual({ wines: 0, average: null });
   });
 });

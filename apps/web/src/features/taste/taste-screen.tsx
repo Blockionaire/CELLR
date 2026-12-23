@@ -9,11 +9,10 @@ import {
   formatStars,
   formatVintage,
   offerTasteOnboarding,
+  scalesOn,
   tasteTabs,
-  TASTE_SCALES,
   type Favourite,
   type TasteProfileView,
-  type TasteScale,
   type TasteSection,
   type WineRef,
   type WineType,
@@ -48,10 +47,7 @@ export function TasteScreen({ initial }: { initial: TasteProfileView }) {
     );
 
   const section: TasteSection | undefined = tab === "overview" ? data.overview : data.byType[tab];
-  const scales: TasteScale[] =
-    tab === "overview" || tab === "red" || tab === "orange"
-      ? [...TASTE_SCALES]
-      : TASTE_SCALES.filter((s) => s !== "tannin");
+  const scales = scalesOn(tab);
 
   return (
     <>
