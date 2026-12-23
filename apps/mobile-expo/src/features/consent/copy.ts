@@ -27,6 +27,8 @@ export function consentStatusText(
   if (consent.kind === "unreadable") return t("mobile.consent.unreadable");
   if (unsure) return t("mobile.consent.unsure");
   const { view } = consent;
+  // the server cannot record a choice yet (no consent generation): that is what matters now
+  if (view.generation === null) return t("errors.known.aiConsentNotYet");
   switch (view.status) {
     case "given": {
       const date = view.givenAt ? dateOf(view.givenAt, locale) : null;

@@ -42,6 +42,19 @@ export function ConsentPanel(props: {
     />
   );
 
+  /** Nothing can be chosen now (unreadable, or the server cannot record it yet): in the scanner, add by hand. */
+  const instead =
+    mode === "scan" ? (
+      <Button
+        accessibilityHint={declineHint}
+        kind="secondary"
+        label={t("mobile.add.byHand")}
+        onPress={props.onDecline}
+      />
+    ) : (
+      decline
+    );
+
   if (!consent) {
     if (control.me.isError)
       return (
@@ -73,9 +86,10 @@ export function ConsentPanel(props: {
     actions = (
       <>
         <Button kind="secondary" label={t("scan.tryAgain")} onPress={control.reload} />
-        {decline}
+        {instead}
       </>
     );
+  else if (control.notYet) actions = instead;
   else if (unsure)
     actions = (
       <View style={styles.pair}>

@@ -2,7 +2,7 @@ import type { Me } from "@cellr/domain";
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { fetchMe } from "../../api/cellar";
-import { appTooOld, wineConsentOf, type WineConsent } from "../../api/consent";
+import { appTooOld, canSave, wineConsentOf, type WineConsent } from "../../api/consent";
 import { meKey } from "../../api/keys";
 import type { Runtime } from "../../runtime";
 import type { Translate } from "../places/copy";
@@ -18,6 +18,8 @@ export interface ConsentControl {
   version: string;
   /** The server asks for a text this app cannot show: no grant, an update instead. */
   tooOld: boolean;
+  /** The server cannot record a choice yet (no consent generation): it says so, and nothing is sent. */
+  notYet: boolean;
   /** A withdrawal of this person got no answer: no photo goes until it is settled. */
   unsure: boolean;
   busy: boolean;
@@ -62,6 +64,7 @@ export function useWineConsent(runtime: Runtime, userId: string, t: Translate): 
         currentUser: () => runtime.session.getSnapshot().userId,
       },
       current: () => mounted.current,
+      production: runtime.production,
     }));
   const [state, setState] = useState<{ busy: boolean; error: unknown; saved: boolean }>({
     busy: false,
@@ -70,15 +73,12 @@ export function useWineConsent(runtime: Runtime, userId: string, t: Translate): 
   });
 
   const data = me.data?.userId === userId ? me.data : undefined;
-  const consent = data ? wineConsentOf(data) : null;
+  const consent = data ? wineConsentOf(data, { production: runtime.production }) : null;
   const version = t("aiConsent.wine.version");
   const tooOld =
     consent?.kind === "known" && !consent.view.current && appTooOld(consent.view, version);
-  // An answer that says consent is not current settles a withdrawal that got no answer (api/consent.ts).
-  const settled = consent?.kind === "known" && !consent.view.current;
-  useEffect(() => {
-    if (settled) unsureStore.set(userId, false);
-  }, [settled, unsureStore, userId]);
+  // The server has no consent generation yet: no choice can be saved, so none is sent.
+  const notYet = consent?.kind === "known" && !canSave(consent.view);
 
   async function change(send: (c: ConsentChanger) => ReturnType<ConsentChanger["allow"]>) {
     setState({ busy: true, error: null, saved: false });
@@ -101,15 +101,18 @@ export function useWineConsent(runtime: Runtime, userId: string, t: Translate): 
     consent,
     version,
     tooOld,
+    notYet,
     unsure,
     ...state,
     allow: () => {
-      // only what is on screen: a known consent, a text this app shows, the revision the person saw
-      if (consent?.kind !== "known" || tooOld) return Promise.resolve(false);
-      const { revision } = consent.view;
-      return change((c) => c.allow(version, revision));
+      // only what is on screen: a known consent, a text this app shows, the revision and generation the person saw
+      if (consent?.kind !== "known" || tooOld || !canSave(consent.view))
+        return Promise.resolve(false);
+      const { revision, generation: seen } = consent.view;
+      return change((c) => c.allow(version, { revision, generation: seen }));
     },
     withdraw: async () => {
+      if (consent?.kind !== "known" || !canSave(consent.view)) return;
       await change((c) => c.withdraw());
     },
     reload: () => void me.refetch(),

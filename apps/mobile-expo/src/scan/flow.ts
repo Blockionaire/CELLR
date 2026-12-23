@@ -8,7 +8,7 @@ import {
   type ScanResult,
 } from "@cellr/domain";
 import { addBottle, createWine, moveBottle, type Spot } from "../api/bottles";
-import { ApiError, type ApiClient } from "../api/client";
+import { ApiError, PersonChangedError, type ApiClient } from "../api/client";
 import { scanLabel, type LocalPhoto } from "../api/scan";
 import type { AiConsentGate } from "./consent-gate";
 import { EMPTY_FIELDS, newWineOf, reviewOf } from "./review";
@@ -234,6 +234,9 @@ export function createScanFlow(deps: {
       const patch = await work(draft);
       store.update(draft.id, { ...patch, busy: null });
     } catch (error) {
+      // The server refused the person this scan was made for (H5): the session changed under it. The scan and its
+      // photo are dropped, not kept for a retry; the runtime reads the session and consent again.
+      if (error instanceof PersonChangedError) return drop(draft);
       store.update(draft.id, { busy: null, error });
     }
   }

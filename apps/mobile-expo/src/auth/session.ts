@@ -135,6 +135,11 @@ export interface SessionManager {
    * swapped for the next person's.
    */
   renew(rejected?: string): Promise<string>;
+  /**
+   * Whose session `accessToken` is: the user id of this generation when the token is one it was issued (one person per
+   * generation: a renewal for someone else ends the session), else null. The API client sends it as the person header.
+   */
+  person(accessToken: string): string | null;
   /** The session's generation: goes up on every sign-in and every wipe, never on a renewal. */
   epoch(): number;
   /** Forgets the session everywhere on this device and runs every cleaner. Safe to call twice. */
@@ -667,6 +672,7 @@ export function createSessionManager(options: {
     },
 
     renew,
+    person: (accessToken) => (tokens && issued.has(accessToken) ? tokens.userId : null),
     epoch: () => generation,
     wipe,
     markEnding() {

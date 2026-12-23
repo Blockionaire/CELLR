@@ -3,12 +3,14 @@ import type { QueryClient } from "@tanstack/react-query";
 import type { ApiClient } from "../../api/client";
 import {
   changeConsent,
+  consentRefusal,
   settleUnsure,
   wineConsentOf,
   type ConsentAudience,
   type UnsureWithdrawals,
 } from "../../api/consent";
 import { meKey } from "../../api/keys";
+import { forgetPerson } from "../../api/query-cache";
 import { meReader } from "../../scan/consent-gate";
 import { createWriteRunner, type WriteResult } from "../places/writes";
 
@@ -27,8 +29,8 @@ import { createWriteRunner, type WriteResult } from "../places/writes";
  */
 export interface ConsentChanger {
   busy(): boolean;
-  /** Agrees to the text of `version` (the one on screen), as seen at `revision`. */
-  allow(version: string, revision: number): Promise<WriteResult<Me>>;
+  /** Agrees to the text of `version` (the one on screen), with the `revision` and `generation` of the view seen. */
+  allow(version: string, seen: { revision: number; generation: string }): Promise<WriteResult<Me>>;
   withdraw(): Promise<WriteResult<Me>>;
 }
 
@@ -39,8 +41,10 @@ export function createConsentChanger(deps: {
   audience: ConsentAudience;
   /** Whether the screen that asked is still there. */
   current: () => boolean;
+  /** A production build (api/consent.ts `wineConsentOf`). */
+  production: boolean;
 }): ConsentChanger {
-  const { api, client, unsure, audience } = deps;
+  const { api, client, unsure, audience, production } = deps;
   const { userId } = audience;
   const key = meKey(userId);
   /** Fetched again, whatever is on its way being cancelled first (an answer from before the change is not it). */
@@ -54,9 +58,18 @@ export function createConsentChanger(deps: {
   const lookAgain = () =>
     void readAgain(userId)
       .then((me) => {
-        if (me) settleUnsure(unsure, userId, wineConsentOf(me));
+        if (me) settleUnsure(unsure, userId, wineConsentOf(me, { production }));
       })
       .catch(() => undefined);
+  /**
+   * After any failure. "Signed in as someone else now" (409): everything the app holds of the person the screen
+   * showed is dropped (every key starts with the person, api/keys.ts), and `GET /me` is read again for whoever is
+   * signed in (the root layout's guard does that once its answer is gone). Else this person's `GET /me` is read again.
+   */
+  const afterFailure = (error: unknown) => {
+    if (consentRefusal(error) !== "otherPerson") return lookAgain();
+    forgetPerson(client, userId);
+  };
   /** The answer, while it is still this person's. */
   const keep = (me: Me) => {
     if (audience.currentUser() === userId && me.userId === userId) client.setQueryData(key, me);
@@ -65,14 +78,13 @@ export function createConsentChanger(deps: {
   return {
     busy: runner.busy,
 
-    async allow(version, revision) {
-      const result = await runner.run(() =>
-        changeConsent(api, { given: true, version, revision }, audience),
-      );
+    async allow(version, seen) {
+      const change = { given: true as const, version, ...seen };
+      const result = await runner.run(() => changeConsent(api, change, audience));
       if (result.status === "done") {
         unsure.set(userId, false); // decided again, and the server kept it
         keep(result.value);
-      } else if (result.status === "failed") lookAgain();
+      } else if (result.status === "failed") afterFailure(result.error);
       return result;
     },
 
@@ -86,7 +98,7 @@ export function createConsentChanger(deps: {
       } else if (result.status === "failed") {
         // certain: nothing changed, consent is as it was; no answer: it may have gone through, so it stays unsure
         if (!result.uncertain) unsure.set(userId, false);
-        lookAgain();
+        afterFailure(result.error);
       }
       // dropped (signed out meanwhile): it stays unsure for this person, who never sees it settled here
       return result;

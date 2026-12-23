@@ -1,6 +1,7 @@
 import {
   AI_CONSENT_VERSIONS,
   aiConsentView,
+  AiConsentChangeSchema,
   aiConsentViews,
   ERROR_MESSAGES,
   UpdateProfileSchema,
@@ -8,11 +9,13 @@ import {
 } from "@cellr/domain";
 import { describe, expect, it, vi } from "vitest";
 import { SignedOutError } from "../auth/tokens";
+import { fakeStorage, settle } from "../test/fakes";
 import webEn from "../i18n/messages/web.en.json";
 import webNl from "../i18n/messages/web.nl.json";
 import { ApiError, type ApiClient } from "./client";
 import {
   appTooOld,
+  canSave,
   changeConsent,
   consentChangeBody,
   consentRefusal,
@@ -20,12 +23,19 @@ import {
   mayReadLabels,
   readConsentView,
   settleUnsure,
+  unsureKey,
   wineConsentOf,
+  type WineConsent,
 } from "./consent";
 
 const ANN = "44444444-4444-4444-8444-444444444444";
 const BOB = "55555555-5555-4555-8555-555555555555";
 const VERSION = webEn.aiConsent.wine.version;
+const GEN = "c0000000-0000-4000-8000-000000000001";
+const DEV = { production: false };
+const PROD = { production: true };
+/** Outside production builds, unless said otherwise. */
+const consentOf = (me: Me, options = DEV): WineConsent => wineConsentOf(me, options);
 
 const meWith = (aiConsent: unknown, userId = ANN): Me =>
   ({
@@ -39,15 +49,18 @@ const meWith = (aiConsent: unknown, userId = ANN): Me =>
     ...(aiConsent === undefined ? {} : { aiConsent }),
   }) as unknown as Me;
 
-const given = aiConsentViews([
-  {
-    purpose: "wine",
-    version: VERSION,
-    givenAt: "2026-12-22T10:00:00Z",
-    withdrawnAt: null,
-    revision: 1,
-  },
-]);
+const given = aiConsentViews(
+  [
+    {
+      purpose: "wine",
+      version: VERSION,
+      givenAt: "2026-12-22T10:00:00Z",
+      withdrawnAt: null,
+      revision: 1,
+    },
+  ],
+  GEN,
+);
 
 describe("the text and its version come from the shared catalogue", () => {
   it("both languages show the version the server asks for", () => {
@@ -58,26 +71,42 @@ describe("the text and its version come from the shared catalogue", () => {
 
 describe("reading the consent in GET /me", () => {
   it("reads every state the server makes", () => {
-    const none = wineConsentOf(meWith(aiConsentViews([])));
-    expect(none).toEqual({ kind: "known", view: aiConsentView("wine", null) });
+    const none = consentOf(meWith(aiConsentViews([], GEN)));
+    expect(none).toEqual({ kind: "known", view: aiConsentView("wine", null, { generation: GEN }) });
     expect(mayReadLabels(none)).toBe(false);
-    expect(mayReadLabels(wineConsentOf(meWith(given)))).toBe(true);
+    expect(mayReadLabels(consentOf(meWith(given)))).toBe(true);
     const withdrawn = aiConsentViews([
       { purpose: "wine", version: VERSION, givenAt: "x", withdrawnAt: "y", revision: 2 },
     ]);
-    expect(mayReadLabels(wineConsentOf(meWith(withdrawn)))).toBe(false);
+    expect(mayReadLabels(consentOf(meWith(withdrawn)))).toBe(false);
     const outdated = aiConsentViews([
       { purpose: "wine", version: "wine-2020-01-01", givenAt: "x", withdrawnAt: null, revision: 1 },
     ]);
-    const consent = wineConsentOf(meWith(outdated));
+    const consent = consentOf(meWith(outdated));
     expect(consent.kind === "known" && consent.view.status).toBe("outdated");
     expect(mayReadLabels(consent)).toBe(false);
   });
 
-  it("a server that sends no aiConsent does not know consent yet: photos go as before", () => {
-    const consent = wineConsentOf(meWith(undefined));
+  it("no aiConsent at all: outside production a server that does not know consent yet, photos go as before", () => {
+    const consent = consentOf(meWith(undefined));
     expect(consent).toEqual({ kind: "unknown" });
     expect(mayReadLabels(consent)).toBe(true);
+  });
+
+  it("no aiConsent at all in a production build: no consent, nothing is sent (release gate)", () => {
+    const consent = consentOf(meWith(undefined), PROD);
+    expect(consent).toEqual({ kind: "unreadable" });
+    expect(mayReadLabels(consent)).toBe(false);
+    // an unreadable one is no consent in a production build too
+    expect(mayReadLabels(consentOf(meWith({ wine: null }), PROD))).toBe(false);
+  });
+
+  it("generation null: a choice cannot be saved yet", () => {
+    const consent = consentOf(meWith(aiConsentViews([], null)));
+    expect(consent.kind === "known" && canSave(consent.view)).toBe(false);
+    expect(mayReadLabels(consent)).toBe(false);
+    const ready = consentOf(meWith(given));
+    expect(ready.kind === "known" && canSave(ready.view)).toBe(true);
   });
 
   it("anything else is unreadable, and nothing is sent", () => {
@@ -93,6 +122,8 @@ describe("reading the consent in GET /me", () => {
       { wine: { ...given.wine, revision: 1.5 } },
       { wine: { ...given.wine, requiredVersion: "" } },
       { wine: { ...given.wine, givenAt: 3 } },
+      { wine: { ...given.wine, generation: "not-a-uuid" } },
+      { wine: { ...given.wine, generation: undefined } },
       // current and status must agree
       { wine: { ...given.wine, status: "withdrawn" } },
       { wine: { ...given.wine, current: false } },
@@ -101,7 +132,7 @@ describe("reading the consent in GET /me", () => {
       { sommelier: given.wine },
     ];
     for (const value of bad) {
-      const consent = wineConsentOf(meWith(value));
+      const consent = consentOf(meWith(value));
       expect(consent, JSON.stringify(value)).toEqual({ kind: "unreadable" });
       expect(mayReadLabels(consent)).toBe(false);
     }
@@ -109,7 +140,10 @@ describe("reading the consent in GET /me", () => {
   });
 
   it("a text this app cannot show asks for an update", () => {
-    const view = aiConsentView("wine", null, "wine-2027-06-01");
+    const view = aiConsentView("wine", null, {
+      requiredVersion: "wine-2027-06-01",
+      generation: GEN,
+    });
     expect(appTooOld(view, VERSION)).toBe(true);
     expect(appTooOld(given.wine, VERSION)).toBe(false);
   });
@@ -126,17 +160,39 @@ describe("changing it: PATCH /me with aiConsent alone, for the account the scree
     return { patch, api: { patch, generation: () => generation } as unknown as ApiClient };
   }
 
-  it("a grant names the version shown and the revision seen; a withdrawal names neither", async () => {
+  it("a grant names the version shown, the revision and generation seen and the person; a withdrawal the person", async () => {
     const r = recordingApi(meWith(given));
     const audience = { userId: ANN, generation: 1, currentUser: () => ANN };
-    await changeConsent(r.api, { given: true, version: VERSION, revision: 0 }, audience);
+    await changeConsent(
+      r.api,
+      { given: true, version: VERSION, revision: 0, generation: GEN },
+      audience,
+    );
     await changeConsent(r.api, { given: false }, audience);
     const bodies = r.patch.mock.calls.map(([path, body]) => [path, body]);
     expect(bodies).toEqual([
-      ["/me", { aiConsent: { purpose: "wine", given: true, version: VERSION, revision: 0 } }],
-      ["/me", { aiConsent: { purpose: "wine", given: false } }],
+      [
+        "/me",
+        {
+          aiConsent: {
+            purpose: "wine",
+            given: true,
+            version: VERSION,
+            revision: 0,
+            generation: GEN,
+            userId: ANN,
+          },
+        },
+      ],
+      ["/me", { aiConsent: { purpose: "wine", given: false, userId: ANN } }],
     ]);
-    for (const [, body] of bodies) expect(UpdateProfileSchema.safeParse(body).success).toBe(true);
+    // the server's own strict schemas accept exactly these
+    for (const [, body] of bodies) {
+      expect(UpdateProfileSchema.safeParse(body).success).toBe(true);
+      expect(
+        AiConsentChangeSchema.safeParse((body as { aiConsent: unknown }).aiConsent).success,
+      ).toBe(true);
+    }
     // the request belongs to the session the consent was read in
     expect(r.patch.mock.calls[0]![2]).toMatchObject({ generation: 1 });
   });
@@ -146,7 +202,7 @@ describe("changing it: PATCH /me with aiConsent alone, for the account the scree
     await expect(
       changeConsent(
         r.api,
-        { given: true, version: VERSION, revision: 0 },
+        { given: true, version: VERSION, revision: 0, generation: GEN },
         { userId: ANN, generation: 1, currentUser: () => BOB },
       ),
     ).rejects.toBeInstanceOf(SignedOutError);
@@ -164,8 +220,8 @@ describe("changing it: PATCH /me with aiConsent alone, for the account the scree
   });
 
   it("the body is built in one place", () => {
-    expect(consentChangeBody({ given: false })).toEqual({
-      aiConsent: { purpose: "wine", given: false },
+    expect(consentChangeBody({ given: false }, ANN)).toEqual({
+      aiConsent: { purpose: "wine", given: false, userId: ANN },
     });
   });
 });
@@ -183,6 +239,11 @@ describe("refusals about consent", () => {
     ).toBe("moved");
     expect(consentRefusal(conflict("Your choice about the AI can't be saved yet."))).toBe("notYet");
     expect(
+      consentRefusal(
+        conflict("You are signed in as someone else now. Look at your choice about the AI again."),
+      ),
+    ).toBe("otherPerson");
+    expect(
       consentRefusal(new ApiError("CONSENT_REQUIRED", ERROR_MESSAGES.CONSENT_REQUIRED, false)),
     ).toBe("required");
     expect(consentRefusal(new ApiError("NETWORK", "", true))).toBeNull();
@@ -199,11 +260,68 @@ describe("a withdrawal that got no answer", () => {
     expect(unsure.has(ANN)).toBe(true);
     expect(unsure.has(BOB)).toBe(false);
     // an answer that still says current settles nothing
-    settleUnsure(unsure, ANN, wineConsentOf(meWith(given)));
+    settleUnsure(unsure, ANN, consentOf(meWith(given)));
     expect(unsure.has(ANN)).toBe(true);
     // the server says it is not current: settled
-    settleUnsure(unsure, ANN, wineConsentOf(meWith(aiConsentViews([]))));
+    settleUnsure(unsure, ANN, consentOf(meWith(aiConsentViews([], GEN))));
     expect(unsure.has(ANN)).toBe(false);
     expect(told).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("an unanswered withdrawal kept in the Keychain across a restart", () => {
+  const KEY = unsureKey("staging");
+
+  it("is written as a list of user ids, and the next launch has it before deciding", async () => {
+    const storage = fakeStorage();
+    const first = createUnsureWithdrawals({ storage, key: KEY });
+    await first.ready();
+    first.set(ANN, true);
+    await settle();
+    expect(JSON.parse(storage.items.get(KEY)!)).toEqual([ANN]);
+
+    const next = createUnsureWithdrawals({ storage, key: KEY });
+    await next.ready();
+    expect(next.has(ANN)).toBe(true);
+    expect(next.has(BOB)).toBe(false);
+    // settled: the item goes
+    next.set(ANN, false);
+    await settle();
+    expect(storage.items.has(KEY)).toBe(false);
+  });
+
+  it("a choice made in this launch before the Keychain answered wins over what it kept", async () => {
+    const storage = fakeStorage({ [KEY]: JSON.stringify([ANN, BOB]) });
+    const unsure = createUnsureWithdrawals({ storage, key: KEY });
+    unsure.set(ANN, false);
+    await unsure.ready();
+    expect(unsure.has(ANN)).toBe(false);
+    expect(unsure.has(BOB)).toBe(true);
+  });
+
+  it("is wiped with everything else, memory and Keychain item", async () => {
+    const storage = fakeStorage({ [KEY]: JSON.stringify([ANN]) });
+    const unsure = createUnsureWithdrawals({ storage, key: KEY });
+    await unsure.clear();
+    expect(unsure.has(ANN)).toBe(false);
+    expect(storage.items.has(KEY)).toBe(false);
+  });
+
+  it("a damaged or unreadable item is nothing, and the gate still decides", async () => {
+    const damaged = createUnsureWithdrawals({ storage: fakeStorage({ [KEY]: "{" }), key: KEY });
+    await damaged.ready();
+    expect(damaged.has(ANN)).toBe(false);
+    const storage = fakeStorage();
+    storage.failing.get = true;
+    const unreadable = createUnsureWithdrawals({ storage, key: KEY });
+    await expect(unreadable.ready()).resolves.toBeUndefined();
+  });
+
+  it("a wipe that cannot delete the item says so (the session manager reports it and runs it again)", async () => {
+    const storage = fakeStorage({ [KEY]: JSON.stringify([ANN]) });
+    storage.failing.delete = true;
+    const unsure = createUnsureWithdrawals({ storage, key: KEY });
+    await expect(unsure.clear()).rejects.toThrow();
+    expect(unsure.has(ANN)).toBe(false);
   });
 });

@@ -16,7 +16,8 @@ import { meKey } from "../api/keys";
  * consent for the purpose `wine` (api/consent.ts). Never asked, withdrawn, outdated, unreadable, an answer for someone
  * else, or a withdrawal that got no answer: "needed". `GET /me` failing: the read fails (nothing is sent), and the
  * scanner offers to try again. One exception: a server that does not send `aiConsent` at all does not know consent
- * yet (before #294 is deployed); then photos go as before WP3, with the notice of where they go (`scan.privacy`).
+ * yet (before #294 is deployed); then, outside production builds only, photos go as before WP3, with the notice of where
+ * they go (`scan.privacy`). In a production build a missing or unreadable `aiConsent` is no consent.
  */
 
 export type ConsentAnswer = "granted" | "needed";
@@ -30,12 +31,16 @@ export function createAiConsentGate(deps: {
   /** `GET /me` for this person, now; null when the session is no longer theirs. Throws when it cannot be read. */
   readMe(userId: string): Promise<Me | null>;
   unsure: UnsureWithdrawals;
+  /** A production build: an answer without `aiConsent` is no consent (api/consent.ts `wineConsentOf`). */
+  production: boolean;
 }): AiConsentGate {
   return {
     async beforeSendingPhoto(userId) {
+      // a withdrawal the Keychain kept from the launch before counts before anything is decided
+      await deps.unsure.ready();
       const me = await deps.readMe(userId);
       if (!me || me.userId !== userId) return "needed";
-      const consent = wineConsentOf(me);
+      const consent = wineConsentOf(me, { production: deps.production });
       settleUnsure(deps.unsure, userId, consent);
       // a withdrawal that got no answer (also one sent while this read was on its way) wins over the answer
       if (deps.unsure.has(userId)) return "needed";
@@ -63,4 +68,24 @@ export function meReader(deps: {
     client.setQueryData(meKey(userId), me);
     return me;
   };
+}
+
+/**
+ * Every answer of `GET /me` that comes into the cache (the root layout reads it at launch, every screen afterwards)
+ * settles a withdrawal that got no answer when it says consent is not current: this is how one kept in the Keychain
+ * across a restart is settled on the next start (api/consent.ts). Answers the unsubscribe.
+ */
+export function settleFromAnswers(deps: {
+  client: QueryClient;
+  unsure: UnsureWithdrawals;
+  production: boolean;
+}): () => void {
+  const { client, unsure, production } = deps;
+  return client.getQueryCache().subscribe((event) => {
+    const { queryKey, state } = event.query;
+    if (event.type !== "updated" || queryKey[0] !== "me" || typeof queryKey[1] !== "string") return;
+    const me = state.data as Me | undefined;
+    if (!me || me.userId !== queryKey[1] || !unsure.has(me.userId)) return;
+    settleUnsure(unsure, me.userId, wineConsentOf(me, { production }));
+  });
 }

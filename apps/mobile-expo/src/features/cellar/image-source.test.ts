@@ -9,7 +9,7 @@ describe("where a wine's picture comes from", () => {
   it("the library's bottle picture first, with the bearer in the request's header, never in the URL", () => {
     const source = pictureSource({ image, art }, "photo", BASE, "access-1");
     expect(source).toMatchObject({
-      headers: { authorization: "Bearer access-1" },
+      headers: { authorization: "Bearer access-1", "x-cellr-ai-consent": "1" },
       cacheKey: "art:art-1",
       aspect: 1 / 3,
     });
@@ -20,7 +20,7 @@ describe("where a wine's picture comes from", () => {
   it("else the household's label photo, in the size asked, cached by its id", () => {
     expect(pictureSource({ image }, "thumb", BASE, "access-1")).toEqual({
       uri: `${BASE}/api/v1/images/img%2F1?size=thumb`,
-      headers: { authorization: "Bearer access-1" },
+      headers: { authorization: "Bearer access-1", "x-cellr-ai-consent": "1" },
       cacheKey: "image:img/1:thumb",
       blurColor: "#402030",
       aspect: 0.75,

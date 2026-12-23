@@ -1,10 +1,11 @@
-import { aiConsentViews, type Me } from "@cellr/domain";
+import { AI_CONSENT_VERSIONS, aiConsentViews, type Me } from "@cellr/domain";
 import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import type { ApiClient } from "../api/client";
 import { createUnsureWithdrawals } from "../api/consent";
 import { meKey } from "../api/keys";
-import { createAiConsentGate, meReader } from "./consent-gate";
+import { fakeStorage } from "../test/fakes";
+import { createAiConsentGate, meReader, settleFromAnswers } from "./consent-gate";
 
 const ANN = "44444444-4444-4444-8444-444444444444";
 const BOB = "55555555-5555-4555-8555-555555555555";
@@ -19,26 +20,30 @@ const me = (userId: string, aiConsent?: Me["aiConsent"]): Me => ({
   households: [],
   ...(aiConsent ? { aiConsent } : {}),
 });
-const given = aiConsentViews([
-  { purpose: "wine", version: "wine-2026-12-22", givenAt: "x", withdrawnAt: null, revision: 1 },
-]);
-const withdrawn = aiConsentViews([
-  { purpose: "wine", version: "wine-2026-12-22", givenAt: "x", withdrawnAt: "y", revision: 2 },
-]);
+const GEN = "c0000000-0000-4000-8000-000000000001";
+const VERSION = AI_CONSENT_VERSIONS.wine;
+const given = aiConsentViews(
+  [{ purpose: "wine", version: VERSION, givenAt: "x", withdrawnAt: null, revision: 1 }],
+  GEN,
+);
+const withdrawn = aiConsentViews(
+  [{ purpose: "wine", version: VERSION, givenAt: "x", withdrawnAt: "y", revision: 2 }],
+  GEN,
+);
 
 describe("the consent gate: GET /me afresh before every photo, closed unless consent is current", () => {
   it("lets a photo go only with a current consent, or when the server does not know consent yet", async () => {
     const unsure = createUnsureWithdrawals();
     const answers: (Me | null)[] = [
       me(ANN, given),
-      me(ANN, aiConsentViews([])),
+      me(ANN, aiConsentViews([], GEN)),
       me(ANN, withdrawn),
       me(ANN),
       me(BOB, given),
       null,
     ];
     const readMe = vi.fn(async () => answers.shift() ?? null);
-    const gate = createAiConsentGate({ readMe, unsure });
+    const gate = createAiConsentGate({ readMe, unsure, production: false });
     const seen = [];
     for (let i = 0; i < 6; i += 1) seen.push(await gate.beforeSendingPhoto(ANN));
     expect(seen).toEqual(["granted", "needed", "needed", "granted", "needed", "needed"]);
@@ -49,6 +54,7 @@ describe("the consent gate: GET /me afresh before every photo, closed unless con
     const gate = createAiConsentGate({
       readMe: () => Promise.reject(new Error("offline")),
       unsure: createUnsureWithdrawals(),
+      production: false,
     });
     await expect(gate.beforeSendingPhoto(ANN)).rejects.toThrow("offline");
   });
@@ -57,7 +63,11 @@ describe("the consent gate: GET /me afresh before every photo, closed unless con
     const unsure = createUnsureWithdrawals();
     unsure.set(ANN, true);
     const answers = [me(ANN, given), me(ANN, withdrawn), me(ANN, given)];
-    const gate = createAiConsentGate({ readMe: async () => answers.shift()!, unsure });
+    const gate = createAiConsentGate({
+      readMe: async () => answers.shift()!,
+      unsure,
+      production: false,
+    });
     expect(await gate.beforeSendingPhoto(ANN)).toBe("needed");
     expect(await gate.beforeSendingPhoto(ANN)).toBe("needed");
     expect(unsure.has(ANN)).toBe(false);
@@ -73,6 +83,7 @@ describe("the consent gate: GET /me afresh before every photo, closed unless con
         return me(ANN, given);
       },
       unsure,
+      production: false,
     });
     expect(await gate.beforeSendingPhoto(ANN)).toBe("needed");
   });
@@ -80,8 +91,53 @@ describe("the consent gate: GET /me afresh before every photo, closed unless con
   it("another person's unanswered withdrawal is not mine", async () => {
     const unsure = createUnsureWithdrawals();
     unsure.set(BOB, true);
-    const gate = createAiConsentGate({ readMe: async () => me(ANN, given), unsure });
+    const gate = createAiConsentGate({
+      readMe: async () => me(ANN, given),
+      unsure,
+      production: false,
+    });
     expect(await gate.beforeSendingPhoto(ANN)).toBe("granted");
+  });
+});
+
+describe("a production build", () => {
+  it("never reads a missing aiConsent as a server that does not know consent: nothing is sent", async () => {
+    const answers = [me(ANN), me(ANN, given)];
+    const gate = createAiConsentGate({
+      readMe: async () => answers.shift()!,
+      unsure: createUnsureWithdrawals(),
+      production: true,
+    });
+    expect(await gate.beforeSendingPhoto(ANN)).toBe("needed");
+    expect(await gate.beforeSendingPhoto(ANN)).toBe("granted");
+  });
+});
+
+describe("an unanswered withdrawal from the launch before", () => {
+  it("is loaded from the Keychain before the gate decides", async () => {
+    const storage = fakeStorage({ "cellr.ai-unsure.staging": JSON.stringify([ANN]) });
+    const unsure = createUnsureWithdrawals({ storage, key: "cellr.ai-unsure.staging" });
+    const gate = createAiConsentGate({
+      readMe: async () => me(ANN, given),
+      unsure,
+      production: false,
+    });
+    expect(await gate.beforeSendingPhoto(ANN)).toBe("needed");
+  });
+
+  it("is settled by the first GET /me in the cache that says consent is not current", async () => {
+    const client = new QueryClient();
+    const unsure = createUnsureWithdrawals();
+    unsure.set(ANN, true);
+    unsure.set(BOB, true);
+    settleFromAnswers({ client, unsure, production: false });
+    client.setQueryData(meKey(ANN), me(ANN, given));
+    expect(unsure.has(ANN)).toBe(true); // still says allowed: not settled
+    client.setQueryData(meKey(ANN), me(ANN, withdrawn));
+    expect(unsure.has(ANN)).toBe(false);
+    // an answer about someone else under another person's key settles nothing
+    client.setQueryData(meKey(BOB), me(ANN, withdrawn));
+    expect(unsure.has(BOB)).toBe(true);
   });
 });
 

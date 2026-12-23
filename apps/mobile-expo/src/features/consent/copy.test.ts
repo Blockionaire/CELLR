@@ -1,4 +1,4 @@
-import { aiConsentView, aiConsentViews, ERROR_MESSAGES } from "@cellr/domain";
+import { AI_CONSENT_VERSIONS, aiConsentView, aiConsentViews, ERROR_MESSAGES } from "@cellr/domain";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createTranslator, type IntlError } from "use-intl/core";
@@ -24,15 +24,19 @@ const en = translator("en");
 const nl = translator("nl");
 
 const known = (view: ReturnType<typeof aiConsentView>): WineConsent => ({ kind: "known", view });
-const given = aiConsentViews([
-  {
-    purpose: "wine",
-    version: "wine-2026-12-22",
-    givenAt: "2026-12-22T10:00:00Z",
-    withdrawnAt: null,
-    revision: 1,
-  },
-]).wine;
+const GEN = "c0000000-0000-4000-8000-000000000001";
+const given = aiConsentViews(
+  [
+    {
+      purpose: "wine",
+      version: AI_CONSENT_VERSIONS.wine,
+      givenAt: "2026-12-22T10:00:00Z",
+      withdrawnAt: null,
+      revision: 1,
+    },
+  ],
+  GEN,
+).wine;
 
 describe("where the consent stands, in one line", () => {
   it("in English and Dutch, with the date in the person's language", () => {
@@ -42,16 +46,24 @@ describe("where the consent stands, in one line", () => {
     expect(consentStatusText(nl, known(given), false, "nl")).toBe(
       "Toegestaan sinds 22 december 2026.",
     );
-    expect(consentStatusText(nl, known(aiConsentView("wine", null)), false, "nl")).toBe(
-      "Nog niet gekozen.",
+    expect(
+      consentStatusText(nl, known(aiConsentView("wine", null, { generation: GEN })), false, "nl"),
+    ).toBe("Nog niet gekozen.");
+    // no consent generation: the server cannot record a choice yet, and that is what the line says
+    expect(consentStatusText(en, known(aiConsentView("wine", null)), false, "en")).toBe(
+      "Your choice about the AI can't be saved yet.",
     );
-    const outdated = aiConsentView("wine", {
-      purpose: "wine",
-      version: "wine-2020-01-01",
-      givenAt: "x",
-      withdrawnAt: null,
-      revision: 3,
-    });
+    const outdated = aiConsentView(
+      "wine",
+      {
+        purpose: "wine",
+        version: "wine-2020-01-01",
+        givenAt: "x",
+        withdrawnAt: null,
+        revision: 3,
+      },
+      { generation: GEN },
+    );
     expect(consentStatusText(en, known(outdated), false, "en")).toBe(
       "The text has changed. Read it again and choose.",
     );
@@ -99,6 +111,16 @@ describe("refusals about consent, in the person's language", () => {
         ),
       ),
     ).toBe("De tekst over de AI is veranderd. Lees hem opnieuw en kies.");
+    expect(
+      errorText(
+        nl,
+        new ApiError(
+          "CONFLICT",
+          "You are signed in as someone else now. Look at your choice about the AI again.",
+          false,
+        ),
+      ),
+    ).not.toMatch(/signed in as/);
   });
 
   it("a scan the server refused for consent says so (scan.unread.consent)", () => {

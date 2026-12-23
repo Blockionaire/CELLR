@@ -128,7 +128,12 @@ function Profile({ scope }: { scope: AccountScope }) {
         <ListRow
           icon="text.viewfinder"
           onPress={() => router.push("/consent")}
-          subtitle={consentStatusText(t, wineConsentOf(data), unsureWithdrawal, locale)}
+          subtitle={consentStatusText(
+            t,
+            wineConsentOf(data, { production: scope.runtime.production }),
+            unsureWithdrawal,
+            locale,
+          )}
           title={t("mobile.profile.labelReading")}
         />
       </Section>

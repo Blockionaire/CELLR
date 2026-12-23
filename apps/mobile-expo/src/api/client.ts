@@ -1,4 +1,4 @@
-import type { ErrorCode } from "@cellr/domain";
+import { AI_CONSENT_CLIENT_HEADER, knownMessage, type ErrorCode } from "@cellr/domain";
 import { RenewalError, SignedOutError } from "../auth/tokens";
 import type { MultipartBody } from "./multipart";
 
@@ -51,9 +51,48 @@ export function retrySeconds(value: unknown): number | null {
   return typeof n === "number" && Number.isInteger(n) && n > 0 && n <= 86_400 ? n : null;
 }
 
+/**
+ * Sent with every request to CELLR (`x-cellr-ai-consent: 1`): this build knows about AI consent (WP3), shows the reason
+ * "consent" and asks. Without it the server treats the app as an older build (reason "ai-off", and a 403 that says to
+ * reload or update). The sign-out call and the picture requests send it too.
+ */
+export const CONSENT_AWARE: Readonly<Record<string, string>> = { [AI_CONSENT_CLIENT_HEADER]: "1" };
+
+/**
+ * The person header (finding H5): which signed-in user this request is made for, by its user id. The server refuses a
+ * request whose header names someone else than the session's user, and without the header it sends no personal
+ * history to the AI provider. WORKING NAME: to be confirmed against #294 (feat/ai-consent-enforcement), the one place
+ * to change it.
+ */
+export const PERSON_HEADER = "x-cellr-person";
+
+/**
+ * The server's refusal of a person header that names someone else (H5): a 409 with this known sentence. WORKING
+ * ASSUMPTION, to be confirmed against #294 together with the header's name; it is the sentence the strict
+ * `PATCH /me` already sends when its `userId` is not the session's.
+ */
+const PERSON_REFUSAL = { code: "CONFLICT", message: "aiConsentOtherPerson" } as const;
+
+/**
+ * The server says the request was made for someone else than the session's user (H5): the session changed under
+ * the screen. Never retried: what the request was for is dropped, and the session's data and consent are read again
+ * (`onPersonChanged`).
+ */
+export class PersonChangedError extends ApiError {
+  constructor(message: string) {
+    super(PERSON_REFUSAL.code, message, false);
+    this.name = "PersonChangedError";
+  }
+}
+
 export interface ApiSession {
   accessToken(): Promise<string>;
   renew(rejected?: string): Promise<string>;
+  /**
+   * The user id of the session `accessToken` belongs to (the same TokenSet, session.ts), or null when that token is
+   * no longer this session's: sent as the person header. Without it no person header is sent.
+   */
+  person?(accessToken: string): string | null;
   /** The session's generation (session.ts): changes on every sign-in and wipe, not on a renewal. */
   epoch(): number;
 }
@@ -166,8 +205,13 @@ export function createApiClient(options: {
   session: ApiSession;
   fetch?: Fetch;
   timeoutMs?: number;
+  /**
+   * Called once for each refusal of the person header (PersonChangedError), with the user the request was made for:
+   * the runtime drops that person's cached data and reads `GET /me` (the session and consent) again.
+   */
+  onPersonChanged?: (userId: string | null) => void;
 }): ApiClient {
-  const { baseUrl, session } = options;
+  const { baseUrl, session, onPersonChanged } = options;
   const doFetch: Fetch = options.fetch ?? ((input, init) => fetch(input, init));
   const timeoutMs = options.timeoutMs ?? REQUEST_TIMEOUT_MS;
 
@@ -201,7 +245,12 @@ export function createApiClient(options: {
     const headers: Record<string, string> = {
       accept: "application/json",
       authorization: bearer(accessToken),
+      ...CONSENT_AWARE,
     };
+    // From the same session state as the token, looked up by the token itself: a token and a person of two
+    // different accounts are never sent together.
+    const person = session.person?.(accessToken) ?? null;
+    if (person !== null) headers[PERSON_HEADER] = person;
     if (payload.kind === "json") headers["content-type"] = "application/json";
     if (payload.kind === "bytes") {
       headers["content-type"] = payload.body.contentType;
@@ -283,6 +332,13 @@ export function createApiClient(options: {
         };
       } | null
     )?.error;
+    if (
+      error?.code === PERSON_REFUSAL.code &&
+      knownMessage(error.message ?? "") === PERSON_REFUSAL.message
+    ) {
+      onPersonChanged?.(session.person?.(accessToken) ?? null);
+      throw new PersonChangedError(error.message ?? "");
+    }
     throw new ApiError(
       error?.code ?? (answer.status === 401 ? "UNAUTHENTICATED" : "INTERNAL"),
       error?.message ?? "",

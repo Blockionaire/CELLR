@@ -1,8 +1,8 @@
 import { randomUUID } from "expo-crypto";
 import { createApiClient, type ApiClient, type Fetch } from "./api/client";
-import { createUnsureWithdrawals, type UnsureWithdrawals } from "./api/consent";
+import { createUnsureWithdrawals, unsureKey, type UnsureWithdrawals } from "./api/consent";
 import { withWriteFaults, type WriteFaults } from "./api/faults";
-import { queryClient, refreshAfterChange } from "./api/query-cache";
+import { forgetPerson, queryClient, refreshAfterChange } from "./api/query-cache";
 import { wipeKeychainOnFreshInstall } from "./auth/install-marker";
 import { createSessionManager, type SessionManager } from "./auth/session";
 import { createServerSignOut, signOut, type SignOutResult } from "./auth/sign-out";
@@ -14,7 +14,7 @@ import { imageCache } from "./device/image-cache";
 import { cleanedMarkerFile, installMarkerFile } from "./device/install-marker-file";
 import { photoFileSystem } from "./device/photo-file-system";
 import { keychainStorage } from "./device/secure-storage";
-import { createAiConsentGate, meReader } from "./scan/consent-gate";
+import { createAiConsentGate, meReader, settleFromAnswers } from "./scan/consent-gate";
 import { createScanFlow, type ScanFlow } from "./scan/flow";
 import { createPhotoFileRegistry } from "./scan/photo-files";
 import { bindScanToScope, scopeOf } from "./scan/scope";
@@ -34,6 +34,8 @@ export interface Runtime {
   scan: ScanFlow;
   /** Withdrawals of AI consent that got no answer, per person (api/consent.ts): until settled, no photo goes. */
   unsureWithdrawals: UnsureWithdrawals;
+  /** A production build: there a GET /me without `aiConsent` is no consent (api/consent.ts). */
+  production: boolean;
   /** The debug switch "drop the next write's answer" (protocol T6): development builds only, else null. */
   faults: WriteFaults | null;
   signOut(): Promise<SignOutResult>;
@@ -53,6 +55,12 @@ export function createRuntime(config: AppConfig): Runtime {
     binding: config.binding,
   });
   const scans = createScanStore();
+  // AI consent withdrawals that got no answer, kept in the Keychain across a restart and wiped with everything else.
+  const unsureWithdrawals = createUnsureWithdrawals({
+    storage: keychainStorage,
+    key: unsureKey(config.environment),
+  });
+  const production = config.environment === "production";
   const photoFiles = createPhotoFileRegistry(photoFileSystem);
   const session = createSessionManager({
     store,
@@ -60,7 +68,7 @@ export function createRuntime(config: AppConfig): Runtime {
     beforeFirstRead: () => wipeKeychainOnFreshInstall(installMarkerFile, store),
     installMarker: installMarkerFile,
     cleanedMarker: cleanedMarkerFile,
-    cleaners: wipeCleaners({ queryClient, scans, photoFiles, imageCache }),
+    cleaners: wipeCleaners({ queryClient, scans, photoFiles, imageCache, unsureWithdrawals }),
   });
   const platformFetch: Fetch = (input, init) => fetch(input, init);
   const debug = __DEV__ ? withWriteFaults(platformFetch) : null;
@@ -68,9 +76,10 @@ export function createRuntime(config: AppConfig): Runtime {
     baseUrl: config.apiBaseUrl,
     session,
     fetch: debug?.fetch ?? platformFetch,
+    // The server refused the person a request was made for (H5): that person's data goes, /me is read again.
+    onPersonChanged: (userId) => forgetPerson(queryClient, userId),
   });
   const endServerSession = createServerSignOut({ baseUrl: config.apiBaseUrl });
-  const unsureWithdrawals = createUnsureWithdrawals();
   const scan = createScanFlow({
     api,
     store: scans,
@@ -88,10 +97,14 @@ export function createRuntime(config: AppConfig): Runtime {
         currentUser: () => session.getSnapshot().userId,
       }),
       unsure: unsureWithdrawals,
+      production,
     }),
     // A saved or placed bottle changes the cellar and the places, also when it lands after the scanner was left.
     changed: (userId) => void refreshAfterChange(queryClient, userId),
   });
+  // The first GET /me that says consent is not current settles a withdrawal that got no answer, also one kept in the
+  // Keychain from the launch before (scan/consent-gate.ts).
+  settleFromAnswers({ client: queryClient, unsure: unsureWithdrawals, production });
   // Another person or household: the scan of the one before is dropped, also while a step of it is on its way.
   bindScanToScope({
     flow: scan,
@@ -113,6 +126,7 @@ export function createRuntime(config: AppConfig): Runtime {
     scans,
     scan,
     unsureWithdrawals,
+    production,
     faults: debug?.faults ?? null,
     signOut: () => signOut({ session, endServerSession }),
   };

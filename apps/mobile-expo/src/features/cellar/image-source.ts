@@ -1,5 +1,5 @@
 import { bottleArtUrl, type BottleArtRef, type ImageRef } from "@cellr/domain";
-import { bearer } from "../../api/client";
+import { bearer, CONSENT_AWARE } from "../../api/client";
 
 /**
  * WHERE A WINE'S PICTURE COMES FROM, as the web chooses it (apps/web/src/features/cellar/wine-picture.tsx): the
@@ -11,7 +11,7 @@ import { bearer } from "../../api/client";
  */
 export interface PictureSource {
   uri: string;
-  headers: { authorization: string };
+  headers: Record<string, string>;
   cacheKey: string;
   /** Its colour while it loads, when known. */
   blurColor: string | null;
@@ -26,7 +26,7 @@ export function pictureSource(
   accessToken: string | null,
 ): PictureSource | null {
   if (!accessToken) return null;
-  const headers = { authorization: bearer(accessToken) };
+  const headers = { authorization: bearer(accessToken), ...CONSENT_AWARE };
   if (wine.art)
     return {
       uri: `${base}${bottleArtUrl(wine.art.id)}`,

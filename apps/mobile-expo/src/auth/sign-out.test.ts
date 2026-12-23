@@ -87,7 +87,7 @@ describe("sign-out", () => {
     expect(url).toBe("http://192.168.1.20:3000/api/v1/auth/sign-out");
     expect(init.method).toBe("POST");
     expect(init.credentials).toBe("omit");
-    expect(init.headers).toEqual({ authorization: "Bearer access-1" });
+    expect(init.headers).toEqual({ authorization: "Bearer access-1", "x-cellr-ai-consent": "1" });
 
     // the Keychain
     expect(storage.items.size).toBe(0);

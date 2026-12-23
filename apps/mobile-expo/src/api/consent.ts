@@ -1,4 +1,5 @@
 import { knownMessage, type AiConsentView, type Me } from "@cellr/domain";
+import type { SecureStorage } from "../auth/token-store";
 import { SignedOutError } from "../auth/tokens";
 import { ApiError, type ApiClient } from "./client";
 
@@ -8,12 +9,17 @@ import { ApiError, type ApiClient } from "./client";
  * change of the contract is a change of this file. Only the purpose `wine` is used: the Sommelier is not in v1.
  *
  * - `GET /me` answers `aiConsent: { wine, sommelier }`. Only the person sees it.
- * - `PATCH /me` with `aiConsent` alone (422 when another field comes with it):
- *   - `{ purpose, given: true, version, revision }` agrees to the text of `version`, as shown at `revision` (0 when
- *     there was no record). 409 when that text is no longer the one asked for, when the record moved on since (a
- *     withdrawal, another device), or when the server cannot keep it yet.
- *   - `{ purpose, given: false }` withdraws, always (also twice, also when nothing was given).
+ *   Each view carries the database's consent `generation` (null: the server cannot record a choice yet; the app then
+ *   says so and sends nothing).
+ * - `PATCH /me` with `aiConsent` alone, strict (422 when another field comes with it). Both forms name `userId`, the
+ *   account the screen was shown to:
+ *   - `{ purpose, given: true, version, revision, generation, userId }` agrees to the text of `version` (the one
+ *     shown), with the `revision` and `generation` of the view the person saw. 409 when that text is no longer the one
+ *     asked for, when the record or the generation moved on since, when the server cannot keep it yet, or when the
+ *     session is someone else's now.
+ *   - `{ purpose, given: false, userId }` withdraws, always (also twice, also when nothing was given).
  *   Both answer the whole `Me` again.
+ * - Every request says this build knows about consent (`x-cellr-ai-consent: 1`, api/client.ts `CONSENT_AWARE`).
  *
  * The text and its version come from the shared catalogue (the web's messages `aiConsent.wine`, copied by
  * `pnpm mobile:messages`): the screen shows that text and sends that version, never another one.
@@ -22,7 +28,9 @@ import { ApiError, type ApiClient } from "./client";
 /**
  * What the app knows of the person's consent to send label photos to the AI:
  * - `unknown`: the server sends no `aiConsent` at all, so it does not know consent yet (a server from before #294).
- *   The app then behaves as before WP3: photos are sent, with the notice of where they go.
+ *   Outside production builds the app then behaves as before WP3: photos are sent, with the notice of where they go.
+ *   A production build never reads it so: there a missing `aiConsent` is `unreadable` (release gate,
+ *   docs/mobile/STORE-SUBMISSION.md).
  * - `unreadable`: it sends something the app cannot read. Nothing is sent.
  * - `known`: the view.
  */
@@ -34,11 +42,13 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 const stringOrNull = (value: unknown): value is string | null =>
   value === null || typeof value === "string";
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Reads one purpose's view, or null when it is not one (also when `current` and `status` disagree). */
 export function readConsentView(value: unknown, purpose: "wine"): AiConsentView | null {
   if (!isRecord(value)) return null;
-  const { current, status, version, givenAt, withdrawnAt, requiredVersion, revision } = value;
+  const { current, status, version, givenAt, withdrawnAt, requiredVersion, revision, generation } =
+    value;
   if (
     (value.purpose !== undefined && value.purpose !== purpose) ||
     typeof current !== "boolean" ||
@@ -52,6 +62,7 @@ export function readConsentView(value: unknown, purpose: "wine"): AiConsentView 
     typeof revision !== "number" ||
     !Number.isSafeInteger(revision) ||
     revision < 0 ||
+    !(generation === null || (typeof generation === "string" && UUID.test(generation))) ||
     current !== (status === "given")
   )
     return null;
@@ -64,13 +75,17 @@ export function readConsentView(value: unknown, purpose: "wine"): AiConsentView 
     withdrawnAt,
     requiredVersion,
     revision,
+    generation,
   };
 }
 
-/** The wine consent in a `GET /me` (or `PATCH /me`) answer. */
-export function wineConsentOf(me: Me): WineConsent {
+/**
+ * The wine consent in a `GET /me` (or `PATCH /me`) answer. `production`: a production build, where an answer
+ * without `aiConsent` is no consent at all.
+ */
+export function wineConsentOf(me: Me, options: { production: boolean }): WineConsent {
   const all: unknown = me.aiConsent;
-  if (all === undefined) return { kind: "unknown" };
+  if (all === undefined) return options.production ? { kind: "unreadable" } : { kind: "unknown" };
   if (!isRecord(all)) return { kind: "unreadable" };
   const view = readConsentView(all.wine, "wine");
   return view ? { kind: "known", view } : { kind: "unreadable" };
@@ -92,15 +107,20 @@ export function mayReadLabels(consent: WineConsent): boolean {
 export const appTooOld = (view: AiConsentView, shownVersion: string): boolean =>
   view.requiredVersion !== shownVersion;
 
+/** Whether a choice can be saved now: not while the server has no consent generation (it cannot record one yet). */
+export const canSave = (view: AiConsentView): view is AiConsentView & { generation: string } =>
+  view.generation !== null;
+
 /** One consent change, as the person made it on screen. */
 export type ConsentChange =
-  /** Agree to the text of `version` (the one shown), seen at `revision`. */
-  { given: true; version: string; revision: number } | { given: false };
+  /** Agree to the text of `version` (the one shown), with the `revision` and `generation` of the view seen. */
+  { given: true; version: string; revision: number; generation: string } | { given: false };
 
-/** The body of `PATCH /me` for a change: `aiConsent` alone, purpose `wine`. */
-export function consentChangeBody(change: ConsentChange): {
-  aiConsent: Record<string, unknown>;
-} {
+/** The body of `PATCH /me` for a change: `aiConsent` alone, purpose `wine`, for the account `userId`. */
+export function consentChangeBody(
+  change: ConsentChange,
+  userId: string,
+): { aiConsent: Record<string, unknown> } {
   return change.given
     ? {
         aiConsent: {
@@ -108,9 +128,11 @@ export function consentChangeBody(change: ConsentChange): {
           given: true,
           version: change.version,
           revision: change.revision,
+          generation: change.generation,
+          userId,
         },
       }
-    : { aiConsent: { purpose: "wine", given: false } };
+    : { aiConsent: { purpose: "wine", given: false, userId } };
 }
 
 /** For whom a change is made: the account the screen was shown to, in the session it was shown in. */
@@ -133,7 +155,7 @@ export async function changeConsent(
   change: ConsentChange,
   audience: ConsentAudience,
 ): Promise<Me> {
-  const me = await api.patch<Me>("/me", consentChangeBody(change), {
+  const me = await api.patch<Me>("/me", consentChangeBody(change, audience.userId), {
     generation: audience.generation,
     beforeSend: () => {
       if (audience.currentUser() !== audience.userId) throw new SignedOutError();
@@ -145,11 +167,12 @@ export async function changeConsent(
 
 /**
  * Why the server refused a consent change or an AI step, if it was about consent: "changed" (the text changed),
- * "moved" (the record changed since the person looked), "notYet" (the server cannot keep it yet), "required" (403
- * CONSENT_REQUIRED). After any of them the consent is read again (never trusted from the cache), and the person
- * decides again; nothing is resent by itself.
+ * "moved" (the record or the generation changed since the person looked), "notYet" (the server cannot keep it yet),
+ * "otherPerson" (the session is someone else's now: what the app holds of the person the screen showed is dropped),
+ * "required" (403 CONSENT_REQUIRED). After any of them the consent is read again (never trusted from the cache), and
+ * the person decides again; nothing is resent by itself.
  */
-export type ConsentRefusal = "changed" | "moved" | "notYet" | "required";
+export type ConsentRefusal = "changed" | "moved" | "notYet" | "otherPerson" | "required";
 
 export function consentRefusal(error: unknown): ConsentRefusal | null {
   if (!(error instanceof ApiError)) return null;
@@ -161,6 +184,8 @@ export function consentRefusal(error: unknown): ConsentRefusal | null {
       return "moved";
     case "aiConsentNotYet":
       return "notYet";
+    case "aiConsentOtherPerson":
+      return "otherPerson";
     default:
       // another 409 on a consent change: something moved; read it again
       return error.code === "CONFLICT" ? "moved" : null;
@@ -170,30 +195,91 @@ export function consentRefusal(error: unknown): ConsentRefusal | null {
 /**
  * WITHDRAWALS THAT GOT NO ANSWER. A withdrawal may have reached the server although no answer came: until an answer
  * settles it, the app takes it that the person does NOT want photos sent, whatever an older `GET /me` says. Kept per
- * person in memory only (after a restart `GET /me` is read again), so another person on the phone never inherits it.
+ * person, so another person on the phone never inherits it, and, with `storage`, in a Keychain item of its own as
+ * well (a list of user ids, nothing else), so a restart does not forget it: the next start loads it before the gate
+ * decides, and the first answer of `GET /me` that says consent is not current settles it (scan/consent-gate.ts,
+ * `settleFromAnswers`). The item is wiped with everything else (wipe.ts).
  */
 export interface UnsureWithdrawals {
   has(userId: string): boolean;
   set(userId: string, unsure: boolean): void;
   subscribe(listener: () => void): () => void;
+  /** Resolves once what the Keychain kept is loaded (at once without `storage`). Never rejects. */
+  ready(): Promise<void>;
+  /** Forgets every one, also in the Keychain (a cleaner). */
+  clear(): Promise<void>;
 }
 
-export function createUnsureWithdrawals(): UnsureWithdrawals {
+/** The Keychain key of the unsure withdrawals, per environment, like the session's (auth/token-store.ts). */
+export const unsureKey = (environment: string): string => `cellr.ai-unsure.${environment}`;
+
+export function createUnsureWithdrawals(persist?: {
+  storage: SecureStorage;
+  key: string;
+}): UnsureWithdrawals {
   const unsure = new Set<string>();
   const listeners = new Set<() => void>();
+  /** Changed in this launch before the load came back: this launch's answer wins. */
+  const touched = new Set<string>();
+  const tell = () => {
+    for (const listener of listeners) listener();
+  };
+  /** Writes in order, each the whole list; a failure is not fatal (the memory still holds it). */
+  let writing: Promise<void> = Promise.resolve();
+  const write = () => {
+    if (!persist) return writing;
+    const ids = [...unsure].sort();
+    writing = writing
+      .then(() =>
+        ids.length
+          ? persist.storage.setItem(persist.key, JSON.stringify(ids))
+          : persist.storage.deleteItem(persist.key),
+      )
+      .catch(() => undefined);
+    return writing;
+  };
+  const loaded: Promise<void> = persist
+    ? persist.storage
+        .getItem(persist.key)
+        .then((text) => {
+          const ids: unknown = text ? JSON.parse(text) : [];
+          if (!Array.isArray(ids)) return;
+          let more = false;
+          for (const id of ids)
+            if (typeof id === "string" && !touched.has(id) && !unsure.has(id)) {
+              unsure.add(id);
+              more = true;
+            }
+          if (more) tell();
+        })
+        .catch(() => undefined)
+    : Promise.resolve();
   return {
     has: (userId) => unsure.has(userId),
     set(userId, value) {
+      touched.add(userId);
       if (unsure.has(userId) === value) return;
       if (value) unsure.add(userId);
       else unsure.delete(userId);
-      for (const listener of listeners) listener();
+      void write();
+      tell();
     },
     subscribe(listener) {
       listeners.add(listener);
       return () => {
         listeners.delete(listener);
       };
+    },
+    ready: () => loaded,
+    async clear() {
+      await loaded;
+      const had = unsure.size > 0;
+      unsure.clear();
+      if (persist) {
+        await writing;
+        await persist.storage.deleteItem(persist.key);
+      }
+      if (had) tell();
     },
   };
 }

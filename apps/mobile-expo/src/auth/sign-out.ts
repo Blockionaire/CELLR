@@ -1,4 +1,4 @@
-import { bearer, deadline, type Fetch } from "../api/client";
+import { bearer, CONSENT_AWARE, deadline, type Fetch } from "../api/client";
 import type { SessionManager } from "./session";
 
 /**
@@ -48,7 +48,7 @@ export function createServerSignOut(options: { baseUrl: string; fetch?: Fetch })
   return async (accessToken, signal) => {
     const response = await doFetch(`${options.baseUrl}/api/v1/auth/sign-out`, {
       method: "POST",
-      headers: { authorization: bearer(accessToken) },
+      headers: { authorization: bearer(accessToken), ...CONSENT_AWARE },
       credentials: "omit",
       signal,
     });

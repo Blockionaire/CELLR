@@ -39,6 +39,16 @@ export async function refreshAfterChange(client: QueryClient, userId: string): P
 }
 
 /**
+ * The session changed under the screen (the server refused the person a request was made for, H5, or the strict
+ * `PATCH /me` its `userId`): what was kept for `userId` is dropped (every key starts with the person, api/keys.ts),
+ * and `GET /me` is read again for whoever is signed in, which is how the session and its consent are read afresh.
+ */
+export function forgetPerson(client: QueryClient, userId: string | null): void {
+  if (userId !== null) client.removeQueries({ predicate: (query) => query.queryKey[1] === userId });
+  void client.invalidateQueries({ queryKey: ["me"] }).catch(() => undefined);
+}
+
+/**
  * After the active household changed: drops what was cached for the person's other households before the new one
  * is shown (contract §3.7). Keys are `[kind, userId, householdId, …]` (api/keys.ts).
  */
