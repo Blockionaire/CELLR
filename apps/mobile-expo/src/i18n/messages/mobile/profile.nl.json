@@ -77,5 +77,6 @@
     "deletedBody": "Alles wat alleen van jou was is weg, en op deze iPhone is niets van je account achtergebleven.",
     "endedTitle": "Je bent uitgelogd",
     "endedBody": "Je account is verwijderd, of de inlog is beëindigd. Op deze iPhone is er niets van achtergebleven. Log je opnieuw in en staat je kelder er nog, dan is het niet verwijderd: je kunt het verwijderen via Profiel."
-  }
+  },
+  "exportHint": "Maakt één bestand en opent het deelmenu, waar je het kunt bewaren of doorsturen"
 }

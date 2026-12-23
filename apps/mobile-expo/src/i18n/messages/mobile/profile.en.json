@@ -77,5 +77,6 @@
     "deletedBody": "Everything that was only yours is gone, and nothing of your account is left on this iPhone.",
     "endedTitle": "You've been signed out",
     "endedBody": "Your account was deleted, or its sign-in ended. Nothing of it is left on this iPhone. If you sign in again and your cellar is still there, it was not deleted: you can delete it from Profile."
-  }
+  },
+  "exportHint": "Makes one file and opens the share sheet, where you can save it or send it on"
 }

@@ -8,6 +8,7 @@ import {
   noEndorsement,
   originLabel,
   safeHttpUrl,
+  SOURCES_FRESHNESS,
   type Locale,
   type SourceNotice,
   type WineSourcesData,
@@ -27,18 +28,10 @@ import { ChevronRightIcon } from "@/ui/icons";
  */
 
 /**
- * How long a credit may be shown from the browser's memory. A source can be switched off at any moment (its rights
- * withdrawn); the server stops crediting it at once, so what matters here is how soon an open page asks again:
- *  - older than `freshMs` when the section is opened, the page is opened again or the window gets the focus: asked
- *    again before it is trusted;
- *  - an open, visible page asks again every `everyMs` by itself.
- * So a withdrawn source's credit can stay on an open page for at most `everyMs`, and is never brought back from
- * memory after `freshMs`. Nothing is stored beyond the page (responses are `no-store`; the service worker never
- * keeps API answers).
+ * What the server adds (catalogue check pages, cleared external sources) for one wine; off = nothing is asked. How long
+ * an answer may be shown is the domain's SOURCES_FRESHNESS (responses are `no-store`; the service worker never keeps
+ * API answers).
  */
-export const SOURCES_FRESHNESS = { freshMs: 15_000, everyMs: 60_000 } as const;
-
-/** What the server adds (catalogue check pages, cleared external sources) for one wine; off = nothing is asked. */
 export function useWineSources(wineId: string | null, enabled: boolean) {
   return useQuery({
     queryKey: ["wine-sources", wineId],

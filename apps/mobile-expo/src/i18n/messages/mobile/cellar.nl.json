@@ -31,5 +31,28 @@
   },
   "putBack": {
     "uncertain": "Misschien staat hij al weer in je kelder. Opnieuw proberen is veilig: hij kan niet twee keer teruggezet worden."
+  },
+  "extras": {
+    "failed": "Wat je over elke fles hebt genoteerd kon niet geladen worden.",
+    "dateError": "Vul een dag in, zoals {example}."
+  },
+  "labels": {
+    "frontHave": "Je foto van het vooretiket: op de kaart en op deze pagina.",
+    "frontBody": "Met een foto van het etiket is deze wijn echt van jou: hij staat op de kaart en op deze pagina.",
+    "completeHint": "Etiketfoto's of een dubbele wijn: wanneer je er zin in hebt.",
+    "uncertain": "Misschien is de foto al opgeslagen. Opnieuw proberen is veilig: de wijn krijgt één foto van deze kant.",
+    "kept": "Je foto is er nog. Als je deze pagina verlaat, vervalt hij.",
+    "discard": "Deze foto weggooien"
+  },
+  "merge": {
+    "failed": "Je wijnen konden niet geladen worden.",
+    "uncertain": "Misschien zijn ze al samengevoegd. Probeer het opnieuw met dezelfde wijn om dat te weten: niets kan twee keer verhuizen.",
+    "already": "Het was al gebeurd: de eerste poging is gelukt. De flessen staan nu bij {target}."
+  },
+  "ratings": {
+    "failed": "De beoordelingen konden niet geladen worden."
+  },
+  "sources": {
+    "failed": "De bronnen konden nu niet gecontroleerd worden, dus er wordt er geen genoemd."
   }
 }

@@ -3,6 +3,8 @@ import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import { fetchRacks } from "./api/bottles";
 import { fetchCellar, fetchHistory, fetchInsight, fetchMe, fetchVintage } from "./api/cellar";
+import { fetchWines } from "./api/catalog";
+import { fetchExtras } from "./api/extras";
 import { fetchHome, fetchReminders } from "./api/home";
 import {
   cellarKey,
@@ -11,8 +13,12 @@ import {
   meKey,
   racksKey,
   remindersKey,
+  wineExtrasKey,
   wineInsightKey,
   wineKey,
+  wineRatingsKey,
+  winesKey,
+  wineSourcesKey,
 } from "./api/keys";
 import { createApiClient, type Fetch } from "./api/client";
 import { deleteHousehold, fetchHousehold, setActiveHousehold } from "./api/households";
@@ -21,6 +27,7 @@ import { withWriteFaults } from "./api/faults";
 import { createPlace, deletePlace, moveBottleTo, renamePlace } from "./api/places";
 import { dropOtherHouseholds, refreshAfterChange } from "./api/query-cache";
 import type { LocalPhoto } from "./api/scan";
+import { fetchRatings, fetchSources } from "./api/wines";
 import { createSessionManager } from "./auth/session";
 import { createServerSignOut, signOut } from "./auth/sign-out";
 import { createTokenStore } from "./auth/token-store";
@@ -189,6 +196,23 @@ function launch(server: FakeCellr, keychain: FakeStorage, disk = fakeFiles()) {
     await queryClient.fetchQuery({
       queryKey: wineInsightKey(userId, householdId, vintageId),
       queryFn: () => fetchInsight(api, vintageId),
+    });
+    const { wine } = await fetchVintage(api, vintageId);
+    await queryClient.fetchQuery({
+      queryKey: wineExtrasKey(userId, householdId, vintageId),
+      queryFn: () => fetchExtras(api, vintageId),
+    });
+    await queryClient.fetchQuery({
+      queryKey: wineSourcesKey(userId, householdId, vintageId),
+      queryFn: () => fetchSources(api, wine.id),
+    });
+    await queryClient.fetchQuery({
+      queryKey: wineRatingsKey(userId, householdId, vintageId),
+      queryFn: () => fetchRatings(api, wine.id),
+    });
+    await queryClient.fetchQuery({
+      queryKey: winesKey(userId, householdId),
+      queryFn: () => fetchWines(api),
     });
     await queryClient.fetchQuery({
       queryKey: historyKey(userId, householdId),
@@ -600,6 +624,7 @@ describe("places (WP6): nothing of A's places after a sign-out, a household swit
 describe("the cellar and the wine's page (WP4): nothing of A is left", () => {
   const VINTAGE_A = "vintage-wine-a:2019";
   const NOTE = "Notes of A, tasted with friends";
+  const GIVER = "Giver of A's bottle";
 
   /** A has opened a bottle, written a note, starred the wine, and has the list, the wine and History open. */
   async function aWithAWine() {
@@ -614,18 +639,34 @@ describe("the cellar and the wine's page (WP4): nothing of A is left", () => {
         row: 1,
         col: n,
       });
+    w.a.sources = { catalog: false, catalogSources: [], external: [] };
+    w.a.ratings = {
+      available: true,
+      reviewable: false,
+      source: null,
+      vintages: [],
+      reviews: [],
+      weights: { cellr: 5, externalCap: 50 },
+    };
     const keychain = fakeStorage();
     const app = launch(w.server, keychain);
     await app.session.restore();
     await app.session.adopt(tokens(1));
     await app.openCellar("user-a");
     const writes = app.writes("user-a");
+    await writes.saveExtras("bottle-a2", {
+      acquiredHow: "gift",
+      giftFrom: GIVER,
+      occasionTitle: null,
+      occasionOn: null,
+    });
     await writes.open("bottle-a1");
     await writes.saveTasting("bottle-a1", { score: 8, descriptors: ["fruity"], note: NOTE });
     await writes.setFavorite(WINE_A.id, true);
     await app.openWine("user-a", w.a.id, VINTAGE_A);
     const held = everything(app);
     expect(held).toContain(NOTE);
+    expect(held).toContain(GIVER);
     expect(held).toContain("bottle-a1");
     return { ...w, keychain, app };
   }
@@ -639,6 +680,7 @@ describe("the cellar and the wine's page (WP4): nothing of A is left", () => {
     "Rack A",
     "bottle-a",
     "Notes of A",
+    "Giver of A",
   ];
 
   it("after A signs out and B signs in, B's cellar and History hold nothing of A's", async () => {
@@ -666,7 +708,7 @@ describe("the cellar and the wine's page (WP4): nothing of A is left", () => {
       .map((q) => q.queryKey[0]);
     expect(kinds).toEqual(["me"]);
     const held = everything(app);
-    for (const trace of [NOTE, "bottle-a1", "Cuvée Alpha", "Rack A"])
+    for (const trace of [NOTE, GIVER, "bottle-a1", "Cuvée Alpha", "Rack A"])
       expect(held).not.toContain(trace);
     expect(a.id).toBeTruthy(); // only /me, the person's own list of households, still names it
   });

@@ -1,27 +1,40 @@
 import Constants from "expo-constants";
 import { useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
-import { Alert, RefreshControl, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { AccessibilityInfo, Alert, RefreshControl, View } from "react-native";
+import { ApiError } from "../../api/client";
+import { removeAvatar } from "../../api/me";
 import { APP_NAME } from "../../config/app-name";
+import { exportDevice } from "../../device/export-file";
 import { useLocaleChoice } from "../../i18n/provider";
 import { Button } from "../../ui/button";
 import { ListRow } from "../../ui/list-row";
 import { Loading } from "../../ui/loading";
 import { Screen } from "../../ui/screen";
+import { Notice } from "../../ui/states";
 import { Text } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
 import { space } from "../../ui/tokens";
-import { useAccountScope, useText, type AccountScope } from "./hooks";
+import { useAccessToken } from "../cellar/hooks";
+import { errorText } from "../places/copy";
+import { sessionGone } from "../places/writes";
+import { PersonAvatar } from "./avatar";
+import { exportMyData } from "./export";
+import { useAccountScope, useAccountWrite, useText, type AccountScope } from "./hooks";
 import { legalUrl, versionLine, type LegalDoc } from "./model";
 import { Section } from "../../ui/section";
-import { LoadFailed } from "./parts";
+import { LoadFailed, WriteFailed } from "./parts";
 import { useSignOut } from "./use-sign-out";
 
 /**
- * PROFILE (WP8), after the web's Profile: who I am (name, e-mail), my household and the others, the language, the
- * rows to sign-in and security (WP1) and label reading (WP3), feedback, the privacy policy, terms and support, the
- * app's version, signing out, and deleting the account: findable without scrolling past anything hidden, and marked
- * as what cannot be undone.
+ * PROFILE (WP8), after the web's Profile: who I am (photo, name, e-mail), my household and the others, the language, the
+ * rows to sign-in and security (WP1) and label reading (WP3), feedback, the privacy policy, terms and support, a copy
+ * of my data (export.ts), the app's version, signing out, and deleting the account: findable without scrolling past
+ * anything hidden, and marked as what cannot be undone.
+ *
+ * The profile photo is shown and can be taken off. Adding one is the web's for now: the server takes it as a multipart
+ * `PUT`, which the API client does not send (README, "Profile and account").
  */
 export function ProfileScreen() {
   const scope = useAccountScope();
@@ -39,6 +52,13 @@ function Profile({ scope }: { scope: AccountScope }) {
   const { locale } = useLocaleChoice();
   const { signingOut, signOut } = useSignOut(scope.runtime);
   const { me, household } = scope;
+  const accessToken = useAccessToken(scope.runtime.session, scope.userId);
+  const photo = useAccountWrite(scope);
+
+  const takePhotoOff = async () => {
+    const result = await photo.run(() => removeAvatar(scope.api));
+    if (result.status === "done") AccessibilityInfo.announceForAccessibility(t("avatar.removed"));
+  };
 
   const openLegal = async (doc: LegalDoc) => {
     try {
@@ -80,6 +100,30 @@ function Profile({ scope }: { scope: AccountScope }) {
       }
     >
       <Section variant="group" title={t("profile.accountSection")}>
+        <View style={styles.photo}>
+          <PersonAvatar
+            accessToken={accessToken}
+            base={scope.runtime.config.apiBaseUrl}
+            name={data.displayName ?? t("profile.unnamed")}
+            size={80}
+            url={data.avatarUrl}
+          />
+          {data.avatarUrl ? (
+            <Button
+              busy={photo.busy}
+              kind="quiet"
+              label={t("avatar.remove")}
+              onPress={() => void takePhotoOff()}
+            />
+          ) : null}
+        </View>
+        {photo.error ? (
+          <WriteFailed
+            error={photo.error}
+            note={photo.uncertain ? t("mobile.profile.sameAgain") : null}
+            t={t}
+          />
+        ) : null}
         <ListRow
           accessibilityHint={t("mobile.profile.name.hint")}
           icon="person"
@@ -152,6 +196,8 @@ function Profile({ scope }: { scope: AccountScope }) {
         ))}
       </Section>
 
+      <YourData scope={scope} />
+
       <Button
         busy={signingOut}
         kind="secondary"
@@ -179,6 +225,63 @@ function Profile({ scope }: { scope: AccountScope }) {
   );
 }
 
+/** "Download my data": one readable file through the iOS share sheet (export.ts). */
+function YourData({ scope }: { scope: AccountScope }) {
+  const t = useText();
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const running = useRef(false);
+  const [state, setState] = useState<{ busy: boolean; error: unknown }>({
+    busy: false,
+    error: null,
+  });
+  const run = async () => {
+    if (running.current) return;
+    running.current = true;
+    setState({ busy: true, error: null });
+    let error: unknown = null;
+    try {
+      await exportMyData({
+        api: scope.api,
+        files: scope.runtime.files,
+        device: exportDevice,
+        current: () => mounted.current,
+      });
+    } catch (failure) {
+      if (!sessionGone(failure)) error = failure;
+    } finally {
+      running.current = false;
+    }
+    if (mounted.current) setState({ busy: false, error });
+  };
+  return (
+    <Section variant="group" title={t("profile.dataSection")}>
+      <Text tone="ink2">{t("profile.exportBody")}</Text>
+      <Button
+        accessibilityHint={t("mobile.profile.exportHint")}
+        busy={state.busy}
+        icon="square.and.arrow.up"
+        kind="secondary"
+        label={state.busy ? t("profile.exporting") : t("profile.exportLink")}
+        onPress={() => void run()}
+      />
+      {state.error ? (
+        <Notice
+          message={
+            state.error instanceof ApiError ? errorText(t, state.error) : t("profile.exportFailed")
+          }
+        />
+      ) : null}
+    </Section>
+  );
+}
+
 const useStyles = makeStyles(() => ({
+  photo: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.md },
   footer: { alignItems: "center", paddingVertical: space.md },
 }));

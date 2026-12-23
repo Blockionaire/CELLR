@@ -7,7 +7,7 @@ import { useMemo, useState } from "react";
 import {
   ERROR_MESSAGES,
   formatVintage,
-  matchesSearch,
+  mergeCandidates,
   type MergeWineResult,
   type VintageDetail,
   type WineSummary,
@@ -46,11 +46,7 @@ export function MergeWineSheet({
   const [error, setError] = useState<string | null>(null);
 
   const candidates = useMemo(
-    () =>
-      (wines.data ?? [])
-        .filter((w) => w.id !== detail.wine.id)
-        .filter((w) => query.trim() === "" || matchesSearch([w.name, w.producer], query))
-        .slice(0, 30),
+    () => mergeCandidates(wines.data ?? [], detail.wine.id, query),
     [wines.data, detail.wine.id, query],
   );
 

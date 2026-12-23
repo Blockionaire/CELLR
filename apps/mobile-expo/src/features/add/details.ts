@@ -49,6 +49,19 @@ export function parseDate(text: string, today: string = todayLocal()): string | 
   return real && y >= 1900 && trimmed <= today ? trimmed : undefined;
 }
 
+/** The currency's sign in the person's own format ("€"), or its code. */
+export function currencySymbol(currency: string, locale: string): string {
+  try {
+    return (
+      new Intl.NumberFormat(locale, { style: "currency", currency })
+        .formatToParts(0)
+        .find((part) => part.type === "currency")?.value ?? currency
+    );
+  } catch {
+    return currency;
+  }
+}
+
 /** One more or one fewer, never outside what the server takes. */
 export const clampQuantity = (n: number): number =>
   Math.min(MAX_BOTTLES_PER_ADD, Math.max(1, Math.round(Number.isFinite(n) ? n : 1)));

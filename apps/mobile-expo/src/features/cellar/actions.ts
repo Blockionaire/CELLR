@@ -1,13 +1,19 @@
 import type {
   BottleActionResult,
+  BottleExtras,
+  BottleExtrasView,
+  ImageSide,
   SaveTasting,
   TastingView,
+  UpdatePurchase,
   UpdateWine,
   WineDetail,
 } from "@cellr/domain";
 import type { QueryClient } from "@tanstack/react-query";
 import { openBottle, restoreBottle, type Place } from "../../api/cellar";
 import type { ApiClient } from "../../api/client";
+import { saveExtras, updatePurchase } from "../../api/extras";
+import { removePhoto } from "../../api/photos";
 import { refreshAfterChange } from "../../api/query-cache";
 import { deleteTasting, saveTasting } from "../../api/tastings";
 import { setFavorite, updateWine } from "../../api/wines";
@@ -24,7 +30,10 @@ import { knownOf } from "./errors";
  *   gets a refusal that `settledOpen` reads as "done already";
  * - restore of a bottle that is back in the cellar already answers it as it is ("a second Undo is harmless");
  * - a tasting note is a `PUT` (it replaces the person's own) or a `DELETE`; a favourite is a `PUT` of the new
- *   value; an edit is a `PATCH` of the new values: sending any of them twice leaves the same result.
+ *   value; an edit is a `PATCH` of the new values: sending any of them twice leaves the same result. So are what was
+ *   paid (`PATCH`), what is known about a bottle (`PUT`) and taking a label photo off (`DELETE`).
+ *
+ * Two writes have rules of their own and are not here: a new label photo (photo.ts) and a merge (merge.ts).
  */
 export interface CellarWrites {
   open(bottleId: string): Promise<BottleActionResult>;
@@ -34,6 +43,11 @@ export interface CellarWrites {
   deleteTasting(bottleId: string): Promise<{ deleted: boolean }>;
   setFavorite(wineId: string, favorite: boolean): Promise<{ wineId: string; favorite: boolean }>;
   updateWine(wineId: string, patch: UpdateWine): Promise<WineDetail>;
+  /** What was paid, for every bottle of this vintage in the cellar. */
+  updatePurchase(vintageId: string, patch: UpdatePurchase): Promise<{ updated: number }>;
+  /** Bought or a gift, and what this bottle is kept for: Home's reminders change with it. */
+  saveExtras(bottleId: string, extras: BottleExtras): Promise<BottleExtrasView>;
+  removePhoto(vintageId: string, side: ImageSide): Promise<void>;
   /** Everything a bottle change makes out of date, fetched again (after a write whose outcome is unknown). */
   refresh(): Promise<void>;
 }
@@ -65,6 +79,9 @@ export function createCellarWrites(deps: {
     deleteTasting: (bottleId) => changed(() => deleteTasting(api, bottleId)),
     setFavorite: (wineId, favorite) => changed(() => setFavorite(api, wineId, favorite)),
     updateWine: (wineId, patch) => changed(() => updateWine(api, wineId, patch)),
+    updatePurchase: (vintageId, patch) => changed(() => updatePurchase(api, vintageId, patch)),
+    saveExtras: (bottleId, extras) => changed(() => saveExtras(api, bottleId, extras)),
+    removePhoto: (vintageId, side) => changed(() => removePhoto(api, vintageId, side)),
     refresh: async () => {
       await refresh();
     },

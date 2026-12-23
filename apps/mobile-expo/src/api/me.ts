@@ -21,6 +21,9 @@ export const updateProfile = (
   options?: RequestOptions,
 ): Promise<Me> => api.patch<Me>("/me", patch, options);
 
+/** `DELETE /api/v1/me/avatar`: takes the profile photo off. Answers the profile as it is now; repeatable. */
+export const removeAvatar = (api: ApiClient): Promise<Me> => api.delete<Me>("/me/avatar");
+
 /** `DELETE /api/v1/me { email }` (`DeleteAccountSchema`): deletes the account. Answers nothing. */
 export const deleteAccount = (
   api: ApiClient,

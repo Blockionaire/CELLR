@@ -15,7 +15,7 @@ import { useErrorText, wordError } from "./parts";
 /**
  * EDIT THE WINE: its name, region, country and appellation, as the web's sheet has them (`PATCH /wines/:id`, for a
  * wine the household added itself; the page offers it only for those). Only what changed is sent, checked with the
- * domain's schema first. The purchase and a bottle's year are the web's for now (README, "WP4").
+ * domain's schema first. What was paid has a sheet of its own (purchase-sheet.tsx); a bottle's year is the web's for now.
  */
 export function EditSheet({
   detail,

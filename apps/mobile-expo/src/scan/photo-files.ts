@@ -13,6 +13,8 @@ import type { PhotoFiles } from "./flow";
  * `generateUrl`). The registry knows every file either way, but only in memory: after the app was killed between a
  * photo and its deletion, the sweep is the only line, so it also deletes photos lying loose in the cache directory
  * (device/photo-file-system.ts). A launch whose last wipe did not finish runs it again (auth/cleanup-record.ts).
+ *
+ * The one file "Download my data" makes (features/account/export.ts) is registered here too, and its folder swept.
  */
 
 /** What the registry needs from the device (device/photo-file-system.ts). All may throw. */

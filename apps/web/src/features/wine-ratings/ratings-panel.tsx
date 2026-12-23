@@ -6,6 +6,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 import {
   checkedRatingWeights,
+  ratingVintages,
   ERROR_MESSAGES,
   PublishReviewSchema,
   REPORT_REASONS,
@@ -14,6 +15,7 @@ import {
   starRowOf,
   starRows,
   type CommunityReview,
+  vintageFilterOf,
   type MyReview,
   type ReportReason,
   type ReviewFilter,
@@ -85,7 +87,7 @@ export function RatingsPanel({
   const locale = useLocale();
   const ratings = useRatings(subject, enabled);
   const initialVintage: VintageFilter =
-    currentYear === undefined ? "all" : currentYear === null ? "nv" : currentYear;
+    currentYear === undefined ? "all" : vintageFilterOf(currentYear);
   const [vintage, setVintage] = useState<VintageFilter>(initialVintage);
   const [reviewFilter, setReviewFilter] = useState<ReviewFilter>("all");
   const [starFilter, setStarFilter] = useState<number | null>(null);
@@ -113,12 +115,7 @@ export function RatingsPanel({
   const maxRow = Math.max(1, ...rows);
   const vintageLabel = (v: VintageFilter) =>
     v === "all" ? t("allVintages") : v === "nv" ? t("nv") : String(v);
-  const years: VintageFilter[] = [
-    "all",
-    ...data.vintages.map((v) => (v.year === null ? ("nv" as const) : v.year)),
-  ];
-  if (!years.some((y) => vintageKey(y) === vintageKey(initialVintage)))
-    years.splice(1, 0, initialVintage);
+  const years = ratingVintages(data, initialVintage);
   const shownReviews = selection.reviews.filter(
     (r) => starFilter === null || starRowOf(r.score) === starFilter,
   );

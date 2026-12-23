@@ -13,6 +13,9 @@ import type { PhotoFileSystem } from "../scan/photo-files";
  */
 const MODULE_FOLDERS = ["ImagePicker", "ImageManipulator"] as const;
 
+/** Where "Download my data" writes its one file (device/export-file.ts): swept with the photo folders. */
+export const EXPORT_FOLDER = "DataExport";
+
 /** A photo file's name, as the picker and the manipulator write them (JPEG, PNG, HEIC). */
 export const isLoosePhoto = (name: string): boolean => /\.(jpe?g|png|heic|heif)$/i.test(name);
 
@@ -23,7 +26,7 @@ export const photoFileSystem: PhotoFileSystem = {
     if (file.exists) file.delete();
   },
   deleteModuleFolders() {
-    for (const name of MODULE_FOLDERS) {
+    for (const name of [...MODULE_FOLDERS, EXPORT_FOLDER]) {
       const folder = new Directory(Paths.cache, name);
       if (folder.exists) folder.delete();
     }

@@ -29,6 +29,7 @@ import { LoadFailed, useOffline } from "../places/states";
 import { addErrorText, type Translate } from "./copy";
 import {
   checkDetails,
+  currencySymbol,
   EMPTY_DETAILS,
   parseYear,
   type DetailsProblem,
@@ -388,19 +389,6 @@ function NewWine({
 }
 
 // ---- How many, and what they cost ------------------------------------------------------------------------------
-
-/** The currency's sign in the person's own format ("€"), or its code. */
-function currencySymbol(currency: string, locale: string): string {
-  try {
-    return (
-      new Intl.NumberFormat(locale, { style: "currency", currency })
-        .formatToParts(0)
-        .find((part) => part.type === "currency")?.value ?? currency
-    );
-  } catch {
-    return currency;
-  }
-}
 
 function DetailsStep({
   wineLine,

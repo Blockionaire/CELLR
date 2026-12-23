@@ -14,8 +14,8 @@ import { cleanedMarkerFile, installMarkerFile } from "./device/install-marker-fi
 import { photoFileSystem } from "./device/photo-file-system";
 import { keychainStorage } from "./device/secure-storage";
 import { aiConsentGate } from "./scan/consent-gate";
-import { createScanFlow, type ScanFlow } from "./scan/flow";
-import { createPhotoFileRegistry } from "./scan/photo-files";
+import { createScanFlow, type Camera, type ScanFlow } from "./scan/flow";
+import { createPhotoFileRegistry, type PhotoFileRegistry } from "./scan/photo-files";
 import { bindScanToScope, scopeOf } from "./scan/scope";
 import { createScanStore, type ScanStore } from "./scan/store";
 import { wipeCleaners } from "./wipe";
@@ -31,6 +31,9 @@ export interface Runtime {
   api: ApiClient;
   scans: ScanStore;
   scan: ScanFlow;
+  /** The one camera, and the one list of files a wipe deletes: a wine's own photo and the export use them too. */
+  camera: Camera;
+  files: PhotoFileRegistry;
   /** The debug switch "drop the next write's answer" (protocol T6): development builds only, else null. */
   faults: WriteFaults | null;
   signOut(): Promise<SignOutResult>;
@@ -67,10 +70,11 @@ export function createRuntime(config: AppConfig): Runtime {
     fetch: debug?.fetch ?? platformFetch,
   });
   const endServerSession = createServerSignOut({ baseUrl: config.apiBaseUrl });
+  const camera = createCamera(photoFiles);
   const scan = createScanFlow({
     api,
     store: scans,
-    camera: createCamera(photoFiles),
+    camera,
     files: photoFiles,
     newKey: randomUUID,
     currentUser: () => session.getSnapshot().userId,
@@ -101,6 +105,8 @@ export function createRuntime(config: AppConfig): Runtime {
     api,
     scans,
     scan,
+    camera,
+    files: photoFiles,
     faults: debug?.faults ?? null,
     signOut: () => signOut({ session, endServerSession }),
   };

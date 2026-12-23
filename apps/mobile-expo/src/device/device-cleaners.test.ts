@@ -8,7 +8,7 @@ vi.mock("expo-image", () => ({
 }));
 
 const deleted: string[] = [];
-const present = new Set(["file:///cache/p.jpg", "cache/ImagePicker", "cache"]);
+const present = new Set(["file:///cache/p.jpg", "cache/ImagePicker", "cache/DataExport", "cache"]);
 vi.mock("expo-file-system", () => {
   class Entry {
     readonly uri: string;
@@ -48,7 +48,7 @@ describe("the device's cleaners", () => {
     expect(Image.clearDiskCache).toHaveBeenCalledTimes(1);
   });
 
-  it("delete a photo file, the two modules' folders, and a photo lying loose in the app's own cache", () => {
+  it("delete a photo file, the modules' and the export's folders, and a photo lying loose in the app's cache", () => {
     photoFileSystem.deleteFile("file:///cache/p.jpg");
     photoFileSystem.deleteFile("file:///cache/gone.jpg");
     photoFileSystem.deleteModuleFolders();
@@ -56,6 +56,7 @@ describe("the device's cleaners", () => {
     expect(deleted).toEqual([
       "file:///cache/p.jpg",
       "cache/ImagePicker",
+      "cache/DataExport",
       "cache/2F1A-original.jpeg",
     ]);
   });

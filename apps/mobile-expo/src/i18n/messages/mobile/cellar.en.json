@@ -31,5 +31,28 @@
   },
   "putBack": {
     "uncertain": "It may be back in your cellar already. Trying again is safe: it can't be put back twice."
+  },
+  "extras": {
+    "failed": "What you noted about each bottle couldn't be loaded.",
+    "dateError": "Enter a day, like {example}."
+  },
+  "labels": {
+    "frontHave": "Your photo of the front label: on its card and on this page.",
+    "frontBody": "A photo of the label makes this wine yours: it shows on its card and on this page.",
+    "completeHint": "Label photos or a duplicate: whenever you feel like it.",
+    "uncertain": "The photo may have been saved already. Trying again is safe: the wine gets one photo of this side.",
+    "kept": "Your photo is still here. Leaving this page drops it.",
+    "discard": "Drop this photo"
+  },
+  "merge": {
+    "failed": "Your wines couldn't be loaded.",
+    "uncertain": "They may have been merged already. Try again with the same wine to find out: nothing can move twice.",
+    "already": "It was done already: the first try went through. The bottles are with {target} now."
+  },
+  "ratings": {
+    "failed": "The ratings couldn't be loaded."
+  },
+  "sources": {
+    "failed": "The sources couldn't be checked just now, so none are named."
   }
 }

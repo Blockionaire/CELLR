@@ -5,13 +5,17 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import {
   AddBottlesSchema,
   BottleExtrasSchema,
+  EMPTY_EXTRAS_DRAFT,
   ERROR_MESSAGES,
+  extrasInputOf,
   formatVintage,
+  hasExtrasDraft,
   MAX_BOTTLES_PER_ADD,
   parseMoneyToCents,
   placeLine,
   todayLocal,
   type AddBottlesResult,
+  type ExtrasDraft,
   type RackView,
   type StorageUnitView,
   type VintageDetail,
@@ -23,13 +27,7 @@ import { Button, buttonStyles } from "@/ui/button";
 import Link from "next/link";
 import { Chip } from "@/ui/chip";
 import { Field } from "@/ui/field";
-import {
-  draftToInput,
-  EMPTY_DRAFT,
-  ExtrasFields,
-  hasDraft,
-  type ExtrasDraft,
-} from "@/features/insights/extras-fields";
+import { ExtrasFields } from "@/features/insights/extras-fields";
 import { api } from "@/lib/api";
 import { CheckIcon, PlusIcon } from "@/ui/icons";
 import { Stepper } from "@/ui/stepper";
@@ -180,7 +178,7 @@ export function BottleDetails({
   const [priceText, setPriceText] = useState("");
   const [date, setDate] = useState("");
   const [shop, setShop] = useState("");
-  const [extras, setExtras] = useState<ExtrasDraft>(EMPTY_DRAFT);
+  const [extras, setExtras] = useState<ExtrasDraft>(EMPTY_EXTRAS_DRAFT);
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -279,13 +277,13 @@ export function BottleDetails({
       ...(idempotencyKey ? { idempotencyKey } : {}),
     });
     if (!parsed.success) return setError(checkMessage(parsed.error.issues, te));
-    const extrasParsed = BottleExtrasSchema.safeParse(draftToInput(extras));
+    const extrasParsed = BottleExtrasSchema.safeParse(extrasInputOf(extras));
     if (!extrasParsed.success) return setError(checkMessage(extrasParsed.error.issues, te));
     try {
       const result = await add.mutateAsync(parsed.data);
       // What you know about these bottles (a gift? kept for a day?) is saved right after; the bottles are
       // already in the cellar, so a failure here can't undo them: it can be set again from the wine's page.
-      if (hasDraft(extras))
+      if (hasExtrasDraft(extras))
         await Promise.allSettled(
           result.bottleIds.map((id) => api.put(`/bottles/${id}/extras`, extrasParsed.data)),
         );

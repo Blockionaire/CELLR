@@ -13,6 +13,8 @@ import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { space } from "../../ui/tokens";
 import { settleActive } from "./cache";
+import { useAccessToken } from "../cellar/hooks";
+import { PersonAvatar } from "./avatar";
 import {
   useAccountScope,
   useAccountWrite,
@@ -126,6 +128,7 @@ function Details({
   const anyBusy = invite.busy || members.busy || removal.busy;
   const block = leaveBlock(detail);
   const unnamed = t("profile.unnamed");
+  const accessToken = useAccessToken(scope.runtime.session, scope.userId);
 
   async function share() {
     if (anyBusy) return;
@@ -197,6 +200,7 @@ function Details({
   }
 
   const me = detail.members.find((m) => m.isYou) ?? null;
+  const base = scope.runtime.config.apiBaseUrl;
   return (
     <Screen
       edges={[]}
@@ -212,9 +216,15 @@ function Details({
       <Section variant="group" title={t("profile.members")}>
         {detail.members.map((m) => (
           <View key={m.userId} style={styles.member}>
+            <PersonAvatar
+              accessToken={accessToken}
+              base={base}
+              name={m.displayName ?? unnamed}
+              size={40}
+              url={m.avatarUrl}
+            />
             <View style={styles.grow}>
               <ListRow
-                icon="person.crop.circle"
                 subtitle={m.role === "owner" ? t("profile.roleOwner") : t("profile.roleMember")}
                 title={`${m.displayName ?? unnamed}${m.isYou ? ` (${t("profile.you")})` : ""}`}
               />
