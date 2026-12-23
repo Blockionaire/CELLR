@@ -15,6 +15,7 @@ import { useAccountScope, useText, type AccountScope } from "./hooks";
 import { legalUrl, versionLine, type LegalDoc } from "./model";
 import { Section } from "../../ui/section";
 import { LoadFailed } from "./parts";
+import { DELETE_ACCOUNT_ROUTES } from "./routes";
 import { useSignOut } from "./use-sign-out";
 
 /**
@@ -164,7 +165,7 @@ function Profile({ scope }: { scope: AccountScope }) {
           accessibilityHint={t("mobile.profile.deleteAccount.rowHint")}
           destructive
           icon="trash"
-          onPress={() => router.push("/profile/delete-account")}
+          onPress={() => router.push(DELETE_ACCOUNT_ROUTES.profile)}
           subtitle={t("mobile.profile.deleteAccount.rowBody")}
           title={t("mobile.profile.deleteAccount.row")}
         />

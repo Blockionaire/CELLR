@@ -15,7 +15,18 @@ export default async function OnboardingPage() {
   if (!me) redirect("/sign-in");
   if (nextOnboardingStep(me) === "done") redirect("/");
   return (
-    <ClientMessages namespaces={["errors", "onboarding"]}>
+    <ClientMessages
+      namespaces={[
+        "errors",
+        "onboarding",
+        // the link to delete the account, and its sheet (features/account/delete-account-sheet.tsx)
+        "profile.deleteAccount",
+        "profile.deleteAccountTitle",
+        "profile.deleteAccountBody",
+        "profile.deleteAccountConfirmLabel",
+        "profile.deleteAccountConfirm",
+      ]}
+    >
       <OnboardingFlow initialMe={me} />
     </ClientMessages>
   );
