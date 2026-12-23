@@ -192,7 +192,7 @@ export function Donut({
 }: {
   /** The ring in one sentence, for VoiceOver ("What you have: Red 12, White 4"). */
   summary: string;
-  /** What is counted, under the total. */
+  /** What is counted, under the total ("bottles"). */
   unit: string;
   rows: readonly { key: string; label: string; count: number; share: string; colour: string }[];
 }) {
@@ -230,7 +230,7 @@ export function Donut({
             {total}
           </Text>
           <Text maxFontSizeMultiplier={1.2} tone="ink2" variant="caption">
-            {unit.toLowerCase()}
+            {unit}
           </Text>
         </View>
       </View>

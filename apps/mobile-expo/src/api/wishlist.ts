@@ -13,16 +13,20 @@ import type { ApiClient, RequestOptions } from "./client";
  * checked with the domain's own schemas first.
  *
  * No route takes an idempotency key, and none needs one: a wish is one per wine and vintage in a household (a second
- * `POST` is refused, "That wine is already on your wishlist."), a `PATCH` carries the values themselves, and a
- * `DELETE` of a wish that is gone is a 404. What a repeat after a lost answer means is read in
+ * `POST` is refused, "That wine is already on your wishlist."), a `PATCH` carries only the values that change, and a
+ * `DELETE` of a wish that is gone is a 404. What a repeat after a lost answer means is worked out in
  * features/wishlist/writes.ts.
  */
 
 const at = (id: string) => encodeURIComponent(id);
 
 /** `GET /wishlist`: every wish of the household; `ready` is false until the server's database keeps one. */
-export const fetchWishlist = (api: ApiClient, signal?: AbortSignal): Promise<WishlistView> =>
-  api.get<WishlistView>("/wishlist", signal ? { signal } : undefined);
+export const fetchWishlist = (
+  api: ApiClient,
+  signal?: AbortSignal,
+  options?: RequestOptions,
+): Promise<WishlistView> =>
+  api.get<WishlistView>("/wishlist", signal ? { ...options, signal } : options);
 
 /** `POST /wishlist { wineId, year, note, maxPriceCents }`. */
 export const addWish = async (

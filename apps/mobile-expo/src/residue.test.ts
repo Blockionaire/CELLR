@@ -1199,7 +1199,7 @@ describe("the wishlist, my ratings, the taste profile and Insights: nothing of A
       descriptors: [],
       note: "Geheim van A",
     });
-    w.a.tastes.set("user-a", TASTE);
+    w.server.tastes.set("user-a", TASTE);
     w.a.wishes.push(WISH);
     const app = launch(w.server, fakeStorage());
     await app.session.restore();
@@ -1238,6 +1238,7 @@ describe("the wishlist, my ratings, the taste profile and Insights: nothing of A
     expect(c.wishlist.items).toHaveLength(1);
     expect(c.journal.entries).toEqual([]);
     expect(c.taste.overview.tastings).toBe(0);
+    expect(c.taste.preferences.tannin).toBeNull();
     expect(everything(app)).not.toContain("Geheim van A");
   });
 
@@ -1245,13 +1246,30 @@ describe("the wishlist, my ratings, the taste profile and Insights: nothing of A
     const { app, server, a } = await aWithEverything();
     const second = server.household("Household A, the second", []);
     server.member("user-a", second, "access-1");
-    const { householdId } = await openAll(app, "user-a");
-    expect(householdId).toBe(second.id);
+    const there = await openAll(app, "user-a");
+    expect(there.householdId).toBe(second.id);
+    // The taste answers are the person's, in every household; what was tasted, wished and counted is not.
+    expect(there.taste.preferences).toMatchObject({ body: 4, tannin: 5 });
+    expect(there.taste.overview.tastings).toBe(0);
+    expect(there.journal.entries).toEqual([]);
+    expect(there.wishlist.items).toEqual([]);
     dropOtherHouseholds(app.queryClient, "user-a", second.id); // what the root layout does
     for (const key of [wishlistKey, journalKey, tasteKey, statsKey]) {
       expect(app.queryClient.getQueryData(key("user-a", a.id))).toBeUndefined();
       expect(app.queryClient.getQueryData(key("user-a", second.id))).toBeDefined();
     }
+  });
+
+  it("taste answers changed in the second household are the first one's too, and are fetched again there", async () => {
+    const { app, server, a } = await aWithEverything();
+    const second = server.household("Household A, the second", []);
+    server.member("user-a", second, "access-1");
+    await openAll(app, "user-a");
+    await saveTastePreferences(app.api, { ...TASTE, body: 2 });
+    await refreshKinds(app.queryClient, "user-a", ["taste"]);
+    expect(app.queryClient.getQueryState(tasteKey("user-a", a.id))?.isInvalidated).toBe(true);
+    server.member("user-a", a, "access-1");
+    expect((await fetchTasteProfile(app.api)).preferences.body).toBe(2);
   });
 
   it("a bottle saved, opened or tasted refreshes all four (AFTER_BOTTLE_CHANGE)", async () => {

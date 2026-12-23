@@ -1,3 +1,4 @@
+import { formatVintage, type WishlistItem } from "@cellr/domain";
 import { Stack, useRouter } from "expo-router";
 import { useState } from "react";
 import { View } from "react-native";
@@ -7,17 +8,18 @@ import { Card } from "../../ui/card";
 import { Icon } from "../../ui/icon";
 import { OfflineBanner } from "../../ui/offline-banner";
 import { Screen } from "../../ui/screen";
+import { Notice } from "../../ui/states";
 import { Eyebrow, Text } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
 import { space } from "../../ui/tokens";
 import { useAnnounce } from "../../ui/announce";
 import { useText } from "../account/hooks";
-import { useAddScope, type AddScope } from "../add/hooks";
+import { useAddScope, useMounted, type AddScope } from "../add/hooks";
 import { useWhichWine, WhichWine, type WhichStep } from "../add/which-wine";
 import { useRefreshingWrite } from "../mine/hooks";
 import { WriteFailed } from "../mine/read-screen";
 import { WishFields } from "./wish-fields";
-import { checkWish, createWishAdd, EMPTY_WISH, type WishText } from "./writes";
+import { checkWish, createWishAdd, EMPTY_WISH, type WishAdded, type WishText } from "./writes";
 
 /**
  * ADD A WISH, as the web's flow (apps/web/src/features/wishlist/add-wish-flow.tsx): which wine (the same first steps
@@ -40,8 +42,11 @@ function AddWish({ scope }: { scope: AddScope }) {
   const [wine, setWine] = useState<WineChoice | null>(null);
   const [text, setText] = useState<WishText>(EMPTY_WISH);
   const [submitted, setSubmitted] = useState(false);
-  const [add, setAdd] = useState(() => createWishAdd(scope.api));
-  const save = useRefreshingWrite<"added">(scope, ["wishlist"]);
+  const mounted = useMounted();
+  const [add, setAdd] = useState(() => createWishAdd(scope.api, mounted));
+  /** The wish of an earlier try that went through after all, while other details are typed here. */
+  const [earlier, setEarlier] = useState<WishlistItem | null>(null);
+  const save = useRefreshingWrite<WishAdded>(scope, ["wishlist"]);
   const pending = save.state.status === "pending";
 
   const title =
@@ -61,13 +66,18 @@ function AddWish({ scope }: { scope: AddScope }) {
     setSubmitted(true);
     const checked = checkWish(text);
     if (!checked.ok || !wine || save.busy()) return;
-    const outcome = await save.run(add.send(wine, checked.values), add.settled);
-    if (outcome.status === "done") setStep("done");
+    setEarlier(null);
+    const outcome = await save.run(add.send(wine, checked.values));
+    if (outcome.status !== "done") return;
+    if (outcome.result.kind === "added") return setStep("done");
+    save.reset(); // what is typed here is not saved: it stays, for the person to decide
+    setEarlier(outcome.result.wish);
   };
 
   const another = () => {
     save.reset();
-    setAdd(createWishAdd(scope.api));
+    setAdd(createWishAdd(scope.api, mounted));
+    setEarlier(null);
     which.clear();
     setWine(null);
     setText(EMPTY_WISH);
@@ -110,7 +120,26 @@ function AddWish({ scope }: { scope: AddScope }) {
               t={t}
               text={text}
             />
-            <WriteFailed state={save.state} t={t} />
+            <WriteFailed
+              note={add.open() ? t("mobile.mine.wishlist.checksFirst") : null}
+              state={save.state}
+              t={t}
+            />
+            {earlier ? (
+              <Notice
+                action={{
+                  label: t("wishlist.seeWishlist"),
+                  onPress: () => router.dismissTo("/wishlist"),
+                }}
+                message={t("mobile.mine.wishlist.earlier", {
+                  wine: `${earlier.producer} ${earlier.wineName}`,
+                  vintage:
+                    earlier.year === null ? t("wishlist.anyVintage") : formatVintage(earlier.year),
+                })}
+                note={t("mobile.mine.wishlist.earlierNote")}
+                tone="info"
+              />
+            ) : null}
             <Button busy={pending} label={t("wishlist.save")} onPress={() => void submit()} />
             {pending ? null : (
               <Button kind="quiet" label={t("wishlist.back")} onPress={() => setStep("choose")} />

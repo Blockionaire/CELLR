@@ -20,11 +20,12 @@ import { Eyebrow, Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { radii, space } from "../../ui/tokens";
 import { useAccountScope, useText, type AccountScope } from "../account/hooks";
+import { useMounted } from "../add/hooks";
 import { useRead, useRefreshingWrite } from "../mine/hooks";
 import { ReadScreen, WriteFailed } from "../mine/read-screen";
 import type { Translate } from "../places/copy";
 import { EditWishSheet } from "./edit-wish-sheet";
-import { putBack, putBackSettled, takeOff } from "./writes";
+import { createPutBack, takeOff, type PutBack } from "./writes";
 
 /**
  * THE WISHLIST, as the web's (apps/web/src/features/wishlist/wishlist-screen.tsx): the wines the household would
@@ -39,11 +40,12 @@ export function WishlistScreen() {
 }
 
 /** What was done last, said in the bar under the list. */
-type Outcome = { kind: "removed"; item: WishlistItem } | { kind: "updated" } | null;
+type Outcome = { kind: "removed"; back: PutBack } | { kind: "updated" } | null;
 
 function Wishlist({ scope }: { scope: AccountScope }) {
   const t = useText();
   const read = useRead<WishlistView>(scope, wishlistKey, fetchWishlist);
+  const mounted = useMounted();
   const [editing, setEditing] = useState<WishlistItem | null>(null);
   const [outcome, setOutcome] = useState<Outcome>(null);
   const removal = useRefreshingWrite<"removed">(scope, ["wishlist"]);
@@ -61,11 +63,11 @@ function Wishlist({ scope }: { scope: AccountScope }) {
     if (done.status !== "done") return;
     removal.reset();
     setTarget(null);
-    setOutcome({ kind: "removed", item });
+    setOutcome({ kind: "removed", back: createPutBack(scope.api, item, mounted) });
   };
 
-  const bringBack = async (item: WishlistItem) => {
-    const done = await undo.run(putBack(scope.api, item), putBackSettled);
+  const bringBack = async (back: PutBack) => {
+    const done = await undo.run(back.send);
     if (done.status === "done") setOutcome(null);
   };
 
@@ -73,12 +75,17 @@ function Wishlist({ scope }: { scope: AccountScope }) {
     outcome === null ? undefined : outcome.kind === "updated" ? (
       <Notice message={t("wishlist.updated")} tone="ok" />
     ) : undo.state.status === "failed" ? (
-      <WriteFailed onRetry={() => void bringBack(outcome.item)} state={undo.state} t={t} />
+      <WriteFailed
+        note={outcome.back.open() ? t("mobile.mine.wishlist.checksFirst") : null}
+        onRetry={() => void bringBack(outcome.back)}
+        state={undo.state}
+        t={t}
+      />
     ) : (
       <Notice
         action={{
           label: t("wishlist.undo"),
-          onPress: () => void bringBack(outcome.item),
+          onPress: () => void bringBack(outcome.back),
           busy: undo.state.status === "pending",
         }}
         message={t("wishlist.removed")}
@@ -153,7 +160,11 @@ function WishlistBody({
     return <EmptyState body={t("wishlist.notReadyBody")} title={t("wishlist.notReadyTitle")} />;
   if (data.items.length === 0)
     return (
-      <EmptyState action={add} body={t("wishlist.emptyBody")} title={t("wishlist.emptyTitle")} />
+      <EmptyState
+        action={add}
+        body={t("mobile.mine.wishlist.emptyBody")}
+        title={t("wishlist.emptyTitle")}
+      />
     );
   return (
     <>

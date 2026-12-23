@@ -4,6 +4,7 @@ import {
   formatStars,
   formatVintage,
   journalTypes,
+  keptJournalType,
   ratingInsights,
   starBand,
   topRated,
@@ -133,14 +134,17 @@ function Journal({
   const styles = useStyles();
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<JournalSort>("recent");
-  const [type, setType] = useState<WineType | null>(null);
+  const types = useMemo(() => journalTypes(data.entries), [data.entries]);
+  const [chosen, setType] = useState<WineType | null>(null);
+  // The last tasting of the chosen kind can go (a bottle put back, a tasting removed): the choice goes with it.
+  const type = keptJournalType(chosen, types);
+  if (type !== chosen) setType(type);
   const [shown, setShown] = useState(PAGE);
   const deferred = useDeferredValue(query);
   const list = useMemo(
     () => filterJournal(data.entries, { query: deferred, type, sort }),
     [data.entries, deferred, type, sort],
   );
-  const types = useMemo(() => journalTypes(data.entries), [data.entries]);
   const insights = useMemo(
     () => (taste.data ? ratingInsights(taste.data, data.entries) : null),
     [taste.data, data.entries],

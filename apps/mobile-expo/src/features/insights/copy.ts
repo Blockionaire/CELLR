@@ -56,7 +56,7 @@ export function moneyWords(t: Translate, stats: StatsView, locale: string): Mone
   const { comparable, gainShare } = moneyComparison(m);
   const note =
     m.worthCents === null
-      ? t("insightsPage.noValues")
+      ? t("mobile.mine.insights.noValues")
       : m.gainCents === null
         ? t("insightsPage.valuedNote", { count: m.valuedCount, total: stats.bottleCount })
         : t(m.gainCents >= 0 ? "insightsPage.gainNote" : "insightsPage.lossNote", {
@@ -85,7 +85,11 @@ export function regionLabel(key: string, locale: string): string {
 
 /** "2010s", "Before 1960", "NV". */
 export const decadeLabel = (t: Translate, key: string): string =>
-  key === "nv" || key === "older" ? t(`cellarFilters.bands.${key}`) : key;
+  key === "nv" ? t("cellarFilters.bands.nv") : key === "older" ? t("insightsPage.before1960") : key;
+
+/** "bottle", "bottles": the word under a number that stands above it. */
+export const bottlesWord = (t: Translate, count: number): string =>
+  t("mobile.mine.insights.bottlesWord", { count });
 
 /** A share in whole percents, "40%". */
 export const percentOf = (count: number, total: number): string =>

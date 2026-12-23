@@ -2,19 +2,21 @@ import type { CreateWine, WineSummary, WishlistItem } from "@cellr/domain";
 import { describe, expect, it, vi } from "vitest";
 import { createApiClient, type ApiClient, type Fetch } from "../../api/client";
 import { withWriteFaults } from "../../api/faults";
-import { fetchWishlist, updateWish } from "../../api/wishlist";
+import { addWish, fetchWishlist, updateWish } from "../../api/wishlist";
 import { createWrite } from "../../api/write-runner";
+import { jsonResponse } from "../../test/fakes";
 import { fakeCellr } from "../../test/fake-cellr";
 import {
   boughtTheWish,
   checkWish,
+  createPutBack,
   createWishAdd,
+  createWishEdit,
   EMPTY_WISH,
-  putBack,
-  putBackSettled,
   takeOff,
   wineOfWish,
   wishTextOf,
+  type WishAdded,
 } from "./writes";
 
 /**
@@ -36,17 +38,26 @@ function setup() {
   const server = fakeCellr();
   const h = server.household("Household A", [WINE]);
   server.member("user-a", h, "access-a");
-  const { fetch, faults } = withWriteFaults(vi.fn<Fetch>((i, init) => server.fetch(i, init)));
+  const network = vi.fn<Fetch>((i, init) => server.fetch(i, init));
+  const renewed = vi.fn(async () => "access-a");
+  const { fetch, faults } = withWriteFaults(network);
   const api: ApiClient = createApiClient({
     baseUrl: "http://192.168.1.20:3000",
-    session: { accessToken: async () => "access-a", renew: async () => "access-a", epoch: () => 1 },
+    session: { accessToken: async () => "access-a", renew: renewed, epoch: () => 1 },
     fetch,
   });
   const sent = (method: string, path: string) =>
     server.requests.filter((r) => r.method === method && r.path === path).length;
-  return { h, api, faults, sent };
+  return { h, api, faults, sent, server, network, renewed };
 }
 const existing = { kind: "existing", wine: WINE } as const;
+// The stand-in's own ids are no UUIDs, which a wish asks for: this new wine exists already under its producer.
+const typed = {
+  kind: "new",
+  wine: { producer: WINE.producer, name: WINE.name, type: "red" } as CreateWine,
+} as const;
+/** The screen the write began on is still there. */
+const here = () => true;
 
 describe("what is typed about a wish", () => {
   it("reads any vintage, a price and a note, and says which field is wrong", () => {
@@ -72,15 +83,13 @@ describe("what is typed about a wish", () => {
 describe("adding a wish", () => {
   it("puts it on the list, and refuses the same wine and vintage a second time", async () => {
     const { h, api } = setup();
-    const first = createWishAdd(api);
-    const one = createWrite<"added">();
-    expect(await one.run(first.send(existing, PLAIN), first.settled)).toMatchObject({
+    const one = createWrite<WishAdded>();
+    expect(await one.run(createWishAdd(api, here).send(existing, PLAIN))).toMatchObject({
       status: "done",
-      repeated: false,
+      result: { kind: "added" },
     });
-    const second = createWishAdd(api);
-    const two = createWrite<"added">();
-    expect(await two.run(second.send(existing, PLAIN), second.settled)).toMatchObject({
+    const two = createWrite<WishAdded>();
+    expect(await two.run(createWishAdd(api, here).send(existing, PLAIN))).toMatchObject({
       status: "failed",
       uncertain: false,
     });
@@ -89,62 +98,194 @@ describe("adding a wish", () => {
 
   it("after a lost answer the same wish tried again is done, once on the list", async () => {
     const { h, api, faults } = setup();
-    const add = createWishAdd(api);
-    const write = createWrite<"added">();
+    const add = createWishAdd(api, here);
+    const write = createWrite<WishAdded>();
     faults.dropNextWriteResponse();
-    expect(await write.run(add.send(existing, PLAIN), add.settled)).toMatchObject({
+    expect(await write.run(add.send(existing, PLAIN))).toMatchObject({
       status: "failed",
       uncertain: true,
     });
-    expect(await write.run(add.send(existing, PLAIN), add.settled)).toMatchObject({
+    expect(add.open()).toBe(true);
+    expect(await write.run(add.send(existing, PLAIN))).toMatchObject({
       status: "done",
-      repeated: true,
+      result: { kind: "added" },
     });
+    expect(add.open()).toBe(false);
     expect(h.wishes).toHaveLength(1);
   });
 
-  it("after a lost answer, other values are not said to be saved", async () => {
-    const { h, api, faults } = setup();
-    const add = createWishAdd(api);
-    const write = createWrite<"added">();
+  it("after an attempt that never arrived, another member's wish for that wine and vintage is not taken for ours", async () => {
+    for (const theirs of [{ note: "for Bea" }, { maxPriceCents: 9900 }]) {
+      const { h, api, network } = setup();
+      const add = createWishAdd(api, here);
+      const write = createWrite<WishAdded>();
+      network.mockRejectedValueOnce(new TypeError("Network request failed"));
+      expect(await write.run(add.send(existing, PLAIN))).toMatchObject({ uncertain: true });
+      await addWish(api, { wineId: WINE.id, ...PLAIN, ...theirs });
+      expect(await write.run(add.send(existing, PLAIN))).toMatchObject({
+        status: "failed",
+        error: { code: "CONFLICT" },
+      });
+      expect(add.open()).toBe(false); // known now: ours is not there
+      expect(h.wishes).toMatchObject([theirs]);
+    }
+  });
+
+  it("when the list cannot be read after such a refusal, nothing is claimed and the next try finds out", async () => {
+    const { h, api, faults, network, server } = setup();
+    const add = createWishAdd(api, here);
+    const write = createWrite<WishAdded>();
     faults.dropNextWriteResponse();
-    await write.run(add.send(existing, PLAIN), add.settled);
-    const changed = { ...PLAIN, note: "only at the shop" };
-    expect(await write.run(add.send(existing, changed), add.settled)).toMatchObject({
+    await write.run(add.send(existing, PLAIN));
+    network
+      .mockImplementationOnce((i, init) => server.fetch(i, init)) // the refusal
+      .mockRejectedValueOnce(new TypeError("Network request failed")); // the list
+    expect(await write.run(add.send(existing, PLAIN))).toMatchObject({
+      status: "failed",
+      uncertain: true,
+    });
+    expect(add.open()).toBe(true);
+    expect(await write.run(add.send(existing, PLAIN))).toMatchObject({ status: "done" });
+    expect(h.wishes).toHaveLength(1);
+  });
+
+  it("a lost answer, then another vintage: the first is settled before anything more is sent", async () => {
+    const { h, api, faults, sent } = setup();
+    const add = createWishAdd(api, here);
+    const write = createWrite<WishAdded>();
+    const first = { ...PLAIN, year: 2015 };
+    const second = { ...PLAIN, year: 2016 };
+    faults.dropNextWriteResponse();
+    await write.run(add.send(existing, first));
+    expect(await write.run(add.send(existing, second))).toMatchObject({
+      status: "done",
+      result: { kind: "earlier", wish: { wineId: WINE.id, year: 2015 } },
+    });
+    expect(sent("POST", "/wishlist")).toBe(1);
+    expect(h.wishes).toMatchObject([{ year: 2015 }]);
+    // Told so, the person may still want the other one as well.
+    expect(await write.run(add.send(existing, second))).toMatchObject({
+      result: { kind: "added" },
+    });
+    expect(h.wishes).toHaveLength(2);
+  });
+
+  it("an attempt that never arrived, then another vintage: only the other vintage is added", async () => {
+    const { h, api, network } = setup();
+    const add = createWishAdd(api, here);
+    const write = createWrite<WishAdded>();
+    network.mockRejectedValueOnce(new TypeError("Network request failed"));
+    await write.run(add.send(existing, { ...PLAIN, year: 2015 }));
+    expect(await write.run(add.send(existing, { ...PLAIN, year: 2016 }))).toMatchObject({
+      result: { kind: "added" },
+    });
+    expect(h.wishes).toMatchObject([{ year: 2016 }]);
+  });
+
+  it("while the list cannot be read, changed details are not sent", async () => {
+    const { h, api, faults, network, sent } = setup();
+    const add = createWishAdd(api, here);
+    const write = createWrite<WishAdded>();
+    faults.dropNextWriteResponse();
+    await write.run(add.send(existing, { ...PLAIN, year: 2015 }));
+    network.mockRejectedValueOnce(new TypeError("Network request failed"));
+    expect(await write.run(add.send(existing, { ...PLAIN, year: 2016 }))).toMatchObject({
       status: "failed",
     });
-    expect(h.wishes).toMatchObject([{ note: null }]);
+    expect(add.open()).toBe(true);
+    expect(sent("POST", "/wishlist")).toBe(1);
+    expect(h.wishes).toHaveLength(1);
   });
 
   it("makes a new wine once over all attempts", async () => {
     const { h, api, faults, sent } = setup();
-    // The stand-in's own ids are no UUIDs, which a wish asks for: the wine exists already under this producer.
-    const typed = { producer: WINE.producer, name: WINE.name, type: "red" } as CreateWine;
-    const add = createWishAdd(api);
-    const write = createWrite<"added">();
-    const choice = { kind: "new", wine: typed } as const;
+    const add = createWishAdd(api, here);
+    const write = createWrite<WishAdded>();
     faults.dropNextWriteResponse(); // the wine's answer is lost
-    expect(await write.run(add.send(choice, PLAIN), add.settled)).toMatchObject({
-      status: "failed",
-    });
+    expect(await write.run(add.send(typed, PLAIN))).toMatchObject({ status: "failed" });
     expect(h.wishes).toHaveLength(0);
-    faults.dropNextWriteResponse(); // the wine's again
-    await write.run(add.send(choice, PLAIN), add.settled);
-    expect(await write.run(add.send(choice, PLAIN), add.settled)).toMatchObject({ status: "done" });
-    expect(await write.run(add.send(choice, { ...PLAIN, year: 2016 }), add.settled)).toMatchObject({
+    expect(await write.run(add.send(typed, PLAIN))).toMatchObject({ status: "done" });
+    expect(await write.run(add.send(typed, { ...PLAIN, year: 2016 }))).toMatchObject({
       status: "done",
     });
-    expect(sent("POST", "/wines")).toBe(3);
+    expect(sent("POST", "/wines")).toBe(2);
     expect(h.wines).toHaveLength(1);
     expect(h.wishes).toHaveLength(2);
+  });
+});
+
+describe("a wish belongs to the household it was begun in", () => {
+  /** Household B is made active, and the screen of A goes with it (it is keyed by person and household). */
+  function twoHouseholds() {
+    const s = setup();
+    const b = s.server.household("Household B", [WINE]);
+    let onScreen = true;
+    return {
+      ...s,
+      b,
+      current: () => onScreen,
+      switchToB: () => {
+        s.server.member("user-a", b, "access-a", "access-new");
+        onScreen = false;
+      },
+    };
+  }
+
+  it("a switch while the new wine is being made: A's wish and note are sent nowhere", async () => {
+    const { h, b, api, network, server, current, switchToB, sent } = twoHouseholds();
+    network.mockImplementationOnce(async (i, init) => {
+      const response = await server.fetch(i, init); // POST /wines, in A
+      switchToB();
+      return response;
+    });
+    const write = createWrite<WishAdded>({ current });
+    const add = createWishAdd(api, current);
+    expect(await write.run(add.send(typed, { ...PLAIN, note: "secret of A" }))).toEqual({
+      status: "dropped",
+    });
+    expect(sent("POST", "/wines")).toBe(1);
+    expect(sent("POST", "/wishlist")).toBe(0);
+    expect([...h.wishes, ...b.wishes]).toEqual([]);
+  });
+
+  it("a switch while the token is renewed: the second request does not leave", async () => {
+    const { h, b, api, network, current, switchToB, renewed, sent } = twoHouseholds();
+    network.mockResolvedValueOnce(jsonResponse(401, { error: { code: "UNAUTHENTICATED" } }));
+    renewed.mockImplementationOnce(async () => {
+      switchToB();
+      return "access-new";
+    });
+    const write = createWrite<WishAdded>({ current });
+    const add = createWishAdd(api, current);
+    expect(await write.run(add.send(existing, { ...PLAIN, note: "secret of A" }))).toEqual({
+      status: "dropped",
+    });
+    expect(renewed).toHaveBeenCalledTimes(1);
+    expect(sent("POST", "/wishlist")).toBe(0);
+    expect([...h.wishes, ...b.wishes]).toEqual([]);
+  });
+
+  it("Undo after a switch puts nothing in the other household", async () => {
+    const { b, api, current, switchToB } = twoHouseholds();
+    await addWish(api, { wineId: WINE.id, ...PLAIN, note: "secret of A" });
+    const item = (await fetchWishlist(api)).items[0]!;
+    await takeOff(api, item.id);
+    const back = createPutBack(api, item, current);
+    switchToB();
+    expect(await createWrite<"back">({ current }).run(back.send)).toEqual({ status: "dropped" });
+    expect(b.wishes).toEqual([]);
   });
 });
 
 describe("removing, undoing and editing", () => {
   async function withWish() {
     const s = setup();
-    const add = createWishAdd(s.api);
-    await add.send(existing, { year: 2016, maxPriceCents: 2450, note: "for Easter" })();
+    await addWish(s.api, {
+      wineId: WINE.id,
+      year: 2016,
+      maxPriceCents: 2450,
+      note: "for Easter",
+    });
     const item = (await fetchWishlist(s.api)).items[0]!;
     return { ...s, item };
   }
@@ -161,19 +302,59 @@ describe("removing, undoing and editing", () => {
   it("Undo brings back the same values, once, also after a lost answer", async () => {
     const { h, api, item, faults } = await withWish();
     await takeOff(api, item.id);
+    const back = createPutBack(api, item, here);
     const write = createWrite<"back">();
     faults.dropNextWriteResponse();
-    await write.run(putBack(api, item), putBackSettled);
-    expect(await write.run(putBack(api, item), putBackSettled)).toMatchObject({ status: "done" });
+    await write.run(back.send);
+    expect(await write.run(back.send)).toMatchObject({ status: "done" });
     expect(h.wishes).toMatchObject([
       { wineId: WINE.id, year: 2016, maxPriceCents: 2450, note: "for Easter" },
     ]);
   });
 
-  it("an edit replaces the three values, and clears what was emptied", async () => {
+  it("Undo does not take another member's wish for the one that was removed", async () => {
+    const { h, api, item, network } = await withWish();
+    await takeOff(api, item.id);
+    const back = createPutBack(api, item, here);
+    const write = createWrite<"back">();
+    network.mockRejectedValueOnce(new TypeError("Network request failed"));
+    expect(await write.run(back.send)).toMatchObject({ uncertain: true });
+    await addWish(api, { wineId: WINE.id, year: 2016, maxPriceCents: 2450, note: "for Bea" });
+    expect(await write.run(back.send)).toMatchObject({
+      status: "failed",
+      error: { code: "CONFLICT" },
+    });
+    expect(h.wishes).toMatchObject([{ note: "for Bea" }]);
+  });
+
+  it("an edit sends only what was changed: another member's change stays", async () => {
     const { h, api, item } = await withWish();
-    await updateWish(api, item.id, PLAIN);
+    const edit = createWishEdit(api, item);
+    await updateWish(api, item.id, { note: "changed by Bea" });
+    const patch = edit.patch({ year: 2016, maxPriceCents: 3000, note: "for Easter" });
+    expect(patch).toEqual({ maxPriceCents: 3000 });
+    await edit.send(patch!)();
+    expect(h.wishes[0]).toMatchObject({ year: 2016, maxPriceCents: 3000, note: "changed by Bea" });
+  });
+
+  it("an edit clears what was emptied, and has nothing to send when nothing changed", async () => {
+    const { h, api, item } = await withWish();
+    const edit = createWishEdit(api, item);
+    expect(edit.patch({ year: 2016, maxPriceCents: 2450, note: "for Easter" })).toBeNull();
+    await edit.send(edit.patch(PLAIN)!)();
     expect(h.wishes[0]).toMatchObject(PLAIN);
+  });
+
+  it("a field sent without an answer and typed back is sent again: the server may have the other value", async () => {
+    const { h, api, item, faults } = await withWish();
+    const edit = createWishEdit(api, item);
+    faults.dropNextWriteResponse();
+    await expect(edit.send({ note: "a mistake" })()).rejects.toMatchObject({ code: "NETWORK" });
+    expect(h.wishes[0]).toMatchObject({ note: "a mistake" });
+    const patch = edit.patch({ year: 2016, maxPriceCents: 2450, note: "for Easter" });
+    expect(patch).toEqual({ note: "for Easter" });
+    await edit.send(patch!)();
+    expect(h.wishes[0]).toMatchObject({ note: "for Easter" });
   });
 });
 

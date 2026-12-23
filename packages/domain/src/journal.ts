@@ -158,6 +158,12 @@ export const journalTypes = (entries: readonly JournalEntry[]): WineType[] => [
   ...new Set(entries.map((e) => e.type)),
 ];
 
+/** The kind the list is narrowed to while there still is a tasting of it; otherwise none: everything shows. */
+export const keptJournalType = (
+  type: WineType | null,
+  types: readonly WineType[],
+): WineType | null => (type !== null && types.includes(type) ? type : null);
+
 /**
  * Where an entry leads. Editable: the wine's page with the existing rating sheet open for that bottle. Otherwise,
  * while the wine's page still opens: that page (nothing to edit there). Otherwise nowhere: the tasting is kept in

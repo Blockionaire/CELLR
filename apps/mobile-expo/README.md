@@ -466,9 +466,11 @@ My ratings; the taste profile leads to the ratings and back.
 | `insights`      | `GET /stats`: what is in the cellar, spent and worth, the value by month, when it is ready, what was drunk and loved. `GET /cellar` only feeds the timeline of windows; the page is whole without it.                                                                                                                                             |
 
 - **Writes** go through the one write runner and are tried again only by the person. None of these routes takes an
-  idempotency key. An edit or the preferences sent twice say the same. A removal that finds nothing is done. "That
-  wine is already on your wishlist" counts as done only when the very same wish was sent before and its answer was
-  lost (`features/wishlist/writes.ts`); otherwise it is a refusal. Undo is a new wish with the same values.
+  idempotency key (`features/wishlist/writes.ts`). After an add or an Undo whose answer was lost, the wishlist itself is
+  read: it went through only when the wish there has the same wine, vintage, note and highest price; another member's
+  wish for that wine is a refusal. Other details are sent only after that check; when the first try did go through, the
+  screen says so and keeps what was typed. An add stays with the screen, person and household it began in, checked
+  before each of its requests. An edit sends only the fields that were changed. A removal that finds nothing is done.
 - **Data**: the kinds `wishlist`, `journal`, `taste` and `stats` in `src/api/keys.ts` are keyed by person and household,
   are fetched again after a bottle changed, and go with the rest at sign-out and at a household switch.
 - **States**: loading, empty with one next step, offline, failed with **Try again**, and stale over what was there.
@@ -1011,8 +1013,9 @@ and account B in another household. Once in English and once in Dutch, once in l
    web. Add the first again: "already on your wishlist". Edit it; remove it; **Undo** brings it back.
 3. **Bought it.** On a wish, **Bought it**: add by hand opens with the wine and vintage filled in. Save a bottle: it is
    in the cellar and the wish is gone. Do it again but leave before saving: the wish stays.
-4. **A lost answer** (development build): with **Drop the next write's answer** on, add a wish, then **Try again**: there
-   is one such wish.
+4. **A lost answer** (development build): with **Drop the next write's answer** on, add a wish, then add it again: there
+   is one such wish. Once more, but change the vintage before the second tap: it says the first one is on your wishlist,
+   and your text stays.
 5. **My ratings.** The numbers match the web's. Search, order and pick a kind of wine. Open an entry's wine; go back;
    **Edit rating**, change the stars: the list and the numbers follow.
 6. **Taste profile.** **Edit** the answers and save: the gauges follow, and the web shows the same.

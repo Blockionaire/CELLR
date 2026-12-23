@@ -40,6 +40,7 @@ import {
   WindowTimeline,
 } from "./charts";
 import {
+  bottlesWord,
   countryLabel,
   decadeLabel,
   moneyWords,
@@ -211,7 +212,10 @@ function Numbers({
                 colour: wineFill(x.key, theme),
               }))}
               summary={`${p("typesTitle")}: ${types.map((x) => `${t(`wineTypes.${x.key}`)} ${x.count}`).join(", ")}`}
-              unit={p("bottles")}
+              unit={bottlesWord(
+                t,
+                types.reduce((sum, x) => sum + x.count, 0),
+              )}
             />
           </View>
         </Section>
@@ -272,7 +276,12 @@ function Numbers({
                     {r.producer} · {formatVintage(r.year)}
                   </Text>
                 </View>
-                <Stars score={r.stars * 2} size={14} />
+                <View style={styles.stars}>
+                  <Text variant="small" weight="semibold">
+                    {r.stars.toFixed(1)}
+                  </Text>
+                  <Stars score={r.stars * 2} size={14} />
+                </View>
               </Pressable>
             ))}
           </View>
@@ -349,7 +358,7 @@ function StageTile({ phase, count, t }: { phase: DrinkPhase; count: number; t: T
       <View style={styles.stageCount}>
         <Text variant="headline">{count}</Text>
         <Text tone="ink2" variant="caption">
-          {t("insightsPage.bottles").toLowerCase()}
+          {bottlesWord(t, count)}
         </Text>
       </View>
     </View>
@@ -537,6 +546,7 @@ const useStyles = makeStyles(({ colors }) => ({
     paddingVertical: space.md,
   },
   divided: { borderTopWidth: 1, borderTopColor: colors.hairline },
+  stars: { alignItems: "flex-end", gap: space.xxs },
   rank: {
     width: 36,
     height: 36,

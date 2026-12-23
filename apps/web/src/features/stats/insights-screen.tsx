@@ -90,8 +90,7 @@ export async function InsightsScreen({
     );
 
   const { money: m } = stats;
-  const decade = (k: string) =>
-    k === "nv" ? tc("bands.nv") : k === "older" ? tc("bands.older") : k;
+  const decade = (k: string) => (k === "nv" ? tc("bands.nv") : k === "older" ? t("before1960") : k);
   const byPhase = stageCounts(stats.byPhase).map(({ key, count }) => ({
     key,
     label: tDrink(`phase.${key}`),

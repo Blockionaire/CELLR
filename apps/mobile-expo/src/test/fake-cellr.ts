@@ -52,7 +52,8 @@ import { parseMultipart, partBytes } from "./parse-multipart";
  *   already been opened."), and `{ action: "restore" }` answers a bottle that is in the cellar already as it is;
  * - a tasting is one per person and bottle (`PUT` replaces it), only for an opened bottle; a favourite is per person;
  * - the wishlist: one wish per wine and vintage in a household (409, "That wine is already on your wishlist."), and a
- *   wish that is not there is 404; the ratings and the taste profile are the person's own; the taste profile, the
+ *   wish that is not there is 404; the ratings are the person's own per household, the taste answers the
+ *   person's own in every household; the taste profile, the
  *   ratings' summary and the statistics are worked out by the domain, as the server does;
  * - households: a person may be signed in with none, and then every household route answers 404 "Create or join a
  *   household first." (server/services.ts); `POST /households` makes a new one every time it is called (no key) and
@@ -113,8 +114,6 @@ export interface FakeHousehold {
   /** What `GET /reminders` answers. */
   reminders: Reminder[];
   wishes: Omit<WishlistItem, "inCellar">[];
-  /** By person: what they said about their taste. */
-  tastes: Map<string, TastePreferences>;
 }
 
 /** An invite code of a household, as `create_invite` keeps it. */
@@ -170,6 +169,8 @@ export function fakeCellr() {
   const members = new Map<string, string>(); // user id → the active household's id
   const belongs = new Map<string, Set<string>>(); // user id → every household they are in
   const names = new Map<string, string>(); // user id → display name
+  /** By person, whatever household is active (`taste_preferences` has only a user id): their taste answers. */
+  const tastes = new Map<string, TastePreferences>();
   const invites = new Map<string, FakeInvite>(); // code → invite
   const roles = new Map<string, "owner" | "member">(); // "user@household", or "user" for all → role (owner unless set)
   const emails = new Map<string, string>(); // user id → e-mail address
@@ -198,7 +199,6 @@ export function fakeCellr() {
       catalog: [],
       reminders: [],
       wishes: [],
-      tastes: new Map(),
     };
     households.set(h.id, h);
     return h;
@@ -480,7 +480,7 @@ export function fakeCellr() {
         grapes: [],
         structure: null,
       })),
-      h.tastes.get(userId) ?? NO_PREFERENCES,
+      tastes.get(userId) ?? NO_PREFERENCES,
     );
 
   const stats = (h: FakeHousehold): StatsView => {
@@ -711,8 +711,8 @@ export function fakeCellr() {
     if (method === "GET" && path === "/taste-profile") return jsonResponse(200, taste(h, userId));
     if (method === "PUT" && path === "/taste-profile/preferences") {
       const { onboarded, ...answers } = body as SaveTastePreferences;
-      const before = h.tastes.get(userId)?.onboarded ?? false;
-      h.tastes.set(userId, { ...answers, onboarded: onboarded ?? before });
+      const before = tastes.get(userId)?.onboarded ?? false;
+      tastes.set(userId, { ...answers, onboarded: onboarded ?? before });
       return jsonResponse(200, taste(h, userId));
     }
     if (method === "GET" && path === "/stats") return jsonResponse(200, stats(h));
@@ -975,6 +975,7 @@ export function fakeCellr() {
     fetch,
     requests,
     household,
+    tastes,
     /** Puts a person in a household, signed in with these access tokens; it becomes their active one. */
     member(userId: string, h: FakeHousehold, ...accessTokens: string[]) {
       join(userId, h.id);

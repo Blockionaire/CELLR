@@ -4,6 +4,7 @@ import {
   journalEditHref,
   journalWineHref,
   journalTypes,
+  keptJournalType,
   starBand,
   summarizeJournal,
   topRated,
@@ -106,6 +107,14 @@ describe("search, filter and order", () => {
   it("filters by kind of wine, and only offers kinds that are there", () => {
     expect(filterJournal(all, { type: "white" })).toEqual([blanc]);
     expect(journalTypes(all).sort()).toEqual(["red", "white"]);
+  });
+  it("drops the chosen kind with its last tasting, so the list is never narrowed to nothing unseen", () => {
+    expect(keptJournalType("white", journalTypes(all))).toBe("white");
+    const left = all.filter((e) => e.type !== "white");
+    const type = keptJournalType("white", journalTypes(left));
+    expect(type).toBeNull();
+    expect(filterJournal(left, { type })).toHaveLength(left.length);
+    expect(keptJournalType(null, [])).toBeNull();
   });
 });
 

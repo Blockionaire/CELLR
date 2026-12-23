@@ -101,10 +101,13 @@ export function ReadScreen<T>({
 export function WriteFailed<R>({
   state,
   onRetry,
+  note,
   t,
 }: {
   state: WriteState<R>;
   onRetry?: () => void;
+  /** What trying again does, when this write knows better than "the same once more"; null: nothing to say. */
+  note?: string | null;
   t: Translate;
 }) {
   if (state.status !== "failed") return null;
@@ -112,7 +115,7 @@ export function WriteFailed<R>({
     <Notice
       action={onRetry ? { label: t("offline.retry"), onPress: onRetry } : undefined}
       message={errorText(t, state.error)}
-      note={state.uncertain ? t("mobile.mine.sameAgain") : null}
+      note={note !== undefined ? note : state.uncertain ? t("mobile.mine.sameAgain") : null}
     />
   );
 }

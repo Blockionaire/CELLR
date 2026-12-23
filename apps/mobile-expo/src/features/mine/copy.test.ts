@@ -1,6 +1,7 @@
 import {
   buildStats,
   buildTasteProfile,
+  decadeOf,
   NO_PREFERENCES,
   ratingInsights,
   STAGE_ORDER,
@@ -14,6 +15,7 @@ import { describe, expect, it } from "vitest";
 import { catalog } from "../../i18n/catalog";
 import type { Locale } from "../../i18n/locale";
 import {
+  bottlesWord,
   countryLabel,
   decadeLabel,
   gainPercent,
@@ -200,8 +202,17 @@ describe("Insights' words", () => {
     expect(moneyWords(en, stats([bottle()], []), "en")).toMatchObject({
       worth: null,
       tone: "ink2",
-      note: "Look up a value on a wine’s page",
+      note: "No value known yet",
     });
+  });
+
+  it("counts one bottle as one", () => {
+    expect([0, 1, 2].map((count) => bottlesWord(en, count))).toEqual([
+      "bottles",
+      "bottle",
+      "bottles",
+    ]);
+    expect([1, 2].map((count) => bottlesWord(nl, count))).toEqual(["fles", "flessen"]);
   });
 
   it("writes the gain's sign itself, and none for nothing", () => {
@@ -217,10 +228,17 @@ describe("Insights' words", () => {
     expect(regionLabel("Bourgogne", "en")).toBe("Bourgogne");
     for (const t of [en, nl]) {
       expect(decadeLabel(t, "2010s")).toBe("2010s");
-      expect(decadeLabel(t, "nv")).not.toBe("nv");
-      expect(decadeLabel(t, "older")).not.toBe("older");
       for (const phase of STAGE_ORDER) expect(t(`drink.phase.${phase}`)).not.toBe("");
     }
+    expect([decadeLabel(en, "nv"), decadeLabel(nl, "nv")]).toEqual([
+      "Non-vintage",
+      "Zonder jaargang",
+    ]);
+    // The oldest bucket of the statistics is everything before 1960, not the cellar filter's "before 2000".
+    expect(decadeOf(1959)).toBe("older");
+    expect(decadeOf(1960)).toBe("1960s");
+    expect(decadeLabel(en, decadeOf(1959))).toBe("Before 1960");
+    expect(decadeLabel(nl, decadeOf(1959))).toBe("Vóór 1960");
     expect(shortMonth("2026-10", "en")).toBe("Oct");
     expect(monthAndYear("2026-10", "en")).toBe("Oct 26");
     expect([percentOf(1, 3), percentOf(0, 0)]).toEqual(["33%", "0%"]);
