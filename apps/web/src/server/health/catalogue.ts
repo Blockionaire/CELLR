@@ -27,6 +27,10 @@ export const EXPECTED_CRON_JOBS = [
   { name: "catalog-scan-reads-purge", purpose: "Deletes old scan reads (catalogue learning)" },
   { name: "health-samples-purge", purpose: "Keeps 14 days of health history" },
   {
+    name: "pin-attempts-purge",
+    purpose: "Deletes PIN budget counts a day old, past days' salts and expired proofs",
+  },
+  {
     name: "scan-sessions-purge",
     purpose: "Expires old Bulk Scan sessions and deletes used add-request keys",
   },

@@ -2,8 +2,10 @@ import { AuthError } from "@supabase/supabase-js";
 import { describe, expect, it, vi } from "vitest";
 import { DomainError } from "@cellr/domain";
 import { createAuthService } from "./service";
-import { mapAuthError } from "./gateway";
+import { mapAuthError, sessionIdOf } from "./gateway";
 import type { AuthGateway } from "./types";
+
+const SESSION = "5f0c3e9a-2b7d-4c1e-9a8f-0123456789ab";
 
 const gateway = (): AuthGateway & { sent: string[]; verified: [string, string][] } => {
   const g = {
@@ -12,7 +14,7 @@ const gateway = (): AuthGateway & { sent: string[]; verified: [string, string][]
     sendEmailOtp: vi.fn(async (e: string) => void g.sent.push(e)),
     verifyEmailOtp: vi.fn(async (e: string, c: string) => {
       g.verified.push([e, c]);
-      return { userId: "u1" };
+      return { userId: "u1", sessionId: SESSION as string | null };
     }),
     verifyTokenHash: vi.fn(async () => {}),
     exchangeTokenHash: vi.fn(async () => ({
@@ -39,6 +41,18 @@ const deps = (allowed: boolean, pin: string | null = null) => ({
   pinStatus: async () => ({ ready: true, enabled: pin !== null }),
   spendPinStepUp: vi.fn(async () => {}),
   recordPinProof: vi.fn(async () => {}),
+});
+
+describe("sessionIdOf", () => {
+  const token = (payload: object) =>
+    ["e30", Buffer.from(JSON.stringify(payload)).toString("base64url"), "sig"].join(".");
+  it("reads the session id of a token Auth just issued", () => {
+    expect(sessionIdOf(token({ session_id: SESSION, sub: "u1" }))).toBe(SESSION);
+  });
+  it("anything else is unknown", () => {
+    for (const t of [undefined, "", "a.b", token({ session_id: "nope" }), token({})])
+      expect(sessionIdOf(t)).toBeNull();
+  });
 });
 
 describe("auth service", () => {
@@ -71,13 +85,32 @@ describe("auth service", () => {
         email: "a@b.co",
         code: "123456",
       }),
-    ).toEqual({ pin: { ready: true, enabled: true } });
+    ).toEqual({ pin: { ready: true, enabled: true, confirmed: true } });
+  });
+  it("a code the server verified is the proof for the session it started: no second code to set a PIN", async () => {
+    const g = gateway();
+    const d = deps(true);
+    await createAuthService(g, d).verifyCode({ email: "a@b.co", code: "123456" });
+    expect(d.recordPinProof).toHaveBeenCalledWith("u1", SESSION);
+  });
+  it("without a session id, or if the proof is not recorded, the sign-in still works: a code is asked later", async () => {
+    const g = gateway();
+    vi.mocked(g.verifyEmailOtp).mockResolvedValueOnce({ userId: "u1", sessionId: null });
+    const d = deps(true);
+    expect(await createAuthService(g, d).verifyCode({ email: "a@b.co", code: "1" })).toEqual({
+      pin: { ready: true, enabled: false, confirmed: false },
+    });
+    expect(d.recordPinProof).not.toHaveBeenCalled();
+    d.recordPinProof.mockRejectedValueOnce(new Error("database down"));
+    expect(await createAuthService(g, d).verifyCode({ email: "a@b.co", code: "1" })).toEqual({
+      pin: { ready: true, enabled: false, confirmed: false },
+    });
   });
   it("a right PIN starts a session, a wrong one does not", async () => {
     const g = gateway();
     const service = createAuthService(g, deps(true, "482916"));
     await service.signInWithPin({ email: "a@b.co", pin: "482916" }, "v4:192.0.2.1");
-    expect(g.verifyTokenHash).toHaveBeenCalledWith("th");
+    expect(g.verifyTokenHash).toHaveBeenCalledWith("th", "u1");
     await expect(
       service.signInWithPin({ email: "a@b.co", pin: "111222" }, null),
     ).rejects.toMatchObject({ code: "PIN_INVALID" });
@@ -94,7 +127,7 @@ describe("auth service", () => {
       refresh_token: "r",
       expires_at: 1,
     });
-    expect(g.exchangeTokenHash).toHaveBeenCalledWith("th");
+    expect(g.exchangeTokenHash).toHaveBeenCalledWith("th", "u1");
     await expect(
       service.signInWithPinNative({ email: "a@b.co", pin: "111222" }, null),
     ).rejects.toMatchObject({ code: "PIN_INVALID" });

@@ -122,32 +122,23 @@ describe("identify", () => {
     expect(await identify(async () => ok)).toEqual({
       userId: "u1",
       email: "a@b.co",
-      signIn: { sessionId: null, otpAt: null },
+      signIn: { sessionId: null },
     });
   });
-  it("reads how the session began: its session id and its latest otp sign-in", async () => {
+  it("reads the session id, and nothing about how the session began", async () => {
     const session = "5f0c3e9a-2b7d-4c1e-9a8f-0123456789ab";
     const claims = {
       ...ok.data.claims,
       session_id: session,
-      amr: [
-        { method: "otp", timestamp: 1_800_000_000 },
-        { method: "password", timestamp: 1_900_000_000 },
-        { method: "otp", timestamp: 1_800_000_600 },
-      ],
+      amr: [{ method: "otp", timestamp: 1_800_000_000 }],
     };
     expect(await identify(async () => ({ data: { claims }, error: null }))).toMatchObject({
-      signIn: { sessionId: session, otpAt: new Date(1_800_000_600_000).toISOString() },
+      signIn: { sessionId: session },
     });
   });
-  it("reads malformed sign-in facts as unknown, never as a sign-in", () => {
-    for (const claims of [
-      { session_id: "not-a-uuid", amr: "otp" },
-      { session_id: 42, amr: [{ method: "otp", timestamp: "1800000000" }, null, "otp"] },
-      { amr: [{ method: "OTP", timestamp: 1_800_000_000 }] },
-      { amr: [{ method: "otp", timestamp: Number.NaN }] },
-    ]) {
-      expect(signInFactsFromClaims(claims)).toEqual({ sessionId: null, otpAt: null });
+  it("reads a malformed session id as unknown", () => {
+    for (const claims of [{ session_id: "not-a-uuid" }, { session_id: 42 }, {}]) {
+      expect(signInFactsFromClaims(claims)).toEqual({ sessionId: null });
     }
   });
   it("treats a token the auth library rejects as signed out", async () => {

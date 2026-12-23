@@ -6,20 +6,36 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 type Answer = { data: unknown; error: { code?: string; message?: string } | null };
 const calls: { fn: string; args: Record<string, unknown> }[] = [];
 const answers = new Map<string, () => Answer>();
-const generateLink = vi.fn(async () => ({
-  data: { properties: { hashed_token: "token-hash" } },
-  error: null as { code?: string; status?: number } | null,
+type AuthError = { code?: string; status?: number } | null;
+// Auth's admin API as it is now: by default u1 still has a@b.co, and the link Auth makes is u1's.
+const getUserById = vi.fn(async (id: string) => ({
+  data: { user: { id, email: "a@b.co" } as { id: string; email?: string } | null },
+  error: null as AuthError,
 }));
+const generateLink = vi.fn(async (options: { type: string; email: string }) => {
+  void options; // which options each call had is read from the mock's calls
+  return {
+    data: {
+      properties: { hashed_token: "token-hash" },
+      user: { id: "u1" } as { id: string } | null,
+    },
+    error: null as AuthError,
+  };
+});
+let pinRow: { failed: number } | null = null;
 const db = {
   rpc: vi.fn(async (fn: string, args: Record<string, unknown>) => {
     calls.push({ fn, args });
     return (answers.get(fn) ?? (() => ({ data: null, error: { code: "unexpected" } })))();
   }),
-  auth: { admin: { generateLink } },
+  from: () => ({
+    select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: pinRow, error: null }) }) }),
+  }),
+  auth: { admin: { generateLink, getUserById } },
 };
 vi.mock("./client", () => ({ createServiceClient: () => db }));
 
-const { checkPin, hashPin, setPin } = await import("./pin");
+const { checkPin, hashPin, pinStatus, setPin } = await import("./pin");
 
 const STORED = await hashPin("482916");
 const begin = (outcome: string, extra: Record<string, unknown> = {}) =>
@@ -38,6 +54,8 @@ beforeEach(() => {
   calls.length = 0;
   answers.clear();
   generateLink.mockClear();
+  getUserById.mockClear();
+  pinRow = null;
 });
 
 describe("checkPin", () => {
@@ -52,7 +70,51 @@ describe("checkPin", () => {
       { fn: "pin_attempt_begin", args: { p_email: "a@b.co", p_source: "v4:192.0.2.1" } },
       { fn: "pin_attempt_finish", args: { p_user: "u1", p_pin_hash: STORED, p_ok: true } },
     ]);
+    expect(getUserById).toHaveBeenCalledWith("u1");
     expect(generateLink).toHaveBeenCalledWith({ type: "magiclink", email: "a@b.co" });
+  });
+
+  it("the link goes to the address the person has now, read by id after the check", async () => {
+    begin("check"); // found under its old address
+    finish(true);
+    getUserById.mockResolvedValueOnce({
+      data: { user: { id: "u1", email: "new@b.co" } },
+      error: null,
+    });
+    await expect(checkPin("a@b.co", "482916", null)).resolves.toEqual({
+      tokenHash: "token-hash",
+      userId: "u1",
+    });
+    expect(generateLink).toHaveBeenCalledWith({ type: "magiclink", email: "new@b.co" });
+  });
+
+  it("an account deleted since the check: no link, no session", async () => {
+    begin("check");
+    finish(true);
+    getUserById.mockResolvedValueOnce({
+      data: { user: null },
+      error: { code: "user_not_found", status: 404 },
+    });
+    await expect(checkPin("a@b.co", "482916", null)).resolves.toBeNull();
+    expect(generateLink).not.toHaveBeenCalled();
+  });
+
+  it("a link Auth made for someone else (the address moved, or a new account under it): nothing", async () => {
+    begin("check");
+    finish(true);
+    generateLink.mockResolvedValueOnce({
+      data: { properties: { hashed_token: "someone-elses" }, user: { id: "u2" } },
+      error: null,
+    });
+    await expect(checkPin("a@b.co", "482916", null)).resolves.toBeNull();
+  });
+
+  it("Auth not answering about the person is INTERNAL, never a session", async () => {
+    begin("check");
+    finish(true);
+    getUserById.mockResolvedValueOnce({ data: { user: null }, error: { status: 503 } });
+    await expect(checkPin("a@b.co", "482916", null)).rejects.toMatchObject({ code: "INTERNAL" });
+    expect(generateLink).not.toHaveBeenCalled();
   });
 
   it("a right PIN whose finish says no (changed, removed or locked meanwhile) gives nothing", async () => {
@@ -127,7 +189,7 @@ describe("checkPin", () => {
     begin("check");
     finish(true);
     generateLink.mockResolvedValueOnce({
-      data: { properties: { hashed_token: "" } },
+      data: { properties: { hashed_token: "" }, user: null },
       error: { code: "unexpected_failure", status: 500 },
     });
     await expect(checkPin("a@b.co", "482916", null)).rejects.toMatchObject({ code: "INTERNAL" });
@@ -135,35 +197,57 @@ describe("checkPin", () => {
 });
 
 describe("setPin", () => {
-  const proof = {
-    sessionId: "5f0c3e9a-2b7d-4c1e-9a8f-0123456789ab",
-    otpAt: "2027-01-02T10:00:00.000Z",
-  };
+  const proof = { sessionId: "5f0c3e9a-2b7d-4c1e-9a8f-0123456789ab" };
 
-  it("sets through pin_set with the session's facts and a fresh hash", async () => {
+  it("sets through pin_set with the session and a fresh hash", async () => {
     answers.set("pin_set", () => ({ data: true, error: null }));
     await setPin("u1", "482916", proof);
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({
       fn: "pin_set",
-      args: { p_user: "u1", p_session: proof.sessionId, p_otp_at: proof.otpAt },
+      args: { p_user: "u1", p_session: proof.sessionId },
     });
+    expect(Object.keys(calls[0]!.args).sort()).toEqual(["p_pin_hash", "p_session", "p_user"]);
     expect(String(calls[0]!.args.p_pin_hash)).toMatch(/^scrypt\$16384\$8\$1\$/);
   });
 
-  it("without a recent email code: REAUTH_REQUIRED", async () => {
+  it("without a proof of an email code: REAUTH_REQUIRED", async () => {
     answers.set("pin_set", () => ({ data: false, error: null }));
     await expect(setPin("u1", "482916", proof)).rejects.toMatchObject({ code: "REAUTH_REQUIRED" });
   });
 
-  it("unknown facts are sent as values that match no proof and no recent sign-in", async () => {
+  it("an unknown session is sent as one no proof is ever recorded for", async () => {
     answers.set("pin_set", () => ({ data: false, error: null }));
-    await expect(setPin("u1", "482916", { sessionId: null, otpAt: null })).rejects.toMatchObject({
+    await expect(setPin("u1", "482916", { sessionId: null })).rejects.toMatchObject({
       code: "REAUTH_REQUIRED",
     });
-    expect(calls[0]!.args).toMatchObject({
-      p_session: "00000000-0000-0000-0000-000000000000",
-      p_otp_at: "1970-01-01T00:00:00Z",
+    expect(calls[0]!.args).toMatchObject({ p_session: "00000000-0000-0000-0000-000000000000" });
+  });
+});
+
+describe("pinStatus", () => {
+  const proof = { sessionId: "5f0c3e9a-2b7d-4c1e-9a8f-0123456789ab" };
+
+  it("no PIN, a usable one, and one locked after five counted tries", async () => {
+    pinRow = null;
+    await expect(pinStatus("u1")).resolves.toEqual({ ready: true, enabled: false });
+    pinRow = { failed: 4 };
+    await expect(pinStatus("u1")).resolves.toEqual({ ready: true, enabled: true });
+    pinRow = { failed: 5 };
+    await expect(pinStatus("u1")).resolves.toEqual({ ready: true, enabled: false, locked: true });
+  });
+
+  it("with the session: whether it holds a proof", async () => {
+    pinRow = { failed: 5 };
+    answers.set("pin_change_allowed", () => ({ data: true, error: null }));
+    await expect(pinStatus("u1", proof)).resolves.toEqual({
+      ready: true,
+      enabled: false,
+      locked: true,
+      confirmed: true,
     });
+    expect(calls).toEqual([
+      { fn: "pin_change_allowed", args: { p_user: "u1", p_session: proof.sessionId } },
+    ]);
   });
 });

@@ -42,11 +42,17 @@ export const PinStepUpConfirmSchema = z.object({ code: OtpCodeSchema });
 export interface PinStatus {
   /** False until the database step for the PIN has been taken. */
   ready: boolean;
+  /** A PIN that can be used to sign in. */
   enabled: boolean;
   /**
-   * May this session set or change the PIN now, without first confirming a code sent by email? True for a session
-   * that began with an email code less than 10 minutes ago, or that confirmed one in the last 10 minutes. Only
-   * `GET /api/v1/me/pin` says; a PIN sign-in never counts.
+   * There is a PIN, but five wrong tries are counted and it can no longer be used (`enabled` is false). Setting a new
+   * PIN replaces it.
+   */
+  locked?: boolean;
+  /**
+   * May this session set or change the PIN now, without first confirming a code sent by email? True only for a
+   * session for which CELLR's server verified an email code in the last 10 minutes: at sign-in with the code, or by
+   * confirming one for the PIN. Only `GET /api/v1/me/pin` says; a PIN sign-in never counts.
    */
   confirmed?: boolean;
 }

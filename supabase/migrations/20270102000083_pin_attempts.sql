@@ -14,16 +14,17 @@
 -- 2. Anonymous budgets, spent before the PIN is looked up, for every PIN sign-in whichever client sends it:
 --      per source  10 attempts per 15 minutes and 30 per UTC day, for the caller's address as the platform saw it;
 --      global      1,000 attempts per hour, for every source together.
---    The source is never stored: only sha256(salt of the day | source), and the salts and counts are deleted after
---    two days, after which no pseudonym can be tied to an address again. A refused attempt is refused before any
+--    The source is never stored: only sha256(salt of the day | source). A refused attempt is refused before any
 --    lookup, so it says nothing about the account.
--- 3. A record of every PIN sign-in (private.pin_sign_ins), made by a trigger on the one update that marks a right PIN
---    (count back to zero, same hash): the server of before this release makes that same update, so its PIN sign-ins
---    are recorded too. With it the server tells a session that began with an e-mail code from one that began with a
---    PIN: Supabase Auth names both "otp" in the token.
--- 4. Setting or changing a PIN (pin_set) needs a recent e-mail code: a session that began with an e-mail code less
---    than 10 minutes ago (and no PIN sign-in of that person since), or a confirmation by an e-mail code within the
---    last 10 minutes for this very session (pin_proof_record). Removing a PIN needs neither.
+-- 3. Setting or changing a PIN (pin_set) needs a proof: an e-mail code that CELLR's server itself verified for this
+--    very session in the last 10 minutes, at sign-in (POST /api/v1/auth/otp/verify) or as a step-up
+--    (POST /api/v1/me/pin/confirm). Nothing is inferred from the token: Supabase Auth names a PIN sign-in "otp" too,
+--    and a session without a proof is asked for a code once more. Removing a PIN needs no proof.
+-- 4. A PIN with five counted tries that was not switched off (the fifth attempt reserved, then never finished) is
+--    locked: it can never be used, the server shows it as such (failed >= 5), and setting a new one, with a proof,
+--    replaces it with a zero count. Never more than five attempts are let through to a check.
+-- 5. The clean-up, hourly by pg_cron (pin_purge): counts a day old, the salts of days that are over, expired proofs.
+--    So a pseudonym can be tied to an address only during its own UTC day and up to an hour after it.
 -- Every function here is for the server's service role only. Nothing here changes data, and every statement can run
 -- again. Waiting for a table lock is bounded: a busy table aborts the step cleanly, to be retried.
 set local lock_timeout = '5s';
@@ -41,12 +42,6 @@ create table if not exists private.pin_budget_uses (
   primary key (scope, pseudonym, window_start)
 );
 create index if not exists pin_budget_uses_window_idx on private.pin_budget_uses (window_start);
-create table if not exists private.pin_sign_ins (
-  user_id uuid        not null references auth.users on delete cascade,
-  at      timestamptz not null default now()
-);
-create index if not exists pin_sign_ins_user_idx on private.pin_sign_ins (user_id, at desc);
-create index if not exists pin_sign_ins_at_idx on private.pin_sign_ins (at);
 create table if not exists private.pin_proofs (
   session_id uuid        primary key,
   user_id    uuid        not null references auth.users on delete cascade,
@@ -56,26 +51,9 @@ create index if not exists pin_proofs_until_idx on private.pin_proofs (until);
 
 alter table private.pin_budget_salts enable row level security;
 alter table private.pin_budget_uses  enable row level security;
-alter table private.pin_sign_ins     enable row level security;
 alter table private.pin_proofs       enable row level security;
-revoke all on private.pin_budget_salts, private.pin_budget_uses, private.pin_sign_ins, private.pin_proofs
+revoke all on private.pin_budget_salts, private.pin_budget_uses, private.pin_proofs
   from public, anon, authenticated, service_role;
-
--- ---- 3. Recording a PIN sign-in ----------------------------------------------------------------------------------
--- The update that marks a right PIN: the count goes to zero and the hash stays (setting a PIN changes the hash: a
--- new salt every time). Made by pin_attempt_finish, and by the server of before this release (checkPin).
-create or replace function private.record_pin_sign_in() returns trigger
-  language plpgsql security definer set search_path = '' as $$
-begin
-  insert into private.pin_sign_ins (user_id) values (new.user_id);
-  return new;
-end $$;
-revoke all on function private.record_pin_sign_in() from public, anon, authenticated, service_role;
-
-drop trigger if exists account_pins_signed_in on public.account_pins;
-create trigger account_pins_signed_in after update on public.account_pins
-  for each row when (new.failed = 0 and old.pin_hash = new.pin_hash)
-  execute function private.record_pin_sign_in();
 
 -- ---- 2. The anonymous budgets ------------------------------------------------------------------------------------
 -- Spends one attempt of a budget, atomically (the row lock of the upsert): false, and nothing spent, when it is used up.
@@ -117,12 +95,6 @@ declare
   v_pseudonym text;
   v_row record;
 begin
-  -- Purge first: counts and salts older than two days, sign-in records and proofs no longer of use.
-  delete from private.pin_budget_uses u where u.window_start < v_now - interval '2 days';
-  delete from private.pin_budget_salts s where s.day < (v_now at time zone 'utc')::date - 1;
-  delete from private.pin_sign_ins s where s.at < v_now - interval '1 day';
-  delete from private.pin_proofs p where p.until < v_now;
-
   -- The budgets, before anything about the account is read. Per source first, so a source past its own budget
   -- spends nothing of the global one.
   if nullif(btrim(coalesce(p_source, '')), '') is not null then
@@ -159,8 +131,8 @@ end $$;
 
 -- ---- 1. One attempt: finish -------------------------------------------------------------------------------------
 -- p_pin_hash: the hash begin returned, so a PIN changed or removed during the check finishes nothing. Right: the
--- count back to zero (recorded as a PIN sign-in by the trigger) and true. Wrong: false, the attempt stays counted, and
--- at five the PIN is switched off. A null person (begin said 'none') is simply false: the server always finishes.
+-- count back to zero and true. Wrong: false, the attempt stays counted, and at five the PIN is switched off. A null
+-- person (begin said 'none') is simply false: the server always finishes.
 create or replace function public.pin_attempt_finish(p_user uuid, p_pin_hash text, p_ok boolean)
   returns boolean language plpgsql security definer set search_path = '' as $$
 declare v_failed int;
@@ -178,27 +150,18 @@ begin
   return false;
 end $$;
 
--- ---- 4. Setting a PIN needs a recent e-mail code ------------------------------------------------------------------
--- p_session and p_otp_at come from the caller's verified access token: its session_id, and the time of its "otp"
--- sign-in (amr). That time alone does not prove an e-mail code (a PIN sign-in is "otp" too, and keeps that time through
--- every refresh): it counts only when it is recent and no PIN sign-in of this person was recorded since shortly
--- before it (the five minutes allow for the clocks of Auth and the database, and for the seconds between the
--- right PIN and its session). Otherwise only a confirmation by e-mail code for this session counts.
-create or replace function public.pin_change_allowed(p_user uuid, p_session uuid, p_otp_at timestamptz)
+-- ---- 3. Setting a PIN needs a proof -------------------------------------------------------------------------------
+-- p_session comes from the caller's verified access token (its session_id). Only a proof recorded by the server for
+-- that session and that person, still valid, counts.
+create or replace function public.pin_change_allowed(p_user uuid, p_session uuid)
   returns boolean language sql stable security definer set search_path = '' as $$
-  select p_user is not null and (
-    (p_otp_at is not null
-      and p_otp_at > now() - interval '10 minutes'
-      and p_otp_at < now() + interval '1 minute'
-      and not exists (select 1 from private.pin_sign_ins s
-                       where s.user_id = p_user and s.at > p_otp_at - interval '5 minutes'))
-    or (p_session is not null
-      and exists (select 1 from private.pin_proofs p
-                   where p.session_id = p_session and p.user_id = p_user and p.until > now())));
+  select p_user is not null and p_session is not null
+     and exists (select 1 from private.pin_proofs p
+                  where p.session_id = p_session and p.user_id = p_user and p.until > now());
 $$;
 
--- The caller confirmed an e-mail code (the server verified it with Supabase Auth): this session may set a PIN for the
--- next 10 minutes.
+-- The server verified an e-mail code for this person, and it started (sign-in) or confirmed (step-up) this session:
+-- the session may set a PIN for the next 10 minutes.
 create or replace function public.pin_proof_record(p_user uuid, p_session uuid)
   returns void language plpgsql security definer set search_path = '' as $$
 begin
@@ -210,12 +173,12 @@ begin
   on conflict (session_id) do update set until = excluded.until where p.user_id = excluded.user_id;
 end $$;
 
--- Sets (or replaces) the PIN, only when pin_change_allowed says so, in one statement with the check. Returns false,
--- and changes nothing, when a recent e-mail code is missing.
-create or replace function public.pin_set(p_user uuid, p_session uuid, p_otp_at timestamptz, p_pin_hash text)
+-- Sets (or replaces, a locked one too) the PIN, only when pin_change_allowed says so, in one statement with the check.
+-- Returns false, and changes nothing, without a proof.
+create or replace function public.pin_set(p_user uuid, p_session uuid, p_pin_hash text)
   returns boolean language plpgsql security definer set search_path = '' as $$
 begin
-  if not public.pin_change_allowed(p_user, p_session, p_otp_at) then return false; end if;
+  if not public.pin_change_allowed(p_user, p_session) then return false; end if;
   insert into public.account_pins as a (user_id, pin_hash, failed, updated_at)
   values (p_user, p_pin_hash, 0, now())
   on conflict (user_id) do update set pin_hash = excluded.pin_hash, failed = 0, updated_at = excluded.updated_at;
@@ -233,11 +196,43 @@ begin
                                     case p_step when 'code' then 3 else 5 end, interval '15 minutes');
 end $$;
 
+-- ---- 5. The clean-up ----------------------------------------------------------------------------------------------
+-- Counts a day old (the longest window is a day), the salts of UTC days that are over, and expired proofs. Returns
+-- how many of each it deleted.
+create or replace function public.pin_purge()
+  returns jsonb language plpgsql security definer set search_path = '' as $$
+declare v_uses int; v_salts int; v_proofs int;
+begin
+  delete from private.pin_budget_uses u where u.window_start < now() - interval '1 day';
+  get diagnostics v_uses = row_count;
+  delete from private.pin_budget_salts s where s.day < (now() at time zone 'utc')::date;
+  get diagnostics v_salts = row_count;
+  delete from private.pin_proofs p where p.until < now();
+  get diagnostics v_proofs = row_count;
+  return jsonb_build_object('counts', v_uses, 'salts', v_salts, 'proofs', v_proofs);
+end $$;
+
 revoke all on function public.pin_attempt_begin(text, text), public.pin_attempt_finish(uuid, text, boolean),
-  public.pin_change_allowed(uuid, uuid, timestamptz), public.pin_proof_record(uuid, uuid),
-  public.pin_set(uuid, uuid, timestamptz, text), public.pin_step_up_allowed(uuid, text)
+  public.pin_change_allowed(uuid, uuid), public.pin_proof_record(uuid, uuid),
+  public.pin_set(uuid, uuid, text), public.pin_step_up_allowed(uuid, text), public.pin_purge()
   from public, anon, authenticated;
 grant execute on function public.pin_attempt_begin(text, text), public.pin_attempt_finish(uuid, text, boolean),
-  public.pin_change_allowed(uuid, uuid, timestamptz), public.pin_proof_record(uuid, uuid),
-  public.pin_set(uuid, uuid, timestamptz, text), public.pin_step_up_allowed(uuid, text)
+  public.pin_change_allowed(uuid, uuid), public.pin_proof_record(uuid, uuid),
+  public.pin_set(uuid, uuid, text), public.pin_step_up_allowed(uuid, text), public.pin_purge()
   to service_role;
+
+-- Every hour at minute 7. On Supabase pg_cron is available and this creates (or keeps) the job; elsewhere (plain
+-- Postgres in tests and CI) it is skipped with a warning. Nothing depends on the job for correctness: an old window is
+-- never spent again and an expired proof never counts; the job only deletes what is no longer of use.
+-- Verify after running: select jobname, schedule, active from cron.job where jobname = 'pin-attempts-purge';
+do $$
+begin
+  if exists (select 1 from pg_available_extensions where name = 'pg_cron') then
+    create extension if not exists pg_cron;
+    perform cron.schedule('pin-attempts-purge', '7 * * * *', 'select public.pin_purge()');
+  else
+    raise warning 'pg_cron is not available: PIN budget counts, salts and proofs are not deleted. Schedule public.pin_purge() hourly (docs/MIGRATIONS.md, "Release 0083").';
+  end if;
+exception when others then
+  raise warning 'could not schedule the PIN purge (%): schedule public.pin_purge() hourly by hand (docs/MIGRATIONS.md, "Release 0083").', sqlerrm;
+end $$;

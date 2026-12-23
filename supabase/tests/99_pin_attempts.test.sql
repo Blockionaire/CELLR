@@ -1,5 +1,5 @@
--- Migration 0083: PIN attempts in two steps, the anonymous budgets, the PIN sign-in record, and the email-code check
--- before a PIN is set. One transaction: now() is the same moment throughout. Concurrency: scripts/db-pin-concurrency.sh.
+-- Migration 0083: PIN attempts in two steps, the anonymous budgets, the proof of an e-mail code before a PIN is set,
+-- the locked PIN and the purge. One transaction: now() is the same moment throughout. Concurrency: scripts/db-pin-concurrency.sh.
 begin;
 do $$
 declare
@@ -17,13 +17,13 @@ begin
   perform test.as_user(1);
   perform test.rec('a signed-in person cannot begin an attempt', test.denied('select * from public.pin_attempt_begin(''user1@example.test'', ''x'')'));
   perform test.rec('...nor finish one', test.denied(format('select public.pin_attempt_finish(%L, ''h'', true)', test.uid(1))));
-  perform test.rec('...nor set a PIN past the check', test.denied(format('select public.pin_set(%L, %L, now(), %L)', test.uid(1), s1, h1)));
+  perform test.rec('...nor set a PIN past the check', test.denied(format('select public.pin_set(%L, %L, %L)', test.uid(1), s1, h1)));
   perform test.rec('...nor record a proof', test.denied(format('select public.pin_proof_record(%L, %L)', test.uid(1), s1)));
-  perform test.rec('...nor ask whether a change is allowed', test.denied(format('select public.pin_change_allowed(%L, %L, now())', test.uid(1), s1)));
+  perform test.rec('...nor ask whether a change is allowed', test.denied(format('select public.pin_change_allowed(%L, %L)', test.uid(1), s1)));
   perform test.rec('...nor spend a step-up', test.denied(format('select public.pin_step_up_allowed(%L, ''code'')', test.uid(1))));
-  perform test.rec('...nor read a budget, a sign-in or a proof', test.denied('select 1 from private.pin_budget_uses')
-    and test.denied('select 1 from private.pin_sign_ins') and test.denied('select 1 from private.pin_proofs')
-    and test.denied('select 1 from private.pin_budget_salts'));
+  perform test.rec('...nor purge', test.denied('select public.pin_purge()'));
+  perform test.rec('...nor read a budget, a salt or a proof', test.denied('select 1 from private.pin_budget_uses')
+    and test.denied('select 1 from private.pin_proofs') and test.denied('select 1 from private.pin_budget_salts'));
   perform test.as_anon();
   perform test.rec('nor can a visitor begin an attempt', test.denied('select * from public.pin_attempt_begin(''user1@example.test'', ''x'')'));
   perform test.as_service();
@@ -43,7 +43,7 @@ begin
   perform test.rec('a right PIN finishes: true', public.pin_attempt_finish(test.uid(1), h1, true));
   perform test.su();
   perform test.rec('...the count is back to zero', (select failed from public.account_pins where user_id = test.uid(1)) = 0);
-  perform test.rec('...and the PIN sign-in is recorded', (select count(*) from private.pin_sign_ins where user_id = test.uid(1)) = 1);
+  perform test.rec('...and a PIN sign-in is no proof of an e-mail code', not exists (select 1 from private.pin_proofs));
 
   perform test.as_service();
   select * into r from public.pin_attempt_begin('user2@example.test', null);
@@ -88,16 +88,6 @@ begin
   perform test.rec('a PIN removed during the check: false', not public.pin_attempt_finish(test.uid(1), r.pin_hash, true));
   perform test.su();
 
-  -- ---- the PIN sign-in record ------------------------------------------------------------------------------------
-  delete from private.pin_sign_ins;
-  insert into public.account_pins (user_id, pin_hash, failed) values (test.uid(2), h1, 2);
-  update public.account_pins set failed = 0 where user_id = test.uid(2);  -- what the server of before 0083 does after a right PIN
-  perform test.rec('the old server''s right PIN is recorded too', (select count(*) from private.pin_sign_ins where user_id = test.uid(2)) = 1);
-  insert into public.account_pins (user_id, pin_hash) values (test.uid(2), h2)
-    on conflict (user_id) do update set pin_hash = excluded.pin_hash, failed = 0;
-  update public.account_pins set failed = failed + 1 where user_id = test.uid(2);
-  perform test.rec('setting a PIN and counting a wrong one are not sign-ins', (select count(*) from private.pin_sign_ins where user_id = test.uid(2)) = 1);
-  delete from private.pin_sign_ins;
   delete from public.account_pins;
 
   -- ---- the anonymous budgets ---------------------------------------------------------------------------------------
@@ -133,51 +123,74 @@ begin
   select * into r from public.pin_attempt_begin('nobody@example.test', null);
   perform test.rec('...and without a source', r.outcome = 'limited');
   perform test.su();
-  -- old windows, salts and records are purged by the next attempt
-  update private.pin_budget_uses set window_start = now() - interval '3 days';
-  insert into private.pin_budget_salts (day, salt) values (current_date - 5, 'old');
-  insert into private.pin_sign_ins (user_id, at) values (test.uid(3), now() - interval '2 days');
+  -- the purge (hourly by pg_cron): counts a day old, the salts of past days, expired proofs; nothing still of use
+  update private.pin_budget_uses set window_start = now() - interval '25 hours' where scope = 'source:day';
+  insert into private.pin_budget_salts (day, salt) values ((now() at time zone 'utc')::date - 1, 'yesterday')
+    on conflict (day) do update set salt = excluded.salt;
   insert into private.pin_proofs (session_id, user_id, until) values (s2, test.uid(3), now() - interval '1 second');
   perform test.as_service();
   perform public.pin_attempt_begin('nobody@example.test', null);
   perform test.su();
-  perform test.rec('old counts, salts, sign-ins and proofs are purged',
-    (select count(*) from private.pin_budget_uses where window_start < now() - interval '2 days') = 0
-    and (select count(*) from private.pin_budget_salts where salt = 'old') = 0
-    and (select count(*) from private.pin_sign_ins where user_id = test.uid(3)) = 0
-    and (select count(*) from private.pin_proofs where session_id = s2) = 0);
+  n := (select count(*) from private.pin_budget_uses where window_start < now() - interval '1 day');
+  perform test.rec('an attempt no longer purges: the old rows are still there until the job runs',
+    n > 0 and exists (select 1 from private.pin_budget_salts where salt = 'yesterday')
+    and exists (select 1 from private.pin_proofs where session_id = s2));
+  perform test.as_service();
+  perform test.rec('the purge says what it deleted', public.pin_purge() = jsonb_build_object('counts', n, 'salts', 1, 'proofs', 1));
+  perform test.su();
+  perform test.rec('old counts, the salts of past days and expired proofs are gone; today''s are kept',
+    (select count(*) from private.pin_budget_uses where window_start < now() - interval '1 day') = 0
+    and (select count(*) from private.pin_budget_uses where scope = 'global:hour') = 1
+    and not exists (select 1 from private.pin_budget_salts where salt = 'yesterday')
+    and exists (select 1 from private.pin_budget_salts where day = (now() at time zone 'utc')::date)
+    and not exists (select 1 from private.pin_proofs where session_id = s2));
+  if to_regclass('cron.job') is not null then
+    perform test.rec('the purge is scheduled hourly', exists (
+      select 1 from cron.job where jobname = 'pin-attempts-purge' and schedule = '7 * * * *' and active));
+  else
+    perform test.rec('(pg_cron is not here: the schedule is checked on a real Supabase stack)', true);
+  end if;
   delete from private.pin_budget_uses;
 
-  -- ---- setting a PIN needs a recent email code -------------------------------------------------------------------
+  -- ---- setting a PIN needs a proof the server recorded ----------------------------------------------------------
   perform test.as_service();
-  perform test.rec('a session that began with a code 2 minutes ago may set a PIN',
-    public.pin_change_allowed(test.uid(1), s1, now() - interval '2 minutes'));
-  perform test.rec('...not 11 minutes ago', not public.pin_change_allowed(test.uid(1), s1, now() - interval '11 minutes'));
-  perform test.rec('...not with no sign-in time, nor one in the future',
-    not public.pin_change_allowed(test.uid(1), s1, null)
-    and not public.pin_change_allowed(test.uid(1), s1, now() + interval '5 minutes'));
-  perform test.su();
-  insert into private.pin_sign_ins (user_id, at) values (test.uid(1), now() - interval '1 minute');
-  perform test.as_service();
-  perform test.rec('a PIN sign-in looks like a recent "otp" sign-in, and does not count',
-    not public.pin_change_allowed(test.uid(1), s1, now() - interval '1 minute' + interval '2 seconds'));
-  perform test.rec('...nor does an email code shortly after a PIN sign-in',
-    not public.pin_change_allowed(test.uid(1), s1, now()));
-  perform test.rec('another person''s PIN sign-in changes nothing for them',
-    public.pin_change_allowed(test.uid(2), s2, now() - interval '1 minute'));
-  perform test.rec('pin_set without the check: false, and nothing written', not public.pin_set(test.uid(1), s1, now(), h1)
+  perform test.rec('no proof: no change, whatever the token says', not public.pin_change_allowed(test.uid(1), s1));
+  perform test.rec('pin_set without a proof: false, and nothing written', not public.pin_set(test.uid(1), s1, h1)
     and not exists (select 1 from public.account_pins where user_id = test.uid(1)));
   perform public.pin_proof_record(test.uid(1), s1);
-  perform test.rec('a confirmed code: this session may', public.pin_change_allowed(test.uid(1), s1, now()));
-  perform test.rec('...not another session of the same person', not public.pin_change_allowed(test.uid(1), s2, now()));
-  perform test.rec('...not another person with that session id', not public.pin_change_allowed(test.uid(2), s1, null));
-  perform test.rec('pin_set with it: true, and the PIN is set', public.pin_set(test.uid(1), s1, null, h1));
+  perform test.rec('an e-mail code the server verified for this session: it may', public.pin_change_allowed(test.uid(1), s1));
+  perform test.rec('...not another session of the same person', not public.pin_change_allowed(test.uid(1), s2));
+  perform test.rec('...not another person with that session id', not public.pin_change_allowed(test.uid(2), s1));
+  perform test.rec('...not without a session', not public.pin_change_allowed(test.uid(1), null));
+  perform public.pin_proof_record(test.uid(2), s1);
+  perform test.su();
+  perform test.rec('another person cannot take over a session''s proof',
+    (select user_id from private.pin_proofs where session_id = s1) = test.uid(1));
+  perform test.as_service();
+  perform test.rec('pin_set with it: true, and the PIN is set', public.pin_set(test.uid(1), s1, h1));
   perform test.su();
   perform test.rec('...with a zero count', (select failed from public.account_pins where user_id = test.uid(1) and pin_hash = h1) = 0);
   update private.pin_proofs set until = now() - interval '1 second';
   perform test.as_service();
-  perform test.rec('an expired proof no longer counts', not public.pin_change_allowed(test.uid(1), s1, null));
+  perform test.rec('an expired proof no longer counts', not public.pin_change_allowed(test.uid(1), s1));
   perform test.rec('a proof needs a person and a session', test.denied(format('select public.pin_proof_record(null, %L)', s1)));
+
+  -- ---- a locked PIN: five counted, never finished ----------------------------------------------------------------
+  perform test.su();
+  update public.account_pins set failed = 5 where user_id = test.uid(1);
+  perform test.as_service();
+  select * into r from public.pin_attempt_begin('user1@example.test', null);
+  perform test.rec('a locked PIN is never checked again', r.outcome = 'none' and r.pin_hash is null);
+  perform test.su();
+  perform test.rec('...and nothing more is counted', (select failed from public.account_pins where user_id = test.uid(1)) = 5);
+  perform test.as_service();
+  perform test.rec('without a proof it stays locked', not public.pin_set(test.uid(1), s1, h2));
+  perform public.pin_proof_record(test.uid(1), s1);
+  perform test.rec('a new PIN with a proof replaces it', public.pin_set(test.uid(1), s1, h2));
+  perform test.su();
+  perform test.rec('...with a zero count, usable again',
+    (select failed = 0 and pin_hash = h2 from public.account_pins where user_id = test.uid(1)));
+  perform test.as_service();
 
   -- ---- step-up budgets ---------------------------------------------------------------------------------------------
   n := 0;

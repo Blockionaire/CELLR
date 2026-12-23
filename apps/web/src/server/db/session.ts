@@ -3,14 +3,13 @@ import { DomainError, isDomainError } from "@cellr/domain";
 import { createBearerClient, createCookieClient, type Db } from "./clients";
 
 /**
- * How the session began, as its verified access token says: its Supabase Auth session id, and when its "otp" sign-in
- * happened (the `amr` claim, ISO time). Supabase Auth names an email-code sign-in and a PIN sign-in (a one-time token
- * the server made) both "otp", and keeps that time through every refresh: on its own it proves neither, see
- * `pin_change_allowed` (migration 0083). Null where the token does not say.
+ * Which Supabase Auth session the verified access token belongs to (its `session_id`), or null where it does not say.
+ * Nothing about how the session began is read from the token: Supabase Auth names an e-mail-code sign-in and a PIN
+ * sign-in both "otp". A proof of an e-mail code is a record the server made for this session id (`pin_proofs`,
+ * migration 0083).
  */
 export interface SignInFacts {
   sessionId: string | null;
-  otpAt: string | null;
 }
 
 export interface SessionInfo {
@@ -43,7 +42,6 @@ type Claims =
       email?: string;
       role?: string;
       session_id?: unknown;
-      amr?: unknown;
     }
   | null
   | undefined;
@@ -56,23 +54,13 @@ export function userIdFromClaims(claims: Claims): string | null {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** The session id and the latest "otp" sign-in time of verified claims; anything malformed reads as unknown. */
+/** The session id of claims (verified, or just issued by Auth); anything malformed reads as unknown. */
 export function signInFactsFromClaims(claims: Claims): SignInFacts {
   const sessionId =
     typeof claims?.session_id === "string" && UUID.test(claims.session_id)
       ? claims.session_id
       : null;
-  let latest: number | null = null;
-  if (Array.isArray(claims?.amr)) {
-    for (const entry of claims.amr as unknown[]) {
-      if (typeof entry !== "object" || entry === null) continue;
-      const { method, timestamp } = entry as { method?: unknown; timestamp?: unknown };
-      if (method !== "otp" || typeof timestamp !== "number" || !Number.isFinite(timestamp))
-        continue;
-      if (latest === null || timestamp > latest) latest = timestamp;
-    }
-  }
-  return { sessionId, otpAt: latest === null ? null : new Date(latest * 1000).toISOString() };
+  return { sessionId };
 }
 
 /** An auth server that did not answer (network, 5xx) — as opposed to one that said "this token is bad". */

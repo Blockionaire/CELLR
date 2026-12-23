@@ -458,9 +458,9 @@ quieter moment. Otherwise read the error, fix the cause, rerun (the dry run list
 ## 2d. Release 0083 (native PIN sign-in, WP1): expand, then deploy
 
 One pull request (WP1 part A, the server's native PIN sign-in) and two steps, each with the owner's go for that step,
-staging first, then production. `20270102000083_pin_attempts.sql` only adds: two tables of counts and salts, a record of
-PIN sign-ins, a table of email-code proofs (all in `private`, no client role), a trigger on `account_pins`, and six
-functions for the service role only. `pin_for_email` and `pin_failed` stay, so the server live before the release
+staging first, then production. `20270102000083_pin_attempts.sql` only adds: two tables of counts and salts and a
+table of email-code proofs (all in `private`, no client role), seven functions for the service role only, and an
+hourly pg_cron job (`pin-attempts-purge`). `pin_for_email` and `pin_failed` stay, so the server live before the release
 keeps working against it unchanged. The server of the pull request needs it: without it every PIN sign-in, PIN status
 and PIN change answers our own error (500), never a session. So the migration goes first, the usual order of §2.
 
@@ -468,11 +468,14 @@ What 0083 changes:
 
 - **A PIN attempt is counted before it is checked** (`pin_attempt_begin`) and finished only against the same PIN
   (`pin_attempt_finish`); per-source and global budgets are spent before the lookup.
-- **Every right PIN is recorded** (`private.pin_sign_ins`), by a trigger on the update that marks it. The server from
-  before 0083 makes that update too, so its PIN sign-ins are recorded from the moment 0083 is applied.
-- **Setting or changing a PIN** needs a recent email code (`pin_set`, `pin_change_allowed`, `pin_proof_record`,
-  `pin_step_up_allowed`); only the server of the pull request calls them. The server from before 0083 still sets a PIN
-  directly until it is replaced: the check holds from step 2.
+- **Setting or changing a PIN** needs a proof of an email code that the server recorded for that session
+  (`pin_set`, `pin_change_allowed`, `pin_proof_record`, `pin_step_up_allowed`); only the server of the pull request
+  calls them and records proofs. A session from before the deploy has no proof and is asked for a code once more,
+  which is safe. The server from before 0083 still sets a PIN directly until it is replaced: the check holds from step 2.
+- **The clean-up** (`pin_purge`) runs every hour at minute 7 (pg_cron): counts a day old, the salts of past days, and
+  expired proofs. Check after step 1:
+  `select jobname, schedule, active from cron.job where jobname = 'pin-attempts-purge';` gives one row, `7 * * * *`,
+  active. Without pg_cron the migration warns and nothing is deleted: schedule `select public.pin_purge()` hourly.
 - It waits at most 5 seconds for a table lock (`set local lock_timeout`).
 
 **Before you start.** The pull request is approved; a recent production backup is checked (`BACKUP-RECOVERY.md`). On

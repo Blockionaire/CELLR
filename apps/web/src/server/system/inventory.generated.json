@@ -229,6 +229,7 @@
     "pin_failed",
     "pin_for_email",
     "pin_proof_record",
+    "pin_purge",
     "pin_set",
     "pin_step_up_allowed",
     "platform_metrics",
@@ -283,6 +284,7 @@
   "cronJobs": [
     { "name": "catalog-scan-reads-purge", "schedule": "*/15 * * * *" },
     { "name": "health-samples-purge", "schedule": "23 4 * * *" },
+    { "name": "pin-attempts-purge", "schedule": "7 * * * *" },
     { "name": "scan-sessions-purge", "schedule": "17 3 * * *" },
     { "name": "sommelier-conversations-purge", "schedule": "41 * * * *" }
   ],

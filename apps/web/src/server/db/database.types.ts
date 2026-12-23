@@ -3974,10 +3974,7 @@ export type Database = {
         Args: { p_ok: boolean; p_pin_hash: string; p_user: string };
         Returns: boolean;
       };
-      pin_change_allowed: {
-        Args: { p_otp_at: string; p_session: string; p_user: string };
-        Returns: boolean;
-      };
+      pin_change_allowed: { Args: { p_session: string; p_user: string }; Returns: boolean };
       pin_failed: { Args: { p_user: string }; Returns: number };
       pin_for_email: {
         Args: { p_email: string };
@@ -3988,8 +3985,9 @@ export type Database = {
         }[];
       };
       pin_proof_record: { Args: { p_session: string; p_user: string }; Returns: undefined };
+      pin_purge: { Args: Record<PropertyKey, never>; Returns: Json };
       pin_set: {
-        Args: { p_otp_at: string; p_pin_hash: string; p_session: string; p_user: string };
+        Args: { p_pin_hash: string; p_session: string; p_user: string };
         Returns: boolean;
       };
       pin_step_up_allowed: { Args: { p_step: string; p_user: string }; Returns: boolean };

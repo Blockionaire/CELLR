@@ -98,7 +98,7 @@ su "delete from private.pin_budget_uses" >/dev/null
 
 # ---- 3. A change or a removal during a check --------------------------------------------------------------------------
 su "insert into public.account_pins (user_id, pin_hash) values (test.uid(1), '$H1')" >/dev/null
-for change in "select public.pin_proof_record(test.uid(1), '$SESSION'); select public.pin_set(test.uid(1), '$SESSION', null, '$H2')" \
+for change in "select public.pin_proof_record(test.uid(1), '$SESSION'); select public.pin_set(test.uid(1), '$SESSION', '$H2')" \
               "delete from public.account_pins where user_id = test.uid(1)"; do
   hash=$(as_server "select pin_hash from public.pin_attempt_begin('user1@example.test', null)")
   [ "$hash" = "$H1" ] || fail "a check: begin did not return the PIN ($hash)"
@@ -119,7 +119,7 @@ as_server "select pin_hash from public.pin_attempt_begin('user1@example.test', n
 gate_close
 held 1 "select public.pin_attempt_finish(test.uid(1), '$H1', true)" >"$OUT/r-finish" & h=$!
 parked "$h"
-PGAPPNAME=cellr_second as_server "select public.pin_proof_record(test.uid(1), '$SESSION'); select public.pin_set(test.uid(1), '$SESSION', null, '$H3')" >"$OUT/r-change" & s2=$!
+PGAPPNAME=cellr_second as_server "select public.pin_proof_record(test.uid(1), '$SESSION'); select public.pin_set(test.uid(1), '$SESSION', '$H3')" >"$OUT/r-change" & s2=$!
 blocked_or_done "$s2"; waited=$BLOCKED
 gate_open
 wait "$h" "$s2"

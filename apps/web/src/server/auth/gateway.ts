@@ -2,6 +2,7 @@ import "server-only";
 import { AuthError, createClient } from "@supabase/supabase-js";
 import { DomainError } from "@cellr/domain";
 import { createBearerClient, createCookieClient } from "@/server/db/clients";
+import { signInFactsFromClaims } from "@/server/db/session";
 import { getServerEnv } from "@/server/env";
 import type { AuthGateway } from "./types";
 
@@ -64,6 +65,45 @@ function statelessClient() {
   });
 }
 
+/**
+ * The session id in an access token Auth has just issued to this server (not one a caller sent, which is verified in
+ * `resolveSession`): read, not verified. Null when it does not say.
+ */
+export function sessionIdOf(accessToken: string | undefined): string | null {
+  try {
+    const payload = accessToken?.split(".")[1];
+    if (!payload) return null;
+    return signInFactsFromClaims(JSON.parse(Buffer.from(payload, "base64url").toString("utf8")))
+      .sessionId;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Exchanges a one-time sign-in token on a client without cookies, and keeps the session only when it is `userId`'s:
+ * the PIN was checked for that person, and the token goes by e-mail address. Anyone else's session is ended at once
+ * (best effort: its tokens never left this function) and the answer is PIN_INVALID, like a wrong PIN.
+ */
+async function exchangeFor(tokenHash: string, userId: string) {
+  const db = statelessClient();
+  const { data, error } = await db.auth.verifyOtp({ token_hash: tokenHash, type: "magiclink" });
+  if (error) throw mapAuthError(error, "send"); // a token we just made should work: if not, it is ours
+  const session = data.session;
+  if (session && (data.user?.id !== userId || session.user?.id !== userId)) {
+    await db.auth.admin.signOut(session.access_token, "local").catch(() => undefined);
+    throw new DomainError("PIN_INVALID");
+  }
+  if (!session?.access_token || !session.refresh_token || !session.expires_at) {
+    throw new DomainError("INTERNAL", undefined, { retryable: true });
+  }
+  return {
+    access_token: session.access_token,
+    refresh_token: session.refresh_token,
+    expires_at: session.expires_at,
+  };
+}
+
 export async function createAuthGateway(): Promise<AuthGateway> {
   return {
     async sendEmailOtp(email) {
@@ -76,28 +116,19 @@ export async function createAuthGateway(): Promise<AuthGateway> {
       const { data, error } = await db.auth.verifyOtp({ email, token: code, type: "email" });
       if (error) throw mapAuthError(error, "verify");
       if (!data.user) throw new DomainError("OTP_INVALID");
-      return { userId: data.user.id };
+      return { userId: data.user.id, sessionId: sessionIdOf(data.session?.access_token) };
     },
-    async verifyTokenHash(tokenHash) {
+    async verifyTokenHash(tokenHash, userId) {
+      // Exchanged first where no cookie can be written, checked, and only then handed to the cookie client.
+      const tokens = await exchangeFor(tokenHash, userId);
       const db = await createCookieClient();
-      const { error } = await db.auth.verifyOtp({ token_hash: tokenHash, type: "magiclink" });
-      if (error) throw mapAuthError(error, "send"); // a token we just made should work: if not, it is ours
+      const { error } = await db.auth.setSession(tokens);
+      if (error) throw authFailure(error, true);
     },
-    async exchangeTokenHash(tokenHash) {
+    async exchangeTokenHash(tokenHash, userId) {
       // The session lives in this client's memory only, for as long as it takes to hand it to the native caller,
       // which renews it with Supabase Auth itself.
-      const db = statelessClient();
-      const { data, error } = await db.auth.verifyOtp({ token_hash: tokenHash, type: "magiclink" });
-      if (error) throw mapAuthError(error, "send"); // as above: a token we just made should work
-      const session = data.session;
-      if (!session?.access_token || !session.refresh_token || !session.expires_at) {
-        throw new DomainError("INTERNAL", undefined, { retryable: true });
-      }
-      return {
-        access_token: session.access_token,
-        refresh_token: session.refresh_token,
-        expires_at: session.expires_at,
-      };
+      return exchangeFor(tokenHash, userId);
     },
     async sendStepUpCode(email) {
       const { error } = await statelessClient().auth.signInWithOtp({

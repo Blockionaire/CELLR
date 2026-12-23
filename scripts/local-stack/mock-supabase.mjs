@@ -231,8 +231,16 @@ export async function startMockSupabase({
       });
     }
 
-    // Deleting a sign-in is an admin act: only the service key may.
+    // Reading and deleting a sign-in are admin acts: only the service key may.
     const admin = /^\/admin\/users\/([0-9a-f-]{36})$/.exec(path);
+    if (req.method === "GET" && admin) {
+      const bearer = /^Bearer\s+(.+)$/i.exec(req.headers.authorization ?? "")?.[1];
+      if (bearer !== serviceKey) return goTrueError(res, 403, "not_admin", "User not allowed");
+      const { rows } = await db.query("select id, email from auth.users where id = $1", [admin[1]]);
+      return rows[0]
+        ? json(res, 200, sessionFor(rows[0]).user)
+        : goTrueError(res, 404, "user_not_found", "User not found");
+    }
     if (req.method === "DELETE" && admin) {
       const bearer = /^Bearer\s+(.+)$/i.exec(req.headers.authorization ?? "")?.[1];
       if (bearer !== serviceKey) return goTrueError(res, 403, "not_admin", "User not allowed");

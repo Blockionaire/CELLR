@@ -46,16 +46,28 @@ export function createAuthService(
       if (!(await deps.isSignupAllowed(email))) throw new DomainError("SIGNUP_CLOSED");
       await gateway.sendEmailOtp(email);
     },
-    /** Signs in with the emailed code; says whether this person has a PIN (so the app can offer one). */
+    /**
+     * Signs in with the emailed code; says whether this person has a PIN (so the app can offer one). The server
+     * verified this code itself, so the session it started may set a PIN for 10 minutes without another code: that
+     * proof is recorded for its session id. Best effort: without it the person is asked for a code once more.
+     */
     async verifyCode({ email, code }: OtpVerify): Promise<{ pin: PinStatus }> {
-      const { userId } = await gateway.verifyEmailOtp(email, code);
-      const pin = await deps.pinStatus(userId).catch(() => ({ ready: false, enabled: false }));
-      return { pin };
+      const { userId, sessionId } = await gateway.verifyEmailOtp(email, code);
+      const proven = sessionId
+        ? await deps.recordPinProof(userId, sessionId).then(
+            () => true,
+            () => false,
+          )
+        : false;
+      const pin = await deps
+        .pinStatus(userId)
+        .catch((): PinStatus => ({ ready: false, enabled: false }));
+      return { pin: pin.ready ? { ...pin, confirmed: proven } : pin };
     },
     async signInWithPin({ email, pin }: PinSignIn, source: string | null): Promise<void> {
       const token = await deps.checkPin(email, pin, source);
       if (!token) throw new DomainError("PIN_INVALID");
-      await gateway.verifyTokenHash(token.tokenHash);
+      await gateway.verifyTokenHash(token.tokenHash, token.userId);
     },
     /**
      * The same PIN check for a native client, and so the same lockout: wrong tries are counted per account, whichever
@@ -68,7 +80,7 @@ export function createAuthService(
     ): Promise<NativePinSession> {
       const token = await deps.checkPin(email, pin, source);
       if (!token) throw new DomainError("PIN_INVALID");
-      return gateway.exchangeTokenHash(token.tokenHash);
+      return gateway.exchangeTokenHash(token.tokenHash, token.userId);
     },
     /**
      * Step-up before a PIN is set or changed: a code to the signed-in person's own email (3 per 15 minutes). The

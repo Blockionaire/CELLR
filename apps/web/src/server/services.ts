@@ -107,8 +107,8 @@ export function servicesFor(ctx: RequestContext) {
   const writer = verifiedCellarWrites(ctx);
   // the database functions only the server calls, always as this request's verified person (0078)
   const calls = serverCalls(ctx.userId);
-  // how this session began, from its verified token: the PIN's email-code check (migration 0083)
-  const signIn = ctx.signIn ?? { sessionId: null, otpAt: null };
+  // which Auth session this is, from its verified token: a proof of an e-mail code is recorded for it (migration 0083)
+  const signIn = ctx.signIn ?? { sessionId: null };
   const stepUpCaller = { userId: ctx.userId, email: ctx.email, sessionId: signIn.sessionId };
   const cellars = { ...createCellarRepository(ctx.db, calls), updateStorage: writer.updateStorage };
   const household = async () => {

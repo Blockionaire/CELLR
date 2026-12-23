@@ -4,18 +4,22 @@ import { NativePinSessionSchema } from "@cellr/domain";
 // POST /api/v1/auth/pin as a browser and a native client meet it. The route, the auth service and the auth gateway are
 // the real ones. Stand-ins: the PIN store (five wrong tries in a row and the PIN is gone, as migration 0083's
 // pin_attempt_begin and pin_attempt_finish do; their budgets and races are tested against Postgres in
-// supabase/tests/99_pin_attempts.test.sql and scripts/db-pin-concurrency.sh), and the two Supabase clients the gateway can use: the cookie client, which
-// writes the browser's session into cookies, and the stateless one, which hands the session back.
+// supabase/tests/99_pin_attempts.test.sql and scripts/db-pin-concurrency.sh), and the two Supabase clients the gateway
+// uses: the stateless one, which exchanges the token and hands the session back, and the cookie client, which writes
+// the browser's session into cookies only after the session was found to be the right person's.
 const fake = vi.hoisted(() => {
   const pins = new Map<string, { pin: string; failed: number }>();
   const cookieWrites: string[] = [];
   const statelessOptions: unknown[] = [];
-  let exchange: () => Promise<{ data: { session: unknown }; error: unknown }> = async () => ({
+  const endedSessions: string[] = [];
+  let exchange: () => Promise<{ data: object; error: unknown }> = async () => ({
     data: {
+      user: { id: "id-of-a@b.co" },
       session: {
         access_token: "access.jwt.x",
         refresh_token: "refresh-1",
         expires_at: 1_900_000_000,
+        user: { id: "id-of-a@b.co" },
       },
     },
     error: null,
@@ -24,6 +28,7 @@ const fake = vi.hoisted(() => {
     pins,
     cookieWrites,
     statelessOptions,
+    endedSessions,
     setExchange: (f: typeof exchange) => void (exchange = f),
     checkPin: vi.fn(async (email: string, pin: string, source: string | null) => {
       void source; // which source each call had is read from the mock's calls
@@ -39,15 +44,25 @@ const fake = vi.hoisted(() => {
     }),
     createCookieClient: vi.fn(async () => ({
       auth: {
-        verifyOtp: vi.fn(async (): Promise<{ data: object; error: unknown }> => {
-          cookieWrites.push("sb-session");
-          return { data: {}, error: null };
+        setSession: vi.fn(async (tokens: { access_token: string }): Promise<{ error: unknown }> => {
+          cookieWrites.push(`sb-session:${tokens.access_token}`);
+          return { error: null };
         }),
       },
     })),
     createClient: vi.fn((_url: string, _key: string, options: unknown) => {
       statelessOptions.push(options);
-      return { auth: { verifyOtp: vi.fn(async () => exchange()) } };
+      return {
+        auth: {
+          verifyOtp: vi.fn(async () => exchange()),
+          admin: {
+            signOut: vi.fn(async (token: string) => {
+              endedSessions.push(token);
+              return { error: null };
+            }),
+          },
+        },
+      };
     }),
   };
 });
@@ -115,12 +130,15 @@ describe("POST /api/v1/auth/pin", () => {
     fake.pins.set("a@b.co", { pin: "482916", failed: 0 });
     fake.cookieWrites.length = 0;
     fake.statelessOptions.length = 0;
+    fake.endedSessions.length = 0;
     fake.setExchange(async () => ({
       data: {
+        user: { id: "id-of-a@b.co" },
         session: {
           access_token: "access.jwt.x",
           refresh_token: "refresh-1",
           expires_at: 1_900_000_000,
+          user: { id: "id-of-a@b.co" },
         },
       },
       error: null,
@@ -154,8 +172,9 @@ describe("POST /api/v1/auth/pin", () => {
             refresh_token: "refresh-1",
             expires_at: 1_900_000_000,
             expires_in: 3600,
-            user: { id: "u1", email: "a@b.co" },
+            user: { id: "id-of-a@b.co", email: "a@b.co" },
           },
+          user: { id: "id-of-a@b.co" },
         },
         error: null,
       }));
@@ -178,10 +197,6 @@ describe("POST /api/v1/auth/pin", () => {
       const limited = () => new AuthApiError("slow down", 429, "over_request_rate_limit");
       fake.setExchange(async () => ({ data: { session: null }, error: limited() }));
       const native = await seen(await call(NATIVE));
-
-      fake.createCookieClient.mockImplementationOnce(async () => ({
-        auth: { verifyOtp: vi.fn(async () => ({ data: {}, error: limited() })) },
-      }));
       const browser = await seen(await call(BROWSER));
 
       expect(native.status).toBe(429);
@@ -254,8 +269,37 @@ describe("POST /api/v1/auth/pin", () => {
       expect(res.status).toBe(200);
       expect(res.headers.get("cache-control")).toBe("no-store");
       expect(await res.json()).toEqual({ ok: true });
-      expect(fake.cookieWrites).toEqual(["sb-session"]);
-      expect(fake.createClient).not.toHaveBeenCalled();
+      // exchanged where no cookie can be written, then the checked session handed to the cookie client
+      expect(fake.createClient).toHaveBeenCalledTimes(1);
+      expect(fake.cookieWrites).toEqual(["sb-session:access.jwt.x"]);
+    });
+  });
+
+  describe("the session is the person whose PIN was checked", () => {
+    const someoneElse = async () => ({
+      data: {
+        user: { id: "someone-else" },
+        session: {
+          access_token: "stray.jwt.x",
+          refresh_token: "refresh-x",
+          expires_at: 1_900_000_000,
+          user: { id: "someone-else" },
+        },
+      },
+      error: null,
+    });
+
+    it("a session for anyone else is ended at once: no tokens, no cookie, the answer of a wrong PIN", async () => {
+      const wrong = await seen(await call(NATIVE, { email: "a@b.co", pin: "000000" }));
+      fake.setExchange(someoneElse);
+      const native = await seen(await call(NATIVE));
+      const browser = await seen(await call(BROWSER));
+      expect(native).toEqual(wrong);
+      expect(native.status).toBe(422);
+      expect(native.body).not.toContain("stray");
+      expect(browser.status).toBe(422);
+      expect(fake.cookieWrites).toEqual([]);
+      expect(fake.endedSessions).toEqual(["stray.jwt.x", "stray.jwt.x"]);
     });
   });
 

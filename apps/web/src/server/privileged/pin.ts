@@ -68,48 +68,49 @@ function refused(error: { code?: string; message?: string }): DomainError {
   });
 }
 
-/**
- * What a session's verified access token says about how it began (`identify`): its Supabase Auth session id, and when
- * its "otp" sign-in happened. Both are null when the token does not say.
- */
+/** The caller's Supabase Auth session (its id from the verified access token), for the proofs it may hold. */
 export interface SignInProof {
   sessionId: string | null;
-  otpAt: string | null;
 }
 
 const proofArgs = (userId: string, proof: SignInProof) => ({
   p_user: userId,
-  // No session id or no sign-in time: values that match no proof and no recent sign-in (pin_change_allowed).
+  // No session id: a value no proof is ever recorded for (pin_change_allowed).
   p_session: proof.sessionId ?? NOBODY,
-  p_otp_at: proof.otpAt ?? "1970-01-01T00:00:00Z",
 });
 
+/** Five tries counted (`pin_attempt_begin` lets no more through): the PIN can no longer be used. */
+const LOCKED_AT = 5;
+
 /**
- * Is there a PIN for this person (and can there be one yet)? With a proof: may this session set or change it now,
- * without confirming an e-mail code first (`confirmed`)?
+ * Is there a usable PIN for this person (and can there be one yet)? `locked`: there is one, but five tries are
+ * counted and it was not switched off (the fifth attempt never finished), so it can never be used; a new PIN replaces
+ * it. With a proof: may this session set or change it now, without confirming an e-mail code first (`confirmed`)?
  */
 export async function pinStatus(userId: string, proof?: SignInProof): Promise<PinStatus> {
   const db = createServiceClient();
   if (!db) return { ready: false, enabled: false };
   const { data, error } = await db
     .from("account_pins")
-    .select("user_id")
+    .select("failed")
     .eq("user_id", userId)
     .maybeSingle();
   if (error && isMissingTable(error)) return { ready: false, enabled: false };
   if (error) throw error;
-  if (!proof) return { ready: true, enabled: data !== null };
+  const locked = data !== null && data.failed >= LOCKED_AT;
+  const state = { enabled: data !== null && !locked, ...(locked ? { locked: true } : {}) };
+  if (!proof) return { ready: true, ...state };
   const allowed = await db.rpc("pin_change_allowed", proofArgs(userId, proof));
   if (allowed.error && (isMissingTable(allowed.error) || allowed.error.code === "PGRST202")) {
-    return { ready: false, enabled: data !== null };
+    return { ready: false, ...state };
   }
   if (allowed.error) throw refused(allowed.error);
-  return { ready: true, enabled: data !== null, confirmed: allowed.data === true };
+  return { ready: true, ...state, confirmed: allowed.data === true };
 }
 
 /**
- * Sets or replaces the PIN, only for a session that began with an e-mail code less than 10 minutes ago, or that
- * confirmed one in the last 10 minutes (`pin_set`, migration 0083, checks and writes in one statement). Otherwise
+ * Sets or replaces the PIN (a locked one too), only for a session that holds a proof of an e-mail code the server
+ * verified in the last 10 minutes (`pin_set`, migration 0083, checks and writes in one statement). Otherwise
  * REAUTH_REQUIRED, and nothing changes.
  */
 export async function setPin(userId: string, pin: string, proof: SignInProof): Promise<void> {
@@ -130,7 +131,10 @@ export async function removePin(userId: string): Promise<void> {
   if (error && !isMissingTable(error)) throw error;
 }
 
-/** This session confirmed an e-mail code just now: it may set a PIN for the next 10 minutes. */
+/**
+ * The server verified an e-mail code for this person, and it started (sign-in) or confirmed (step-up) this session:
+ * it may set a PIN for the next 10 minutes.
+ */
 export async function recordPinProof(userId: string, sessionId: string): Promise<void> {
   const { error } = await service().rpc("pin_proof_record", {
     p_user: userId,
@@ -156,7 +160,8 @@ export async function spendPinStepUp(userId: string, step: "code" | "confirm"): 
  *  2. one scrypt: against the stored hash, or against a fixed decoy when there is nothing to check;
  *  3. `pin_attempt_finish`, which says yes only for a right PIN whose hash is still the one checked (not changed or
  *     removed meanwhile); wrong: the attempt stays counted, and at five the PIN is off.
- * Right: a one-time sign-in token for that person, made only after that yes. Wrong, or no PIN for that email: null.
+ * Right: a one-time sign-in token for that person, made only after that yes, and only for the same person (`linkFor`).
+ * Wrong, or no PIN for that email, or the account changed hands since the check: null.
  * A used-up budget is RATE_LIMITED, decided before the lookup, so it says nothing about the account. Any database
  * error is INTERNAL: never a session.
  *
@@ -186,13 +191,36 @@ export async function checkPin(
   });
   if (finished.error) throw refused(finished.error);
   if (!checking || finished.data !== true) return null;
+  return linkFor(db, checking.user_id);
+}
 
-  const link = await db.auth.admin.generateLink({ type: "magiclink", email: checking.email });
-  if (link.error) {
-    throw new DomainError("INTERNAL", undefined, {
-      retryable: true,
-      cause: { name: "AuthError", code: link.error.code, status: link.error.status },
-    });
+const authFailure = (error: { code?: string | undefined; status?: number | undefined }) =>
+  new DomainError("INTERNAL", undefined, {
+    retryable: true,
+    cause: { name: "AuthError", code: error.code, status: error.status },
+  });
+
+/**
+ * A one-time sign-in token for exactly this person. The PIN was checked for a person (user id), but Supabase Auth
+ * makes the link by e-mail address: so the address is the one the person has now, read by id, and the link Auth made
+ * must be for that same id. An account deleted since the check (and perhaps made again under its address), or an
+ * address moved to someone else in between, gives null: no token, so no session and no cookie. The caller checks the
+ * person once more on the session the token gives (`exchangeTokenHash`).
+ */
+async function linkFor(
+  db: ReturnType<typeof service>,
+  userId: string,
+): Promise<{ tokenHash: string; userId: string } | null> {
+  const found = await db.auth.admin.getUserById(userId);
+  if (found.error) {
+    if (found.error.status === 404 || found.error.code === "user_not_found") return null;
+    throw authFailure(found.error);
   }
-  return { tokenHash: link.data.properties.hashed_token, userId: checking.user_id };
+  const email = found.data.user?.email;
+  if (found.data.user?.id !== userId || !email) return null;
+  const link = await db.auth.admin.generateLink({ type: "magiclink", email });
+  if (link.error) throw authFailure(link.error);
+  // A token for anyone else is never used (it expires unused): nobody gets it.
+  if (link.data.user?.id !== userId) return null;
+  return { tokenHash: link.data.properties.hashed_token, userId };
 }
