@@ -4031,6 +4031,21 @@ export type Database = {
           year: number;
         }[];
       };
+      pin_attempt_begin: {
+        Args: { p_email: string; p_source: string };
+        Returns: {
+          attempt: string;
+          email: string;
+          outcome: string;
+          pin_hash: string;
+          user_id: string;
+        }[];
+      };
+      pin_attempt_finish: {
+        Args: { p_attempt: string; p_ok: boolean; p_pin_hash: string };
+        Returns: boolean;
+      };
+      pin_change_allowed: { Args: { p_session: string; p_user: string }; Returns: boolean };
       pin_failed: { Args: { p_user: string }; Returns: number };
       pin_for_email: {
         Args: { p_email: string };
@@ -4040,6 +4055,13 @@ export type Database = {
           user_id: string;
         }[];
       };
+      pin_proof_record: { Args: { p_session: string; p_user: string }; Returns: undefined };
+      pin_purge: { Args: Record<PropertyKey, never>; Returns: Json };
+      pin_set: {
+        Args: { p_pin_hash: string; p_session: string; p_user: string };
+        Returns: boolean;
+      };
+      pin_step_up_allowed: { Args: { p_step: string; p_user: string }; Returns: boolean };
       platform_metrics: { Args: { p_now?: string }; Returns: Json };
       publish_community_review: {
         Args: { p_body: string; p_consent: boolean; p_tasting_id: string };

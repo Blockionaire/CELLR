@@ -2,11 +2,22 @@ import "server-only";
 import { DomainError, isDomainError } from "@cellr/domain";
 import { createBearerClient, createCookieClient, type Db } from "./clients";
 
+/**
+ * Which Supabase Auth session the verified access token belongs to (its `session_id`), or null where it does not say.
+ * Nothing about how the session began is read from the token: Supabase Auth names an e-mail-code sign-in and a PIN
+ * sign-in both "otp". A proof of an e-mail code is a record the server made for this session id (`pin_proofs`,
+ * migration 0083).
+ */
+export interface SignInFacts {
+  sessionId: string | null;
+}
+
 export interface SessionInfo {
   userId: string;
   email: string | null;
   db: Db;
   via: "cookie" | "bearer";
+  signIn: SignInFacts;
 }
 
 export function parseBearer(header: string | null | undefined): string | null {
@@ -25,12 +36,31 @@ export function claimsBearer(header: string | null | undefined): boolean {
   return /(?:^|,)\s*Bearer\b/i.test(header ?? "");
 }
 
-type Claims = { sub?: string; email?: string; role?: string } | null | undefined;
+type Claims =
+  | {
+      sub?: string;
+      email?: string;
+      role?: string;
+      session_id?: unknown;
+    }
+  | null
+  | undefined;
 
 /** Only a signed JWT for a real, signed-in user counts — not the publishable key, not an anon token. */
 export function userIdFromClaims(claims: Claims): string | null {
   if (!claims?.sub || claims.role !== "authenticated") return null;
   return claims.sub;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The session id of claims (verified, or just issued by Auth); anything malformed reads as unknown. */
+export function signInFactsFromClaims(claims: Claims): SignInFacts {
+  const sessionId =
+    typeof claims?.session_id === "string" && UUID.test(claims.session_id)
+      ? claims.session_id
+      : null;
+  return { sessionId };
 }
 
 /** An auth server that did not answer (network, 5xx) — as opposed to one that said "this token is bad". */
@@ -56,7 +86,7 @@ type ClaimsResult = {
  */
 export async function identify(
   getClaims: () => Promise<ClaimsResult>,
-): Promise<{ userId: string; email: string | null } | null> {
+): Promise<{ userId: string; email: string | null; signIn: SignInFacts } | null> {
   let result: ClaimsResult;
   try {
     result = await getClaims();
@@ -70,7 +100,9 @@ export async function identify(
   }
   const claims = result.data?.claims;
   const userId = userIdFromClaims(claims);
-  return userId ? { userId, email: claims?.email ?? null } : null;
+  return userId
+    ? { userId, email: claims?.email ?? null, signIn: signInFactsFromClaims(claims) }
+    : null;
 }
 
 /**

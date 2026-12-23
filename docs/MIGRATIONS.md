@@ -651,6 +651,71 @@ since: see `BACKUP-RECOVERY.md`, "AI consent after a restore".
 **If the step aborts.** `db push` applies the file with its history row in one transaction: nothing of 0082 is
 applied. `canceling statement due to lock timeout`: `auth.users` was busy; rerun at a quieter moment.
 
+## 2e. Release 0083 (native PIN sign-in, WP1): expand, then deploy
+
+One pull request (WP1 part A, the server's native PIN sign-in) and two steps, each with the owner's go for that step,
+staging first, then production. `20270102000083_pin_attempts.sql` only adds: two tables of counts and salts, a table
+of email-code proofs and one of attempts under way (all in `private`, no client role), seven functions for the service
+role only, and an hourly pg_cron job (`pin-attempts-purge`). `pin_for_email` and `pin_failed` stay, so the server live before the release
+keeps working against it unchanged. The server of the pull request needs it: without it every PIN sign-in, PIN status
+and PIN change answers our own error (500), never a session. So the migration goes first, the usual order of §2.
+
+What 0083 changes:
+
+- **A PIN attempt is reserved before it is checked** (`pin_attempt_begin`, a row of its own in
+  `private.pin_reservations`) and finished by that reservation, only against the same PIN (`pin_attempt_finish`).
+  Finished failures and reservations together never pass five; five finished failures **lock** the PIN (the row stays,
+  `failed = 5`) until a new PIN replaces it. A reservation left open counts as a failure after two minutes.
+  Per-source and global budgets are spent before the lookup.
+- **Setting or changing a PIN** needs a proof of an email code that the server recorded for that session
+  (`pin_set`, `pin_change_allowed`, `pin_proof_record`, `pin_step_up_allowed`); only the server of the pull request
+  calls them and records proofs. A proof allows one change (`pin_set` uses it up), is compared with the clock after
+  its row is locked, and counts only while its session still exists in `auth.sessions`. A session from before the
+  deploy has no proof and is asked for a code once more, which is safe. The server from before 0083 still sets a PIN directly until it is replaced: the check holds from step 2.
+- **The clean-up** (`pin_purge`) runs every hour at minute 7 (pg_cron): counts a day old, the salts of past days,
+  expired proofs, PIN step-up events past their 15 minutes (`private.rate_events`, buckets `pin_step_up_code` and
+  `pin_step_up_confirm`), and reservations left open (made failures first). Check after step 1:
+  `select jobname, schedule, active from cron.job where jobname = 'pin-attempts-purge';` gives one row, `7 * * * *`,
+  active. Without pg_cron the migration warns and nothing is deleted: schedule `select public.pin_purge()` hourly.
+- It waits at most 5 seconds for a table lock (`set local lock_timeout`).
+
+**Before you start.** The pull request is approved; a recent production backup is checked (`BACKUP-RECOVERY.md`). On
+each target `pnpm exec supabase migration list --linked` shows `20270101000082` (0082, §2d, the agreed order there) as the
+last version applied remotely. **Anything else: stop**, and compare with §5.
+
+**Step 1. Apply 0083, staging first, then production,** from a checkout of the pull request's head (or `main` once it is
+merged and no migration file after 0083 is in `supabase/migrations`; otherwise check out its merge commit, detached), as in §2: `migration list`, `db push --linked --dry-run --skip-vault` (exactly 0083),
+`db push --linked --skip-vault`, then `migration list` again and `pnpm db:types:check`. PIN sign-in keeps working
+with the server already live.
+
+**Release condition for step 2, on each target: one scheduled run of the clean-up is seen succeeding.** After step 1,
+wait for the next minute 7, then (read-only)
+`select d.status, d.start_time from cron.job_run_details d join cron.job j using (jobid) where j.jobname = 'pin-attempts-purge' order by d.start_time desc limit 1;`
+must give `succeeded`. No row yet: wait for the next hour. `failed`: **stop**; read `d.return_message`, fix it in a
+new migration, and do not deploy until a run succeeds.
+
+**Step 2. Merge the pull request** (Vercel deploys it). Then check: a PIN sign-in on the web; the PIN section in Profile
+asks for a code from an older session, and not right after a code sign-in on the web; a wrong code is refused; after a
+PIN change, a second change from the same session asks for a code again.
+
+**Rolling the app back** (to the server from before 0083) works against 0083, with one step first. The server from
+before does not look at `failed`: it deleted a PIN at its fifth wrong try, while the new server keeps the row and locks
+it (`failed = 5`). After a rollback a locked PIN would get one more try. So, on each target, **before** the rollback
+is promoted, delete the locked rows, which is what the server from before would have done:
+
+```sql
+delete from public.account_pins where failed >= 5;
+```
+
+Those people sign in with an e-mail code, as they had to anyway, and may set a new PIN. Nothing else is needed: the
+server from before never reads `private.pin_reservations` or `private.pin_proofs`, and its own `pin_for_email` and
+`pin_failed` are unchanged by 0083.
+
+**If step 1 aborts.** `db push` applies the file with its history row in one transaction: nothing of 0083 is applied.
+With `canceling statement due to lock timeout` `auth.users` was busy: 0083's only locks on existing tables are on
+`auth.users`, for the foreign keys of its two new tables (`pin_proofs` and `pin_reservations`). Rerun at a quieter
+moment.
+
 ## 3. Production inventory (verified read-only, 2026-11-02; re-verified 2026-11-17 and 2026-11-18)
 
 Production (the project listed as protected in `scripts/storage-backup/src/config.ts`) was built up to 0036 by pasting every migration into the
