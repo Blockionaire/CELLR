@@ -32,6 +32,7 @@ export * from "./stats";
 export * from "./drink-curve";
 export * from "./drink-notices";
 export * from "./friends";
+export * from "./safety";
 export * from "./metrics";
 export * from "./admin";
 export * from "./journal";

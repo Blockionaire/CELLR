@@ -1,6 +1,6 @@
 import { createECDH, randomBytes, randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
-import { apiClient, arrive, stamp, STACK, wineBody } from "./helpers";
+import { apiClient, arrive, sql, stamp, STACK, wineBody } from "./helpers";
 
 type Call = Awaited<ReturnType<typeof apiClient>>["call"];
 
@@ -288,5 +288,80 @@ test.describe("friends", () => {
     await expect(other).toHaveURL(/\/friends$/);
     await expect(other.getByTestId("friends")).toContainText("No friends yet");
     await other.close();
+  });
+});
+
+test.describe("blocking and reporting", () => {
+  test("report a recommendation, then block: both lose sight of each other, and unblocking brings nothing back", async ({
+    page,
+    browser,
+    request,
+  }) => {
+    test.setTimeout(90_000);
+    const anna = await arrive(page, "safanna");
+    const other = await browser.newPage();
+    const bram = await arrive(other, "safbram");
+    await other.close();
+    const { call: a } = await apiClient(request, anna.email);
+    const { call: b } = await apiClient(request, bram.email);
+    const [ha, hb] = [handle("sa"), handle("sb")];
+    await a("put", "/me/handle", { handle: ha }, 200);
+    await b("put", "/me/handle", { handle: hb }, 200);
+    const id = async (call: Call) =>
+      (await call<{ userId: string }>("get", "/me", undefined, 200)).body.userId;
+    const [aId, bId] = [await id(a), await id(b)];
+    await a("post", "/friends", { userId: bId }, 200);
+    await b("post", "/friends", { userId: aId }, 200);
+    const wine = (await b<{ id: string }>("post", "/wines", wineBody, 201)).body;
+    await b("post", "/bottles", { wineId: wine.id, year: 2019, quantity: 1 }, 201);
+    const [v] = await sql<{ id: string }>(
+      "select id from public.wine_vintages where wine_id = $1 and year = 2019",
+      [wine.id],
+    );
+    await b(
+      "post",
+      "/recommendations",
+      { vintageId: v!.id, friendIds: [aId], note: "Not nice" },
+      200,
+    );
+
+    await page.goto("/friends");
+    const card = page.getByTestId("recommendations");
+    await card.getByRole("button", { name: "Report or block" }).click();
+    let sheet = page.getByRole("dialog");
+    await expect(sheet.getByRole("button", { name: "Send report" })).toBeDisabled();
+    await sheet.getByRole("radio", { name: "Harassment" }).click();
+    await page.screenshot({ path: shot(`safety-sheet-${project()}`), fullPage: true });
+    await sheet.getByRole("button", { name: "Send report" }).click();
+    await expect(page.getByText("Thank you. We will look at it.")).toBeVisible();
+
+    await card.getByRole("button", { name: "Report or block" }).click();
+    sheet = page.getByRole("dialog");
+    await sheet.getByRole("button", { name: "Block", exact: true }).click();
+    await expect(page.getByTestId("blocked")).toContainText(`@${hb}`);
+    await expect(card).toHaveCount(0);
+
+    type Found = { person: { userId: string } | null };
+    const find = async (call: Call, h: string) =>
+      (await call<Found>("get", `/friends/search?q=${h}`, undefined, 200)).body.person;
+    expect(await find(a, hb)).toBeNull();
+    expect(await find(b, ha)).toBeNull();
+    await b("post", "/friends", { userId: aId }, 404);
+
+    await page.getByTestId("blocked").getByRole("button", { name: "Unblock" }).click();
+    await expect(page.getByTestId("blocked")).toHaveCount(0);
+    expect((await find(b, ha))?.userId).toBe(aId);
+    await expect(page.getByTestId("friends")).toContainText("No friends yet");
+  });
+
+  test("a name that can offend people is refused with words", async ({ browser, request }) => {
+    const page = await browser.newPage();
+    const { email } = await arrive(page, "safname");
+    await page.close();
+    const { call } = await apiClient(request, email);
+    const refused = (
+      await call<{ error: { message: string } }>("put", "/me/handle", { handle: "klootzak" }, 422)
+    ).body;
+    expect(refused.error.message).toBe("Choose a different name: this one can offend people.");
   });
 });

@@ -50,6 +50,9 @@ export const KNOWN_MESSAGES = {
   "New accounts can share and report reviews after a day, once their e-mail address is confirmed.":
     "reviewTooNew",
   "Choose one of your friends.": "chooseOneFriend",
+  "Choose a different name: this one can offend people.": "nameObjectionable",
+  "There are words in it that can offend people. Change them and try again.": "textObjectionable",
+  "There is nothing there to report (any more).": "reportGone",
   "Create or join a household first.": "householdFirst",
   "Only the household's owner can delete a place.": "ownerDeletePlace",
   "Only the household's owner can do that.": "ownerOnly",

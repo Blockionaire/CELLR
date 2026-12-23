@@ -1087,7 +1087,10 @@
       "exportVersionUnavailable": "That export version isn't available.",
       "pushDeviceLimit": "Notifications are already on for ten devices. Turn them off on one of them first.",
       "bottlePhotoRoles": "Bottle photos need one front photo, and at most one back and one extra view.",
-      "addedAndGone": "These bottles were already added, and they are no longer in the cellar."
+      "addedAndGone": "These bottles were already added, and they are no longer in the cellar.",
+      "nameObjectionable": "Choose a different name: this one can offend people.",
+      "textObjectionable": "There are words in it that can offend people. Change them and try again.",
+      "reportGone": "There is nothing there to report (any more)."
     },
     "limit": {
       "until": "You've reached the limit of {max} {what} an hour. You can go on at {time}. Everything you did so far is kept.",
@@ -2123,7 +2126,37 @@
     "activityCount": "{count, plural, one {# thing waiting} other {# things waiting}}",
     "activityInvite": "{name} wants to be friends",
     "activityRecommendation": "{name} recommends {wine}",
-    "someone": "Someone"
+    "someone": "Someone",
+    "safety": {
+      "open": "Report or block",
+      "title": "Report or block {name}",
+      "reportTitle": "Report to CELLR",
+      "reportBody": {
+        "person": "The people who run CELLR look at it. The other person is not told.",
+        "recommendation": "The people who run CELLR get this recommendation with its note. The sender is not told.",
+        "review": "The people who run CELLR get this review. Its writer is not told.",
+        "note": "The people who run CELLR get this note. Its writer is not told."
+      },
+      "reasonLabel": "What is wrong?",
+      "reason": {
+        "offensive": "Offensive",
+        "harassment": "Harassment",
+        "impersonation": "Pretends to be someone else",
+        "spam": "Spam",
+        "other": "Something else"
+      },
+      "detailLabel": "Anything to add? (optional)",
+      "send": "Send report",
+      "reported": "Thank you. We will look at it.",
+      "blockTitle": "Block {name}",
+      "blockBody": "You can no longer find each other, send requests or recommend wines. If you are friends, that ends, and the recommendations between you go. They are not told. If you share a household, that stays as it is: the owner can remove someone, and anyone can leave.",
+      "block": "Block",
+      "blocked": "Blocked.",
+      "unblocked": "No longer blocked.",
+      "listTitle": "Blocked people",
+      "unblock": "Unblock",
+      "listNote": "After unblocking you can find each other again. You are not friends until one of you asks and the other accepts."
+    }
   },
   "pin": {
     "usePin": "Sign in with my PIN",
@@ -3437,11 +3470,11 @@
       },
       "data": {
         "title": "What we keep",
-        "body": "Your account:\n- your e-mail address, to sign in with a one-time code\n- your name, your profile picture if you add one, your account name and friend code, and your language\n- a PIN if you set one; we keep only a scrambled form of it (a hash), never the PIN itself\n- your choices about the AI: for each AI feature whether you allowed it, which version of its text you agreed to, and when you allowed or withdrew it\n\nWhat you put in CELLR:\n- your household's cellars, places and bottles: the wine, where a bottle is, what you paid, when and where you bought it, notes, gifts and occasions\n- label photos you take or choose when you scan or add a bottle; hidden details in the photo, such as where it was taken, are removed before it is stored\n- tastings: scores, descriptions and notes\n- your wishlist, favourites and taste preferences\n- the wine profiles, drinking windows and value estimates CELLR makes for your wines\n- your questions to the Sommelier and its answers\n- feedback you send: the message, the screen you were on and, if you include it, a short description of your device\n\nIf you choose to use these:\n- friends: who your friends are, what you share with them, and the wines you recommend to each other\n- reviews you publish for other CELLR users\n- bottle photos you offer to CELLR's shared photo library\n- reminders on your phone or computer: your browser's push address for that device\n\nWhat the app notes while you use it:\n- which features are used (for example “a bottle was added”), linked to your account; these notes hold no IP address, no browser fingerprint and no advertising identifier\n- every AI task: which task it was, its size and cost, and whether it worked\n- how often certain actions were done in a short time, to prevent abuse\n- for every sign-in with a PIN, how many attempts came from the same internet address, to stop anyone guessing PINs: never the address itself, only a scrambled form of it (a hash) made with a random value that is replaced every day (UTC); of an IPv6 address only its first half is used. These counts are not linked to your account\n\nImproving the shared wine list: when CELLR switches this on, the wines you confirm can count towards CELLR's shared wine list. Your profile then shows it and lets you say no; saying no also removes what was counted."
+        "body": "Your account:\n- your e-mail address, to sign in with a one-time code\n- your name, your profile picture if you add one, your account name and friend code, and your language\n- a PIN if you set one; we keep only a scrambled form of it (a hash), never the PIN itself\n- your choices about the AI: for each AI feature whether you allowed it, which version of its text you agreed to, and when you allowed or withdrew it\n\nWhat you put in CELLR:\n- your household's cellars, places and bottles: the wine, where a bottle is, what you paid, when and where you bought it, notes, gifts and occasions\n- label photos you take or choose when you scan or add a bottle; hidden details in the photo, such as where it was taken, are removed before it is stored\n- tastings: scores, descriptions and notes\n- your wishlist, favourites and taste preferences\n- the wine profiles, drinking windows and value estimates CELLR makes for your wines\n- your questions to the Sommelier and its answers\n- feedback you send: the message, the screen you were on and, if you include it, a short description of your device\n\nIf you choose to use these:\n- friends: who your friends are, what you share with them, and the wines you recommend to each other\n- the people you block\n- a report you make about a person or something they wrote: the reason, what you add, and a copy of the name and text you report\n- reviews you publish for other CELLR users\n- bottle photos you offer to CELLR's shared photo library\n- reminders on your phone or computer: your browser's push address for that device\n\nWhat the app notes while you use it:\n- which features are used (for example “a bottle was added”), linked to your account; these notes hold no IP address, no browser fingerprint and no advertising identifier\n- every AI task: which task it was, its size and cost, and whether it worked\n- how often certain actions were done in a short time, to prevent abuse\n- for every sign-in with a PIN, how many attempts came from the same internet address, to stop anyone guessing PINs: never the address itself, only a scrambled form of it (a hash) made with a random value that is replaced every day (UTC); of an IPv6 address only its first half is used. These counts are not linked to your account\n\nImproving the shared wine list: when CELLR switches this on, the wines you confirm can count towards CELLR's shared wine list. Your profile then shows it and lets you say no; saying no also removes what was counted."
       },
       "why": {
         "title": "Why we use it",
-        "body": "To give you CELLR: to keep your cellar, share it with your household and the friends you choose, read labels, and answer your questions. The usage notes and AI records help us keep CELLR working, stop abuse and keep the cost of the AI in check.\n\nUnder the GDPR the basis for this is our agreement with you (the terms of use); for sending data to the AI, your consent, which you give for each feature and can withdraw at any time; and, for the usage notes, AI records and PIN attempt counts, our legitimate interest in a service that works, stays safe and stays affordable. We do not use your data for advertising and we do not sell it."
+        "body": "To give you CELLR: to keep your cellar, share it with your household and the friends you choose, read labels, and answer your questions. The usage notes and AI records help us keep CELLR working, stop abuse and keep the cost of the AI in check.\n\nUnder the GDPR the basis for this is our agreement with you (the terms of use); for sending data to the AI, your consent, which you give for each feature and can withdraw at any time; and, for the usage notes, AI records, PIN attempt counts and reports, our legitimate interest in a service that works, stays safe and stays affordable. We do not use your data for advertising and we do not sell it."
       },
       "ai": {
         "title": "What is sent to the AI (OpenAI)",
@@ -3453,7 +3486,7 @@
       },
       "sees": {
         "title": "Who in CELLR sees what",
-        "body": "- The people in your household see its cellars, bottles, photos, wishlist and tastings, tasting notes included, and your name and profile picture.\n- Friends you accept see what your sharing settings allow. Unless you change them, friends see your ratings with their notes and a summary of your taste, but not your cellar.\n- Reviews you publish are shown to other signed-in CELLR users, with your name.\n- The people who run CELLR can see label photos and photos offered to the shared library in their admin tools, to keep the wine list right, and they read the feedback you send.\n\nNobody else in your household sees your Sommelier conversations, your taste preferences, your PIN or your e-mail address."
+        "body": "- The people in your household see its cellars, bottles, photos, wishlist and tastings, tasting notes included, and your name and profile picture.\n- Friends you accept see what your sharing settings allow. Unless you change them, friends see your ratings with their notes and a summary of your taste, but not your cellar.\n- Reviews you publish are shown to other signed-in CELLR users, with your name.\n- The people who run CELLR can see label photos and photos offered to the shared library in their admin tools, to keep the wine list right, and they read the feedback and the reports you send. Someone you block or report is not told.\n\nNobody else in your household sees your Sommelier conversations, your taste preferences, your PIN or your e-mail address."
       },
       "device": {
         "title": "Cookies and storage on your device",
@@ -3461,11 +3494,11 @@
       },
       "retention": {
         "title": "How long we keep it",
-        "body": "- Your account, cellar, photos, tastings and everything else you added: until you delete them or your account.\n- Sommelier conversations: deleted 7 days after you last used them; at most the newest 100 messages are kept.\n- What the AI read from a label photo (producer, wine and type), kept to link a scan to the wine you then confirm: at most 24 hours.\n- An unfinished batch scan on the server: 7 days while it is open; its readings go when it closes, the rest 30 days later.\n- Your choices about the AI: until you delete your account, also after you withdraw one, as the record of what you chose.\n- PIN attempts per internet address: about a day. Each count, in its scrambled form, is deleted at most about 25 hours after the attempt, and each day's random value within about an hour after that day (UTC) ends; from then on no count can be linked to an address.\n- Usage notes, AI task records and feedback: until you delete your account. There is no shorter limit yet.\n- Backups: our database host keeps a daily backup for 7 days, so deleted data can remain in a backup that long. The team also keeps encrypted backup copies of the photos; how long those are kept is not fixed yet."
+        "body": "- Your account, cellar, photos, tastings and everything else you added: until you delete them or your account.\n- Sommelier conversations: deleted 7 days after you last used them; at most the newest 100 messages are kept.\n- What the AI read from a label photo (producer, wine and type), kept to link a scan to the wine you then confirm: at most 24 hours.\n- An unfinished batch scan on the server: 7 days while it is open; its readings go when it closes, the rest 30 days later.\n- Your choices about the AI: until you delete your account, also after you withdraw one, as the record of what you chose.\n- PIN attempts per internet address: about a day. Each count, in its scrambled form, is deleted at most about 25 hours after the attempt, and each day's random value within about an hour after that day (UTC) ends; from then on no count can be linked to an address.\n- People you block: until you unblock them or one of you deletes their account.\n- Reports: 6 months after we handled them, and never longer than 12 months.\n- Usage notes, AI task records and feedback: until you delete your account. There is no shorter limit yet.\n- Backups: our database host keeps a daily backup for 7 days, so deleted data can remain in a backup that long. The team also keeps encrypted backup copies of the photos; how long those are kept is not fixed yet."
       },
       "deletion": {
         "title": "Deleting your account",
-        "body": "In CELLR, go to Profile, choose “Delete my account…” and type your e-mail address to confirm. It happens straight away.\n\nWhat is deleted:\n- your sign-in, profile, profile picture and PIN, and your choices about the AI\n- your tastings, also those in a household you share\n- your Sommelier conversations, taste preferences, favourites, friends, recommendations, published reviews and feedback\n- your usage notes and AI task records\n- every household you were the only member of, with all its bottles and photos\n- the bottle photos you offered to the shared library\n\nWhat stays in a household you share with others: the bottles you added, with their notes, prices and places, and their photos; the wishlist, the cellars and the wines you created; wine profiles and value estimates. They belong to the household and stay there, without your name. A bottle picture that CELLR made from your photo and published in the shared wine list also stays, without your name.\n\nIf you are the only owner of a household that still has other members, CELLR first asks you to remove them or to delete the household.\n\nIf you can no longer sign in, write to the e-mail address at the top of this page."
+        "body": "In CELLR, go to Profile, choose “Delete my account…” and type your e-mail address to confirm. It happens straight away.\n\nWhat is deleted:\n- your sign-in, profile, profile picture and PIN, and your choices about the AI\n- your tastings, also those in a household you share\n- your Sommelier conversations, taste preferences, favourites, friends, recommendations, published reviews and feedback\n- the list of people you blocked, and reports about you\n- your usage notes and AI task records\n- every household you were the only member of, with all its bottles and photos\n- the bottle photos you offered to the shared library\n\nWhat stays in a household you share with others: the bottles you added, with their notes, prices and places, and their photos; the wishlist, the cellars and the wines you created; wine profiles and value estimates. They belong to the household and stay there, without your name. A bottle picture that CELLR made from your photo and published in the shared wine list also stays, without your name.\n\nA report you made about someone else stays until its time is up, without your account.\n\nIf you are the only owner of a household that still has other members, CELLR first asks you to remove them or to delete the household.\n\nIf you can no longer sign in, write to the e-mail address at the top of this page."
       },
       "rights": {
         "title": "Your rights",

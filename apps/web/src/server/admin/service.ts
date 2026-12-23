@@ -121,6 +121,13 @@ import { logWarn } from "@/server/log";
 import { readHealth } from "@/server/privileged/health";
 import { assertAdmin, verifyAdmin, type AdminSession } from "./access";
 import { ModerationSchema, moderateReview, reviewQueue } from "@/server/privileged/reviews-admin";
+import {
+  contentReports,
+  HandleReportSchema,
+  REPORT_STATES,
+  REPORTS_PAGE_SIZE,
+  setContentReport,
+} from "@/server/privileged/reports-admin";
 
 /**
  * The admin dashboard's data, for its Server Components only (there is no admin API: nothing here is reachable
@@ -754,6 +761,15 @@ export const adminSources = {
   decideLink,
   flagLink,
   disable: disableSource,
+};
+
+/** Reports of people and what they wrote (0086): one page of a state, and marking one handled. */
+export const adminReports = {
+  list: contentReports,
+  set: setContentReport,
+  schema: HandleReportSchema,
+  states: REPORT_STATES,
+  pageSize: REPORTS_PAGE_SIZE,
 };
 
 /** Community review moderation: the reported reviews and a moderator's decision. Each checks the admin session. */

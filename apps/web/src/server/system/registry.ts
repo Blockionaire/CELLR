@@ -964,6 +964,35 @@ const components = [
     ],
   },
   {
+    id: "svc-safety",
+    name: "Blocking & reporting",
+    layer: "service",
+    status: "implemented",
+    summary: "Block a person, report a person or their words",
+    responsibility:
+      "Blocks and unblocks a person and lists whom I block; takes a report about a person, a recommendation, a published review or a shared tasting note for the admin's reports page. The rules are database functions (migration 0086); without them it answers that the feature is not available yet.",
+    inputs: ["The person's action, reporter and blocker from the session only"],
+    outputs: ["private.user_blocks", "private.content_reports"],
+    sources: [W + "server/safety/"],
+    routes: ["/api/v1/blocks", "/api/v1/blocks/[userId]", "/api/v1/reports"],
+    risks: [
+      {
+        id: "R-SAFE-1",
+        severity: "medium",
+        title: "Nobody is alerted about a new report",
+        detail:
+          "Reports wait on /admin/reports with a count; no message is sent to an admin. Someone has to look every day while friends or the community are open (docs/SOCIAL-SAFETY.md).",
+      },
+      {
+        id: "R-SAFE-2",
+        severity: "medium",
+        title: "Blocking and reporting exist only once migration 0086 is applied",
+        detail:
+          "Until then the routes answer 'not available yet', and the block rules and the word filter do not exist in the database. Whether a deployment's database has it is not visible from the repository.",
+      },
+    ],
+  },
+  {
     id: "svc-wishlist",
     name: "Wishlist",
     layer: "service",
@@ -1117,7 +1146,7 @@ const components = [
     status: "implemented",
     summary: "Named service-role operations (bypass RLS)",
     responsibility:
-      "The only code that holds the service-role key, each operation named and narrow: AI usage and budget, scan reads, scan plans and batch sessions, shared profiles, app budgets, processed JPEG uploads, checked cellar writes, device registration and push runs, PINs, account deletion, admin reads and decisions; and the server's calls as the verified person (catalogue search and vintages, scan confirmations, wine merges, friend requests, photo contributions), product events, beta feedback and the scan and profile-cache measurements (SEC-2, migrations 0077-0078); and a household's wine profiles and valuations, for a member (SEC-3, migration 0079); and a person's AI consent and its withdrawal (WP3, migration 0082).",
+      "The only code that holds the service-role key, each operation named and narrow: AI usage and budget, scan reads, scan plans and batch sessions, shared profiles, app budgets, processed JPEG uploads, checked cellar writes, device registration and push runs, PINs, account deletion, admin reads and decisions; and the server's calls as the verified person (catalogue search and vintages, scan confirmations, wine merges, friend requests, photo contributions), product events, beta feedback and the scan and profile-cache measurements (SEC-2, migrations 0077-0078); and a household's wine profiles and valuations, for a member (SEC-3, migration 0079); and a person's AI consent and its withdrawal (WP3, migration 0082); and blocks and reports, for the person and for the admin (migration 0086).",
     inputs: ["Verified user id from the request (never from the client)"],
     outputs: ["Writes that RLS would refuse a person"],
     env: ["SUPABASE_SERVICE_ROLE_KEY"],
@@ -1452,12 +1481,12 @@ const components = [
     name: "Social & points",
     layer: "data",
     status: "implemented",
-    summary: "Friendships, sharing, recommendations, points",
+    summary: "Friendships, sharing, recommendations, blocks, reports, points",
     responsibility:
-      "Friendships, what is shared with whom, recommendations and contribution points. Since migration 0061 a points row names the bottle-photo contribution it paid for (account_points.submission_id), so a withdrawal takes back exactly that row and refuses when it cannot tell which.",
+      "Friendships, what is shared with whom, recommendations and contribution points. Since migration 0086 also who blocks whom and the reports of people and their words (private tables, reached by service-role functions only), with triggers that refuse a friendship or recommendation between blocked people and objectionable names, notes and reviews. Since migration 0061 a points row names the bottle-photo contribution it paid for (account_points.submission_id), so a withdrawal takes back exactly that row and refuses when it cannot tell which.",
     inputs: [],
     outputs: [],
-    sources: [M + "20261020000015_friends.sql"],
+    sources: [M + "20261020000015_friends.sql", M + "20270105000086_social_safety.sql"],
     tables: [
       "account_points",
       "friendships",
@@ -1560,7 +1589,8 @@ const components = [
     name: "Postgres pg_cron",
     layer: "platform",
     status: "implemented",
-    summary: "Purges: scan reads, conversations, health history, scan sessions, PIN budgets",
+    summary:
+      "Purges: scan reads, conversations, health history, scan sessions, PIN budgets, old reports",
     responsibility: "Scheduled database jobs defined in migrations.",
     inputs: [],
     outputs: ["Deleted expired rows"],
@@ -1570,9 +1600,11 @@ const components = [
       M + "20261124000047_system_health.sql",
       M + "20261210000060_scan_sessions.sql",
       M + "20270102000083_pin_attempts.sql",
+      M + "20270105000086_social_safety.sql",
     ],
     cronJobs: [
       "catalog-scan-reads-purge",
+      "content-reports-purge",
       "health-samples-purge",
       "pin-attempts-purge",
       "scan-sessions-purge",
@@ -2180,6 +2212,7 @@ const edges: SystemEdge[] = [
   wired("composition-root", "svc-purchase-check", "builds", "createPurchaseCheckService({"),
   wired("composition-root", "svc-stats", "builds", "createStatsService({"),
   wired("composition-root", "svc-friends", "builds", "createFriendsService({"),
+  wired("composition-root", "svc-safety", "builds", "createSafetyService(createSafetyRepository("),
   wired("composition-root", "svc-wishlist", "builds", "createWishlistService({"),
   wired("composition-root", "svc-push", "builds", "createPushService({"),
   wired("composition-root", "svc-export", "builds", "createExportService({"),
@@ -2308,8 +2341,44 @@ const edges: SystemEdge[] = [
     "privileged-ops",
     "data-social",
     "data-write",
-    "friend requests as the verified person",
+    "friend requests, blocks and reports as the verified person; the admin's report inbox and decisions",
     web("server/privileged/server-calls.ts", 'writer().rpc("send_friend_request_as_user"'),
+    web("server/privileged/server-calls.ts", 'writer().rpc("block_person"'),
+    web("server/privileged/server-calls.ts", 'writer().rpc("submit_content_report"'),
+    web("server/privileged/reports-admin.ts", '"admin_content_reports"'),
+  ),
+  edge(
+    "svc-safety",
+    "privileged-ops",
+    "request",
+    "block, unblock, my blocks and a report, as the verified person (0086)",
+    web(SERVICES, "createSafetyRepository(calls)"),
+    web("server/safety/repository.ts", "calls.blockPerson({"),
+    web("server/safety/repository.ts", "calls.submitContentReport({"),
+  ),
+  // In SQL only: what the block and report functions read and do outside their own tables.
+  edge(
+    "data-social",
+    "data-community",
+    "data-write",
+    "a reported review also counts for the community's own queue; blocked people's reviews are left out of the list; review texts are filtered",
+    ev(M + "20270105000086_social_safety.sql", "perform public.report_community_review(p_ref"),
+    ev(M + "20270105000086_social_safety.sql", "create trigger community_reviews_text_guard"),
+    ev(M + "20270105000086_social_safety.sql", "not private.is_blocked(p_viewer, s.user_id)"),
+  ),
+  edge(
+    "data-social",
+    "data-identity",
+    "control",
+    "refuses an objectionable new account or display name",
+    ev(M + "20270105000086_social_safety.sql", "create trigger profiles_name_guard"),
+  ),
+  edge(
+    "data-social",
+    "data-cellar",
+    "data-read",
+    "the shared tasting note that is reported, copied into the report",
+    ev(M + "20270105000086_social_safety.sql", "from public.tastings t"),
   ),
   edge(
     "svc-households",
@@ -3234,6 +3303,16 @@ const edges: SystemEdge[] = [
   ),
   edge(
     "pg-cron",
+    "data-social",
+    "ops",
+    "deletes reports 6 months after they were handled, 12 months after they were made at the latest (daily)",
+    ev(
+      M + "20270105000086_social_safety.sql",
+      "cron.schedule('content-reports-purge', '23 3 * * *'",
+    ),
+  ),
+  edge(
+    "pg-cron",
     "svc-scan-sessions",
     "ops",
     "expires open batches after 7 days, clears the answers kept for batches no longer open, deletes closed ones after 30 (daily)",
@@ -3851,7 +3930,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.44.1",
+  version: "1.49.0",
   reviewedOn: "2026-12-23",
   repository: "Blockionaire/CELLR",
   components,
