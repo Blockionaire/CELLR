@@ -193,7 +193,7 @@ const components = [
           "DELETE /api/v1/me has no idempotency key and no status route. When its answer is lost, the Expo client asks Supabase Auth to renew the session once (features/account/delete-account.ts): a refused renewal is taken as a deleted account and the device is wiped; a renewal that works means the account is still there and the person may try again; no answer leaves the question open with a way to check again or sign out of the device. A deletion still running on the server when that check runs, or a refresh token Auth refuses for another reason, is read the wrong way; the person then sees a signed-out device or an account that is still there, never a deleted account that stays open. The install marker is taken away before the request leaves, and the session manager has no way to put it back, so after a refused deletion the next launch of the app starts signed out. Whether Auth refuses a deleted user's refresh token has not been seen on a device.",
       },
       {
-        id: "R-NAT-9",
+        id: "R-SOC-1",
         severity: "medium",
         title: "The friends area has no blocking, no report queue and no text filter behind it",
         detail:
