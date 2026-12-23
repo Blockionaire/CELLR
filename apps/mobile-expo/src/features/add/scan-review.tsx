@@ -1,4 +1,10 @@
-import { countryName, placeLine, type ScanResult, type WineSummary } from "@cellr/domain";
+import {
+  countryName,
+  formatVintage,
+  placeLine,
+  type ScanResult,
+  type WineSummary,
+} from "@cellr/domain";
 import type { ReactNode } from "react";
 import { useMemo, useState } from "react";
 import { View } from "react-native";
@@ -15,6 +21,7 @@ import {
   type Review,
 } from "../../scan/review";
 import type { ScanDraft } from "../../scan/store";
+import { BottleTile, labelMark } from "../../ui/bottle";
 import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";
 import { Icon } from "../../ui/icon";
@@ -73,6 +80,23 @@ export function ScanReview({
           {review.hardToRead ? <Text variant="small">{t("scan.hardToRead")}</Text> : null}
         </View>
       </View>
+
+      {chosen && !draft.editingNew ? (
+        // The wine found, standing on its stage as the web's review shows it. Decorative: the words say which wine.
+        <View
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          pointerEvents="none"
+        >
+          <BottleTile
+            bottle={168}
+            mark={labelMark(chosen.producer, chosen.name)}
+            style={styles.stage}
+            type={chosen.type}
+            year={formatVintage(draft.year)}
+          />
+        </View>
+      ) : null}
 
       <Card>
         <Eyebrow accessibilityRole="header">{t("scan.review.wineTitle")}</Eyebrow>
@@ -307,6 +331,7 @@ const useStyles = makeStyles(() => ({
   review: { gap: space.lg },
   status: { flexDirection: "row", alignItems: "flex-start", gap: space.md },
   statusText: { flex: 1, gap: space.xs },
+  stage: { height: 208, borderRadius: 20, borderCurve: "continuous" },
   list: { gap: space.md },
   chosen: { gap: space.xxs },
   sources: { gap: space.xs },

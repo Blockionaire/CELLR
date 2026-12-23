@@ -79,6 +79,20 @@ function Profile({ scope }: { scope: AccountScope }) {
         <RefreshControl onRefresh={() => void me.refetch()} refreshing={me.isRefetching} />
       }
     >
+      <View style={styles.who}>
+        <Monogram name={data.displayName ?? data.email ?? ""} />
+        <View style={styles.whoText}>
+          <Text numberOfLines={2} serif variant="headline">
+            {data.displayName ?? t("profile.unnamed")}
+          </Text>
+          {data.email ? (
+            <Text numberOfLines={1} tone="ink3" variant="small">
+              {data.email}
+            </Text>
+          ) : null}
+        </View>
+      </View>
+
       <Section variant="group" title={t("profile.accountSection")}>
         <ListRow
           accessibilityHint={t("mobile.profile.name.hint")}
@@ -179,6 +193,36 @@ function Profile({ scope }: { scope: AccountScope }) {
   );
 }
 
-const useStyles = makeStyles(() => ({
+/** The web's PersonAvatar without a photo: the first letter of the name, round, in the accent. Decorative. */
+function Monogram({ name }: { name: string }) {
+  const styles = useStyles();
+  const initial = Array.from(name.trim())[0]?.toUpperCase() ?? "?";
+  return (
+    <View
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={styles.monogram}
+    >
+      <Text maxFontSizeMultiplier={1} serif style={styles.initial} tone="onAccent">
+        {initial}
+      </Text>
+    </View>
+  );
+}
+
+const MONOGRAM = 72;
+
+const useStyles = makeStyles(({ colors }) => ({
   footer: { alignItems: "center", paddingVertical: space.md },
+  who: { flexDirection: "row", alignItems: "center", gap: space.lg, paddingTop: space.md },
+  whoText: { flex: 1, gap: space.xxs },
+  monogram: {
+    width: MONOGRAM,
+    height: MONOGRAM,
+    borderRadius: MONOGRAM / 2,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.accent,
+  },
+  initial: { fontSize: 36, lineHeight: 40 },
 }));

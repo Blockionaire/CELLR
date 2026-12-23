@@ -21,6 +21,7 @@ import type { Translate } from "../places/copy";
 import { createWriteRunner, type WriteRunner } from "../places/writes";
 import { Segmented, TickBox } from "../../ui/choice";
 import { Field } from "../../ui/field";
+import { Welcome } from "./welcome";
 import { createHouseholdChooser, type ChooseResult, type HouseholdChooser } from "./household";
 import {
   checkCode,
@@ -113,10 +114,16 @@ function Onboarding({ runtime, userId, me }: { runtime: Runtime; userId: string;
   const current = steps.indexOf(step) + 1;
   return (
     <Screen>
-      <View style={styles.head}>
-        <Eyebrow>{t("onboarding.stepOf", { current, total: steps.length })}</Eyebrow>
-        {step === "age" ? <Text variant="display">{t("mobile.onboarding.title")}</Text> : null}
-      </View>
+      {step === "age" ? (
+        <Welcome
+          step={t("onboarding.stepOf", { current, total: steps.length })}
+          title={t("mobile.onboarding.title")}
+        />
+      ) : (
+        <View style={styles.head}>
+          <Eyebrow>{t("onboarding.stepOf", { current, total: steps.length })}</Eyebrow>
+        </View>
+      )}
       {step === "age" ? (
         <AgeStep onDone={() => setStep(nextStep(steps, "age"))} t={t} />
       ) : step === "name" ? (
