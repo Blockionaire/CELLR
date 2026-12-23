@@ -1,13 +1,24 @@
 import { MutationObserver, QueryClient } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { SommelierConversationList, SommelierConversationSummary } from "@cellr/domain";
+import type {
+  SommelierConversationList,
+  SommelierConversationPage,
+  SommelierConversationSummary,
+  SommelierSearchResults,
+} from "@cellr/domain";
 import { ApiError } from "@/lib/api";
 import {
   changeFailedMessage,
   confirmationStands,
   deleteAllOptions,
   deleteOneOptions,
+  forgetScope,
   listHousehold,
+  listPage,
+  readConversation,
+  ScopeChanged,
+  scopeLoss,
+  searchIn,
 } from "./hooks";
 import {
   allConversations,
@@ -22,6 +33,8 @@ import {
 const sent = vi.hoisted(() => ({
   calls: [] as Array<{ path: string; body: unknown }>,
   answer: (): Promise<unknown> => Promise.resolve(undefined),
+  reads: [] as string[],
+  read: ((): Promise<unknown> => Promise.resolve(undefined)) as (path: string) => Promise<unknown>,
 }));
 vi.mock("@/lib/api", async (original) => {
   const real = await original<typeof import("@/lib/api")>();
@@ -32,6 +45,14 @@ vi.mock("@/lib/api", async (original) => {
       delete: (path: string, body?: unknown) => {
         sent.calls.push({ path, body });
         return sent.answer();
+      },
+      get: (path: string) => {
+        sent.reads.push(path);
+        return sent.read(path);
+      },
+      post: (path: string, body?: unknown) => {
+        sent.calls.push({ path, body });
+        return sent.read(path);
       },
     },
   };
@@ -78,6 +99,8 @@ const ids = (client: QueryClient) =>
 beforeEach(() => {
   sent.calls = [];
   sent.answer = () => Promise.resolve(undefined);
+  sent.reads = [];
+  sent.read = () => Promise.resolve(undefined);
 });
 
 describe("a delete acts on the household its confirmation was opened for", () => {
@@ -167,6 +190,163 @@ describe("a delete acts on the household its confirmation was opened for", () =>
     expect(ids(client)).toEqual([B]);
     expect(client.getQueryData(keys.thread(A))).toBeUndefined();
     expect(readActive(client, keys)?.id).toBeNull();
+  });
+});
+
+// Third review of #271/#274, H2: every reading names the household on screen, and an answer of another is dropped.
+describe("reads are of the household on screen", () => {
+  const page = (householdId: string): SommelierConversationList => ({
+    ...list(householdId, [A]).pages[0]!,
+  });
+
+  it("the list sends the page's household, the first page and every later one", async () => {
+    const client = world();
+    sent.read = () => Promise.resolve(page(H1));
+    await listPage(client, keys, null);
+    await listPage(client, keys, "next-1");
+    expect(sent.reads).toEqual([
+      `/sommelier/conversations?limit=30&householdId=${H1}`,
+      `/sommelier/conversations?limit=30&cursor=next-1&householdId=${H1}`,
+    ]);
+  });
+
+  it("a page drawn without a household: the first page names it, and every later page sends it back", async () => {
+    const client = new QueryClient();
+    const open = historyKeys("p1", null);
+    client.setQueryData(open.list, list(H1, [A]));
+    sent.read = () => Promise.resolve(page(H1));
+    await listPage(client, open, null);
+    await listPage(client, open, "next-1");
+    expect(sent.reads).toEqual([
+      "/sommelier/conversations?limit=30",
+      `/sommelier/conversations?limit=30&cursor=next-1&householdId=${H1}`,
+    ]);
+    // A later page that came back for another household is never added to the first one's.
+    sent.read = () => Promise.resolve(page(H2));
+    await expect(listPage(client, open, "next-2")).rejects.toBeInstanceOf(ScopeChanged);
+  });
+
+  it("a search sends the household and drops results of another", async () => {
+    sent.read = () =>
+      Promise.resolve({ householdId: H1, results: [] } satisfies SommelierSearchResults);
+    await searchIn(H1, "lamb");
+    expect(sent.calls).toEqual([
+      { path: "/sommelier/conversations/search", body: { q: "lamb", householdId: H1 } },
+    ]);
+    sent.read = () => Promise.resolve({ householdId: H2, results: [] });
+    await expect(searchIn(H1, "lamb")).rejects.toBeInstanceOf(ScopeChanged);
+  });
+
+  it("a conversation and its older messages are read for the household on screen", async () => {
+    const client = world();
+    const read: SommelierConversationPage = {
+      householdId: H1,
+      conversation: summary(A),
+      messages: [],
+      nextBefore: null,
+    };
+    sent.read = () => Promise.resolve(read);
+    await readConversation(client, keys, A);
+    await readConversation(client, keys, A, 40);
+    expect(sent.reads).toEqual([
+      `/sommelier/conversations/${A}?householdId=${H1}`,
+      `/sommelier/conversations/${A}?before=40&householdId=${H1}`,
+    ]);
+    sent.read = () => Promise.resolve({ ...read, householdId: H2 });
+    await expect(readConversation(client, keys, A)).rejects.toBeInstanceOf(ScopeChanged);
+  });
+});
+
+// H2 and H3: a refusal because the screen shows the wrong history is told apart from any other failure.
+describe("a screen that no longer shows the right history", () => {
+  it("knows the household changed (409 with that sentence, or an answer of another) from no longer a member (403)", () => {
+    expect(
+      scopeLoss(
+        new ApiError(
+          "CONFLICT",
+          "Your household changed since this was shown. It is shown again.",
+          false,
+        ),
+      ),
+    ).toBe("household");
+    expect(scopeLoss(new ScopeChanged())).toBe("household");
+    expect(
+      scopeLoss(
+        new ApiError(
+          "FORBIDDEN",
+          "You are no longer a member of this household. Nothing was kept.",
+          false,
+        ),
+      ),
+    ).toBe("member");
+    // Any other refusal is not one: a delete's own 409, a key already used, a consent, a plain failure.
+    for (const other of [
+      new ApiError(
+        "CONFLICT",
+        "You switched household since. Look at the list again before you delete.",
+        false,
+      ),
+      new ApiError(
+        "CONFLICT",
+        "That question is still being answered. Try again in a moment.",
+        true,
+      ),
+      new ApiError("FORBIDDEN", "", false),
+      new ApiError("NOT_FOUND", "", false),
+      new Error("boom"),
+    ])
+      expect(scopeLoss(other)).toBeNull();
+  });
+
+  it("no longer a member: the list, every conversation's turns and the search results are cleared; a new one is open", async () => {
+    const client = world();
+    client.setQueryData([...keys.search, "lamb"], {
+      householdId: H1,
+      results: [{ conversation: summary(A), matchedIn: "title", snippet: null }],
+    } satisfies SommelierSearchResults);
+    await forgetScope(client, keys);
+    expect(ids(client)).toEqual([]);
+    expect(client.getQueryData(keys.thread(A))).toBeUndefined();
+    expect(client.getQueryData<SommelierSearchResults>([...keys.search, "lamb"])?.results).toEqual(
+      [],
+    );
+    expect(readActive(client, keys)?.id).toBeNull();
+  });
+});
+
+// M4: a reading on its way when a delete goes out could bring back what the delete takes away.
+describe("a delete drops what was read before it", () => {
+  it("a search and a conversation read in flight are cancelled, and what they bring back is not shown", async () => {
+    const client = world();
+    const searchKey = [...keys.search, "lamb"];
+    let finishSearch!: (v: SommelierSearchResults) => void;
+    let finishThread!: (v: typeof held) => void;
+    const searching = client
+      .fetchQuery({
+        queryKey: searchKey,
+        queryFn: () => new Promise<SommelierSearchResults>((r) => (finishSearch = r)),
+      })
+      .catch((e: unknown) => e);
+    const reading = client
+      .fetchQuery({
+        queryKey: keys.thread(B),
+        queryFn: () => new Promise<typeof held>((r) => (finishThread = r)),
+      })
+      .catch((e: unknown) => e);
+    await new MutationObserver(client, deleteOneOptions(client, keys)).mutate({
+      id: A,
+      householdId: H1,
+    });
+    // They answer only after the delete: with the conversation it deleted.
+    finishSearch({
+      householdId: H1,
+      results: [{ conversation: summary(A), matchedIn: "title", snippet: null }],
+    });
+    finishThread(held);
+    await searching;
+    await reading;
+    expect(client.getQueryData(searchKey)).toBeUndefined();
+    expect(client.getQueryData(keys.thread(B))).toBeUndefined();
   });
 });
 

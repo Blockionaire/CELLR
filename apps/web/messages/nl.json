@@ -477,7 +477,7 @@
       "householdChanged": "Je bent van huishouden gewisseld sinds deze lijst getoond werd. Er is niets verwijderd: de lijst wordt opnieuw getoond.",
       "deleteAll": "Alle gesprekken verwijderen",
       "deleteAllTitle": "Alle gesprekken verwijderen?",
-      "deleteAllBody": "{count, plural, one {Je ene gesprek wordt} other {Al je # gesprekken worden}} definitief verwijderd, met alle berichten erin. Je duimpjes blijven bewaard als beoordeling, zonder de tekst. Dit kan niet ongedaan worden gemaakt.",
+      "deleteAllBody": "{count, plural, one {Je ene gesprek wordt} other {Al je # gesprekken worden}} definitief verwijderd, met alle berichten erin: alles wat je in dit huishouden hebt op het moment dat je bevestigt, ook een gesprek dat sinds het tonen van deze lijst op een ander apparaat is begonnen. Je duimpjes blijven bewaard als beoordeling, zonder de tekst. Dit kan niet ongedaan worden gemaakt.",
       "deleteAllConfirm": "Verwijder alles",
       "deletedAll": "Alle gesprekken verwijderd",
       "opening": "Gesprek wordt geopend",

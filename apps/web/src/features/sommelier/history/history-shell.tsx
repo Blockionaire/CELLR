@@ -1,9 +1,10 @@
 "use client";
 
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
+  useCallback,
   useEffect,
   useId,
   useMemo,
@@ -12,20 +13,31 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import type {
-  SommelierConversationList,
-  SommelierConversationPage,
-  SommelierConversationSummary,
+import {
+  ERROR_MESSAGES,
+  type SommelierConversationList,
+  type SommelierConversationPage,
+  type SommelierConversationSummary,
 } from "@cellr/domain";
+import { errorMessage } from "@/lib/api";
 import { buttonStyles } from "@/ui/button";
 import { cn } from "@/ui/cn";
 import { ClockIcon, PlusIcon } from "@/ui/icons";
 import { Sheet } from "@/ui/sheet";
+import { useToast } from "@/ui/toast";
 import { useChatAsking } from "../hooks";
 import { HistoryPanel } from "./history-panel";
-import { listHousehold, useActive, useConversationList } from "./hooks";
+import {
+  forgetScope,
+  listHousehold,
+  scopeLoss,
+  useActive,
+  useConversationList,
+  type ScopeLoss,
+} from "./hooks";
 import {
   allConversations,
+  HISTORY_ROOT,
   historyKeys,
   isUuid,
   newDraft,
@@ -57,6 +69,11 @@ export interface ChatThread {
   /** The conversations asked in last, for the start screen (from the list the panel already holds). */
   recent: readonly SommelierConversationSummary[];
   onOpen: (id: string) => void;
+  /**
+   * A request refused because the screen no longer shows the right history (the household changed elsewhere, or the
+   * person is no longer a member): the screen deals with it, and true is returned. Anything else: false.
+   */
+  lose: (error: unknown) => boolean;
 }
 
 const PANEL_KEY = "cellr.sommelier.history";
@@ -120,6 +137,8 @@ export function SommelierHistory({
   children: (thread: ChatThread) => ReactNode;
 }) {
   const t = useTranslations("sommelier.history");
+  const te = useTranslations();
+  const toast = useToast();
   const client = useQueryClient();
   const router = useRouter();
   const keys = useMemo(() => historyKeys(person, household), [person, household]);
@@ -135,10 +154,70 @@ export function SommelierHistory({
   // device. The page is drawn again for that one (its history is held under its own name); until then nothing of
   // this list is offered.
   const readIn = listHousehold(list.data);
-  const moved = household !== null && readIn !== null && readIn !== household;
+  const movedHere = household !== null && readIn !== null && readIn !== household;
   useEffect(() => {
-    if (moved) router.refresh();
-  }, [moved, router]);
+    if (movedHere) router.refresh();
+  }, [movedHere, router]);
+
+  // A request of this history refused because the screen no longer shows the right one: the household changed
+  // elsewhere (409), or the person is no longer a member (403). Held for this scope only: drawn again for another,
+  // it starts afresh.
+  const [lost, setLost] = useState<{ scope: string; loss: ScopeLoss; error: unknown } | null>(null);
+  const loss = lost?.scope === keys.scope ? lost.loss : null;
+  const lose = useCallback(
+    (error: unknown) => {
+      const found = scopeLoss(error);
+      if (found)
+        setLost((now) =>
+          now?.scope === keys.scope ? now : { scope: keys.scope, loss: found, error },
+        );
+      return found !== null;
+    },
+    [keys.scope],
+  );
+  // Every reading and change of this history is watched for it: the list, a later page, a search, a conversation.
+  useEffect(() => {
+    const ours = (key: QueryKey) =>
+      key[0] === HISTORY_ROOT[0] && key[1] === HISTORY_ROOT[1] && key[2] === keys.scope;
+    const queries = client.getQueryCache().subscribe((event) => {
+      if (event.type === "updated" && event.action.type === "error" && ours(event.query.queryKey))
+        lose(event.action.error);
+    });
+    const mutations = client.getMutationCache().subscribe((event) => {
+      if (
+        event.type === "updated" &&
+        event.action.type === "error" &&
+        event.mutation.options.meta?.historyScope === keys.scope
+      )
+        lose(event.action.error);
+    });
+    return () => {
+      queries();
+      mutations();
+    };
+  }, [client, keys.scope, lose]);
+  // Then: what is on its way is cancelled (its answers are dropped); for someone no longer a member, everything of
+  // that household is cleared from the screen first and they are told; and the page is drawn again for the household
+  // that is active now (or none).
+  useEffect(() => {
+    if (!loss) return;
+    let live = true;
+    void (async () => {
+      if (loss === "member") {
+        await forgetScope(client, keys);
+        toast.show(
+          errorMessage(lost?.error, (k) => te(k), ERROR_MESSAGES),
+          { tone: "error" },
+        );
+      } else await client.cancelQueries({ queryKey: keys.root });
+      if (live) router.refresh();
+    })();
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per loss of this scope
+  }, [loss, keys.scope]);
+  const moved = movedHere || loss !== null;
   // A fresh reading of the list no longer has a conversation the screen holds a copy of: deleted on another device,
   // or past its time. The copy goes; the open one is read again, and says it is gone if it is.
   const fetching = list.isFetching;
@@ -320,6 +399,7 @@ export function SommelierHistory({
           onNew: startNew,
           recent: moved ? [] : conversations.slice(0, 3),
           onOpen: open,
+          lose,
         })}
       </div>
 

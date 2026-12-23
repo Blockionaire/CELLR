@@ -148,6 +148,7 @@ describe("a conversation's turns", () => {
     ids: string[],
     nextBefore: number | null,
   ): SommelierConversationPage => ({
+    householdId: "h1",
     conversation: summary("c", daysAgo(0)),
     nextBefore,
     messages: ids.flatMap((id) => [
@@ -301,6 +302,7 @@ describe("review fixes", () => {
 
   it("a conversation keeps the title it was read with", () => {
     const state = threadStateFrom({
+      householdId: "h1",
       conversation: summary("a", daysAgo(0), { title: "Fish supper" }),
       messages: [],
       nextBefore: null,

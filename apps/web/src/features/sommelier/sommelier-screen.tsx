@@ -55,7 +55,7 @@ import { PageHeader } from "@/ui/page-header";
 import { Sheet } from "@/ui/sheet";
 import { ChatSkeleton } from "@/ui/skeletons";
 import { useToast } from "@/ui/toast";
-import { useOlderMessages, useThread } from "./history/hooks";
+import { ofHousehold, shownHousehold, useOlderMessages, useThread } from "./history/hooks";
 import { SommelierHistory, type ChatThread } from "./history/history-shell";
 import {
   historyKeys,
@@ -408,7 +408,13 @@ export function SommelierChat({
         personal,
         ...(asked.id ? { questionId: asked.id } : {}),
         ...(conversationId ? { conversationId } : {}),
+        // The history: the household this screen shows. The server refuses another before anything is asked or
+        // kept (a draft of before a switch of household elsewhere never begins a conversation in the other one).
+        ...(thread ? { householdId: shownHousehold(client, keys) ?? undefined } : {}),
       });
+      // An answer kept in another household than the one on screen is not shown here.
+      if (thread && saved?.householdId !== undefined)
+        ofHousehold({ householdId: saved.householdId }, shownHousehold(client, keys));
       // The history: a first answer gives the conversation its id; its turns move there, and so does this answer.
       // A reading of the list that is still on its way does not know this answer: it is not waited for.
       if (askedIn !== null && saved) await client.cancelQueries({ queryKey: keys.list });
@@ -439,13 +445,23 @@ export function SommelierChat({
           at,
         );
     } catch (e) {
+      // The screen no longer shows the right history (the household changed elsewhere, or the person is no longer
+      // a member): the history deals with it (the page is drawn again; for someone removed, it is cleared first).
+      // The question stays with its reason, to be asked again there.
+      const lostScope = thread?.lose(e) ?? false;
       const stillOpen = () => {
         const now = readActive(client, keys);
         return now !== undefined && slotOf(now) === askedIn;
       };
       // The history: the conversation is no longer there (its time ran out, or it was deleted on another device).
       // Nothing more can be asked in it: it leaves the list, and the question is offered again in a new one.
-      if (askedIn !== null && conversationId && e instanceof ApiError && e.code === "NOT_FOUND") {
+      if (
+        !lostScope &&
+        askedIn !== null &&
+        conversationId &&
+        e instanceof ApiError &&
+        e.code === "NOT_FOUND"
+      ) {
         await client.cancelQueries({ queryKey: keys.list });
         client.setQueryData<ListData>(keys.list, (data) => withoutSummary(data, conversationId));
         const wasOpen = stillOpen();
@@ -470,7 +486,7 @@ export function SommelierChat({
       }
       // The history: the person has gone to another conversation meanwhile. The failure is in the one that asked;
       // it is said here too, with the way back to it (a conversation without an answer is not in the list).
-      if (askedIn !== null && !stillOpen())
+      if (!lostScope && askedIn !== null && !stillOpen())
         toast.show(t("history.failedElsewhere"), {
           tone: "error",
           action: {

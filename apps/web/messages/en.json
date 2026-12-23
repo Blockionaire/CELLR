@@ -477,7 +477,7 @@
       "householdChanged": "You switched household since this list was shown. Nothing was deleted: the list is shown again.",
       "deleteAll": "Delete all conversations",
       "deleteAllTitle": "Delete all conversations?",
-      "deleteAllBody": "{count, plural, one {Your one conversation is} other {All # of your conversations are}} deleted for good, with every message in them. Your thumbs up and down are kept as ratings, without the words. This cannot be undone.",
+      "deleteAllBody": "{count, plural, one {Your one conversation is} other {All # of your conversations are}} deleted for good, with every message in them: everything you have in this household at the moment you confirm, including a conversation begun on another device since this list was shown. Your thumbs up and down are kept as ratings, without the words. This cannot be undone.",
       "deleteAllConfirm": "Delete everything",
       "deletedAll": "All conversations deleted",
       "opening": "Opening the conversation",
