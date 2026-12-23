@@ -11,6 +11,7 @@ import {
   homeKey,
   journalKey,
   meKey,
+  pinKey,
   racksKey,
   remindersKey,
   statsKey,
@@ -30,6 +31,7 @@ import { fetchStats } from "./api/stats";
 import { fetchTasteProfile, saveTastePreferences } from "./api/taste";
 import { fetchWishlist } from "./api/wishlist";
 import { createWrite } from "./api/write-runner";
+import { createPinSignIn } from "./auth/pin-sign-in";
 import { createSessionManager } from "./auth/session";
 import { createServerSignOut, signOut } from "./auth/sign-out";
 import { createTokenStore } from "./auth/token-store";
@@ -43,6 +45,7 @@ import { createCellarWrites } from "./features/cellar/actions";
 import { createHouseholdChooser } from "./features/onboarding/household";
 import { createWriteRunner } from "./features/places/writes";
 import { createManualAdd } from "./features/add/manual";
+import { fetchPinStatus, savePin } from "./features/security/api";
 import { createScanFlow, type Camera } from "./scan/flow";
 import { bindScanToScope, scopeOf } from "./scan/scope";
 import { createPhotoFileRegistry } from "./scan/photo-files";
@@ -166,6 +169,7 @@ function launch(server: FakeCellr, keychain: FakeStorage, disk = fakeFiles()) {
       };
     },
   });
+  const pinSignIn = createPinSignIn({ baseUrl: BASE, fetch });
   const endServerSession = createServerSignOut({
     baseUrl: BASE,
     fetch: async () => jsonResponse(204),
@@ -206,6 +210,10 @@ function launch(server: FakeCellr, keychain: FakeStorage, disk = fakeFiles()) {
   }
   const writes = (userId: string) => createCellarWrites({ api, queryClient, userId });
 
+  /** What Profile › Sign-in and security loads, into the query cache. */
+  const openSecurity = (userId: string) =>
+    queryClient.fetchQuery({ queryKey: pinKey(userId), queryFn: () => fetchPinStatus(api) });
+
   return {
     api,
     session,
@@ -221,6 +229,8 @@ function launch(server: FakeCellr, keychain: FakeStorage, disk = fakeFiles()) {
     network,
     refresh,
     openCellar,
+    openSecurity,
+    pinSignIn,
     signOut: () => signOut({ session, endServerSession }),
   };
 }
@@ -1271,5 +1281,138 @@ describe("the wishlist, my ratings, the taste profile and Insights: nothing of A
     expect(write.state()).toEqual({ status: "idle" });
     await openAll(app, "user-b");
     expect(everything(app)).not.toContain("user-a");
+  });
+});
+
+/** A token shaped like a JWT whose payload names this person (the PIN answer has no user id of its own). */
+const jwtFor = (sub: string) =>
+  ["eyJhbGciOiJub25lIn0", Buffer.from(JSON.stringify({ sub })).toString("base64url"), "sig"].join(
+    ".",
+  );
+
+/**
+ * CELLR's PIN routes over the fake server: `POST /auth/pin` (the native branch: the header, and no bearer) answers
+ * the person's next session; `/me/pin` keeps whether a PIN is set, per person. The PIN itself is kept here, server
+ * side, as the server keeps its hash.
+ */
+function withPins(
+  server: FakeCellr,
+  accounts: { email: string; userId: string; access: string }[],
+) {
+  const pins = new Map<string, string>(); // user id → PIN
+  const byToken = new Map(accounts.map((a) => [a.access, a.userId]));
+  const fetch: Fetch = async (input, init) => {
+    const path = new URL(input).pathname.replace(/^\/api\/v1/, "");
+    const headers = (init.headers ?? {}) as Record<string, string>;
+    if (path === "/auth/pin") {
+      if (headers["x-cellr-client"] !== "native" || headers.authorization)
+        return jsonResponse(403, {});
+      const { email, pin } = JSON.parse(init.body as string) as { email: string; pin: string };
+      const account = accounts.find((a) => a.email === email);
+      if (!account || pins.get(account.userId) !== pin)
+        return jsonResponse(422, { error: { code: "PIN_INVALID", message: "", retryable: false } });
+      return jsonResponse(200, {
+        access_token: account.access,
+        refresh_token: `refresh-${account.userId}`,
+        expires_at: 10_000,
+      });
+    }
+    if (path === "/me/pin") {
+      const userId = byToken.get(/^Bearer (.+)$/.exec(headers.authorization ?? "")?.[1] ?? "");
+      if (!userId) return jsonResponse(401, { error: { code: "UNAUTHENTICATED" } });
+      if (init.method === "PUT")
+        pins.set(userId, (JSON.parse(init.body as string) as { pin: string }).pin);
+      if (init.method === "DELETE") pins.delete(userId);
+      return jsonResponse(200, { ready: true, enabled: pins.has(userId) });
+    }
+    return server.fetch(input, init);
+  };
+  return { ...server, fetch } as FakeCellr;
+}
+
+describe("PIN sign-in (WP1): a session like any other, and nothing of A or of a PIN left behind", () => {
+  const PIN_A = "482916";
+  const PIN_B = "591738";
+
+  function pinWorld() {
+    const { server, a, b } = world();
+    const accessA = jwtFor("user-a");
+    const accessB = jwtFor("user-b");
+    server.member("user-a", a, accessA);
+    server.member("user-b", b, accessB);
+    const pinServer = withPins(server, [
+      { email: "a@example.test", userId: "user-a", access: accessA },
+      { email: "b@example.test", userId: "user-b", access: accessB },
+    ]);
+    return { server: pinServer, accessA, accessB };
+  }
+
+  it("A sets a PIN with the bearer, signs in with it, and a restart opens that session from the Keychain alone", async () => {
+    const { server, accessA } = pinWorld();
+    const keychain = fakeStorage();
+    const first = launch(server, keychain);
+    await first.session.restore();
+    await first.session.adopt(tokens(1, { accessToken: accessA }));
+    expect(await savePin(first.api, PIN_A)).toEqual({ ready: true, enabled: true });
+    await first.signOut();
+
+    const signedIn = await first.pinSignIn("a@example.test", PIN_A);
+    await first.session.adopt(signedIn);
+    expect(first.session.getSnapshot()).toEqual({ status: "signedIn", userId: "user-a" });
+
+    const second = launch(server, keychain);
+    await second.session.restore();
+    expect(second.session.getSnapshot()).toEqual({ status: "signedIn", userId: "user-a" });
+    const { me } = await second.openCellar("user-a");
+    expect(me).toMatchObject({ userId: "user-a", households: [{ name: "Household A" }] });
+    expect(second.refresh).not.toHaveBeenCalled();
+  });
+
+  it("after A signs out, B signs in with B's PIN and holds nothing of A: no answer, no PIN status, no PIN", async () => {
+    const { server, accessA, accessB } = pinWorld();
+    const keychain = fakeStorage();
+    const app = launch(server, keychain);
+    await app.session.restore();
+    await app.session.adopt(tokens(1, { accessToken: accessA }));
+    await savePin(app.api, PIN_A);
+    await app.openCellar("user-a");
+    expect(await app.openSecurity("user-a")).toEqual({ ready: true, enabled: true });
+    expect(app.queryClient.getQueryData(pinKey("user-a"))).toBeDefined();
+
+    // B has a PIN of their own (set earlier, on another phone).
+    const other = launch(server, fakeStorage());
+    await other.session.restore();
+    await other.session.adopt(tokens(5, { accessToken: accessB, userId: "user-b" }));
+    await savePin(other.api, PIN_B);
+
+    await app.signOut();
+    expect(keychain.items.size).toBe(0);
+    expect(app.queryClient.getQueryCache().getAll()).toEqual([]);
+
+    await expect(app.pinSignIn("b@example.test", PIN_A)).rejects.toMatchObject({
+      failure: "PIN_INVALID",
+    });
+    await app.session.adopt(await app.pinSignIn("b@example.test", PIN_B));
+    expect(app.session.getSnapshot()).toEqual({ status: "signedIn", userId: "user-b" });
+    await app.openCellar("user-b");
+    expect(await app.openSecurity("user-b")).toEqual({ ready: true, enabled: true });
+
+    const held = everything(app);
+    for (const trace of ["user-a", "Household A", "Cuvée Alpha", "Rack A", accessA, PIN_A, PIN_B])
+      expect(held).not.toContain(trace);
+    // The PIN is in no Keychain item, and in no request but setting it (with the bearer) and signing in with it
+    // (with the native header and no bearer).
+    expect([...keychain.items.values()].join()).not.toMatch(new RegExp(`${PIN_A}|${PIN_B}`));
+    const withPin = app.network.mock.calls
+      .filter(([, init]) => new RegExp(`${PIN_A}|${PIN_B}`).test(String(init.body ?? "")))
+      .map(([url, init]) => {
+        const headers = init.headers as Record<string, string>;
+        return [url, init.method, headers.authorization ?? null, headers["x-cellr-client"] ?? null];
+      });
+    expect(withPin).toEqual([
+      [`${BASE}/api/v1/me/pin`, "PUT", `Bearer ${accessA}`, null],
+      [`${BASE}/api/v1/auth/pin`, "POST", null, "native"],
+      [`${BASE}/api/v1/auth/pin`, "POST", null, "native"],
+    ]);
   });
 });
