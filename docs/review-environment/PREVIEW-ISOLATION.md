@@ -171,7 +171,7 @@ both together when a feature is released, or a review judges an app that product
 
 Who runs CELLR, as the public privacy, terms and support pages name them, is no secret either and is the same in both:
 `CELLR_LEGAL_NAME` and `CELLR_CONTACT_EMAIL` (required: without either the pages say they are a draft and are not
-indexed), and the optional `CELLR_LEGAL_ADDRESS` and `CELLR_LEGAL_REGISTRATION` (left out of the pages when unset).
+indexed), and the optional `CELLR_LEGAL_REGISTRATION` (left out of the pages when unset).
 A preview without them shows the draft pages, which is harmless.
 
 A feature that is being _tried_ before release gets its switch on one branch only (a branch-scoped Preview value), as

@@ -1,7 +1,8 @@
 import { expect, test } from "@playwright/test";
 
 // WP2: the privacy policy, terms and support page are public, in Dutch and English, and say they are a draft (and
-// are not indexed) while who runs CELLR is not configured, as on the test servers. No postal address is set there.
+// are not indexed) while who runs CELLR is not configured, as on the test servers. Only the name and
+// the contact e-mail are shown publicly: never a postal address.
 const PAGES = [
   { path: "/privacy", en: "Privacy policy", nl: "Privacybeleid" },
   { path: "/terms", en: "Terms of use", nl: "Gebruiksvoorwaarden" },
@@ -20,7 +21,7 @@ for (const p of PAGES) {
       await expect(page.getByTestId("legal-draft")).toBeVisible();
       await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
       await expect(page.locator("article")).toHaveAttribute("lang", lang);
-      // the postal address is optional: when it is not set there is no address line, not even an empty one
+      // no address line at all, not even an empty one
       await expect(page.locator("dt", { hasText: /^(Address|Adres)$/ })).toHaveCount(0);
     }
   });

@@ -5,10 +5,12 @@ import { isLocale, LOCALES, type Locale } from "@/i18n/config";
 import { PageHeader } from "@/ui/page-header";
 import { LEGAL_DOCS, LEGAL_PATHS, LEGAL_TEXT_DATE, parseLegalBody, type LegalDoc } from "./body";
 
-/** Who runs CELLR, as the page (app/) reads it from the server's environment. */
+/**
+ * Who runs CELLR, as the page (app/) reads it from the server's environment: only the name and the contact e-mail
+ * are shown publicly (and a registration number once there is one); never a postal address or a phone number.
+ */
 export interface LegalWho {
   name: string | null;
-  address: string | null;
   email: string | null;
   registration: string | null;
   /** True while a required detail (the name or the e-mail address) is missing. */
@@ -97,13 +99,6 @@ export async function LegalPage({
         <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-small text-ink-2">
           <dt className="text-ink-3">{t("common.nameLabel")}</dt>
           <dd>{who.name ?? missing}</dd>
-          {/* optional: without one there is no address line at all, so nothing suggests that one is shown */}
-          {who.address && (
-            <>
-              <dt className="text-ink-3">{t("common.addressLabel")}</dt>
-              <dd className="whitespace-pre-line">{who.address}</dd>
-            </>
-          )}
           <dt className="text-ink-3">{t("common.emailLabel")}</dt>
           <dd>
             {who.email ? (

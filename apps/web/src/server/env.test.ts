@@ -78,9 +78,8 @@ describe("getSommelierParts (CELLR_SOMMELIER)", () => {
 });
 
 describe("getLegalIdentity (who runs CELLR, for the legal pages)", () => {
-  const set = (name?: string, address?: string, email?: string, registration?: string) => {
+  const set = (name?: string, email?: string, registration?: string) => {
     vi.stubEnv("CELLR_LEGAL_NAME", name);
-    vi.stubEnv("CELLR_LEGAL_ADDRESS", address);
     vi.stubEnv("CELLR_CONTACT_EMAIL", email);
     vi.stubEnv("CELLR_LEGAL_REGISTRATION", registration);
   };
@@ -90,43 +89,42 @@ describe("getLegalIdentity (who runs CELLR, for the legal pages)", () => {
     const { getLegalIdentity } = await load();
     expect(getLegalIdentity()).toEqual({
       name: null,
-      address: null,
       email: null,
       registration: null,
       draft: true,
     });
   });
 
-  it("the name and the e-mail address: no longer a draft (address and registration are optional)", async () => {
-    set(" Example Owner ", "  ", "help@example.test");
+  it("the name and the e-mail address: no longer a draft (the registration number is optional)", async () => {
+    set(" Example Owner ", "help@example.test", "  ");
     const { getLegalIdentity } = await load();
     expect(getLegalIdentity()).toEqual({
       name: "Example Owner",
-      address: null,
       email: "help@example.test",
       registration: null,
       draft: false,
     });
   });
 
-  it("an address, when set, is read with its line breaks", async () => {
-    set(" Example Owner ", "Street 1\\n1000 AA Town", "help@example.test");
+  it("no postal address and no phone number: none is read, whatever the environment holds", async () => {
+    set("Example Owner", "help@example.test");
+    vi.stubEnv("CELLR_LEGAL_ADDRESS", "Street 1");
+    vi.stubEnv("CELLR_LEGAL_PHONE", "+00 000 000");
     const { getLegalIdentity } = await load();
-    expect(getLegalIdentity()).toMatchObject({
-      name: "Example Owner",
-      address: "Street 1\n1000 AA Town", // a written "\n" is a line break
-      email: "help@example.test",
-      registration: null,
-      draft: false,
-    });
+    expect(Object.keys(getLegalIdentity()).sort()).toEqual([
+      "draft",
+      "email",
+      "name",
+      "registration",
+    ]);
   });
 
   it.each([
-    ["the name", [undefined, "Street 1", "help@example.test"]],
-    ["the e-mail address", ["Example Owner", "Street 1", undefined]],
-    ["a valid e-mail address", ["Example Owner", "Street 1", "not an address"]],
-  ] as const)("without %s: still a draft", async (_, [name, address, email]) => {
-    set(name, address, email);
+    ["the name", [undefined, "help@example.test"]],
+    ["the e-mail address", ["Example Owner", undefined]],
+    ["a valid e-mail address", ["Example Owner", "not an address"]],
+  ] as const)("without %s: still a draft", async (_, [name, email]) => {
+    set(name, email);
     const { getLegalIdentity } = await load();
     expect(getLegalIdentity().draft).toBe(true);
   });

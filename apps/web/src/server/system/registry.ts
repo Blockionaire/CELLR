@@ -67,15 +67,9 @@ const components = [
       W + "ui/providers.tsx",
     ],
     // who runs CELLR, shown on the public privacy, terms and support pages (features/legal/); while the name or
-    // the contact e-mail is missing those pages say they are a draft and are not indexed (address and
-    // registration are optional, and left out when unset)
-    env: [
-      "DESIGN_GALLERY",
-      "CELLR_LEGAL_NAME",
-      "CELLR_LEGAL_ADDRESS",
-      "CELLR_CONTACT_EMAIL",
-      "CELLR_LEGAL_REGISTRATION",
-    ],
+    // the contact e-mail is missing those pages say they are a draft and are not indexed (the registration
+    // number is optional, and left out when unset); no postal address or phone number is shown
+    env: ["DESIGN_GALLERY", "CELLR_LEGAL_NAME", "CELLR_CONTACT_EMAIL", "CELLR_LEGAL_REGISTRATION"],
     // a plain link on the ratings page (the X-Wines paper's DOI); nothing is fetched from it
     hosts: ["doi.org"],
     packages: ["@tanstack/react-query", "three", "@react-three/fiber", "tesseract.js"],

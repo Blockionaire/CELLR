@@ -3364,7 +3364,6 @@
       "updated": "Last changed {date}",
       "contactTitle": "Who runs CELLR",
       "nameLabel": "Name",
-      "addressLabel": "Address",
       "emailLabel": "E-mail",
       "registrationLabel": "Registration number",
       "missing": "not filled in yet"
