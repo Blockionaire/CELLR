@@ -229,7 +229,7 @@ test("a household's own wine gets its own 2D bottle, seen only by that household
   expect(served.status()).toBe(200);
   expect(served.headers()["content-type"]).toBe("image/png");
   // a household's own picture is never kept by the browser
-  expect(served.headers()["cache-control"]).toBe("no-store");
+  expect(served.headers()["cache-control"]).toBe("private, no-store");
   await page.goto(`/cellar/${vintageId}`);
   await expect(page.getByTestId("bottle-portrait")).toHaveAttribute("data-label", "art");
 

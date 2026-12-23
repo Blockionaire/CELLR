@@ -1,0 +1,158 @@
+import { formatVintage } from "@cellr/domain";
+import { Image } from "expo-image";
+import { useState } from "react";
+import { View, type StyleProp, type ViewStyle } from "react-native";
+import { BOTTLE_ASPECT, BottleGlyph, labelMark, useStage } from "../../ui/bottle";
+import { Glow } from "../../ui/glow";
+import { useReducedMotion } from "../../ui/motion";
+import { makeStyles, useTheme } from "../../ui/theme";
+import { pictureSource } from "./image-source";
+import type { PictureWine } from "./picture";
+
+/**
+ * A bottle standing on the page, no box around it: the web's BottlePortrait
+ * (apps/web/src/features/cellar/bottle-portrait.tsx). The library's finished bottle picture when the wine has one,
+ * else CELLR's bottle typeset from the producer, in a soft pool of its kind's colour. `lit` adds, on Noir only, the
+ * light behind it that keeps dark glass readable on a dark page. `pool: false` leaves the pool out (on the hero,
+ * which brings its own candlelight).
+ *
+ * With `printAlt`, the household's own label photo (when the wine has one and no bottle picture) leans against the
+ * bottle as a print, as on the web; then the photo is content and VoiceOver reads `printAlt`. Otherwise the portrait
+ * is decoration: the name is written beside it. Not taken over: the web wraps a straightened label onto the drawn
+ * bottle; the app leans it against the bottle instead.
+ */
+export function BottlePortrait({
+  wine,
+  height,
+  width,
+  base,
+  accessToken,
+  lit = false,
+  pool = true,
+  printAlt,
+  style,
+}: {
+  wine: PictureWine & { producer: string; wineName: string };
+  /** The bottle's height in points. */
+  height: number;
+  /** The box's width; by default as wide as the bottle. */
+  width?: number;
+  base: string;
+  accessToken: string | null;
+  lit?: boolean;
+  pool?: boolean;
+  printAlt?: string | undefined;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const { colors } = useTheme();
+  const styles = useStyles();
+  const tint = useStage(wine.type);
+  const reduced = useReducedMotion();
+  const [failed, setFailed] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState<string | null>(null);
+  // only the bottle picture stands in for the drawn bottle: a label photo is a print, not a bottle
+  const source = wine.art
+    ? pictureSource({ image: null, art: wine.art }, "thumb", base, accessToken)
+    : null;
+  const showing = source !== null && failed !== source.cacheKey;
+  const aspect = source?.aspect ?? BOTTLE_ASPECT;
+  const box = width ?? Math.max(height * aspect, height * BOTTLE_ASPECT);
+  const print =
+    printAlt && !wine.art && wine.image
+      ? pictureSource({ image: wine.image, art: null }, "thumb", base, accessToken)
+      : null;
+  return (
+    <View
+      accessibilityElementsHidden={!print}
+      importantForAccessibility={print ? "auto" : "no-hide-descendants"}
+      pointerEvents="none"
+      style={[styles.box, { width: box, height }, style]}
+    >
+      {pool ? (
+        <Glow
+          stops={[
+            { offset: 0, color: tint },
+            { offset: 1, color: tint, opacity: 0 },
+          ]}
+          style={{
+            left: -box * 0.18,
+            right: -box * 0.18,
+            top: height * 0.08,
+            bottom: -height * 0.04,
+          }}
+        />
+      ) : null}
+      {lit ? (
+        <Glow
+          stops={[
+            { offset: 0, color: colors.bottleHalo },
+            { offset: 1, color: colors.bottleHalo, opacity: 0 },
+          ]}
+          style={{ left: -box * 0.12, right: -box * 0.12, top: height * 0.04 }}
+        />
+      ) : null}
+      {showing && loaded === source.cacheKey ? null : (
+        <View style={print ? { transform: [{ translateX: -box * 0.3 }] } : null}>
+          <BottleGlyph
+            height={height}
+            mark={labelMark(wine.producer, wine.wineName)}
+            type={wine.type}
+            year={formatVintage(wine.year)}
+          />
+        </View>
+      )}
+      {showing ? (
+        <Image
+          cachePolicy="memory-disk"
+          contentFit="contain"
+          onError={() => setFailed(source.cacheKey)}
+          onLoad={() => setLoaded(source.cacheKey)}
+          recyclingKey={source.cacheKey}
+          source={{ uri: source.uri, headers: source.headers, cacheKey: source.cacheKey }}
+          style={{ position: "absolute", bottom: 0, width: box, height }}
+          transition={reduced ? 0 : 220}
+        />
+      ) : null}
+      {print ? (
+        <View
+          accessibilityLabel={printAlt}
+          accessibilityRole="image"
+          accessible
+          style={[styles.print, { width: box * 0.46 }]}
+        >
+          <Image
+            accessibilityIgnoresInvertColors
+            cachePolicy="memory-disk"
+            contentFit="cover"
+            recyclingKey={print.cacheKey}
+            source={{ uri: print.uri, headers: print.headers, cacheKey: print.cacheKey }}
+            style={[
+              styles.printImage,
+              print.blurColor ? { backgroundColor: print.blurColor } : null,
+            ]}
+            transition={reduced ? 0 : 150}
+          />
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+const useStyles = makeStyles(() => ({
+  box: { alignItems: "center", justifyContent: "flex-end" },
+  // the web's print: a photo on paper, leaning against the bottle (rotate 4°, bottom right)
+  print: {
+    position: "absolute",
+    bottom: "4%",
+    right: "-4%",
+    padding: 3,
+    borderRadius: 5,
+    backgroundColor: "#f4eee2",
+    transform: [{ rotate: "4deg" }],
+    shadowColor: "#000",
+    shadowOpacity: 0.18,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 6 },
+  },
+  printImage: { width: "100%", aspectRatio: 4 / 5, borderRadius: 3 },
+}));

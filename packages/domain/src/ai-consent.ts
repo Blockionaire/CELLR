@@ -1,0 +1,153 @@
+import { z } from "zod";
+
+/**
+ * A person's consent to send data to the AI provider, per purpose (native app plan, WP3). Stored per person by the
+ * server (migration 20270101000082), never shared with the household, and withdrawable at any time. Without a
+ * current consent for its purpose, the server makes no AI call for that person (server/ai/consent.ts).
+ *
+ * Each purpose has its own consent text and version. The person agrees to one version of a text. When a text changes
+ * in a way that needs asking again (another provider, more data sent, another use), bump that purpose's version:
+ * everyone who agreed to an older version is then asked again, because their consent is no longer `current`. A
+ * correction of wording that changes nothing for the person keeps the version. A client shows the text that belongs
+ * to the version it sends (the web: messages `aiConsent.<purpose>`), and sends the version it actually showed.
+ *
+ * - `wine`, version "wine-2026-12-22": wine recognition and wine information. Sent to OpenAI: a label photo taken or
+ *   chosen for a scan; the photo of a bottle in a shop for a purchase check; and, for a wine profile or a value
+ *   estimate, the wine's producer, name, vintage, type, region, country and appellation, with the currency and, for
+ *   a profile that only the household sees, the average price the household paid per bottle. For a profile and a
+ *   value estimate the provider also searches the web. (Label text read on the device goes only to CELLR's own
+ *   server, for a lookup in its wine list, and needs no consent.)
+ * - `sommelier`, version "sommelier-2026-12-22": the Sommelier. Sent to OpenAI: the person's questions and the
+ *   conversation, the household's cellar (wines, vintages, how many bottles, ratings and favourites, where they are
+ *   stored, when to drink them, bottles kept for an occasion), the person's taste summary from their ratings and
+ *   what they said they like, and what the person adds (a budget, guests, a menu). No prices paid.
+ */
+export const AI_CONSENT_PURPOSES = ["wine", "sommelier"] as const;
+export type AiConsentPurpose = (typeof AI_CONSENT_PURPOSES)[number];
+
+export const AI_CONSENT_VERSIONS: Readonly<Record<AiConsentPurpose, string>> = {
+  wine: "wine-2026-12-22",
+  sommelier: "sommelier-2026-12-22",
+};
+
+/** Same rule as the database's check on ai_consents.text_version. */
+export const AI_CONSENT_VERSION_PATTERN = /^[a-z0-9][a-z0-9.-]{0,31}$/;
+
+/** What is stored for a person and purpose. There is no record when they were never asked. */
+export interface AiConsentRecord {
+  purpose: AiConsentPurpose;
+  /** The text they agreed to; null when they withdrew without ever agreeing. */
+  version: string | null;
+  givenAt: string | null;
+  withdrawnAt: string | null;
+  /** Moves on with every change of the record (migration 0082). */
+  revision: number;
+}
+
+/** What GET /me returns about one purpose of the person's AI consent. */
+export interface AiConsentView {
+  purpose: AiConsentPurpose;
+  /** True only when the person agreed to the current text and has not withdrawn: the server may send data. */
+  current: boolean;
+  /** "none": never asked. "given": agreed to the current text. "outdated": agreed to an older text. */
+  status: "none" | "given" | "withdrawn" | "outdated";
+  /** The text version they agreed to (also after withdrawing), or null. */
+  version: string | null;
+  givenAt: string | null;
+  withdrawnAt: string | null;
+  /** The version a new consent must name: the text a client shows before it asks. */
+  requiredVersion: string;
+  /**
+   * The record's revision (0: no record yet). A consent sends back the revision the person saw; the server keeps it
+   * only while that is still the revision, so a consent that arrives late cannot undo a withdrawal.
+   */
+  revision: number;
+  /**
+   * The database's consent generation when this was read (migration 0082), the same for every purpose; null when the
+   * server cannot record a consent yet. A consent sends it back with the revision: after a backup is restored it
+   * changes, and every consent read before is refused (409), even one naming a revision that matches again.
+   */
+  generation: string | null;
+}
+
+export type AiConsents = Readonly<Record<AiConsentPurpose, AiConsentView>>;
+
+export function aiConsentView(
+  purpose: AiConsentPurpose,
+  record: AiConsentRecord | null,
+  {
+    generation = null,
+    requiredVersion = AI_CONSENT_VERSIONS[purpose],
+  }: { generation?: string | null; requiredVersion?: string } = {},
+): AiConsentView {
+  const base = { purpose, requiredVersion, generation };
+  if (!record)
+    return {
+      ...base,
+      current: false,
+      status: "none",
+      version: null,
+      givenAt: null,
+      withdrawnAt: null,
+      revision: 0,
+    };
+  const status =
+    record.withdrawnAt || record.version === null
+      ? "withdrawn"
+      : record.version === requiredVersion
+        ? "given"
+        : "outdated";
+  return {
+    ...base,
+    current: status === "given",
+    status,
+    version: record.version,
+    givenAt: record.givenAt,
+    withdrawnAt: record.withdrawnAt,
+    revision: record.revision,
+  };
+}
+
+/** Every purpose's view from a person's records (a purpose without one: never asked). */
+export function aiConsentViews(
+  records: readonly AiConsentRecord[],
+  generation: string | null = null,
+): AiConsents {
+  const of = (purpose: AiConsentPurpose) =>
+    aiConsentView(purpose, records.find((r) => r.purpose === purpose) ?? null, { generation });
+  return { wine: of("wine"), sommelier: of("sommelier") };
+}
+
+/** True when the person's stored record covers sending data for this purpose now. */
+export function hasCurrentAiConsent(
+  purpose: AiConsentPurpose,
+  record: AiConsentRecord | null,
+): boolean {
+  return aiConsentView(purpose, record).current;
+}
+
+/**
+ * `PATCH /me { aiConsent }`, on its own (no other field in the same request). Both forms name `userId`: the person
+ * the screen showed (GET /me `userId`). A request whose session is someone else (a tab still showing the person who
+ * was signed in before) is refused with 409 and changes nothing.
+ * - `{ purpose, given: true, version, revision, generation, userId }` agrees to the text of `version`, as shown to
+ *   the person, who saw the record at `revision` in `generation` (GET /me; revision 0 when there was none). Kept
+ *   only while all three are still current, else 409.
+ * - `{ purpose, given: false, userId }` withdraws. Always kept, also twice, and also when nothing was given yet.
+ */
+export const AiConsentChangeSchema = z.discriminatedUnion("given", [
+  z
+    .object({
+      purpose: z.enum(AI_CONSENT_PURPOSES),
+      given: z.literal(true),
+      version: z.string().regex(AI_CONSENT_VERSION_PATTERN),
+      revision: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+      generation: z.uuid(),
+      userId: z.uuid(),
+    })
+    .strict(),
+  z
+    .object({ purpose: z.enum(AI_CONSENT_PURPOSES), given: z.literal(false), userId: z.uuid() })
+    .strict(),
+]);
+export type AiConsentChange = z.infer<typeof AiConsentChangeSchema>;
