@@ -472,10 +472,13 @@ export function servicesFor(ctx: RequestContext) {
     }),
     pin: {
       status: () => pinStatus(ctx.userId, signIn),
-      /** Only with a recent email code (`setPin`): REAUTH_REQUIRED otherwise. */
+      /**
+       * Only with a recent email code (`setPin`): REAUTH_REQUIRED otherwise. The change used that code's proof up
+       * (migration 0083: one proof, one change), so another change asks for a code first: `confirmed` false.
+       */
       set: async (pin: string) => {
         await setPin(ctx.userId, pin, signIn);
-        return { ready: true, enabled: true, confirmed: true };
+        return { ready: true, enabled: true, confirmed: false };
       },
       /** No email code needed: removing only takes a way in away, and the email code always remains. */
       remove: async () => {
