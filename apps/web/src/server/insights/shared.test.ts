@@ -9,6 +9,7 @@ import {
 import type { LlmProvider } from "@/server/ai";
 import type { GenerateObjectRequest } from "@/server/ai/types";
 import { createInsightsService } from "./service";
+import { memorySpendClaims } from "./spend-claims.testkit";
 import type { InsightRow, InsightsRepository } from "./types";
 
 vi.mock("server-only", () => ({}));
@@ -61,7 +62,7 @@ function world(
     limitedFor?: string[];
     /** Claims cannot be given back (an older database): they only expire. */
     noRelease?: boolean;
-    /** The claim call itself fails for these households (a transient database error): they go ahead unclaimed. */
+    /** The claim call itself fails for these households (a transient database error): they may not spend. */
     claimErrorFor?: string[];
     /** Giving a claim back fails (a transient database error): the claim is left to expire. */
     releaseFails?: boolean;
@@ -82,8 +83,13 @@ function world(
   const calls: GenerateObjectRequest<unknown>[] = [];
   const usage: Array<{ householdId: string | null }> = [];
   let spent = 0;
+  const spend = memorySpendClaims();
 
-  function household(id: string, locale = "en") {
+  function household(
+    id: string,
+    locale = "en",
+    hooks: { beforeSharedClaim?: () => Promise<void> } = {},
+  ) {
     const repo = {
       getInsight: async (h: string, v: string) => ({ row: privateRows.get(`${h}:${v}`) ?? null }),
       saveInsight: async (
@@ -153,6 +159,7 @@ function world(
         }) as unknown as VintageDetail,
       locale: async () => locale,
       llm,
+      spendClaims: spend.claims,
       spend: async () => {
         if (options.limitedFor?.includes(id)) throw new DomainError("RATE_LIMITED");
         spent += 1;
@@ -161,6 +168,7 @@ function world(
       ...(options.claims
         ? {
             claimShared: async (vintageId: string, language: string) => {
+              await hooks.beforeSharedClaim?.();
               if (options.claims === "down") throw new Error("database unavailable");
               if (options.claimErrorFor?.includes(id)) throw new Error("connection reset");
               const key = `${vintageId}:${language}`;
@@ -203,6 +211,8 @@ function world(
     calls,
     usage,
     spent: () => spent,
+    /** The households' own spend claims (0087). */
+    spend,
     claimed,
     released,
     /** The claim's time has passed: whoever asks next takes it over. */
@@ -354,6 +364,7 @@ describe("research a wine once, reuse it in every household", () => {
         }) as unknown as VintageDetail,
       locale: async () => "en",
       llm: null,
+      spendClaims: memorySpendClaims().claims,
       spend: async () => {
         throw new Error("a reused profile must not spend");
       },
@@ -466,13 +477,37 @@ describe("two households ask for the same uncached vintage at the same moment (W
     expect(w.claimed.size).toBe(0);
   });
 
-  it("a claim nobody gives back (its request died): the wait is bounded by one research timeout", async () => {
+  it("a claim nobody gives back (its request died): the wait is bounded, and running out of it pays nothing", async () => {
     const w = world({ claims: "on", noRelease: true });
     w.claimed.set("v2019:en", "token-of-a-request-that-died");
-    const b = await w.household("B").generate("v2019");
+    await expect(w.household("B").generate("v2019")).rejects.toMatchObject({
+      code: "AI_UNAVAILABLE",
+      retryable: true,
+      message: "This is already being looked up. Look again in a minute.",
+    });
     expect(w.sleeps.reduce((x, y) => x + y, 0)).toBe(60_000);
-    expect(w.calls).toHaveLength(1);
-    expect(b.insight?.output.summary).toContain("Pavillon Rouge");
+    expect(w.calls).toHaveLength(0);
+    expect(w.spent()).toBe(0);
+    expect(w.spend.held.size).toBe(0); // B's own claim is given back all the same
+  });
+
+  it("the holder published between the look and the claim: the profile is read again, not paid for again", async () => {
+    const w = world({ claims: "on" });
+    // A's whole research happens after B looked at the shared cache and before B's claim is granted.
+    let once = false;
+    const b = w.household("B", "en", {
+      beforeSharedClaim: async () => {
+        if (once) return;
+        once = true;
+        await w.household("A").generate("v2019");
+      },
+    });
+    const view = await b.generate("v2019");
+    expect(view.insight?.output.summary).toContain("Pavillon Rouge");
+    expect(w.calls).toHaveLength(1); // A's
+    expect(w.spent()).toBe(1);
+    expect(w.privateRows.get("B:v2019")?.cacheResult).toBe("hit");
+    expect(w.claimed.size).toBe(0);
   });
 
   it("a slow request whose claim was taken over does not give back the new owner's claim", async () => {
@@ -504,26 +539,27 @@ describe("two households ask for the same uncached vintage at the same moment (W
     expect(w.claimed.size).toBe(0);
   });
 
-  it("a request whose claim call failed goes ahead unclaimed and never gives back another request's claim", async () => {
+  it("a request whose claim call failed spends nothing and never gives back another request's claim", async () => {
     const w = world({ claims: "on", claimErrorFor: ["B"] });
     w.holdResearch();
     const a = w.household("A").generate("v2019"); // A holds the claim
     await tick();
     await tick();
     const tokenA = w.claimed.get("v2019:en");
-    const b = w.household("B").generate("v2019"); // B's claim call fails: it researches without a claim
-    await tick();
-    await tick();
-    expect(w.calls).toHaveLength(2);
+    await expect(w.household("B").generate("v2019")).rejects.toMatchObject({
+      code: "AI_UNAVAILABLE",
+      retryable: true,
+    });
+    expect(w.calls).toHaveLength(1);
     expect(w.claimed.get("v2019:en")).toBe(tokenA); // A's claim is untouched
     const c = w.household("C").generate("v2019"); // C still sees A's claim and waits
     await tick();
     await tick();
-    expect(w.calls).toHaveLength(2);
+    expect(w.calls).toHaveLength(1);
     w.release();
-    await Promise.all([a, b, c]);
+    await Promise.all([a, c]);
     expect(w.released).toEqual([tokenA]); // B held nothing, so it gave nothing back
-    expect(w.calls).toHaveLength(2);
+    expect(w.calls).toHaveLength(1);
     expect(w.privateRows.get("C:v2019")?.cacheResult).toBe("hit");
   });
 
@@ -563,11 +599,25 @@ describe("two households ask for the same uncached vintage at the same moment (W
     await Promise.all(all);
   });
 
-  it("a claim that cannot be taken changes nothing: research goes ahead as before", async () => {
+  it("a claim that cannot be asked: nothing is spent and nothing is waited for", async () => {
     const w = world({ claims: "down" });
-    await w.household("A").generate("v2019");
-    expect(w.calls).toHaveLength(1);
+    await expect(w.household("A").generate("v2019")).rejects.toMatchObject({
+      code: "AI_UNAVAILABLE",
+      retryable: true,
+    });
+    expect(w.calls).toHaveLength(0);
+    expect(w.spent()).toBe(0);
     expect(w.sleeps).toEqual([]);
+    expect(w.spend.held.size).toBe(0);
+  });
+
+  it("the shared cache cannot be read: the claim is asked all the same, so two households still pay once at a time", async () => {
+    const w = world({ claims: "on", sharedDown: true });
+    w.claimed.set("v2019:en", "another-household");
+    await expect(w.household("B").generate("v2019")).rejects.toMatchObject({
+      code: "AI_UNAVAILABLE",
+    });
+    expect(w.calls).toHaveLength(0);
   });
 
   it("a profile that is already shared is reused without any claim or wait", async () => {

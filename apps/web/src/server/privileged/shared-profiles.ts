@@ -1,5 +1,5 @@
 import "server-only";
-import type { InsightOutput, ProfileLanguage } from "@cellr/domain";
+import { DomainError, type InsightOutput, type ProfileLanguage } from "@cellr/domain";
 import { logError } from "@/server/log";
 import { createServiceClient } from "./client";
 
@@ -40,37 +40,42 @@ export async function publishSharedProfile(entry: {
 export interface ResearchClaim {
   /** True: research now. False: another request holds the claim; wait for its profile. */
   mine: boolean;
-  /** The proof of holding the claim; null when nothing was claimed (nothing to share, or the claim could not be asked). */
+  /** The proof of holding the claim; null when nothing was claimed (there is nothing to share). */
   token: string | null;
 }
 
-const GO_AHEAD: ResearchClaim = { mine: true, token: null };
+/**
+ * How long the claim lasts, in seconds: as long as the household's own claim (0087), which is taken first and within
+ * which all research is done, so this one never expires while its holder is paying.
+ */
+const CLAIM_SECONDS = 300;
+
+const cannotAsk = () => new DomainError("AI_UNAVAILABLE", undefined, { retryable: true });
 
 /**
  * Says "this vintage is being researched in this language now" (public.claim_shared_profile_research). `mine` with
- * a token: this request holds the claim and must give it back with that token. `mine` without a token: there is
- * nothing to share, or the claim cannot be asked (no service role, no database step, an error): everything works as
- * before, and nothing is given back. Not `mine`: another request claimed it moments ago; its profile is worth
- * waiting for instead of paying for the same research twice.
+ * a token: this request holds the claim and must give it back with that token. `mine` without a token: the database
+ * says there is nothing to share, and nothing is given back. Not `mine`: another request claimed it moments ago; its
+ * profile is worth waiting for instead of paying for the same research twice. It throws when the claim cannot be asked
+ * (no service role, an error): then nobody may spend.
  */
 export async function claimSharedProfileResearch(
   vintageId: string,
   language: ProfileLanguage,
 ): Promise<ResearchClaim> {
   const db = createServiceClient();
-  if (!db) return GO_AHEAD;
+  if (!db) throw cannotAsk();
   const { data, error } = await db.rpc("claim_shared_profile_research", {
     p_vintage_id: vintageId,
     p_language: language,
+    p_ttl_seconds: CLAIM_SECONDS,
   });
-  if (error) {
-    if (error.code !== "PGRST202" && error.code !== "42883")
-      logError("shared_profile_claim_failed", error);
-    return GO_AHEAD;
-  }
   const answer = data as { granted?: unknown; token?: unknown } | null;
-  if (!answer || typeof answer !== "object") return GO_AHEAD;
-  if (answer.granted === false) return { mine: false, token: null };
+  if (error || typeof answer?.granted !== "boolean") {
+    logError("shared_profile_claim_failed", error ?? new Error("unexpected answer"));
+    throw cannotAsk();
+  }
+  if (!answer.granted) return { mine: false, token: null };
   return { mine: true, token: typeof answer.token === "string" ? answer.token : null };
 }
 

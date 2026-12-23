@@ -8,6 +8,7 @@ import {
 } from "@cellr/domain";
 import type { AiResult, LlmProvider } from "@/server/ai";
 import { createInsightsService, type InsightsDeps } from "./service";
+import { memorySpendClaims } from "./spend-claims.testkit";
 import type { InsightsRepository } from "./types";
 
 vi.mock("server-only", () => ({}));
@@ -96,6 +97,7 @@ function setup(
     vintage: async () => detail,
     locale: async () => "nl",
     llm,
+    spendClaims: memorySpendClaims().claims,
     spend: async () => {},
     now: () => new Date("2026-12-20T12:00:00Z"),
     recordUsage: async (e) => void recorded.push(e.status),

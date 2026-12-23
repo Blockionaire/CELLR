@@ -1043,6 +1043,7 @@
       "alreadyRated": "You have already rated this bottle.",
       "lastOwner": "You're the last owner, and others are still here. Remove them first, or delete the household.",
       "noPrice": "No price with a trustworthy source was found.",
+      "beingAsked": "This is already being looked up. Look again in a minute.",
       "importUneven": "The import came out uneven, so it was taken back.",
       "notAllowed": "That isn't allowed.",
       "notReady": "This part isn't quite ready yet. Please try again later.",
