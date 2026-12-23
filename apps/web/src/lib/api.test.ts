@@ -3,6 +3,7 @@ import { ERROR_MESSAGES } from "@cellr/domain";
 import {
   api,
   ApiError,
+  bindClientHousehold,
   bindClientPerson,
   checkMessage,
   clientHeaders,
@@ -176,5 +177,74 @@ describe("errorMessage", () => {
       "T(errors.network)",
     );
     expect(errorMessage(new Error("boom"), t, ERROR_MESSAGES)).toBe("T(errors.INTERNAL)");
+  });
+});
+
+describe("the household a write is meant for (x-cellr-household, R-NAT-7)", () => {
+  const HOUSE = "6f1c2f5e-0c7a-4d43-9a54-1b2c3d4e5f60";
+  const sentHousehold = () =>
+    vi
+      .mocked(fetch)
+      .mock.calls.map(([, init]) => (init?.headers as Record<string, string>)["x-cellr-household"]);
+
+  it("names the household the screens show on every write into it, a photo and a new route too; never on a read or a write about the person", async () => {
+    respond(200, {});
+    await api.post("/bottles", {}); // nothing bound yet: as a client from before
+    const unbind = bindClientHousehold(
+      () => HOUSE,
+      () => {},
+    );
+    const form = new FormData();
+    form.set("photo", new Blob(["x"]));
+    await api.upload("/scans", form);
+    await api.patch("/bottles/b1", { action: "open" });
+    await api.put("/wines/w1/favorite", { favorite: true });
+    await api.delete("/wishlist/x1");
+    await api.post("/a-route-added-later", {});
+    await api.get("/cellar");
+    await api.patch("/me", { locale: "nl" });
+    await api.put("/households/active", { householdId: HOUSE });
+    await api.post("/feedback", { text: "x" });
+    unbind();
+    await api.post("/bottles", {});
+    expect(sentHousehold()).toEqual([
+      undefined,
+      HOUSE,
+      HOUSE,
+      HOUSE,
+      HOUSE,
+      HOUSE,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+  });
+
+  it("a refusal for another household is told, thrown with its code, and not retried; another conflict is not told", async () => {
+    const changed = vi.fn();
+    const unbind = bindClientHousehold(() => HOUSE, changed);
+    respond(409, {
+      error: {
+        code: "HOUSEHOLD_CHANGED",
+        message: ERROR_MESSAGES.HOUSEHOLD_CHANGED,
+        retryable: false,
+      },
+    });
+    const error = await api.post("/bottles", {}).catch((e: unknown) => e);
+    expect(error).toMatchObject({ code: "HOUSEHOLD_CHANGED", retryable: false });
+    expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
+    expect(changed).toHaveBeenCalledTimes(1);
+    respond(409, { error: { code: "CONFLICT", message: "That spot was just taken." } });
+    await api.post("/bottles", {}).catch(() => undefined);
+    expect(changed).toHaveBeenCalledTimes(1);
+    unbind();
+  });
+
+  it("its sentence is the translated one, never the server's English", () => {
+    const t = (key: string) => `t:${key}`;
+    const error = new ApiError("HOUSEHOLD_CHANGED", ERROR_MESSAGES.HOUSEHOLD_CHANGED, false);
+    expect(errorMessage(error, t as never, ERROR_MESSAGES)).toBe("t:errors.HOUSEHOLD_CHANGED");
   });
 });

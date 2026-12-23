@@ -30,6 +30,7 @@ export const ERROR_CODES = [
    * answer, a server error) the answer is INTERNAL, which promises nothing. Retryable.
    */
   "ACCOUNT_NOT_DELETED",
+  /**
    * A write into the household was meant for another household than the active one (switched on the web or another
    * device since the client last read GET /me): refused before anything was done (./client-household). Not
    * retryable as it is: the client reads GET /me again first.

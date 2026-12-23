@@ -116,6 +116,12 @@ export interface RequestOptions {
    * stops the request there (the work it was for has been cancelled). A request already sent is not called back.
    */
   beforeSend?: () => void;
+  /**
+   * The household this request is meant for (api/household-header.ts), when its work began earlier for a household of
+   * its own (a scan's steps: the household the scan was started in). Left out: the household the app's screens show
+   * when the request starts (`expectedHousehold`). Null: none is named.
+   */
+  household?: string | null;
 }
 
 export interface ApiClient {
@@ -227,11 +233,15 @@ export function createApiClient(options: {
    */
   onPersonChanged?: (userId: string | null) => void;
   /**
-   * The household the app believes is active (its latest `GET /me`), sent with every household write
-   * (api/household-header.ts). Undefined or null: not known, nothing is sent.
+   * The household the app's screens show (its latest `GET /me`), sent with every household write
+   * (api/household-header.ts): read once when a request starts, so its retry after a 401 names the same one.
+   * Undefined or null: not known, nothing is sent.
    */
   expectedHousehold?: () => string | null | undefined;
-  /** Told when the server refused a write for that reason, so the app fetches `GET /me` again. */
+  /**
+   * Called for each refusal of the household header (409 `HOUSEHOLD_CHANGED`): the runtime reads `GET /me` again
+   * (auth/person-recovery.ts). Nothing is resent.
+   */
   onHouseholdChanged?: () => void;
 }): ApiClient {
   const { baseUrl, session, onPersonChanged, expectedHousehold, onHouseholdChanged } = options;
@@ -262,6 +272,7 @@ export function createApiClient(options: {
     path: string,
     accessToken: string,
     payload: Payload,
+    household: string | null | undefined,
     outer?: AbortSignal,
   ): Promise<Answer> => {
     // From the same session state as the token, looked up by the token itself: a token and a person of two
@@ -274,7 +285,7 @@ export function createApiClient(options: {
       accept: "application/json",
       authorization: bearer(accessToken),
       ...CONSENT_AWARE,
-      ...householdHeader(method, path, expectedHousehold?.()),
+      ...householdHeader(method, path, household),
     };
     if (person !== null) headers[CLIENT_PERSON_HEADER] = person;
     if (payload.kind === "json") headers["content-type"] = "application/json";
@@ -331,17 +342,19 @@ export function createApiClient(options: {
       if (session.epoch() !== started) throw new SignedOutError();
     };
     stillOurs(); // work begun for a session that has ended since sends nothing
+    // the household this request is meant for, the same for its retry after a 401
+    const household = options.household !== undefined ? options.household : expectedHousehold?.();
     let accessToken = await token(() => session.accessToken());
     stillOurs();
     options.beforeSend?.();
-    let answer = await send(method, path, accessToken, payload, signal);
+    let answer = await send(method, path, accessToken, payload, household, signal);
     stillOurs(); // an answer (body included) for someone signed out since: not retried, not used
     if (answer.status === 401) {
       const rejected = accessToken;
       accessToken = await token(() => session.renew(rejected));
       stillOurs();
       options.beforeSend?.(); // cancelled while the token was renewed: no second request
-      answer = await send(method, path, accessToken, payload, signal);
+      answer = await send(method, path, accessToken, payload, household, signal);
       stillOurs();
     }
 

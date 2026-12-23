@@ -1,8 +1,10 @@
 import {
   AI_CONSENT_CLIENT_HEADER,
+  CLIENT_HOUSEHOLD_HEADER,
   CLIENT_PERSON_HEADER,
   knownMessage,
   parseRateLimitInfo,
+  sendsHousehold,
   type ErrorCode,
   type KnownKey,
   type RateLimitInfo,
@@ -68,6 +70,37 @@ export function bindClientPerson(person: () => string | null, otherPerson: () =>
 }
 
 /**
+ * Which household this tab's screens show, and what to do when the server says that is no longer the active one
+ * (packages/domain/src/client-household.ts, R-NAT-7). Bound by the signed-in layout to the household it rendered
+ * (ui/household-of-screens.tsx); until then (onboarding, the sign-in pages, the server) none is named.
+ */
+let householdOfScreens: () => string | null = () => null;
+let onOtherHousehold: () => void = () => {};
+
+/** Binds the household header to `household` and the 409 for another household to `changed`. Returns the unbinding. */
+export function bindClientHousehold(
+  household: () => string | null,
+  changed: () => void,
+): () => void {
+  householdOfScreens = household;
+  onOtherHousehold = changed;
+  return () => {
+    if (householdOfScreens !== household) return;
+    householdOfScreens = () => null;
+    onOtherHousehold = () => {};
+  };
+}
+
+/**
+ * The household header for a request: on every write that depends on the active household (the domain's rule, the
+ * same as the app's), the household the screens show. A new route is covered without doing anything.
+ */
+function householdHeaders(method: string, path: string): Record<string, string> {
+  const household = householdOfScreens();
+  return household && sendsHousehold(method, path) ? { [CLIENT_HOUSEHOLD_HEADER]: household } : {};
+}
+
+/**
  * The headers every request to `/api/v1` carries, for a call that cannot go through `api` (a download, a beacon):
  * this client asks for consent itself (AI_CONSENT_CLIENT_HEADER), and says whose screens it shows.
  */
@@ -97,7 +130,13 @@ async function request<T>(
   let response: Response;
   // this client asks for consent itself (the server may answer `reason: "consent"` and a 403 CONSENT_REQUIRED) and
   // says whose screens it shows (a 409 when that is no longer who is signed in): see clientHeaders
-  const sent: Record<string, string> = { ...headers, ...clientHeaders() };
+  // and, on a write into the household, which household its screen showed (a 409 when that is no longer the active
+  // one): see householdHeaders
+  const sent: Record<string, string> = {
+    ...headers,
+    ...clientHeaders(),
+    ...householdHeaders(method, path),
+  };
   try {
     const init: RequestInit = { method, credentials: "same-origin", headers: sent };
     if (signal) init.signal = signal;
@@ -129,6 +168,8 @@ async function request<T>(
       parseRateLimitInfo(error?.limit),
     );
     noticeOtherPerson(failure, sent[CLIENT_PERSON_HEADER]);
+    // the household changed elsewhere: the screens read it again; nothing is sent again by itself
+    if (sent[CLIENT_HOUSEHOLD_HEADER] && failure.code === "HOUSEHOLD_CHANGED") onOtherHousehold();
     throw failure;
   }
   return json as T;
