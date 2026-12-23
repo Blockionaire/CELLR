@@ -1,11 +1,21 @@
-import type {
-  AddBottlesResult,
-  CellarView,
-  Me,
-  RackUnit,
-  RackView,
-  ScanResult,
-  WineSummary,
+import {
+  slotsFor,
+  type AddBottlesResult,
+  type BottleView,
+  type CatalogSearchHit,
+  type CatalogSearchResponse,
+  type CellarView,
+  type HistoryView,
+  type HomeView,
+  type HouseholdSummary,
+  type Me,
+  type Reminder,
+  type RackUnit,
+  type RackView,
+  type ScanResult,
+  type TastingView,
+  type VintageDetail,
+  type WineSummary,
 } from "@cellr/domain";
 import type { Fetch } from "../api/client";
 import { jsonResponse } from "./fakes";
@@ -21,8 +31,25 @@ import { parseMultipart, partBytes } from "./parse-multipart";
  * - `POST /wines` answers the existing wine when the household already has it;
  * - `PATCH /bottles/:id { action: "move" }` answers a bottle already on that spot as it is, and 409 for a spot
  *   another bottle holds; `to` with no place takes it off its spot;
+ * - `POST /bottles` with a place: the first bottle on the spot asked for and the others on the next free ones
+ *   (`slotsFor`, the server's own rule), 409 when that spot is taken, never another spot instead;
+ * - `GET /catalog/search`: the household's wines and its `catalog` records whose producer and name hold the query,
+ *   or what `search` answers (a 429, `available: false`);
  * - the places (`/storage`): a name is unique in a household (409); only an empty place is deleted (409), and only by
- *   the household's owner (403); a place that is not there is 404.
+ *   the household's owner (403); a place that is not there is 404;
+ * - `PATCH /bottles/:id { action: "open" }` opens a bottle only while it is in the cellar (else 409, "That bottle has
+ *   already been opened."), and `{ action: "restore" }` answers a bottle that is in the cellar already as it is;
+ * - a tasting is one per person and bottle (`PUT` replaces it), only for an opened bottle; a favourite is per person;
+ * - households: a person may be signed in with none, and then every household route answers 404 "Create or join a
+ *   household first." (server/services.ts); `POST /households` makes a new one every time it is called (no key) and
+ *   makes it active when none is; `POST /households/join` answers a wrong, expired or used-up code alike
+ *   (INVITE_INVALID), answers a person who already belongs with that household without spending a use, and makes the
+ *   household active when none is; `PUT /households/active` only for a household of theirs; `GET /me` lists every
+ *   household the person is in, with their role in each, and an active household only while it is one of them;
+ * - `DELETE /me { email }` wants the account's own address (422), is refused while the person is the only owner of a
+ *   household others are still in (409, the server's sentence), and otherwise deletes the households only they were
+ *   in, leaves the others and ends every session of theirs (server/account/service.ts); `DELETE /households/:id` is
+ *   the owner's (403); `DELETE /households/:id/members/:userId` is leaving with my own id, else the owner's (403).
  *
  * So the tests prove what the CLIENT does (one key per add, kept across retries; the right routes; the bearer). That
  * the real server keeps these rules is proven by its own tests (server/cellar/service.test.ts,
@@ -37,6 +64,19 @@ export interface FakeBottle {
   locationId: string | null;
   row: number | null;
   col: number | null;
+  priceCents?: number | null;
+  purchasedAt?: string | null;
+  /** In the cellar unless set. */
+  status?: "in_cellar" | "opened";
+  openedAt?: string | null;
+}
+
+export interface FakeTasting {
+  userId: string;
+  bottleId: string;
+  score: number | null;
+  descriptors: TastingView["descriptors"];
+  note: string | null;
 }
 
 export interface FakeHousehold {
@@ -49,6 +89,23 @@ export interface FakeHousehold {
   adds: Map<string, { request: string; answer: AddBottlesResult }>;
   /** What the next photo is read as. */
   scan: (imageId: string) => Omit<ScanResult, "image">;
+  /** Records of external sources the search finds besides the household's wines. */
+  catalog: CatalogSearchHit[];
+  /** Answers a search instead of the default (a refusal, `available: false`); undefined: the default. */
+  search?: (query: string) => Response | CatalogSearchResponse | undefined;
+  tastings: FakeTasting[];
+  /** `${userId}:${wineId}` of every starred wine. */
+  favorites: Set<string>;
+  /** What `GET /reminders` answers. */
+  reminders: Reminder[];
+}
+
+/** An invite code of a household, as `create_invite` keeps it. */
+interface FakeInvite {
+  householdId: string;
+  uses: number;
+  maxUses: number;
+  expired: boolean;
 }
 
 export interface SentRequest {
@@ -93,8 +150,13 @@ export function fakeCellr() {
   const households = new Map<string, FakeHousehold>();
   /** access token → user id */
   const tokens = new Map<string, string>();
-  const members = new Map<string, string>(); // user id → household id
-  const roles = new Map<string, "owner" | "member">(); // user id → role in that household (owner unless set)
+  const members = new Map<string, string>(); // user id → the active household's id
+  const belongs = new Map<string, Set<string>>(); // user id → every household they are in
+  const names = new Map<string, string>(); // user id → display name
+  const invites = new Map<string, FakeInvite>(); // code → invite
+  const roles = new Map<string, "owner" | "member">(); // "user@household", or "user" for all → role (owner unless set)
+  const emails = new Map<string, string>(); // user id → e-mail address
+  const deletedUsers = new Set<string>();
   const requests: SentRequest[] = [];
   let next = 1;
   const id = (prefix: string) => `${prefix}-${next++}`;
@@ -107,6 +169,8 @@ export function fakeCellr() {
       bottles: [],
       units: [],
       adds: new Map(),
+      tastings: [],
+      favorites: new Set(),
       scan: () => ({
         outcome: "unread",
         facts: null,
@@ -114,6 +178,8 @@ export function fakeCellr() {
         reason: "ai-off",
         labelCorners: null,
       }),
+      catalog: [],
+      reminders: [],
     };
     households.set(h.id, h);
     return h;
@@ -121,10 +187,15 @@ export function fakeCellr() {
 
   const wineOf = (h: FakeHousehold, wineId: string) => h.wines.find((w) => w.id === wineId)!;
 
-  const cellar = (h: FakeHousehold): CellarView => {
+  const inCellar = (b: FakeBottle) => (b.status ?? "in_cellar") === "in_cellar";
+  const vintageOf = (b: Pick<FakeBottle, "wineId" | "year">) => `vintage-${b.wineId}:${b.year}`;
+  const labelOf = (h: FakeHousehold, locationId: string | null) =>
+    locationId === null ? null : (h.units.find((u) => u.id === locationId)?.label ?? null);
+
+  const cellar = (h: FakeHousehold, userId: string): CellarView => {
     type Item = CellarView["items"][number];
     const items = new Map<string, Item>();
-    for (const b of h.bottles) {
+    for (const b of h.bottles.filter(inCellar)) {
       const wine = wineOf(h, b.wineId);
       const key = `${b.wineId}:${b.year}`;
       const item: Item =
@@ -142,7 +213,7 @@ export function fakeCellr() {
           places: [],
           unplaced: 0,
           image: null,
-          favorite: false,
+          favorite: h.favorites.has(`${userId}:${wine.id}`),
           rating: null,
         } as unknown as Item);
       item.count += 1;
@@ -153,8 +224,89 @@ export function fakeCellr() {
       }
       items.set(key, item);
     }
-    return { items: [...items.values()], bottleCount: h.bottles.length };
+    return { items: [...items.values()], bottleCount: h.bottles.filter(inCellar).length };
   };
+
+  const bottleView = (h: FakeHousehold, b: FakeBottle): BottleView => ({
+    id: b.id,
+    status: b.status ?? "in_cellar",
+    locationId: b.locationId,
+    locationLabel: labelOf(h, b.locationId),
+    row: b.row,
+    col: b.col,
+    priceCents: b.priceCents ?? null,
+    currency: b.priceCents != null ? "EUR" : null,
+    purchasedAt: b.purchasedAt ?? null,
+    addedAt: "2026-12-01T10:00:00Z",
+    openedAt: b.openedAt ?? null,
+  });
+
+  const tastingView = (t: FakeTasting, vintageId: string, userId: string): TastingView => ({
+    id: `tasting-${t.userId}-${t.bottleId}`,
+    vintageId,
+    bottleId: t.bottleId,
+    userId: t.userId,
+    userName: null,
+    score: t.score,
+    descriptors: t.descriptors,
+    note: t.note,
+    tastedAt: "2026-12-02T20:00:00Z",
+    mine: t.userId === userId,
+  });
+
+  const vintage = (h: FakeHousehold, userId: string, vintageId: string): VintageDetail | null => {
+    const bottles = h.bottles.filter((b) => vintageOf(b) === vintageId);
+    const first = bottles[0];
+    if (!first) return null;
+    const wine = wineOf(h, first.wineId);
+    const ids = new Set(bottles.map((b) => b.id));
+    return {
+      vintageId,
+      drink: {
+        phase: "unknown",
+        from: null,
+        until: null,
+        urgency: 0,
+        yearsUntilOpen: null,
+        yearsLeft: null,
+        position: null,
+        source: "estimate",
+        reliable: false,
+        uncertain: false,
+      },
+      wine: { ...wine, appellation: null, favorite: h.favorites.has(`${userId}:${wine.id}`) },
+      year: first.year,
+      image: null,
+      backImage: null,
+      bottles: bottles.filter(inCellar).map((b) => bottleView(h, b)),
+      opened: bottles.filter((b) => !inCellar(b)).map((b) => bottleView(h, b)),
+      tastings: h.tastings
+        .filter((t) => ids.has(t.bottleId))
+        .map((t) => tastingView(t, vintageId, userId)),
+      averagePriceCents: null,
+      currency: null,
+    };
+  };
+
+  const history = (h: FakeHousehold, userId: string): HistoryView => ({
+    items: h.bottles
+      .filter((b) => !inCellar(b))
+      .map((b) => {
+        const wine = wineOf(h, b.wineId);
+        const mine = h.tastings.find((t) => t.userId === userId && t.bottleId === b.id);
+        return {
+          bottleId: b.id,
+          vintageId: vintageOf(b),
+          producer: wine.producer,
+          wineName: wine.name,
+          type: wine.type,
+          year: b.year,
+          status: "opened" as const,
+          at: b.openedAt ?? "2026-12-02T20:00:00Z",
+          myScore: mine?.score ?? null,
+        };
+      }),
+  });
 
   const racks = (h: FakeHousehold): RackView => ({
     units: h.units.map((u) => {
@@ -182,30 +334,276 @@ export function fakeCellr() {
     unplaced: [],
   });
 
-  const error = (status: number, code: string, message = "") =>
-    jsonResponse(status, { error: { code, message, retryable: status >= 500 } });
+  const error = (status: number, code: string, message = "", extra: Record<string, unknown> = {}) =>
+    jsonResponse(status, { error: { code, message, retryable: status >= 500, ...extra } });
 
-  function route(h: FakeHousehold, userId: string, method: string, path: string, body: unknown) {
-    if (method === "GET" && path === "/me") {
-      const me: Me = {
-        userId,
-        email: null,
-        displayName: null,
-        avatarUrl: null,
-        locale: "en",
-        activeHouseholdId: h.id,
-        households: [
-          {
-            id: h.id,
-            name: h.name,
-            role: roles.get(userId) ?? "owner",
-          } as Me["households"][number],
-        ],
-      };
-      return jsonResponse(200, me);
+  const roleIn = (userId: string, householdId: string) =>
+    roles.get(`${userId}@${householdId}`) ?? roles.get(userId) ?? "owner";
+  const people = (householdId: string) =>
+    [...belongs].filter(([, set]) => set.has(householdId)).map(([user]) => user);
+  /** The active household, while it exists and is one of theirs (the server forgets any other). */
+  const activeOf = (userId: string) => {
+    const active = members.get(userId);
+    return active && households.has(active) && belongs.get(userId)?.has(active) ? active : null;
+  };
+
+  const join = (userId: string, householdId: string, role?: "owner" | "member") => {
+    const mine = belongs.get(userId) ?? new Set<string>();
+    mine.add(householdId);
+    belongs.set(userId, mine);
+    if (role) roles.set(`${userId}@${householdId}`, role);
+    if (!activeOf(userId)) members.set(userId, householdId); // `coalesce(active_household_id, …)`
+  };
+
+  const summary = (userId: string, householdId: string): HouseholdSummary => {
+    const h = households.get(householdId)!;
+    return {
+      id: h.id,
+      name: h.name,
+      currency: "EUR",
+      role: roleIn(userId, householdId),
+      memberCount: people(householdId).length,
+    };
+  };
+
+  const meOf = (userId: string): Me => ({
+    userId,
+    email: emails.get(userId) ?? null,
+    displayName: names.get(userId) ?? null,
+    avatarUrl: null,
+    locale: "en",
+    activeHouseholdId: activeOf(userId),
+    households: [...(belongs.get(userId) ?? [])]
+      .filter((id) => households.has(id))
+      .map((id) => summary(userId, id)),
+  });
+
+  /** A household is gone: nobody is in it, and it is nobody's active one. */
+  const drop = (householdId: string) => {
+    households.delete(householdId);
+    for (const set of belongs.values()) set.delete(householdId);
+    for (const [user, active] of [...members]) if (active === householdId) members.delete(user);
+  };
+  const home = (h: FakeHousehold, userId: string): HomeView => {
+    const units = racks(h).units;
+    const items = cellar(h, userId).items;
+    return {
+      generatedAt: "2026-12-22T18:00:00.000Z",
+      bottleCount: h.bottles.length,
+      wineCount: new Set(h.bottles.map((b) => b.wineId)).size,
+      valueCents: null,
+      pricedCount: 0,
+      currency: "EUR",
+      capacity: units.reduce((n, u) => n + u.capacity, 0),
+      used: units.reduce((n, u) => n + u.used, 0),
+      unplaced: h.bottles.filter((b) => b.locationId === null).length,
+      recentlyAdded: items,
+      drinkSoon: [],
+      atPeak: [],
+      recentlyOpened: [],
+      tonight: [],
+    };
+  };
+
+  const searchOf = (h: FakeHousehold, q: string): CatalogSearchResponse => {
+    const query = q.trim().toLowerCase();
+    const holds = (x: { producer: string; name: string }) =>
+      `${x.producer} ${x.name}`.toLowerCase().includes(query);
+    const wines = h.wines.filter(holds).map(
+      (w) =>
+        ({
+          kind: "wine",
+          wineId: w.id,
+          recordId: null,
+          producer: w.producer,
+          name: w.name,
+          matchedAlias: null,
+          type: w.type,
+          countryCode: w.countryCode,
+          region: w.region,
+          source: "household",
+          verified: false,
+          match: "prefix",
+          bottles: h.bottles.filter((b) => b.wineId === w.id).length,
+        }) as unknown as CatalogSearchHit,
+    );
+    return { query, results: [...wines, ...h.catalog.filter(holds)], available: true };
+  };
+
+  /** The routes a person without a household can use (onboarding). Null: not one of them. */
+  function personRoute(userId: string, method: string, path: string, body: unknown) {
+    if (method === "GET" && path === "/me") return jsonResponse(200, meOf(userId));
+    if (method === "PATCH" && path === "/me") {
+      const { displayName } = body as { displayName?: string };
+      if (displayName !== undefined) names.set(userId, displayName.trim());
+      return jsonResponse(200, meOf(userId));
     }
-    if (method === "GET" && path === "/cellar") return jsonResponse(200, cellar(h));
+    if (method === "POST" && path === "/households") {
+      const made = household((body as { name: string }).name.trim());
+      join(userId, made.id, "owner");
+      return jsonResponse(201, summary(userId, made.id));
+    }
+    if (method === "POST" && path === "/households/join") {
+      const code = (body as { code: string }).code;
+      const invite = invites.get(code);
+      if (!invite || invite.expired || invite.uses >= invite.maxUses)
+        return error(
+          400,
+          "INVITE_INVALID",
+          "That invite code didn't work. Check it, or ask for a new one.",
+        );
+      if (!belongs.get(userId)?.has(invite.householdId)) {
+        invite.uses += 1;
+        join(userId, invite.householdId, "member");
+      } else if (!activeOf(userId)) members.set(userId, invite.householdId);
+      return jsonResponse(200, summary(userId, invite.householdId));
+    }
+    if (method === "PUT" && path === "/households/active") {
+      const { householdId } = body as { householdId: string };
+      if (!belongs.get(userId)?.has(householdId)) return error(404, "NOT_FOUND");
+      members.set(userId, householdId);
+      return jsonResponse(200, meOf(userId));
+    }
+    const one = /^\/households\/([^/]+)$/.exec(path);
+    if (method === "GET" && one) {
+      const id = decodeURIComponent(one[1]!);
+      const mine = meOf(userId).households.find((x) => x.id === id);
+      if (!mine) return error(404, "NOT_FOUND");
+      return jsonResponse(200, {
+        ...mine,
+        members: people(id).map((user) => ({
+          userId: user,
+          displayName: null,
+          avatarUrl: null,
+          role: roleIn(user, id),
+          joinedAt: "2026-01-01T00:00:00Z",
+          isYou: user === userId,
+        })),
+      });
+    }
+    if (method === "DELETE" && one) {
+      const id = decodeURIComponent(one[1]!);
+      if (!belongs.get(userId)?.has(id)) return error(404, "NOT_FOUND");
+      if (roleIn(userId, id) !== "owner")
+        return error(403, "FORBIDDEN", "Only the household's owner can do that.");
+      drop(id);
+      return new Response(null, { status: 204 });
+    }
+    const membership = /^\/households\/([^/]+)\/members\/([^/]+)$/.exec(path);
+    if (method === "DELETE" && membership) {
+      // server/households/service.ts `removeMember`: leave one of mine, or remove someone from one I own
+      const id = decodeURIComponent(membership[1]!);
+      const target = decodeURIComponent(membership[2]!);
+      if (!belongs.get(userId)?.has(id) || !households.has(id)) return error(404, "NOT_FOUND");
+      if (target !== userId && roleIn(userId, id) !== "owner")
+        return error(403, "FORBIDDEN", "Only the household's owner can do that.");
+      if (!belongs.get(target)?.delete(id)) return error(404, "NOT_FOUND");
+      return new Response(null, { status: 204 });
+    }
+    if (method === "DELETE" && path === "/me") {
+      const { email } = body as { email: string };
+      const own = emails.get(userId);
+      if (!own || email.trim().toLowerCase() !== own.toLowerCase())
+        return error(422, "VALIDATION", "Type your email address exactly to confirm.");
+      const mine = [...(belongs.get(userId) ?? [])];
+      const stuck = mine.filter((id) => {
+        const others = people(id).filter((user) => user !== userId);
+        const owners = people(id).filter((user) => roleIn(user, id) === "owner");
+        return others.length > 0 && roleIn(userId, id) === "owner" && owners.length === 1;
+      });
+      if (stuck.length > 0)
+        return error(
+          409,
+          "CONFLICT",
+          `You are the only owner of ${stuck.map((id) => households.get(id)!.name).join(", ")}, which still has other people in it. Remove them or delete the household first.`,
+        );
+      for (const id of mine) if (people(id).length === 1) drop(id);
+      belongs.delete(userId);
+      members.delete(userId);
+      for (const [token, owner] of [...tokens]) if (owner === userId) tokens.delete(token);
+      deletedUsers.add(userId);
+      return new Response(null, { status: 204 });
+    }
+    return null;
+  }
+
+  function route(
+    h: FakeHousehold,
+    userId: string,
+    method: string,
+    path: string,
+    body: unknown,
+    query: URLSearchParams = new URLSearchParams(),
+  ) {
+    if (method === "GET" && path === "/home") return jsonResponse(200, home(h, userId));
+    if (method === "GET" && path === "/reminders")
+      return jsonResponse(200, { ready: true, items: h.reminders });
+    if (method === "GET" && path === "/cellar") return jsonResponse(200, cellar(h, userId));
+    if (method === "GET" && path === "/cellar/history")
+      return jsonResponse(200, history(h, userId));
+    const insight = /^\/cellar\/([^/]+)\/insight$/.exec(path);
+    if (method === "GET" && insight) {
+      if (!vintage(h, userId, decodeURIComponent(insight[1]!))) return error(404, "NOT_FOUND");
+      return jsonResponse(200, {
+        ready: true,
+        insight: null,
+        myValueCents: null,
+        currency: "EUR",
+        valuationsReady: true,
+        valuation: null,
+        valueHistory: [],
+        nextValuationAt: null,
+      });
+    }
+    const one = /^\/cellar\/([^/]+)$/.exec(path);
+    if (method === "GET" && one) {
+      const detail = vintage(h, userId, decodeURIComponent(one[1]!));
+      return detail
+        ? jsonResponse(200, detail)
+        : error(404, "NOT_FOUND", "We couldn't find that wine.");
+    }
+
+    const tasting = /^\/bottles\/([^/]+)\/tasting$/.exec(path);
+    if (tasting && (method === "PUT" || method === "DELETE")) {
+      const bottleId = decodeURIComponent(tasting[1]!);
+      const bottle = h.bottles.find((b) => b.id === bottleId);
+      if (!bottle) return error(404, "NOT_FOUND", "We couldn't find that bottle.");
+      const mine = (t: FakeTasting) => t.userId === userId && t.bottleId === bottleId;
+      if (method === "DELETE") {
+        const before = h.tastings.length;
+        h.tastings = h.tastings.filter((t) => !mine(t));
+        return jsonResponse(200, { deleted: h.tastings.length < before });
+      }
+      if (inCellar(bottle))
+        return error(409, "CONFLICT", "Open the bottle first, then tell us how it was.");
+      const input = body as Omit<FakeTasting, "userId" | "bottleId">;
+      const saved: FakeTasting = { userId, bottleId, ...input };
+      h.tastings = [...h.tastings.filter((t) => !mine(t)), saved];
+      return jsonResponse(200, tastingView(saved, vintageOf(bottle), userId));
+    }
+
+    const favorite = /^\/wines\/([^/]+)\/favorite$/.exec(path);
+    if (method === "PUT" && favorite) {
+      const wineId = decodeURIComponent(favorite[1]!);
+      if (!h.wines.some((w) => w.id === wineId)) return error(404, "NOT_FOUND");
+      const { favorite: on } = body as { favorite: boolean };
+      if (on) h.favorites.add(`${userId}:${wineId}`);
+      else h.favorites.delete(`${userId}:${wineId}`);
+      return jsonResponse(200, { wineId, favorite: on });
+    }
+    const editWine = /^\/wines\/([^/]+)$/.exec(path);
+    if (method === "PATCH" && editWine) {
+      const wine = h.wines.find((w) => w.id === decodeURIComponent(editWine[1]!));
+      if (!wine) return error(404, "NOT_FOUND");
+      Object.assign(wine, body as Partial<WineSummary>);
+      return jsonResponse(200, { ...wine, appellation: null, favorite: false });
+    }
     if (method === "GET" && path === "/racks") return jsonResponse(200, racks(h));
+    if (method === "GET" && path === "/wines") return jsonResponse(200, h.wines);
+    if (method === "GET" && path === "/catalog/search") {
+      const answer = h.search?.(query.get("q") ?? "") ?? searchOf(h, query.get("q") ?? "");
+      return answer instanceof Response ? answer : jsonResponse(200, answer);
+    }
 
     const placeView = (u: FakeHousehold["units"][number]) => {
       const used = h.bottles.filter((b) => b.locationId === u.id).length;
@@ -237,7 +635,7 @@ export function fakeCellr() {
       if (method === "DELETE") {
         if (placeView(unit).used > 0)
           return error(409, "CONFLICT", "There are still bottles in it. Move them out first.");
-        if ((roles.get(userId) ?? "owner") !== "owner")
+        if (roleIn(userId, h.id) !== "owner")
           return error(403, "FORBIDDEN", "Only the household's owner can delete a place.");
         h.units.splice(h.units.indexOf(unit), 1);
         return new Response(null, { status: 204 });
@@ -280,6 +678,10 @@ export function fakeCellr() {
         year: number | null;
         quantity: number;
         imageId?: string;
+        locationId?: string | null;
+        slot?: { row: number; col: number } | null;
+        priceCents?: number | null;
+        purchasedAt?: string | null;
         idempotencyKey?: string;
       };
       const { idempotencyKey, ...request } = input;
@@ -292,16 +694,28 @@ export function fakeCellr() {
           ...(prior.request !== asked ? { replayedDifferent: true } : {}),
         });
       if (!h.wines.some((w) => w.id === input.wineId)) return error(404, "NOT_FOUND");
+      const unit = input.locationId ? h.units.find((u) => u.id === input.locationId) : null;
+      if (input.locationId && !unit) return error(404, "NOT_FOUND", "We couldn't find that place.");
+      const occupied = unit
+        ? h.bottles
+            .filter((b) => b.locationId === unit.id)
+            .map((b) => ({ row: b.row!, col: b.col! }))
+        : [];
+      const slots = unit ? slotsFor(unit, occupied, input.quantity, input.slot ?? null) : [];
+      if (slots === null) return error(409, "CONFLICT", "That spot was just taken. Pick another.");
       const ids: string[] = [];
       for (let i = 0; i < input.quantity; i += 1) {
+        const slot = slots[i];
         const bottle: FakeBottle = {
           id: id("bottle"),
           wineId: input.wineId,
           year: input.year,
           imageId: input.imageId ?? null,
-          locationId: null,
-          row: null,
-          col: null,
+          locationId: unit && slot ? unit.id : null,
+          row: slot?.row ?? null,
+          col: slot?.col ?? null,
+          priceCents: input.priceCents ?? null,
+          purchasedAt: input.purchasedAt ?? null,
         };
         h.bottles.push(bottle);
         ids.push(bottle.id);
@@ -311,9 +725,10 @@ export function fakeCellr() {
         vintageId: `vintage-${input.wineId}:${input.year}`,
         year: input.year,
         bottleIds: ids,
-        placed: 0,
-        unplaced: ids.length,
-        placeLabel: null,
+        placed: slots.length,
+        unplaced: ids.length - slots.length,
+        placeLabel: unit?.label ?? null,
+        ...(unit && input.slot ? { firstSlot: slots[0] ?? null } : {}),
       };
       if (idempotencyKey) h.adds.set(idempotencyKey, { request: asked, answer });
       return jsonResponse(201, answer);
@@ -323,11 +738,31 @@ export function fakeCellr() {
     if (method === "PATCH" && move) {
       const bottle = h.bottles.find((b) => b.id === decodeURIComponent(move[1]!));
       if (!bottle) return error(404, "NOT_FOUND");
-      const { to } = body as {
+      const { action, to } = body as {
+        action: "move" | "open" | "restore";
         to: { locationId: string | null; row: number | null; col: number | null };
       };
       const previous = { locationId: bottle.locationId, row: bottle.row, col: bottle.col };
-      const view = () => ({ bottle: { ...bottle, status: "in_cellar" }, previous });
+      const view = () => ({ bottle: bottleView(h, bottle), previous });
+      if (action === "open") {
+        if (!inCellar(bottle))
+          return error(409, "CONFLICT", "That bottle has already been opened.");
+        Object.assign(bottle, { status: "opened", openedAt: "2026-12-22T19:00:00Z" });
+        return jsonResponse(200, view());
+      }
+      if (action === "restore") {
+        if (inCellar(bottle)) return jsonResponse(200, view()); // a second Undo is harmless
+        const free = !h.bottles.some(
+          (b) =>
+            inCellar(b) && b.locationId === to.locationId && b.row === to.row && b.col === to.col,
+        );
+        Object.assign(
+          bottle,
+          { status: "in_cellar", openedAt: null },
+          free ? to : { locationId: null, row: null, col: null },
+        );
+        return jsonResponse(200, view());
+      }
       if (bottle.locationId === to.locationId && bottle.row === to.row && bottle.col === to.col)
         return jsonResponse(200, view());
       if (to.locationId === null) {
@@ -364,23 +799,59 @@ export function fakeCellr() {
     const token = /^Bearer (.+)$/.exec(authorization ?? "")?.[1];
     const userId = token ? tokens.get(token) : undefined;
     if (!userId) return error(401, "UNAUTHENTICATED");
-    const h = households.get(members.get(userId)!)!;
-    return route(h, userId, method, path, body);
+    const forPerson = personRoute(userId, method, path, body);
+    if (forPerson) return forPerson;
+    const active = activeOf(userId);
+    if (!active) return error(404, "NOT_FOUND", "Create or join a household first.");
+    return route(households.get(active)!, userId, method, path, body, url.searchParams);
   };
 
   return {
     fetch,
     requests,
     household,
-    /** Puts a person in a household, signed in with these access tokens. */
+    /** Puts a person in a household, signed in with these access tokens; it becomes their active one. */
     member(userId: string, h: FakeHousehold, ...accessTokens: string[]) {
+      join(userId, h.id);
       members.set(userId, h.id);
       for (const t of accessTokens) tokens.set(t, userId);
     },
-    /** The person's role in their household: an owner unless set otherwise. */
-    role(userId: string, role: "owner" | "member") {
-      roles.set(userId, role);
+    /** A person signed in with these access tokens, in no household yet (onboarding). */
+    person(userId: string, ...accessTokens: string[]) {
+      for (const t of accessTokens) tokens.set(t, userId);
     },
+    /** Puts a person in one more household, with that role there, without making it their active one. */
+    belongTo(userId: string, h: FakeHousehold, role?: "owner" | "member") {
+      const mine = belongs.get(userId) ?? new Set<string>();
+      mine.add(h.id);
+      belongs.set(userId, mine);
+      if (role) roles.set(`${userId}@${h.id}`, role);
+    },
+    /** An invite code for a household: 12 hex characters, as `create_invite` makes them. */
+    invite(h: FakeHousehold, options: { maxUses?: number; uses?: number; expired?: boolean } = {}) {
+      const code = (next++).toString(16).padStart(12, "a");
+      invites.set(code, {
+        householdId: h.id,
+        uses: options.uses ?? 0,
+        maxUses: options.maxUses ?? 5,
+        expired: options.expired ?? false,
+      });
+      return code;
+    },
+    /** The households the server holds, by name: to count them. */
+    householdsNamed: (name: string) => [...households.values()].filter((h) => h.name === name),
+    /** The person's role in their households (or in one): an owner unless set otherwise. */
+    role(userId: string, role: "owner" | "member", h?: FakeHousehold) {
+      roles.set(h ? `${userId}@${h.id}` : userId, role);
+    },
+    /** The person's e-mail address, which `DELETE /me` asks for. */
+    email(userId: string, address: string) {
+      emails.set(userId, address);
+    },
+    /** Whether `DELETE /me` deleted this person. */
+    deleted: (userId: string) => deletedUsers.has(userId),
+    /** Whether the household still exists. */
+    exists: (h: FakeHousehold) => households.has(h.id),
     /** The access token is no longer accepted (expired, or its session ended). */
     revoke(accessToken: string) {
       tokens.delete(accessToken);

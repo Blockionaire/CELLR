@@ -4,7 +4,7 @@ import { createSessionManager } from "../auth/session";
 import { createTokenStore } from "../auth/token-store";
 import { RenewalError, SessionEndedError, SignedOutError, type TokenSet } from "../auth/tokens";
 import { deferred, fakeStorage, jsonResponse, settle, tokens } from "../test/fakes";
-import { ApiError, createApiClient, MAX_UPLOAD_BYTES, type Fetch } from "./client";
+import { ApiError, createApiClient, MAX_UPLOAD_BYTES, retrySeconds, type Fetch } from "./client";
 import { encodeMultipart } from "./multipart";
 
 const BASE = "http://192.168.1.20:3000";
@@ -261,6 +261,52 @@ describe("a call to /api/v1", () => {
   });
 });
 
+describe("a refusal by a limit (429)", () => {
+  const limited = (limit?: Record<string, unknown>, headers: Record<string, string> = {}) =>
+    new Response(
+      JSON.stringify({
+        error: {
+          code: "RATE_LIMITED",
+          message: "Too many requests.",
+          retryable: true,
+          ...(limit ? { limit } : {}),
+        },
+      }),
+      { status: 429, headers: { "content-type": "application/json", ...headers } },
+    );
+
+  it("carries how long to wait when the body says so (error.limit.retryAfterSeconds)", async () => {
+    const fetch = vi.fn<Fetch>(async () =>
+      limited({ name: "catalog_search", max: 30, windowSeconds: 60, retryAfterSeconds: 42 }),
+    );
+    const api = createApiClient({ baseUrl: BASE, session: fakeSession(), fetch });
+    const error = await api.get("/catalog/search?q=ab").catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({ code: "RATE_LIMITED", retryAfterSeconds: 42 });
+  });
+
+  it("else from a Retry-After header in seconds, else not at all", async () => {
+    const header = vi.fn<Fetch>(async () => limited(undefined, { "retry-after": "15" }));
+    await expect(
+      createApiClient({ baseUrl: BASE, session: fakeSession(), fetch: header }).get("/me"),
+    ).rejects.toMatchObject({ retryAfterSeconds: 15 });
+    const none = vi.fn<Fetch>(async () => limited());
+    await expect(
+      createApiClient({ baseUrl: BASE, session: fakeSession(), fetch: none }).get("/me"),
+    ).rejects.toMatchObject({ retryAfterSeconds: null });
+  });
+
+  it("takes only a believable number of seconds", () => {
+    expect(retrySeconds(30)).toBe(30);
+    expect(retrySeconds("30")).toBe(30);
+    expect(retrySeconds(0)).toBeNull();
+    expect(retrySeconds(-5)).toBeNull();
+    expect(retrySeconds(86_401)).toBeNull();
+    expect(retrySeconds("Wed, 21 Oct 2026 07:28:00 GMT")).toBeNull();
+    expect(retrySeconds(null)).toBeNull();
+  });
+});
+
 describe("a write to /api/v1", () => {
   it("sends JSON with its content type, the bearer token and no cookies", async () => {
     const fetch = vi.fn<Fetch>(async () => jsonResponse(201, { id: "wine-1" }));
@@ -286,6 +332,22 @@ describe("a write to /api/v1", () => {
     });
     expect(fetch.mock.calls[0]![1].method).toBe("PATCH");
     expect(fetch.mock.calls[0]![1].body).toBe('{"action":"move"}');
+  });
+
+  it("sends PUT the same way, and DELETE without a body", async () => {
+    const fetch = vi.fn<Fetch>(async () => jsonResponse(200, {}));
+    const api = createApiClient({ baseUrl: BASE, session: fakeSession(), fetch });
+    await api.put("/wines/w-1/favorite", { favorite: true });
+    await api.delete("/bottles/b-1/tasting");
+    const [put, del] = fetch.mock.calls.map((c) => c[1]);
+    expect(put!.method).toBe("PUT");
+    expect(put!.body).toBe('{"favorite":true}');
+    expect(del!.method).toBe("DELETE");
+    expect(del!.body).toBeUndefined();
+    expect(fetch.mock.calls.map((c) => c[0])).toEqual([
+      "http://192.168.1.20:3000/api/v1/wines/w-1/favorite",
+      "http://192.168.1.20:3000/api/v1/bottles/b-1/tasting",
+    ]);
   });
 
   it("sends a multipart body as its bytes, with its type and its length (the server refuses an undeclared size)", async () => {

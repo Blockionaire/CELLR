@@ -1,15 +1,72 @@
-import type { CellarView, Me } from "@cellr/domain";
-import type { ApiClient } from "./client";
+import type {
+  BottleActionResult,
+  CellarView,
+  HistoryView,
+  Me,
+  VintageDetail,
+  VintageInsightView,
+} from "@cellr/domain";
+import type { ApiClient, RequestOptions } from "./client";
 
 /**
- * The two reads the proof made, with the response types of the API's own contract (@cellr/domain). Their cache
- * keys are in keys.ts.
+ * The cellar's reads and its bottle actions, on the web's own /api/v1 routes with the bearer token, typed with the
+ * API's contract (@cellr/domain). Cache keys are in keys.ts; what to refresh after a write is query-cache.ts's.
  */
+
+const signalOnly = (signal?: AbortSignal): RequestOptions | undefined =>
+  signal ? { signal } : undefined;
+
+const at = (id: string) => encodeURIComponent(id);
 
 /** Who am I, my households and which one is active. */
 export const fetchMe = (api: ApiClient, signal?: AbortSignal): Promise<Me> =>
-  api.get<Me>("/me", signal ? { signal } : undefined);
+  api.get<Me>("/me", signalOnly(signal));
 
 /** What is in the active household's cellar right now (the server decides which household: the profile's). */
 export const fetchCellar = (api: ApiClient, signal?: AbortSignal): Promise<CellarView> =>
-  api.get<CellarView>("/cellar", signal ? { signal } : undefined);
+  api.get<CellarView>("/cellar", signalOnly(signal));
+
+/** `GET /cellar/:vintageId`: one vintage with every bottle of it, where each is, what was opened and said. */
+export const fetchVintage = (
+  api: ApiClient,
+  vintageId: string,
+  signal?: AbortSignal,
+): Promise<VintageDetail> => api.get<VintageDetail>(`/cellar/${at(vintageId)}`, signalOnly(signal));
+
+/**
+ * `GET /cellar/:vintageId/insight`: the profile and value already stored for this vintage. A read only: it never
+ * asks the AI (that is `POST`, not used by the app in v1).
+ */
+export const fetchInsight = (
+  api: ApiClient,
+  vintageId: string,
+  signal?: AbortSignal,
+): Promise<VintageInsightView> =>
+  api.get<VintageInsightView>(`/cellar/${at(vintageId)}/insight`, signalOnly(signal));
+
+/** `GET /cellar/history`: bottles that left the cellar (opened, given away, removed), newest first. */
+export const fetchHistory = (api: ApiClient, signal?: AbortSignal): Promise<HistoryView> =>
+  api.get<HistoryView>("/cellar/history", signalOnly(signal));
+
+/** Where a bottle was before an action, as the server reports it (`previous`), for Undo. */
+export type Place = BottleActionResult["previous"];
+
+/**
+ * `PATCH /bottles/:id { action: "open" }`. The server opens a bottle only while it is in the cellar, so sending it
+ * again cannot open it twice: a repeat answers 409, "That bottle has already been opened." (features/cellar/actions.ts
+ * reads that as done when the first try's answer was lost).
+ */
+export const openBottle = (api: ApiClient, bottleId: string): Promise<BottleActionResult> =>
+  api.patch<BottleActionResult>(`/bottles/${at(bottleId)}`, { action: "open" });
+
+/**
+ * `PATCH /bottles/:id { action: "restore", to }`: back in the cellar (Undo, or "put back" from History), in `to` when
+ * that spot is still free (else without a place). A bottle already back in the cellar is answered as it is, so a
+ * repeat is harmless.
+ */
+export const restoreBottle = (
+  api: ApiClient,
+  bottleId: string,
+  to: Place = { locationId: null, row: null, col: null },
+): Promise<BottleActionResult> =>
+  api.patch<BottleActionResult>(`/bottles/${at(bottleId)}`, { action: "restore", to });

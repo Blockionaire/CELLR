@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as ImagePicker from "expo-image-picker";
 import { ImageManipulator } from "expo-image-manipulator";
+import { PermissionDeniedError } from "../scan/flow";
 import { createPhotoFileRegistry } from "../scan/photo-files";
 import { fakeFiles } from "../test/fakes";
 import { createCamera } from "./camera";
@@ -72,7 +73,7 @@ describe("the camera", () => {
     expect(vi.mocked(ImageManipulator.manipulate)).toHaveBeenCalledTimes(2);
   });
 
-  it("answers null when the person cancels, or refuses the camera", async () => {
+  it("answers null when the person cancels, and says so when the camera is refused (for Settings)", async () => {
     const registry = createPhotoFileRegistry(fakeFiles().fs);
     vi.mocked(ImagePicker.launchCameraAsync).mockResolvedValueOnce({
       canceled: true,
@@ -80,10 +81,14 @@ describe("the camera", () => {
     });
     expect(await createCamera(registry).take("camera")).toBeNull();
 
+    vi.mocked(ImagePicker.launchCameraAsync).mockClear();
     vi.mocked(ImagePicker.requestCameraPermissionsAsync).mockResolvedValueOnce({
       granted: false,
     } as ImagePicker.CameraPermissionResponse);
-    expect(await createCamera(registry).take("camera")).toBeNull();
+    await expect(createCamera(registry).take("camera")).rejects.toBeInstanceOf(
+      PermissionDeniedError,
+    );
+    expect(ImagePicker.launchCameraAsync).not.toHaveBeenCalled(); // not opened when refused
     expect(registry.pending()).toEqual([]);
   });
 
