@@ -12,7 +12,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { Stack } from "expo-router";
 import { useState } from "react";
-import { AccessibilityInfo, Pressable, RefreshControl, ScrollView, View } from "react-native";
+import { Pressable, RefreshControl, ScrollView, View } from "react-native";
 import { useLocale, useTranslations } from "use-intl";
 import { fetchInsight, fetchVintage } from "../../api/cellar";
 import { wineInsightKey, wineKey } from "../../api/keys";
@@ -27,16 +27,10 @@ import { mineFor, spotOf, wineFacts, type WineFacts } from "./detail";
 import { EditSheet } from "./edit-sheet";
 import { useAccessToken, useCellarContext, useWrite, type CellarContext } from "./hooks";
 import { OpenSheet, type Opened } from "./open-sheet";
-import {
-  Facts,
-  Notice,
-  PhasePill,
-  Section,
-  Stars,
-  tintOf,
-  useErrorText,
-  usePhaseColours,
-} from "./parts";
+import { Facts, PhasePill, Stars, useErrorText, usePhaseColours } from "./parts";
+import { tintOf } from "../../ui/bottle";
+import { Section } from "../../ui/section";
+import { Notice } from "../../ui/states";
 import { WinePicture } from "./picture";
 import { TastingSheet } from "./tasting-sheet";
 
@@ -185,17 +179,14 @@ function Loaded({
   const onOpened = (result: Opened) => {
     setSheet(null);
     undo.reset();
+    // The notice it shows is announced (ui/states.tsx), with "already opened" when it was.
     setOpened(result);
-    const message = tOpen("done", { count: result.remaining });
-    AccessibilityInfo.announceForAccessibility(
-      result.repeated ? `${message} ${tCellar("open.already")}` : message,
-    );
   };
   const runUndo = async () => {
     if (!opened) return;
     const { bottleId, previous } = opened;
-    const outcome = await undo.run(() => writes.restore(bottleId, previous));
-    if (outcome.status === "done") AccessibilityInfo.announceForAccessibility(tOpen("restored"));
+    // "Back in your cellar" is the notice's, announced when it shows.
+    await undo.run(() => writes.restore(bottleId, previous));
   };
 
   const tastingFor = rating ? mineFor(detail, rating.id) : null;
@@ -606,10 +597,9 @@ function Loaded({
   );
 }
 
-/** Says it for VoiceOver, and shows it on the page until the next one. */
+/** Shows it on the page until the next one; the notice says it for VoiceOver (ui/states.tsx). */
 function announce(message: string, show: (message: string) => void) {
   show(message);
-  AccessibilityInfo.announceForAccessibility(message);
 }
 
 /** When to drink it: the phase, the years left, the window as a bar with today on it, and what that means. */

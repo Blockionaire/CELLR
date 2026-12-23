@@ -35,7 +35,10 @@ import {
   type FilterChip,
   type ListChoice,
 } from "./list";
-import { Chip, Notice, PhaseLabel, tintOf, useErrorText } from "./parts";
+import { tintOf } from "../../ui/bottle";
+import { Chip } from "../../ui/chip";
+import { Notice } from "../../ui/states";
+import { PhaseLabel, useErrorText } from "./parts";
 import { WinePicture } from "./picture";
 
 /**
@@ -263,7 +266,7 @@ function CellarList({ context }: { context: CellarContext }) {
                 key={`${chip.group}:${"value" in chip ? chip.value : ""}`}
                 label={name}
                 onPress={() => setChoice((c) => ({ ...c, filters: withoutChip(c.filters, chip) }))}
-                removable
+                role="remove"
                 selected
               />
             );

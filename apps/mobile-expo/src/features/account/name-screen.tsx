@@ -8,7 +8,8 @@ import { Button } from "../../ui/button";
 import { Screen } from "../../ui/screen";
 import { useAccountScope, useAccountWrite, useText, type AccountScope } from "./hooks";
 import { checkName } from "./model";
-import { Field, problemText, WriteFailed } from "./parts";
+import { Field } from "../../ui/field";
+import { problemText, WriteFailed } from "./parts";
 
 /** MY NAME, as the web's Profile has it: what the household sees, `PATCH /me { displayName }`. */
 export function NameScreen() {
@@ -50,7 +51,7 @@ function NameForm({ scope, me }: { scope: AccountScope; me: Me }) {
         maxLength={40}
         onChange={setName}
         onSubmitEditing={() => void save()}
-        problem={problem}
+        error={problem}
         returnKeyType="done"
         textContentType="givenName"
         value={name}
