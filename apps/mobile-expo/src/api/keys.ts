@@ -30,6 +30,10 @@ export const HOUSEHOLD_KINDS = [
   "storage",
   "members",
   "invites",
+  "wishlist",
+  "journal",
+  "taste",
+  "stats",
 ] as const;
 
 export type UserKind = (typeof USER_KINDS)[number];
@@ -46,6 +50,10 @@ export const AFTER_BOTTLE_CHANGE: readonly HouseholdKind[] = [
   "history",
   "racks",
   "storage",
+  "wishlist", // how many of the wine are in the cellar already
+  "journal",
+  "taste",
+  "stats",
 ];
 
 // ---- the person ----
@@ -116,6 +124,19 @@ export const membersKey = (userId: string, householdId: string) =>
  */
 export const invitesKey = (userId: string, householdId: string) =>
   ["invites", userId, householdId] as const;
+
+/** `GET /wishlist`: the wines the household would like to buy. */
+export const wishlistKey = (userId: string, householdId: string) =>
+  ["wishlist", userId, householdId] as const;
+/** `GET /tastings/mine`: the person's own ratings, in this household. */
+export const journalKey = (userId: string, householdId: string) =>
+  ["journal", userId, householdId] as const;
+/** `GET /taste-profile`: the person's taste, from their tastings in this household, and what they said about it. */
+export const tasteKey = (userId: string, householdId: string) =>
+  ["taste", userId, householdId] as const;
+/** `GET /stats`: the household's cellar in numbers. */
+export const statsKey = (userId: string, householdId: string) =>
+  ["stats", userId, householdId] as const;
 
 export function isHouseholdKind(kind: unknown): kind is HouseholdKind {
   return typeof kind === "string" && (HOUSEHOLD_KINDS as readonly string[]).includes(kind);

@@ -350,7 +350,7 @@ export function WorthSection({
   const toast = useToast();
   const locale = useLocale();
   const day = useDay();
-  const { data } = useInsight(vintageId);
+  const { data, refetch } = useInsight(vintageId);
   const saveValue = useSaveMyValue(vintageId);
   const valuate = useValuate(vintageId);
   const automatic = useAutomatic(vintageId) === true;
@@ -372,6 +372,9 @@ export function WorthSection({
       setNeedsConsent(false);
     } catch (e) {
       if (e instanceof ApiError && e.code === "CONSENT_REQUIRED") return setNeedsConsent(true);
+      // Looked up less than a month ago, elsewhere: the page then shows that value and from when it can be again.
+      if (e instanceof ApiError && e.code === "CONFLICT" && (await refetch()).data?.nextValuationAt)
+        return;
       setLookupError(
         e instanceof ApiError && e.code === "NOT_FOUND" ? t("valueNotFound") : message(e),
       );

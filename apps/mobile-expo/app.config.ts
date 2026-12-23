@@ -49,6 +49,7 @@ const COLLECTED = [
   "NSPrivacyCollectedDataTypePhotosorVideos", // label photos and the profile photo (api/scan.ts, api/photos.ts, api/me.ts)
   "NSPrivacyCollectedDataTypeCustomerSupport", // feedback (api/feedback.ts)
   "NSPrivacyCollectedDataTypeOtherUserContent", // wines, places, tastings, households
+  "NSPrivacyCollectedDataTypePurchaseHistory", // what a bottle cost, when and where it was bought (api/bottles.ts)
   "NSPrivacyCollectedDataTypeUserID", // the account id the server keys everything on
   "NSPrivacyCollectedDataTypeProductInteraction", // the server's per-person AI usage rows (budgets)
 ].map((type) => ({

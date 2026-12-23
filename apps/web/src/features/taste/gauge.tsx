@@ -1,14 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import type { TasteScale } from "@cellr/domain";
-
-/** Where a 1..5 value sits on the arc, as an angle from the left end (180°) to the right end (0°). */
-const angleOf = (v: number) => Math.PI - ((Math.min(5, Math.max(1, v)) - 1) / 4) * Math.PI;
-const point = (v: number, r: number) => ({
-  x: 60 + r * Math.cos(angleOf(v)),
-  y: 60 - r * Math.sin(angleOf(v)),
-});
+import { gaugeArc, gaugePoint as point, type TasteScale } from "@cellr/domain";
 
 /**
  * One taste scale as a curved gauge: my own setting (a solid marker) and, when there is enough evidence, the
@@ -27,11 +20,7 @@ export function TasteGauge({
   const r = 46;
   const level = (v: number) =>
     t(`scales.${scale}.levels.${String(v) as "1" | "2" | "3" | "4" | "5"}`);
-  const arc = (from: number, to: number) => {
-    const a = point(from, r);
-    const b = point(to, r);
-    return `M ${a.x} ${a.y} A ${r} ${r} 0 0 1 ${b.x} ${b.y}`;
-  };
+  const arc = (from: number, to: number) => gaugeArc(from, to, r);
   const label = [
     t(`scales.${scale}.name`),
     mine !== null

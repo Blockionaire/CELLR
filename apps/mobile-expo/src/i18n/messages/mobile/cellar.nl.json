@@ -21,6 +21,7 @@
     "failed": "Wat er over deze wijn bekend is, kon niet geladen worden.",
     "waiting": "Dit kan een paar minuten duren. Je kunt deze pagina verlaten: wat gevonden wordt, blijft bij de wijn bewaard.",
     "uncertain": "Er kwam geen antwoord, maar misschien is het toch gelukt. Trek de pagina omlaag om te kijken voordat je het nog eens vraagt.",
+    "lookedUp": "Er is minder dan een maand geleden al een prijs opgezocht. Trek de pagina omlaag om hem te zien.",
     "aboutValue": "Over deze waarde"
   },
   "open": {

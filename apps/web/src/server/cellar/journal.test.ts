@@ -51,7 +51,14 @@ describe("the journal query", () => {
     const { db, calls } = recordingDb({
       tastings: [row],
       bottle_images: [
-        { id: "i1", blur_color: "#7d2234", width: 600, height: 900, texture_path: null },
+        {
+          id: "i1",
+          blur_color: "#7d2234",
+          width: 600,
+          height: 900,
+          texture_path: null,
+          created_by: "u-2",
+        },
       ],
     });
     const entries = await createCellarRepository(db).listMyJournal("h1", "u1", 500);
@@ -76,7 +83,8 @@ describe("the journal query", () => {
         producer: "Musar",
         year: 2018,
         score: 9,
-        image: expect.objectContaining({ id: "i1" }),
+        // who added the photo, so another member can report it (and nobody their own)
+        image: expect.objectContaining({ id: "i1", addedBy: "u-2" }),
       }),
     ]);
   });

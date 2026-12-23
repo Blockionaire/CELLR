@@ -16,13 +16,19 @@ import { Button } from "@/ui/button";
 import { Field } from "@/ui/field";
 import { Segmented } from "@/ui/segmented";
 import { AuthHeading, AuthShell, PILL_INPUT } from "@/features/auth/auth-shell";
+import { DeleteAccountSheet } from "./delete-account-sheet";
 import { useCreateHousehold, useJoinHousehold, useMe, useUpdateProfile } from "./hooks";
 
 type Mode = "create" | "join";
 
-/** Two short steps, then straight to value: a household, then your name. No ten-question form. */
+/**
+ * Two short steps, then straight to value: a household, then your name. No ten-question form. Deleting the account
+ * is offered here too: the rest of the app (Profile included) opens only once onboarding is done, and every signed-in
+ * person must be able to delete their account (App Store guideline 5.1.1(v)).
+ */
 export function OnboardingFlow({ initialMe }: { initialMe: Me }) {
   const t = useTranslations("onboarding");
+  const tp = useTranslations("profile");
   const te = useTranslations();
   const router = useRouter();
   const locale = useLocale();
@@ -34,6 +40,7 @@ export function OnboardingFlow({ initialMe }: { initialMe: Me }) {
   const [code, setCode] = useState("");
   const [name, setName] = useState(me.displayName ?? "");
   const [error, setError] = useState<string | null>(null);
+  const [deletingAccount, setDeletingAccount] = useState(false);
 
   const createHousehold = useCreateHousehold();
   const joinHousehold = useJoinHousehold();
@@ -156,6 +163,19 @@ export function OnboardingFlow({ initialMe }: { initialMe: Me }) {
             {mode === "create" ? t("createHousehold") : t("joinHousehold")}
           </Button>
         </form>
+      )}
+
+      {me.email && (
+        <div className="mt-8 flex justify-center">
+          <Button variant="ghost" size="sm" onClick={() => setDeletingAccount(true)}>
+            {tp("deleteAccount")}
+          </Button>
+          <DeleteAccountSheet
+            open={deletingAccount}
+            onClose={() => setDeletingAccount(false)}
+            email={me.email}
+          />
+        </div>
       )}
     </AuthShell>
   );

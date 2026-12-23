@@ -21,6 +21,7 @@
     "failed": "What is known about this wine couldn't be loaded.",
     "waiting": "This can take a minute or two. You can leave this page: what is found is kept with the wine.",
     "uncertain": "No answer came back, but it may have worked. Pull down to look again before you ask once more.",
+    "lookedUp": "A price was looked up less than a month ago. Pull down to see it.",
     "aboutValue": "About this value"
   },
   "open": {

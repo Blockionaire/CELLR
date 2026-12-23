@@ -1,10 +1,9 @@
 import type { ValuationSource, VintageInsightView } from "@cellr/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import * as WebBrowser from "expo-web-browser";
-import { useEffect, useState } from "react";
+import { useCallback, useSyncExternalStore } from "react";
 import { Pressable, View } from "react-native";
 import { useTranslations } from "use-intl";
-import { ApiError } from "../../api/client";
 import { wineInsightKey } from "../../api/keys";
 import { scopeOf } from "../../scan/scope";
 import { Notice } from "../../ui/states";
@@ -15,12 +14,20 @@ import { ConsentPanel } from "../consent/consent-panel";
 import { useWineConsent } from "../consent/hooks";
 import { useText } from "../places/hooks";
 import type { CellarContext } from "./hooks";
-import { createInsightAsk, settledAsk, type AskKind, type AskState } from "./insight-ask";
+import {
+  askProblem,
+  createInsightAsk,
+  settledAsk,
+  type AskKind,
+  type AskState,
+} from "./insight-ask";
+import { askKey, type AskLinks } from "./insight-asks";
 import { useErrorText } from "./parts";
 
 /** What the two AI parts of a wine's page share: the ask (insight-ask.ts), what came of it, and the pages it names. */
 
 export interface Ask {
+  kind: AskKind;
   state: AskState;
   /** On its way, or waiting for what the server keeps. */
   busy: boolean;
@@ -29,6 +36,7 @@ export interface Ask {
   dismiss: () => void;
 }
 
+/** The ask of this wine and kind that is under way, if any, whichever page began it, and one more for a tap. */
 export function useInsightAsk(
   context: CellarContext,
   vintageId: string,
@@ -37,12 +45,19 @@ export function useInsightAsk(
   view: VintageInsightView | undefined,
 ): Ask {
   const queryClient = useQueryClient();
-  const [last, setState] = useState<AskState>({ step: "idle" });
-  const state = settledAsk(last, kind, view);
-  const [ask] = useState(() => {
-    const { runtime, userId, householdId, writes } = context;
+  const { runtime, userId, householdId, writes } = context;
+  const asks = runtime.insightAsks;
+  const id = askKey({ userId, householdId, vintageId, kind });
+  const subscribe = useCallback((listener: () => void) => asks.subscribe(id, listener), [asks, id]);
+  const state = settledAsk(
+    useSyncExternalStore(subscribe, () => asks.state(id)),
+    kind,
+    view,
+  );
+  const make = (links: AskLinks) => {
     const key = wineInsightKey(userId, householdId ?? "none", vintageId);
     return createInsightAsk({
+      links,
       kind,
       api: runtime.api,
       gate: runtime.consentGate,
@@ -55,32 +70,20 @@ export function useInsightAsk(
       shown: () => queryClient.getQueryData(key),
       keep: (view) => queryClient.setQueryData(key, view),
       refresh: writes.refresh,
-      onChange: setState,
     });
-  });
-  useEffect(() => {
-    ask.enter();
-    return () => ask.leave();
-  }, [ask]);
+  };
   return {
+    kind,
     state,
     busy: state.step === "asking" || state.step === "waiting",
-    ask: () => void ask.ask(),
-    dismiss: ask.dismiss,
+    ask: () => void asks.ask(id, make),
+    dismiss: () => asks.dismiss(id),
   };
 }
 
 /** Under the button: that it takes a while, what went wrong, or the consent to give first. */
-export function AskOutcome({
-  ask,
-  context,
-  notFound,
-}: {
-  ask: Ask;
-  context: CellarContext;
-  /** What a 404 means here (no trustworthy price). */
-  notFound?: string;
-}) {
+export function AskOutcome({ ask, context }: { ask: Ask; context: CellarContext }) {
+  const t = useTranslations("insights");
   const tCellar = useTranslations("mobile.cellar");
   const tCommon = useTranslations("common");
   const errorMessage = useErrorText();
@@ -89,14 +92,20 @@ export function AskOutcome({
   if (state.step === "consent") return <AskConsent ask={ask} context={context} />;
   if (state.step !== "failed") return null;
   const { error, uncertain } = state;
-  const missing = notFound !== undefined && error instanceof ApiError && error.code === "NOT_FOUND";
+  const problem = askProblem(ask.kind, error);
   return (
     <Notice
       // Not offered when it may have worked: looking again is free, asking again may not be.
-      action={uncertain || missing ? undefined : { label: tCommon("retry"), onPress: ask.ask }}
-      message={missing ? notFound : errorMessage(error)}
+      action={uncertain || problem ? undefined : { label: tCommon("retry"), onPress: ask.ask }}
+      message={
+        problem === "noPrice"
+          ? t("valueNotFound")
+          : problem === "lookedUp"
+            ? tCellar("ai.lookedUp")
+            : errorMessage(error)
+      }
       note={uncertain ? tCellar("ai.uncertain") : null}
-      tone={missing ? "info" : "danger"}
+      tone={problem ? "info" : "danger"}
     />
   );
 }

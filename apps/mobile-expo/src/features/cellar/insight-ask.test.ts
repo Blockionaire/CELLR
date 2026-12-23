@@ -18,13 +18,30 @@ import { ENVIRONMENTS } from "../../config/env";
 import { createAiConsentGate, meReader } from "../../scan/consent-gate";
 import { scopeOf } from "../../scan/scope";
 import { fakeCellr } from "../../test/fake-cellr";
-import { fakeStorage, jsonResponse, tokens } from "../../test/fakes";
+import {
+  deferred,
+  fakeStorage,
+  fakeWipeParts,
+  jsonResponse,
+  settle,
+  tokens,
+} from "../../test/fakes";
+import { wipeCleaners } from "../../wipe";
 import { createCellarWrites } from "./actions";
-import { ASK_WAIT, createInsightAsk, markOf, settledAsk, type AskKind } from "./insight-ask";
+import {
+  ASK_WAIT,
+  askProblem,
+  createInsightAsk,
+  markOf,
+  settledAsk,
+  type AskKind,
+} from "./insight-ask";
+import { askKey, createInsightAsks } from "./insight-asks";
 
 /**
  * ASKING THE AI, OVER THE REAL CLIENT: the session, API client, query cache and consent gate as runtime.ts wires them,
- * against the in-memory stand-in for CELLR's API, which counts every AI call.
+ * against the in-memory stand-in for CELLR's API, which counts every AI call. A page is what useInsightAsk makes of the
+ * asks under way (insight-asks.ts): it subscribes while it is open and passes on a tap.
  */
 
 const WINE: WineSummary = {
@@ -93,6 +110,7 @@ async function stack(kind: AskKind, options: { consent?: "given" | "none" } = {}
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: Infinity } },
   });
+  const asks = createInsightAsks();
   const session = createSessionManager({
     store: createTokenStore({
       storage: fakeStorage(),
@@ -102,15 +120,21 @@ async function stack(kind: AskKind, options: { consent?: "given" | "none" } = {}
     }),
     refresh: async () => tokens(2),
     now: () => 5_000,
-    cleaners: [() => queryClient.clear()],
+    cleaners: wipeCleaners({ ...fakeWipeParts(queryClient).parts, insightAsks: asks }),
   });
   await session.restore();
   await session.adopt(tokens(1));
   /** Set by a test: answers instead of the server, or null to let the request through. */
-  const line = { cut: (_method: string, _path: string): Response | null => null };
+  const line = {
+    cut: (_method: string, _path: string): Response | null => null,
+    /** Set by a test: the server has the request, and its answer waits for this. */
+    slow: null as Promise<void> | null,
+  };
   const network = vi.fn<Fetch>(async (input, init) => {
     const path = new URL(input).pathname.replace("/api/v1", "");
-    return line.cut(init.method ?? "GET", path) ?? server.fetch(input, init);
+    const answer = line.cut(init.method ?? "GET", path) ?? (await server.fetch(input, init));
+    if (init.method === "POST" && line.slow) await line.slow;
+    return answer;
   });
   const { fetch, faults } = withWriteFaults(network);
   let recoverPerson: (refusedFor: string | null) => Promise<void> = async () => undefined;
@@ -124,7 +148,7 @@ async function stack(kind: AskKind, options: { consent?: "given" | "none" } = {}
     api,
     session,
     client: queryClient,
-    dropScan: () => undefined,
+    dropScan: () => asks.clear(),
   });
   const currentUser = () => session.getSnapshot().userId;
   const unsure = createUnsureWithdrawals();
@@ -138,24 +162,44 @@ async function stack(kind: AskKind, options: { consent?: "given" | "none" } = {}
   const key = wineInsightKey(ANN, h.id, VINTAGE);
   await queryClient.fetchQuery({ queryKey: key, queryFn: () => fetchInsight(api, VINTAGE) });
   const shown = () => queryClient.getQueryData<VintageInsightView>(key);
-  const steps: string[] = [];
   const sleep = vi.fn(async (_ms: number) => undefined as void);
-  const ask = createInsightAsk({
-    kind,
-    api,
-    gate,
-    userId: ANN,
-    vintageId: VINTAGE,
-    stillHere: () => {
-      const now = scopeOf(currentUser(), queryClient);
-      return now.userId === ANN && now.householdId === h.id;
-    },
-    shown,
-    keep: (view) => queryClient.setQueryData(key, view),
-    refresh: createCellarWrites({ api, queryClient, userId: ANN }).refresh,
-    onChange: (state) => steps.push(state.step),
-    sleep,
-  });
+  /** Opens a wine's page: this wine's, of this kind and for Ann, unless said otherwise. */
+  const open = (
+    other: { userId?: string; householdId?: string; vintageId?: string; kind?: AskKind } = {},
+  ) => {
+    const id = { userId: ANN, householdId: h.id, vintageId: VINTAGE, kind, ...other };
+    const own = wineInsightKey(id.userId, id.householdId, id.vintageId);
+    const name = askKey(id);
+    const seen: string[] = [];
+    const leave = asks.subscribe(name, () => seen.push(asks.state(name).step));
+    return {
+      seen,
+      leave,
+      state: () => asks.state(name),
+      dismiss: () => asks.dismiss(name),
+      ask: () =>
+        asks.ask(name, (links) =>
+          createInsightAsk({
+            links,
+            kind: id.kind,
+            api,
+            gate,
+            userId: id.userId,
+            vintageId: id.vintageId,
+            stillHere: () => {
+              const now = scopeOf(currentUser(), queryClient);
+              return now.userId === id.userId && now.householdId === id.householdId;
+            },
+            shown: () => queryClient.getQueryData(own),
+            keep: (view) => queryClient.setQueryData(own, view),
+            refresh: createCellarWrites({ api, queryClient, userId: id.userId }).refresh,
+            sleep,
+          }),
+        ),
+    };
+  };
+  const ask = open();
+  const steps = ask.seen;
   const posts = () => server.requests.filter((r) => r.method === "POST");
   return {
     server,
@@ -165,6 +209,9 @@ async function stack(kind: AskKind, options: { consent?: "given" | "none" } = {}
     queryClient,
     faults,
     line,
+    api,
+    asks,
+    open,
     ask,
     steps,
     sleep,
@@ -181,9 +228,8 @@ const cutOff = (): never => {
 describe("asking the AI about a wine", () => {
   it("opening the page asks nothing: only ask() does", async () => {
     const s = await stack("profile");
-    s.ask.enter();
     s.ask.leave();
-    s.ask.enter();
+    s.open();
     expect(s.posts()).toEqual([]);
     expect(s.server.aiCalls).toEqual([]);
     expect(s.ask.state()).toEqual({ step: "idle" });
@@ -324,12 +370,15 @@ describe("asking the AI about a wine", () => {
     expect(s.posts()).toEqual([]);
   });
 
-  it("leaving while it waits stops the reading", async () => {
+  it("leaving while it waits: it goes on, and what the server stored is there", async () => {
     const s = await stack("profile");
     s.line.cut = (method) => (method === "POST" ? cutOff() : null);
-    s.sleep.mockImplementation(async () => s.ask.leave());
-    expect(await s.ask.ask()).toEqual({ step: "idle" });
-    expect(s.sleep).toHaveBeenCalledTimes(1);
+    s.sleep.mockImplementation(async () => {
+      s.ask.leave();
+      if (s.sleep.mock.calls.length === 2) s.h.insights.set(VINTAGE, PROFILE);
+    });
+    expect(await s.ask.ask()).toEqual({ step: "done" });
+    expect(s.shown()?.insight?.output.summary).toBe("A ripe, fictional red.");
   });
 
   it("signed out while it is on its way: nothing is kept or shown", async () => {
@@ -361,5 +410,183 @@ describe("asking the AI about a wine", () => {
     s.server.member(ANN, other, "access-1"); // GET /me, read by the gate, says so
     expect(await s.ask.ask()).toEqual({ step: "idle" });
     expect(s.posts()).toEqual([]);
+  });
+});
+
+describe("an ask is held outside the page", () => {
+  it.each(["profile", "value"] as const)(
+    "a %s: left while it is on its way and opened again, the page shows it, and a tap sends nothing more",
+    async (kind) => {
+      const s = await stack(kind);
+      const answer = deferred<void>();
+      s.line.slow = answer.promise;
+      const first = s.ask.ask();
+      await settle();
+      expect(s.posts()).toHaveLength(1);
+      s.ask.leave();
+
+      const again = s.open();
+      expect(again.state()).toEqual({ step: "asking" });
+      const second = again.ask();
+      await settle();
+      expect(s.posts()).toHaveLength(1);
+
+      answer.resolve();
+      expect(await Promise.all([first, second])).toEqual([{ step: "done" }, { step: "done" }]);
+      expect(again.seen.at(-1)).toBe("done");
+      expect(s.posts()).toHaveLength(1);
+      expect(s.server.aiCalls).toHaveLength(1);
+      expect(markOf(kind, s.shown())).toBe("2026-12-20T10:00:00Z");
+    },
+  );
+
+  it("two open pages of one wine show the same ask, and two taps are one call", async () => {
+    const s = await stack("value");
+    const under = s.open();
+    await Promise.all([s.ask.ask(), under.ask()]);
+    expect(s.posts()).toHaveLength(1);
+    expect(under.seen).toEqual(s.steps);
+  });
+
+  it("goes when it is settled and no page shows it: the next page starts at the start", async () => {
+    const s = await stack("value");
+    s.h.ai = () => null;
+    const asked = s.ask.ask();
+    await asked;
+    expect(s.ask.state().step).toBe("failed");
+    s.ask.leave();
+    expect(s.open().state()).toEqual({ step: "idle" });
+  });
+
+  it("another wine and the other kind are asks of their own", async () => {
+    const s = await stack("value");
+    s.h.bottles.push({ ...s.h.bottles[0]!, id: "bottle-2", year: 2020 });
+    const answer = deferred<void>();
+    s.line.slow = answer.promise;
+    const pages = [
+      s.ask,
+      s.open({ vintageId: "vintage-wine-a:2020" }),
+      s.open({ kind: "profile" }),
+    ];
+    const asked = pages.map((page) => page.ask());
+    await settle();
+    expect(s.posts()).toHaveLength(3);
+    answer.resolve();
+    expect(await Promise.all(asked)).toEqual(pages.map(() => ({ step: "done" })));
+  });
+
+  it("goes at a sign-out: the next person starts clean, and never sees that answer", async () => {
+    const s = await stack("value");
+    const answer = deferred<void>();
+    s.line.slow = answer.promise;
+    const asked = s.ask.ask();
+    await settle();
+    await s.session.wipe();
+    expect(s.ask.state()).toEqual({ step: "idle" });
+
+    // Bob, in the same household, opens the same wine.
+    s.server.member("user-b", s.h, "access-b");
+    s.server.setConsent("user-b", CURRENT);
+    await s.session.adopt({ ...tokens(1), accessToken: "access-b", userId: "user-b" });
+    await s.queryClient.fetchQuery({ queryKey: meKey("user-b"), queryFn: () => fetchMe(s.api) });
+    const bob = s.open({ userId: "user-b" });
+    expect(bob.state()).toEqual({ step: "idle" });
+    answer.resolve();
+    expect(await asked).toEqual({ step: "idle" });
+    expect(bob.seen).toEqual([]);
+    expect(s.shown()).toBeUndefined();
+    expect(s.queryClient.getQueryData(wineInsightKey("user-b", s.h.id, VINTAGE))).toBeUndefined();
+    // His own tap is an ask of his own.
+    s.line.slow = null;
+    s.h.insights.clear();
+    expect(await bob.ask()).toEqual({ step: "done" });
+    expect(s.posts().map((r) => r.person)).toEqual([ANN, "user-b"]);
+  });
+
+  it("another household for a while: nothing lands there, and back in the first it is not paid for twice", async () => {
+    const s = await stack("value");
+    const answer = deferred<void>();
+    s.line.slow = answer.promise;
+    const asked = s.ask.ask();
+    await settle();
+    const readMe = () =>
+      s.queryClient.fetchQuery({
+        queryKey: meKey(ANN),
+        queryFn: () => fetchMe(s.api),
+        staleTime: 0,
+      });
+    const other = s.server.household("Household B", []);
+    s.server.member(ANN, other, "access-1");
+    await readMe();
+    answer.resolve();
+    await asked;
+    expect(s.open({ householdId: other.id }).state()).toEqual({ step: "idle" });
+    expect(s.shown()?.valuation).toBeNull();
+
+    s.server.member(ANN, s.h, "access-1");
+    await readMe();
+    expect(await s.ask.ask()).toEqual({ step: "done" });
+    expect(s.posts()).toHaveLength(1);
+    expect(s.shown()?.valuation?.lowCents).toBe(2000);
+  });
+});
+
+describe("a tap after an ask that ended unclear", () => {
+  /** The first try never got an answer, and the page was left and opened again since. */
+  async function unclear(kind: AskKind = "value") {
+    const s = await stack(kind);
+    s.line.cut = (method) => (method === "POST" ? cutOff() : null);
+    expect(await s.ask.ask()).toMatchObject({ step: "failed", uncertain: true });
+    s.line.cut = () => null;
+    s.ask.leave();
+    const page = s.open();
+    expect(page.state()).toMatchObject({ step: "failed", uncertain: true });
+    return { ...s, page };
+  }
+
+  it("reads the stored answer first: when it has arrived it is shown, and nothing is sent", async () => {
+    const s = await unclear();
+    s.h.insights.set(VINTAGE, VALUE);
+    expect(await s.page.ask()).toEqual({ step: "done" });
+    expect(s.posts()).toEqual([]);
+    expect(s.shown()?.valuation?.highCents).toBe(3000);
+  });
+
+  it("sends nothing when the stored answer cannot be read, and stays unclear", async () => {
+    const s = await unclear("profile");
+    s.line.cut = (method) => (method === "GET" ? cutOff() : null);
+    expect(await s.page.ask()).toMatchObject({ step: "failed", uncertain: true });
+    expect(await s.page.ask()).toMatchObject({ step: "failed", uncertain: true });
+    expect(s.posts()).toEqual([]);
+  });
+
+  it("asks once more when nothing was stored", async () => {
+    const s = await unclear();
+    expect(await s.page.ask()).toEqual({ step: "done" });
+    expect(s.posts()).toHaveLength(1);
+    s.page.leave();
+    expect(s.open().state()).toEqual({ step: "idle" });
+  });
+});
+
+describe("what the page says in its own words", () => {
+  const refusal = (code: "NOT_FOUND" | "CONFLICT", message: string) =>
+    new ApiError(code, message, false);
+
+  it("no trustworthy price is that sentence only, not every 404", () => {
+    const none = refusal("NOT_FOUND", "No price with a trustworthy source was found.");
+    expect(askProblem("value", none)).toBe("noPrice");
+    expect(askProblem("profile", none)).toBeNull();
+    expect(askProblem("value", refusal("NOT_FOUND", "We couldn't find that wine."))).toBeNull();
+  });
+
+  it("a value looked up already that cannot be read is said by the app, never as the server's sentence", async () => {
+    const s = await stack("value");
+    s.h.insights.set(VINTAGE, VALUE);
+    s.line.cut = (method, path) =>
+      method === "GET" && path.endsWith("/insight") ? cutOff() : null;
+    const state = await s.ask.ask();
+    expect(state).toMatchObject({ step: "failed", uncertain: false });
+    expect(askProblem("value", (state as { error: unknown }).error)).toBe("lookedUp");
   });
 });

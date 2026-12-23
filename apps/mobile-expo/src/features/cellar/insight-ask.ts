@@ -5,6 +5,8 @@ import { askProfile, askValue } from "../../api/insight";
 import { createWrite, mayHaveHappened, sessionGone } from "../../api/write-runner";
 import { SignedOutError } from "../../auth/tokens";
 import type { AiConsentGate } from "../../scan/consent-gate";
+import { knownOf } from "./errors";
+import type { AskLinks } from "./insight-asks";
 
 /**
  * ASKING THE AI ABOUT ONE WINE: its profile, or what a bottle sells for today. Each ask can cost money and sends the
@@ -17,9 +19,11 @@ import type { AiConsentGate } from "../../scan/consent-gate";
  * - An AI call can take longer than the app waits for one answer (REQUEST_TIMEOUT_MS). The server goes on and keeps
  *   what it writes, so after an answer that did not come the STORED one is read (`GET`, never an AI call) for a while
  *   (`waiting`) before the person is offered to ask again.
+ * - When no answer came in the end, or none could be read, it is UNCLEAR whether it worked. A tap then first reads the
+ *   stored answer once more: when it is there it is shown, and when it cannot be read nothing is sent either.
  * - It belongs to the session, person and household it began in; when one of them changed nothing is sent, kept or
- *   shown. Leaving the page before it was sent sends nothing; leaving after it stops the waiting, and the page
- *   reads the stored answer when it opens again.
+ *   shown. Leaving the page before it was sent sends nothing. After that it goes on without the page: it is held
+ *   outside it (insight-asks.ts), so that the page shows it again when it is opened again.
  */
 export type AskKind = "profile" | "value";
 
@@ -37,9 +41,8 @@ export type AskState =
 
 export interface InsightAsk {
   state(): AskState;
-  /** The page shows it (again). */
-  enter(): void;
-  leave(): void;
+  /** Nothing is on its way, and it is not unclear whether an ask of before worked. */
+  settled(): boolean;
   /** One ask. Nothing while one is on its way. */
   ask(): Promise<AskState>;
   /** Back to the start: the person chose not to go on. */
@@ -67,6 +70,16 @@ export const settledAsk = (
     ? { step: "done" }
     : state;
 
+/** What the page says in words of its own instead of the server's: no trustworthy price, or looked up already. */
+export function askProblem(kind: AskKind, error: unknown): "noPrice" | "lookedUp" | null {
+  if (kind !== "value") return null;
+  if (knownOf(error) === "noPrice") return "noPrice";
+  return error instanceof ApiError && error.code === "CONFLICT" ? "lookedUp" : null;
+}
+
+type Failed = Extract<AskState, { step: "failed" }>;
+const IDLE: AskState = { step: "idle" };
+
 /** A withdrawal was tapped after the gate said yes: nothing was sent. */
 class WithdrawnMeanwhileError extends Error {}
 
@@ -84,39 +97,69 @@ export function createInsightAsk(options: {
   keep: (view: VintageInsightView) => void;
   /** Every other answer it makes out of date: the profile sets the drinking window (refreshAfterChange). */
   refresh: () => Promise<void>;
-  onChange?: (state: AskState) => void;
   sleep?: (ms: number) => Promise<void>;
+  /** Its place among the asks under way (insight-asks.ts). */
+  links: AskLinks;
 }): InsightAsk {
-  const { kind, api, gate, userId, vintageId, stillHere, shown, keep, refresh } = options;
+  const { kind, api, gate, userId, vintageId, shown, keep, refresh, links } = options;
+  const stillHere = () => links.current() && options.stillHere();
   const sleep = options.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const send = kind === "profile" ? askProfile : askValue;
-  let state: AskState = { step: "idle" };
-  let left = false;
+  let state: AskState = IDLE;
+  /** The ask of before that may have worked, until an answer is there. */
+  let unclear: Failed | null = null;
   let inflight: Promise<AskState> | null = null;
   const write = createWrite<VintageInsightView>({ current: stillHere });
   const set = (next: AskState): AskState => {
     state = next;
-    if (!left) options.onChange?.(next);
+    links.onChange(next);
     return next;
+  };
+  const fail = (failed: Failed): AskState => {
+    if (failed.uncertain) unclear = failed;
+    return set(failed);
   };
 
   async function run(): Promise<AskState> {
     const generation = api.generation();
     const mine = () => api.generation() === generation && stillHere();
-    const before = markOf(kind, shown());
+    if (unclear && settledAsk(unclear, kind, shown()).step === "done") {
+      unclear = null;
+      write.reset();
+    }
+    const before = unclear ? unclear.before : markOf(kind, shown());
+    /** Nothing was sent this time: back to how it was. */
+    const back = () => set(unclear ?? IDLE);
 
     async function finish(view: VintageInsightView): Promise<AskState> {
+      // Answered for a household that is not the active one now: the page reads it when it is open again.
+      if (!mine()) return away(null);
+      unclear = null;
       write.reset();
-      if (!mine()) return set({ step: "idle" });
       keep(view);
       await refresh().catch(() => undefined);
       return set({ step: "done" });
     }
 
+    /**
+     * Sent, and then the household on screen changed. When it may have worked (`error` null: it did), that is kept, so
+     * that a tap after switching back does not pay for it twice.
+     */
+    function away(error: unknown): AskState {
+      const mayBe = error === null || mayHaveHappened(error);
+      if (!mayBe || api.generation() !== generation || !links.current()) return back();
+      return fail({
+        step: "failed",
+        error: error ?? new ApiError("NETWORK", "", true),
+        uncertain: true,
+        before,
+      });
+    }
+
     /** The answer the server kept after all, or null. Two reads in a row that fail end it. */
     async function stored(forMs: number): Promise<VintageInsightView | null> {
       let failures = 0;
-      for (let waited = 0; mine() && !left; waited += ASK_WAIT.everyMs) {
+      for (let waited = 0; mine(); waited += ASK_WAIT.everyMs) {
         try {
           const view = await fetchInsight(api, vintageId);
           failures = 0;
@@ -133,20 +176,28 @@ export function createInsightAsk(options: {
     }
 
     set({ step: "asking" });
+    if (unclear) {
+      try {
+        const view = await fetchInsight(api, vintageId);
+        const mark = markOf(kind, view);
+        if (mark !== null && mark !== before) return finish(view);
+      } catch (error) {
+        return sessionGone(error) || !mine() ? back() : fail({ ...unclear, error });
+      }
+    }
     const since = gate.withdrawals?.(userId);
     let consent;
     try {
       consent = await gate.beforeSendingPhoto(userId);
     } catch (error) {
-      return set(
-        sessionGone(error) || !mine()
-          ? { step: "idle" }
-          : { step: "failed", error, uncertain: false, before },
-      );
+      return sessionGone(error) || !mine()
+        ? back()
+        : fail({ step: "failed", error, uncertain: unclear !== null, before });
     }
-    if (!mine() || left) return set({ step: "idle" });
+    if (!mine() || !links.watched()) return back();
     if (consent === "needed") return set({ step: "consent" });
 
+    let failure: unknown = null;
     const outcome = await write.run(() =>
       send(api, vintageId, {
         generation,
@@ -154,36 +205,39 @@ export function createInsightAsk(options: {
           if (!stillHere()) throw new SignedOutError();
           if (gate.withdrawals?.(userId) !== since) throw new WithdrawnMeanwhileError();
         },
+      }).catch((error: unknown) => {
+        failure = error;
+        throw error;
       }),
     );
-    if (outcome.status === "dropped") return set({ step: "idle" });
+    if (outcome.status === "dropped") return away(failure);
     if (outcome.status === "done") return finish(outcome.result);
 
     const { error, uncertain } = outcome;
     const code = error instanceof ApiError ? error.code : null;
     // Another account's session: the client has dropped this person's answers already (api/client.ts).
-    if (code === "PERSON_CHANGED") return set({ step: "idle" });
+    if (code === "PERSON_CHANGED") return set(IDLE);
     if (code === "CONSENT_REQUIRED" || error instanceof WithdrawnMeanwhileError)
       return set({ step: "consent" });
-    // A value refused with a CONFLICT was looked up less than a month ago: by a first try, or by someone else.
-    if (mayHaveHappened(error) || (kind === "value" && code === "CONFLICT")) {
+    if (mayHaveHappened(error)) {
       const cutOff = code === "NETWORK";
       if (cutOff) set({ step: "waiting" });
       const view = await stored(cutOff ? ASK_WAIT.forMs[kind] : 0);
       if (view) return finish(view);
-      if (!mine() || left) return set({ step: "idle" });
+      if (!mine()) return away(error);
     }
-    return set({ step: "failed", error, uncertain, before });
+    // Looked up less than a month ago, by a first try or by someone else: that value, and from when it can be again.
+    if (askProblem(kind, error) === "lookedUp") {
+      const view = await fetchInsight(api, vintageId).catch(() => null);
+      if (view) return finish(view);
+      if (!mine()) return back();
+    }
+    return fail({ step: "failed", error, uncertain, before });
   }
 
   return {
     state: () => state,
-    enter() {
-      left = false;
-    },
-    leave() {
-      left = true;
-    },
+    settled: () => inflight === null && unclear === null,
     ask() {
       if (inflight) return inflight;
       const work = run().finally(() => {
@@ -193,7 +247,7 @@ export function createInsightAsk(options: {
       return work;
     },
     dismiss() {
-      if (!inflight) set({ step: "idle" });
+      if (!inflight) set(unclear ?? IDLE);
     },
   };
 }

@@ -48,6 +48,7 @@ import { SourcesSection } from "./sources-section";
 import { TastingSheet } from "./tasting-sheet";
 import { VintageSheet } from "./vintage-sheet";
 import { WorthSection } from "./worth-section";
+import { ReportButton } from "../report/report-button";
 
 /**
  * A wine's name in the display face, sized by its length as the web's `nameSize(name, "page")`
@@ -397,6 +398,22 @@ function Loaded({
             width={192}
           />
         </View>
+        {/* the label photo is someone else's (and is what is shown: a library picture goes before it) */}
+        {detail.image && !detail.art ? (
+          <View style={styles.reportRow}>
+            <ReportButton
+              api={context.runtime.api}
+              target={{
+                kind: "photo",
+                id: detail.image.id,
+                authorId: detail.image.addedBy,
+                householdId: context.householdId,
+                refs: { vintage: detail.vintageId },
+              }}
+              userId={context.userId}
+            />
+          </View>
+        ) : null}
         <View style={styles.hero}>
           <Eyebrow style={[styles.center, styles.producer]}>{wine.producer}</Eyebrow>
           <Text style={[styles.center, nameSize(wine.name)]} variant="display">
@@ -710,6 +727,7 @@ function Loaded({
                   </View>
                   {here.map((tasting) => (
                     <TastingItem
+                      context={context}
                       key={tasting.id}
                       onEdit={tasting.mine ? () => setRating(bottle) : undefined}
                       tasting={tasting}
@@ -724,7 +742,7 @@ function Loaded({
                   {tTasting("earlierNotes")}
                 </Text>
                 {facts.earlier.map((tasting) => (
-                  <TastingItem key={tasting.id} tasting={tasting} />
+                  <TastingItem context={context} key={tasting.id} tasting={tasting} />
                 ))}
               </View>
             ) : null}
@@ -904,11 +922,13 @@ function DrinkSection({ detail, facts }: { detail: VintageDetail; facts: WineFac
   );
 }
 
-/** One person's verdict: who, the stars, the words, the note. */
+/** One person's verdict: who, the stars, the words, the note. Someone else's can be reported. */
 function TastingItem({
+  context,
   tasting,
   onEdit,
 }: {
+  context: CellarContext;
   tasting: TastingView;
   onEdit?: (() => void) | undefined;
 }) {
@@ -950,7 +970,21 @@ function TastingItem({
         ) : null}
         {tasting.note ? <Text>{tasting.note}</Text> : null}
       </View>
-      {onEdit ? <Button kind="quiet" label={t("edit")} onPress={onEdit} /> : null}
+      {onEdit ? (
+        <Button kind="quiet" label={t("edit")} onPress={onEdit} />
+      ) : (
+        <ReportButton
+          api={context.runtime.api}
+          target={{
+            kind: "tasting",
+            id: tasting.id,
+            authorId: tasting.mine ? context.userId : tasting.userId,
+            householdId: context.householdId,
+            refs: { vintage: tasting.vintageId, bottle: tasting.bottleId },
+          }}
+          userId={context.userId}
+        />
+      )}
     </View>
   );
 }
@@ -989,6 +1023,7 @@ const useStyles = makeStyles(({ colors }) => ({
   producer: { letterSpacing: 1.9 },
   vintage: { lineHeight: 34 },
   center: { textAlign: "center" },
+  reportRow: { alignItems: "center" },
   caps: { textTransform: "uppercase", letterSpacing: 1.2 },
   badges: {
     flexDirection: "row",
