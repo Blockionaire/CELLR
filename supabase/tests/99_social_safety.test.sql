@@ -18,6 +18,9 @@ $$;
 create function test.ss_report(p_ref uuid) returns private.content_reports language sql security definer as $$
   select * from private.content_reports where ref_id = p_ref order by created_at desc limit 1
 $$;
+create function test.ss_sent(a int, b int) returns bigint language sql security definer as $$
+  select count(*) from public.wine_recommendations where sender = test.uid(a) and recipient = test.uid(b)
+$$;
 create function test.ss_befriend(a int, b int) returns void language sql security definer as $$
   insert into public.friendships (requester, addressee, status, accepted_at) values (test.uid(a), test.uid(b), 'accepted', now())
 $$;
@@ -25,7 +28,7 @@ grant execute on all functions in schema test to public;
 
 do $$
 declare
-  h1 uuid; h2 uuid; pr uuid; w uuid; v uuid; t1 uuid; t2 uuid; t3 uuid; rec uuid; rec2 uuid; rv uuid; rv2 uuid;
+  h1 uuid; h2 uuid; k uuid := gen_random_uuid(); pr uuid; w uuid; v uuid; t1 uuid; t2 uuid; t3 uuid; rec uuid; rec2 uuid; rv uuid; rv2 uuid;
   j jsonb; r record; c private.content_reports; fid uuid;
 begin
   perform test.mk_users(9);
@@ -51,8 +54,9 @@ begin
   perform test.rec('...nor read, handle or purge reports', test.denied('select public.admin_content_reports(''new'', 10, 0)')
     and test.denied(format('select public.admin_set_content_report(%L, ''handled'', %L)', test.uid(1), test.uid(1)))
     and test.denied('select public.content_reports_purge()'));
-  perform test.rec('...nor read or write either table', test.denied('select 1 from private.user_blocks')
-    and test.denied('select 1 from private.content_reports')
+  perform test.rec('...nor send a recommendation as someone', test.denied(format('select public.recommend_wine_once(%L, %L, %L, null, %L)', test.uid(1), test.uid(2), v, k)));
+  perform test.rec('...nor read or write a table of these', test.denied('select 1 from private.user_blocks')
+    and test.denied('select 1 from private.content_reports') and test.denied('select 1 from private.recommendation_sends')
     and test.denied(format('insert into private.user_blocks (blocker_id, blocked_id) values (%L, %L)', test.uid(1), test.uid(2))));
   perform test.rec('...nor ask whether two people block each other', test.denied(format('select private.is_blocked(%L, %L)', test.uid(1), test.uid(2))));
   perform test.as_anon();
@@ -60,10 +64,11 @@ begin
     and test.denied(format('select public.submit_content_report(%L, ''person'', %L, ''spam'')', test.uid(1), test.uid(2))));
   perform test.as_service();
   perform test.rec('the service role reaches the tables only through the functions',
-    test.denied('select 1 from private.user_blocks') and test.denied('select 1 from private.content_reports'));
+    test.denied('select 1 from private.user_blocks') and test.denied('select 1 from private.content_reports')
+    and test.denied('select 1 from private.recommendation_sends'));
   perform test.su();
-  perform test.rec('row-level security is on for both tables',
-    (select bool_and(relrowsecurity) from pg_class where oid in ('private.user_blocks'::regclass, 'private.content_reports'::regclass)));
+  perform test.rec('row-level security is on for all three tables',
+    (select bool_and(relrowsecurity) from pg_class where oid in ('private.user_blocks'::regclass, 'private.content_reports'::regclass, 'private.recommendation_sends'::regclass)));
 
   -- ---- blocking ends everything between two people -----------------------------------------------------------------
   perform test.ss_befriend(1, 2);
@@ -94,6 +99,10 @@ begin
     test.error_of(format('insert into public.friendships (requester, addressee) values (%L, %L)', test.uid(2), test.uid(1))) = 'P0001:not_found'
     and test.error_of(format('insert into public.wine_recommendations (sender, recipient, producer, wine, wine_type) values (%L, %L, ''a'', ''b'', ''red'')', test.uid(2), test.uid(1))) = 'P0001:not_found');
 
+  perform test.rec('...a choice of what to share with them is left out, whoever writes it; the rest is saved',
+    test.affected(format('insert into public.sharing_picks (owner, friend, item) values (%1$L, %2$L, ''cellar''), (%1$L, %3$L, ''cellar'')', test.uid(1), test.uid(2), test.uid(3))) = 1
+    and test.ss_between(1, 2) = 0 and test.ss_between(1, 3) = 2);
+
   -- an open request ends too, and an answer to it afterwards finds nothing
   perform test.as_api_caller(5);
   perform test.rec('a request before the block is sent', public.send_friend_request(test.uid(6)) = 'sent');
@@ -110,12 +119,21 @@ begin
   select * into r from public.blocked_people(test.uid(1));
   perform test.rec('my list names whom I block', r.user_id = test.uid(2) and r.handle = 'bram' and r.display_name = 'Bram');
   perform test.rec('...and never tells the blocked person', test.count_of(format('select * from public.blocked_people(%L)', test.uid(2))) = 0);
+  perform test.su();
+  update private.user_blocks set created_at = now() - interval '2 minutes' where blocker_id = test.uid(1);
+  perform test.as_service();
   perform test.rec('blocking someone who blocks you answers as for an unknown account, and keeps nothing',
     public.block_person(test.uid(2), test.uid(1)) = 'not_found' and public.block_person(test.uid(2), test.uid(99)) = 'not_found'
     and test.ss_blocks(2, 1) = 0);
   perform test.rec('...unblocking them does nothing', not public.unblock_person(test.uid(2), test.uid(1)) and test.ss_blocks(1, 2) = 1);
   perform test.rec('you cannot block yourself', public.block_person(test.uid(1), test.uid(1)) = 'not_found');
   perform test.rec('...nor act for nobody', test.denied(format('select public.block_person(null, %L)', test.uid(1))));
+
+  perform test.rec('two people who block each other within a minute: both blocks stand, and each sees their own',
+    public.block_person(test.uid(8), test.uid(9)) = 'blocked' and public.block_person(test.uid(9), test.uid(8)) = 'blocked'
+    and test.ss_blocks(8, 9) = 1 and test.ss_blocks(9, 8) = 1
+    and test.count_of(format('select * from public.blocked_people(%L)', test.uid(9))) = 1);
+  perform test.rec('...and one of them lifting theirs leaves the other''s', public.unblock_person(test.uid(9), test.uid(8)) and test.ss_blocks(8, 9) = 1);
 
   -- ---- one household ------------------------------------------------------------------------------------------------
   perform test.as_user(1);
@@ -198,6 +216,42 @@ begin
   perform test.su();
   perform test.rec('...and the author still sees their own', jsonb_array_length(private.community_reviews_impl(w, null, test.uid(2), 20) -> 'reviews') = 1);
 
+  -- ---- a recommendation sent again after a lost answer -----------------------------------------------------------------
+  perform test.as_service();
+  j := public.recommend_wine_once(test.uid(1), test.uid(3), v, 'Een keer', k);
+  perform test.rec('with a key a recommendation arrives, from the person named', not (j ->> 'repeated')::boolean and test.ss_sent(1, 3) = 1);
+  perform test.rec('...the same key again: the same id, and nothing new arrives',
+    public.recommend_wine_once(test.uid(1), test.uid(3), v, 'Een keer', k) = jsonb_build_object('id', j ->> 'id', 'repeated', true) and test.ss_sent(1, 3) = 1);
+  perform test.rec('...a new key: a new one', not (public.recommend_wine_once(test.uid(1), test.uid(3), v, null, gen_random_uuid()) ->> 'repeated')::boolean and test.ss_sent(1, 3) = 2);
+  perform test.rec('...the key is the sender''s own: another person''s same key is another submission',
+    not (public.recommend_wine_once(test.uid(3), test.uid(1), v, null, k) ->> 'repeated')::boolean and test.ss_sent(3, 1) = 1);
+  perform test.su();
+  perform test.ss_befriend(1, 9);
+  perform test.as_service();
+  perform test.rec('...and one submission reaches every friend it is for', not (public.recommend_wine_once(test.uid(1), test.uid(9), v, null, k) ->> 'repeated')::boolean
+    and test.ss_sent(1, 9) = 1);
+  perform test.rec('without a key, or to someone who is no friend, it is refused',
+    test.error_of(format('select public.recommend_wine_once(%L, %L, %L, null, null)', test.uid(1), test.uid(3), v)) like '22023:%'
+    and test.error_of(format('select public.recommend_wine_once(%L, %L, %L, null, %L)', test.uid(3), test.uid(9), v, k)) = 'P0001:not_found'
+    and test.error_of(format('select public.recommend_wine_once(%L, %L, %L, null, %L)', test.uid(3), test.uid(99), v, k)) = 'P0001:not_found');
+  perform test.su();
+  perform test.ss_befriend(3, 9);
+  perform test.as_service();
+  perform test.rec('...and a refusal uses no key up: once they are friends the same one works',
+    not (public.recommend_wine_once(test.uid(3), test.uid(9), v, null, k) ->> 'repeated')::boolean and test.ss_sent(3, 9) = 1);
+  perform test.su();
+  delete from public.wine_recommendations where sender = test.uid(1) and recipient = test.uid(9);
+  perform test.as_service();
+  perform test.rec('a dismissed one does not come back with its key', (public.recommend_wine_once(test.uid(1), test.uid(9), v, null, k) ->> 'repeated')::boolean and test.ss_sent(1, 9) = 0);
+  perform test.su();
+  update private.recommendation_sends set created_at = now() - interval '7 days 1 minute' where recipient_id = test.uid(9);
+  perform test.as_service();
+  perform public.content_reports_purge();
+  perform test.su();
+  perform test.rec('the delivery notes go after 7 days, not before', (select count(*) from private.recommendation_sends where recipient_id = test.uid(9)) = 0
+    and (select count(*) from private.recommendation_sends) = 3);
+  delete from public.friendships where test.uid(9) in (requester, addressee);
+
   -- ---- the budget ---------------------------------------------------------------------------------------------------
   perform test.as_service();
   for i in 1..20 loop perform public.submit_content_report(test.uid(7), 'person', test.uid(8), 'spam'); end loop;
@@ -254,18 +308,21 @@ do $$
 declare x text; v uuid; w uuid; pr uuid;
 begin
   -- names: refused
-  foreach x in array array['fuckface', 'de.klootzak', 'Hoer', 'n1gger', 'kankerlijer', 'heil hitler', 'k'||chr(8203)||'lootzak', 'ＦＵＣＫ', 'cunt_77'] loop
+  foreach x in array array['fuckface', 'de.klootzak', 'vuile hoer', 'n1gger', 'kankerlijer', 'heil hitler', 'k'||chr(8203)||'lootzak', 'ＦＵＣＫ ＹＯＵ', 'fuckyou', 'fuck_off_99', 'cunt_77', 'kankerhoer', 'KutMarokkaan', 'dirty jew', 'kill.yourself', 'faggot'] loop
     perform test.rec('refused as a name: ' || x, private.text_is_objectionable(x, true));
   end loop;
   -- names people have, and words that only look like one
-  foreach x in array array['Dick de Cock', 'Burak Kut', 'Ralf Fücks', 'Jan Kok', 'Lul Hassan', 'Nazi Boni', 'Kike', 'Hoerman', 'Slettebø', 'Neger', 'Scunthorpe', 'Assche', 'Van Kutsem', 'Fagot', 'Penistone', 'Wanke', null, ''] loop
+  foreach x in array array['Dick de Cock', 'Burak Kut', 'Ralf Fücks', 'Jan Kok', 'Lul Hassan', 'Nazi Boni', 'Kike', 'Hoerman', 'Slettebø', 'Neger', 'Scunthorpe', 'Assche', 'Van Kutsem', 'Fagot', 'Penistone', 'Wanke',
+    'Hoer', 'Ernst Hoer', 'Slet', 'Fuck', 'Fucks', 'Fucker', 'Leonhard Fucks', 'fuckyoung', 'Wanker', 'Porn', 'Porntip', 'Hitler Saltos', 'Penis', 'Slut',
+    'AykutTurk', 'aykutturk', 'Kutturk', 'korkutturkmen', 'orkutturk', 'KorkutTurkmen', 'aykut_turk', 'cateringhomo', 'cateringhomolka', 'cateringturk', 'Pickering Homola', null, ''] loop
     perform test.rec('allowed as a name: ' || coalesce(x, '(none)'), not private.text_is_objectionable(x, true));
   end loop;
   -- notes and reviews: slurs and calls to self-harm only
-  foreach x in array array['ga dood kankerhoer', 'Kill yourself', 'jij vuile jood', 'nigger'] loop
+  foreach x in array array['ga dood kankerhoer', 'Go kill yourself', 'jij vuile jood', 'nigger', 'maak jezelf dood', 'Heil Hitler!'] loop
     perform test.rec('refused in a note: ' || x, private.text_is_objectionable(x, false));
   end loop;
-  foreach x in array array['Fucking lekker, wat een klootzak van een fles', 'Fat Bastard Chardonnay', 'Bitch Grenache', 'Le Vin de Merde', 'Négrette', 'Negroamaro', 'Pisse-Dru', 'Maine Coon op het etiket', 'Faggots and peas', 'Mijn vader heeft kanker', '1er Cru 1975, 13.5%', 'een homo sapiens', 'râpé'] loop
+  foreach x in array array['Fucking lekker, wat een klootzak van een fles', 'Fat Bastard Chardonnay', 'Bitch Grenache', 'Le Vin de Merde', 'Négrette', 'Negroamaro', 'Pisse-Dru', 'Maine Coon op het etiket', 'Faggots and peas', 'Mijn vader heeft kanker', '1er Cru 1975, 13.5%', 'een homo sapiens', 'râpé',
+    'a faggot of vine cuttings', 'you would kill yourself for another glass', 'I could kill yourself-made wine jokes', 'The cork was dirty. Jewish wedding wine', 'Slet, porn, penis', 'voor Aykut Türk en cateringhomo'] loop
     perform test.rec('allowed in a note: ' || x, not private.text_is_objectionable(x, false));
   end loop;
 
@@ -282,7 +339,23 @@ begin
   perform test.rec('a name from before the filter locks nobody out: the rest can still change',
     test.affected(format('update public.profiles set display_name = ''Klootzak'', handle = ''dick'', locale = ''nl'' where id = %L', test.uid(3))) = 1);
 
+  -- signing up: the name a sign-in brings is copied into the profile (handle_new_user), and never stops the sign-up
   perform test.su();
+  insert into auth.users (id, email, raw_user_meta_data) values
+    (test.uid(21), 'user21@example.test', '{"display_name": "Fuck You"}'),
+    (test.uid(22), 'user22@example.test', '{"display_name": "  Leonhard Fucks "}'),
+    (test.uid(23), 'user23@example.test', '{}');
+  perform test.rec('someone signs up with a refused name: the account is made, the name is left empty',
+    (select count(*) from public.profiles where id = test.uid(21) and display_name is null) = 1);
+  perform test.rec('...an ordinary name is kept, and none stays none',
+    (select display_name from public.profiles where id = test.uid(22)) = 'Leonhard Fucks'
+    and (select count(*) from public.profiles where id = test.uid(23) and display_name is null) = 1);
+  alter function private.text_is_objectionable(text, boolean) rename to text_is_objectionable_away;
+  insert into auth.users (id, email, raw_user_meta_data) values (test.uid(24), 'user24@example.test', '{"display_name": "Anna"}');
+  alter function private.text_is_objectionable_away(text, boolean) rename to text_is_objectionable;
+  perform test.rec('...and when the filter itself fails, the sign-up still goes through, without a name',
+    (select count(*) from public.profiles where id = test.uid(24) and display_name is null) = 1);
+
   insert into public.producers (name, country_code, status, origin) values ('Domaine F', 'FR', 'canonical', 'verified') returning id into pr;
   insert into public.wines (producer_id, name, wine_type, country_code, status, origin) values (pr, 'F', 'red', 'FR', 'canonical', 'verified') returning id into w;
   insert into public.wine_vintages (wine_id, year) values (w, 2019) returning id into v;

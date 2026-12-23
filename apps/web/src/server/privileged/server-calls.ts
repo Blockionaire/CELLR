@@ -41,6 +41,8 @@ export function serverCalls(userId: string) {
     blockedPeople: () => writer().rpc("blocked_people", as({})),
     submitContentReport: (a: ArgsOf<"submit_content_report">) =>
       writer().rpc("submit_content_report", as(a)),
+    recommendWineOnce: (a: ArgsOf<"recommend_wine_once">) =>
+      writer().rpc("recommend_wine_once", as(a)),
     submitBottlePhotos: (a: ArgsOf<"submit_bottle_photos_as_user">) =>
       writer().rpc("submit_bottle_photos_as_user", as(a)),
     withdrawBottlePhotos: (a: ArgsOf<"withdraw_bottle_photos_as_user">) =>

@@ -19,14 +19,19 @@ While either of two people blocks the other, for both:
   they are numbers about the wine.
 
 Blocking ends the friendship, an open request, the shared picks and the recommendations between the two, both ways, in
-one transaction. No push notice follows, because a notice is only sent for a row that exists. A block and a request
-at the same moment wait for one lock per pair, so neither slips past the other. A wine someone already saved from a
+one transaction. No push notice follows, because a notice is only sent for a row that exists. A block and a request,
+a recommendation or a choice of what to share at the same moment wait for one lock per pair, so none slips past the
+other. A wine someone already saved from a
 recommendation to their own wishlist stays: it is their list. Unblocking brings nothing back; a friendship starts with
 a new request. Deleting an account deletes its blocks, in both directions.
 
 **The blocked person is not told,** and the app gives no different answer anywhere that says so. What remains: they can
 notice that a friend is gone from their list, as when the friend had just ended the friendship. Someone who tries to
-take an account name they know can still see that it is taken.
+take an account name they know can still see that it is taken (§4).
+
+Someone who is already blocked cannot block back: the answer is that of an account that does not exist, and nothing is
+stored. Only when the other's block is less than a minute old does the second one count too. The two crossed then, and
+both blocks stand, so lifting one leaves the other. Members of one household can always block each other.
 
 ### People in one household
 
@@ -114,21 +119,48 @@ dependency. Triggers call it, so it holds for every way of writing. The server t
 It looks at new and changed text only. A name someone already has is never refused, so nobody is locked out of their
 profile.
 
-**It matches whole words.** Only combinations with no other meaning are matched inside a longer word, so that surnames
-and places are safe. An accented letter counts as a letter of its own. The text is read twice: as written, and with the
+**It matches whole words.** For names only, a few combinations that no name contains are matched inside a longer word.
+So "Aykut Türk" written as `aykutturk`, "Scunthorpe" and "cateringhomo" pass. An accented letter counts as a letter of its own. The text is read twice: as written, and with the
 digits and signs people use for letters (`5` for `s`).
 
-**Left out on purpose,** because they are also names, wines, food or ordinary words: dick, cock, kut, lul, nazi, neger,
-kike, mongool, flikker, bastard, shit, merde, coon, spic, faggots (a dish), and kanker by itself (the illness).
+**When in doubt, a text is allowed.** A refusal hits someone who did nothing wrong; a hurtful name that slips through can
+be reported and blocked. Left out on purpose:
+
+- words that are also surnames or first names: dick, cock, kut, lul, nazi, hoer, slet, fuck, fucks, fucker, wanker,
+  porn, hitler, kike. In a name they are refused only as part of something clearly abusive, such as "fuck you" or
+  "vuile hoer";
+- wines, food, places and ordinary words: neger, mongool, flikker, bastard, shit, merde, coon, spic, penis, slut, and
+  kanker by itself (the illness);
+- in a text, not in a name: faggot (a bundle of wood, and a dish) and "kill yourself" without "go" ("you would kill
+  yourself for another glass").
 
 **What it does not catch:** letters spaced out, look-alike letters from another alphabet, other languages, and anything
 hurtful said in ordinary words. That is what reporting and blocking are for. The list should stay short: each word added
 needs a check against surnames and wine names, and a new migration.
 
+**Signing up never fails because of a name.** The name a sign-in brings is copied into the new profile. If the filter
+would refuse it, or cannot read it, the profile starts without a name.
+
 ## 4. Known limits
 
-- A published review does not say which account wrote it, so its writer cannot be blocked from it. Decide this before
-  the community opens (`docs/sprints/ratings/ACTIVATION.md`).
+To decide before the community opens (`docs/sprints/ratings/ACTIVATION.md`):
+
+- **Counts include a blocked person's review.** The list leaves it out, the number and the scores do not. Someone who
+  compares the two can tell that a review is hidden from them.
+- **"That name is taken."** A blocked person who tries to claim the blocker's account name learns that the account still
+  exists, though searching for it finds nobody.
+- **A published review does not say which account wrote it,** so its writer cannot be blocked from it.
+
+And, whatever happens to the community:
+
 - After A blocks B, the recommendations between them are gone, so B can no longer report one; reporting the person still
   works. The dialog on the web lets someone report first.
 - The iPhone app has no screens for this yet.
+
+## 5. A recommendation arrives once
+
+An app that gets no answer cannot know whether a recommendation arrived. `POST /api/v1/recommendations` therefore takes
+an optional `key`, a random id the app makes for one submission. Sent again with the same key, each friend who already has
+it gets nothing new and no second notice, and it counts as sent. Whoever missed it still gets it. For this
+`private.recommendation_sends` keeps, for 7 days, the sender, the recipient, the key and the recommendation's id: no text
+and no wine. Deleting either account deletes the row. Without a key everything is as before.

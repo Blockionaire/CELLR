@@ -1,6 +1,7 @@
 -- Safety between people (App Store guideline 1.2): blocking, reporting, and a small filter for names and notes others
--- see. EXPAND: two private tables, new functions for the server's service role only, four triggers, and three existing
--- functions replaced with the same name, arguments and answers. The app live before this release keeps working against
+-- see. EXPAND: three private tables, new functions for the server's service role only, five triggers, and three existing
+-- functions replaced with the same name, arguments and answers: public.find_person, public.send_friend_request and
+-- private.community_reviews_impl. The app live before this release keeps working against
 -- it, and the app of the same pull request works without it (blocking and reporting then say "not yet"). Apply before
 -- that app is deployed (docs/MIGRATIONS.md, "Release 0086"). Design and decisions: docs/SOCIAL-SAFETY.md.
 --
@@ -18,6 +19,8 @@
 -- 3. A filter (private.text_is_objectionable), a short list of Dutch and English words, checked by triggers so that it
 --    holds for whoever writes. Names: strict; recommendation notes and published reviews: slurs and calls to self-harm
 --    only. It looks at new and changed text only: no existing row is refused, now or later.
+-- 4. A recommendation that is sent again after a lost answer arrives once (recommend_wine_once). recommend_wine stays
+--    as it is, for clients that send no key.
 --
 -- No row is changed. Waiting for a table lock is bounded: a busy table aborts the step cleanly, to be retried.
 set local lock_timeout = '5s';
@@ -57,9 +60,24 @@ create unique index content_reports_open_uq on private.content_reports (reporter
 create index content_reports_status_idx on private.content_reports (status, created_at desc, id);
 create index content_reports_subject_idx on private.content_reports (subject_id);
 
-alter table private.user_blocks     enable row level security;
-alter table private.content_reports enable row level security;
-revoke all on private.user_blocks, private.content_reports from public, anon, authenticated, service_role;
+-- One row per submission and recipient that was delivered (4): no text and no wine, and gone after 7 days.
+create table private.recommendation_sends (
+  sender_id         uuid        not null references auth.users on delete cascade,
+  recipient_id      uuid        not null references auth.users on delete cascade,
+  key               uuid        not null,
+  -- no foreign key: the recommendation may be dismissed, and a repeat must still not arrive again
+  recommendation_id uuid,
+  created_at        timestamptz not null default clock_timestamp(),
+  primary key (sender_id, key, recipient_id)
+);
+create index recommendation_sends_recipient_idx on private.recommendation_sends (recipient_id);
+create index recommendation_sends_created_idx on private.recommendation_sends (created_at);
+
+alter table private.user_blocks          enable row level security;
+alter table private.content_reports      enable row level security;
+alter table private.recommendation_sends enable row level security;
+revoke all on private.user_blocks, private.content_reports, private.recommendation_sends
+  from public, anon, authenticated, service_role;
 
 -- ---- 1. Blocking: what the rest asks ------------------------------------------------------------------------------
 -- Does either of the two block the other?
@@ -71,9 +89,13 @@ $$;
 
 -- One lock per pair of people, until the end of the transaction: a block and whatever starts something between the
 -- same two take it, so the later one sees what the earlier one did. Always taken after a person's own budget lock.
+create function private.pair_key(p_a uuid, p_b uuid) returns bigint
+  language sql immutable parallel safe set search_path = '' as $$
+  select hashtextextended('pair:' || least(p_a, p_b)::text || ':' || greatest(p_a, p_b)::text, 0);
+$$;
 create function private.lock_pair(p_a uuid, p_b uuid) returns void
   language sql volatile security definer set search_path = '' as $$
-  select pg_advisory_xact_lock(hashtextextended('pair:' || least(p_a, p_b)::text || ':' || greatest(p_a, p_b)::text, 0));
+  select pg_advisory_xact_lock(private.pair_key(p_a, p_b));
 $$;
 
 -- Nothing starts between two people while one blocks the other, whichever function (or service) writes the row.
@@ -88,21 +110,40 @@ end $$;
 create trigger friendships_guard before insert on public.friendships
   for each row execute function private.friendship_guard();
 
+-- A choice of what to share, saved while the other is being blocked, waits for the block and is then left out; the
+-- rest of the choice is saved. Without this it could stay behind and count again in a later friendship. The lock is a
+-- shared one: two people who save at once do not wait for each other, only for a block.
+create function private.sharing_pick_guard() returns trigger
+  language plpgsql security definer set search_path = '' as $$
+begin
+  perform pg_advisory_xact_lock_shared(private.pair_key(new.owner, new.friend));
+  if private.is_blocked(new.owner, new.friend) then return null; end if;
+  return new;
+end $$;
+create trigger sharing_picks_guard before insert on public.sharing_picks
+  for each row execute function private.sharing_pick_guard();
+
 -- ---- 3. The filter ------------------------------------------------------------------------------------------------
 -- The only copy of the list: the database decides, the server words the refusal (server/db/errors.ts). A change is a new
 -- migration that replaces this function. p_name: a name other people meet (account name, display name) is held to the
 -- stricter list as well. How a text is read: NFKC, invisible characters removed (as in review_text_has_link), then
 -- word by word, where a letter with an accent is a letter: "Fücks" and "râpé" are other words than their bare forms.
--- Only combinations with no other meaning are matched inside a longer word.
--- Left out on purpose, because they are also names, wines, food or ordinary words (docs/SOCIAL-SAFETY.md): dick, cock,
--- kut, lul, nazi, neger, kike, mongool, flikker, bastard, shit, merde, coon, spic, faggots (a dish), kanker by itself.
+-- Only the last line (names) looks inside longer words, for combinations that no name contains. A compound such as
+-- tering + homo or kut + turk is therefore a whole word or nothing: "cateringhomo" and "Korkut Türk" pass.
+-- When in doubt a text is allowed: reporting is the second line. Left out on purpose (docs/SOCIAL-SAFETY.md):
+-- * surnames and first names: dick, cock, kut, lul, nazi, hoer, slet, fuck, fucks, fucker, wanker, porn, hitler, kike;
+-- * wines, food, places and ordinary words: neger, mongool, flikker, bastard, shit, merde, coon, spic, faggot, penis,
+--   slut, kanker by itself, and "kill yourself" without "go" in a note.
 create function private.text_is_objectionable(p_text text, p_name boolean) returns boolean
   language sql immutable parallel safe set search_path = '' as $$
   select coalesce(bool_or(
-         t ~* '(^|[^a-z\u00c0-\u024f])(nigger|niggers|nigga|niggas|faggot|zandneger|zandnegers|heil[^a-z]+hitler|sieg[^a-z]+heil|kill[^a-z]+yourself|pleeg[^a-z]+zelfmoord|maak[^a-z]+jezelf[^a-z]+(dood|van[^a-z]+kant)|child[^a-z]*porn|kinderporno|(vuile|dirty|filthy)[^a-z]+(jood|joden|jew|jews|neger|negers|homo|turk|marokkaan|marokkanen))([^a-z\u00c0-\u024f]|$)'
-      or t ~* '((kanker|tyfus|tering|kut)(hoer|lijer|jood|joden|homo|neger|turk|marokkaan|marokkanen))'
-      or (p_name and t ~* '(^|[^a-z\u00c0-\u024f])(cunt|cunts|whore|whores|slut|sluts|bitch|bitches|asshole|assholes|arsehole|arseholes|dickhead|wanker|hoer|slet|hitler|porn|porno|penis)([^a-z\u00c0-\u024f]|$)')
-      or (p_name and t ~* '(fuck|klootzak|kutwijf|kuttenkop|hoerenzoon|hoerenjong|pedofiel|paedophile|pedophile|neonazi)')
+         -- a slur, or a call to end one's life
+         t ~* '(^|[^a-z\u00c0-\u024f])(niggers?|niggas?|zandnegers?|heil[^a-z]+hitler|sieg[^a-z]+heil|go[^a-z]+kill[^a-z]+yourself|maak[^a-z]+jezelf[^a-z]+(dood|van[^a-z]+kant))([^a-z\u00c0-\u024f]|$)'
+      or t ~* '(^|[^a-z\u00c0-\u024f])(vuile|dirty|filthy)[[:space:]_-]+(jood|joden|jews?|negers?|homo|turk|marokkaan|marokkanen)([^a-z\u00c0-\u024f]|$)'
+      or t ~* '(^|[^a-z\u00c0-\u024f])((kanker|tyfus|tering|kut)(hoer|hoeren|jood|joden|homos?|negers?|marokkaan|marokkanen)|(kanker|tyfus|tering)(turk|turken))([^a-z\u00c0-\u024f]|$)'
+         -- names only: whole words, then combinations inside a word
+      or (p_name and t ~* '(^|[^a-z\u00c0-\u024f])(faggots?|cunts?|whores?|bitch|bitches|assholes?|arseholes?|dickheads?|child[^a-z]*porn|kinderporno|kill[^a-z]*yourself|adolf[^a-z]*hitler|(kanker|tyfus|tering)lijers?|(vuile|vieze|smerige|dirty|filthy)[^a-z]*(hoer|slet|whore|slut|bitch))([^a-z\u00c0-\u024f]|$)')
+      or (p_name and t ~* '(fuck[^a-z]*(you|off)([^a-z\u00c0-\u024f]|$)|fuck[^a-z]*face|motherfuck|klootzak|kutwijf|kuttenkop|hoerenzoon|hoerenjong|pedofiel|paedophile|pedophile|neonazi)')
     ), false)
     -- read twice: as written, and with the digits and signs people write letters with
     from (select regexp_replace(normalize(coalesce(p_text, ''), nfkc), '[\u00ad\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]', '', 'g') as n) p
@@ -111,16 +152,28 @@ $$;
 
 -- A new or changed account name or display name (also written straight through the API). A name that did not change
 -- is never looked at, so nobody is locked out of their profile by a name they already have.
+-- A new profile is made while someone signs up, with the name their sign-in brought (handle_new_user). Nothing here may
+-- stop that: such a name is left empty, as for someone who gave none, and so is one that could not be read.
 create function private.profile_name_guard() returns trigger
   language plpgsql security definer set search_path = '' as $$
 begin
+  if tg_op = 'INSERT' then
+    begin
+      if private.text_is_objectionable(new.handle, true) then new.handle := null; end if;
+      if private.text_is_objectionable(new.display_name, true) then new.display_name := null; end if;
+    exception when others then
+      new.handle := null;
+      new.display_name := null;
+    end;
+    return new;
+  end if;
   if (new.handle is distinct from old.handle and private.text_is_objectionable(new.handle, true))
      or (new.display_name is distinct from old.display_name and private.text_is_objectionable(new.display_name, true)) then
     raise exception 'objectionable_name' using errcode = '23514';
   end if;
   return new;
 end $$;
-create trigger profiles_name_guard before update of handle, display_name on public.profiles
+create trigger profiles_name_guard before insert or update of handle, display_name on public.profiles
   for each row execute function private.profile_name_guard();
 
 create function private.recommendation_guard() returns trigger
@@ -147,7 +200,8 @@ end $$;
 create trigger community_reviews_text_guard before insert or update of body on public.community_reviews
   for each row execute function private.review_text_guard();
 
-revoke all on function private.is_blocked(uuid, uuid), private.lock_pair(uuid, uuid), private.friendship_guard(),
+revoke all on function private.is_blocked(uuid, uuid), private.pair_key(uuid, uuid), private.lock_pair(uuid, uuid),
+  private.friendship_guard(), private.sharing_pick_guard(),
   private.text_is_objectionable(text, boolean), private.profile_name_guard(), private.recommendation_guard(),
   private.review_text_guard()
   from public, anon, authenticated, service_role;
@@ -258,7 +312,8 @@ end $$;
 -- ---- 1. Block, unblock, and whom I block (the server, for the verified person p_actor) --------------------------
 -- 'blocked' (also when it already was) · 'not_found': no such account, yourself, or someone who already blocks you
 -- and shares no household with you. The last gets the answer of an account that does not exist, like everywhere
--- else, so this call cannot be used to find out about a block. Raises rate_limited (60 an hour).
+-- else, so this call cannot be used to find out about a block. One exception: when the other's block is less than a
+-- minute old the two crossed, and both stand. Raises rate_limited (60 an hour).
 create function public.block_person(p_actor uuid, p_user uuid) returns text
   language plpgsql security definer set search_path = '' as $$
 begin
@@ -272,7 +327,8 @@ begin
   if exists (select 1 from private.user_blocks b where b.blocker_id = p_actor and b.blocked_id = p_user) then
     return 'blocked';
   end if;
-  if exists (select 1 from private.user_blocks b where b.blocker_id = p_user and b.blocked_id = p_actor)
+  if exists (select 1 from private.user_blocks b where b.blocker_id = p_user and b.blocked_id = p_actor
+                and b.created_at <= clock_timestamp() - interval '1 minute')
      and not exists (select 1 from public.household_members m join public.household_members o using (household_id)
                       where m.user_id = p_actor and o.user_id = p_user) then
     return 'not_found';
@@ -426,7 +482,8 @@ begin
   return found;
 end $$;
 
--- Retention: 6 months after it was handled, 12 months after it was made at the latest. Returns how many went.
+-- Retention: 6 months after it was handled, 12 months after it was made at the latest. Returns how many reports went.
+-- The delivery notes of recommend_wine_once go in the same run, after 7 days.
 create function public.content_reports_purge() returns int
   language plpgsql security definer set search_path = '' as $$
 declare n int;
@@ -434,16 +491,43 @@ begin
   delete from private.content_reports c
    where c.handled_at < now() - interval '6 months' or c.created_at < now() - interval '12 months';
   get diagnostics n = row_count;
+  delete from private.recommendation_sends s where s.created_at < now() - interval '7 days';
   return n;
+end $$;
+
+-- ---- 4. A recommendation that arrives once -------------------------------------------------------------------------
+-- recommend_wine for p_actor, with a key the app makes for one submission (the same key for every recipient of it).
+-- The same key and recipient again, also at the same moment, sends nothing, costs no budget and answers the id of the
+-- first with "repeated": true. A refusal keeps nothing, so the same key can be tried again. {"id": uuid, "repeated": bool}
+create function public.recommend_wine_once(p_actor uuid, p_friend uuid, p_vintage uuid, p_note text, p_key uuid) returns jsonb
+  language plpgsql security definer set search_path = '' as $$
+declare v_id uuid;
+begin
+  if p_key is null then raise exception 'invalid_arguments' using errcode = '22023'; end if;
+  perform private.act_as(p_actor);
+  if p_friend is null or not exists (select 1 from auth.users u where u.id = p_friend) then raise exception 'not_found'; end if;
+  insert into private.recommendation_sends (sender_id, recipient_id, key) values (p_actor, p_friend, p_key)
+    on conflict do nothing;
+  if not found then
+    select s.recommendation_id into v_id from private.recommendation_sends s
+     where s.sender_id = p_actor and s.recipient_id = p_friend and s.key = p_key;
+    return jsonb_build_object('id', v_id, 'repeated', true);
+  end if;
+  v_id := public.recommend_wine(p_friend, p_vintage, p_note);
+  update private.recommendation_sends s set recommendation_id = v_id
+   where s.sender_id = p_actor and s.recipient_id = p_friend and s.key = p_key;
+  return jsonb_build_object('id', v_id, 'repeated', false);
 end $$;
 
 revoke all on function public.block_person(uuid, uuid), public.unblock_person(uuid, uuid), public.blocked_people(uuid),
   public.submit_content_report(uuid, text, uuid, text, text), public.admin_content_reports(text, int, int),
-  public.admin_set_content_report(uuid, text, uuid, text), public.content_reports_purge()
+  public.admin_set_content_report(uuid, text, uuid, text), public.content_reports_purge(),
+  public.recommend_wine_once(uuid, uuid, uuid, text, uuid)
   from public, anon, authenticated;
 grant execute on function public.block_person(uuid, uuid), public.unblock_person(uuid, uuid), public.blocked_people(uuid),
   public.submit_content_report(uuid, text, uuid, text, text), public.admin_content_reports(text, int, int),
-  public.admin_set_content_report(uuid, text, uuid, text), public.content_reports_purge()
+  public.admin_set_content_report(uuid, text, uuid, text), public.content_reports_purge(),
+  public.recommend_wine_once(uuid, uuid, uuid, text, uuid)
   to service_role;
 
 -- Every day at 03:23 UTC. On Supabase pg_cron is available; elsewhere (plain Postgres in tests and CI) it is skipped

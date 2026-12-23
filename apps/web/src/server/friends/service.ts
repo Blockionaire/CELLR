@@ -152,16 +152,22 @@ export function createFriendsService(deps: {
       };
     },
 
-    /** Recommend one of my wines to one or more friends. */
-    async recommend({ vintageId, friendIds, note }: Recommend): Promise<{ sent: number }> {
+    /** Recommend one of my wines to one or more friends. Sent again with the same key, each friend gets it once. */
+    async recommend({ vintageId, friendIds, note, key }: Recommend): Promise<{ sent: number }> {
       const friends = new Set(
         ((await repo.list()) ?? []).filter((f) => f.status === "accepted").map((f) => f.userId),
       );
       const to = [...new Set(friendIds)].filter((id) => friends.has(id));
       if (to.length === 0) throw new DomainError("NOT_FOUND", "Choose one of your friends.");
       for (const friendId of to) {
-        const recommendationId = await repo.recommend(friendId, vintageId, note);
-        await tell({ kind: "recommendation", from: userId, to: friendId, recommendationId });
+        const { id, repeated } = await repo.recommend(friendId, vintageId, note, key);
+        if (!repeated)
+          await tell({
+            kind: "recommendation",
+            from: userId,
+            to: friendId,
+            recommendationId: id,
+          });
       }
       return { sent: to.length };
     },

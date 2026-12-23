@@ -4108,6 +4108,16 @@ export type Database = {
         Args: { p_friend: string; p_note?: string; p_vintage: string };
         Returns: string;
       };
+      recommend_wine_once: {
+        Args: {
+          p_actor: string;
+          p_friend: string;
+          p_key: string;
+          p_note: string;
+          p_vintage: string;
+        };
+        Returns: Json;
+      };
       record_wine_origin: {
         Args: { p_household_id: string; p_record_id: string; p_wine_id: string };
         Returns: string;
