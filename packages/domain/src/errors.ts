@@ -58,14 +58,29 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   INTERNAL: "Something went wrong on our side. Please try again.",
 };
 
+/**
+ * Which per-person limit refused a request (RATE_LIMITED only), so the app can say what was reached and when the
+ * person can go on. `retryAfterSeconds` is null when the server could not tell (the window is never longer than
+ * `windowSeconds`).
+ */
+export interface RateLimitInfo {
+  /** The limit's name, e.g. "scans" or "uploads". */
+  name: string;
+  /** How many are allowed per window. */
+  max: number;
+  windowSeconds: number;
+  retryAfterSeconds: number | null;
+}
+
 export class DomainError extends Error {
   readonly code: ErrorCode;
   readonly retryable: boolean;
+  readonly limit: RateLimitInfo | null;
 
   constructor(
     code: ErrorCode,
     message?: string,
-    options?: { retryable?: boolean; cause?: unknown },
+    options?: { retryable?: boolean; cause?: unknown; limit?: RateLimitInfo },
   ) {
     super(
       message ?? ERROR_MESSAGES[code],
@@ -74,6 +89,7 @@ export class DomainError extends Error {
     this.name = "DomainError";
     this.code = code;
     this.retryable = options?.retryable ?? false;
+    this.limit = options?.limit ?? null;
   }
 }
 
@@ -81,5 +97,23 @@ export const isDomainError = (e: unknown): e is DomainError => e instanceof Doma
 
 /** Wire format of every failed /api/v1 response. */
 export interface ApiErrorBody {
-  error: { code: ErrorCode; message: string; retryable: boolean };
+  error: { code: ErrorCode; message: string; retryable: boolean; limit?: RateLimitInfo };
+}
+
+/** Reads a `limit` from an error body; anything not shaped like one is null. */
+export function parseRateLimitInfo(value: unknown): RateLimitInfo | null {
+  if (!value || typeof value !== "object") return null;
+  const v = value as Record<string, unknown>;
+  const whole = (n: unknown, min: number) =>
+    typeof n === "number" && Number.isInteger(n) && n >= min;
+  if (typeof v.name !== "string" || !/^[a-z0-9_]{1,40}$/.test(v.name)) return null;
+  if (!whole(v.max, 1) || !whole(v.windowSeconds, 1)) return null;
+  const retry = v.retryAfterSeconds;
+  if (retry !== null && !whole(retry, 0)) return null;
+  return {
+    name: v.name,
+    max: v.max as number,
+    windowSeconds: v.windowSeconds as number,
+    retryAfterSeconds: retry as number | null,
+  };
 }
