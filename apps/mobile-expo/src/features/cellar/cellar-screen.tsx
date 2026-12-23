@@ -1,3 +1,4 @@
+import type { PictureToken } from "./image-source";
 import {
   countryName,
   facetsOf,
@@ -342,7 +343,7 @@ const Row = memo(function Row({
   item: CellarItem;
   locale: string;
   base: string;
-  accessToken: string | null;
+  accessToken: PictureToken | null;
   onOpen: (vintageId: string) => void;
 }) {
   const styles = useStyles();

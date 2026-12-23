@@ -1,4 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
+import { createUnsureWithdrawals } from "../api/consent";
 import type { SecureStorage } from "../auth/token-store";
 import type { TokenSet } from "../auth/tokens";
 import { createPhotoFileRegistry, type PhotoFileSystem } from "../scan/photo-files";
@@ -106,6 +107,13 @@ export function fakeWipeParts(queryClient: QueryClient) {
   const disk = fakeFiles();
   const photoFiles = createPhotoFileRegistry(disk.fs);
   const imageCache = { cleared: 0, clear: async () => void (imageCache.cleared += 1) };
-  const parts: WipeParts = { queryClient, scans: createScanStore(), photoFiles, imageCache };
-  return { parts, disk, photoFiles, imageCache };
+  const unsureWithdrawals = createUnsureWithdrawals();
+  const parts: WipeParts = {
+    queryClient,
+    scans: createScanStore(),
+    photoFiles,
+    imageCache,
+    unsureWithdrawals,
+  };
+  return { parts, disk, photoFiles, imageCache, unsureWithdrawals };
 }

@@ -1023,6 +1023,72 @@ describe("the one gate before a photo is sent to be read (AI consent, WP3)", () 
     expect(ctx.store.get()!.result?.outcome).toBe("found");
   });
 
+  it("the server's own refusal (reason consent) keeps the photo and asks, like the gate", async () => {
+    let refuse = true;
+    const ctx = setup((h) => {
+      h.scan = () =>
+        refuse
+          ? { outcome: "unread", facts: null, matches: [], reason: "consent", labelCorners: null }
+          : found();
+    });
+    await ctx.flow.start("user-a", "camera");
+    const draft = ctx.store.get()!;
+    expect(draft).toMatchObject({ result: null, consentNeeded: true, error: null });
+    expect(draft.readUncertain).toBe(false);
+    expect(ctx.disk.files.has(draft.photo.uri)).toBe(true);
+
+    refuse = false;
+    await ctx.flow.read();
+    expect(ctx.store.get()).toMatchObject({ consentNeeded: false });
+    expect(ctx.store.get()!.result?.outcome).toBe("found");
+  });
+
+  /** A gate that says yes, with a withdrawal counter as UnsureWithdrawals keeps it. */
+  const withdrawable = () => {
+    let tapped = 0;
+    return {
+      consent: { beforeSendingPhoto: () => "granted" as const, withdrawals: () => tapped },
+      tap: () => void (tapped += 1),
+    };
+  };
+  const uploads = (ctx: ReturnType<typeof setup>) =>
+    ctx.server.requests.filter((r) => r.method === "POST" && r.path === "/scans");
+
+  it("a withdrawal tapped after the gate said yes, while the token is fetched, stops the photo before it leaves", async () => {
+    const { consent, tap } = withdrawable();
+    const ctx = setup(undefined, { consent });
+    ctx.session.accessToken.mockImplementationOnce(async () => {
+      tap();
+      return "access-1";
+    });
+    await ctx.flow.start("user-a", "camera");
+    expect(uploads(ctx)).toEqual([]);
+    expect(ctx.store.get()).toMatchObject({ result: null, consentNeeded: true, error: null });
+    expect(ctx.disk.files.size).toBe(2); // the photo is kept: the scanner asks again
+  });
+
+  it("a withdrawal tapped while a refused token is renewed: no retry after the 401", async () => {
+    const { consent, tap } = withdrawable();
+    const ctx = setup(undefined, { consent });
+    ctx.network.mockImplementationOnce(async () =>
+      jsonResponse(401, { error: { code: "UNAUTHENTICATED" } }),
+    );
+    ctx.session.renew.mockImplementationOnce(async () => {
+      tap();
+      return "access-1";
+    });
+    await ctx.flow.start("user-a", "camera");
+    expect(ctx.network).toHaveBeenCalledTimes(1); // the refused first send only
+    expect(ctx.store.get()).toMatchObject({ result: null, consentNeeded: true });
+  });
+
+  it("without a withdrawal the photo goes as before", async () => {
+    const { consent } = withdrawable();
+    const ctx = setup(undefined, { consent });
+    await ctx.flow.start("user-a", "camera");
+    expect(uploads(ctx)).toHaveLength(1);
+  });
+
   it("a scan discarded while the gate was asking sends nothing", async () => {
     const asked = deferred<ConsentAnswer>();
     const ctx = setup(undefined, { consent: { beforeSendingPhoto: () => asked.promise } });

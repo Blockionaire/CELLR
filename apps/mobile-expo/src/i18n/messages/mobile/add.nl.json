@@ -24,10 +24,6 @@
     "notNow": "Nu niet",
     "confirm": "Lees opnieuw"
   },
-  "consent": {
-    "needed": "Voordat een etiketfoto wordt gelezen, vraagt {app} je toestemming.",
-    "open": "Verder"
-  },
   "saveRetryNote": "Misschien is hij al bewaard. Opnieuw proberen kan geen tweede fles toevoegen: het gaat met dezelfde sleutel.",
   "saved": {
     "replayed": "De eerste poging was gelukt: opnieuw proberen voegde niets nog eens toe.",
