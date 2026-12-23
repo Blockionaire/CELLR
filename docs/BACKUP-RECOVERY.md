@@ -486,8 +486,10 @@ Storage backup brings the bytes.
    metadata row consistent. Rows reported "without a file and not in this backup" are files the Storage backup never
    had (uploaded after it, or deleted before it): list them for the owner.
 
-5. **Switch the app** to the new project (Vercel environment variables, Auth settings) only after step 4 is VERIFIED.
-6. **Afterwards:** a fresh backup of the new production (§9), and a note of what was lost.
+5. **Switch the app** to the new project (Vercel environment variables, Auth settings) only after step 4 is VERIFIED
+   and the AI consent step of §7.6 has run on the restored database.
+6. **Afterwards:** a fresh backup of the new production (§9), and a note of what was lost (with the number of AI
+   consents §7.6 withdrew).
 
 **A partial restore** (stopped, network, quota) is resumed by running the same command again. A restore that fails on
 an object repeatedly leaves the others intact; fix the cause (bucket size limit, MIME type, quota) and run again.
@@ -498,6 +500,34 @@ Not automated, on purpose: the tool refuses the production ref, and a test canno
 production (for example a few photos deleted by mistake, with the rest of production healthy) is an owner decision with
 its own reviewed change: a separate pull request that adds a production-recovery path with an explicit key list,
 dry run, no overwrite, and review. Until then the safe route is §7 into a new project.
+
+### 7.6 AI consent after a restore
+
+`public.ai_consents` (migration 0082) holds each person's consent to send data to the AI provider, per purpose. A
+restore brings back the rows as they were at the backup point. **A person who withdrew their consent after that point
+gets it back**, without knowing, and the server would send their data to the AI again: the withdrawal is lost with
+everything else after the backup point. (A consent given after it is lost too; that only means they are asked again.)
+
+A restore also brings back **old revisions, and "no record yet"**. A device or tab that read a person's record before
+the restore, and sends a consent after it, could then name a revision that matches again (or 0, for a person whose
+record the backup does not have yet), and the consent would be kept although the person may have withdrawn since.
+
+So, in the restored database and **before the app is switched to it** (§7 step 5), run the restore step. It withdraws
+every consent that is still given and replaces the database's consent generation, which every consent must name: a
+consent read before the restore is then refused whatever revision it names, revision 0 included. Everyone is asked
+again at their next use of an AI feature, which is the honest outcome: nobody's data goes to the AI on a choice the
+database may have forgotten they changed. As the database owner (SQL editor or `psql`), on the restored project only:
+
+```sql
+select count(*) from public.ai_consents where withdrawn_at is null;   -- how many are still given
+select * from public.ai_consent_after_restore();                      -- withdrawn: that number; generation: a new value
+select count(*) from public.ai_consents where withdrawn_at is null;   -- must be 0
+```
+
+The step is not optional, and has no exception: without it, both the forgotten withdrawals and the consents still on
+their way from before the restore can be kept. No role of the app can run it (it is the owner's alone), and it is safe
+to run twice (the second time withdraws nothing and only replaces the generation again). Write the number withdrawn
+in the note of what was lost (§7 step 6). It is tested in `supabase/tests/99_ai_consent.test.sql`.
 
 ## 8. Tests
 

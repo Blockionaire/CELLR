@@ -528,6 +528,80 @@ functions and the index can stay: nothing else uses them.
 It contains no data repair. If the index waits on a busy `private.rate_events`, rerun at a quieter moment. Otherwise
 read the error, fix the cause, rerun (the dry run lists 0080 again).
 
+## 2d. Migration 0082 (WP3, AI consent): expand only, in the agreed order
+
+One pull request ("feat/ai-consent") with `20270101000082_ai_consent.sql`, its test, the types and the code that
+reads and writes it.
+
+**The agreed order of the pending migrations** is 0080 (#273), then **0082**, then 0083 (PIN, #281), then 0084
+(Sommelier, #271). Number 0081 is retired and stays unused. `db push` applies every pending file in version order and
+cannot stop after one (§2), so 0082 is applied only once 0080 is on the target, and never together with 0083 or 0084.
+
+What 0082 changes: two new tables, `public.ai_consents` and `public.ai_consent_generation`, and two functions,
+`public.set_ai_consent` and `public.ai_consent_after_restore`. Nothing existing is altered, and it follows the rules of
+§2a–§2c:
+
+- one row per person and purpose (`wine`: wine recognition and wine information; `sommelier`): the consent text
+  version, when it was given, when it was withdrawn, and a `revision` that every change moves on;
+- the person reads their own rows only; nobody else, household members included, reads them (it is not a column of
+  `profiles`, which members read);
+- sessions cannot insert, update or delete them, nor call the function: the server records a consent or a withdrawal
+  with the service role, for the verified person only, through `set_ai_consent`, dated by the database at the moment
+  of the write (a withdrawal never before the consent it ends, so it never fails on the order of two writes). A
+  consent is kept only while the row is still at the revision the person saw (0: no row yet) and the database is
+  still in the generation they saw it in; a withdrawal is always kept and moves the revision on, so a consent that
+  arrives late or twice cannot undo it;
+- `ai_consent_generation` holds one random value that every signed-in person may read and no role of the app may
+  change. `ai_consent_after_restore()`, which only the database owner may run, replaces it and withdraws every
+  consent still given: the step of [BACKUP-RECOVERY.md §7.6](BACKUP-RECOVERY.md) after a restore;
+- they go with the account (`on delete cascade`), and creating the table waits at most 5 seconds for its lock.
+
+**Order against the app: either way is safe for this pull request; the migration first is the usual order (§2).**
+
+- **Migration first, app later.** The app that is live never touches the table or the function. Nothing changes for
+  anyone.
+- **App first, migration later.** `GET /me` reports every purpose as `status: "none"` while the table is missing,
+  and `PATCH /me` with `aiConsent` answers 409 ("can't be saved yet") and records nothing. Nothing else changes:
+  this pull request refuses no AI call for a missing consent.
+- **The enforcement that follows** (the pull request stacked on this one, which refuses every AI call without a
+  current consent) must not be deployed before 0082 is applied on the same target: without the table, nobody could
+  give consent, and every AI feature would stay on its manual path.
+
+**Before you start.** The pull request is approved; a recent backup of the target is checked
+(`BACKUP-RECOVERY.md`). On each target `pnpm exec supabase migration list --linked` shows `20261230000080` (0080,
+#273) as the last version applied remotely. **Anything else: stop.** 0080 goes first; with 0082 already applied, or
+0083/0084 applied before it, compare with §5 before anything else.
+
+**Steps,** each with the owner's go, staging first, then production. From a **prepared checkout**: `main` at the merge
+commit of this pull request, with no migration file after 0082 in `supabase/migrations`. If 0083 or 0084 were merged
+since, check out that merge commit (detached), not the newest `main`, so that they are not pending:
+
+```bash
+git fetch origin && git checkout --detach <merge commit of feat/ai-consent>
+ls supabase/migrations | tail -3                            # the last file is 20270101000082_ai_consent.sql
+pnpm install
+pnpm exec supabase link --project-ref <project-ref>
+pnpm exec supabase migration list --linked                  # last remote: 0080; local only: 0082
+pnpm exec supabase db push --linked --dry-run --skip-vault  # exactly one file: 20270101000082_ai_consent.sql
+pnpm exec supabase db push --linked --skip-vault
+```
+
+The dry run must list **exactly** `20270101000082_ai_consent.sql` and nothing else; anything else listed (or nothing):
+**stop**. Never use `--include-all`: it would run a migration older than the newest applied one, which this order never
+needs.
+
+After the push: `migration list` (every version on both sides), `compare.sh` (§2, `equivalent`) and
+`pnpm db:types:check`. Check on the target that a person can give and withdraw consent once a client asks for it, and
+that another member cannot read it (the permission suite proves both in CI: `99_ai_consent.test.sql`). Then 0083 and
+0084 follow, each by its own runbook.
+
+**Rolling back.** The app can be rolled back at any time; the table is inert without it. Removing the table would be a
+new migration and a separate decision (§1). Restoring an older backup can bring back a consent that was withdrawn
+since: see `BACKUP-RECOVERY.md`, "AI consent after a restore".
+
+**If the step aborts.** `db push` applies the file with its history row in one transaction: nothing of 0082 is
+applied. `canceling statement due to lock timeout`: `auth.users` was busy; rerun at a quieter moment.
+
 ## 3. Production inventory (verified read-only, 2026-11-02; re-verified 2026-11-17 and 2026-11-18)
 
 Production (the project listed as protected in `scripts/storage-backup/src/config.ts`) was built up to 0036 by pasting every migration into the
