@@ -62,8 +62,9 @@ not written in advance.
    `update private.sommelier_retention set inactive_days = <days or null>, changed_at = now(), changed_by = '<who>' where tier = 'default';`
 5. **Hard gate before the switch goes on:** the clean-up job must exist and be active in production
    (`select jobname, active from cron.job where jobname = 'sommelier-conversations-purge'` returns one active
-   row). It is the only thing that deletes an expired history conversation or the history of someone who left a
-   household (a dead conversation is hidden at once, but stored until the job runs). 0046 only warns when it
+   row). It is the only thing that deletes an expired history conversation (a dead conversation is hidden at once, but
+   stored until the job runs); the history of someone who left a household goes at once (§9), and the job stays its
+   safety net. 0046 only warns when it
    cannot schedule the job, so a missing job is silent.
 6. Deploy the application with the switch off; verify; then add `sommelier_conversations` to `CELLR_FEATURES` and to
    the production-equivalent CI profile in the same change (`PROD-EQUIVALENT-CI.md` §3.4).
@@ -80,6 +81,9 @@ select has_table_privilege('service_role', 'private.sommelier_reservations', 'se
 select count(*) from public.sommelier_messages where client_key is not null;          -- 0 before the switch, unless the app of after asked
 select has_function_privilege('authenticated', 'public.sommelier_list_conversations(uuid,integer,boolean,timestamptz,uuid)', 'execute'); -- false
 select has_function_privilege('authenticated', 'public.sommelier_list_conversations_as_user(uuid,uuid,integer,boolean,timestamptz,uuid)', 'execute'); -- false
+select tgname, tgenabled from pg_trigger
+ where tgrelid = 'public.household_members'::regclass and tgname = 'household_members_sommelier_forget'; -- one row, O
+select has_function_privilege('service_role', 'private.sommelier_forget_member()', 'execute'); -- false
 ```
 
 ## 6. After the independent reviews (2026-12-14)
@@ -102,8 +106,8 @@ Known and accepted, for the owner's attention (none changes what another person 
   `sommelier_set_feedback` (0046) stays callable by sessions, as on `main`.
 - Search reads the person's own messages without an index. At 7 days that is a few rows; before retention is
   raised it needs a stored text column or a time limit on the function (`PERFORMANCE-AND-COST.md`).
-- A person who leaves a household and returns before the hourly clean-up has their history there back, as the one
-  conversation of 0046 does.
+- Settled by the third review (§9): a person who left a household and returned before the hourly clean-up had their
+  history there back. Their conversations now go when the membership ends.
 
 ## 7. After the security review of the foundation (2026-12-22)
 
@@ -144,3 +148,20 @@ Changed in this migration before anything applied it:
   eviction as a new conversation, `private.sommelier_evict`).
 - **Release:** a rehearsal of the migration's lock time at production's table sizes, on staging, before production
   (`docs/MIGRATIONS.md` §2e).
+
+## 9. After the third review of the foundation (2026-12-23)
+
+Changed in this migration before anything applied it:
+
+- **Leaving ends the history there, at once.** A trigger on `household_members` (`private.sommelier_forget_member`,
+  after delete, no role may call it) deletes the person's conversations of that household, of both kinds, and their
+  reservations, in the transaction that ends the membership: leaving, being removed, and the cascades of deleting
+  the household or the account alike (those deletes already removed the rows; the trigger then finds nothing). So
+  rejoining before the clean-up gives nothing back (`RETENTION-AND-PRIVACY.md`), and an answer being written
+  meanwhile is refused as `not_a_member`, which the server tells apart from a failure to keep and withholds.
+- **A new question removes only its own key's expired reservation**, never another's of the same person.
+- **Only live pins count** towards the 50: a pinned conversation past its retention no longer blocks a new pin.
+- **Release:** the rehearsal in `docs/MIGRATIONS.md` §2e was rewritten to be runnable: synthetic users with one
+  conversation each (0046 allows one per person), no paid provider, and what was kept checked, not only the status.
+  It says that the locks are held for the whole transaction and that `lock_timeout` is no cap on that. After the
+  switch has been on, the oldest app to roll back to is this release's (§2e).

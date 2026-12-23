@@ -67,7 +67,13 @@ export interface SavedAnswerRef {
  * says where it is kept, or is null when it could not be (it is then shown, but not there next time).
  */
 export type SommelierReply = SommelierAnswer & {
-  saved?: (SavedAnswerRef & { conversation?: SommelierConversationSummary }) | null;
+  saved?:
+    | (SavedAnswerRef & {
+        conversation?: SommelierConversationSummary;
+        /** The history: the household it was kept in (the screen drops an answer of another one). */
+        householdId?: string;
+      })
+    | null;
 };
 
 export type SavedSommelierMessage =
@@ -133,6 +139,8 @@ export interface SommelierConversationList {
 
 /** GET /sommelier/conversations/[id]: a conversation and a page of its messages (oldest first). */
 export interface SommelierConversationPage {
+  /** The household it was read in: the screen drops a page of another one than it shows. */
+  householdId: string;
   conversation: SommelierConversationSummary;
   messages: SavedSommelierMessage[];
   /** Send as `before` for the page of older messages; null when these are the oldest. */
@@ -147,43 +155,62 @@ export interface SommelierSearchResult {
   snippet: string | null;
 }
 export interface SommelierSearchResults {
+  /** The household it was searched in: the screen drops results of another one than it shows. */
+  householdId: string;
   results: SommelierSearchResult[];
 }
 
 const intParam = (min: number, max: number) =>
   z.coerce.number().int().min(min).max(max).optional().catch(undefined);
 
+/**
+ * The household the screen shows, sent with every read and change of the history: the server refuses (409) a
+ * request whose screen shows another household than the person's active one, before it reads or changes anything.
+ * Optional on a read (a first page the screen asks for without one yet); the answer always says its household.
+ */
+const expectedHousehold = z.uuid();
+
 export const ListSommelierConversationsSchema = z.object({
   cursor: z.string().min(1).max(400).optional(),
   limit: intParam(1, 50),
+  householdId: expectedHousehold.optional(),
 });
 /** POST /sommelier/conversations/search: the words in the body, never in an address that is logged. */
 export const SearchSommelierConversationsSchema = z.object({
   q: z.string().trim().min(SOMMELIER_SEARCH_MIN).max(SOMMELIER_SEARCH_MAX),
   limit: z.number().int().min(1).max(50).optional(),
+  householdId: expectedHousehold,
 });
+export type SearchSommelierConversations = z.infer<typeof SearchSommelierConversationsSchema>;
 /** A conversation holds at most 100 exchanges, so a page never starts further back than that. */
 export const SOMMELIER_PAGE_BEFORE_MAX = 100;
 export const SommelierConversationPageSchema = z.object({
   before: z.coerce.number().int().positive().max(SOMMELIER_PAGE_BEFORE_MAX).optional(),
   limit: intParam(1, 50),
+  householdId: expectedHousehold.optional(),
 });
-/** PATCH /sommelier/conversations/[id]: a new title, pinned or not, or both. */
+/** PATCH /sommelier/conversations/[id]: a new title, or pinned or not; one of the two per request. */
 export const UpdateSommelierConversationSchema = z
   .object({
     title: z.string().trim().min(1).max(SOMMELIER_TITLE_MAX).optional(),
     pinned: z.boolean().optional(),
+    householdId: expectedHousehold,
   })
-  .refine((v) => v.title !== undefined || v.pinned !== undefined);
+  .refine((v) => (v.title !== undefined) !== (v.pinned !== undefined));
 export type UpdateSommelierConversation = z.infer<typeof UpdateSommelierConversationSchema>;
 /**
- * DELETE /sommelier/conversations/[id]: the household the screen showed it in. The server deletes it there only if
- * that is the active household (or one the person has left); one they belong to but switched away from is refused.
+ * DELETE /sommelier/conversations/[id]: the person and the household the screen showed it in. The server deletes it
+ * there only if that is the active household (or one the person has left); one they belong to but switched away from
+ * is refused.
  */
-export const DeleteSommelierConversationSchema = z.object({ householdId: z.uuid() });
+export const DeleteSommelierConversationSchema = z.object({
+  householdId: z.uuid(),
+});
+export type DeleteSommelierConversation = z.infer<typeof DeleteSommelierConversationSchema>;
 /**
- * DELETE /sommelier/conversations: every conversation in the household the screen showed goes, so the request has to
- * say so in words, and name that household (checked as for one conversation).
+ * DELETE /sommelier/conversations: every conversation in the household the screen showed goes, at the moment the
+ * request arrives (one asked on another device since the screen was drawn included), so the request has to say so in
+ * words, and name that household and person (checked as for one conversation).
  */
 export const DeleteAllSommelierConversationsSchema = z.object({
   confirm: z.literal("delete-all"),

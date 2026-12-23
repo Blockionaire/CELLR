@@ -21,6 +21,16 @@ const NEVER = [
     group: ["server-only", "**/apps/web/**", "@cellr/web", "@cellr/web/*"],
     message: "The client shares @cellr/domain with the server, nothing else.",
   },
+  {
+    group: [
+      "react-native-svg/css",
+      "react-native-svg/css/*",
+      "react-native-svg/src/css/*",
+      "react-native-svg/lib/*/css/*",
+    ],
+    message:
+      "react-native-svg's CSS entry needs css-select and css-tree, which the root package.json removes (pnpm.overrides) for their audit advisories. Draw with the components from react-native-svg itself.",
+  },
 ];
 const SUPABASE = {
   group: ["@supabase/*"],

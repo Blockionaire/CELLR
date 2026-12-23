@@ -125,9 +125,12 @@ begin
   r := public.sommelier_record_exchange(test.uid(3), h2, gen_random_uuid(), 'In two', first, null, 'general');
   perform test.su();
   delete from public.household_members where household_id = h2 and user_id = test.uid(3);
+  -- Since 0084 leaving deletes the person's conversations of that household at once (the same transaction).
+  perform test.rec('leaving: the conversation in the household that was left is gone at once',
+    not exists (select 1 from public.sommelier_conversations where id = (r ->> 'conversationId')::uuid));
   perform test.as_service();
-  perform test.rec('clean-up: the expired one and the one in a household that was left are deleted',
-    public.sommelier_purge_expired() = 2);
+  perform test.rec('clean-up: the expired one is deleted (the one of the household that was left went before)',
+    public.sommelier_purge_expired() = 1);
   perform test.rec('clean-up: nothing of them is left',
     not exists (select 1 from public.sommelier_conversations where id in (c, (r ->> 'conversationId')::uuid)));
 end $$;

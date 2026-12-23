@@ -3,6 +3,7 @@ import { isConversationSummary, isStoredAnswer, withoutInvalidInteractive } from
 import type {
   ExchangeEntry,
   HistoryExchangeEntry,
+  NOT_A_MEMBER,
   RecordedExchange,
   RecordedHistoryExchange,
 } from "@/server/sommelier/types";
@@ -65,11 +66,13 @@ export async function recordSommelierExchange(
  * one in this household; anything else is refused there and nothing is kept.
  *
  * Never fails the question either. Null when it could not be kept, the conversation having been deleted meanwhile
- * included (logged with ids only, never a word of the question or the answer).
+ * included (logged with ids only, never a word of the question or the answer). NOT_A_MEMBER when the database refused
+ * it because the person no longer belongs to the household: told apart from a failure to store, since the answer is
+ * then not given either.
  */
 export async function recordSommelierHistoryExchange(
   entry: HistoryExchangeEntry,
-): Promise<RecordedHistoryExchange | null> {
+): Promise<RecordedHistoryExchange | typeof NOT_A_MEMBER | null> {
   const db = createServiceClient();
   if (!db) return null;
   try {
@@ -85,6 +88,9 @@ export async function recordSommelierHistoryExchange(
       p_question_kind: entry.questionKind,
     });
     if (error) {
+      // 42501 'not_a_member': they left the household, or were removed, while the answer was being written.
+      if (error.code === "42501" && error.message === "not_a_member")
+        return "not_a_member" satisfies typeof NOT_A_MEMBER;
       // P0002: the conversation was deleted (or expired) while the answer was being written, or "delete all" took
       // its reservation. Not an error to log.
       if (error.code !== "PGRST202" && error.code !== "42883" && error.code !== "P0002")

@@ -53,6 +53,10 @@
 --    conversation it was kept in, also when it is stored (4b, 6); today's writer refuses a key the person already used
 --    elsewhere (5); taking the conversation of before into the history touches only the household asked in, and
 --    stays within the 1,000 (4).
+-- 10. From its third review: when a membership ends, the person's conversations and reservations in that household
+--    go in the same transaction (9, sommelier_forget_member), so rejoining gives nothing back; a new question removes
+--    only its own key's expired reservation (7); only live pins count towards the 50 (7). lock_timeout bounds the wait
+--    for each lock; the locks themselves are held until this transaction commits (MIGRATIONS.md §2e).
 set local lock_timeout = '5s';
 
 -- ---- 1. The table: kinds, titles, pins ----------------------------------------------------------------------------
@@ -646,7 +650,9 @@ begin
     raise exception 'not_found' using errcode = 'P0002';
   end if;
 
-  delete from private.sommelier_reservations x where x.user_id = v_user and x.expires_at <= now();
+  -- Only this question's own key, and only once it expired: another question's reservation is never touched here.
+  delete from private.sommelier_reservations x
+   where x.user_id = v_user and x.client_key = p_client_key and x.expires_at <= now();
   insert into private.sommelier_reservations (user_id, client_key, household_id, conversation_id, expires_at)
     values (v_user, p_client_key, p_household_id, p_conversation_id, now() + interval '2 minutes')
     returning token into v_token;
@@ -776,9 +782,11 @@ begin
   if p_pinned then
     -- One pin at a time per person, so two at once cannot both be the 50th.
     perform pg_advisory_xact_lock(hashtextextended('sommelier:' || v_user::text, 0));
+    -- Only live pins count: a pinned conversation past its retention (hidden, awaiting the clean-up) holds no place.
     if (select count(*) from public.sommelier_conversations k
          where k.user_id = v_user and k.household_id = p_household_id and k.kind = 'multi'
-           and k.pinned_at is not null and k.id <> p_conversation_id) >= 50 then
+           and k.pinned_at is not null and k.id <> p_conversation_id
+           and private.sommelier_multi_alive(k.household_id, k.user_id, k.last_activity_at)) >= 50 then
       raise exception 'too_many_pinned' using errcode = '22023';
     end if;
   end if;
@@ -1012,8 +1020,26 @@ $$;
 revoke all on function private.sommelier_purge_reservations() from public, anon, authenticated;
 grant execute on function private.sommelier_purge_reservations() to service_role;
 
+-- Leaving a household (or being removed from it) ends what the person kept there in the same transaction: their
+-- conversations of that household, both kinds, with their messages, and any question of theirs still being answered
+-- there. Joining again later finds none of it (RETENTION-AND-PRIVACY.md §2). The household itself being deleted, and
+-- the account being deleted, delete the same rows by their own cascades; this then finds nothing more to do.
+create function private.sommelier_forget_member() returns trigger
+  language plpgsql security definer set search_path = '' as $$
+begin
+  delete from private.sommelier_reservations x
+   where x.user_id = old.user_id and x.household_id = old.household_id;
+  delete from public.sommelier_conversations c
+   where c.user_id = old.user_id and c.household_id = old.household_id;
+  return old;
+end $$;
+revoke all on function private.sommelier_forget_member() from public, anon, authenticated, service_role;
+create trigger household_members_sommelier_forget after delete on public.household_members
+  for each row execute function private.sommelier_forget_member();
+
 -- 'single': unused for 7 days or its person left the household, as before. 'multi': past its person's retention, or
--- its person left the household. The pg_cron job of 0046 calls this function by name and is not changed.
+-- its person left the household (the trigger above already removed those; this stays as the safety net). The
+-- pg_cron job of 0046 calls this function by name and is not changed.
 create or replace function public.sommelier_purge_expired() returns integer
   language plpgsql volatile security invoker set search_path = '' as $$
 declare

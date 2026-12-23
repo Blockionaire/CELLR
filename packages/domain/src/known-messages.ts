@@ -30,9 +30,16 @@ export const KNOWN_MESSAGES = {
   "The zones must cover every shelf once, from top to bottom.": "zonesCoverShelves",
   "That colour does not come in this material.": "colourNotInMaterial",
   "This kind of place does not come like that.": "lookNotOffered",
+  "Change your choice about the AI on its own.": "aiConsentAlone",
   // Answers from the server.
   "These bottles were already added, and they are no longer in the cellar.": "addedAndGone",
   "This setting is not available yet.": "settingNotYet",
+  "The text about the AI has changed. Read it again and choose.": "aiConsentChanged",
+  "Your choice about the AI changed in the meantime. Look at it again and choose.":
+    "aiConsentMoved",
+  "Your choice about the AI can't be saved yet.": "aiConsentNotYet",
+  "You are signed in as someone else now. Look at your choice about the AI again.":
+    "aiConsentOtherPerson",
   "Ratings go in tenths of a star.": "ratingTenths",
   "Links, web or e-mail addresses are not allowed, and a review is at most 1500 characters. If you meant an abbreviation, put a space after the full stop.":
     "reviewInvalid",
@@ -122,6 +129,8 @@ export const KNOWN_MESSAGES = {
   "You switched household since. Look at the list again before you delete.":
     "sommelierHouseholdChanged",
   "At most 50 conversations can be pinned. Unpin one first.": "sommelierTooManyPinned",
+  "Your household changed since this was shown. It is shown again.": "sommelierScopeChanged",
+  "You are no longer a member of this household. Nothing was kept.": "sommelierNotAMember",
 } as const;
 
 /** Sentences with a part that changes, or a family of sentences that all mean the same to the person. */

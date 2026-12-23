@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AiConsentChangeSchema, type AiConsents } from "./ai-consent";
 
 export const HOUSEHOLD_ROLES = ["owner", "member"] as const;
 export type HouseholdRole = (typeof HOUSEHOLD_ROLES)[number];
@@ -42,13 +43,23 @@ export const InviteCodeSchema = z
 export const JoinHouseholdSchema = z.object({ code: InviteCodeSchema });
 export const SetActiveHouseholdSchema = z.object({ householdId: z.uuid() });
 
+/**
+ * `aiConsent` gives or withdraws the person's consent for one purpose (./ai-consent, AiConsentChangeSchema). It goes on
+ * its own: a request that also changes the name or language is refused, so that one part cannot be kept while the
+ * other fails.
+ */
 export const UpdateProfileSchema = z
   .object({
     displayName: z.string().trim().min(1, "Give yourself a name.").max(40),
     locale: z.string().regex(/^[a-z]{2}(-[A-Z]{2})?$/),
+    aiConsent: AiConsentChangeSchema,
   })
   .partial()
-  .refine((v) => Object.keys(v).length > 0, "Nothing to update.");
+  .refine((v) => Object.keys(v).length > 0, "Nothing to update.")
+  .refine((v) => v.aiConsent === undefined || Object.keys(v).length === 1, {
+    message: "Change your choice about the AI on its own.",
+    path: ["aiConsent"],
+  });
 
 /** To delete your account you type your own email address: no stray tap can do it. */
 export const DeleteAccountSchema = z.object({ email: z.string().trim().min(1).max(254) });
@@ -101,6 +112,11 @@ export interface Me {
   locale: string;
   activeHouseholdId: string | null;
   households: HouseholdSummary[];
+  /**
+   * My consent to send data to the AI provider, per purpose (./ai-consent). Only I see it. The server always sends it
+   * (since WP3); optional only so that clients built before it still compile. Treat a missing value as no consent.
+   */
+  aiConsent?: AiConsents;
 }
 
 /** First-run routing: where should this person land? */

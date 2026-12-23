@@ -15,8 +15,9 @@ type Params = { id: string };
  * reason.
  *
  * GET → { conversation, messages, nextBefore }: its newest messages, oldest first; `?before=` (the `nextBefore` of
- * the page after, at most 100) for older ones, `?limit=` exchanges (1 to 50, default 20). Opening a conversation
- * asks the sommelier nothing: the answers are the kept ones, of when they were given.
+ * the page after, at most 100) for older ones, `?limit=` exchanges (1 to 50, default 20); `?householdId=` the
+ * household the screen shows (another than your active one is 409). The answer names its household. Opening a
+ * conversation asks the sommelier nothing: the answers are the kept ones, of when they were given.
  */
 export const GET = authed<Params>(async ({ request, ctx, params }) => {
   const chat = servicesFor(ctx).sommelierChat;
@@ -28,7 +29,11 @@ export const GET = authed<Params>(async ({ request, ctx, params }) => {
   return chat.conversation(uuidParam(params.id), query.data);
 });
 
-/** PATCH { title?, pinned? } → the conversation: your own title (kept from then on), pinned or not. */
+/**
+ * PATCH { title } or { pinned }, with { userId, householdId } → the conversation: your own title (kept from then on),
+ * or pinned or not; one change per request (both is 422). `userId` and `householdId`: the person and the household
+ * the screen shows; anyone or anything else is 409, and nothing changes.
+ */
 export const PATCH = authed<Params>(async ({ request, ctx, params }) => {
   const chat = servicesFor(ctx).sommelierChat;
   chat.requireHistory();
@@ -39,13 +44,13 @@ export const PATCH = authed<Params>(async ({ request, ctx, params }) => {
 });
 
 /**
- * DELETE { householdId } → 204: the conversation and its messages, in the household the screen showed it in
- * (checked as for "delete all"). Also 204 when it was already gone.
+ * DELETE { householdId, userId } → 204: the conversation and its messages, in the household the screen showed it in,
+ * by the person it showed (both checked as for "delete all"). Also 204 when it was already gone.
  */
 export const DELETE = authed<Params>(async ({ request, ctx, params }) => {
   const chat = servicesFor(ctx).sommelierChat;
   chat.requireHistory();
   const id = uuidParam(params.id);
   const body = await readJson(request, DeleteSommelierConversationSchema);
-  await chat.remove(id, body.householdId);
+  await chat.remove(id, body);
 });

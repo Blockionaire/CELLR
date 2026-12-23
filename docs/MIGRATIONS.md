@@ -530,6 +530,80 @@ functions and the index can stay: nothing else uses them.
 It contains no data repair. If the index waits on a busy `private.rate_events`, rerun at a quieter moment. Otherwise
 read the error, fix the cause, rerun (the dry run lists 0080 again).
 
+## 2d. Migration 0082 (WP3, AI consent): expand only, in the agreed order
+
+One pull request ("feat/ai-consent") with `20270101000082_ai_consent.sql`, its test, the types and the code that
+reads and writes it.
+
+**The agreed order of the pending migrations** is 0080 (#273), then **0082**, then 0083 (PIN, #281), then 0084
+(Sommelier, #271). Number 0081 is retired and stays unused. `db push` applies every pending file in version order and
+cannot stop after one (§2), so 0082 is applied only once 0080 is on the target, and never together with 0083 or 0084.
+
+What 0082 changes: two new tables, `public.ai_consents` and `public.ai_consent_generation`, and two functions,
+`public.set_ai_consent` and `public.ai_consent_after_restore`. Nothing existing is altered, and it follows the rules of
+§2a–§2c:
+
+- one row per person and purpose (`wine`: wine recognition and wine information; `sommelier`): the consent text
+  version, when it was given, when it was withdrawn, and a `revision` that every change moves on;
+- the person reads their own rows only; nobody else, household members included, reads them (it is not a column of
+  `profiles`, which members read);
+- sessions cannot insert, update or delete them, nor call the function: the server records a consent or a withdrawal
+  with the service role, for the verified person only, through `set_ai_consent`, dated by the database at the moment
+  of the write (a withdrawal never before the consent it ends, so it never fails on the order of two writes). A
+  consent is kept only while the row is still at the revision the person saw (0: no row yet) and the database is
+  still in the generation they saw it in; a withdrawal is always kept and moves the revision on, so a consent that
+  arrives late or twice cannot undo it;
+- `ai_consent_generation` holds one random value that every signed-in person may read and no role of the app may
+  change. `ai_consent_after_restore()`, which only the database owner may run, replaces it and withdraws every
+  consent still given: the step of [BACKUP-RECOVERY.md §7.6](BACKUP-RECOVERY.md) after a restore;
+- they go with the account (`on delete cascade`), and creating the table waits at most 5 seconds for its lock.
+
+**Order against the app: either way is safe for this pull request; the migration first is the usual order (§2).**
+
+- **Migration first, app later.** The app that is live never touches the table or the function. Nothing changes for
+  anyone.
+- **App first, migration later.** `GET /me` reports every purpose as `status: "none"` while the table is missing,
+  and `PATCH /me` with `aiConsent` answers 409 ("can't be saved yet") and records nothing. Nothing else changes:
+  this pull request refuses no AI call for a missing consent.
+- **The enforcement that follows** (the pull request stacked on this one, which refuses every AI call without a
+  current consent) must not be deployed before 0082 is applied on the same target: without the table, nobody could
+  give consent, and every AI feature would stay on its manual path.
+
+**Before you start.** The pull request is approved; a recent backup of the target is checked
+(`BACKUP-RECOVERY.md`). On each target `pnpm exec supabase migration list --linked` shows `20261230000080` (0080,
+#273) as the last version applied remotely. **Anything else: stop.** 0080 goes first; with 0082 already applied, or
+0083/0084 applied before it, compare with §5 before anything else.
+
+**Steps,** each with the owner's go, staging first, then production. From a **prepared checkout**: `main` at the merge
+commit of this pull request, with no migration file after 0082 in `supabase/migrations`. If 0083 or 0084 were merged
+since, check out that merge commit (detached), not the newest `main`, so that they are not pending:
+
+```bash
+git fetch origin && git checkout --detach <merge commit of feat/ai-consent>
+ls supabase/migrations | tail -3                            # the last file is 20270101000082_ai_consent.sql
+pnpm install
+pnpm exec supabase link --project-ref <project-ref>
+pnpm exec supabase migration list --linked                  # last remote: 0080; local only: 0082
+pnpm exec supabase db push --linked --dry-run --skip-vault  # exactly one file: 20270101000082_ai_consent.sql
+pnpm exec supabase db push --linked --skip-vault
+```
+
+The dry run must list **exactly** `20270101000082_ai_consent.sql` and nothing else; anything else listed (or nothing):
+**stop**. Never use `--include-all`: it would run a migration older than the newest applied one, which this order never
+needs.
+
+After the push: `migration list` (every version on both sides), `compare.sh` (§2, `equivalent`) and
+`pnpm db:types:check`. Check on the target that a person can give and withdraw consent once a client asks for it, and
+that another member cannot read it (the permission suite proves both in CI: `99_ai_consent.test.sql`). Then 0083 and
+0084 follow, each by its own runbook.
+
+**Rolling back.** The app can be rolled back at any time; the table is inert without it. Removing the table would be a
+new migration and a separate decision (§1). Restoring an older backup can bring back a consent that was withdrawn
+since: see `BACKUP-RECOVERY.md`, "AI consent after a restore".
+
+**If the step aborts.** `db push` applies the file with its history row in one transaction: nothing of 0082 is
+applied. `canceling statement due to lock timeout`: `auth.users` was busy; rerun at a quieter moment.
+
 ## 2e. Release 0084 (the sommelier's history): last, after 0080, 0082 and 0083; deploy, apply, then switch on separately
 
 One pull request (Sommelier Premium, foundation) and two steps, each with the owner's go for that step, staging first,
@@ -554,8 +628,12 @@ itself, either order works:
 - **Keys:** `sommelier_messages` gets a nullable column, `client_key`, and a unique index on it per person (no
   rewrite; every existing row keeps `null`), and there is a new private table of reservations, empty. The app of
   before keeps working on both: its writer keeps the question's id as before and the key beside it.
-- It waits at most 5 seconds for a table lock (`set local lock_timeout`), inside the one transaction `db push`
-  applies it in.
+- **Leaving a household:** a trigger on `household_members` deletes the person's conversations (both kinds) and
+  their reservations in that household in the same transaction that ends the membership: when they leave, are
+  removed, or the household or their account is deleted. For the app of before this changes only when the one
+  conversation of someone who left goes (at once instead of at the next clean-up; it was already never shown).
+- It waits at most 5 seconds for each table lock (`set local lock_timeout`), inside the one transaction `db push`
+  applies it in, and holds every lock it took until that transaction commits.
 
 **0080 first, always; 0082 and 0083 before it too.** 0084 is written on top of 0080: it repeats 0080's budgets, so applied without 0080 it would
 raise the upload and scan budgets ahead of 0080's release, and `db push` would then refuse 0080 (older than the newest
@@ -590,31 +668,50 @@ After the push, check `migration list` (every version on both sides), `compare.s
 clean-up job `sommelier-conversations-purge` still exists and is active. Repeat step 1's checks. The app of before
 keeps working against 0084, so a rollback of the app stays safe.
 
-**Lock-time rehearsal: on staging, at production's table sizes, before production.** 0084 holds locks while it
-works: it adds columns and a check to `sommelier_conversations` (briefly exclusive; the check reads every row) and
-builds four indexes on it and one unique index on `sommelier_messages` (each blocks writes to its table, not reads,
-until it is built). On today's tables that is well under a second, but it grows with the tables, and a question kept
-while an index is built waits for it. So, before the production push:
+**Lock-time rehearsal: on staging, at production's table sizes, before production.** 0084 takes locks as it goes and
+holds every one of them **until its transaction commits**, so for the whole push, not per statement: it adds columns
+and a check to `sommelier_conversations` (exclusive; the check reads every row) and builds four indexes on it and one
+unique index on `sommelier_messages` (each blocks writes to its table, not reads). Every write to those tables (a
+question kept, a rating, "new conversation", a member leaving) waits until the push is done. `lock_timeout` (5 seconds)
+only bounds how long one statement waits to _get_ a lock; it is no cap on how long the locks are held or on the push
+as a whole. On today's tables that is well under a second, but it grows with the tables. So, before the production
+push:
 
 1. Read production's sizes, read-only: `select count(*) from public.sommelier_conversations` and the same for
-   `public.sommelier_messages`. Write them in the release log, never in the repository (no production
-   observations in a public repository).
-2. Make staging at least that large, if it is not already, and only for the rehearsal: insert synthetic
-   conversations and messages for a rehearsal account (a `generate_series` over that account, each conversation
-   with one question and its answer, as 0046 writes them). Do this before staging's own push, so the rehearsal is that
-   push.
-3. Time staging's push (`time pnpm exec supabase db push --linked --skip-vault`), with the app answering questions
-   on staging meanwhile (one request a second is enough), and note the time in the release log.
-4. **Pass:** the push succeeds without `canceling statement due to lock timeout`, takes at most 5 seconds in all,
-   and no question asked meanwhile fails (one may wait). **Otherwise stop:** production is not pushed, and the owner
-   decides between a quieter moment (if the time was spent waiting for a lock) and building the indexes concurrently
-   ahead of 0084 (if the time was spent building them; a migration of its own).
-5. Delete the rehearsal account (its conversations and messages go with it), and check that staging's counts are
-   back where step 2 found them.
+   `public.sommelier_messages`. Write them in the release log, never in the repository (no production observations
+   in a public repository).
+2. Make staging at least that large, if it is not already, and only for the rehearsal. 0046 allows **one
+   conversation per person** (`sommelier_conversations_one_per_person`), so the rows need as many people: in staging's
+   SQL editor, a `generate_series` that makes that many synthetic users in `auth.users`, all with an address of one
+   reserved domain (`rehearsal-<n>@example.invalid`), each a member of one synthetic household of their own, with one
+   conversation holding the same number of messages per conversation as production's average (questions and answers
+   as 0046 writes them). Do this before staging's own push, so the rehearsal is that push. Count the rows afterwards.
+3. Start a steady load on staging with **no paid provider**: one question a second for a rehearsal account, only
+   questions the sommelier answers in code without a model (a question about the cellar's counts, "How many bottles
+   do I have?", answered with `source: "basic"`). Note each question's time and whether it was answered. Then time
+   staging's push (`time pnpm exec supabase db push --linked --skip-vault`) and note the time in the release log.
+4. After the push, check what was **kept**, not only that each request answered 200: every question of step 3 that
+   was answered is in `public.sommelier_messages` for the rehearsal account, question and answer, once each (count
+   them against step 3's list), and a reload shows the conversation with all of them.
+5. **Pass:** the push succeeds without `canceling statement due to lock timeout`, takes at most 5 seconds from start
+   to end, and every question of step 3 was answered and kept (some may have waited for the push). **Otherwise
+   stop:** production is not pushed, and the owner decides between a quieter moment (if the time was spent waiting for
+   a lock) and building the indexes concurrently ahead of 0084 (if the time was spent building them; a migration of
+   its own).
+6. Delete the synthetic users (`auth.users` by that domain; their memberships, households, conversations and messages
+   go with them) and the rehearsal account's questions, and check that staging's counts are back where step 2 found
+   them.
 
 **If step 2 aborts.** `db push` applies the file with its history row in one transaction: nothing of 0084 is applied.
 It contains no data repair. With `canceling statement due to lock timeout` a table was busy: rerun step 2 at a
 quieter moment. Otherwise read the error, fix the cause, rerun (the dry run lists 0084 again).
+
+**Rolling back after the switch is on.** Once `sommelier_conversations` has been on in an environment, the oldest
+app to roll back to there is the first that knows question keys and the history (the app of this release). An older
+app does not see the history (the person's conversations would seem gone until a roll forward) and keeps questions
+without the reservation the history's keys rely on. So after activation, Vercel's _Instant Rollback_ goes no further
+back than that deployment; to go further, switch the history off first and roll back after. Before activation every
+rollback above stays safe.
 
 **Not in this release.** Switching `sommelier_conversations` on (owner decisions D1 to D5 first, then staging, then
 production, each with its own go), and any change of the retention (`private.sommelier_retention`, 7 days as

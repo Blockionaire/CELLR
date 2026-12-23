@@ -84,15 +84,32 @@ describe("the history's requests (switch sommelier_conversations)", () => {
     );
     // Search text is not part of an address any more (POST .../search): a q here is dropped, never searched.
     expect(ListSommelierConversationsSchema.parse({ q: "lamb" })).toEqual({});
+    // The household the screen shows, when it says one: an id.
+    expect(ListSommelierConversationsSchema.parse({ householdId: ID })).toEqual({
+      householdId: ID,
+    });
+    expect(ListSommelierConversationsSchema.safeParse({ householdId: "h1" }).success).toBe(false);
+    expect(SommelierConversationPageSchema.parse({ householdId: ID })).toEqual({ householdId: ID });
+    expect(SommelierConversationPageSchema.safeParse({ householdId: "h1" }).success).toBe(false);
   });
 
   it("a search: in the body, a text of 2 to 100 characters, a limit within bounds", () => {
-    expect(SearchSommelierConversationsSchema.parse({ q: "  lamb " })).toEqual({ q: "lamb" });
-    expect(SearchSommelierConversationsSchema.parse({ q: "lamb", limit: 5 })).toEqual({
+    expect(SearchSommelierConversationsSchema.parse({ q: "  lamb ", householdId: ID })).toEqual({
       q: "lamb",
-      limit: 5,
+      householdId: ID,
     });
-    for (const body of [{}, { q: " a " }, { q: "a".repeat(101) }, { q: "lamb", limit: 51 }])
+    expect(
+      SearchSommelierConversationsSchema.parse({ q: "lamb", limit: 5, householdId: ID }),
+    ).toEqual({ q: "lamb", limit: 5, householdId: ID });
+    for (const body of [
+      {},
+      { q: " a ", householdId: ID },
+      { q: "a".repeat(101), householdId: ID },
+      { q: "lamb", limit: 51, householdId: ID },
+      // the household the screen shows is required, and an id
+      { q: "lamb" },
+      { q: "lamb", householdId: "h1" },
+    ])
       expect(SearchSommelierConversationsSchema.safeParse(body).success).toBe(false);
   });
 
@@ -103,23 +120,36 @@ describe("the history's requests (switch sommelier_conversations)", () => {
       expect(SommelierConversationPageSchema.safeParse({ before }).success, before).toBe(false);
   });
 
-  it("a change: a title of 1 to 80 characters, pinned or not, at least one of the two", () => {
-    expect(UpdateSommelierConversationSchema.parse({ title: "  Lamb  " })).toEqual({
+  it("a change: a title of 1 to 80 characters, or pinned or not: exactly one, with the household", () => {
+    const shown = { householdId: ID };
+    expect(UpdateSommelierConversationSchema.parse({ title: "  Lamb  ", ...shown })).toEqual({
       title: "Lamb",
+      ...shown,
     });
-    expect(UpdateSommelierConversationSchema.parse({ pinned: false })).toEqual({ pinned: false });
-    expect(UpdateSommelierConversationSchema.safeParse({}).success).toBe(false);
-    expect(UpdateSommelierConversationSchema.safeParse({ title: "   " }).success).toBe(false);
-    expect(UpdateSommelierConversationSchema.safeParse({ title: "a".repeat(81) }).success).toBe(
-      false,
-    );
-    expect(UpdateSommelierConversationSchema.safeParse({ pinned: "yes" }).success).toBe(false);
+    expect(UpdateSommelierConversationSchema.parse({ pinned: false, ...shown })).toEqual({
+      pinned: false,
+      ...shown,
+    });
+    for (const body of [
+      shown,
+      { title: "   ", ...shown },
+      { title: "a".repeat(81), ...shown },
+      { pinned: "yes", ...shown },
+      { title: "Lamb", pinned: true, ...shown },
+      { title: "Lamb" },
+      { title: "Lamb", householdId: "h1" },
+    ])
+      expect(UpdateSommelierConversationSchema.safeParse(body).success, JSON.stringify(body)).toBe(
+        false,
+      );
   });
 
   it("deleting everything has to be said in words, and name the household it was confirmed in", () => {
     expect(
-      DeleteAllSommelierConversationsSchema.safeParse({ confirm: "delete-all", householdId: ID })
-        .success,
+      DeleteAllSommelierConversationsSchema.safeParse({
+        confirm: "delete-all",
+        householdId: ID,
+      }).success,
     ).toBe(true);
     for (const body of [
       {},
