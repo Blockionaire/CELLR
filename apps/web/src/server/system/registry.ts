@@ -262,7 +262,7 @@ const components = [
     status: "implemented",
     summary: "Verified user + user-scoped database client (RLS)",
     responsibility:
-      "Turns a cookie or bearer token into a RequestContext: the verified user id and a Supabase client that runs AS that user, so row-level security decides what is visible. A bearer token is never refreshed here, and a malformed bearer signs nobody in: it never falls back to the cookie session. The session cookies it and the proxy write are HttpOnly (lib/session-cookies.ts): no browser code reads them, so no script on a page can. Since 1.39.2 they are written only with a real session write (a sign-in, a refresh, a sign-out), the whole session together, the chunks @supabase/ssr leaves out as unchanged included, with that write's values; nothing writes the cookies a request carried on its own, so a late answer without a session write sets no cookie at all. A late answer whose own refresh Auth accepted can still write that session, as @supabase/ssr always could; one Auth refused only clears. They are Secure unless the request is plain http to localhost, and every answer that can carry them is private, no-store (the proxy's answers with a session write, redirects and the admin 404 included; every API answer, server/http-response.ts; an image answer only when this request wrote a session cookie, which createCookieClient notes for the route wrappers, server/db/session-writes.ts, while avatars and a household's own pictures are never kept at all). Cookies written before stay readable by scripts until that session's next write.",
+      "Turns a cookie or bearer token into a RequestContext: the verified user id and a Supabase client that runs AS that user, so row-level security decides what is visible. A bearer token is never refreshed here, and a malformed bearer signs nobody in: it never falls back to the cookie session. The session cookies it and the proxy write are HttpOnly (lib/session-cookies.ts): no browser code reads them, so no script on a page can. Since 1.39.3 they are written only with a real session write (a sign-in, a refresh, a sign-out), the whole session together, the chunks @supabase/ssr leaves out as unchanged included, with that write's values; nothing writes the cookies a request carried on its own, so a late answer without a session write sets no cookie at all. A late answer whose own refresh Auth accepted can still write that session, as @supabase/ssr always could; one Auth refused only clears. They are Secure unless the request is plain http to localhost, and every answer that can carry them is private, no-store (the proxy's answers with a session write, redirects and the admin 404 included; every API answer, server/http-response.ts; an image answer only when this request wrote a session cookie, which createCookieClient notes for the route wrappers, server/db/session-writes.ts, while avatars and a household's own pictures are never kept at all). Cookies written before stay readable by scripts until that session's next write.",
     inputs: ["Session cookie or bearer token"],
     outputs: ["RequestContext { userId, db }"],
     sources: [
@@ -3764,7 +3764,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.39.2",
+  version: "1.39.3",
   reviewedOn: "2026-12-23",
   repository: "Blockionaire/CELLR",
   components,
