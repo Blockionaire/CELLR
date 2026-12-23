@@ -22,7 +22,8 @@ import type { AskLinks } from "./insight-asks";
  * - When no answer came in the end, or none could be read, it is UNCLEAR whether it worked. A tap then first reads the
  *   stored answer once more: when it is there it is shown, and when it cannot be read nothing is sent either.
  * - It belongs to the session, person and household it began in; when one of them changed nothing is sent, kept or
- *   shown. Leaving the page before it was sent sends nothing. After that it goes on without the page: it is held
+ *   shown. The request names that household (api/household-header.ts): when it is no longer the active one, the server
+ *   refuses before it spends anything, the page says so, and nothing is sent again. Leaving the page before it was sent sends nothing. After that it goes on without the page: it is held
  *   outside it (insight-asks.ts), so that the page shows it again when it is opened again.
  */
 export type AskKind = "profile" | "value";

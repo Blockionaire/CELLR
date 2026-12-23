@@ -4,6 +4,7 @@ import * as WebBrowser from "expo-web-browser";
 import { useCallback, useSyncExternalStore } from "react";
 import { Pressable, View } from "react-native";
 import { useTranslations } from "use-intl";
+import { householdChanged } from "../../api/client";
 import { wineInsightKey } from "../../api/keys";
 import { scopeOf } from "../../scan/scope";
 import { Notice } from "../../ui/states";
@@ -95,8 +96,13 @@ export function AskOutcome({ ask, context }: { ask: Ask; context: CellarContext 
   const problem = askProblem(ask.kind, error);
   return (
     <Notice
-      // Not offered when it may have worked: looking again is free, asking again may not be.
-      action={uncertain || problem ? undefined : { label: tCommon("retry"), onPress: ask.ask }}
+      // Not offered when it may have worked: looking again is free, asking again may not be. Nor when the active
+      // household changed meanwhile: the person first looks where they are.
+      action={
+        uncertain || problem || householdChanged(error)
+          ? undefined
+          : { label: tCommon("retry"), onPress: ask.ask }
+      }
       message={
         problem === "noPrice"
           ? t("valueNotFound")

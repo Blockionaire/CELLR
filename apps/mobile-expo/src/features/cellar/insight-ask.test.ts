@@ -11,7 +11,7 @@ import { ApiError, createApiClient, type Fetch } from "../../api/client";
 import { createUnsureWithdrawals } from "../../api/consent";
 import { withWriteFaults } from "../../api/faults";
 import { meKey, wineInsightKey } from "../../api/keys";
-import { createPersonRecovery } from "../../auth/person-recovery";
+import { createPersonRecovery, type PersonRecovery } from "../../auth/person-recovery";
 import { createSessionManager } from "../../auth/session";
 import { createTokenStore } from "../../auth/token-store";
 import { ENVIRONMENTS } from "../../config/env";
@@ -28,6 +28,7 @@ import {
 } from "../../test/fakes";
 import { wipeCleaners } from "../../wipe";
 import { createCellarWrites } from "./actions";
+import { errorText } from "./errors";
 import {
   ASK_WAIT,
   askProblem,
@@ -137,12 +138,16 @@ async function stack(kind: AskKind, options: { consent?: "given" | "none" } = {}
     return answer;
   });
   const { fetch, faults } = withWriteFaults(network);
-  let recoverPerson: (refusedFor: string | null) => Promise<void> = async () => undefined;
+  let recoverPerson: PersonRecovery = Object.assign(async () => undefined, {
+    household: async () => undefined,
+  });
   const api = createApiClient({
     baseUrl: "http://192.168.1.20:3000",
     session,
     fetch,
     onPersonChanged: (userId) => void recoverPerson(userId),
+    expectedHousehold: () => scopeOf(session.getSnapshot().userId, queryClient).householdId,
+    onHouseholdChanged: () => void recoverPerson.household(),
   });
   recoverPerson = createPersonRecovery({
     api,
@@ -209,6 +214,7 @@ async function stack(kind: AskKind, options: { consent?: "given" | "none" } = {}
     queryClient,
     faults,
     line,
+    writes: createCellarWrites({ api, queryClient, userId: ANN }),
     api,
     asks,
     open,
@@ -589,4 +595,42 @@ describe("what the page says in its own words", () => {
     expect(state).toMatchObject({ step: "failed", uncertain: false });
     expect(askProblem("value", (state as { error: unknown }).error)).toBe("lookedUp");
   });
+});
+
+describe("the household an ask is for (R-NAT-7)", () => {
+  it("is named on the profile, the value and the household's own value", async () => {
+    const s = await stack("profile");
+    await s.ask.ask();
+    await s.open({ kind: "value" }).ask();
+    await s.writes.saveMyValue(VINTAGE, 4500);
+    const sent = s.server.requests.filter((r) => r.method !== "GET");
+    expect(sent.map((r) => [r.method, r.household])).toEqual([
+      ["POST", s.h.id],
+      ["POST", s.h.id],
+      ["PUT", s.h.id],
+    ]);
+  });
+
+  it.each(["profile", "value"] as const)(
+    "a %s refused because another one is active now: not asked, not sent again, and said",
+    async (kind) => {
+      const s = await stack(kind);
+      const other = s.server.household("Household B", []);
+      s.line.cut = (method) => {
+        // Switched on another device, after the gate read GET /me and before the request arrived.
+        if (method === "POST") s.server.member(ANN, other, "access-1");
+        return null;
+      };
+      const state = await s.ask.ask();
+      expect(state).toMatchObject({ step: "failed", uncertain: false });
+      expect(errorText((state as { error: unknown }).error)).toEqual({ key: "HOUSEHOLD_CHANGED" });
+      await settle();
+      expect(s.posts()).toHaveLength(1);
+      expect(s.sleep).not.toHaveBeenCalled();
+      expect(s.server.aiCalls).toEqual([]);
+      // Nothing is left of it: the page of that wine starts at the start.
+      s.ask.leave();
+      expect(s.open().state()).toEqual({ step: "idle" });
+    },
+  );
 });

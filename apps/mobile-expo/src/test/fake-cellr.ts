@@ -1,7 +1,9 @@
 import {
   AI_CONSENT_VERSIONS,
   AiConsentChangeSchema,
+  CLIENT_HOUSEHOLD_HEADER,
   CLIENT_PERSON_HEADER,
+  ERROR_MESSAGES,
   NO_PREFERENCES,
   OTHER_PERSON_MESSAGE,
   aiConsentViews,
@@ -155,6 +157,8 @@ export interface SentRequest {
   authorization: string | null;
   /** The person header (H5): whom the app believes it acts for. */
   person: string | null;
+  /** The household header (R-NAT-7): the household the write is meant for. */
+  household: string | null;
   body: unknown;
 }
 
@@ -1077,6 +1081,7 @@ export function fakeCellr() {
     const authorization = headers.authorization ?? null;
     const sentAware = headers["x-cellr-ai-consent"] === "1";
     const person = headers[CLIENT_PERSON_HEADER] ?? null;
+    const expected = headers[CLIENT_HOUSEHOLD_HEADER] ?? null;
     const body =
       typeof init.body === "string" && headers["content-type"] === "application/json"
         ? (JSON.parse(init.body) as unknown)
@@ -1084,7 +1089,7 @@ export function fakeCellr() {
             headers["content-type"]?.startsWith("multipart/form-data")
           ? await readUpload(init.body, headers)
           : init.body;
-    requests.push({ method, path, authorization, person, body });
+    requests.push({ method, path, authorization, person, household: expected, body });
 
     const token = /^Bearer (.+)$/.exec(authorization ?? "")?.[1];
     const userId = token ? tokens.get(token) : undefined;
@@ -1093,6 +1098,10 @@ export function fakeCellr() {
     // anything is done.
     if (person !== null && person !== userId)
       return error(409, "PERSON_CHANGED", OTHER_PERSON_MESSAGE);
+    // Then the household check (R-NAT-7, clientPreconditions): a write meant for another household than the active
+    // one, or for one when none is active, is refused before anything is done.
+    if (expected !== null && expected !== activeOf(userId))
+      return error(409, "HOUSEHOLD_CHANGED", ERROR_MESSAGES.HOUSEHOLD_CHANGED);
     aware = sentAware; // read by the route below, before anything is awaited
     const forPerson = personRoute(userId, method, path, body);
     if (forPerson) return forPerson;
@@ -1128,6 +1137,14 @@ export function fakeCellr() {
       join(userId, h.id);
       members.set(userId, h.id);
       for (const t of accessTokens) tokens.set(t, userId);
+    },
+    /**
+     * Another of the person's households becomes the active one on the server alone (a switch on the web or on
+     * another device): the app hears of it only from its next `GET /me`.
+     */
+    switchElsewhere(userId: string, h: FakeHousehold) {
+      join(userId, h.id);
+      members.set(userId, h.id);
     },
     /** A person signed in with these access tokens, in no household yet (onboarding). */
     person(userId: string, ...accessTokens: string[]) {
