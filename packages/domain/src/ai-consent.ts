@@ -11,23 +11,26 @@ import { z } from "zod";
  * correction of wording that changes nothing for the person keeps the version. A client shows the text that belongs
  * to the version it sends (the web: messages `aiConsent.<purpose>`), and sends the version it actually showed.
  *
- * - `wine`, version "wine-2026-12-22": wine recognition and wine information. Sent to OpenAI: a label photo taken or
+ * - `wine`, version "wine-2026-12-23": wine recognition and wine information. Sent to OpenAI: a label photo taken or
  *   chosen for a scan; the photo of a bottle in a shop for a purchase check; and, for a wine profile or a value
- *   estimate, the wine's producer, name, vintage, type, region, country and appellation, with the currency and, for
- *   a profile that only the household sees, the average price the household paid per bottle. For a profile and a
- *   value estimate the provider also searches the web. (Label text read on the device goes only to CELLR's own
- *   server, for a lookup in its wine list, and needs no consent.)
- * - `sommelier`, version "sommelier-2026-12-22": the Sommelier. Sent to OpenAI: the person's questions and the
- *   conversation, the household's cellar (wines, vintages, how many bottles, ratings and favourites, where they are
- *   stored, when to drink them, bottles kept for an occasion), the person's taste summary from their ratings and
- *   what they said they like, and what the person adds (a budget, guests, a menu). No prices paid.
+ *   estimate, the wine's producer, name, vintage, type, region, country and appellation, with the currency, the
+ *   language and, for a profile that only the household sees, the average price the household paid per bottle. For a
+ *   profile and a value estimate the provider also searches the web. CELLR adds no account details (name, email
+ *   address); a photo goes with whatever is pictured, and wine fields as they were filled in. (Label text read on the
+ *   device goes only to CELLR's own server, for a lookup in its wine list, and needs no consent.)
+ * - `sommelier`, version "sommelier-2026-12-23": the Sommelier. Sent to OpenAI: the person's questions, the
+ *   conversation and the language to answer in, the household's cellar (wines, vintages, how many bottles, ratings and
+ *   favourites, the storage places with their names, kind, size and free places, and the spots in them, when to drink
+ *   them, how many bottles are kept for an occasion and for which date, never the occasion's title), the person's taste
+ *   summary from their ratings and what they said they like, and what the person adds (a budget, guests, a menu). No
+ *   prices paid, and no account details added; what the person typed (a question, a place's name) goes as typed.
  */
 export const AI_CONSENT_PURPOSES = ["wine", "sommelier"] as const;
 export type AiConsentPurpose = (typeof AI_CONSENT_PURPOSES)[number];
 
 export const AI_CONSENT_VERSIONS: Readonly<Record<AiConsentPurpose, string>> = {
-  wine: "wine-2026-12-22",
-  sommelier: "sommelier-2026-12-22",
+  wine: "wine-2026-12-23",
+  sommelier: "sommelier-2026-12-23",
 };
 
 /** Same rule as the database's check on ai_consents.text_version. */
@@ -151,3 +154,38 @@ export const AiConsentChangeSchema = z.discriminatedUnion("given", [
     .strict(),
 ]);
 export type AiConsentChange = z.infer<typeof AiConsentChangeSchema>;
+
+// ---- Clients from before consent was asked -------------------------------------------------------------------
+
+/**
+ * Sent, as `1`, by a client that knows about consent: it shows the reason `consent` and answers a 403
+ * `CONSENT_REQUIRED` with the consent card (the web from this change on, and the iPhone app once it shows the card).
+ * Tabs that were already open and app builds from before do not send it; for them the server answers what they
+ * already understand (`forOlderClient`).
+ */
+export const AI_CONSENT_CLIENT_HEADER = "x-cellr-ai-consent";
+
+/** The 403's sentence for an older client, which shows the server's own words for a code it does not know. */
+export const CONSENT_REQUIRED_OLDER_CLIENT =
+  "This uses the AI, which needs your permission first. Reload the page, or update the app, to choose.";
+
+/**
+ * An answer as an older client understands it: every `reason: "consent"` (a scan, a purchase check or a Sommelier
+ * answer without the AI, because the person has not allowed it) becomes `"ai-off"`, which those clients already
+ * explain ("the AI is off, fill it in yourself"). Only plain objects and arrays are looked into; nothing else
+ * changes, and the value given is not modified.
+ */
+export function forOlderClient<T>(body: T): T {
+  const walk = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(walk);
+    if (value === null || typeof value !== "object") return value;
+    // only what is written out as JSON object by object: a Date, a Response or a class instance is left as it is
+    const proto: unknown = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) return value;
+    const out: Record<string, unknown> = {};
+    for (const [key, v] of Object.entries(value))
+      out[key] = key === "reason" && v === "consent" ? "ai-off" : walk(v);
+    return out;
+  };
+  return walk(body) as T;
+}

@@ -252,6 +252,8 @@
     "PIN_INVALID": "That PIN didn't work. After five wrong tries the PIN switches off and you sign in with an email code.",
     "REAUTH_REQUIRED": "First confirm it's you with a code we email you.",
     "SIGNUP_CLOSED": "CELLR is invite-only for now, and this email isn't on the list yet.",
+    "CONSENT_REQUIRED": "This uses the AI, which needs your permission first. You can allow it, or carry on without it.",
+    "PERSON_CHANGED": "You are signed in as someone else now. Look at your choice about the AI again.",
     "INTERNAL": "Something went wrong on our side. Please try again.",
     "known": {
       "otpCode": "Enter the 6-digit code from your email.",
@@ -846,7 +848,8 @@
       "ai-down": "We couldn’t read this label just now. Your photo is saved: fill the wine in below, or try another photo.",
       "limit": "You have scanned a lot in a short while. Your photo is saved: fill the wine in below.",
       "not-a-label": "That doesn’t look like a wine label. Try another photo, or fill the wine in below.",
-      "budget": "Reading labels is paused for now. Your photo is saved: fill the wine in below."
+      "budget": "Reading labels is paused for now. Your photo is saved: fill the wine in below.",
+      "consent": "Reading the label needs your permission to send the photo to the AI. Your photo is saved: fill the wine in below, or allow it."
     },
     "unreadTitle": "Fill it in yourself",
     "series": {

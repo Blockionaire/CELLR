@@ -7,7 +7,11 @@ import {
   type RawExtraction,
   type WineSummary,
 } from "@cellr/domain";
+import { refusedForConsent } from "@/server/ai/consent";
 import type { GenerateObjectRequest, LlmProvider } from "@/server/ai/types";
+import { scanGateIn } from "@/lib/scan-bulk-gate";
+import { createScanSessionService } from "@/server/scan-sessions/service";
+import type { ScanSessionRepository } from "@/server/scan-sessions/repository";
 import type { Confirmation } from "./repository";
 import { createScanService, type ScanDeps } from "./service";
 
@@ -66,6 +70,12 @@ function setup(
     records?: CatalogSearchHit[] | "unavailable" | "throws";
     /** The household's own wines, for the record path. */
     ownWines?: WineSummary[];
+    /**
+     * The person's AI consent: "no" refuses before anything (none, withdrawn, outdated or unreadable: the service
+     * cannot tell them apart and need not), "during" lets the early check pass but refuses the attempt itself (a
+     * withdrawal in between), "after-first" refuses the repair after a sent first attempt.
+     */
+    consent?: "no" | "during" | "after-first";
   } = {},
 ) {
   const state = {
@@ -83,11 +93,25 @@ function setup(
     recalls: [] as Array<{ householdId: string; fingerprint: string }>,
     reads: [] as Array<{ imageId: string; householdId: string; producer: string; name: string }>,
     requests: [] as GenerateObjectRequest<unknown>[],
+    consentChecks: [] as string[],
     usage: [] as Array<{ task: string; status: string; model: string; householdId: string | null }>,
   };
   const cleanPhoto = new Uint8Array([0xff, 0xd8, 0xff, 0xdb, 0xff, 0xd9]);
   const llm: LlmProvider = {
+    mayUse: async (task) => {
+      state.consentChecks.push(task);
+      return options.consent !== "no";
+    },
     async generateObject<T>(request: GenerateObjectRequest<T>) {
+      if (options.consent === "no" || options.consent === "during") return refusedForConsent<T>("");
+      if (options.consent === "after-first") {
+        state.requests.push(request as GenerateObjectRequest<unknown>);
+        return {
+          ok: false as const,
+          kind: "consent" as const,
+          usage: { model: "vision-model", tokensIn: 900, tokensOut: 70, latencyMs: 1200 },
+        };
+      }
       state.requests.push(request as GenerateObjectRequest<unknown>);
       const usage = { model: "vision-model", tokensIn: 900, tokensOut: 70, latencyMs: 1200 };
       const answer = options.answer ?? raw();
@@ -311,6 +335,74 @@ describe("scanning a label", () => {
     expect(result).toMatchObject({ outcome: "unread", reason: "ai-off", image: { id: "img1" } });
     expect(state.requests).toHaveLength(0);
     expect(state.usage).toHaveLength(0);
+  });
+
+  it("without consent nothing is sent and nothing spent: the photo is kept for the manual path", async () => {
+    const { service, state } = setup({ consent: "no" });
+    const paths: string[] = [];
+    const result = await service.scan({ photo, onPath: (path) => paths.push(path) });
+    expect(result).toMatchObject({ outcome: "unread", reason: "consent", image: { id: "img1" } });
+    expect(state.consentChecks).toEqual(["label_extraction"]);
+    expect(state.requests).toHaveLength(0);
+    expect(state.spent).toBe(0);
+    expect(state.usage).toHaveLength(0);
+    expect(paths).toEqual(["refused"]);
+  });
+
+  it("in a batch, three refusals for want of consent use up none of the photo's 3 readings: agreed, it is read", async () => {
+    const options: NonNullable<Parameters<typeof setup>[0]> = { consent: "no" };
+    const { service, state } = setup(options);
+    // the batch as the database keeps it (migration 0068): a reading counts unless it is given back ("void")
+    const counted = { readings: 0 };
+    const repo = {
+      note: async () => (counted.readings >= 3 ? "too_many" : (counted.readings++, "ok")),
+      record: async (_key: unknown, _item: string, kind: string) => {
+        if (kind === "void") counted.readings--;
+        return true;
+      },
+    } as unknown as ScanSessionRepository;
+    const batch = createScanSessionService({
+      repo,
+      gate: scanGateIn({}),
+      userId: "me",
+      householdId: async () => "h1",
+    });
+    const reading = {
+      sessionId: "0e9f6f0a-6f5c-4d55-9a0b-5a1d2c3b4e5f",
+      item: "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+    };
+    const read = () => batch.reading(reading, (mark) => service.scan({ photo, onPath: mark }));
+
+    for (let i = 0; i < 3; i++)
+      expect(await read()).toMatchObject({ outcome: "unread", reason: "consent" });
+    expect(counted.readings).toBe(0);
+    expect(state.requests).toHaveLength(0);
+
+    delete options.consent; // the person agrees
+    const result = await read();
+    expect(result).not.toMatchObject({ outcome: "unread" });
+    expect(state.requests).toHaveLength(1);
+    expect(counted.readings).toBe(1);
+  });
+
+  it("a withdrawal between the early check and the attempt: still nothing sent or recorded", async () => {
+    const { service, state } = setup({ consent: "during" });
+    const paths: string[] = [];
+    const result = await service.scan({ photo, onPath: (path) => paths.push(path) });
+    expect(result).toMatchObject({ outcome: "unread", reason: "consent" });
+    expect(state.requests).toHaveLength(0);
+    expect(state.usage).toHaveLength(0);
+    expect(paths).not.toContain("model");
+  });
+
+  it("a withdrawal before the repair: the sent first attempt is recorded, the answer is the consent one", async () => {
+    const { service, state } = setup({ consent: "after-first" });
+    const result = await service.scan({ photo });
+    expect(result).toMatchObject({ outcome: "unread", reason: "consent" });
+    expect(state.requests).toHaveLength(1);
+    expect(state.usage).toEqual([
+      { task: "label_extraction", status: "error", model: "vision-model", householdId: "h1" },
+    ]);
   });
 
   it("stops at the budget: the photo is kept, the AI is not asked", async () => {

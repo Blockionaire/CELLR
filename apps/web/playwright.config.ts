@@ -151,7 +151,8 @@ export default defineConfig({
       // The whole backend, no Docker: Postgres + our migrations, real PostgREST, a fake Auth/gateway.
       command: "bash ../../scripts/local-stack/up.sh",
       url: STACK_URL + "/__health",
-      env: { E2E_PRODUCTION_PROFILE: "" }, // see APP_ENV
+      // see APP_ENV; everyone the suite signs in has allowed the AI (mock-supabase.mjs, allowAi)
+      env: { E2E_PRODUCTION_PROFILE: "", LOCAL_STACK_AI_CONSENT: "given" },
       reuseExistingServer: !process.env.CI,
       timeout: 120_000,
       // Give the script time to stop Postgres cleanly instead of being killed mid-teardown.

@@ -127,6 +127,14 @@ const seen = async (res: Response) => ({
 });
 
 describe("POST /api/v1/auth/pin", () => {
+  it("signing in has no person yet: an x-cellr-person left from someone else changes nothing, on either client", async () => {
+    // `clientPreconditions` (server/http.ts) belongs to `authed`; a sign-in is `open` or the native branch.
+    for (const headers of [NATIVE, BROWSER]) {
+      const res = await call({ ...headers, "x-cellr-person": "id-of-someone-else" });
+      expect(res.status).toBe(200);
+    }
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     fake.pins.clear();

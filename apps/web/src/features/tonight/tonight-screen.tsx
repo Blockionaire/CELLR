@@ -1,6 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import type { Me } from "@cellr/domain";
 import { SommelierChat } from "@/features/sommelier/sommelier-screen";
 
 const DISHES = ["steak", "pasta", "fish", "curry", "cheese", "pizza", "celebrate", "sofa"] as const;
@@ -12,8 +13,11 @@ const DISHES = ["steak", "pasta", "fish", "curry", "cheese", "pizza", "celebrate
 export function TonightScreen({
   hasBottles,
   ask,
+  me,
 }: {
   hasBottles: boolean;
+  /** Who is signed in, as the page read it (for the consent card). */
+  me?: Me | undefined;
   /** A question to ask at once (from Home). */
   ask?: string | undefined;
 }) {
@@ -26,6 +30,7 @@ export function TonightScreen({
       chips={DISHES.map((d) => t(`chatChips.${d}`))}
       hasBottles={hasBottles}
       initialQuestion={ask}
+      me={me}
     />
   );
 }
