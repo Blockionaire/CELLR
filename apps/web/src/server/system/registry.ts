@@ -262,7 +262,7 @@ const components = [
     status: "implemented",
     summary: "Verified user + user-scoped database client (RLS)",
     responsibility:
-      "Turns a cookie or bearer token into a RequestContext: the verified user id and a Supabase client that runs AS that user, so row-level security decides what is visible. A bearer token is never refreshed here, and a malformed bearer signs nobody in: it never falls back to the cookie session. The session cookies it and the proxy write are HttpOnly (lib/session-cookies.ts): no browser code reads them, so no script on a page can. Since 1.39.3 they are written only with a real session write (a sign-in, a refresh, a sign-out), the whole session together, the chunks @supabase/ssr leaves out as unchanged included, with that write's values; nothing writes the cookies a request carried on its own, so a late answer without a session write sets no cookie at all. A late answer whose own refresh Auth accepted can still write that session, as @supabase/ssr always could; one Auth refused only clears. They are Secure unless the request is plain http to localhost, and every answer that can carry them is private, no-store (the proxy's answers with a session write, redirects and the admin 404 included; every API answer, server/http-response.ts; an image answer only when this request wrote a session cookie, which createCookieClient notes for the route wrappers, server/db/session-writes.ts, while avatars and a household's own pictures are never kept at all). Cookies written before stay readable by scripts until that session's next write.",
+      "Turns a cookie or bearer token into a RequestContext: the verified user id and a Supabase client that runs AS that user, so row-level security decides what is visible. A bearer token is never refreshed here, and a malformed bearer signs nobody in: it never falls back to the cookie session. The session cookies it and the proxy write are HttpOnly (lib/session-cookies.ts): no browser code reads them, so no script on a page can. Since 1.40.4 they are written only with a real session write (a sign-in, a refresh, a sign-out), the whole session together, the chunks @supabase/ssr leaves out as unchanged included, with that write's values; nothing writes the cookies a request carried on its own, so a late answer without a session write sets no cookie at all. A late answer whose own refresh Auth accepted can still write that session, as @supabase/ssr always could; one Auth refused only clears. They are Secure unless the request is plain http to localhost, and every answer that can carry them is private, no-store (the proxy's answers with a session write, redirects and the admin 404 included; every API answer, server/http-response.ts; an image answer only when this request wrote a session cookie, which createCookieClient notes for the route wrappers, server/db/session-writes.ts, while avatars and a household's own pictures are never kept at all). Cookies written before stay readable by scripts until that session's next write.",
     inputs: ["Session cookie or bearer token"],
     outputs: ["RequestContext { userId, db }"],
     sources: [
@@ -1081,7 +1081,7 @@ const components = [
     status: "implemented",
     summary: "Named service-role operations (bypass RLS)",
     responsibility:
-      "The only code that holds the service-role key, each operation named and narrow: AI usage and budget, scan reads, scan plans and batch sessions, shared profiles, app budgets, processed JPEG uploads, checked cellar writes, device registration and push runs, PINs, account deletion, admin reads and decisions; and the server's calls as the verified person (catalogue search and vintages, scan confirmations, wine merges, friend requests, photo contributions), product events, beta feedback and the scan and profile-cache measurements (SEC-2, migrations 0077-0078); and a household's wine profiles and valuations, for a member (SEC-3, migration 0079).",
+      "The only code that holds the service-role key, each operation named and narrow: AI usage and budget, scan reads, scan plans and batch sessions, shared profiles, app budgets, processed JPEG uploads, checked cellar writes, device registration and push runs, PINs, account deletion, admin reads and decisions; and the server's calls as the verified person (catalogue search and vintages, scan confirmations, wine merges, friend requests, photo contributions), product events, beta feedback and the scan and profile-cache measurements (SEC-2, migrations 0077-0078); and a household's wine profiles and valuations, for a member (SEC-3, migration 0079); and a person's AI consent and its withdrawal (WP3, migration 0082).",
     inputs: ["Verified user id from the request (never from the client)"],
     outputs: ["Writes that RLS would refuse a person"],
     env: ["SUPABASE_SERVICE_ROLE_KEY"],
@@ -1208,13 +1208,21 @@ const components = [
     name: "Identity & households",
     layer: "data",
     status: "implemented",
-    summary: "Profiles, households, members, invites, PINs",
+    summary: "Profiles, households, members, invites, PINs, AI consent",
     responsibility:
-      "Who someone is and which household they belong to: the base of every RLS policy.",
+      "Who someone is and which household they belong to: the base of every RLS policy. Also a person's own consent to send data to the AI provider, per purpose (wine recognition and information; the Sommelier), which only they read and only the server writes, through set_ai_consent, dated at the moment of the write: a consent is kept only while the record is at the revision the person saw and the database in the generation they saw it in (ai_consent_generation, replaced by ai_consent_after_restore after a restore, an owner-only step), a withdrawal always (WP3, migration 0082).",
     inputs: [],
     outputs: [],
-    sources: [M + "20261010000002_identity_households.sql"],
-    tables: ["account_pins", "household_invites", "household_members", "households", "profiles"],
+    sources: [M + "20261010000002_identity_households.sql", M + "20270101000082_ai_consent.sql"],
+    tables: [
+      "account_pins",
+      "ai_consent_generation",
+      "ai_consents",
+      "household_invites",
+      "household_members",
+      "households",
+      "profiles",
+    ],
   },
   {
     id: "data-catalog",
@@ -2331,6 +2339,14 @@ const edges: SystemEdge[] = [
   ),
   edge(
     "svc-households",
+    "data-identity",
+    "data-read",
+    "the person's own AI consent (RLS: their row only) and the consent generation it is read in",
+    web("server/households/repository.ts", '.from("ai_consents")'),
+    web("server/households/repository.ts", '.from("ai_consent_generation")'),
+  ),
+  edge(
+    "svc-households",
     "supabase-storage",
     "data-write",
     "read and remove user-avatars",
@@ -3032,8 +3048,9 @@ const edges: SystemEdge[] = [
     "privileged-ops",
     "data-identity",
     "data-write",
-    "account PINs",
+    "account PINs; a person's AI consent and its withdrawal, for the verified person only (0082)",
     web("server/privileged/pin.ts", '.from("account_pins")'),
+    web("server/privileged/server-calls.ts", 'rpc("set_ai_consent"'),
   ),
   edge(
     "privileged-ops",
@@ -3284,11 +3301,13 @@ const edges: SystemEdge[] = [
       "insights: (householdId, vintageIds) => tasteRepo.listInsights(householdId, vintageIds)",
     ),
   ),
-  wired(
+  edge(
     "svc-households",
     "privileged-ops",
-    "purge bottle art after a household is deleted",
-    "afterDelete: purgeBottleArtFiles",
+    "request",
+    "purge bottle art after a household is deleted; record the person's AI consent or its withdrawal",
+    web(SERVICES, "afterDelete: purgeBottleArtFiles"),
+    web(SERVICES, "aiConsent: aiConsentWrites(ctx.userId)"),
   ),
   edge(
     "svc-friends",
@@ -3764,7 +3783,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.39.3",
+  version: "1.40.4",
   reviewedOn: "2026-12-23",
   repository: "Blockionaire/CELLR",
   components,

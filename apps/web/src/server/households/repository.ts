@@ -1,8 +1,8 @@
 import "server-only";
-import { type HouseholdRole } from "@cellr/domain";
+import { AI_CONSENT_PURPOSES, type AiConsentRecord, type HouseholdRole } from "@cellr/domain";
 import type { Db } from "@/server/db/clients";
 import type { Database } from "@/server/db/database.types";
-import { mapDbError } from "@/server/db/errors";
+import { isMissingTable, mapDbError } from "@/server/db/errors";
 import type {
   HouseholdRepository,
   HouseholdRow,
@@ -40,6 +40,26 @@ export const toProfile = (
   avatarPath: r.avatar_path ?? null,
 });
 
+type AiConsentRow = Pick<
+  Tables["ai_consents"]["Row"],
+  "purpose" | "text_version" | "given_at" | "withdrawn_at" | "revision"
+>;
+
+/** A stored consent, or null for a purpose this code does not know (the database allows only known ones). */
+export const toAiConsent = (r: AiConsentRow): AiConsentRecord | null => {
+  const purpose = AI_CONSENT_PURPOSES.find((p) => p === r.purpose);
+  if (!purpose) return null;
+  return {
+    purpose,
+    version: r.text_version,
+    givenAt: r.given_at,
+    withdrawnAt: r.withdrawn_at,
+    revision: Number(r.revision),
+  };
+};
+
+export const AI_CONSENT_COLUMNS = "purpose, text_version, given_at, withdrawn_at, revision";
+
 const PROFILE_COLUMNS = "id, display_name, locale, active_household_id, avatar_path";
 const HOUSEHOLD_COLUMNS = "id, name, currency";
 
@@ -53,6 +73,28 @@ export function createHouseholdRepository(db: Db): HouseholdRepository {
         .maybeSingle();
       if (error) throw mapDbError(error);
       return data ? toProfile(data) : null;
+    },
+
+    async getAiConsents(userId) {
+      const { data, error } = await db
+        .from("ai_consents")
+        .select(AI_CONSENT_COLUMNS)
+        .eq("user_id", userId);
+      // before 20270101000082 nothing can have been recorded
+      if (error && isMissingTable(error)) return [];
+      if (error) throw mapDbError(error);
+      return (data ?? []).flatMap((r) => toAiConsent(r) ?? []);
+    },
+
+    async getAiConsentGeneration() {
+      const { data, error } = await db
+        .from("ai_consent_generation")
+        .select("generation")
+        .maybeSingle();
+      // before 20270101000082 nothing can be recorded either: no generation to name
+      if (error && isMissingTable(error)) return null;
+      if (error) throw mapDbError(error);
+      return data?.generation ?? null;
     },
 
     async updateProfile(userId, patch: ProfilePatch) {

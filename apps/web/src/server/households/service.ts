@@ -1,5 +1,8 @@
 import "server-only";
 import {
+  AI_CONSENT_VERSIONS,
+  aiConsentViews,
+  type AiConsentPurpose,
   avatarUrl,
   DomainError,
   formatInviteCode,
@@ -20,6 +23,20 @@ export interface HouseholdServiceDeps {
   now?: () => Date;
   /** After a household is deleted: clean up files its rows pointed to. */
   afterDelete?: () => Promise<void>;
+  /**
+   * Records my AI consent for a purpose (the text version I agreed to, kept only while the record is still at the
+   * revision I saw, in the generation I saw it in) or its withdrawal (always kept). Written by the server only
+   * (20270101000082); null before that database step.
+   */
+  aiConsent?: {
+    give(
+      purpose: AiConsentPurpose,
+      version: string,
+      seenRevision: number,
+      seenGeneration: string,
+    ): Promise<{ applied: boolean } | null>;
+    withdraw(purpose: AiConsentPurpose): Promise<{ applied: boolean } | null>;
+  };
 }
 
 /** Joins households with their members into the caller-centric read model. Pure; unit-tested. */
@@ -69,7 +86,12 @@ export function createHouseholdService(repo: HouseholdRepository, deps: Househol
 
   return {
     async me(): Promise<Me> {
-      const [profile, households] = await Promise.all([repo.getProfile(userId), summaries()]);
+      const [profile, households, consents, generation] = await Promise.all([
+        repo.getProfile(userId),
+        summaries(),
+        repo.getAiConsents(userId),
+        repo.getAiConsentGeneration(),
+      ]);
       const active = profile?.activeHouseholdId ?? null;
       return {
         userId,
@@ -79,14 +101,55 @@ export function createHouseholdService(repo: HouseholdRepository, deps: Househol
         locale: profile?.locale ?? "en",
         activeHouseholdId: active && households.some((h) => h.id === active) ? active : null,
         households,
+        aiConsent: aiConsentViews(consents, generation),
       };
     },
 
     async updateProfile(patch: UpdateProfile): Promise<Me> {
+      const consent = patch.aiConsent;
+      if (consent !== undefined) {
+        // On its own (the schema refuses it with other fields; checked again here): one write, nothing half-done.
+        if (Object.keys(patch).length !== 1)
+          throw new DomainError("VALIDATION", "Change your choice about the AI on its own.");
+        // The person the screen showed must be the one signed in: a tab still showing someone who signed out would
+        // otherwise record its choice for whoever is signed in now.
+        if (consent.userId !== userId)
+          throw new DomainError(
+            "CONFLICT",
+            "You are signed in as someone else now. Look at your choice about the AI again.",
+          );
+        // A consent names the text the person was shown. An older text (a client that has not caught up) is not
+        // recorded as agreement to the current one: the client must show the new text and ask again.
+        if (consent.given && consent.version !== AI_CONSENT_VERSIONS[consent.purpose])
+          throw new DomainError(
+            "CONFLICT",
+            "The text about the AI has changed. Read it again and choose.",
+          );
+        if (!deps.aiConsent) throw new DomainError("INTERNAL");
+        const result = consent.given
+          ? await deps.aiConsent.give(
+              consent.purpose,
+              consent.version,
+              consent.revision,
+              consent.generation,
+            )
+          : await deps.aiConsent.withdraw(consent.purpose);
+        // before its database step nothing can be kept: say so rather than pretend it was
+        if (!result)
+          throw new DomainError("CONFLICT", "Your choice about the AI can't be saved yet.");
+        // the record moved on since the person looked (a withdrawal, another device): nothing changed
+        if (!result.applied)
+          throw new DomainError(
+            "CONFLICT",
+            "Your choice about the AI changed in the meantime. Look at it again and choose.",
+          );
+        return this.me();
+      }
       const update: { displayName?: string; locale?: string } = {};
       if (patch.displayName !== undefined) update.displayName = patch.displayName;
       if (patch.locale !== undefined) update.locale = patch.locale;
-      if (!(await repo.updateProfile(userId, update))) throw new DomainError("NOT_FOUND");
+      if (Object.keys(update).length > 0 && !(await repo.updateProfile(userId, update)))
+        throw new DomainError("NOT_FOUND");
       return this.me();
     },
 
