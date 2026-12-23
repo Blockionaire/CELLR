@@ -43,6 +43,26 @@ export const maison = {
   stageOrange: "#f3ddc3",
   stageDessert: "#f2e2b5",
   stageFortified: "#e7d3c3",
+  // A bottle's glass and capsule (--glass-*, --foil-*): lighter on Noir, so a dark bottle never vanishes.
+  glassRed: "#2a1b20",
+  glassWhite: "#9db07a",
+  glassRose: "#ddb9b0",
+  glassSparkling: "#2c3a25",
+  glassOrange: "#c58a4a",
+  glassDessert: "#b98b35",
+  glassFortified: "#4a2a1c",
+  foilRed: "#6e1f32",
+  foilWhite: "#d9c98c",
+  foilRose: "#e3a19d",
+  foilSparkling: "#c9a25b",
+  foilOrange: "#d8a05a",
+  foilDessert: "#d4a94a",
+  foilFortified: "#8a5a32",
+  // Behind a finished bottle picture (--art-stage-*), and the light behind a bottle that stands on the page.
+  artStageHi: "#ffffff",
+  artStageLo: "#e9e2d7",
+  bottleHalo: "transparent",
+  bottleRim: "transparent",
   scrim: "rgba(31, 20, 23, 0.45)",
 } as const;
 
@@ -82,6 +102,24 @@ export const noir: Palette = {
   stageOrange: "rgba(200, 134, 74, 0.34)",
   stageDessert: "rgba(199, 154, 62, 0.34)",
   stageFortified: "rgba(150, 90, 50, 0.36)",
+  glassRed: "#3a262c",
+  glassWhite: "#8fa574",
+  glassRose: "#d3a79e",
+  glassSparkling: "#34462b",
+  glassOrange: "#c58a4a",
+  glassDessert: "#b98b35",
+  glassFortified: "#5a3524",
+  foilRed: "#8e2a3f",
+  foilWhite: "#d9c98c",
+  foilRose: "#e3a19d",
+  foilSparkling: "#c9a25b",
+  foilOrange: "#d8a05a",
+  foilDessert: "#d4a94a",
+  foilFortified: "#8a5a32",
+  artStageHi: "#3a2f33",
+  artStageLo: "#110c0e",
+  bottleHalo: "rgba(255, 226, 178, 0.2)",
+  bottleRim: "rgba(255, 236, 205, 0.5)",
   scrim: "rgba(0, 0, 0, 0.6)",
 };
 
@@ -100,6 +138,20 @@ export const wineTints = {
  * A bottle's paper label, whatever the appearance: it is a printed object (the web's BottleGlyph,
  * apps/web/src/ui/bottle-glyph.tsx, `PAPER` and `PAPER_INK`; compared by tokens.test.ts).
  */
+/**
+ * The deep wine of the "Tonight" card (--hero-*), the same in both appearances: a gradient from `from` to `to`, its
+ * words in `ink` and its accents in `gold`.
+ */
+export const hero = { from: "#46121f", to: "#7a2638", ink: "#f7eedd", gold: "#e3c285" } as const;
+
+/** The wine stage behind a bottle picture on a wine card (--art-wine-*): the hero's burgundy, quieter. */
+export const artWine = {
+  glow: "rgba(255, 222, 184, 0.22)",
+  hi: "#7a2638",
+  mid: "#561725",
+  lo: "#2b0b14",
+} as const;
+
 export const labelPaper = { paper: "#efe5d2", ink: "#4a2b33" } as const;
 
 /** Corner radii in points: `--radius-*` (chips, inputs, tiles inside a card, cards, sheets), and pills. */
