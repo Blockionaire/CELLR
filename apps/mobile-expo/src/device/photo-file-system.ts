@@ -16,7 +16,25 @@ const MODULE_FOLDERS = ["ImagePicker", "ImageManipulator"] as const;
 /** A photo file's name, as the picker and the manipulator write them (JPEG, PNG, HEIC). */
 export const isLoosePhoto = (name: string): boolean => /\.(jpe?g|png|heic|heif)$/i.test(name);
 
+/** The photo files in a folder, and in the folders inside it (the modules' own layout may nest). */
+function photosIn(folder: Directory, into: string[]): void {
+  if (!folder.exists) return;
+  for (const entry of folder.list()) {
+    if (entry instanceof File) into.push(entry.uri);
+    else if (entry instanceof Directory) photosIn(entry, into);
+  }
+}
+
 export const photoFileSystem: PhotoFileSystem = {
+  listPhotoFiles() {
+    const found: string[] = [];
+    for (const name of MODULE_FOLDERS) photosIn(new Directory(Paths.cache, name), found);
+    const cache = new Directory(Paths.cache);
+    if (cache.exists)
+      for (const entry of cache.list())
+        if (entry instanceof File && isLoosePhoto(entry.name)) found.push(entry.uri);
+    return found;
+  },
   readFile: (uri) => new File(uri).bytes(),
   deleteFile(uri) {
     const file = new File(uri);

@@ -10,6 +10,7 @@ import {
   journalEditHref,
   journalWineHref,
   journalTypes,
+  keptJournalType,
   ratingInsights,
   starBand as band,
   topRated,
@@ -52,15 +53,19 @@ export function RatingsScreen({
   const insights = useMemo(() => ratingInsights(profile, data.entries), [profile, data.entries]);
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<JournalSort>("recent");
-  const [type, setType] = useState<WineType | null>(null);
   const [shown, setShown] = useState(PAGE);
   const deferred = useDeferredValue(query);
+  const types = useMemo(() => journalTypes(data.entries), [data.entries]);
+  const [chosen, setType] = useState<WineType | null>(null);
+  // The last tasting of the chosen kind can go (a bottle put back, a tasting removed): the choice goes with it, so
+  // the list is never narrowed by a filter that is no longer shown.
+  const type = keptJournalType(chosen, types);
+  if (type !== chosen) setType(type);
 
   const list = useMemo(
     () => filterJournal(data.entries, { query: deferred, type, sort }),
     [data.entries, deferred, type, sort],
   );
-  const types = useMemo(() => journalTypes(data.entries), [data.entries]);
 
   if (!data.ready || data.entries.length === 0)
     return (
