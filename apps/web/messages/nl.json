@@ -3407,5 +3407,133 @@
     "withdraw": "Intrekken",
     "details": "Wat er wordt verstuurd",
     "offNote": "Niet toegestaan. Je kunt het hier toestaan, of verder zonder."
+  },
+  "legal": {
+    "common": {
+      "draftTitle": "Concept: nog niet definitief",
+      "draftBody": "Deze tekst is een concept. Wie CELLR beheert en hoe je diegene bereikt, is nog niet ingevuld, en een jurist heeft de tekst nog niet nagekeken. Zoekmachines wordt gevraagd deze pagina niet op te nemen.",
+      "updated": "Laatst gewijzigd op {date}",
+      "contactTitle": "Wie CELLR beheert",
+      "nameLabel": "Naam",
+      "emailLabel": "E-mail",
+      "registrationLabel": "Inschrijvingsnummer",
+      "missing": "nog niet ingevuld"
+    },
+    "links": {
+      "label": "Privacy, voorwaarden en hulp",
+      "privacy": "Privacybeleid",
+      "terms": "Gebruiksvoorwaarden",
+      "support": "Hulp",
+      "in_en": "English",
+      "in_nl": "Nederlands"
+    },
+    "privacy": {
+      "title": "Privacybeleid",
+      "intro": "CELLR is een app voor je wijnkelder: je houdt bij welke flessen je hebt, alleen of met de mensen in je huishouden. Op deze pagina lees je welke persoonsgegevens CELLR bewaart, waarom, wie ze nog meer krijgt, hoe lang ze blijven en hoe je ze verwijdert. Het beschrijft wat de app nu doet.",
+      "who": {
+        "title": "Wie verantwoordelijk is",
+        "body": "De persoon of het bedrijf onder “Wie CELLR beheert” hierboven is verantwoordelijk voor je gegevens (de “verwerkingsverantwoordelijke” in de AVG). Stuur vragen, verzoeken en klachten naar het e-mailadres dat daar staat."
+      },
+      "data": {
+        "title": "Wat we bewaren",
+        "body": "Je account:\n- je e-mailadres, om in te loggen met een eenmalige code\n- je naam, je profielfoto als je die toevoegt, je accountnaam en vriendcode, en je taal\n- een pincode als je die instelt; we bewaren alleen een onleesbaar gemaakte vorm (een hash), nooit de pincode zelf\n- je keuzes over de AI: per AI-functie of je die toestond, met welke versie van de tekst je instemde, en wanneer je toestemming gaf of introk\n\nWat je in CELLR zet:\n- de kelders, plekken en flessen van je huishouden: de wijn, waar een fles ligt, wat je betaalde, wanneer en waar je hem kocht, notities, cadeaus en gelegenheden\n- etiketfoto’s die je maakt of kiest bij het scannen of toevoegen van een fles; verborgen gegevens in de foto, zoals waar hij is gemaakt, worden verwijderd voordat hij wordt bewaard\n- proefnotities: scores, beschrijvingen en notities\n- je verlanglijst, favorieten en smaakvoorkeuren\n- de wijnprofielen, drinkvensters en waardeschattingen die CELLR voor je wijnen maakt\n- je vragen aan de Sommelier en de antwoorden\n- feedback die je stuurt: het bericht, het scherm waarop je was en, als je dat meestuurt, een korte omschrijving van je apparaat\n\nAls je ervoor kiest om deze te gebruiken:\n- vrienden: wie je vrienden zijn, wat je met hen deelt en de wijnen die jullie elkaar aanraden\n- recensies die je publiceert voor andere CELLR-gebruikers\n- flesfoto’s die je aanbiedt voor de gedeelde fotobibliotheek van CELLR\n- herinneringen op je telefoon of computer: het pushadres van je browser op dat apparaat\n\nWat de app bijhoudt terwijl je hem gebruikt:\n- welke functies worden gebruikt (bijvoorbeeld “er is een fles toegevoegd”), gekoppeld aan je account; deze aantekeningen bevatten geen IP-adres, geen browservingerafdruk en geen advertentie-ID\n- elke AI-taak: welke taak het was, hoe groot, wat hij kostte en of hij lukte\n- hoe vaak bepaalde handelingen kort na elkaar zijn gedaan, om misbruik te voorkomen\n- bij elke keer inloggen met een pincode: hoeveel pogingen er van hetzelfde internetadres kwamen, zodat niemand pincodes kan raden. Nooit het adres zelf, alleen een onleesbaar gemaakte vorm ervan (een hash), gemaakt met een willekeurige waarde die elke dag (UTC) wordt vervangen; van een IPv6-adres wordt alleen de eerste helft gebruikt. Deze tellingen zijn niet aan je account gekoppeld\n\nDe gedeelde wijnlijst verbeteren: als CELLR dit aanzet, kunnen de wijnen die jij bevestigt meetellen voor de gedeelde wijnlijst van CELLR. Je profiel laat dat dan zien en laat je nee zeggen; nee zeggen haalt ook weg wat al was meegeteld."
+      },
+      "why": {
+        "title": "Waarom we ze gebruiken",
+        "body": "Om je CELLR te geven: je kelder bijhouden, die delen met je huishouden en de vrienden die je kiest, etiketten lezen en je vragen beantwoorden. Het gebruik dat we bijhouden en de AI-gegevens helpen ons CELLR werkend te houden, misbruik te stoppen en de kosten van de AI te beheersen.\n\nVolgens de AVG is de grondslag daarvoor onze overeenkomst met jou (de gebruiksvoorwaarden); voor het versturen van gegevens naar de AI je toestemming, die je per functie geeft en altijd kunt intrekken; en, voor het bijgehouden gebruik, de AI-gegevens en de tellingen van pincodepogingen, ons gerechtvaardigd belang bij een dienst die werkt, veilig is en betaalbaar blijft. We gebruiken je gegevens niet voor advertenties en we verkopen ze niet."
+      },
+      "ai": {
+        "title": "Wat naar de AI (OpenAI) gaat",
+        "body": "De AI-functies van CELLR gebruiken OpenAI, een Amerikaans bedrijf. Deze gegevens kunnen dus buiten de EU worden verwerkt. Voordat een functie iets verstuurt, vraagt CELLR het je, per functie apart: je kiest “Toestaan” of “Niet nu”, en nee zeggen is even makkelijk als ja zeggen. Zonder je toestemming wordt er voor die functie niets verstuurd: je vult wijnen dan zelf in, en de Sommelier antwoordt nog steeds, rechtstreeks uit je kelder. Je keuze geldt alleen voor jou; de anderen in je huishouden kiezen zelf. Je kunt je toestemming altijd intrekken in Profiel, bij “De AI”; vanaf dan wordt er voor die functie niets meer verstuurd. Verandert wat een functie verstuurt, dan vraagt CELLR het je opnieuw.\n\nWijnen herkennen en wijninformatie:\n- de etiketfoto die je voor een scan maakt of kiest\n- de foto van een fles in de winkel, voor een aankoopcheck\n- voor een wijnprofiel of een waardeschatting: producent, naam, jaar, soort, streek, land en appellatie van de wijn zoals ingevuld, je valuta en taal, en voor een profiel dat alleen je huishouden ziet, wat je huishouden gemiddeld per fles betaalde; hiervoor zoekt OpenAI ook op internet\n\nDe Sommelier:\n- je vraag, het gesprek tot nu toe en de taal van het antwoord\n- de kelder van je huishouden: de wijnen en jaren, hoeveel flessen, beoordelingen en favorieten, je opslagplekken (de namen die je ze gaf, hun soort, grootte en vrije plekken) en waar de flessen daarin liggen, wanneer je ze drinkt, en hoeveel flessen voor een gelegenheid bewaard worden en voor welke datum, maar niet hoe de gelegenheid heet\n- je smaak, uit je beoordelingen en wat je zei dat je lekker vindt, en wat je zelf toevoegt, zoals een budget, gasten of een menu\n- geen prijzen die je betaalde\n\nCELLR voegt je accountgegevens, zoals je naam, je e-mailadres of je account-ID, niet toe. Een foto gaat mee met alles wat erop staat, en wat je in een vraag of in de naam van een plek typt, gaat mee zoals je het typte.\n\nSommige apparaten lezen de tekst van het etiket eerst op het apparaat zelf. Die tekst gaat naar de server van CELLR om de wijn op te zoeken in de eigen wijnlijst van CELLR; hij gaat niet naar OpenAI.\n\nHoe lang OpenAI bewaart wat het krijgt, en wat het ermee mag doen, staat in de voorwaarden van OpenAI voor zijn API, niet bij CELLR."
+      },
+      "recipients": {
+        "title": "Wie je gegevens nog meer krijgt",
+        "body": "CELLR gebruikt deze diensten om te kunnen werken:\n- Supabase: de database, het inloggen en de opslag van foto’s. Alles wat je in CELLR bewaart, staat daar.\n- Vercel: host de app; de server draait in Frankfurt, Duitsland.\n- OpenAI: de AI-functies die je toestaat, zoals hierboven beschreven.\n- Resend: verstuurt de e-mails met je inlogcode en krijgt dus je e-mailadres.\n- De pushdiensten van Google, Mozilla, Apple en Microsoft: ze bezorgen herinneringen in je browser als je die aanzet. Het bericht, bijvoorbeeld de naam van een wijn om te drinken, is versleuteld voor jouw apparaat.\n\nWe gebruiken geen analyse-, advertentie- of volgdiensten van andere bedrijven."
+      },
+      "sees": {
+        "title": "Wie in CELLR wat ziet",
+        "body": "- De mensen in je huishouden zien de kelders, flessen, foto’s, verlanglijst en proefnotities van het huishouden, notities inbegrepen, en je naam en profielfoto.\n- Vrienden die je accepteert, zien wat je deelinstellingen toestaan. Tenzij je die wijzigt, zien vrienden je beoordelingen met de notities erbij en een samenvatting van je smaak, maar niet je kelder.\n- Recensies die je publiceert, zien andere ingelogde CELLR-gebruikers, met je naam.\n- De mensen die CELLR beheren, kunnen etiketfoto’s en foto’s die voor de gedeelde bibliotheek zijn aangeboden zien in hun beheeromgeving, om de wijnlijst juist te houden, en ze lezen de feedback die je stuurt.\n\nNiemand anders in je huishouden ziet je gesprekken met de Sommelier, je smaakvoorkeuren, je pincode of je e-mailadres."
+      },
+      "device": {
+        "title": "Cookies en opslag op je apparaat",
+        "body": "CELLR bewaart alleen wat nodig is om te werken. Er zijn geen advertentie- of analysecookies.\n- Inlogcookies houden je ingelogd.\n- Cookies onthouden een jaar lang je taal, je lichte of donkere weergave en hoe je je kelder bekijkt.\n- Je browser onthoudt met welk e-mailadres je het laatst inlogde en of dat een pincode heeft, zodat opnieuw inloggen sneller gaat.\n- Een onafgemaakte reeks scans blijft in je browser bewaard zodat je verder kunt gaan: 7 dagen nadat je hem voor het laatst gebruikte, hooguit 14 dagen."
+      },
+      "retention": {
+        "title": "Hoe lang we het bewaren",
+        "body": "- Je account, kelder, foto’s, proefnotities en al het andere dat je toevoegde: tot je ze of je account verwijdert.\n- Gesprekken met de Sommelier: 7 dagen nadat je ze voor het laatst gebruikte verwijderd; hooguit de nieuwste 100 berichten blijven bewaard.\n- Wat de AI van een etiketfoto las (producent, wijn en soort), bewaard om een scan te koppelen aan de wijn die je daarna bevestigt: hooguit 24 uur.\n- Een onafgemaakte reeks scans op de server: 7 dagen zolang hij openstaat; wat er gelezen is verdwijnt als hij sluit, de rest 30 dagen later.\n- Je keuzes over de AI: tot je je account verwijdert, ook nadat je toestemming introk, als vastlegging van wat je koos.\n- Pincodepogingen per internetadres: ongeveer een dag. Elke telling, in onleesbaar gemaakte vorm, wordt uiterlijk ongeveer 25 uur na de poging verwijderd, en de willekeurige waarde van een dag binnen ongeveer een uur nadat die dag (UTC) voorbij is; vanaf dan is geen telling meer aan een adres te koppelen.\n- Bijgehouden gebruik, AI-gegevens en feedback: tot je je account verwijdert. Er is nog geen kortere termijn.\n- Back-ups: onze databasehost bewaart 7 dagen lang een dagelijkse back-up, dus verwijderde gegevens kunnen zo lang in een back-up blijven staan. Het team bewaart ook versleutelde reservekopieën van de foto’s; hoe lang die blijven, is nog niet vastgelegd."
+      },
+      "deletion": {
+        "title": "Je account verwijderen",
+        "body": "Ga in CELLR naar Profiel, kies “Mijn account verwijderen…” en typ je e-mailadres om te bevestigen. Het gebeurt meteen.\n\nWat wordt verwijderd:\n- je inlog, profiel, profielfoto en pincode, en je keuzes over de AI\n- je proefnotities, ook die in een huishouden dat je deelt\n- je gesprekken met de Sommelier, smaakvoorkeuren, favorieten, vrienden, aanraders, gepubliceerde recensies en feedback\n- je bijgehouden gebruik en AI-gegevens\n- elk huishouden waarvan je het enige lid was, met alle flessen en foto’s\n- de flesfoto’s die je aanbood voor de gedeelde bibliotheek\n\nWat blijft in een huishouden dat je met anderen deelt: de flessen die je toevoegde, met hun notities, prijzen en plekken, en hun foto’s; de verlanglijst, de kelders en de wijnen die je aanmaakte; wijnprofielen en waardeschattingen. Die horen bij het huishouden en blijven daar, zonder je naam. Een flesafbeelding die CELLR van je foto maakte en in de gedeelde wijnlijst publiceerde, blijft ook, zonder je naam.\n\nBen je de enige eigenaar van een huishouden waar nog anderen in zitten, dan vraagt CELLR je eerst om hen te verwijderen of het huishouden te verwijderen.\n\nKun je niet meer inloggen? Schrijf dan naar het e-mailadres bovenaan deze pagina."
+      },
+      "rights": {
+        "title": "Je rechten",
+        "body": "Je mag vragen welke gegevens we over je bewaren, ze laten verbeteren, ze laten verwijderen, ze in een bestand krijgen, en bezwaar maken tegen het gebruik of het laten beperken. Veel kun je zelf: je naam en foto wijzigen in Profiel, je toestemming voor een AI-functie intrekken bij “De AI” in Profiel, flessen en proefnotities verwijderen, en in Profiel “Download mijn gegevens” kiezen voor een bestand met de plekken, flessen, proefnotities, favorieten en verlanglijst van je actieve huishouden. Voor al het andere schrijf je naar het e-mailadres bovenaan deze pagina.\n\nVind je dat we verkeerd met je gegevens omgaan, laat het ons dan weten. Je kunt ook een klacht indienen bij een toezichthouder; in Nederland is dat de Autoriteit Persoonsgegevens."
+      },
+      "changes": {
+        "title": "Wijzigingen",
+        "body": "Als deze tekst verandert, verandert de datum bovenaan mee."
+      }
+    },
+    "terms": {
+      "title": "Gebruiksvoorwaarden",
+      "intro": "Deze voorwaarden gelden als je CELLR gebruikt. Door CELLR te gebruiken ga je ermee akkoord.",
+      "what": {
+        "title": "Wat CELLR is",
+        "body": "CELLR helpt je je wijn bij te houden: wat je hebt, waar het ligt, wanneer je het drinkt en wat je ervan vond, alleen of met je huishouden. CELLR is nog in ontwikkeling en voorlopig alleen op uitnodiging. Functies kunnen veranderen, worden uitgezet of fouten bevatten. CELLR is op dit moment gratis."
+      },
+      "account": {
+        "title": "Je account",
+        "body": "Je logt in met je e-mailadres en een code die we daarheen sturen, of met een pincode die je instelt. Houd je e-mailaccount veilig: wie je e-mail kan lezen, kan inloggen op CELLR. Een account is voor één persoon. Je moet 18 jaar of ouder zijn om CELLR te gebruiken."
+      },
+      "content": {
+        "title": "Wat je toevoegt",
+        "body": "Wat je toevoegt, blijft van jou. Je geeft ons toestemming het te bewaren, te laten zien aan de mensen met wie je het deelt (je huishouden, en vrienden voor zover je instellingen dat toestaan) en te verwerken voor de functies die je gebruikt, zoals het privacybeleid beschrijft.\n\nVoeg alleen toe wat je mag delen; bijvoorbeeld geen foto’s van anderen zonder hun toestemming. Wat je aan een gedeeld huishouden toevoegt, hoort ook bij dat huishouden en blijft daar als je vertrekt."
+      },
+      "ai": {
+        "title": "AI-antwoorden kunnen fout zijn",
+        "body": "Gelezen etiketten, wijnprofielen, drinkvensters, waardeschattingen en het advies van de Sommelier worden door AI gemaakt op basis van onvolledige informatie. Controleer wat belangrijk is voordat je erop vertrouwt, bijvoorbeeld voordat je een fles koopt, verkoopt of verzekert. Een waardeschatting is geen taxatie. De AI-functies werken pas nadat je ze toestaat, per functie, en je kunt dat altijd intrekken in Profiel; wat ze versturen staat in het privacybeleid."
+      },
+      "drinking": {
+        "title": "Drink met mate",
+        "body": "CELLR gaat over genieten van wijn, niet over meer drinken. Drink nooit als je nog moet rijden. Is alcohol een probleem voor jou of iemand in je omgeving, vraag dan om hulp."
+      },
+      "service": {
+        "title": "CELLR eerlijk gebruiken",
+        "body": "Misbruik CELLR niet: probeer niet bij de gegevens van anderen te komen, gebruik het niet automatisch of op grote schaal, overbelast het niet en voeg geen onrechtmatige inhoud toe. We kunnen de toegang beperken of beëindigen van wie dat wel doet.\n\nWe doen ons best om CELLR beschikbaar en je gegevens veilig te houden, maar we kunnen niet beloven dat het altijd beschikbaar is of zonder fouten werkt. Bewaar zelf een kopie van wat belangrijk voor je is (“Download mijn gegevens” in Profiel). Voor zover de wet het toestaat, zijn we niet aansprakelijk voor indirecte schade, zoals een beslissing op basis van een verkeerde waardeschatting."
+      },
+      "ending": {
+        "title": "Stoppen",
+        "body": "Je kunt op elk moment stoppen en je account verwijderen in Profiel; in het privacybeleid staat wat dat weghaalt. We kunnen een account beëindigen dat deze voorwaarden schendt."
+      },
+      "changes": {
+        "title": "Wijzigingen en vragen",
+        "body": "Als deze voorwaarden veranderen, verandert de datum bovenaan mee. Vragen: schrijf naar het e-mailadres bovenaan deze pagina."
+      }
+    },
+    "support": {
+      "title": "Hulp",
+      "intro": "Hulp bij CELLR, en hoe je de mensen bereikt die het beheren.",
+      "contact": {
+        "title": "Contact",
+        "body": "Schrijf naar het e-mailadres bovenaan deze pagina. Vertel wat je deed, wat je verwachtte en wat er gebeurde, en welk apparaat en welke browser je gebruikt. Stuur nooit je inlogcode of pincode mee. Je kunt ook feedback sturen vanuit Profiel in de app."
+      },
+      "signIn": {
+        "title": "Inloggen",
+        "body": "CELLR mailt je een code om in te loggen. Geen code gekregen? Kijk in je spammap en wacht een minuut voordat je een nieuwe vraagt.\n\nCELLR is voorlopig alleen op uitnodiging: staat je adres nog niet op de lijst, dan kun je je nog niet aanmelden.\n\nMet een pincode zetten vijf verkeerde pogingen de pincode uit. Log dan in met een code per e-mail en stel in Profiel een nieuwe pincode in als je die wilt."
+      },
+      "delete": {
+        "title": "Je account verwijderen",
+        "body": "Kies in Profiel “Mijn account verwijderen…” en typ je e-mailadres om te bevestigen. Je account wordt meteen verwijderd. Ben je de enige eigenaar van een huishouden waar nog anderen in zitten, verwijder hen dan eerst of verwijder het huishouden.\n\nWat er wordt verwijderd en wat er blijft in een huishouden dat je deelt, staat in het privacybeleid. Kun je niet meer inloggen? Schrijf ons dan vanaf het e-mailadres van je account."
+      },
+      "export": {
+        "title": "Je gegevens downloaden",
+        "body": "In Profiel geeft “Download mijn gegevens” je een bestand met de plekken, flessen, proefnotities, favorieten en verlanglijst van je actieve huishouden."
+      },
+      "privacy": {
+        "title": "Privacy",
+        "body": "Wat CELLR bewaart en wie het krijgt, staat in het privacybeleid. Vragen over je gegevens stuur je naar hetzelfde e-mailadres."
+      }
+    }
   }
 }

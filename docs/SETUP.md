@@ -296,6 +296,23 @@ file in the repository.**
 
 Without these settings the Reminders card simply does not appear; Home still shows which wines are at their best.
 
+### Privacy policy, terms and support pages
+
+`/privacy`, `/terms` and `/support` are public (no sign-in) and linked from the sign-in page and Profile, in Dutch
+and English (`?lang=nl` or `?lang=en` picks one). Who runs CELLR is read from three server-only variables, set in
+Vercel and never written in the repository:
+
+| Name                       | Value                                                                          |
+| -------------------------- | ------------------------------------------------------------------------------ |
+| `CELLR_LEGAL_NAME`         | the person or business responsible for CELLR and its data                      |
+| `CELLR_CONTACT_EMAIL`      | the address for support, privacy questions and account deletion requests       |
+| `CELLR_LEGAL_REGISTRATION` | optional: a business registration number, such as a Chamber of Commerce number |
+
+While the name or the e-mail address is missing, the pages carry a "Draft" notice and ask search engines not to index
+them. The registration number is left out while it is not set. Only the name and the contact e-mail are shown
+publicly: no postal address and no phone number on the website (the owner's decision, 2026-12-23).
+The texts are in `apps/web/messages/{en,nl}.json` (`legal`); they have not been reviewed by a lawyer.
+
 ### Bringing your old Wijnkelder cellar over
 
 _Profile → Bring your cellar over_. In the old Wijnkelder app make a backup (a small `.json` file), choose it

@@ -76,3 +76,56 @@ describe("getSommelierParts (CELLR_SOMMELIER)", () => {
     expect(getFeatures().sommelier_engine).toBe(false);
   });
 });
+
+describe("getLegalIdentity (who runs CELLR, for the legal pages)", () => {
+  const set = (name?: string, email?: string, registration?: string) => {
+    vi.stubEnv("CELLR_LEGAL_NAME", name);
+    vi.stubEnv("CELLR_CONTACT_EMAIL", email);
+    vi.stubEnv("CELLR_LEGAL_REGISTRATION", registration);
+  };
+
+  it("nothing set: every detail missing, and a draft", async () => {
+    set();
+    const { getLegalIdentity } = await load();
+    expect(getLegalIdentity()).toEqual({
+      name: null,
+      email: null,
+      registration: null,
+      draft: true,
+    });
+  });
+
+  it("the name and the e-mail address: no longer a draft (the registration number is optional)", async () => {
+    set(" Example Owner ", "help@example.test", "  ");
+    const { getLegalIdentity } = await load();
+    expect(getLegalIdentity()).toEqual({
+      name: "Example Owner",
+      email: "help@example.test",
+      registration: null,
+      draft: false,
+    });
+  });
+
+  it("no postal address and no phone number: none is read, whatever the environment holds", async () => {
+    set("Example Owner", "help@example.test");
+    vi.stubEnv("CELLR_LEGAL_ADDRESS", "Street 1");
+    vi.stubEnv("CELLR_LEGAL_PHONE", "+00 000 000");
+    const { getLegalIdentity } = await load();
+    expect(Object.keys(getLegalIdentity()).sort()).toEqual([
+      "draft",
+      "email",
+      "name",
+      "registration",
+    ]);
+  });
+
+  it.each([
+    ["the name", [undefined, "help@example.test"]],
+    ["the e-mail address", ["Example Owner", undefined]],
+    ["a valid e-mail address", ["Example Owner", "not an address"]],
+  ] as const)("without %s: still a draft", async (_, [name, email]) => {
+    set(name, email);
+    const { getLegalIdentity } = await load();
+    expect(getLegalIdentity().draft).toBe(true);
+  });
+});
