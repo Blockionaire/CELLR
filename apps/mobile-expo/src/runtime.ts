@@ -10,7 +10,7 @@ import { createTokenStore } from "./auth/token-store";
 import { ENVIRONMENTS, readConfig, type AppConfig } from "./config/env";
 import { createCamera } from "./device/camera";
 import { imageCache } from "./device/image-cache";
-import { installMarkerFile } from "./device/install-marker-file";
+import { cleanedMarkerFile, installMarkerFile } from "./device/install-marker-file";
 import { photoFileSystem } from "./device/photo-file-system";
 import { keychainStorage } from "./device/secure-storage";
 import { aiConsentGate } from "./scan/consent-gate";
@@ -56,6 +56,7 @@ export function createRuntime(config: AppConfig): Runtime {
     refresh: (refreshToken) => auth.refresh(refreshToken),
     beforeFirstRead: () => wipeKeychainOnFreshInstall(installMarkerFile, store),
     installMarker: installMarkerFile,
+    cleanedMarker: cleanedMarkerFile,
     cleaners: wipeCleaners({ queryClient, scans, photoFiles, imageCache }),
   });
   const platformFetch: Fetch = (input, init) => fetch(input, init);
