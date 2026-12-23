@@ -378,7 +378,7 @@ describe("scanning a label", () => {
     expect(counted.readings).toBe(0);
     expect(state.requests).toHaveLength(0);
 
-    options.consent = undefined; // the person agrees
+    delete options.consent; // the person agrees
     const result = await read();
     expect(result).not.toMatchObject({ outcome: "unread" });
     expect(state.requests).toHaveLength(1);
