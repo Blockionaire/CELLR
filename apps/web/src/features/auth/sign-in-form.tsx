@@ -3,7 +3,7 @@
 import { useMutation } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { ERROR_MESSAGES, OtpCodeSchema, OtpRequestSchema, type PinStatus } from "@cellr/domain";
 import { api, ApiError, errorMessage } from "@/lib/api";
 import { Button } from "@/ui/button";
@@ -22,7 +22,7 @@ type Step = "email" | "code" | "pin" | "offer" | "setPin";
  * Email → 6-digit code (typed in the app, not a link, so it works from an installed iPhone app). After that,
  * an optional PIN: next time, on this phone or any other, the PIN is enough.
  */
-export function SignInForm({ next }: { next: string }) {
+export function SignInForm({ next, footer }: { next: string; footer?: ReactNode }) {
   const t = useTranslations("signIn");
   const tp = useTranslations("pin");
   const te = useTranslations();
@@ -127,10 +127,10 @@ export function SignInForm({ next }: { next: string }) {
     }
   }
 
-  if (step === null) return <AuthShell>{null}</AuthShell>;
+  if (step === null) return <AuthShell footer={footer}>{null}</AuthShell>;
 
   return (
-    <AuthShell>
+    <AuthShell footer={footer}>
       {step === "email" && (
         <form onSubmit={sendCode} noValidate className="flex flex-col gap-6">
           <AuthHeading title={t("title")} subtitle={t("subtitle")} />

@@ -17,6 +17,9 @@ describe("classifyPath", () => {
     ["/sign-in/verify", "auth-only"],
     ["/design", "public"],
     ["/design/colors", "public"],
+    ["/privacy", "public"],
+    ["/terms", "public"],
+    ["/support", "public"],
   ])("%s → %s", (path, kind) => {
     expect(classifyPath(path)).toBe(kind);
   });
@@ -24,6 +27,8 @@ describe("classifyPath", () => {
     expect(classifyPath("/designs")).toBe("protected");
     expect(classifyPath("/sign-in-now")).toBe("protected");
     expect(classifyPath("/offline")).toBe("protected");
+    expect(classifyPath("/privacy-settings")).toBe("protected");
+    expect(classifyPath("/supported")).toBe("protected");
   });
 });
 

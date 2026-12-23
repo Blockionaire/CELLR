@@ -7,6 +7,7 @@ import { getPageMe } from "@/server/me";
 import { PageHeader } from "@/ui/page-header";
 import { readThemeCookie, THEME_COOKIE } from "@/ui/theme-cookie";
 import { ClientMessages } from "@/i18n/client-messages-provider";
+import { LegalLinks } from "@/features/legal/legal-links";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations("profile"))("title") };
@@ -42,6 +43,7 @@ export default async function ProfilePage() {
       <>
         <PageHeader title={t("title")} />
         <ProfileView initialMe={me} initialTheme={theme} />
+        <LegalLinks className="mx-auto max-w-2xl px-4 pb-24 pt-6" />
       </>
     </ClientMessages>
   );
