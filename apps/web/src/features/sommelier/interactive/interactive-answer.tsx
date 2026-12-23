@@ -239,14 +239,6 @@ export function InteractiveCounted({ part }: { part: InteractiveAnswer }) {
     () => false,
   );
   const when = inBrowser ? countedWhen(part.countedAt, locale) : null;
-  // The server keeps the line's place (it cannot know the reader's time zone, but it knows there will be a line):
-  // the answers below it do not move when the page comes to life.
-  if (!inBrowser && !Number.isNaN(Date.parse(part.countedAt)))
-    return (
-      <p aria-hidden="true" className="px-1 text-caption text-ink-2">
-        {"\u00a0"}
-      </p>
-    );
   if (!when) return null;
   return (
     <p className="px-1 text-caption text-ink-2" data-testid="interactive-counted">

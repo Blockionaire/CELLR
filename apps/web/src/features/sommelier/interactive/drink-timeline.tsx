@@ -127,12 +127,12 @@ function Bar({
       <div className="relative h-11">
         <div
           aria-hidden="true"
-          className="absolute inset-x-0 top-1/2 h-1 -translate-y-1/2 rounded-full bg-ink/25 forced-colors:bg-[GrayText] [mask-image:linear-gradient(to_right,transparent,black_14%,black_86%,transparent)]"
+          className="absolute inset-x-0 top-1/2 h-1 -translate-y-1/2 rounded-full bg-ink/25 [mask-image:linear-gradient(to_right,transparent,black_14%,black_86%,transparent)]"
         />
         <div
           aria-hidden="true"
           data-testid="interactive-window-stretch"
-          className="absolute top-1/2 h-2 min-w-1 -translate-y-1/2 rounded-full bg-bronze forced-colors:bg-[Highlight]"
+          className="absolute top-1/2 h-2 min-w-1 -translate-y-1/2 rounded-full bg-bronze"
           style={{ left: barPlace(from), right: `calc(100% - ${barPlace(until)})` }}
         />
         {/* Taller than the handle (40 px against 28): with the handle on this year, 6 px of it still show above and
@@ -141,8 +141,7 @@ function Bar({
           <div
             aria-hidden="true"
             data-testid="interactive-window-now"
-            // Windows High Contrast forces backgrounds to the canvas: the mark keeps a system colour (issue 224).
-            className="absolute top-1/2 h-10 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-ink forced-colors:bg-[CanvasText]"
+            className="absolute top-1/2 h-10 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-ink"
             style={{ left: barPlace(now) }}
           />
         )}

@@ -174,6 +174,13 @@ test("conversations are kept side by side: new, resumed, reloaded, renamed, pinn
   await expect(confirm).toContainText("deleted for good");
   await confirm.getByRole("button", { name: "Delete conversation" }).click();
   await expect(panel.getByTestId("history-row")).toHaveCount(1);
+  // On a phone the confirmation was a sheet over the history's sheet (ui/sheet.tsx): closing it left that one open,
+  // and the page under it still does not scroll.
+  if (phone()) {
+    await expect(confirm).toHaveCount(0);
+    await expect(panel).toBeVisible();
+    await expect(page.locator("html")).toHaveClass(/overflow-hidden/);
+  }
   await expect(page).toHaveURL(/\/sommelier$/);
   await expect(log(page).getByText("A Comté after it.")).toHaveCount(0);
 

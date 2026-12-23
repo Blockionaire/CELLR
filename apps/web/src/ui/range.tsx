@@ -7,6 +7,11 @@ import { MinusIcon, PlusIcon } from "./icons";
 export interface RangeProps {
   /** What is being chosen ("People"): the visible label, and the name of the group and of the slider. */
   label: string;
+  /**
+   * The number field's own name ("Number of people"), so the slider and the field are told apart by name. Left out:
+   * the label with the range that can be typed ("People (1–500)").
+   */
+  inputLabel?: string | undefined;
   value: number;
   onChange: (value: number) => void;
   min: number;
@@ -25,6 +30,7 @@ export interface RangeProps {
   /** The number field is described by this element (a message about what was typed), and invalid while it is. */
   describedBy?: string | undefined;
   invalid?: boolean | undefined;
+  disabled?: boolean | undefined;
   className?: string | undefined;
 }
 
@@ -75,6 +81,7 @@ export const sliderMaxFor = (value: number, max: number, inputMax = max) =>
  */
 export function Range({
   label,
+  inputLabel,
   value,
   onChange,
   min,
@@ -87,6 +94,7 @@ export function Range({
   locale,
   describedBy,
   invalid = false,
+  disabled = false,
   className,
 }: RangeProps) {
   const id = useId();
@@ -126,7 +134,7 @@ export function Range({
           type="button"
           className={cn(stepButton, "col-start-1 row-start-2")}
           aria-label={`${label}: ${decreaseLabel}`}
-          disabled={value <= min}
+          disabled={disabled || value <= min}
           onClick={() => set(value - step)}
         >
           <MinusIcon />
@@ -139,6 +147,7 @@ export function Range({
           max={sliderMax}
           step={step}
           value={value}
+          disabled={disabled}
           onChange={(e) => set(Number(e.target.value))}
           className="col-start-2 row-start-2 h-11 w-full min-w-0 accent-accent-fg"
         />
@@ -146,7 +155,7 @@ export function Range({
           type="button"
           className={cn(stepButton, "col-start-3 row-start-2")}
           aria-label={`${label}: ${increaseLabel}`}
-          disabled={value >= top}
+          disabled={disabled || value >= top}
           onClick={() => set(value + step)}
         >
           <PlusIcon />
@@ -154,10 +163,11 @@ export function Range({
         <input
           type="text"
           inputMode={decimalsOf(step) > 0 ? "decimal" : "numeric"}
-          aria-label={`${label} (${written(min)}–${written(top)})`}
+          aria-label={inputLabel ?? `${label} (${written(min)}–${written(top)})`}
           aria-describedby={describedBy}
           aria-invalid={invalid || undefined}
           value={draft ?? written(value)}
+          disabled={disabled}
           onChange={(e) => setDraft(e.target.value)}
           onBlur={commit}
           onKeyDown={(e) => {
