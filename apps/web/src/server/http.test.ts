@@ -521,7 +521,7 @@ describe("route wrappers: the person a client's screens belong to (x-cellr-perso
           throw new DomainError("CONSENT_REQUIRED");
         })(get({ "x-cellr-person": "u1" }), ctxFor()), // the older client's 403
         authed(async () => imageResponse(new Uint8Array([1])))(get(), ctxFor()), // passed through as is
-      ];
+      ] as const;
       const [changed, olderChanged, olderConsent, image] = await Promise.all(answers);
       expect(sessionWrite.asked - before).toBe(4);
       expect([changed.status, olderChanged.status, olderConsent.status, image.status]).toEqual([
