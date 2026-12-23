@@ -1160,6 +1160,7 @@
     { "from": "ui/progress.tsx", "to": "ui/icons.tsx" },
     { "from": "ui/providers.tsx", "to": "lib/api.ts" },
     { "from": "ui/providers.tsx", "to": "ui/register-sw.tsx" },
+    { "from": "ui/providers.tsx", "to": "ui/session-watch.ts" },
     { "from": "ui/providers.tsx", "to": "ui/toast.tsx" },
     { "from": "ui/range.tsx", "to": "ui/cn.ts" },
     { "from": "ui/range.tsx", "to": "ui/icons.tsx" },
