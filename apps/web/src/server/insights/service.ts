@@ -435,7 +435,8 @@ export function createInsightsService(deps: InsightsDeps) {
       const history = await deps.repo.listValuations(id, vintageId);
       if (history === null) throw new DomainError("INTERNAL", NOT_READY);
       const next = nextValuationAt(history.at(-1)?.valuedAt ?? null, now());
-      if (next) throw new DomainError("CONFLICT", `A new value can be looked up from ${next}.`);
+      // No sentence of its own: the clients read the wine again, which says from which day it can be (nextValuationAt).
+      if (next) throw new DomainError("CONFLICT");
       await (deps.spendValuation ?? deps.spend)();
 
       const locale = await deps.locale();

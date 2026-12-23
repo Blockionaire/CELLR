@@ -528,6 +528,130 @@
     "pickCount": "You have {count}.",
     "pairingHint": "with your meal"
   },
+  "insights": {
+    "title": "About this wine",
+    "intro": "Ask an AI what it knows about this wine: how it tastes, what to eat with it, how it may age. It is written once and stays as it is.",
+    "ask": "Tell me about this wine",
+    "thinking": "Reading up on it…",
+    "refresh": "Write it again",
+    "notReady": "This needs one more database step before it works. Everything else is fine.",
+    "style": "Style",
+    "grapes": "Grapes",
+    "tasting": "In the glass",
+    "serving": "Serve at",
+    "servingValue": "{min}–{max} °C",
+    "decant": "Decanting",
+    "decantNone": "Not needed",
+    "decantValue": "About {minutes} minutes",
+    "pairings": "Goes well with",
+    "aging": "How it may develop",
+    "estimateNote": "Written by an AI from what it knows about this wine: an estimate, not a fact. Confidence: {level}.",
+    "writtenOn": "written {day}",
+    "confidence": {
+      "low": "low",
+      "medium": "medium",
+      "high": "high"
+    },
+    "valueTitle": "Worth today",
+    "perBottle": "per bottle",
+    "valueMine": "Your own value.",
+    "valueRange": "AI estimate: between {low} and {high}.",
+    "valueNone": "No value yet. Look it up, or enter your own.",
+    "valueSet": "Enter my own value",
+    "valueChange": "Change my value",
+    "valueSave": "Save",
+    "valueCancel": "Cancel",
+    "valueClear": "Use the estimate instead",
+    "myValueLabel": "What is one bottle worth now? ({currency})",
+    "myValueHint": "Your own number counts for more than any estimate. Leave empty to clear it.",
+    "valueError": "That doesn't look like a price.",
+    "valueSaved": "Value saved.",
+    "abv": "Alcohol",
+    "abvValue": "{abv}% alcohol",
+    "complete": "Fill in what is missing",
+    "completeHint": "This profile is from an older version: newer parts (taste, aromas, dishes) can be filled in. What is there stays.",
+    "tasteTitle": "Taste",
+    "tasteNote": "How it feels, as an estimate. 1 to 5 on each scale.",
+    "scales": {
+      "body": {
+        "name": "Body",
+        "low": "Light",
+        "high": "Full"
+      },
+      "tannin": {
+        "name": "Tannin",
+        "low": "Soft",
+        "high": "Firm"
+      },
+      "sweetness": {
+        "name": "Sweetness",
+        "low": "Dry",
+        "high": "Sweet"
+      },
+      "acidity": {
+        "name": "Acidity",
+        "low": "Gentle",
+        "high": "Fresh"
+      }
+    },
+    "scaleValue": "{name}: {value} out of 5",
+    "aromasTitle": "Aromas",
+    "flavor": {
+      "red_fruit": "Red fruit",
+      "black_fruit": "Dark fruit",
+      "citrus": "Citrus",
+      "tree_fruit": "Orchard fruit",
+      "tropical": "Tropical fruit",
+      "dried_fruit": "Dried fruit",
+      "floral": "Floral",
+      "herbal": "Herbs",
+      "spice": "Spice",
+      "oak": "Oak",
+      "earth": "Earth",
+      "mineral": "Mineral",
+      "nutty": "Nuts",
+      "sweet": "Honey & sweet"
+    },
+    "pairsTitle": "Goes with",
+    "pairKind": {
+      "beef": "Beef",
+      "lamb": "Lamb",
+      "pork": "Pork",
+      "poultry": "Poultry",
+      "game": "Game",
+      "fish": "Fish",
+      "shellfish": "Shellfish",
+      "cheese": "Cheese",
+      "pasta": "Pasta",
+      "vegetarian": "Vegetarian",
+      "spicy": "Spicy food",
+      "dessert": "Dessert",
+      "aperitif": "Aperitif"
+    },
+    "details": "Details",
+    "valueSources": "Sources",
+    "valueAsOf": "Looked up {day}",
+    "valueLookup": "Look up the value",
+    "valueLooking": "Looking up prices…",
+    "valueAgain": "Look up again",
+    "valueAgainFrom": "Can be looked up again from {day}",
+    "valueNotFound": "No price with a trustworthy source was found. Try again later, or enter your own value.",
+    "valueHistory": "Over time",
+    "valueNoSources": "Estimated without sources (older value).",
+    "valueRangeSourced": "Between {low} and {high} in shops and auctions.",
+    "refreshHint": "This profile is from an older version and was not sure of itself. It can be written again once, now with a short search for this exact wine.",
+    "evidence": {
+      "exact_wine": "Based on pages found about this wine.",
+      "producer": "Based on what is known about the producer.",
+      "appellation_rules": "Based on the appellation's rules.",
+      "style_estimate": "A style estimate for the region and colour."
+    },
+    "valueSingleOffer": "One shop's asking price: {price}.",
+    "valueSingleShop": "One shop's asking prices: {low} to {high}.",
+    "research": "Look it up again",
+    "researchHint": "This profile was written without its web search (the search did not go through). It can try once more.",
+    "valueSourcesNote": "Prices as the AI read them on these pages; check the shop for the details."
+  },
   "insightsPage": {
     "title": "Insights",
     "subtitle": "Your cellar in numbers, worked out from what you already keep.",
@@ -1471,6 +1595,36 @@
     "removeConfirm": "Yes, remove it all",
     "notRated": "Not rated",
     "saveReview": "Save review"
+  },
+  "valueDetail": {
+    "show": "Show the value",
+    "loading": "Loading the value…",
+    "kind": {
+      "own": "Your own value",
+      "market": "Estimate from prices found",
+      "offer": "One shop's asking price",
+      "ai": "AI estimate"
+    },
+    "method": {
+      "own": "You entered this value yourself; it was not looked up.",
+      "market": "The AI read asking prices for this wine and vintage on the pages above; the value is the middle of that range.",
+      "offer": "Based on one shop's asking price: a single offer, not a market price.",
+      "ai": "Estimated by the AI from what it knows about this wine, without checked sources."
+    },
+    "paidTitle": "What you paid",
+    "paidAverage": "{price} per bottle on average",
+    "diffOwn": "compared with what you paid",
+    "diffEstimate": "compared with what you paid (against an estimate)",
+    "factorsTitle": "What a bottle's value depends on",
+    "factors": {
+      "producer": "The producer, and how sought-after the wine is.",
+      "vintage": "The vintage, and where it stands in its drinking window.",
+      "rarity": "How rare it is: fewer bottles, higher prices.",
+      "condition": "Condition and storage: a well-kept bottle with a clean label is worth more.",
+      "channel": "Where it is sold: a shop's asking price is not what a buyer or an auction pays."
+    },
+    "notAnOffer": "An estimate is not an offer: what you would really get depends on the buyer, the bottle's condition and where you sell it.",
+    "manage": "Change or look up the value"
   },
   "vintage": {
     "back": "Cellar",

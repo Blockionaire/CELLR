@@ -6,9 +6,11 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import {
   currentValueCents,
   ERROR_MESSAGES,
+  myValueText,
   parseMoneyToCents,
-  profileUpgrade,
-  valuationKind,
+  PROFILE_SCALES,
+  profileAction,
+  valueWordsOf,
   type InsightOutput,
   type VintageInsightView,
 } from "@cellr/domain";
@@ -27,8 +29,6 @@ import { useToast } from "@/ui/toast";
 import { useDay, useMoney } from "./bottle-bits";
 import { FLAVOR_COLOUR, FLAVOR_ICON, PAIRING_ICON } from "./profile-icons";
 import { EYEBROW, Section, Tag } from "./vintage-bits";
-
-const SCALES = ["body", "tannin", "sweetness", "acidity"] as const;
 
 /** true while the profile is being written by itself, right after the wine was added */
 function useAutomatic(vintageId: string) {
@@ -69,8 +69,7 @@ export function AboutSection({
 
   const view: VintageInsightView | undefined = data;
   const out = view?.insight?.output ?? null;
-  const upgrade = out !== null ? profileUpgrade(out, view?.insight?.generatedAt ?? null) : "none";
-  const action = upgrade === "fill" ? "complete" : upgrade === "replace" ? "refresh" : "research";
+  const action = view ? profileAction(view) : null;
 
   // The consent card stays while the profile is asked again after "Allow" (it says the choice is saved), and after
   // "Not now" (it offers to allow it); it goes once the profile came.
@@ -94,7 +93,7 @@ export function AboutSection({
           ) : out ? (
             <>
               <Profile out={out} />
-              {upgrade !== "none" && (
+              {action && (
                 <div className="flex flex-col items-start gap-2 rounded-[16px] bg-raised p-3">
                   <p className="text-small text-ink-2">{t(`${action}Hint`)}</p>
                   <Button size="sm" variant="secondary" loading={busy} onClick={ask}>
@@ -235,7 +234,7 @@ export function TasteSection({ vintageId }: { vintageId: string }) {
     <Section title={t("tasteTitle")} testId="taste">
       {structure && (
         <div className="flex flex-col gap-4">
-          {SCALES.map((key) => {
+          {PROFILE_SCALES.map((key) => {
             const value = structure[key];
             if (value === null) return null;
             const name = t(`scales.${key}.name`);
@@ -351,7 +350,7 @@ export function WorthSection({
   const toast = useToast();
   const locale = useLocale();
   const day = useDay();
-  const { data } = useInsight(vintageId);
+  const { data, refetch } = useInsight(vintageId);
   const saveValue = useSaveMyValue(vintageId);
   const valuate = useValuate(vintageId);
   const automatic = useAutomatic(vintageId) === true;
@@ -373,6 +372,9 @@ export function WorthSection({
       setNeedsConsent(false);
     } catch (e) {
       if (e instanceof ApiError && e.code === "CONSENT_REQUIRED") return setNeedsConsent(true);
+      // Looked up less than a month ago, elsewhere: the page then shows that value and from when it can be again.
+      if (e instanceof ApiError && e.code === "CONFLICT" && (await refetch()).data?.nextValuationAt)
+        return;
       setLookupError(
         e instanceof ApiError && e.code === "NOT_FOUND" ? t("valueNotFound") : message(e),
       );
@@ -394,11 +396,7 @@ export function WorthSection({
   }
 
   const startEdit = () => {
-    setValueText(
-      view.myValueCents === null
-        ? ""
-        : (view.myValueCents / 100).toFixed(2).replace(".", locale === "nl" ? "," : "."),
-    );
+    setValueText(myValueText(view.myValueCents, locale));
     setValueError(null);
     setEditing(true);
   };
@@ -498,6 +496,7 @@ export function WorthFacts({
   const legacy = view.insight?.output.value ?? null;
   const v = view.valuation;
   const worth = currentValueCents(view);
+  const words = valueWordsOf(view);
   const monthLabel = (iso: string) =>
     new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", timeZone: "UTC" }).format(
       new Date(iso),
@@ -516,17 +515,13 @@ export function WorthFacts({
             <span className="text-body text-ink-2">{t("perBottle")}</span>
           </p>
           <p className="mt-1 text-small text-ink-2">
-            {view.myValueCents !== null
-              ? t("valueMine")
-              : v
-                ? valuationKind(v) === "market"
-                  ? t("valueRangeSourced", { low: money(v.lowCents), high: money(v.highCents) })
-                  : v.lowCents === v.highCents
-                    ? t("valueSingleOffer", { price: money(v.lowCents) })
-                    : t("valueSingleShop", { low: money(v.lowCents), high: money(v.highCents) })
-                : legacy
-                  ? t("valueRange", { low: money(legacy.lowCents), high: money(legacy.highCents) })
-                  : ""}
+            {words === null
+              ? ""
+              : words.key === "valueMine"
+                ? t("valueMine")
+                : words.key === "valueSingleOffer"
+                  ? t("valueSingleOffer", { price: money(words.priceCents) })
+                  : t(words.key, { low: money(words.lowCents), high: money(words.highCents) })}
           </p>
           {view.myValueCents === null && v && (
             <div className="mt-4 flex flex-col gap-2">
