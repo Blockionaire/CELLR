@@ -15,6 +15,7 @@ import {
   yearOf,
   type Camera,
 } from "./flow";
+import type { AiConsentGate, ConsentAnswer } from "./consent-gate";
 import { createPhotoFileRegistry } from "./photo-files";
 import { createScanStore } from "./store";
 
@@ -55,7 +56,10 @@ const found = () => ({
 });
 
 /** The client as runtime.ts wires it, over the fake server, with the debug switch, for user A. */
-function setup(configure: (h: FakeHousehold) => void = (h) => (h.scan = found)) {
+function setup(
+  configure: (h: FakeHousehold) => void = (h) => (h.scan = found),
+  bind: { household?: boolean; consent?: AiConsentGate } = {},
+) {
   const server = fakeCellr();
   const home = server.household("Household A", [WINE]);
   home.units.push({ id: "rack-1", label: "Small rack", kind: "rack", rows: 2, cols: 3 });
@@ -63,6 +67,8 @@ function setup(configure: (h: FakeHousehold) => void = (h) => (h.scan = found)) 
   server.member("user-a", home, "access-1");
 
   let user: string | null = "user-a";
+  /** The household the app knows as active (`GET /me`); undefined: not known yet. */
+  let active: string | null | undefined = home.id;
   const network = vi.fn<Fetch>((input, init) => server.fetch(input, init));
   const { fetch, faults } = withWriteFaults(network);
   let generation = 0;
@@ -103,6 +109,8 @@ function setup(configure: (h: FakeHousehold) => void = (h) => (h.scan = found)) 
     newKey: () => `00000000-0000-4000-8000-00000000000${++keys}`,
     currentUser: () => user,
     changed,
+    ...(bind.household ? { currentHousehold: () => active } : {}),
+    ...(bind.consent ? { consent: bind.consent } : {}),
   });
   return {
     server,
@@ -117,6 +125,13 @@ function setup(configure: (h: FakeHousehold) => void = (h) => (h.scan = found)) 
     changed,
     session,
     signOut: () => (user = null),
+    /** Another household becomes active, on the server and in what the app knows. */
+    switchTo: (other: FakeHousehold) => {
+      server.member("user-a", other, "access-1");
+      active = other.id;
+    },
+    /** What the app knows as the active household changes, without the server (or before it is known). */
+    knownActive: (id: string | null | undefined) => (active = id),
     /** The session changes hands (a wipe, another sign-in): its generation goes up. */
     nextGeneration: () => (generation += 1),
   };
@@ -846,5 +861,252 @@ describe("ending a scan", () => {
       "file:///cache/ImageManipulator/photo-2.jpg",
       "file:///cache/ImageManipulator/thumb-2.jpg",
     ]);
+  });
+});
+
+describe("a scan belongs to the person and the household it began in", () => {
+  /** The next request reaches the server at once, and its answer comes back when the gate opens. */
+  const holdNextAnswer = (ctx: ReturnType<typeof setup>) => {
+    const gate = deferred<void>();
+    ctx.network.mockImplementationOnce(async (input, init) => {
+      const response = await ctx.server.fetch(input, init);
+      await gate.promise;
+      return response;
+    });
+    return () => gate.resolve();
+  };
+  const bound = (configure?: (h: FakeHousehold) => void) => setup(configure, { household: true });
+
+  it("the draft carries the household that was active when it began", async () => {
+    const ctx = bound();
+    await ctx.flow.start("user-a", "camera");
+    expect(ctx.store.get()!.householdId).toBe(ctx.home.id);
+  });
+
+  it("no scan begins while the active household is not known yet", async () => {
+    const ctx = bound();
+    ctx.knownActive(undefined);
+    expect(await ctx.flow.start("user-a", "camera")).toEqual({ status: "cancelled" });
+    expect(vi.mocked(ctx.camera.take)).not.toHaveBeenCalled();
+    expect(ctx.server.requests).toEqual([]);
+  });
+
+  it("a switch to another household drops the draft, its key and its photo files", async () => {
+    const ctx = bound();
+    await ctx.flow.start("user-a", "camera");
+    const other = ctx.server.household("Household B");
+    ctx.switchTo(other);
+    expect(await ctx.flow.scopeChanged("user-a", other.id)).toBe(true);
+    expect(ctx.store.get()).toBeNull();
+    expect(ctx.disk.files.size).toBe(0);
+  });
+
+  it("the same household again, or one not known yet, drops nothing", async () => {
+    const ctx = bound();
+    await ctx.flow.start("user-a", "camera");
+    expect(await ctx.flow.scopeChanged("user-a", ctx.home.id)).toBe(false);
+    expect(await ctx.flow.scopeChanged("user-a", undefined)).toBe(false);
+    expect(ctx.store.get()).not.toBeNull();
+  });
+
+  it("another person drops it, also without a household binding", async () => {
+    const ctx = setup();
+    await ctx.flow.start("user-a", "camera");
+    expect(await ctx.flow.scopeChanged("user-b", "house-x")).toBe(true);
+    expect(ctx.store.get()).toBeNull();
+  });
+
+  it("a photo taken while the household changed is thrown away, and nothing is sent", async () => {
+    const ctx = bound();
+    const shutter = deferred<LocalPhoto>();
+    vi.mocked(ctx.camera.take).mockImplementationOnce(async () => {
+      const photo = await shutter.promise;
+      ctx.disk.files.add(photo.uri);
+      ctx.photoFiles.add(photo.uri);
+      return photo;
+    });
+    const started = ctx.flow.start("user-a", "camera");
+    await settle();
+    ctx.switchTo(ctx.server.household("Household B"));
+    shutter.resolve({ uri: "file:///cache/x.jpg", width: 1, height: 1, thumbUri: null });
+    expect(await started).toEqual({ status: "cancelled" });
+    expect(ctx.store.get()).toBeNull();
+    expect(ctx.disk.files.size).toBe(0);
+    expect(ctx.server.requests).toEqual([]);
+  });
+
+  it("an upload waiting for its token when the household changes is never sent", async () => {
+    const ctx = bound();
+    const token = deferred<string>();
+    ctx.session.accessToken.mockImplementationOnce(() => token.promise);
+    const started = ctx.flow.start("user-a", "camera");
+    await settle();
+    ctx.switchTo(ctx.server.household("Household B"));
+    token.resolve("access-1");
+    await started;
+    expect(ctx.server.requests.filter((r) => r.path === "/scans")).toEqual([]);
+    expect(ctx.store.get()).toBeNull();
+    expect(ctx.disk.files.size).toBe(0);
+  });
+
+  it("the answer to an upload on its way lands nowhere after a switch", async () => {
+    const ctx = bound();
+    const release = holdNextAnswer(ctx);
+    const started = ctx.flow.start("user-a", "camera");
+    await settle();
+    const other = ctx.server.household("Household B");
+    ctx.switchTo(other);
+    await ctx.flow.scopeChanged("user-a", other.id);
+    release();
+    await started;
+    expect(ctx.store.get()).toBeNull();
+    // Coming back to the scanner: nothing of the old scan.
+    await ctx.flow.read();
+    await ctx.flow.save();
+    expect(ctx.server.adds()).toEqual([]);
+  });
+
+  it("a save on its way stops after a switch: the bottle is added to neither household", async () => {
+    const ctx = bound((h) => {
+      // A wine the household does not have: the save creates it first, then adds the bottle.
+      h.wines = [];
+      h.scan = () => ({ ...found(), outcome: "new" as const, matches: [] });
+    });
+    await ctx.flow.start("user-a", "camera");
+    expect(ctx.store.get()!.choice?.kind).toBe("new");
+    const release = holdNextAnswer(ctx); // the POST /wines answer
+    const saving = ctx.flow.save();
+    await settle();
+    const other = ctx.server.household("Household B");
+    ctx.switchTo(other);
+    release();
+    await saving;
+    expect(ctx.server.adds()).toEqual([]);
+    expect(ctx.home.bottles).toEqual([]);
+    expect(other.bottles).toEqual([]);
+    expect(ctx.store.get()).toBeNull();
+  });
+
+  it("a draft of another household is not saved, even before anyone said the household changed", async () => {
+    const ctx = bound();
+    await ctx.flow.start("user-a", "camera");
+    ctx.knownActive("house-other");
+    await ctx.flow.save();
+    expect(ctx.server.adds()).toEqual([]);
+    expect(ctx.store.get()).toBeNull();
+  });
+});
+
+describe("the one gate before a photo is sent to be read (AI consent, WP3)", () => {
+  const gate = (answer: () => ConsentAnswer) => ({ beforeSendingPhoto: vi.fn(answer) });
+
+  it("granted: the photo is sent, and the gate is asked for this person", async () => {
+    const consent = gate(() => "granted");
+    const ctx = setup(undefined, { consent });
+    await ctx.flow.start("user-a", "camera");
+    expect(consent.beforeSendingPhoto).toHaveBeenCalledWith("user-a");
+    expect(ctx.store.get()!.result?.outcome).toBe("found");
+  });
+
+  it("needed: nothing is read or sent, the draft says so, and reading after consent sends it", async () => {
+    let answer: ConsentAnswer = "needed";
+    const consent = gate(() => answer);
+    const ctx = setup(undefined, { consent });
+    await ctx.flow.start("user-a", "camera");
+    expect(ctx.server.requests).toEqual([]);
+    expect(ctx.store.get()).toMatchObject({ result: null, consentNeeded: true, error: null });
+
+    answer = "granted";
+    await ctx.flow.read();
+    expect(ctx.server.requests.filter((r) => r.path === "/scans")).toHaveLength(1);
+    expect(ctx.store.get()).toMatchObject({ consentNeeded: false });
+    expect(ctx.store.get()!.result?.outcome).toBe("found");
+  });
+
+  it("a scan discarded while the gate was asking sends nothing", async () => {
+    const asked = deferred<ConsentAnswer>();
+    const ctx = setup(undefined, { consent: { beforeSendingPhoto: () => asked.promise } });
+    const started = ctx.flow.start("user-a", "camera");
+    await settle();
+    await ctx.flow.discard();
+    asked.resolve("granted");
+    await started;
+    expect(ctx.server.requests).toEqual([]);
+  });
+});
+
+describe("the review after a scan: the web's rules", () => {
+  const read =
+    (overrides: Record<string, unknown>, matches: { wine: WineSummary; score: number }[] = []) =>
+    () => ({
+      outcome: matches.length ? ("found" as const) : ("new" as const),
+      facts: facts(overrides),
+      matches,
+      reason: null,
+      labelCorners: null,
+    });
+
+  it("a white wine read without its kind is still white: its grapes settle it (the owner's test bottle)", async () => {
+    const ctx = setup((h) => {
+      h.wines = [];
+      h.scan = read({
+        type: null,
+        grapes: ["Chardonnay"],
+        producer: "Domaine Blanc",
+        name: "Chablis",
+      });
+    });
+    await ctx.flow.start("user-a", "camera");
+    const draft = ctx.store.get()!;
+    expect(draft.fields.type).toBe("white");
+    expect(draft.choice).toMatchObject({ kind: "new", wine: { type: "white" } });
+    await ctx.flow.save();
+    expect(ctx.home.wines[0]).toMatchObject({ producer: "Domaine Blanc", type: "white" });
+  });
+
+  it("no kind and nothing to settle it: nothing is chosen until the person picks one", async () => {
+    const ctx = setup((h) => {
+      h.wines = [];
+      h.scan = read({ type: null, grapes: [] });
+    });
+    await ctx.flow.start("user-a", "camera");
+    expect(ctx.store.get()!.choice).toBeNull();
+    expect(ctx.store.get()!.editingNew).toBe(true);
+    ctx.flow.editNew({ ...ctx.store.get()!.fields, type: "red" });
+    expect(ctx.store.get()!.choice).toMatchObject({ kind: "new", wine: { type: "red" } });
+  });
+
+  it("a found wine the label contradicts is not chosen without asking", async () => {
+    const ctx = setup((h) => {
+      h.scan = read({ producer: "Another House" }, [{ wine: WINE, score: 0.9 }]);
+    });
+    await ctx.flow.start("user-a", "camera");
+    expect(ctx.store.get()!.choice).toBeNull();
+  });
+
+  it("an edited field changes the new wine; a field emptied leaves nothing to save", async () => {
+    const ctx = setup((h) => {
+      h.wines = [];
+      h.scan = read({});
+    });
+    await ctx.flow.start("user-a", "camera");
+    const fields = ctx.store.get()!.fields;
+    ctx.flow.editNew({ ...fields, name: "Cuvée Corrigée" });
+    expect(ctx.store.get()!.choice).toMatchObject({ wine: { name: "Cuvée Corrigée" } });
+    ctx.flow.editNew({ ...fields, producer: "  " });
+    expect(ctx.store.get()!.choice).toBeNull();
+    await ctx.flow.save();
+    expect(ctx.server.adds()).toEqual([]);
+  });
+
+  it("the vintage can be changed, or made non-vintage; a year the server refuses is not taken", async () => {
+    const ctx = setup();
+    await ctx.flow.start("user-a", "camera");
+    ctx.flow.setYear(2015);
+    expect(ctx.store.get()!.year).toBe(2015);
+    ctx.flow.setYear(1200);
+    expect(ctx.store.get()!.year).toBe(2015);
+    ctx.flow.setYear(null);
+    expect(ctx.store.get()!.year).toBeNull();
   });
 });

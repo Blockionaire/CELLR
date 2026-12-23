@@ -1,13 +1,4 @@
-import { useTranslations } from "use-intl";
-import { ComingSoon } from "../ui/coming-soon";
-import { Screen } from "../ui/screen";
+import { HistoryScreen } from "../features/cellar/history-screen";
 
-/** History (WP4): `GET /cellar/history`, the bottles that were opened. */
-export default function HistoryScreen() {
-  const t = useTranslations("mobile.cellar.historyComingSoon");
-  return (
-    <Screen edges={["bottom"]}>
-      <ComingSoon body={t("body")} icon="clock.arrow.circlepath" title={t("title")} />
-    </Screen>
-  );
-}
+/** History (WP4), over the tabs: features/cellar/history-screen.tsx. */
+export default HistoryScreen;

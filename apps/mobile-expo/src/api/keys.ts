@@ -71,6 +71,12 @@ export const cellarKey = (userId: string, householdId: string, filter?: string) 
 /** `GET /cellar/:vintageId`: one wine and its bottles (WP4). */
 export const wineKey = (userId: string, householdId: string, vintageId: string) =>
   ["wine", userId, householdId, vintageId] as const;
+/**
+ * `GET /cellar/:vintageId/insight`: the stored profile and value of one wine, read only, never an AI call (WP4). Of
+ * the `wine` kind, under the wine's own key, so it goes and comes back with the wine.
+ */
+export const wineInsightKey = (userId: string, householdId: string, vintageId: string) =>
+  ["wine", userId, householdId, vintageId, "insight"] as const;
 /** `GET /cellar/history` (WP4). */
 export const historyKey = (userId: string, householdId: string) =>
   ["history", userId, householdId] as const;
@@ -83,10 +89,17 @@ export const racksKey = (userId: string, householdId: string) =>
 /** `GET /storage`: the places as places (WP6). */
 export const storageKey = (userId: string, householdId: string) =>
   ["storage", userId, householdId] as const;
-/** `GET /households/:id/members` (WP8). */
+/**
+ * `GET /households/:id`: one of my households with its members (WP8, api/households.ts). Any household of mine, so
+ * the household is the one asked for, not always the active one; `dropOtherHouseholds` drops it when another becomes
+ * active.
+ */
 export const membersKey = (userId: string, householdId: string) =>
   ["members", userId, householdId] as const;
-/** `GET /households/:id/invites` (WP8). */
+/**
+ * Unused: the server has no route that lists invites (a code is shown once, when `POST /households/:id/invites` makes
+ * it). Kept so that a later list has its kind.
+ */
 export const invitesKey = (userId: string, householdId: string) =>
   ["invites", userId, householdId] as const;
 

@@ -24,14 +24,31 @@ export class ApiError extends Error {
   readonly retryable: boolean;
   /** The server's own sentence, when it sent one. */
   readonly serverMessage: string | null;
+  /**
+   * For a refusal by a limit (429): in how many seconds the person can go on, when the server says so (the body's
+   * `error.limit.retryAfterSeconds`, or a `Retry-After` header in seconds). Null when it does not say.
+   */
+  readonly retryAfterSeconds: number | null;
 
-  constructor(code: ErrorCode | "NETWORK", message: string, retryable: boolean) {
+  constructor(
+    code: ErrorCode | "NETWORK",
+    message: string,
+    retryable: boolean,
+    retryAfterSeconds: number | null = null,
+  ) {
     super(message || code);
     this.name = "ApiError";
     this.code = code;
     this.retryable = retryable;
     this.serverMessage = message || null;
+    this.retryAfterSeconds = retryAfterSeconds;
   }
+}
+
+/** A number of seconds the server gave, if it is a plausible one: whole, positive, at most a day. */
+export function retrySeconds(value: unknown): number | null {
+  const n = typeof value === "string" && /^\d+$/.test(value.trim()) ? Number(value) : value;
+  return typeof n === "number" && Number.isInteger(n) && n > 0 && n <= 86_400 ? n : null;
 }
 
 export interface ApiSession {
@@ -62,8 +79,16 @@ export interface ApiClient {
   /** A JSON body. */
   post<T>(path: string, body: unknown, options?: RequestOptions): Promise<T>;
   patch<T>(path: string, body: unknown, options?: RequestOptions): Promise<T>;
-  /** No body: `DELETE /storage/:id` (api/places.ts). */
-  delete<T>(path: string, options?: RequestOptions): Promise<T>;
+  /**
+   * A JSON body that replaces what was there (a tasting note, a favourite, the active household): sending it twice
+   * changes nothing.
+   */
+  put<T>(path: string, body: unknown, options?: RequestOptions): Promise<T>;
+  /**
+   * No body (`DELETE /storage/:id`, api/places.ts; `DELETE /bottles/:id/tasting`, api/tastings.ts), or a JSON one for
+   * a route that reads it: `DELETE /me { email }` (api/me.ts).
+   */
+  delete<T>(path: string, options?: RequestOptions, body?: unknown): Promise<T>;
   /** A multipart body (a photo), as bytes (api/multipart.ts), sent with its type and its length. */
   postMultipart<T>(path: string, body: MultipartBody, options?: RequestOptions): Promise<T>;
 }
@@ -112,6 +137,8 @@ interface Answer {
   /** The parsed JSON body; null when it could not be read. */
   body: unknown;
   readable: boolean;
+  /** The `Retry-After` header, as sent (a limit's refusal). */
+  retryAfter: string | null;
 }
 
 /** Waits for `work` until the signal aborts, whether or not the work itself listens to the signal. */
@@ -194,12 +221,14 @@ export function createApiClient(options: {
       // Expo's fetch resolves as soon as the headers are in: the body is read under the same deadline, so a body
       // that never comes ends in a failure, and the generation check after this covers the body too.
       const { status, ok } = response;
-      if (status === 204) return { status, ok, body: undefined, readable: true };
+      const retryAfter = response.headers?.get("retry-after") ?? null;
+      if (status === 204) return { status, ok, body: undefined, readable: true, retryAfter };
       try {
-        return { status, ok, body: await untilAborted(response.json(), signal), readable: true };
+        const body: unknown = await untilAborted(response.json(), signal);
+        return { status, ok, body, readable: true, retryAfter };
       } catch (error) {
         if (outer?.aborted) throw error;
-        return { status, ok, body: null, readable: false };
+        return { status, ok, body: null, readable: false, retryAfter };
       }
     } catch (error) {
       if (outer?.aborted) throw error; // the screen cancelled it; not a network failure
@@ -244,12 +273,21 @@ export function createApiClient(options: {
       return answer.body as T;
     }
     const error = (
-      answer.body as { error?: { code?: ErrorCode; message?: string; retryable?: boolean } } | null
+      answer.body as {
+        error?: {
+          code?: ErrorCode;
+          message?: string;
+          retryable?: boolean;
+          /** A limit's refusal (429): which limit, and when the person can go on (not on every server yet). */
+          limit?: { retryAfterSeconds?: unknown } | null;
+        };
+      } | null
     )?.error;
     throw new ApiError(
       error?.code ?? (answer.status === 401 ? "UNAUTHENTICATED" : "INTERNAL"),
       error?.message ?? "",
       error?.retryable ?? answer.status >= 500,
+      retrySeconds(error?.limit?.retryAfterSeconds) ?? retrySeconds(answer.retryAfter),
     );
   }
 
@@ -259,7 +297,9 @@ export function createApiClient(options: {
     get: (path, options) => request("GET", path, { kind: "none" }, options),
     post: (path, body, options) => request("POST", path, asJson(body), options),
     patch: (path, body, options) => request("PATCH", path, asJson(body), options),
-    delete: (path, options) => request("DELETE", path, { kind: "none" }, options),
+    put: (path, body, options) => request("PUT", path, asJson(body), options),
+    delete: (path, options, body) =>
+      request("DELETE", path, body === undefined ? { kind: "none" } : asJson(body), options),
     postMultipart: (path, body, options) => {
       if (body.bytes.byteLength > MAX_UPLOAD_BYTES)
         return Promise.reject(

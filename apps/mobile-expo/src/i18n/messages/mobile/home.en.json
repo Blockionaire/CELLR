@@ -1,9 +1,21 @@
 {
   "title": "Home",
-  "comingSoon": {
-    "title": "Your cellar at a glance",
-    "body": "What to open tonight, bottles still waiting for a place and what you opened lately will gather here. Until then, your bottles are in Cellar."
-  },
+  "loading": "Opening your cellar…",
+  "failed": "Home couldn't be loaded",
+  "stale": "What you see may be out of date. Pull down to try again.",
+  "figuresHint": "Opens your cellar",
+  "paid": "{money} paid",
+  "tonightHint": "Opens this wine",
+  "attention": "Needs your attention",
+  "rateHint": "Opens the wine, to say how it was",
+  "reminderHint": "Opens the wine",
+  "unplaced": "{count, plural, one {# bottle without a place} other {# bottles without a place}}",
+  "unplacedHint": "Opens Places, to give them a spot",
+  "space": "{used} of {capacity} spots taken",
+  "spaceHint": "Opens Places",
+  "wineHint": "Opens this wine",
+  "seeAllHint": "Opens your cellar",
+  "openedDays": "{days, plural, =0 {today} =1 {yesterday} other {# days ago}}",
   "scan": "Scan a label",
   "addByHand": "Add by hand"
 }

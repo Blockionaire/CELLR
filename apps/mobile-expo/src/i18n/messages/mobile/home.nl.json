@@ -1,9 +1,21 @@
 {
   "title": "Home",
-  "comingSoon": {
-    "title": "Je kelder in één oogopslag",
-    "body": "Wat je vanavond opent, flessen die nog een plek zoeken en wat je onlangs hebt geopend, komen hier samen. Tot die tijd vind je je flessen onder Kelder."
-  },
+  "loading": "Je kelder wordt geopend…",
+  "failed": "Home kon niet worden geladen",
+  "stale": "Wat je ziet is misschien niet meer actueel. Trek omlaag om het opnieuw te proberen.",
+  "figuresHint": "Opent je kelder",
+  "paid": "{money} betaald",
+  "tonightHint": "Opent deze wijn",
+  "attention": "Heeft je aandacht nodig",
+  "rateHint": "Opent de wijn, om te zeggen hoe hij was",
+  "reminderHint": "Opent de wijn",
+  "unplaced": "{count, plural, one {# fles zonder plek} other {# flessen zonder plek}}",
+  "unplacedHint": "Opent Plekken, om ze een plek te geven",
+  "space": "{used} van {capacity} plekken bezet",
+  "spaceHint": "Opent Plekken",
+  "wineHint": "Opent deze wijn",
+  "seeAllHint": "Opent je kelder",
+  "openedDays": "{days, plural, =0 {vandaag} =1 {gisteren} other {# dagen geleden}}",
   "scan": "Etiket scannen",
   "addByHand": "Met de hand toevoegen"
 }

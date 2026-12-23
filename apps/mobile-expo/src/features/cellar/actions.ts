@@ -1,0 +1,88 @@
+import type {
+  BottleActionResult,
+  SaveTasting,
+  TastingView,
+  UpdateWine,
+  WineDetail,
+} from "@cellr/domain";
+import type { QueryClient } from "@tanstack/react-query";
+import { openBottle, restoreBottle, type Place } from "../../api/cellar";
+import type { ApiClient } from "../../api/client";
+import { refreshAfterChange } from "../../api/query-cache";
+import { deleteTasting, saveTasting } from "../../api/tastings";
+import { setFavorite, updateWine } from "../../api/wines";
+import { knownOf } from "./errors";
+
+/**
+ * THE CELLAR'S WRITES, each followed by `refreshAfterChange` (api/query-cache.ts): the list, the wine, History, Home
+ * and the places are fetched again, so every screen shows what the server now holds. Only within the session that
+ * made the write: an answer that comes after the session changed hands refreshes nothing (and the API client has
+ * already refused it, `SignedOutError`).
+ *
+ * Which writes may be sent again, and why (the API's own idempotency, nothing invented on the phone):
+ * - open says which state it expects (`in_cellar`), so a repeat cannot open a second bottle: after a lost answer it
+ *   gets a refusal that `settledOpen` reads as "done already";
+ * - restore of a bottle that is back in the cellar already answers it as it is ("a second Undo is harmless");
+ * - a tasting note is a `PUT` (it replaces the person's own) or a `DELETE`; a favourite is a `PUT` of the new
+ *   value; an edit is a `PATCH` of the new values: sending any of them twice leaves the same result.
+ */
+export interface CellarWrites {
+  open(bottleId: string): Promise<BottleActionResult>;
+  /** Undo of an open, or "put back" from History: back in the cellar, in `to` when it is still free. */
+  restore(bottleId: string, to?: Place): Promise<BottleActionResult>;
+  saveTasting(bottleId: string, tasting: SaveTasting): Promise<TastingView>;
+  deleteTasting(bottleId: string): Promise<{ deleted: boolean }>;
+  setFavorite(wineId: string, favorite: boolean): Promise<{ wineId: string; favorite: boolean }>;
+  updateWine(wineId: string, patch: UpdateWine): Promise<WineDetail>;
+  /** Everything a bottle change makes out of date, fetched again (after a write whose outcome is unknown). */
+  refresh(): Promise<void>;
+}
+
+export function createCellarWrites(deps: {
+  api: ApiClient;
+  queryClient: QueryClient;
+  userId: string;
+}): CellarWrites {
+  const { api, queryClient, userId } = deps;
+  const refresh = () => refreshAfterChange(queryClient, userId);
+
+  /**
+   * The write, then the refresh, both within the session generation the write started in. A refresh that fails is
+   * not the write failing (api/write-runner.ts, rule 5): the write went through, and saying otherwise would have the
+   * person try again a write that is done.
+   */
+  async function changed<T>(write: () => Promise<T>): Promise<T> {
+    const generation = api.generation();
+    const result = await write();
+    if (api.generation() === generation) await refresh().catch(() => undefined);
+    return result;
+  }
+
+  return {
+    open: (bottleId) => changed(() => openBottle(api, bottleId)),
+    restore: (bottleId, to) => changed(() => restoreBottle(api, bottleId, to)),
+    saveTasting: (bottleId, tasting) => changed(() => saveTasting(api, bottleId, tasting)),
+    deleteTasting: (bottleId) => changed(() => deleteTasting(api, bottleId)),
+    setFavorite: (wineId, favorite) => changed(() => setFavorite(api, wineId, favorite)),
+    updateWine: (wineId, patch) => changed(() => updateWine(api, wineId, patch)),
+    refresh: async () => {
+      await refresh();
+    },
+  };
+}
+
+/** After an uncertain open: "That bottle has already been opened." means the first try went through. */
+export const settledOpen = (error: unknown): true | undefined =>
+  knownOf(error) === "alreadyOpened" ? true : undefined;
+
+/**
+ * Which bottle "Open it" is for: the one an uncertain attempt was made for (`held`), whatever the list says now;
+ * else the chosen one; else the first, the easiest to reach.
+ */
+export function bottleToOpen<T extends { id: string }>(
+  bottles: readonly T[],
+  chosen: string | null,
+  held: T | null,
+): T | null {
+  return held ?? bottles.find((b) => b.id === chosen) ?? bottles[0] ?? null;
+}
