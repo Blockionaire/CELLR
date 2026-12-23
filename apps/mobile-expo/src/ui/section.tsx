@@ -3,7 +3,7 @@ import { View } from "react-native";
 import { Card } from "./card";
 import { Eyebrow, Text } from "./text";
 import { makeStyles } from "./theme";
-import { space } from "./tokens";
+import { MIN_TOUCH, space } from "./tokens";
 
 export interface SectionProps {
   title: string;
@@ -13,10 +13,11 @@ export interface SectionProps {
   action?: ReactNode;
   /**
    * - `plain`: the title over the content, set off from what is above by a hairline (a wine's page).
-   * - `card`: the same title and content in a card (Home).
+   * - `card`: the same title and content in a card.
+   * - `page`: the web Home's sections: a larger serif title (`headline`) standing on the page, no line and no card.
    * - `group`: a small title over a card of rows or controls, as iOS's grouped lists (Profile, a form).
    */
-  variant?: "plain" | "card" | "group";
+  variant?: "plain" | "card" | "group" | "page";
   /** `danger` for the part that cannot be undone: the title in the danger colour. */
   tone?: "default" | "danger";
   children: ReactNode;
@@ -51,13 +52,13 @@ export function Section({
       </View>
     );
   const header = (
-    <View style={styles.header}>
+    <View style={[styles.header, variant === "page" ? styles.pageHeader : null]}>
       <View style={styles.fill}>
         <Text
           accessibilityRole="header"
           serif
           style={tone === "danger" ? styles.danger : null}
-          variant="title"
+          variant={variant === "page" ? "headline" : "title"}
         >
           {title}
         </Text>
@@ -78,7 +79,7 @@ export function Section({
       </Card>
     );
   return (
-    <View style={styles.plain}>
+    <View style={variant === "page" ? styles.page : styles.plain}>
       {header}
       {children}
     </View>
@@ -88,12 +89,14 @@ export function Section({
 const useStyles = makeStyles(({ colors }) => ({
   fill: { flex: 1, gap: space.xxs },
   header: { flexDirection: "row", alignItems: "center", gap: space.md, minHeight: 32 },
+  pageHeader: { minHeight: MIN_TOUCH },
   plain: {
     gap: space.md,
     paddingTop: space.xl,
     borderTopWidth: 1,
     borderTopColor: colors.hairline,
   },
+  page: { gap: space.md, paddingTop: space.lg },
   group: { gap: space.sm },
   danger: { color: colors.danger },
 }));
