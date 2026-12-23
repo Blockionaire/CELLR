@@ -15,11 +15,25 @@ export const canDeleteAccounts = (): boolean => createServiceClient() !== null;
 export type AuthUserDeletion = "deleted" | "refused" | "unknown";
 
 /**
- * The Auth answers that certainly deleted nothing: 400 a malformed request, 401 and 403 a key that is not the
- * service role's, 429 a limit. An allowlist on purpose: a status Auth may add later, or one whose meaning is not
- * certain (404, 409, 422, every 5xx), falls to `unknown`, and the client then checks whether the sign-in still works.
+ * The Auth answers that certainly deleted nothing, by status AND code: 400 a malformed request, 401 and 403 a key
+ * that is not the service role's, 429 a limit. An allowlist on purpose: a code or status Auth may add later, a code
+ * under another status, or an answer whose meaning is not certain (404, 409, 422, every 5xx) falls to `unknown`,
+ * and the client then checks whether the sign-in still works.
  */
-const REFUSED_BY_AUTH = new Set([400, 401, 403, 429]);
+const REFUSED_BY_AUTH: Record<string, number> = {
+  bad_json: 400,
+  validation_failed: 400,
+  no_authorization: 401,
+  bad_jwt: 403,
+  not_admin: 403,
+  over_request_rate_limit: 429,
+};
+
+const certainlyRefused = (error: unknown): boolean =>
+  isAuthApiError(error) &&
+  typeof error.code === "string" &&
+  Object.hasOwn(REFUSED_BY_AUTH, error.code) &&
+  REFUSED_BY_AUTH[error.code] === error.status;
 
 /**
  * Removes a person's sign-in. Only the service role may, which is why this lives here and nowhere else; the
@@ -32,5 +46,5 @@ export async function deleteAuthUser(userId: string): Promise<AuthUserDeletion> 
   const { error } = await db.auth.admin.deleteUser(userId);
   if (!error) return "deleted";
   logError("account_delete_failed", error);
-  return isAuthApiError(error) && REFUSED_BY_AUTH.has(error.status) ? "refused" : "unknown";
+  return certainlyRefused(error) ? "refused" : "unknown";
 }

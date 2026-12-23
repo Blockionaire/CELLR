@@ -23,9 +23,16 @@ describe("deleteAuthUser", () => {
     expect(await deleteAuthUser("u1")).toBe("deleted");
   });
 
-  it("refused, certainly not deleted: a known refusal from Auth (400, 401, 403, 429), or no service key", async () => {
-    for (const status of [400, 401, 403, 429]) {
-      answer = { error: new AuthApiError("no", status, "some_code") };
+  it("refused, certainly not deleted: a known refusal from Auth (its code and status), or no service key", async () => {
+    for (const [status, code] of [
+      [400, "bad_json"],
+      [400, "validation_failed"],
+      [401, "no_authorization"],
+      [403, "bad_jwt"],
+      [403, "not_admin"],
+      [429, "over_request_rate_limit"],
+    ] as const) {
+      answer = { error: new AuthApiError("no", status, code) };
       expect(await deleteAuthUser("u1")).toBe("refused");
     }
     configured = false;
@@ -34,6 +41,10 @@ describe("deleteAuthUser", () => {
 
   it("unknown, it may have happened: no answer, a server error, no such user, or a 4xx not on the list", async () => {
     for (const error of [
+      new AuthApiError("no", 400, "some_new_code"),
+      new AuthApiError("no", 400, undefined),
+      new AuthApiError("no", 403, "toString"),
+      new AuthApiError("no", 500, "not_admin"),
       new AuthApiError("no", 409, "conflict"),
       new AuthApiError("no", 422, "unexpected"),
       new AuthApiError("teapot", 418, "some_new_code"),

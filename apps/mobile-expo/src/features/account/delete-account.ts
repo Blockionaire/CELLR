@@ -1,3 +1,4 @@
+import { ERROR_HTTP_STATUS, type ErrorCode } from "@cellr/domain";
 import { ApiError } from "../../api/client";
 import type { SessionManager } from "../../auth/session";
 import { SessionEndedError, SignedOutError } from "../../auth/tokens";
@@ -15,7 +16,7 @@ import { SessionEndedError, SignedOutError } from "../../auth/tokens";
  * 2. DELETED (2xx): the whole device is wiped through the session manager, as a sign-out does (the Keychain item,
  *    every cleaner: the answers, the scan, the photo files, the image caches). The guard then shows the sign-in
  *    screen. Not `POST /auth/sign-out`: the server has ended this token's session already.
- * 3. REFUSED with a reason, before the sign-in was deleted: a known code on a 4xx answer (REFUSED_BEFORE): 409 only
+ * 3. REFUSED with a reason, before the sign-in was deleted: a known code with its own status (REFUSED_BEFORE): 409 only
  *    owner of a shared household, 422 the address, 403 switched off here, 429, and 409 ACCOUNT_NOT_DELETED, which the
  *    server sends only when Supabase Auth certainly refused to delete the sign-in (server/privileged/account.ts).
  *    Certain, the sign-in still exists. Shown in the server's words; the person may try again. Never a 5xx, whatever
@@ -66,11 +67,10 @@ const REFUSED_BEFORE = new Set([
   "ACCOUNT_NOT_DELETED",
 ]);
 
-/** Certain that the sign-in was not deleted: a refusal of (3), a known code on a 4xx answer other than 404. */
+/** Certain that the sign-in was not deleted: a refusal of (3), with exactly the status the contract gives its code. */
 export function certainlyRefused(error: unknown): boolean {
-  if (!(error instanceof ApiError) || error.status === null) return false;
-  const refusal = error.status >= 400 && error.status < 500 && error.status !== 404;
-  return refusal && REFUSED_BEFORE.has(error.code);
+  if (!(error instanceof ApiError) || !REFUSED_BEFORE.has(error.code)) return false;
+  return error.status === ERROR_HTTP_STATUS[error.code as ErrorCode];
 }
 
 export function createAccountDeletion(deps: {

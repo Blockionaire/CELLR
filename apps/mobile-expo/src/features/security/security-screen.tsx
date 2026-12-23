@@ -195,6 +195,12 @@ export function SecurityScreen({ runtime, userId }: { runtime: Runtime; userId: 
     return (
       <Screen edges={[]}>
         <Card>
+          {/* Offline since the change: the read after it failed too, and it may still have been saved. */}
+          {lostAt !== null ? (
+            <Text accessibilityLiveRegion="polite" tone="ink2" variant="small">
+              {t("mobile.security.pinScreen.lostChange")}
+            </Text>
+          ) : null}
           <Text>{t("mobile.security.pinScreen.loadFailed")}</Text>
           <Text tone="danger" variant="small">
             {t(apiErrorKey(status.error))}

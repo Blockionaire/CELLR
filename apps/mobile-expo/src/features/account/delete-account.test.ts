@@ -243,6 +243,7 @@ describe("deleting the account (App Store 5.1.1(v))", () => {
       new ApiError("NOT_FOUND", "Not found.", false, null, 404),
       new ApiError("CONFLICT", "Only owner.", false, null, 503), // a known code on a 5xx: not certain
       new ApiError("ACCOUNT_NOT_DELETED", "", true, null, 404),
+      new ApiError("ACCOUNT_NOT_DELETED", "", true, null, 408), // a known code with another status than its own
       new ApiError("ACCOUNT_NOT_DELETED", "", true), // no status: not an answer of the server
       new ApiError("PIN_INVALID", "Not on the list.", false, null, 422), // a code not on the list
       new ApiError("INTERNAL", "", false, null, 409), // a 4xx whose body this app could not read
