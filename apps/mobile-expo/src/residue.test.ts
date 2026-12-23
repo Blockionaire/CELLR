@@ -7,22 +7,28 @@ import {
   type Me,
   type RackView,
   type WineSummary,
+  type WishlistItem,
 } from "@cellr/domain";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import { fetchRacks } from "./api/bottles";
 import { fetchCellar, fetchHistory, fetchInsight, fetchMe, fetchVintage } from "./api/cellar";
 import { fetchHome, fetchReminders } from "./api/home";
+import { fetchJournal } from "./api/journal";
 import {
   cellarKey,
   historyKey,
   homeKey,
+  journalKey,
   meKey,
   pinKey,
   racksKey,
   remindersKey,
+  statsKey,
+  tasteKey,
   wineInsightKey,
   wineKey,
+  wishlistKey,
 } from "./api/keys";
 import { createApiClient, type Fetch } from "./api/client";
 import { createUnsureWithdrawals, unsureKey, wineConsentOf } from "./api/consent";
@@ -30,9 +36,13 @@ import { deleteHousehold, fetchHousehold, setActiveHousehold } from "./api/house
 import { deleteAccount } from "./api/me";
 import { withWriteFaults } from "./api/faults";
 import { createPlace, deletePlace, moveBottleTo, renamePlace } from "./api/places";
-import { dropOtherHouseholds, refreshAfterChange } from "./api/query-cache";
-import { createPersonRecovery } from "./auth/person-recovery";
+import { dropOtherHouseholds, refreshAfterChange, refreshKinds } from "./api/query-cache";
+import { createPersonRecovery, type PersonRecovery } from "./auth/person-recovery";
 import type { LocalPhoto } from "./api/scan";
+import { fetchStats } from "./api/stats";
+import { fetchTasteProfile, saveTastePreferences } from "./api/taste";
+import { fetchWishlist } from "./api/wishlist";
+import { createWrite } from "./api/write-runner";
 import { createPinSignIn } from "./auth/pin-sign-in";
 import { createSessionManager } from "./auth/session";
 import { createServerSignOut, signOut } from "./auth/sign-out";
@@ -47,6 +57,7 @@ import { createCellarWrites } from "./features/cellar/actions";
 import { createHouseholdChooser } from "./features/onboarding/household";
 import { createWriteRunner } from "./features/places/writes";
 import { createManualAdd } from "./features/add/manual";
+import { errorText } from "./features/cellar/errors";
 import { createConsentChanger } from "./features/consent/changes";
 import { createAiConsentGate, meReader, settleFromAnswers } from "./scan/consent-gate";
 import { fetchPinStatus, savePin } from "./features/security/api";
@@ -139,13 +150,18 @@ function launch(
   });
   const network = vi.fn<Fetch>((input, init) => server.fetch(input, init));
   const { fetch, faults } = withWriteFaults(network);
-  // As runtime.ts wires it: a refusal of the person header starts over for the verified person.
-  let recoverPerson: (refusedFor: string | null) => Promise<void> = async () => undefined;
+  // As runtime.ts wires it: a refusal of the person header starts over for the verified person, and every
+  // household write names the household the screens show, a refusal of it reading GET /me again (R-NAT-7).
+  let recoverPerson: PersonRecovery = Object.assign(async () => undefined, {
+    household: async () => undefined,
+  });
   const api = createApiClient({
     baseUrl: BASE,
     session,
     fetch,
     onPersonChanged: (userId) => void recoverPerson(userId),
+    expectedHousehold: () => scopeOf(session.getSnapshot().userId, queryClient).householdId,
+    onHouseholdChanged: () => void recoverPerson.household(),
   });
 
   let shot = 0;
@@ -1010,6 +1026,93 @@ describe("adding bottles (WP5): a scan or an add of household A never lands in h
     expect(app.scans.get()).toBeNull();
   });
 
+  // R-NAT-7: a switch made on the web or on another device, which the app has not heard of yet.
+  const activeIn = (app: ReturnType<typeof launch>) =>
+    app.queryClient.getQueryData<{ activeHouseholdId: string | null }>(meKey("user-a"))
+      ?.activeHouseholdId;
+
+  it("switched elsewhere: the scan's save is refused before anything, sent once, and the scan goes after GET /me", async () => {
+    const { app, server, a, second } = await aWithTwoHouseholds();
+    await app.scan.start("user-a", "camera");
+    expect(app.scans.get()?.result).not.toBeNull();
+    server.switchElsewhere("user-a", second);
+    const before = server.requests.length;
+    await app.scan.save();
+    await vi.waitFor(() => expect(app.scans.get()).toBeNull());
+    expect([...a.bottles, ...second.bottles]).toEqual([]);
+    expect(a.adds.size + second.adds.size).toBe(0); // no key recorded: refused before the add
+    const asked = server.requests.slice(before);
+    // the save named the household the scan began in; one GET /me follows; nothing is sent again by itself
+    expect(asked.map((r) => `${r.method} ${r.path}`)).toEqual(["POST /bottles", "GET /me"]);
+    expect(asked[0]!.household).toBe(a.id);
+    expect(asked[1]!.household).toBeNull();
+    expect(activeIn(app)).toBe(second.id);
+    expect(app.disk.files.size).toBe(0);
+  });
+
+  it("switched elsewhere: the photo upload is refused, nothing is read, and the scan goes after GET /me", async () => {
+    const { app, server, a, second } = await aWithTwoHouseholds();
+    server.switchElsewhere("user-a", second);
+    const before = server.requests.length;
+    await app.scan.start("user-a", "camera");
+    await vi.waitFor(() => expect(app.scans.get()).toBeNull());
+    const asked = server.requests.slice(before);
+    expect(asked.map((r) => `${r.method} ${r.path}`)).toEqual(["POST /scans", "GET /me"]);
+    expect(asked[0]!.household).toBe(a.id);
+    expect(app.disk.files.size).toBe(0);
+    expect(activeIn(app)).toBe(second.id);
+  });
+
+  it("switched elsewhere: an add by hand is refused with its own sentence, kept to try again, never resent; the next names the new household", async () => {
+    const { app, server, a, second } = await aWithTwoHouseholds();
+    const add = createManualAdd({
+      api: app.api,
+      newKey: () => "20000000-0000-4000-8000-000000000002",
+      current: () => app.session.getSnapshot().userId === "user-a",
+    });
+    add.chooseWine({ kind: "existing", wine: WINE_A });
+    server.switchElsewhere("user-a", second);
+    const before = server.requests.length;
+    const details = { year: 2019, quantity: 2, priceCents: 1500, purchasedAt: null };
+    expect(await add.save(details, null)).toBe("failed");
+    expect(errorText(add.get().error)).toEqual({ key: "HOUSEHOLD_CHANGED" });
+    expect(add.get().uncertain).toBe(false); // certain: nothing was done
+    expect(add.get().wine).not.toBeNull(); // what was chosen stays
+    await vi.waitFor(() => expect(activeIn(app)).toBe(second.id));
+    expect(server.requests.slice(before).map((r) => `${r.method} ${r.path}`)).toEqual([
+      "POST /bottles",
+      "GET /me",
+    ]);
+    expect([...a.bottles, ...second.bottles]).toEqual([]);
+    // the next write is meant for the household now shown
+    await createPlace(app.api, { label: "Rack two", kind: "rack", rows: 1, cols: 1 });
+    expect(server.requests.at(-1)).toMatchObject({ path: "/storage", household: second.id });
+  });
+
+  it("a switch on purpose names no household, and the next write names the new one", async () => {
+    const { app, server, second } = await aWithTwoHouseholds();
+    server.belongTo("user-a", second);
+    const me = await setActiveHousehold(app.api, second.id);
+    expect(server.requests.at(-1)).toMatchObject({ path: "/households/active", household: null });
+    afterSwitch(app.queryClient, "user-a", me);
+    await createPlace(app.api, { label: "New rack", kind: "rack", rows: 1, cols: 1 });
+    expect(server.requests.at(-1)).toMatchObject({ path: "/storage", household: second.id });
+  });
+
+  it("no household yet (onboarding): nothing is named, and nothing is refused for it", async () => {
+    const w = world();
+    w.server.person("user-n", "access-n");
+    const app = launch(w.server, fakeStorage());
+    await app.session.restore();
+    await app.session.adopt(tokens(5, { accessToken: "access-n", userId: "user-n" }));
+    await app.queryClient.fetchQuery({
+      queryKey: meKey("user-n"),
+      queryFn: () => fetchMe(app.api),
+    });
+    await app.api.post("/households", { name: "Mine" }).catch(() => undefined);
+    for (const r of w.server.requests) expect(r.household).toBeNull();
+  });
+
   it("an add by hand whose answer comes after A signed out and B signed in lands nowhere", async () => {
     const w = world();
     const app = launch(w.server, fakeStorage());
@@ -1189,6 +1292,171 @@ describe("profile (WP8): another household, and deleting the account, leave noth
         ? `blocked by ${values?.households}`
         : key) as never;
     expect(deletionMessage(t, outcome, plan.blocking)).toBe("blocked by Household A");
+  });
+});
+
+describe("the wishlist, my ratings, the taste profile and Insights: nothing of A's after a sign-out, a switch or a late write", () => {
+  const WISH: Omit<WishlistItem, "inCellar"> = {
+    id: "wish-of-a",
+    wineId: WINE_A.id,
+    producer: WINE_A.producer,
+    wineName: WINE_A.name,
+    type: "red",
+    region: null,
+    countryCode: "FR",
+    year: 2016,
+    note: "Voor opa A",
+    maxPriceCents: 4000,
+    addedAt: "2026-12-20T10:00:00.000Z",
+  };
+  const TASTE = {
+    wineFocus: "red",
+    body: 4,
+    tannin: 5,
+    sweetness: 1,
+    acidity: null,
+    onboarded: true,
+  } as const;
+
+  /** What the four screens load, each under its own key. */
+  async function openAll(app: ReturnType<typeof launch>, userId: string) {
+    const me = await app.queryClient.fetchQuery({
+      queryKey: meKey(userId),
+      queryFn: () => fetchMe(app.api),
+      staleTime: 0,
+    });
+    const h = me.activeHouseholdId!;
+    const read = <T>(queryKey: readonly unknown[], queryFn: () => Promise<T>) =>
+      app.queryClient.fetchQuery({ queryKey, queryFn });
+    return {
+      householdId: h,
+      wishlist: await read(wishlistKey(userId, h), () => fetchWishlist(app.api)),
+      journal: await read(journalKey(userId, h), () => fetchJournal(app.api)),
+      taste: await read(tasteKey(userId, h), () => fetchTasteProfile(app.api)),
+      stats: await read(statsKey(userId, h), () => fetchStats(app.api)),
+    };
+  }
+
+  async function aWithEverything() {
+    const w = world();
+    w.a.bottles.push({
+      id: "bottle-opened",
+      wineId: WINE_A.id,
+      year: 2015,
+      imageId: null,
+      locationId: null,
+      row: null,
+      col: null,
+      status: "opened",
+      openedAt: "2026-12-02T20:00:00Z",
+    });
+    w.a.tastings.push({
+      userId: "user-a",
+      bottleId: "bottle-opened",
+      score: 9,
+      descriptors: [],
+      note: "Geheim van A",
+    });
+    w.server.tastes.set("user-a", TASTE);
+    w.a.wishes.push(WISH);
+    const app = launch(w.server, fakeStorage());
+    await app.session.restore();
+    await app.session.adopt(tokens(1));
+    const all = await openAll(app, "user-a");
+    expect(all.wishlist.items).toHaveLength(1);
+    expect(all.journal.entries).toHaveLength(1);
+    expect(all.taste.preferences.tannin).toBe(5);
+    expect(all.stats.openedCount).toBe(1);
+    expect(everything(app)).toMatch(/Geheim van A/);
+    return { ...w, app };
+  }
+
+  it("a sign-out leaves nothing, and B's four screens are B's", async () => {
+    const { app, a } = await aWithEverything();
+    await app.signOut();
+    expect(app.queryClient.getQueryCache().getAll()).toEqual([]);
+
+    await app.session.adopt(tokens(9, { accessToken: "access-b", userId: "user-b" }));
+    const b = await openAll(app, "user-b");
+    expect(b.wishlist.items).toEqual([]);
+    expect(b.journal.entries).toEqual([]);
+    expect(b.taste.preferences.tannin).toBeNull();
+    expect(b.stats.openedCount).toBe(0);
+    const held = everything(app);
+    for (const trace of ["Voor opa A", "Geheim van A", "Cuvée Alpha", a.id, "user-a"])
+      expect(held).not.toContain(trace);
+  });
+
+  it("another person of the same household sees the shared wishlist, never A's ratings or taste", async () => {
+    const { app, server, a } = await aWithEverything();
+    server.member("user-c", a, "access-c");
+    await app.signOut();
+    await app.session.adopt(tokens(9, { accessToken: "access-c", userId: "user-c" }));
+    const c = await openAll(app, "user-c");
+    expect(c.wishlist.items).toHaveLength(1);
+    expect(c.journal.entries).toEqual([]);
+    expect(c.taste.overview.tastings).toBe(0);
+    expect(c.taste.preferences.tannin).toBeNull();
+    expect(everything(app)).not.toContain("Geheim van A");
+  });
+
+  it("another household: the answers of the first one go before the new one is shown", async () => {
+    const { app, server, a } = await aWithEverything();
+    const second = server.household("Household A, the second", []);
+    server.member("user-a", second, "access-1");
+    const there = await openAll(app, "user-a");
+    expect(there.householdId).toBe(second.id);
+    // The taste answers are the person's, in every household; what was tasted, wished and counted is not.
+    expect(there.taste.preferences).toMatchObject({ body: 4, tannin: 5 });
+    expect(there.taste.overview.tastings).toBe(0);
+    expect(there.journal.entries).toEqual([]);
+    expect(there.wishlist.items).toEqual([]);
+    dropOtherHouseholds(app.queryClient, "user-a", second.id); // what the root layout does
+    for (const key of [wishlistKey, journalKey, tasteKey, statsKey]) {
+      expect(app.queryClient.getQueryData(key("user-a", a.id))).toBeUndefined();
+      expect(app.queryClient.getQueryData(key("user-a", second.id))).toBeDefined();
+    }
+  });
+
+  it("taste answers changed in the second household are the first one's too, and are fetched again there", async () => {
+    const { app, server, a } = await aWithEverything();
+    const second = server.household("Household A, the second", []);
+    server.member("user-a", second, "access-1");
+    await openAll(app, "user-a");
+    await saveTastePreferences(app.api, { ...TASTE, body: 2 });
+    await refreshKinds(app.queryClient, "user-a", ["taste"]);
+    expect(app.queryClient.getQueryState(tasteKey("user-a", a.id))?.isInvalidated).toBe(true);
+    server.member("user-a", a, "access-1");
+    expect((await fetchTasteProfile(app.api)).preferences.body).toBe(2);
+  });
+
+  it("a bottle saved, opened or tasted refreshes all four (AFTER_BOTTLE_CHANGE)", async () => {
+    const { app, a } = await aWithEverything();
+    await refreshAfterChange(app.queryClient, "user-a");
+    for (const key of [wishlistKey, journalKey, tasteKey, statsKey])
+      expect(app.queryClient.getQueryState(key("user-a", a.id))?.isInvalidated).toBe(true);
+  });
+
+  it("taste answers saved by A whose answer comes after B signed in show and store nothing", async () => {
+    const { app, server } = await aWithEverything();
+    const answered = deferred<void>();
+    app.network.mockImplementationOnce(async (input, init) => {
+      const response = await server.fetch(input, init);
+      await answered.promise;
+      return response;
+    });
+    const write = createWrite({
+      refresh: () => refreshKinds(app.queryClient, "user-a", ["taste"]),
+    });
+    const late = write.run(() => saveTastePreferences(app.api, { ...TASTE, body: 2 }));
+    await settle();
+    await app.signOut();
+    await app.session.adopt(tokens(9, { accessToken: "access-b", userId: "user-b" }));
+    answered.resolve();
+    expect(await late).toEqual({ status: "dropped" });
+    expect(write.state()).toEqual({ status: "idle" });
+    await openAll(app, "user-b");
+    expect(everything(app)).not.toContain("user-a");
   });
 });
 

@@ -980,6 +980,7 @@
     "CONSENT_REQUIRED": "Hiervoor is de AI nodig, en daarvoor eerst je toestemming. Je kunt die geven, of verder zonder.",
     "PERSON_CHANGED": "Je bent nu als iemand anders ingelogd. Bekijk je keuze over de AI opnieuw.",
     "ACCOUNT_NOT_DELETED": "Je account bestaat nog: verwijderen lukte deze keer niet. Probeer het opnieuw.",
+    "HOUSEHOLD_CHANGED": "Je actieve huishouden is gewisseld, dus dit is daarin niet opgeslagen: kijk of je in het goede zit.",
     "INTERNAL": "Er ging iets mis aan onze kant. Probeer opnieuw.",
     "known": {
       "otpCode": "Vul de 6-cijferige code uit je e-mail in.",
@@ -1887,6 +1888,7 @@
     "countries": "Landen",
     "regions": "Regio's",
     "decades": "Jaargangen",
+    "before1960": "Vóór 1960",
     "producers": "Meeste flessen van",
     "unknown": "Onbekend",
     "drinkTitle": "Wanneer drinken",

@@ -312,6 +312,43 @@ export function buildTasteProfile(
 export const scalesFor = (focus: WineFocus | null): TasteScale[] =>
   focus === "white_rose" ? ["body", "sweetness", "acidity"] : [...TASTE_SCALES];
 
+/** The scales a tab of the profile shows: tannin says little about white, rosé or sparkling wine. */
+export const scalesOn = (tab: "overview" | WineType): TasteScale[] =>
+  tab === "overview" || tab === "red" || tab === "orange"
+    ? [...TASTE_SCALES]
+    : TASTE_SCALES.filter((s) => s !== "tannin");
+
+/**
+ * The answers as they are saved: tannin is not asked of someone who mostly drinks white or rosé, and what is not
+ * asked is not kept. Saving (or skipping) also ends the offer of the short onboarding.
+ */
+export const tasteAnswers = (
+  answers: Omit<TastePreferences, "onboarded">,
+): SaveTastePreferences => ({
+  wineFocus: answers.wineFocus,
+  body: answers.body,
+  tannin: scalesFor(answers.wineFocus).includes("tannin") ? answers.tannin : null,
+  sweetness: answers.sweetness,
+  acidity: answers.acidity,
+  onboarded: true,
+});
+
+/**
+ * Where a value of 1 to 5 sits on a gauge's half circle of radius `r` around (60, 60), from the left end to the
+ * right one (a box of 120 by 70).
+ */
+export function gaugePoint(value: number, r: number): { x: number; y: number } {
+  const angle = Math.PI - ((Math.min(5, Math.max(1, value)) - 1) / 4) * Math.PI;
+  return { x: 60 + r * Math.cos(angle), y: 60 - r * Math.sin(angle) };
+}
+
+/** The gauge's arc from one value to another, as an SVG path. */
+export function gaugeArc(from: number, to: number, r: number): string {
+  const a = gaugePoint(from, r);
+  const b = gaugePoint(to, r);
+  return `M ${a.x} ${a.y} A ${r} ${r} 0 0 1 ${b.x} ${b.y}`;
+}
+
 /** The short onboarding is offered while the person has said nothing yet and has tasted little. */
 export const offerTasteOnboarding = (view: Pick<TasteProfileView, "preferences" | "overview">) =>
   !view.preferences.onboarded && view.overview.winesRated < MIN_FAVOURITE_WINES;
