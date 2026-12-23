@@ -9,6 +9,9 @@ import {
 } from "@cellr/domain";
 import { refusedForConsent } from "@/server/ai/consent";
 import type { GenerateObjectRequest, LlmProvider } from "@/server/ai/types";
+import { scanGateIn } from "@/lib/scan-bulk-gate";
+import { createScanSessionService } from "@/server/scan-sessions/service";
+import type { ScanSessionRepository } from "@/server/scan-sessions/repository";
 import type { Confirmation } from "./repository";
 import { createScanService, type ScanDeps } from "./service";
 
@@ -343,7 +346,43 @@ describe("scanning a label", () => {
     expect(state.requests).toHaveLength(0);
     expect(state.spent).toBe(0);
     expect(state.usage).toHaveLength(0);
-    expect(paths).not.toContain("model");
+    expect(paths).toEqual(["refused"]);
+  });
+
+  it("in a batch, three refusals for want of consent use up none of the photo's 3 readings: agreed, it is read", async () => {
+    const options: NonNullable<Parameters<typeof setup>[0]> = { consent: "no" };
+    const { service, state } = setup(options);
+    // the batch as the database keeps it (migration 0068): a reading counts unless it is given back ("void")
+    const counted = { readings: 0 };
+    const repo = {
+      note: async () => (counted.readings >= 3 ? "too_many" : (counted.readings++, "ok")),
+      record: async (_key: unknown, _item: string, kind: string) => {
+        if (kind === "void") counted.readings--;
+        return true;
+      },
+    } as unknown as ScanSessionRepository;
+    const batch = createScanSessionService({
+      repo,
+      gate: scanGateIn({}),
+      userId: "me",
+      householdId: async () => "h1",
+    });
+    const reading = {
+      sessionId: "0e9f6f0a-6f5c-4d55-9a0b-5a1d2c3b4e5f",
+      item: "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+    };
+    const read = () => batch.reading(reading, (mark) => service.scan({ photo, onPath: mark }));
+
+    for (let i = 0; i < 3; i++)
+      expect(await read()).toMatchObject({ outcome: "unread", reason: "consent" });
+    expect(counted.readings).toBe(0);
+    expect(state.requests).toHaveLength(0);
+
+    options.consent = undefined; // the person agrees
+    const result = await read();
+    expect(result).not.toMatchObject({ outcome: "unread" });
+    expect(state.requests).toHaveLength(1);
+    expect(counted.readings).toBe(1);
   });
 
   it("a withdrawal between the early check and the attempt: still nothing sent or recorded", async () => {
