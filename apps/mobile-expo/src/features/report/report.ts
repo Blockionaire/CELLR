@@ -40,7 +40,7 @@ export function canReport(target: Pick<ReportTarget, "authorId">, myUserId: stri
  * line, so the team can find the item. A value that is not a plain id is left out rather than sent.
  */
 export function reportFeedback(target: ReportTarget): SubmitFeedback {
-  const fields: Array<[string, string | null | undefined]> = [
+  const fields: [string, string | null | undefined][] = [
     ["kind", target.kind],
     ["id", target.id],
     ["author", target.authorId],

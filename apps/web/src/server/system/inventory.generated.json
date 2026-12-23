@@ -601,6 +601,9 @@
     "zod"
   ],
   "dataAccess": [
+    { "area": "server/account/", "table": "bottle_images" },
+    { "area": "server/account/", "table": "bottles" },
+    { "area": "server/account/", "table": "wishlist_items" },
     { "area": "server/bottle-library/", "table": "account_points" },
     { "area": "server/bottle-library/", "table": "wine_bottle_art" },
     { "area": "server/bottle-library/", "table": "wines" },
@@ -642,6 +645,7 @@
     { "area": "server/privileged/", "table": "beta_feedback" },
     { "area": "server/privileged/", "table": "bottle_art_orphans" },
     { "area": "server/privileged/", "table": "bottle_images" },
+    { "area": "server/privileged/", "table": "bottle_photo_submissions" },
     { "area": "server/privileged/", "table": "catalog_learning" },
     { "area": "server/privileged/", "table": "drink_notices" },
     { "area": "server/privileged/", "table": "friendships" },
@@ -1042,6 +1046,9 @@
     { "from": "proxy.ts", "to": "lib/routes.ts" },
     { "from": "proxy.ts", "to": "lib/session-cookies.ts" },
     { "from": "proxy.ts", "to": "server/env.ts" },
+    { "from": "server/account/", "to": "server/context.ts" },
+    { "from": "server/account/", "to": "server/db/" },
+    { "from": "server/account/", "to": "server/images/" },
     { "from": "server/admin/", "to": "server/context.ts" },
     { "from": "server/admin/", "to": "server/env.ts" },
     { "from": "server/admin/", "to": "server/health/" },

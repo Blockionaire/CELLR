@@ -63,7 +63,7 @@ describe("sending a report", () => {
   const target = { kind: "photo" as const, id: "p-1", authorId: OTHER, householdId: HOUSEHOLD };
 
   it("posts it to the feedback endpoint and says it was sent", async () => {
-    const calls: Array<[string, unknown]> = [];
+    const calls: [string, unknown][] = [];
     const api = {
       post: async (path: string, body: unknown) => {
         calls.push([path, body]);
