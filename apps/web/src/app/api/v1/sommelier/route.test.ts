@@ -53,7 +53,7 @@ describe("POST /api/v1/sommelier", () => {
     const res = await post(question);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ...ANSWER, saved: null });
-    expect(res.headers.get("Cache-Control")).toBe("no-store");
+    expect(res.headers.get("Cache-Control")).toBe("private, no-store");
     expect(servicesFor).toHaveBeenCalledWith(ME);
     expect(ask).toHaveBeenCalledTimes(1);
     expect(ask.mock.calls[0]![0]).toEqual({

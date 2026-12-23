@@ -17,11 +17,18 @@ vi.mock("./context", async () => {
   };
 });
 
+// Whether this request wrote a session cookie (server/db/session-writes.ts); false unless a test says otherwise.
+const sessionWrite = vi.hoisted(() => ({ written: false }));
+vi.mock("./db/session-writes", () => ({
+  sessionWrittenThisRequest: async () => sessionWrite.written,
+}));
+
 import {
   authed,
   checkOrigin,
   created,
   errorResponse,
+  imageResponse,
   MAX_BODY_BYTES,
   open,
   readForm,
@@ -253,13 +260,60 @@ describe("error responses", () => {
   });
   it("are never cacheable", () => {
     expect(errorResponse(new DomainError("NOT_FOUND")).headers.get("cache-control")).toBe(
-      "no-store",
+      "private, no-store",
     );
   });
 });
 
 describe("route wrappers", () => {
   const ctxFor = (id = "abc") => ({ params: Promise.resolve({ id }) });
+
+  describe("an answer that carries a session cookie written in this request is never cached", () => {
+    const bytes = new Uint8Array([1, 2, 3]);
+    const image = authed<{ id: string }>(async () => imageResponse(bytes));
+    const get = () => image(new Request("https://cellr.test/x"), ctxFor());
+
+    it("an image without a cookie change keeps its private caching", async () => {
+      sessionWrite.written = false;
+      expect((await get()).headers.get("Cache-Control")).toBe(
+        "private, max-age=31536000, immutable",
+      );
+    });
+
+    it("the same image with a renewed session cookie is private, no-store", async () => {
+      sessionWrite.written = true;
+      try {
+        expect((await get()).headers.get("Cache-Control")).toBe("private, no-store");
+      } finally {
+        sessionWrite.written = false;
+      }
+    });
+
+    it("also a refusal, a sign-in route's answer and one whose headers cannot change", async () => {
+      sessionWrite.written = true;
+      try {
+        const refused = await authed<{ id: string }>(async () => {
+          throw new DomainError("NOT_FOUND");
+        })(new Request("https://cellr.test/x"), ctxFor());
+        expect(refused.status).toBe(404);
+        expect(refused.headers.get("Cache-Control")).toBe("private, no-store");
+        const signIn = await open<{ id: string }>(async () =>
+          Response.redirect("https://cellr.test/", 303),
+        )(new Request("https://cellr.test/x"), ctxFor());
+        expect(signIn.status).toBe(303);
+        expect(signIn.headers.get("location")).toBe("https://cellr.test/");
+        expect(signIn.headers.get("Cache-Control")).toBe("private, no-store");
+      } finally {
+        sessionWrite.written = false;
+      }
+    });
+
+    it("a picture that is never kept (an avatar, a household's own) is private, no-store", () => {
+      expect(imageResponse(bytes, { noStore: true }).headers.get("Cache-Control")).toBe(
+        "private, no-store",
+      );
+    });
+  });
 
   it("authed: returns JSON for plain results", async () => {
     const handler = authed<{ id: string }>(async ({ ctx, params }) => ({

@@ -348,7 +348,9 @@ TypeScript next to them and in `src/scan/`. The words are the web's (`scan`, `ad
   nowhere. No scan begins while the household is not known yet. The add-by-hand screen is keyed by person and
   household, so another one starts it again. What remains: the server adds to the household active on the server,
   and a switch made on the web is seen when the app fetches `GET /me` (the scanner and add screens ask it afresh
-  when they open). Between the two, the server alone knows; register risk R-NAT-7.
+  when they open). Between the two, the server alone knows; register risk R-NAT-7. Closing it needs a server
+  change that is described there and not built: an optional header naming the household the client expects, refused
+  with a 409 when it is not the active one.
 - **The AI consent hook (WP3).** One gate stands in front of every photo sent to be read:
   `aiConsentGate.beforeSendingPhoto(userId)` in `src/scan/consent-gate.ts`, asked by the flow before the files are
   read. It answers `"granted"` for now, so scanning is not blocked. WP3 replaces its body with the person's answer (a

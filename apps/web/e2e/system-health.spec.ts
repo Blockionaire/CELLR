@@ -58,7 +58,7 @@ test.describe("public endpoints and the boundary", () => {
     const res = await request.get("/api/health");
     expect(res.status()).toBe(200);
     expect(await res.json()).toEqual({ status: "ok" });
-    expect(res.headers()["cache-control"]).toBe("no-store");
+    expect(res.headers()["cache-control"]).toBe("private, no-store");
   });
 
   test("the probe round and readiness refuse anyone without their secret", async ({ request }) => {

@@ -1,4 +1,4 @@
-import type { HouseholdDetail, HouseholdMemberView, HouseholdSummary } from "@cellr/domain";
+import type { HouseholdDetail, HouseholdMemberView, HouseholdSummary, Me } from "@cellr/domain";
 import { describe, expect, it } from "vitest";
 import {
   appDevice,
@@ -11,6 +11,7 @@ import {
   householdNameMatches,
   leaveBlock,
   legalUrl,
+  needsSettling,
   versionLine,
 } from "./model";
 
@@ -164,5 +165,30 @@ describe("links and lines", () => {
   it("a feedback's device line names only the kind of device and that it is the app", () => {
     expect(appDevice(false)).toBe("iPhone · iOS app");
     expect(appDevice(true)).toBe("iPad · iOS app");
+  });
+});
+
+describe("needsSettling: a gone household whose settling may not have happened", () => {
+  const me = (activeHouseholdId: string | null, ids: string[]): Me => ({
+    userId: ME,
+    email: null,
+    displayName: "Joost",
+    avatarUrl: null,
+    locale: "en",
+    activeHouseholdId,
+    households: ids.map((id) => summary(id, "owner")),
+  });
+  it("is needed while the server names no active household but others remain", () => {
+    expect(needsSettling(me(null, ["b"]), "a")).toBe(true);
+  });
+  it("is needed while the gone household is still the active one", () => {
+    expect(needsSettling(me("a", ["a", "b"]), "a")).toBe(true);
+  });
+  it("is not needed once another household is active, or none is left (onboarding follows)", () => {
+    expect(needsSettling(me("b", ["b"]), "a")).toBe(false);
+    expect(needsSettling(me(null, []), "a")).toBe(false);
+  });
+  it("is not decided without an answer of GET /me", () => {
+    expect(needsSettling(undefined, "a")).toBe(false);
   });
 });
