@@ -42,4 +42,54 @@ describe("the photo file registry", () => {
     disk.failing.delete = true;
     await expect(registry.wipe()).rejects.toThrow("2 photo file(s) were not deleted");
   });
+
+  describe("at every start: what a killed launch left behind", () => {
+    const LEFT = "file:///c/ImagePicker/left.jpg";
+    const LOOSE = "file:///c/loose.jpeg";
+    const KEPT = "file:///c/ImageManipulator/kept.jpg";
+    const NOW = "file:///c/ImageManipulator/now.jpg";
+
+    it("deletes it in the background, but never a file of this launch or one a keeper still wants", async () => {
+      const disk = fakeFiles([LEFT, LOOSE, KEPT, NOW, "file:///c/cellr-cleaned"]);
+      const registry = createPhotoFileRegistry(disk.fs);
+      registry.keep(() => [KEPT]);
+      registry.add(NOW); // registered by this launch (a photo taken at once)
+      const sweeping = registry.sweep();
+      // the start goes on: nothing is deleted before the app has had its turn
+      expect(disk.files.size).toBe(5);
+      const later = "file:///c/ImagePicker/later.jpg";
+      disk.files.add(later); // a photo of this launch, made after the list was taken
+      await sweeping;
+      expect([...disk.files].sort()).toEqual([KEPT, NOW, "file:///c/cellr-cleaned", later].sort());
+      expect(registry.pending()).toEqual([NOW]);
+    });
+
+    it("a keeper is asked right before each file, and one that cannot say keeps everything", async () => {
+      const disk = fakeFiles([LEFT, KEPT]);
+      const registry = createPhotoFileRegistry(disk.fs);
+      const stop = registry.keep(() => {
+        throw new Error("not ready");
+      });
+      await registry.sweep();
+      expect(disk.files.size).toBe(2);
+      stop();
+      await registry.sweep();
+      expect(disk.files.size).toBe(0);
+    });
+
+    it("fails without a word, and the next start tries again", async () => {
+      const disk = fakeFiles([LEFT]);
+      const registry = createPhotoFileRegistry(disk.fs);
+      disk.failing.list = true;
+      await expect(registry.sweep()).resolves.toBeUndefined();
+      disk.failing.list = false;
+      disk.failing.delete = true;
+      await expect(registry.sweep()).resolves.toBeUndefined();
+      expect([...disk.files]).toEqual([LEFT]);
+      // the next start
+      disk.failing.delete = false;
+      await createPhotoFileRegistry(disk.fs).sweep();
+      expect(disk.files.size).toBe(0);
+    });
+  });
 });
