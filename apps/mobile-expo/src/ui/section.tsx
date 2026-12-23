@@ -1,0 +1,99 @@
+import type { ReactNode } from "react";
+import { View } from "react-native";
+import { Card } from "./card";
+import { Eyebrow, Text } from "./text";
+import { makeStyles } from "./theme";
+import { space } from "./tokens";
+
+export interface SectionProps {
+  title: string;
+  /** One quiet line under the title. */
+  description?: string;
+  /** One link or button at the far end of the title ("See all"). */
+  action?: ReactNode;
+  /**
+   * - `plain`: the title over the content, set off from what is above by a hairline (a wine's page).
+   * - `card`: the same title and content in a card (Home).
+   * - `group`: a small title over a card of rows or controls, as iOS's grouped lists (Profile, a form).
+   */
+  variant?: "plain" | "card" | "group";
+  /** `danger` for the part that cannot be undone: the title in the danger colour. */
+  tone?: "default" | "danger";
+  children: ReactNode;
+}
+
+/**
+ * A titled part of a screen, the web's SectionHeader with its content. One title step everywhere: the serif at
+ * `title` (the screen's own title is `display` or `headline`, above it), or for a `group` the small caps line iOS
+ * gives a grouped list. The title is a heading for VoiceOver, so the rotor jumps from section to section.
+ */
+export function Section({
+  title,
+  description,
+  action,
+  variant = "plain",
+  tone = "default",
+  children,
+}: SectionProps) {
+  const styles = useStyles();
+  if (variant === "group")
+    return (
+      <View style={styles.group}>
+        <Eyebrow accessibilityRole="header" style={tone === "danger" ? styles.danger : null}>
+          {title}
+        </Eyebrow>
+        <Card>{children}</Card>
+        {description ? (
+          <Text tone="ink3" variant="caption">
+            {description}
+          </Text>
+        ) : null}
+      </View>
+    );
+  const header = (
+    <View style={styles.header}>
+      <View style={styles.fill}>
+        <Text
+          accessibilityRole="header"
+          serif
+          style={tone === "danger" ? styles.danger : null}
+          variant="title"
+        >
+          {title}
+        </Text>
+        {description ? (
+          <Text tone="ink2" variant="small">
+            {description}
+          </Text>
+        ) : null}
+      </View>
+      {action}
+    </View>
+  );
+  if (variant === "card")
+    return (
+      <Card>
+        {header}
+        <View>{children}</View>
+      </Card>
+    );
+  return (
+    <View style={styles.plain}>
+      {header}
+      {children}
+    </View>
+  );
+}
+
+const useStyles = makeStyles(({ colors }) => ({
+  fill: { flex: 1, gap: space.xxs },
+  header: { flexDirection: "row", alignItems: "center", gap: space.md, minHeight: 32 },
+  plain: {
+    gap: space.md,
+    paddingTop: space.xl,
+    borderTopWidth: 1,
+    borderTopColor: colors.hairline,
+  },
+  group: { gap: space.sm },
+  danger: { color: colors.danger },
+}));

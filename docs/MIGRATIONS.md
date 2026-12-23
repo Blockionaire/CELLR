@@ -464,17 +464,23 @@ reads and writes it.
 (Sommelier, #271). Number 0081 is retired and stays unused. `db push` applies every pending file in version order and
 cannot stop after one (§2), so 0082 is applied only once 0080 is on the target, and never together with 0083 or 0084.
 
-What 0082 changes: one new table, `public.ai_consents`, and one function, `public.set_ai_consent`. Nothing existing
-is altered, and it follows the rules of §2a–§2c:
+What 0082 changes: two new tables, `public.ai_consents` and `public.ai_consent_generation`, and two functions,
+`public.set_ai_consent` and `public.ai_consent_after_restore`. Nothing existing is altered, and it follows the rules of
+§2a–§2c:
 
 - one row per person and purpose (`wine`: wine recognition and wine information; `sommelier`): the consent text
   version, when it was given, when it was withdrawn, and a `revision` that every change moves on;
 - the person reads their own rows only; nobody else, household members included, reads them (it is not a column of
   `profiles`, which members read);
 - sessions cannot insert, update or delete them, nor call the function: the server records a consent or a withdrawal
-  with the service role, for the verified person only, through `set_ai_consent`, dated by the database. A consent is
-  kept only while the row is still at the revision the person saw (0: no row yet); a withdrawal is always kept and
-  moves the revision on, so a consent that arrives late or twice cannot undo it;
+  with the service role, for the verified person only, through `set_ai_consent`, dated by the database at the moment
+  of the write (a withdrawal never before the consent it ends, so it never fails on the order of two writes). A
+  consent is kept only while the row is still at the revision the person saw (0: no row yet) and the database is
+  still in the generation they saw it in; a withdrawal is always kept and moves the revision on, so a consent that
+  arrives late or twice cannot undo it;
+- `ai_consent_generation` holds one random value that every signed-in person may read and no role of the app may
+  change. `ai_consent_after_restore()`, which only the database owner may run, replaces it and withdraws every
+  consent still given: the step of [BACKUP-RECOVERY.md §7.6](BACKUP-RECOVERY.md) after a restore;
 - they go with the account (`on delete cascade`), and creating the table waits at most 5 seconds for its lock.
 
 **Order against the app: either way is safe for this pull request; the migration first is the usual order (§2).**

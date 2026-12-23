@@ -38,6 +38,8 @@ export interface HouseholdRepository {
   updateProfile(userId: string, patch: ProfilePatch): Promise<ProfileRow | null>;
   /** My AI consents, one per purpose asked (RLS: my own rows only); none before their database step. */
   getAiConsents(userId: string): Promise<AiConsentRecord[]>;
+  /** The consent generation every consent is read in (0082); null before that database step. */
+  getAiConsentGeneration(): Promise<string | null>;
   /** The caller's households (RLS filters to memberships). */
   listHouseholds(): Promise<HouseholdRow[]>;
   /** Members of the given households (RLS: only households the caller belongs to). */

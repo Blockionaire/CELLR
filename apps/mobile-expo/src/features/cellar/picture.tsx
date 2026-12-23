@@ -2,13 +2,13 @@ import { formatVintage, type BottleArtRef, type ImageRef, type WineType } from "
 import { Image } from "expo-image";
 import { useState } from "react";
 import { View, type StyleProp, type ViewStyle } from "react-native";
+import { tintOf } from "../../ui/bottle";
 import { Icon } from "../../ui/icon";
 import { useReducedMotion } from "../../ui/motion";
 import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { radii } from "../../ui/tokens";
 import { pictureSource } from "./image-source";
-import { tintOf } from "./parts";
 
 export interface PictureWine {
   type: WineType;

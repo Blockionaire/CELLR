@@ -1,7 +1,17 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { durations, fonts, maison, noir, radii, spacing, typeScale, wineTints } from "./tokens";
+import {
+  durations,
+  fonts,
+  labelPaper,
+  maison,
+  noir,
+  radii,
+  spacing,
+  typeScale,
+  wineTints,
+} from "./tokens";
 
 /**
  * The app's tokens against the web's stylesheet, value by value: a colour, radius, space, size or duration changed on
@@ -107,5 +117,13 @@ describe("the design tokens match the web's stylesheet", () => {
     expect(declaration("font-display")).toContain('"Instrument Serif"');
     expect(fonts.sans).toMatch(/^Geist_/);
     expect(fonts.display).toMatch(/^InstrumentSerif_/);
+  });
+
+  it("prints a bottle's label in the web's paper and ink", () => {
+    const glyph = readFileSync(join(WEB, "..", "ui", "bottle-glyph.tsx"), "utf8");
+    const constant = (name: string) =>
+      new RegExp(`const ${name} = "(#[0-9a-fA-F]{6})"`).exec(glyph)?.[1] ?? "missing";
+    expect(colour(labelPaper.paper)).toEqual(colour(constant("PAPER")));
+    expect(colour(labelPaper.ink)).toEqual(colour(constant("PAPER_INK")));
   });
 });

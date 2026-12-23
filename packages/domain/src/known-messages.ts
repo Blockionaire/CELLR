@@ -38,6 +38,8 @@ export const KNOWN_MESSAGES = {
   "Your choice about the AI changed in the meantime. Look at it again and choose.":
     "aiConsentMoved",
   "Your choice about the AI can't be saved yet.": "aiConsentNotYet",
+  "You are signed in as someone else now. Look at your choice about the AI again.":
+    "aiConsentOtherPerson",
   "Ratings go in tenths of a star.": "ratingTenths",
   "Links, web or e-mail addresses are not allowed, and a review is at most 1500 characters. If you meant an abbreviation, put a space after the full stop.":
     "reviewInvalid",

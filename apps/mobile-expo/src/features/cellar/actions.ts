@@ -46,11 +46,15 @@ export function createCellarWrites(deps: {
   const { api, queryClient, userId } = deps;
   const refresh = () => refreshAfterChange(queryClient, userId);
 
-  /** The write, then the refresh, both within the session generation the write started in. */
+  /**
+   * The write, then the refresh, both within the session generation the write started in. A refresh that fails is
+   * not the write failing (api/write-runner.ts, rule 5): the write went through, and saying otherwise would have the
+   * person try again a write that is done.
+   */
   async function changed<T>(write: () => Promise<T>): Promise<T> {
     const generation = api.generation();
     const result = await write();
-    if (api.generation() === generation) await refresh();
+    if (api.generation() === generation) await refresh().catch(() => undefined);
     return result;
   }
 

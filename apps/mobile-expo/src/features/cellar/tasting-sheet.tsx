@@ -10,16 +10,11 @@ import { checkText } from "./errors";
 import { tastingFormOf, tastingInput, type TastingForm } from "./forms";
 import { useWrite } from "./hooks";
 import { toggle } from "./list";
-import {
-  Chip,
-  ChipGroup,
-  Field,
-  Notice,
-  Sheet,
-  StarsInput,
-  useErrorText,
-  wordError,
-} from "./parts";
+import { StarsInput, useErrorText, wordError } from "./parts";
+import { Chip, ChipGroup } from "../../ui/chip";
+import { Field } from "../../ui/field";
+import { Sheet } from "../../ui/sheet";
+import { Notice } from "../../ui/states";
 
 /**
  * "HOW WAS IT?", as the web's sheet (apps/web/src/features/cellar/rate-sheet.tsx): stars, a few words, a note; saved
@@ -113,9 +108,8 @@ export function TastingSheet({
         label={t("noteLabel")}
         maxLength={MAX_NOTE_LENGTH}
         multiline
-        onChangeText={(note) => setForm((f) => ({ ...f, note }))}
+        onChange={(note) => setForm((f) => ({ ...f, note }))}
         placeholder={t("notePlaceholder")}
-        textAlignVertical="top"
         value={form.note}
       />
 

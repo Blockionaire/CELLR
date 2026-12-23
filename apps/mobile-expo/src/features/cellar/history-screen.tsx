@@ -20,7 +20,9 @@ import { makeStyles, useTheme } from "../../ui/theme";
 import { MIN_TOUCH, space, spacing } from "../../ui/tokens";
 import { byMonth, dayLabel } from "./history";
 import { useCellarContext, useWrite, type CellarContext } from "./hooks";
-import { Notice, tintOf, useErrorText } from "./parts";
+import { tintOf } from "../../ui/bottle";
+import { Notice } from "../../ui/states";
+import { useErrorText } from "./parts";
 
 /**
  * HISTORY (WP4): `GET /api/v1/cellar/history`, every bottle that left the cellar (opened, given away, removed), by
