@@ -1,5 +1,6 @@
 import { randomUUID } from "expo-crypto";
 import { createApiClient, type ApiClient, type Fetch } from "./api/client";
+import { createUnsureWithdrawals, type UnsureWithdrawals } from "./api/consent";
 import { withWriteFaults, type WriteFaults } from "./api/faults";
 import { queryClient, refreshAfterChange } from "./api/query-cache";
 import { wipeKeychainOnFreshInstall } from "./auth/install-marker";
@@ -13,7 +14,7 @@ import { imageCache } from "./device/image-cache";
 import { cleanedMarkerFile, installMarkerFile } from "./device/install-marker-file";
 import { photoFileSystem } from "./device/photo-file-system";
 import { keychainStorage } from "./device/secure-storage";
-import { aiConsentGate } from "./scan/consent-gate";
+import { createAiConsentGate, meReader } from "./scan/consent-gate";
 import { createScanFlow, type ScanFlow } from "./scan/flow";
 import { createPhotoFileRegistry } from "./scan/photo-files";
 import { bindScanToScope, scopeOf } from "./scan/scope";
@@ -31,6 +32,8 @@ export interface Runtime {
   api: ApiClient;
   scans: ScanStore;
   scan: ScanFlow;
+  /** Withdrawals of AI consent that got no answer, per person (api/consent.ts): until settled, no photo goes. */
+  unsureWithdrawals: UnsureWithdrawals;
   /** The debug switch "drop the next write's answer" (protocol T6): development builds only, else null. */
   faults: WriteFaults | null;
   signOut(): Promise<SignOutResult>;
@@ -67,6 +70,7 @@ export function createRuntime(config: AppConfig): Runtime {
     fetch: debug?.fetch ?? platformFetch,
   });
   const endServerSession = createServerSignOut({ baseUrl: config.apiBaseUrl });
+  const unsureWithdrawals = createUnsureWithdrawals();
   const scan = createScanFlow({
     api,
     store: scans,
@@ -76,8 +80,15 @@ export function createRuntime(config: AppConfig): Runtime {
     currentUser: () => session.getSnapshot().userId,
     // A scan belongs to the household active when it began (scan/scope.ts): never saved in another one.
     currentHousehold: () => scopeOf(session.getSnapshot().userId, queryClient).householdId,
-    // The one gate before a label photo is sent to be read (WP3 switches consent on there).
-    consent: aiConsentGate,
+    // The one gate before a label photo is sent to be read: a current AI consent, read afresh every time (WP3).
+    consent: createAiConsentGate({
+      readMe: meReader({
+        api,
+        client: queryClient,
+        currentUser: () => session.getSnapshot().userId,
+      }),
+      unsure: unsureWithdrawals,
+    }),
     // A saved or placed bottle changes the cellar and the places, also when it lands after the scanner was left.
     changed: (userId) => void refreshAfterChange(queryClient, userId),
   });
@@ -101,6 +112,7 @@ export function createRuntime(config: AppConfig): Runtime {
     api,
     scans,
     scan,
+    unsureWithdrawals,
     faults: debug?.faults ?? null,
     signOut: () => signOut({ session, endServerSession }),
   };

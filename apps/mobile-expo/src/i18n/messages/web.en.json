@@ -72,6 +72,40 @@
     "recordNotice": "These details come from {provider}, an external source that CELLR has not verified. Check them before you continue; the wine is added as your own.",
     "spotChoose": "Choose an exact spot"
   },
+  "aiConsent": {
+    "wine": {
+      "version": "wine-2026-12-22",
+      "name": "Wine recognition and wine information",
+      "title": "Let the AI help with your wines?",
+      "intro": "To read a label, recognise a bottle in a shop, write a wine profile or estimate what a bottle is worth, CELLR sends this to OpenAI, the AI company it works with:",
+      "sent1": "the label photo you take or choose for a scan",
+      "sent2": "the photo of a bottle you take in a shop, for a purchase check",
+      "sent3": "for a wine profile or a value estimate: the wine’s producer, name, vintage, type, region, country and appellation and your currency, and for a profile only your household sees, what your household paid on average per bottle",
+      "outro": "For a profile and a value estimate OpenAI also searches the web. Your name and email address are not sent. Without this you can still fill wines in yourself, and label text this device reads goes only to CELLR."
+    },
+    "sommelier": {
+      "version": "sommelier-2026-12-22",
+      "name": "The Sommelier",
+      "title": "Let the AI answer as your Sommelier?",
+      "intro": "To answer you, the Sommelier sends this to OpenAI, the AI company CELLR works with:",
+      "sent1": "your question and the conversation so far",
+      "sent2": "your household’s cellar: the wines and vintages, how many bottles, ratings and favourites, where they are stored, when to drink them, and bottles kept for an occasion",
+      "sent3": "your taste, from your ratings and what you said you like, and what you add yourself, such as a budget, guests or a menu",
+      "outro": "No prices you paid are sent, and no name or email address unless you type it in a question. Without this the Sommelier still answers, straight from your cellar."
+    },
+    "allow": "Allow",
+    "decline": "Not now",
+    "saved": "Your choice is saved.",
+    "sectionTitle": "The AI",
+    "sectionBody": "Some features send data to OpenAI. You choose for each one, and you can change your mind at any time.",
+    "statusGiven": "Allowed since {date}.",
+    "statusNone": "Not chosen yet.",
+    "statusWithdrawn": "Not allowed.",
+    "statusOutdated": "The text has changed. Read it again and choose.",
+    "withdraw": "Withdraw",
+    "details": "What is sent",
+    "offNote": "Not allowed. You can allow it here, or carry on without it."
+  },
   "cellar": {
     "title": "Cellar",
     "summary": "{bottles, plural, one {# bottle} other {# bottles}} · {wines, plural, one {# wine} other {# wines}}",

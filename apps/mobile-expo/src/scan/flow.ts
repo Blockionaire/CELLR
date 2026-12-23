@@ -256,6 +256,10 @@ export function createScanFlow(deps: {
             // sends nothing.
             beforeSend: () => ensureCurrent(draft),
           });
+          // The server found no consent (withdrawn elsewhere meanwhile, say): nothing went to the AI. The photo is
+          // kept and the scanner asks, as when the gate said so; consent is read afresh before it asks.
+          if (result.outcome === "unread" && result.reason === "consent")
+            return { consentNeeded: true, readUncertain: false };
           const review = reviewOf(result);
           return {
             result,

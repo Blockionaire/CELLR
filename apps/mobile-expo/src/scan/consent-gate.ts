@@ -1,14 +1,22 @@
+import type { Me } from "@cellr/domain";
+import type { QueryClient } from "@tanstack/react-query";
+import { fetchMe } from "../api/cellar";
+import type { ApiClient } from "../api/client";
+import { mayReadLabels, settleUnsure, wineConsentOf, type UnsureWithdrawals } from "../api/consent";
+import { meKey } from "../api/keys";
+
 /**
  * THE AI CONSENT GATE: the one place that decides whether a label photo may be sent to be read
  * (docs/mobile/NATIVE-APP-PLAN.md §3, WP3; App Review guideline 5.1.2(i): ask before personal data goes to a
  * third-party AI). The scan flow asks it right before the photo's files are read for the upload (scan/flow.ts,
  * `read`), every time, also for "Try again" and "Read it again". When it answers "needed", nothing is read or sent:
- * the draft says `consentNeeded`, and the scanner leads to the consent screen (`/consent`).
+ * the draft says `consentNeeded`, the photo is kept, and the scanner asks (features/consent/consent-panel.tsx).
  *
- * Until WP3 is in, consent is not asked: every photo may be sent, and the scanner shows the web's own notice that
- * the photo goes to the AI partner (`scan.privacy`). To switch consent on, WP3 replaces `aiConsentGate` below (for
- * instance with one that reads `me.aiConsentAt` from the query cache, or asks `GET /me`), and the scanner's
- * "consent needed" state does the rest. Nothing else in the scanner changes.
+ * It reads `GET /me` afresh every time, for the person the photo is for, and lets the photo go only with a current
+ * consent for the purpose `wine` (api/consent.ts). Never asked, withdrawn, outdated, unreadable, an answer for someone
+ * else, or a withdrawal that got no answer: "needed". `GET /me` failing: the read fails (nothing is sent), and the
+ * scanner offers to try again. One exception: a server that does not send `aiConsent` at all does not know consent
+ * yet (before #294 is deployed); then photos go as before WP3, with the notice of where they go (`scan.privacy`).
  */
 
 export type ConsentAnswer = "granted" | "needed";
@@ -18,7 +26,41 @@ export interface AiConsentGate {
   beforeSendingPhoto(userId: string): ConsentAnswer | Promise<ConsentAnswer>;
 }
 
-/** Until WP3: consent is not asked yet, so every photo may be sent. */
-export const aiConsentGate: AiConsentGate = {
-  beforeSendingPhoto: () => "granted",
-};
+export function createAiConsentGate(deps: {
+  /** `GET /me` for this person, now; null when the session is no longer theirs. Throws when it cannot be read. */
+  readMe(userId: string): Promise<Me | null>;
+  unsure: UnsureWithdrawals;
+}): AiConsentGate {
+  return {
+    async beforeSendingPhoto(userId) {
+      const me = await deps.readMe(userId);
+      if (!me || me.userId !== userId) return "needed";
+      const consent = wineConsentOf(me);
+      settleUnsure(deps.unsure, userId, consent);
+      // a withdrawal that got no answer (also one sent while this read was on its way) wins over the answer
+      if (deps.unsure.has(userId)) return "needed";
+      return mayReadLabels(consent) ? "granted" : "needed";
+    },
+  };
+}
+
+/**
+ * `GET /me` now, for the gate: only while this person is signed in, and only an answer about them, from the session
+ * it was asked in (else null). The answer replaces the cached one, so every screen shows the consent as it is now.
+ */
+export function meReader(deps: {
+  api: ApiClient;
+  client: QueryClient;
+  currentUser: () => string | null;
+}): (userId: string) => Promise<Me | null> {
+  const { api, client, currentUser } = deps;
+  return async (userId) => {
+    if (currentUser() !== userId) return null;
+    const generation = api.generation();
+    const me = await fetchMe(api);
+    if (api.generation() !== generation || currentUser() !== userId || me.userId !== userId)
+      return null;
+    client.setQueryData(meKey(userId), me);
+    return me;
+  };
+}

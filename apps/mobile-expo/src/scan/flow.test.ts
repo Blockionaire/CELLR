@@ -1023,6 +1023,26 @@ describe("the one gate before a photo is sent to be read (AI consent, WP3)", () 
     expect(ctx.store.get()!.result?.outcome).toBe("found");
   });
 
+  it("the server's own refusal (reason consent) keeps the photo and asks, like the gate", async () => {
+    let refuse = true;
+    const ctx = setup((h) => {
+      h.scan = () =>
+        refuse
+          ? { outcome: "unread", facts: null, matches: [], reason: "consent", labelCorners: null }
+          : found();
+    });
+    await ctx.flow.start("user-a", "camera");
+    const draft = ctx.store.get()!;
+    expect(draft).toMatchObject({ result: null, consentNeeded: true, error: null });
+    expect(draft.readUncertain).toBe(false);
+    expect(ctx.disk.files.has(draft.photo.uri)).toBe(true);
+
+    refuse = false;
+    await ctx.flow.read();
+    expect(ctx.store.get()).toMatchObject({ consentNeeded: false });
+    expect(ctx.store.get()!.result?.outcome).toBe("found");
+  });
+
   it("a scan discarded while the gate was asking sends nothing", async () => {
     const asked = deferred<ConsentAnswer>();
     const ctx = setup(undefined, { consent: { beforeSendingPhoto: () => asked.promise } });

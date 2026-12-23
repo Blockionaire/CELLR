@@ -1,0 +1,209 @@
+import {
+  AI_CONSENT_VERSIONS,
+  aiConsentView,
+  aiConsentViews,
+  ERROR_MESSAGES,
+  UpdateProfileSchema,
+  type Me,
+} from "@cellr/domain";
+import { describe, expect, it, vi } from "vitest";
+import { SignedOutError } from "../auth/tokens";
+import webEn from "../i18n/messages/web.en.json";
+import webNl from "../i18n/messages/web.nl.json";
+import { ApiError, type ApiClient } from "./client";
+import {
+  appTooOld,
+  changeConsent,
+  consentChangeBody,
+  consentRefusal,
+  createUnsureWithdrawals,
+  mayReadLabels,
+  readConsentView,
+  settleUnsure,
+  wineConsentOf,
+} from "./consent";
+
+const ANN = "44444444-4444-4444-8444-444444444444";
+const BOB = "55555555-5555-4555-8555-555555555555";
+const VERSION = webEn.aiConsent.wine.version;
+
+const meWith = (aiConsent: unknown, userId = ANN): Me =>
+  ({
+    userId,
+    email: null,
+    displayName: "Ann",
+    avatarUrl: null,
+    locale: "en",
+    activeHouseholdId: null,
+    households: [],
+    ...(aiConsent === undefined ? {} : { aiConsent }),
+  }) as unknown as Me;
+
+const given = aiConsentViews([
+  {
+    purpose: "wine",
+    version: VERSION,
+    givenAt: "2026-12-22T10:00:00Z",
+    withdrawnAt: null,
+    revision: 1,
+  },
+]);
+
+describe("the text and its version come from the shared catalogue", () => {
+  it("both languages show the version the server asks for", () => {
+    expect(webEn.aiConsent.wine.version).toBe(AI_CONSENT_VERSIONS.wine);
+    expect(webNl.aiConsent.wine.version).toBe(AI_CONSENT_VERSIONS.wine);
+  });
+});
+
+describe("reading the consent in GET /me", () => {
+  it("reads every state the server makes", () => {
+    const none = wineConsentOf(meWith(aiConsentViews([])));
+    expect(none).toEqual({ kind: "known", view: aiConsentView("wine", null) });
+    expect(mayReadLabels(none)).toBe(false);
+    expect(mayReadLabels(wineConsentOf(meWith(given)))).toBe(true);
+    const withdrawn = aiConsentViews([
+      { purpose: "wine", version: VERSION, givenAt: "x", withdrawnAt: "y", revision: 2 },
+    ]);
+    expect(mayReadLabels(wineConsentOf(meWith(withdrawn)))).toBe(false);
+    const outdated = aiConsentViews([
+      { purpose: "wine", version: "wine-2020-01-01", givenAt: "x", withdrawnAt: null, revision: 1 },
+    ]);
+    const consent = wineConsentOf(meWith(outdated));
+    expect(consent.kind === "known" && consent.view.status).toBe("outdated");
+    expect(mayReadLabels(consent)).toBe(false);
+  });
+
+  it("a server that sends no aiConsent does not know consent yet: photos go as before", () => {
+    const consent = wineConsentOf(meWith(undefined));
+    expect(consent).toEqual({ kind: "unknown" });
+    expect(mayReadLabels(consent)).toBe(true);
+  });
+
+  it("anything else is unreadable, and nothing is sent", () => {
+    const bad: unknown[] = [
+      null,
+      "yes",
+      [],
+      {},
+      { wine: null },
+      { wine: { ...given.wine, current: "true" } },
+      { wine: { ...given.wine, status: "maybe" } },
+      { wine: { ...given.wine, revision: -1 } },
+      { wine: { ...given.wine, revision: 1.5 } },
+      { wine: { ...given.wine, requiredVersion: "" } },
+      { wine: { ...given.wine, givenAt: 3 } },
+      // current and status must agree
+      { wine: { ...given.wine, status: "withdrawn" } },
+      { wine: { ...given.wine, current: false } },
+      { wine: { ...given.wine, purpose: "sommelier" } },
+      // the Sommelier's consent is not the wine's
+      { sommelier: given.wine },
+    ];
+    for (const value of bad) {
+      const consent = wineConsentOf(meWith(value));
+      expect(consent, JSON.stringify(value)).toEqual({ kind: "unreadable" });
+      expect(mayReadLabels(consent)).toBe(false);
+    }
+    expect(readConsentView(given.wine, "wine")).toEqual(given.wine);
+  });
+
+  it("a text this app cannot show asks for an update", () => {
+    const view = aiConsentView("wine", null, "wine-2027-06-01");
+    expect(appTooOld(view, VERSION)).toBe(true);
+    expect(appTooOld(given.wine, VERSION)).toBe(false);
+  });
+});
+
+describe("changing it: PATCH /me with aiConsent alone, for the account the screen was shown to", () => {
+  function recordingApi(answer: Me, generation = 1) {
+    const patch = vi.fn(
+      async (_path: string, _body: unknown, options?: { beforeSend?: () => void }) => {
+        options?.beforeSend?.();
+        return answer;
+      },
+    );
+    return { patch, api: { patch, generation: () => generation } as unknown as ApiClient };
+  }
+
+  it("a grant names the version shown and the revision seen; a withdrawal names neither", async () => {
+    const r = recordingApi(meWith(given));
+    const audience = { userId: ANN, generation: 1, currentUser: () => ANN };
+    await changeConsent(r.api, { given: true, version: VERSION, revision: 0 }, audience);
+    await changeConsent(r.api, { given: false }, audience);
+    const bodies = r.patch.mock.calls.map(([path, body]) => [path, body]);
+    expect(bodies).toEqual([
+      ["/me", { aiConsent: { purpose: "wine", given: true, version: VERSION, revision: 0 } }],
+      ["/me", { aiConsent: { purpose: "wine", given: false } }],
+    ]);
+    for (const [, body] of bodies) expect(UpdateProfileSchema.safeParse(body).success).toBe(true);
+    // the request belongs to the session the consent was read in
+    expect(r.patch.mock.calls[0]![2]).toMatchObject({ generation: 1 });
+  });
+
+  it("is not sent when someone else is signed in now", async () => {
+    const r = recordingApi(meWith(given));
+    await expect(
+      changeConsent(
+        r.api,
+        { given: true, version: VERSION, revision: 0 },
+        { userId: ANN, generation: 1, currentUser: () => BOB },
+      ),
+    ).rejects.toBeInstanceOf(SignedOutError);
+  });
+
+  it("an answer about someone else is not taken", async () => {
+    const r = recordingApi(meWith(given, BOB));
+    await expect(
+      changeConsent(
+        r.api,
+        { given: false },
+        { userId: ANN, generation: 1, currentUser: () => ANN },
+      ),
+    ).rejects.toBeInstanceOf(SignedOutError);
+  });
+
+  it("the body is built in one place", () => {
+    expect(consentChangeBody({ given: false })).toEqual({
+      aiConsent: { purpose: "wine", given: false },
+    });
+  });
+});
+
+describe("refusals about consent", () => {
+  it("reads the server's sentences and the 403", () => {
+    const conflict = (message: string) => new ApiError("CONFLICT", message, false);
+    expect(
+      consentRefusal(conflict("The text about the AI has changed. Read it again and choose.")),
+    ).toBe("changed");
+    expect(
+      consentRefusal(
+        conflict("Your choice about the AI changed in the meantime. Look at it again and choose."),
+      ),
+    ).toBe("moved");
+    expect(consentRefusal(conflict("Your choice about the AI can't be saved yet."))).toBe("notYet");
+    expect(
+      consentRefusal(new ApiError("CONSENT_REQUIRED", ERROR_MESSAGES.CONSENT_REQUIRED, false)),
+    ).toBe("required");
+    expect(consentRefusal(new ApiError("NETWORK", "", true))).toBeNull();
+    expect(consentRefusal(new Error("x"))).toBeNull();
+  });
+});
+
+describe("a withdrawal that got no answer", () => {
+  it("is kept per person until an answer says consent is not current", () => {
+    const unsure = createUnsureWithdrawals();
+    const told = vi.fn();
+    unsure.subscribe(told);
+    unsure.set(ANN, true);
+    expect(unsure.has(ANN)).toBe(true);
+    expect(unsure.has(BOB)).toBe(false);
+    // an answer that still says current settles nothing
+    settleUnsure(unsure, ANN, wineConsentOf(meWith(given)));
+    expect(unsure.has(ANN)).toBe(true);
+    // the server says it is not current: settled
+    settleUnsure(unsure, ANN, wineConsentOf(meWith(aiConsentViews([]))));
+    expect(unsure.has(ANN)).toBe(false);
+    expect(told).toHaveBeenCalledTimes(2);
+  });
+});
