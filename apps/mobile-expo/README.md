@@ -79,7 +79,14 @@ The interfaces a package plugs into:
   | `BottleGlyph`, `BottleTile`, `tintOf`             | `ui/bottle.tsx`      | The web's bottle drawn with views (no SVG): the wine's glass, a brass capsule, the web's label paper, on the kind's tile         |
 
   `accessibilityLiveRegion` is Android-only in React Native, so every error and notice these parts show is announced to
-  VoiceOver through `useAnnounce` (`ui/announce.ts`).
+  VoiceOver through `useAnnounce` (`ui/announce.ts`). `Text` does the same for its words when it is given
+  `accessibilityLiveRegion`, and `Announce` (`ui/announce-view.tsx`) sits beside a view that should be heard.
+
+  The screens follow from those parts: every empty list is an `EmptyState` with one next step (Home, Cellar, a search
+  with no match, History, Places); a wine without a photo shows CELLR's bottle in its colour on its kind's tile, with the
+  year on the label on its page; every failed read is a `LoadFailed` and every refresh over old data a `StaleNote`;
+  section titles are one step (`Section`); and a step that cannot be undone asks through iOS's alert, or by typing a
+  name for a household or the account.
 
 - **Errors.** The root `ErrorBoundary` shows the web's error page copy with "try again".
 

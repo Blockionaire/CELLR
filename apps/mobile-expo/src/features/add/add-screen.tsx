@@ -319,8 +319,8 @@ function SearchStatus({
   if (!text) return null;
   const failed = found.status === "offline" || found.status === "error";
   return (
-    <View accessibilityLiveRegion="polite">
-      <Text tone={failed ? "danger" : "ink2"} variant="small">
+    <View>
+      <Text accessibilityLiveRegion="polite" tone={failed ? "danger" : "ink2"} variant="small">
         {text}
       </Text>
       {failed ? <Button kind="quiet" label={t("wineSearch.retry")} onPress={onRetry} /> : null}
@@ -571,8 +571,8 @@ function Where({
         units={units}
       />
       {place !== undefined ? (
-        <View accessibilityLiveRegion="polite" style={styles.chosen}>
-          <Text weight="medium">
+        <View style={styles.chosen}>
+          <Text accessibilityLiveRegion="polite" weight="medium">
             {t("mobile.add.where.chosen", {
               where: place
                 ? whereLabel(t, { unit: place.label, row: place.slot!.row, col: place.slot!.col })
@@ -597,8 +597,10 @@ function Where({
         </View>
       ) : null}
       {add.error && !add.busy ? (
-        <View accessibilityLiveRegion="assertive" accessible style={styles.chosen}>
-          <Text tone="danger">{addErrorText(t, add.error, { offline, locale })}</Text>
+        <View accessible style={styles.chosen}>
+          <Text accessibilityLiveRegion="assertive" tone="danger">
+            {addErrorText(t, add.error, { offline, locale })}
+          </Text>
           {add.uncertain ? (
             <Text tone="ink2" variant="small">
               {t("mobile.add.saveRetryNote")}

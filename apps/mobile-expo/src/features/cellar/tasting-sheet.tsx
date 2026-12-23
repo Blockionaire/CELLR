@@ -1,6 +1,6 @@
 import { DESCRIPTORS, MAX_NOTE_LENGTH, type TastingView } from "@cellr/domain";
 import { useState } from "react";
-import { View } from "react-native";
+import { Alert, View } from "react-native";
 import { useTranslations } from "use-intl";
 import { Button } from "../../ui/button";
 import { makeStyles } from "../../ui/theme";
@@ -45,7 +45,7 @@ export function TastingSheet({
   const errorMessage = useErrorText();
   const [form, setForm] = useState<TastingForm>(() => tastingFormOf(existing));
   const [problem, setProblem] = useState<string | null>(null);
-  const [askRemove, setAskRemove] = useState(false);
+  const tCommon = useTranslations("common");
   const save = useWrite<TastingView>();
   const remove = useWrite<{ deleted: boolean }>();
   const busy = save.state.status === "pending" || remove.state.status === "pending";
@@ -67,6 +67,13 @@ export function TastingSheet({
     const outcome = await remove.run(() => writes.deleteTasting(bottleId));
     if (outcome.status === "done") onSaved(t("removed"));
   };
+
+  // Asked as every other step that cannot be undone is (a place, a member, a scan): iOS's own alert.
+  const confirmRemove = () =>
+    Alert.alert(t("remove"), undefined, [
+      { text: tCommon("cancel"), style: "cancel" },
+      { text: t("removeConfirm"), style: "destructive", onPress: () => void takeBack() },
+    ]);
 
   const failed =
     save.state.status === "failed"
@@ -123,22 +130,13 @@ export function TastingSheet({
 
       {existing ? (
         <View style={styles.remove}>
-          {askRemove ? (
-            <Button
-              busy={remove.state.status === "pending"}
-              disabled={busy}
-              kind="danger"
-              label={t("removeConfirm")}
-              onPress={() => void takeBack()}
-            />
-          ) : (
-            <Button
-              disabled={busy}
-              kind="quiet"
-              label={t("remove")}
-              onPress={() => setAskRemove(true)}
-            />
-          )}
+          <Button
+            busy={remove.state.status === "pending"}
+            disabled={busy}
+            kind="danger"
+            label={t("remove")}
+            onPress={confirmRemove}
+          />
         </View>
       ) : null}
     </Sheet>
