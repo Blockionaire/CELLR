@@ -352,12 +352,8 @@ TypeScript next to them and in `src/scan/`. The words are the web's (`scan`, `ad
   when they open). Between the two, the server alone knows; register risk R-NAT-7. Closing it needs a server
   change that is described there and not built: an optional header naming the household the client expects, refused
   with a 409 when it is not the active one.
-- **The AI consent hook (WP3).** One gate stands in front of every photo sent to be read:
-  `aiConsentGate.beforeSendingPhoto(userId)` in `src/scan/consent-gate.ts`, asked by the flow before the files are
-  read. It answers `"granted"` for now, so scanning is not blocked. WP3 replaces its body with the person's answer (a
-  call or a cached answer of the consent screen); `"needed"` sends nothing, keeps the photo, marks the scan
-  `consentNeeded`, and the scanner shows "Before a label photo is read, CELLR asks your permission" with
-  **Continue** to `/consent`. Coming back, **Try again** reads the kept photo (the gate is asked again). Nothing else needs to change.
+- **AI consent (WP3).** Before a label photo is sent to be read, the gate in `src/scan/consent-gate.ts` asks for a
+  current consent; without one the photo is kept and the scanner asks there and then (see "AI consent (WP3)" below).
 - **Accessibility**: every control has a VoiceOver label, the kinds are a radio group, the done state announces
   itself, targets are 44 points or more, text follows Dynamic Type, and nothing animates.
 - **Not here**: a native date picker (the date is typed, with **Today**), several bottles from one scan (add them by
@@ -444,6 +440,79 @@ confirmed by typing the account's e-mail address, as `DELETE /me` asks.
   says the account is still there and deleting finishes on the server; the next renewal is refused and signs the
   person out. That Supabase Auth refuses the refresh token of a deleted user, and that iOS sends a body with
   `DELETE`, is how the platforms are documented, not yet seen on a device.
+
+### AI consent (WP3)
+
+Stacked on the server's consent (PRs #276 and #294, `packages/domain/src/ai-consent.ts`). Only the purpose `wine`:
+the Sommelier is not in v1. The routes are `src/app/consent.tsx`; the screens and their logic are in
+`src/features/consent/`; the requests and the reading of answers in `src/api/consent.ts`.
+
+- **The text is the shared catalogue's.** The screen shows the web's `aiConsent.wine` (copied by
+  `pnpm mobile:messages`): what is sent (the label photo, a shop photo, a wine's details for a profile or a value),
+  to whom (OpenAI), why, and what happens without it (wines can still be filled in by hand). The version a grant
+  sends is that text's own `aiConsent.wine.version`, in the language shown, so the app sends only the version it
+  really showed. When the server asks for another version (`requiredVersion`), the app cannot show that text: it
+  asks the person to update the app and sends nothing.
+- **One place for the contract.** `api/consent.ts` builds every change (`consentChangeBody`: `PATCH /me` with
+  `aiConsent` alone, strict: a grant `{ purpose, given: true, version, revision, generation, userId }` with the
+  version of the text shown, the revision and generation of the view the person saw and the account the screen was
+  shown to; a withdrawal `{ purpose, given: false, userId }`), reads every refusal of one (`consentRefusal`: the
+  text changed, the record or generation moved on, not yet, signed in as someone else now (`PERSON_CHANGED`), `CONSENT_REQUIRED`), and
+  reads `GET /me`'s `aiConsent` by hand (anything it cannot read counts as no consent).
+- **Every request says this build knows about consent** (`x-cellr-ai-consent: 1`, `CONSENT_AWARE` in
+  `api/client.ts`, also on the sign-out call and the picture requests). Without it the server treats the app as an
+  older build: reason `ai-off` instead of `consent`, and a 403 that says to reload or update.
+- **Every request names its person** (finding H5: `x-cellr-person: <user id>`, the domain's `CLIENT_PERSON_HEADER`, sent from `api/client.ts`),
+  built in the one place the headers are built and taken from the same session as the token: the session manager
+  answers `person(accessToken)` for a token it issued in this generation, so a token and a person of two accounts
+  are never sent together. The sign-out call and the picture requests (`features/cellar/image-source.ts`, a
+  `PictureToken` read with its person) are named too. A token the session can no longer name (signed out, or
+  someone else signed in meanwhile) is not sent at all: no request ever goes out without the header, also after a
+  refusal or while an account switch is handled. The server's refusal, a 409 `PERSON_CHANGED` recognised by its code alone (never by its
+  sentence), becomes `PersonChangedError`: never retried, the scan and its photo are dropped (`scan/flow.ts`), and
+  the runtime drops what was kept for that person and reads `GET /me` again (`forgetPerson`, `api/query-cache.ts`).
+- **No generation, no choice.** A view whose `generation` is null means the server cannot record a choice yet: the
+  screen says so ("Your choice about the AI can't be saved yet.") and sends nothing, neither a grant nor a withdrawal;
+  the scanner offers adding by hand.
+- **Signed in as someone else now** (409 `PERSON_CHANGED`, also for a `userId` the strict `PATCH /me` refuses): everything the app holds of the person the screen was shown to is dropped
+  (every query key starts with the person) and `GET /me` is read again for whoever is signed in. For any refusal of
+  the person header the app starts over (`auth/person-recovery.ts`): the scan and its photo are dropped, the
+  verified person's `GET /me` is fetched with the session's own token and put in the cache, and a second
+  `PERSON_CHANGED` (or an answer about someone else) ends the session. Nothing refused is sent again by itself.
+- **The gate** reads `GET /me` afresh before every photo (also "Try again" and "Read it again"), for the person the
+  photo is for, in the session it was asked in. Only a current consent lets the photo go; never asked, withdrawn,
+  outdated, unreadable, or a withdrawal still unsure: the photo is kept, nothing is sent, and the scanner asks. A
+  withdrawal tapped after the gate said yes stops the photo too: right before every send (after the file reads, a
+  token renewal, and before the retry after a 401) the flow checks that no withdrawal was tapped since. A
+  `GET /me` that fails fails the read (nothing is sent; "Try again"). **The exception, outside production builds
+  only:** a server that sends no `aiConsent` at all does not know consent yet (before #294 is deployed): photos go as
+  before WP3, with the web's notice of where they go, and the consent screen says the choice cannot be saved yet. **In
+  a production build** (`EXPO_PUBLIC_CELLR_ENV=production`) a missing or unreadable `aiConsent` is no consent: no
+  photo is sent and adding by hand is offered (release gate 27 in `docs/mobile/STORE-SUBMISSION.md`).
+- **The server's own refusal.** A scan answered with reason `consent` (withdrawn on another device after the gate
+  read `GET /me`) is handled like the gate's "no": the photo is kept and the scanner asks. Any `CONSENT_REQUIRED`
+  (403) reads as the web's sentence (`errors.CONSENT_REQUIRED`) wherever an error is shown; the app calls no route
+  that answers it yet (profiles and valuations are not in the app).
+- **Asked at first use, equal choices.** Over the photo just taken, the scanner shows the whole text with **Allow**
+  and **Not now**, the same kind and size. **Allow** saves the consent and reads that photo (the gate is asked
+  again); **Not now** ends the scan and opens adding by hand. Profile → **Label reading** shows the status and date in
+  its row, and the same text: Allow and Not now while it is not current (never asked, withdrawn, outdated),
+  **Withdraw** while it is.
+- **Never repeated, never for someone else.** A grant is sent once, with the revision the person saw. After any
+  failure, `GET /me` is read again (the cache is never trusted about consent after a refusal) and the person decides;
+  nothing is resent. A change is sent only for the account the screen was shown to, in the session it opened in;
+  another sign-in since, or an answer about someone else, drops it unseen.
+- **An unanswered withdrawal is not certain.** A withdrawal counts from the tap: from then on no photo goes. When
+  no answer comes, the screen says it may not have arrived, keeps photos back, and offers **Withdraw** again or
+  **Allow**. Only an answer to the withdrawal, a `GET /me` that says consent is not current (`settleFromAnswers` in
+  `scan/consent-gate.ts`: any `GET /me` in the cache, the root layout's at launch included) or a successful new
+  grant settles it; a later failure never does, however certain, because an earlier attempt may still have arrived.
+  A Keychain item that cannot be read, or a write that failed (tried again before the gate decides), counts as unsure
+  for everyone not settled in this launch; adding by hand does not depend on it. It is kept per person, so another person on the
+  phone never inherits it, and in a Keychain item of its own (`cellr.ai-unsure.<environment>`: a list of user ids,
+  nothing else), so a restart does not forget it: the next launch loads it before the gate decides. The item is wiped
+  with everything else (`wipe.ts`, cleaner 5).
+- **Not here:** the Sommelier's consent; a shop photo or a valuation (not in the app yet).
 
 ### Against the contract as written
 
@@ -690,6 +759,7 @@ The tests cover the token store, the single-flight renewal, sign-out and what it
 | Home and onboarding      | `features/home/model.test.ts`: what Home shows by the web's rules (the bottles to open, tonight's bottle not listed twice, the bottle to rate, attention, an empty cellar) and its words in English and Dutch from the real catalogue. `features/onboarding/household.test.ts`: a household made once after a lost answer, a retry that never reached the server sent once, nothing sent when the check fails, a double tap, a wrong, expired or used-up code, someone who already belongs (the code not spent), a lost join that used the last use, a household made but not opened yet. `steps.test.ts`: the order of the steps and the checks before sending. `residue.test.ts`: nothing of A's Home or reminders after a sign-out or a household switch; a household made by N whose answer comes after N signed out and B signed in stores nothing.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | Adding a bottle (WP5)    | `scan/flow.test.ts`: the draft carries its household; a switch drops it with its key and files, also during the camera, an upload waiting for its token, an upload on its way and a save on its way (no bottle in either household); a draft of another household is never saved; the consent gate (needed: nothing sent, then read after consent; a scan discarded while it asks sends nothing); a label without its kind but with Chardonnay saved as white; a contradicted match not chosen; edited fields and vintage. `scan/review.test.ts`: the web's statuses, the grape's suggestion and its mark, the field sources and conflicts, the vintage's source. `scan/scope.test.ts`. `features/add/search.test.ts`: the pause, cancelled and stale answers, the one-minute cache without records, a 429 with and without the server's time, offline and errors, the own-list fallback. `manual.test.ts`: quantity, price, date and spot sent; a new wine created once; one key across retries and other choices; a 409 certain; a screen gone lands nowhere. `details.test.ts`, `copy.test.ts` (English and Dutch, the real catalogue), `api/client.test.ts` (`retryAfterSeconds`). `residue.test.ts`: a household switch drops A's scan, also with an upload or a save on its way; an add by hand landing after B signed in lands nowhere.                                                                                                                                                                                                                                                      |
 | Profile                  | `features/account/model.test.ts`: what deleting does to each household (the server's rule), leaving, the checks, a lost create or join found again, the legal addresses from the configured origin. `writes.test.ts`: a household made or joined but refused when made active (429) is only made active again, never made twice or a code spent twice; a lost create found in `GET /me`, one that never left sent again once; a removal, leave or delete that went through and whose settling failed only settles on the retry, a lost one answered 404 is done, a first 404 is not. `delete-account.test.ts`: over the real session manager, deleted wipes everything and writes the marker back, the marker goes before the request, a refusal wipes nothing and puts the markers back (the next launch is signed in; a sign-out begun meanwhile keeps them away), a lost answer is checked by one renewal (refused: wiped; works: still there; offline: said so), never resent. `copy.test.ts`: every key the Profile screens use, in English and Dutch; the 409 names the households. `api/households.test.ts`: the routes and bodies the server's schemas accept, `PUT` and `DELETE` with a body through the client. `residue.test.ts`: another household leaves no answer of the one before; deleting the active one makes another active; a deleted account leaves nothing for B; a lost answer after the deletion is never resent and ends signed out; one that never reached the server leaves the person signed in; the only owner of a shared household is refused, the household named. |
+| AI consent (WP3)         | `api/consent.test.ts`: the shared text's version, every view the server makes, anything else unreadable, the bodies the server's strict schemas accept (generation, userId), a production build without `aiConsent`, generation null, nothing sent or taken for another account, the refusals (also signed in as someone else), the Keychain item of unsure withdrawals (written, loaded, a choice of this launch wins, wiped). `scan/consent-gate.test.ts`: `GET /me` afresh, only a current consent, a server without `aiConsent`, an unsure withdrawal (also one loaded from the Keychain, and settled by a `GET /me` in the cache), a production build. `features/consent/changes.test.ts` (over the fake server's rules): a refused grant not repeated and `GET /me` read again, a newer text never agreed to, a withdrawal unsure without an answer, a generation that moved on, signed in as someone else now (A's answers dropped), no generation yet. `copy.test.ts` (English and Dutch). `scan/flow.test.ts`: reason `consent` keeps the photo. `residue.test.ts`: B never inherits A's consent, A's late grant or A's unsure withdrawal; A's open screen sends nothing for B; another household reads `GET /me` afresh; a withdrawal between the gate and the upload; the consent header on every request; a server without `aiConsent` in a production and another build; an unsure withdrawal across a restart and wiped at sign-out, and one settled at launch.                                                                                                                       |
 | Restart                  | `residue.test.ts`: a second launch that shares only the Keychain with the first is signed in and reads the cellar with the stored token; no token in the caches, the scan, the files or a request body; a renewed pair survives the restart.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | Cleaners after a restart | `auth/session.cleaned-marker.test.ts`, a launch killed at each step and started again: during a sign-out's server call, while a cleaner runs, after the cleaners but before the marker came back, after a finished wipe; a cleaner that keeps failing keeps the next person out after every restart, with the report, and lets them in once it works, also after a session that ended by itself; a fresh install and an upgrade run the cleaners before the Keychain is read; an unreadable marker counts as missing; a debt that could not be recorded gives no restart advice; a cleaner that hangs at launch holds the launch for the deadline only. `auth/cleanup-record.test.ts`, `device/install-marker-file.test.ts`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | No residue               | `residue.test.ts`: after A signs out (also offline) the Keychain, the answers, the scan, the photo files and the image caches are empty, and B sees nothing of A; a late answer for A lands nowhere; a failed file delete is reported and retried.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
@@ -963,6 +1033,38 @@ once in Dutch, once in light and once in dark mode, and once at the largest text
 11. **Feedback.** **Share feedback**: pick a category, write at least 10 characters, tick the device line, send:
     "Thank you!". In the admin inbox on the web it shows with "iPhone · iOS app".
 12. **VoiceOver.** Every row and button reads what it does; the destructive buttons say what they remove.
+
+Write down per step: worked or not, and anything unexpected.
+
+### Device test: AI consent (WP3)
+
+Not run yet. The same set-up (Expo Go, a **non-production** environment where #294 is deployed). You need two test
+accounts, A and B, each with a household, and a label photo. Do it once in English and once in Dutch, once at the
+largest text size, and once with VoiceOver.
+
+1. **First use.** As A (never asked), open **Scan**, take or choose a photo: the photo shows, and under it the whole
+   text ("Let the AI help with your wines?", what is sent, to OpenAI, why, what happens without it) with **Allow**
+   and **Not now** side by side, the same size. Nothing was sent yet (no "Reading…").
+2. **Not now.** Tap **Not now**: the scan ends and **Add by hand** opens. Profile → **Label reading** reads "Not
+   chosen yet."
+3. **Allow, and the photo goes on.** Scan again, tap **Allow**: "Your choice is saved", then the same photo is read
+   without taking another. Profile → Label reading reads "Allowed since" today's date.
+4. **Withdraw.** Profile → **Label reading** → **Withdraw**. Scan: the text is asked again before anything is sent.
+5. **Withdrawn elsewhere.** Allow again in the app, then withdraw on the web (Profile, the AI). Without restarting,
+   scan: the app reads the consent afresh and asks; nothing is read.
+6. **Changed meanwhile.** Open Label reading on the phone (not allowed), allow and then withdraw on the web, then tap
+   **Allow** on the phone: "Your choice about the AI changed in the meantime…", the screen shows the consent as it is
+   now, and nothing is sent again until you tap again.
+7. **No answer.** With airplane mode switched on right after tapping **Withdraw**: the screen says the withdrawal may
+   not have arrived and photos are kept back. Switch airplane mode off and scan: still asked. Tap **Withdraw** again:
+   settled.
+8. **Another person.** As A, allow; sign out; sign in as B (never asked): the first scan asks B, and B's Label
+   reading reads "Not chosen yet."
+9. **A server without consent** (an environment before #294, if one is at hand): scanning works as before, with the
+   notice of where the photo goes, and Label reading says the choice can't be saved yet. (A production build never
+   does this: there no photo is sent; release gate 27.)
+10. **A restart after no answer.** As in step 7, but force-quit the app while the withdrawal is unsure, open it again
+    and scan: still asked, nothing sent. Withdraw again: settled.
 
 Write down per step: worked or not, and anything unexpected.
 

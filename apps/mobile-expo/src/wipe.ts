@@ -1,4 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
+import type { UnsureWithdrawals } from "./api/consent";
 import { createQueryCacheCleaner } from "./api/query-cache";
 import type { Cleaner } from "./auth/session";
 import type { PhotoFileRegistry } from "./scan/photo-files";
@@ -14,7 +15,8 @@ import type { ScanStore } from "./scan/store";
  * 1. the scan in progress: the pending add with its idempotency key, what the label said, the saved bottle;
  * 2. the photo files on disk;
  * 3. the image view's memory and disk caches;
- * 4. the cache of API answers.
+ * 4. the cache of API answers;
+ * 5. the AI consent withdrawals that got no answer, in memory and their Keychain item (api/consent.ts).
  *
  * Every cleaner must also be safe to run at launch, with nobody signed in yet: when a wipe may not have finished (a
  * cleaner failed, the app was killed halfway, a fresh install, an upgrade), the next launch runs them all again before
@@ -34,6 +36,7 @@ export interface WipeParts {
   scans: ScanStore;
   photoFiles: Pick<PhotoFileRegistry, "wipe">;
   imageCache: ImageCache;
+  unsureWithdrawals: Pick<UnsureWithdrawals, "clear">;
 }
 
 export function wipeCleaners(parts: WipeParts): Cleaner[] {
@@ -42,5 +45,6 @@ export function wipeCleaners(parts: WipeParts): Cleaner[] {
     () => parts.photoFiles.wipe(),
     () => parts.imageCache.clear(),
     createQueryCacheCleaner(parts.queryClient),
+    () => parts.unsureWithdrawals.clear(),
   ];
 }
