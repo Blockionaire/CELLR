@@ -25,12 +25,18 @@ export interface NewBottle {
   year: number | null;
   /** The scanned photo the server kept; the bottle wears it. */
   imageId: string | null;
+  /**
+   * A place for it (a batch's one place for all, scan/batch.ts): the server puts it on the place's next free spot,
+   * or leaves it without a spot when the place is full (`unplaced`). Absent or null: not placed yet.
+   */
+  locationId?: string | null;
   /** Made once per add and sent again, unchanged, with every retry of it (contract §3.3). */
   idempotencyKey: string;
 }
 
 /**
- * `POST /api/v1/bottles`: ONE bottle, without a place yet (placement is its own step). The server adds it once per
+ * `POST /api/v1/bottles`: ONE bottle, without a place yet (placement is its own step), or in a batch on its place's
+ * next free spot. The server adds it once per
  * `idempotencyKey` (`add_bottles_once`): a retry after a lost answer gets the first answer back with `replayed`, and
  * no second bottle.
  */
@@ -45,7 +51,7 @@ export const addBottle = (
       wineId: bottle.wineId,
       year: bottle.year,
       quantity: 1,
-      locationId: null,
+      locationId: bottle.locationId ?? null,
       ...(bottle.imageId ? { imageId: bottle.imageId } : {}),
       idempotencyKey: bottle.idempotencyKey,
     },
