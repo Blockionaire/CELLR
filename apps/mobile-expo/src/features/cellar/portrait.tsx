@@ -6,7 +6,7 @@ import { BOTTLE_ASPECT, BottleGlyph, labelMark, useStage } from "../../ui/bottle
 import { Glow } from "../../ui/glow";
 import { useReducedMotion } from "../../ui/motion";
 import { makeStyles, useTheme } from "../../ui/theme";
-import { pictureSource } from "./image-source";
+import { pictureSource, type PictureToken } from "./image-source";
 import type { PictureWine } from "./picture";
 
 /**
@@ -38,7 +38,7 @@ export function BottlePortrait({
   /** The box's width; by default as wide as the bottle. */
   width?: number;
   base: string;
-  accessToken: string | null;
+  accessToken: PictureToken | null;
   lit?: boolean;
   pool?: boolean;
   printAlt?: string | undefined;

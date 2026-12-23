@@ -1,7 +1,10 @@
 {
   "title": "Label reading",
-  "comingSoon": {
-    "title": "How {app} reads a label",
-    "body": "Here you will see what is sent when {app} reads a label photo, and who reads it, and you can switch it off."
-  }
+  "unreadable": "{app} couldn't read your choice. Until it can, no label photo is sent.",
+  "unsure": "Your withdrawal may not have arrived. Until that is certain, {app} sends no label photos. Withdraw again to be sure, or allow it.",
+  "appTooOld": "This version of {app} can't show the newest text about the AI. Update {app} to read it and choose.",
+  "notYet": "Until your choice can be saved, a label photo you scan is still sent to be read, as described here.",
+  "readNow": "Read the label",
+  "byHandHint": "Ends the scan, and you fill the wine in yourself",
+  "backHint": "Goes back without allowing it"
 }
