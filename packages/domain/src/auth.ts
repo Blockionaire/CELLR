@@ -36,9 +36,42 @@ export const PinSchema = SixDigits.refine(
 export const SetPinSchema = z.object({ pin: PinSchema });
 export const PinSignInSchema = z.object({ email: EmailSchema, pin: SixDigits });
 export type PinSignIn = z.infer<typeof PinSignInSchema>;
+/** `POST /api/v1/me/pin/confirm`: the code sent by `POST /api/v1/me/pin/code`, before a PIN may be set or changed. */
+export const PinStepUpConfirmSchema = z.object({ code: OtpCodeSchema });
 
 export interface PinStatus {
   /** False until the database step for the PIN has been taken. */
   ready: boolean;
+  /** A PIN that can be used to sign in. */
   enabled: boolean;
+  /**
+   * There is a PIN, but five wrong tries are counted and it can no longer be used (`enabled` is false). Setting a new
+   * PIN replaces it.
+   */
+  locked?: boolean;
+  /**
+   * May this session set or change the PIN now, without first confirming a code sent by email? True only for a
+   * session for which CELLR's server verified an email code in the last 10 minutes: at sign-in with the code, or by
+   * confirming one for the PIN. Only `GET /api/v1/me/pin` says; a PIN sign-in never counts.
+   */
+  confirmed?: boolean;
 }
+
+// ---- Native PIN sign-in (docs/mobile/NATIVE-AUTH-CONTRACT.md, S4) -----------------------------------------
+
+/**
+ * The header a native client sends to `POST /api/v1/auth/pin` to get its session in the body instead of in cookies.
+ * It is not a CORS-safelisted header, so a page on another site cannot send it without a preflight, which CELLR never
+ * grants. The server also refuses it on any request that looks like a browser's (an Origin, a Cookie, Sec-Fetch-*).
+ */
+export const NATIVE_CLIENT_HEADER = "x-cellr-client";
+export const NATIVE_CLIENT_VALUE = "native";
+
+/** What a native PIN sign-in answers: a Supabase session for the client to adopt and renew itself. */
+export const NativePinSessionSchema = z.object({
+  access_token: z.string().min(1),
+  refresh_token: z.string().min(1),
+  /** Seconds since the epoch, as Supabase Auth gives it. */
+  expires_at: z.number().int().positive(),
+});
+export type NativePinSession = z.infer<typeof NativePinSessionSchema>;

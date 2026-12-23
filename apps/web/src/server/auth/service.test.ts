@@ -1,8 +1,11 @@
 import { AuthError } from "@supabase/supabase-js";
 import { describe, expect, it, vi } from "vitest";
+import { DomainError } from "@cellr/domain";
 import { createAuthService } from "./service";
-import { mapAuthError } from "./gateway";
+import { mapAuthError, sessionIdOf } from "./gateway";
 import type { AuthGateway } from "./types";
+
+const SESSION = "5f0c3e9a-2b7d-4c1e-9a8f-0123456789ab";
 
 const gateway = (): AuthGateway & { sent: string[]; verified: [string, string][] } => {
   const g = {
@@ -11,9 +14,19 @@ const gateway = (): AuthGateway & { sent: string[]; verified: [string, string][]
     sendEmailOtp: vi.fn(async (e: string) => void g.sent.push(e)),
     verifyEmailOtp: vi.fn(async (e: string, c: string) => {
       g.verified.push([e, c]);
-      return { userId: "u1" };
+      return { userId: "u1", sessionId: SESSION as string | null };
     }),
     verifyTokenHash: vi.fn(async () => {}),
+    exchangeTokenHash: vi.fn(async () => ({
+      access_token: "a",
+      refresh_token: "r",
+      expires_at: 1,
+    })),
+    sendStepUpCode: vi.fn(async () => {}),
+    confirmStepUpCode: vi.fn(async (_e: string, c: string) => {
+      if (c !== "654321") throw new DomainError("OTP_INVALID");
+      return { userId: "u1" };
+    }),
     signOut: vi.fn(async () => {}),
     revokeSession: vi.fn(async () => {}),
   };
@@ -22,8 +35,24 @@ const gateway = (): AuthGateway & { sent: string[]; verified: [string, string][]
 
 const deps = (allowed: boolean, pin: string | null = null) => ({
   isSignupAllowed: async () => allowed,
-  checkPin: vi.fn(async (_e: string, p: string) => (p === pin ? { tokenHash: "th" } : null)),
+  checkPin: vi.fn(async (...[, p]: [string, string, string | null]) =>
+    p === pin ? { tokenHash: "th", userId: "u1" } : null,
+  ),
   pinStatus: async () => ({ ready: true, enabled: pin !== null }),
+  spendPinStepUp: vi.fn(async () => {}),
+  recordPinProof: vi.fn(async () => {}),
+});
+
+describe("sessionIdOf", () => {
+  const token = (payload: object) =>
+    ["e30", Buffer.from(JSON.stringify(payload)).toString("base64url"), "sig"].join(".");
+  it("reads the session id of a token Auth just issued", () => {
+    expect(sessionIdOf(token({ session_id: SESSION, sub: "u1" }))).toBe(SESSION);
+  });
+  it("anything else is unknown", () => {
+    for (const t of [undefined, "", "a.b", token({ session_id: "nope" }), token({})])
+      expect(sessionIdOf(t)).toBeNull();
+  });
 });
 
 describe("auth service", () => {
@@ -56,17 +85,109 @@ describe("auth service", () => {
         email: "a@b.co",
         code: "123456",
       }),
-    ).toEqual({ pin: { ready: true, enabled: true } });
+    ).toEqual({ pin: { ready: true, enabled: true, confirmed: true } });
+  });
+  it("a code the server verified is the proof for the session it started: no second code to set a PIN", async () => {
+    const g = gateway();
+    const d = deps(true);
+    await createAuthService(g, d).verifyCode({ email: "a@b.co", code: "123456" });
+    expect(d.recordPinProof).toHaveBeenCalledWith("u1", SESSION);
+  });
+  it("without a session id, or if the proof is not recorded, the sign-in still works: a code is asked later", async () => {
+    const g = gateway();
+    vi.mocked(g.verifyEmailOtp).mockResolvedValueOnce({ userId: "u1", sessionId: null });
+    const d = deps(true);
+    expect(await createAuthService(g, d).verifyCode({ email: "a@b.co", code: "1" })).toEqual({
+      pin: { ready: true, enabled: false, confirmed: false },
+    });
+    expect(d.recordPinProof).not.toHaveBeenCalled();
+    d.recordPinProof.mockRejectedValueOnce(new Error("database down"));
+    expect(await createAuthService(g, d).verifyCode({ email: "a@b.co", code: "1" })).toEqual({
+      pin: { ready: true, enabled: false, confirmed: false },
+    });
   });
   it("a right PIN starts a session, a wrong one does not", async () => {
     const g = gateway();
     const service = createAuthService(g, deps(true, "482916"));
-    await service.signInWithPin({ email: "a@b.co", pin: "482916" });
-    expect(g.verifyTokenHash).toHaveBeenCalledWith("th");
-    await expect(service.signInWithPin({ email: "a@b.co", pin: "111222" })).rejects.toMatchObject({
-      code: "PIN_INVALID",
-    });
+    await service.signInWithPin({ email: "a@b.co", pin: "482916" }, "v4:192.0.2.1");
+    expect(g.verifyTokenHash).toHaveBeenCalledWith("th", "u1");
+    await expect(
+      service.signInWithPin({ email: "a@b.co", pin: "111222" }, null),
+    ).rejects.toMatchObject({ code: "PIN_INVALID" });
     expect(g.verifyTokenHash).toHaveBeenCalledTimes(1);
+  });
+  it("a native PIN sign-in checks the PIN the same way and hands the session back, never through cookies", async () => {
+    const g = gateway();
+    const d = deps(true, "482916");
+    const service = createAuthService(g, d);
+    await expect(
+      service.signInWithPinNative({ email: "a@b.co", pin: "482916" }, "v4:192.0.2.1"),
+    ).resolves.toEqual({
+      access_token: "a",
+      refresh_token: "r",
+      expires_at: 1,
+    });
+    expect(g.exchangeTokenHash).toHaveBeenCalledWith("th", "u1");
+    await expect(
+      service.signInWithPinNative({ email: "a@b.co", pin: "111222" }, null),
+    ).rejects.toMatchObject({ code: "PIN_INVALID" });
+    expect(d.checkPin).toHaveBeenCalledTimes(2);
+    expect(d.checkPin).toHaveBeenNthCalledWith(1, "a@b.co", "482916", "v4:192.0.2.1");
+    expect(g.exchangeTokenHash).toHaveBeenCalledTimes(1);
+    expect(g.verifyTokenHash).not.toHaveBeenCalled();
+  });
+  describe("step-up before a PIN is set", () => {
+    const caller = {
+      userId: "u1",
+      email: "a@b.co",
+      sessionId: "5f0c3e9a-2b7d-4c1e-9a8f-0123456789ab",
+    };
+    it("sends a code to the signed-in person's own email, after spending one of their requests", async () => {
+      const g = gateway();
+      const d = deps(true);
+      await createAuthService(g, d).sendPinStepUpCode(caller);
+      expect(d.spendPinStepUp).toHaveBeenCalledWith("u1", "code");
+      expect(g.sendStepUpCode).toHaveBeenCalledWith("a@b.co");
+    });
+    it("sends nothing when the budget is spent, or the session names no email", async () => {
+      const g = gateway();
+      const d = deps(true);
+      d.spendPinStepUp.mockRejectedValueOnce(new DomainError("RATE_LIMITED"));
+      const service = createAuthService(g, d);
+      await expect(service.sendPinStepUpCode(caller)).rejects.toMatchObject({
+        code: "RATE_LIMITED",
+      });
+      await expect(service.sendPinStepUpCode({ ...caller, email: null })).rejects.toMatchObject({
+        code: "FORBIDDEN",
+      });
+      expect(g.sendStepUpCode).not.toHaveBeenCalled();
+    });
+    it("a right code of the caller's own records a proof for this session; a wrong one records nothing", async () => {
+      const g = gateway();
+      const d = deps(true);
+      const service = createAuthService(g, d);
+      await expect(service.confirmPinStepUpCode(caller, "111111")).rejects.toMatchObject({
+        code: "OTP_INVALID",
+      });
+      expect(d.recordPinProof).not.toHaveBeenCalled();
+      await service.confirmPinStepUpCode(caller, "654321");
+      expect(d.spendPinStepUp).toHaveBeenCalledTimes(2);
+      expect(d.spendPinStepUp).toHaveBeenCalledWith("u1", "confirm");
+      expect(d.recordPinProof).toHaveBeenCalledWith("u1", caller.sessionId);
+    });
+    it("records nothing for someone else's code, or without a session id to bind it to", async () => {
+      const g = gateway();
+      vi.mocked(g.confirmStepUpCode).mockResolvedValueOnce({ userId: "someone-else" });
+      const d = deps(true);
+      const service = createAuthService(g, d);
+      await expect(service.confirmPinStepUpCode(caller, "654321")).rejects.toMatchObject({
+        code: "FORBIDDEN",
+      });
+      await expect(
+        service.confirmPinStepUpCode({ ...caller, sessionId: null }, "654321"),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      expect(d.recordPinProof).not.toHaveBeenCalled();
+    });
   });
   it("signs a browser out through its cookie session", async () => {
     const g = gateway();
