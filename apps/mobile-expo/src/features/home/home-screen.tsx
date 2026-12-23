@@ -1,20 +1,21 @@
 import { PHASE_TONE, formatVintage, type CellarItem, type DrinkPhase } from "@cellr/domain";
 import { useRouter } from "expo-router";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { Pressable, RefreshControl, View } from "react-native";
 import { useLocale, useTranslations } from "use-intl";
-import { ApiError } from "../../api/client";
 import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";
+import { EmptyState } from "../../ui/empty-state";
 import { Icon } from "../../ui/icon";
 import { ListRow } from "../../ui/list-row";
 import { Loading } from "../../ui/loading";
 import { Screen } from "../../ui/screen";
+import { Section } from "../../ui/section";
+import { LoadFailed, StaleNote } from "../../ui/states";
 import { Eyebrow, Text } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
 import { MIN_TOUCH, radii, space, type Palette } from "../../ui/tokens";
 import { errorText } from "../places/copy";
-import { useOffline } from "../places/states";
 import {
   figures,
   greeting,
@@ -84,9 +85,10 @@ function Home({ scope }: { scope: HomeScope }) {
         ) : (
           <LoadFailed
             error={failure}
+            message={errorText(t, failure)}
             onRetry={refresh}
             retrying={home.isFetching || scope.me.isFetching}
-            t={t}
+            title={t("mobile.home.failed")}
           />
         )}
       </Screen>
@@ -108,7 +110,9 @@ function Home({ scope }: { scope: HomeScope }) {
       {model.empty ? null : (
         <Figures label={figures(t, home.data, locale)} hint={t("mobile.home.figuresHint")} />
       )}
-      {home.error ? <StaleNote error={home.error} t={t} /> : null}
+      {home.error ? (
+        <StaleNote message={errorText(t, home.error)} stale={t("mobile.home.stale")} />
+      ) : null}
       <HomeBody model={model} now={Date.parse(home.data.generatedAt)} t={t} />
     </Screen>
   );
@@ -137,7 +141,7 @@ function HomeBody({ model, now, t }: { model: HomeModel; now: number; t: Transla
       {model.tonight.length > 0 ? <Tonight picks={model.tonight} t={t} /> : null}
 
       {needsAttention(model) ? (
-        <Section title={t("mobile.home.attention")}>
+        <Section variant="card" title={t("mobile.home.attention")}>
           {toRate ? (
             <ListRow
               accessibilityHint={t("mobile.home.rateHint")}
@@ -171,7 +175,7 @@ function HomeBody({ model, now, t }: { model: HomeModel; now: number; t: Transla
       ) : null}
 
       {model.toOpen.length > 0 ? (
-        <Section title={t("home.toOpen")}>
+        <Section variant="card" title={t("home.toOpen")}>
           {model.toOpen.map((item) => (
             <WineRow
               item={item}
@@ -189,15 +193,20 @@ function HomeBody({ model, now, t }: { model: HomeModel; now: number; t: Transla
       ) : null}
 
       {model.empty ? (
-        <Card>
-          <Text variant="headline">{t("home.emptyTitle")}</Text>
-          <Text tone="ink2">{t("home.emptyBody")}</Text>
-          <Button icon="camera.viewfinder" label={t("home.emptyAction")} onPress={go.scan} />
-          <Button kind="secondary" label={t("home.addBottle")} onPress={go.add} />
-        </Card>
+        <EmptyState
+          action={
+            <>
+              <Button icon="camera.viewfinder" label={t("home.emptyAction")} onPress={go.scan} />
+              <Button kind="quiet" label={t("home.addBottle")} onPress={go.add} />
+            </>
+          }
+          body={t("home.emptyBody")}
+          title={t("home.emptyTitle")}
+        />
       ) : (
         <Section
-          more={
+          variant="card"
+          action={
             <Pressable
               accessibilityHint={t("mobile.home.seeAllHint")}
               accessibilityRole="link"
@@ -226,7 +235,7 @@ function HomeBody({ model, now, t }: { model: HomeModel; now: number; t: Transla
       )}
 
       {model.recentlyOpened.length > 0 ? (
-        <Section title={t("home.openedLately")}>
+        <Section variant="card" title={t("home.openedLately")}>
           {model.recentlyOpened.map((entry) => (
             <ListRow
               accessibilityHint={t("mobile.home.wineHint")}
@@ -284,12 +293,15 @@ function Tonight({ picks, t }: { picks: CellarItem[]; t: Translate }) {
   const pick = picks[turn % picks.length]!;
   return (
     <Card>
-      <View accessibilityLiveRegion="polite" accessible style={styles.pick}>
+      <View accessible style={styles.pick}>
         <Eyebrow>{t("home.heroEyebrow")}</Eyebrow>
         <Text tone="ink2" variant="small">
           {pick.producer}
         </Text>
-        <Text variant="headline">{pick.wineName}</Text>
+        {/* Live: "Something else" brings another bottle, and VoiceOver hears which. */}
+        <Text accessibilityLiveRegion="polite" variant="headline">
+          {pick.wineName}
+        </Text>
         <Text tone="bronze" variant="title">
           {formatVintage(pick.year)}
         </Text>
@@ -356,69 +368,6 @@ function phaseColour(phase: DrinkPhase): keyof Palette {
   return tone === "muted" ? "ink3" : tone;
 }
 
-function Section({
-  title,
-  more,
-  children,
-}: {
-  title: string;
-  more?: ReactNode;
-  children: ReactNode;
-}) {
-  const styles = useStyles();
-  return (
-    <Card>
-      <View style={styles.sectionHead}>
-        <Text style={styles.flex} variant="headline">
-          {title}
-        </Text>
-        {more}
-      </View>
-      <View>{children}</View>
-    </Card>
-  );
-}
-
-/** Home could not be read and there is nothing to show: "You're offline", or what went wrong; and "Try again". */
-function LoadFailed({
-  error,
-  onRetry,
-  retrying,
-  t,
-}: {
-  error: unknown;
-  onRetry: () => void;
-  retrying: boolean;
-  t: Translate;
-}) {
-  const styles = useStyles();
-  const offline = useOffline();
-  const text = errorText(t, error);
-  if (text === null) return null; // the session ended: this screen is going away
-  const notReached = offline && error instanceof ApiError && error.code === "NETWORK";
-  return (
-    <Card>
-      <View accessibilityLiveRegion="polite" accessible style={styles.pick}>
-        <Text variant="title">{notReached ? t("offline.title") : t("mobile.home.failed")}</Text>
-        <Text tone={notReached ? "ink2" : "danger"}>{notReached ? t("offline.body") : text}</Text>
-      </View>
-      <Button busy={retrying} kind="secondary" label={t("offline.retry")} onPress={onRetry} />
-    </Card>
-  );
-}
-
-/** A refresh that failed while an older Home is on screen: it stays, with a line that it may be old. */
-function StaleNote({ error, t }: { error: unknown; t: Translate }) {
-  const offline = useOffline();
-  const text = errorText(t, error);
-  if (text === null) return null;
-  return (
-    <Text accessibilityLiveRegion="polite" tone="danger" variant="small">
-      {offline ? t("offline.notice") : `${text} ${t("mobile.home.stale")}`}
-    </Text>
-  );
-}
-
 const useStyles = makeStyles(({ colors }) => ({
   header: { gap: space.xs },
   flex: { flex: 1 },
@@ -431,7 +380,6 @@ const useStyles = makeStyles(({ colors }) => ({
   },
   pressed: { opacity: 0.7 },
   pick: { gap: space.xs },
-  sectionHead: { flexDirection: "row", alignItems: "center", gap: space.md, minHeight: MIN_TOUCH },
   more: {
     minHeight: MIN_TOUCH,
     flexDirection: "row",

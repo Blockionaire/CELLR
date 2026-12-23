@@ -18,7 +18,9 @@ import { makeStyles, useTheme } from "../../ui/theme";
 import { MIN_TOUCH, space } from "../../ui/tokens";
 import { useAccountScope, useAccountWrite, useText, type AccountScope } from "./hooks";
 import { appDevice } from "./model";
-import { Choice, Field, WriteFailed } from "./parts";
+import { Choice, ChoiceGroup } from "../../ui/choice";
+import { Field } from "../../ui/field";
+import { WriteFailed } from "./parts";
 
 /** The parts of the app a person can name as "where it happened" (the web's list, without what the app lacks). */
 const PLACES: readonly FeedbackPlace[] = ["home", "cellar", "scan", "wine", "profile", "other"];
@@ -94,14 +96,7 @@ function Feedback({ scope }: { scope: AccountScope }) {
     <Screen edges={[]}>
       <Text tone="ink2">{t("feedback.intro")}</Text>
 
-      <View
-        accessibilityLabel={t("feedback.categoryLabel")}
-        accessibilityRole="radiogroup"
-        style={styles.gap}
-      >
-        <Text tone="ink2" variant="small" weight="medium">
-          {t("feedback.categoryLabel")}
-        </Text>
+      <ChoiceGroup label={t("feedback.categoryLabel")}>
         {FEEDBACK_CATEGORIES.map((c) => (
           <Choice
             disabled={write.busy}
@@ -111,7 +106,7 @@ function Feedback({ scope }: { scope: AccountScope }) {
             selected={category === c}
           />
         ))}
-      </View>
+      </ChoiceGroup>
 
       <Field
         disabled={write.busy}
@@ -121,19 +116,10 @@ function Feedback({ scope }: { scope: AccountScope }) {
         multiline
         onChange={setMessage}
         placeholder={t("feedback.messagePlaceholder")}
-        style={styles.message}
-        textAlignVertical="top"
         value={message}
       />
 
-      <View
-        accessibilityLabel={t("feedback.placeLabel")}
-        accessibilityRole="radiogroup"
-        style={styles.gap}
-      >
-        <Text tone="ink2" variant="small" weight="medium">
-          {t("feedback.placeLabel")}
-        </Text>
+      <ChoiceGroup label={t("feedback.placeLabel")}>
         <Choice
           disabled={write.busy}
           label={t("feedback.placeNone")}
@@ -149,7 +135,7 @@ function Feedback({ scope }: { scope: AccountScope }) {
             selected={place === p}
           />
         ))}
-      </View>
+      </ChoiceGroup>
 
       <View style={styles.device}>
         <View style={styles.grow}>
@@ -193,7 +179,6 @@ function Feedback({ scope }: { scope: AccountScope }) {
 
 const useStyles = makeStyles(() => ({
   gap: { gap: space.sm },
-  message: { minHeight: 140 },
   device: { flexDirection: "row", alignItems: "center", gap: space.md, minHeight: MIN_TOUCH },
   grow: { flex: 1, gap: space.xxs },
 }));

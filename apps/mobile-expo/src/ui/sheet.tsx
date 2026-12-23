@@ -1,0 +1,115 @@
+import type { ReactNode } from "react";
+import { KeyboardAvoidingView, Modal, Pressable, ScrollView, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { useTranslations } from "use-intl";
+import { Icon } from "./icon";
+import { useReducedMotion } from "./motion";
+import { Text } from "./text";
+import { makeStyles } from "./theme";
+import { MIN_TOUCH, radii, space, spacing } from "./tokens";
+
+/**
+ * A sheet over the screen: iOS's own page sheet (swipe down to close, VoiceOver's escape gesture too), with a title,
+ * a close button and, pinned under the content, its one main button. The content scrolls and moves up for the
+ * keyboard. Without animation under Reduce Motion. In the canvas colour of the appearance, like every screen.
+ */
+export function Sheet({
+  open,
+  title,
+  subtitle,
+  onClose,
+  children,
+  footer,
+}: {
+  open: boolean;
+  title: string;
+  subtitle?: string;
+  onClose: () => void;
+  children: ReactNode;
+  /** Pinned under the scrolling content: the sheet's main button. */
+  footer?: ReactNode;
+}) {
+  const styles = useStyles();
+  const reduced = useReducedMotion();
+  const t = useTranslations("common");
+  return (
+    <Modal
+      animationType={reduced ? "none" : "slide"}
+      onRequestClose={onClose}
+      presentationStyle="pageSheet"
+      visible={open}
+    >
+      <SafeAreaView edges={["bottom"]} style={styles.sheet}>
+        <KeyboardAvoidingView behavior="padding" style={styles.fill}>
+          <View style={styles.grabber} />
+          <View style={styles.header}>
+            <View style={styles.fill}>
+              <Text variant="headline">{title}</Text>
+              {subtitle ? (
+                <Text tone="ink2" variant="small">
+                  {subtitle}
+                </Text>
+              ) : null}
+            </View>
+            <Pressable
+              accessibilityLabel={t("close")}
+              accessibilityRole="button"
+              hitSlop={8}
+              onPress={onClose}
+              style={({ pressed }) => [styles.close, pressed ? styles.pressed : null]}
+            >
+              <Icon color="ink2" name="xmark" size={16} weight="semibold" />
+            </Pressable>
+          </View>
+          <ScrollView
+            contentContainerStyle={styles.content}
+            keyboardDismissMode="interactive"
+            keyboardShouldPersistTaps="handled"
+          >
+            {children}
+          </ScrollView>
+          {footer ? <View style={styles.footer}>{footer}</View> : null}
+        </KeyboardAvoidingView>
+      </SafeAreaView>
+    </Modal>
+  );
+}
+
+const useStyles = makeStyles(({ colors }) => ({
+  fill: { flex: 1 },
+  sheet: { flex: 1, backgroundColor: colors.canvas },
+  grabber: {
+    alignSelf: "center",
+    width: 36,
+    height: 5,
+    marginTop: space.sm,
+    borderRadius: radii.pill,
+    backgroundColor: colors.hairline,
+  },
+  header: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: space.md,
+    paddingHorizontal: spacing.gutter,
+    paddingTop: space.lg,
+    paddingBottom: space.md,
+  },
+  content: { padding: spacing.gutter, gap: space.xl, paddingBottom: space.xxl },
+  footer: {
+    gap: space.sm,
+    paddingHorizontal: spacing.gutter,
+    paddingVertical: space.md,
+    borderTopWidth: 1,
+    borderTopColor: colors.hairline,
+    backgroundColor: colors.canvas,
+  },
+  close: {
+    minWidth: MIN_TOUCH,
+    minHeight: MIN_TOUCH,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: radii.pill,
+    backgroundColor: colors.raised,
+  },
+  pressed: { opacity: 0.7 },
+}));

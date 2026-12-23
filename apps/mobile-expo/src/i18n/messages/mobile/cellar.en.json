@@ -6,6 +6,7 @@
   "failed": "Your cellar couldn't be loaded.",
   "wineFailed": "This wine couldn't be loaded.",
   "historyFailed": "Your history couldn't be loaded.",
+  "historyEmptyAction": "Go to your cellar",
   "stale": "This couldn't be refreshed, so it may be out of date.",
   "clearSearch": "Clear the search",
   "filters": "Filter and sort",
