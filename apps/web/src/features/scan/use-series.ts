@@ -1211,6 +1211,8 @@ export interface BulkSessionApi extends BulkSessionState {
   summary: ReturnType<typeof summarize>;
   /** The scan limit or budget stopped the batch, or it was restored: photos wait until `resume()`. */
   paused: boolean;
+  /** When an hourly limit stopped the batch and the server said when it ends: that moment (ms); else null. */
+  resumeAt: number | null;
   /** `reason: "not-writer"`: nothing was added, this tab only shows the batch (offer `takeOver`). */
   add: (
     files: readonly File[],
@@ -1286,6 +1288,7 @@ export function useBulkSession({
     items,
     summary: summarize(items),
     paused: session.queue.paused,
+    resumeAt: session.queue.resumeAt,
     add,
     setDefaultPlaceId,
     setServerSessionId,
