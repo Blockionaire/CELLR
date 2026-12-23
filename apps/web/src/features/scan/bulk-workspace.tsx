@@ -163,9 +163,10 @@ export function BulkWorkspace({
   const toReview = o.ready + o.attention + o.failed;
   const read = o.total - o.processing - o.paused;
   // A photo came back unread because the person has not allowed the AI to read labels: the batch stopped there.
-  const askConsent = items.some(
-    (i) => i.result?.outcome === "unread" && i.result.reason === "consent",
+  const refused = items.filter(
+    (i) => i.result?.outcome === "unread" && i.result.reason === "consent" && canReadAgain(i),
   );
+  const askConsent = refused.length > 0;
   const reviewedBottles = items
     .filter((i) => groupOf(i) === "reviewed")
     .reduce((sum, i) => sum + bottlesOf(items, i), 0);
@@ -257,8 +258,18 @@ export function BulkWorkspace({
 
       {notices}
 
-      {/* Allowed: "Read them now" sends what waits, and "Read again" each photo that came back unread for it. */}
-      {askConsent && !readOnly && <WineConsentCard />}
+      {/* Allowed: what waits is sent and each photo that came back unread for it is read again, whichever came first;
+          "Not now" leaves them for the manual path. Given elsewhere meanwhile, the card offers "Try again" itself. */}
+      {askConsent && !readOnly && (
+        <WineConsentCard
+          refused
+          onAnswer={(given) => {
+            if (!given) return;
+            for (const item of refused) actions.onRetry(item);
+            if (unsent > 0) onResume();
+          }}
+        />
+      )}
 
       {paused && unsent > 0 && (
         <div

@@ -672,9 +672,14 @@ export class ScanQueue {
   get items(): readonly QueueItem[] {
     return this.list;
   }
-  /** True once the scan limit or budget stopped the batch. */
+  /**
+   * True while photos wait for the person to resume (the scan limit, the budget or a missing consent stopped the
+   * batch, or a restore brought them back unsent). Read from the photos themselves, never from how the queue got
+   * there: reading one photo again (`retry`) takes the queue out of its stop, but the others still wait, and
+   * resuming must stay on offer for them.
+   */
   get paused() {
-    return this.stopped;
+    return this.list.some((i) => i.status === "paused");
   }
 
   subscribe = (fn: () => void) => {
