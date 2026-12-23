@@ -1,5 +1,11 @@
 import "server-only";
-import { AI_CONSENT_PURPOSES, type AiConsentRecord, type HouseholdRole } from "@cellr/domain";
+import {
+  AI_CONSENT_PURPOSES,
+  hasCurrentAiConsent,
+  type AiConsentPurpose,
+  type AiConsentRecord,
+  type HouseholdRole,
+} from "@cellr/domain";
 import type { Db } from "@/server/db/clients";
 import type { Database } from "@/server/db/database.types";
 import { isMissingTable, mapDbError } from "@/server/db/errors";
@@ -59,6 +65,25 @@ export const toAiConsent = (r: AiConsentRow): AiConsentRecord | null => {
 };
 
 export const AI_CONSENT_COLUMNS = "purpose, text_version, given_at, withdrawn_at, revision";
+
+/**
+ * Whether the person has a current consent for a purpose right now, read fresh each time as them (RLS: only their own
+ * rows exist for them). The check every AI call makes (server/ai/consent.ts). Fails closed: no record, a withdrawn or
+ * outdated one, a database error and a missing table are all no.
+ */
+export function aiConsentCheck(db: Db, userId: string) {
+  return async (purpose: AiConsentPurpose): Promise<boolean> => {
+    const { data, error } = await db
+      .from("ai_consents")
+      .select(AI_CONSENT_COLUMNS)
+      .eq("user_id", userId)
+      .eq("purpose", purpose)
+      .maybeSingle();
+    if (error || !data) return false;
+    const record = toAiConsent(data);
+    return record !== null && record.purpose === purpose && hasCurrentAiConsent(purpose, record);
+  };
+}
 
 const PROFILE_COLUMNS = "id, display_name, locale, active_household_id, avatar_path";
 const HOUSEHOLD_COLUMNS = "id, name, currency";

@@ -103,7 +103,10 @@ test.describe("bottles kept for an occasion", () => {
     ).json()) as {
       calls: Array<{ user: string; system: string }>;
     };
-    expect(calls.calls[0]!.user).toContain('reserved: 1 of 2 kept for "Christmas dinner"');
+    // how many are kept and for which day, never what the occasion is called (the consent text says the same:
+    // aiConsent.sommelier, "not what the occasion is called")
+    expect(calls.calls[0]!.user).toContain(`reserved: 1 of 2 kept for an occasion on ${soon()}`);
+    expect(calls.calls[0]!.user).not.toContain("Christmas");
     expect(calls.calls[0]!.system).toContain("reserved:");
 
     // Without an AI answer, the plain suggestion carries the note.

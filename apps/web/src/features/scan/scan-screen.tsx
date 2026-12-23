@@ -16,6 +16,7 @@ import {
   type ScanResult,
   type WineSummary,
 } from "@cellr/domain";
+import { WineConsentCard } from "@/features/ai-consent/wine";
 import { AddedDone } from "@/features/cellar/added-done";
 import { back3dHref, type AddOrigin, type PreferredSpot } from "@/features/cellar/add-spot";
 import {
@@ -668,6 +669,8 @@ export function ScanScreen({
         )}
       </div>
       <div className="mx-auto w-full max-w-xl">
+        {/* Asked before the first scan; "Not now" scans on: the label text and the manual form need no AI. */}
+        {stage.name === "capture" && <WineConsentCard askOnly className="mb-4" />}
         {stage.name === "capture" && (
           <Capture
             camera={camera}

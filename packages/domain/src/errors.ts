@@ -16,6 +16,14 @@ export const ERROR_CODES = [
   "PIN_INVALID",
   "REAUTH_REQUIRED",
   "SIGNUP_CLOSED",
+  /** The person has not (or no longer) agreed to send this to the AI provider (./ai-consent). Not retryable. */
+  "CONSENT_REQUIRED",
+  /**
+   * The request was put together for someone else than the person signed in now (another account signed in on the
+   * same browser or device since): refused before anything was done (./client-person). Not retryable: the client
+   * starts over for whoever is signed in.
+   */
+  "PERSON_CHANGED",
   "INTERNAL",
 ] as const;
 
@@ -36,6 +44,8 @@ export const ERROR_HTTP_STATUS: Record<ErrorCode, number> = {
   PIN_INVALID: 422,
   REAUTH_REQUIRED: 403,
   SIGNUP_CLOSED: 403,
+  CONSENT_REQUIRED: 403,
+  PERSON_CHANGED: 409,
   INTERNAL: 500,
 };
 
@@ -58,6 +68,9 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
     "That PIN didn't work. After five wrong tries the PIN switches off and you sign in with an email code.",
   REAUTH_REQUIRED: "First confirm it's you with a code we email you.",
   SIGNUP_CLOSED: "CELLR is invite-only for now, and this email isn't on the list yet.",
+  CONSENT_REQUIRED:
+    "This uses the AI, which needs your permission first. You can allow it, or carry on without it.",
+  PERSON_CHANGED: "You are signed in as someone else now. Look at your choice about the AI again.",
   INTERNAL: "Something went wrong on our side. Please try again.",
 };
 

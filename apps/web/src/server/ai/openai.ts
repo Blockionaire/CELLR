@@ -1,6 +1,7 @@
 import "server-only";
 import { logError, logWarn } from "@/server/log";
 import type { AiEnv } from "@/server/env";
+import type { AttemptGate } from "./consent";
 import { planCall } from "./models";
 import type { AiErrorKind, AiResult, AiUsage, GenerateObjectRequest, LlmProvider } from "./types";
 
@@ -57,10 +58,16 @@ async function providerCode(response: Response): Promise<string | null> {
  * An OpenAI-compatible chat endpoint (the base address is configurable, so another host that speaks the same
  * protocol works too). The answer is held to a strict JSON schema, checked again by our own code, and given
  * one chance to repair itself; after that the caller gets a plain "no" and uses its fallback.
+ *
+ * `gate` (the person's consent, ./consent.ts) is asked immediately before EVERY request this provider sends, the
+ * repair included: a no stops it there with `consent`, and what an earlier attempt cost is still in the usage. It is
+ * required: the app builds its provider with `getLlmProvider` (./index.ts), for one person; an evaluation script that
+ * sends no person's data uses `createEvaluationOpenAiProvider` (./evaluation.ts), whose gate says so by its name.
  */
 export function createOpenAiProvider(
   env: AiEnv & { apiKey: string },
-  fetcher: typeof fetch = fetch,
+  fetcher: typeof fetch,
+  gate: AttemptGate,
 ): LlmProvider {
   return {
     async generateObject<T>(request: GenerateObjectRequest<T>): Promise<AiResult<T>> {
@@ -119,6 +126,12 @@ export function createOpenAiProvider(
        * How long the next attempt may wait: `timeoutMs`, or less when the caller's deadline leaves less (never under
        * 1 ms: AbortSignal.timeout wants a positive whole number). Without a deadline, `timeoutMs` as before.
        */
+      /** The consent check before a request goes out; `sent` says whether an earlier one of this call did. */
+      const refused = async (sent: boolean): Promise<AiResult<T> | null> => {
+        if (await gate(request.task)) return null;
+        if (!sent) usage.notSent = true;
+        return fail("consent");
+      };
       const attemptTimeout = (): number => {
         const left = request.timeLeftMs?.();
         return left === undefined
@@ -129,6 +142,8 @@ export function createOpenAiProvider(
       // A question that needs today's facts goes through the Responses API with web search: one attempt (a
       // repair would search again and cost as much), the answer held to the same strict schema.
       if (request.webSearch) {
+        const no = await refused(false);
+        if (no) return no;
         let response: Response;
         try {
           response = await fetcher(`${env.baseUrl}/responses`, {
@@ -241,6 +256,9 @@ export function createOpenAiProvider(
           logWarn("ai_invalid_output", { task: request.task, model, repair: "no-time" });
           return fail("invalid");
         }
+        // asked again right before each request: a withdrawal during the first stops the repair
+        const no = await refused(attempt > 1);
+        if (no) return no;
         let response: Response;
         try {
           response = await fetcher(`${env.baseUrl}/chat/completions`, {

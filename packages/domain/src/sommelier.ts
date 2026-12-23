@@ -78,6 +78,20 @@ export const AskSommelierSchema = z
 /** What a caller sends; mode and budget may be left out (a plain chat, no budget). */
 export type AskSommelier = z.input<typeof AskSommelierSchema>;
 
+/**
+ * The question alone, for a client that does not say whose screens it shows (no person header,
+ * client-person.ts): the conversation so far, the plan's state and the cards it showed came from that client and
+ * are not used; the last message is the question (the schema makes it the person's).
+ */
+export function questionOnly<
+  T extends { messages: readonly unknown[]; state?: unknown; shown?: unknown },
+>(ask: T): T {
+  const only: T = { ...ask, messages: ask.messages.slice(-1) };
+  delete only.state;
+  delete only.shown;
+  return only;
+}
+
 // ---- The answer ----------------------------------------------------------------------------------------------
 
 /** A bottle from the cellar that an answer points at (tappable in the screen). */
@@ -158,8 +172,11 @@ export interface SommelierAnswer {
   } | null;
   /** Wines in the cellar the answer is about, best first; only ever real ones. */
   bottles: SommelierBottle[];
-  /** Why the plain answer was given instead of an AI one. */
-  reason: "ai-off" | "ai-down" | "limit" | null;
+  /**
+   * Why the plain answer was given instead of an AI one. "consent": the person has not agreed to send their question
+   * and cellar to the AI (./ai-consent, purpose `sommelier`); nothing was sent.
+   */
+  reason: "ai-off" | "ai-down" | "limit" | "consent" | null;
   /** The person's own taste really shaped this answer (said so only then; never for a question of fact). */
   personal?: boolean;
   /**
@@ -307,6 +324,9 @@ export function cellarDigest(
 ): CellarDigest {
   const shown = shortlistForQuestion(items, question, DIGEST_MAX, keep);
   const refs = refsFor(shown);
+  // What an occasion is called (a reservation's title) is the household's own free text, often with names in it: the
+  // model is told only that bottles are kept, and for when. The places' names do go (see `cellarFactsText`): the
+  // Sommelier says where a bottle lies. The consent text (messages `aiConsent.sommelier`) names both.
   const lines = [...refs.entries()].map(([ref, i]) => {
     const where = [i.region, i.countryCode].filter(Boolean).join(", ");
     return (
@@ -321,7 +341,7 @@ export function cellarDigest(
       stars(i.rating) +
       (i.favorite ? " · favourite" : "") +
       (i.reserved
-        ? ` · reserved: ${i.reserved.count} of ${i.count} kept for "${i.reserved.title.replace(/["\n]/g, " ")}"${i.reserved.on ? ` on ${i.reserved.on}` : ""}`
+        ? ` · reserved: ${i.reserved.count} of ${i.count} kept for an occasion${i.reserved.on ? ` on ${i.reserved.on}` : ""}`
         : "")
     );
   });

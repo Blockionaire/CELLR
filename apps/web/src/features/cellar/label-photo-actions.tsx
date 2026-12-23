@@ -3,6 +3,7 @@
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import type { ImageRef, ImageSide } from "@cellr/domain";
+import { clientHeaders } from "@/lib/api";
 import { preparePhoto, UnreadablePhotoError, type PreparedPhoto } from "@/lib/photo";
 import { Button } from "@/ui/button";
 import { cn } from "@/ui/cn";
@@ -53,6 +54,7 @@ export function LabelPhotoActions({
     try {
       const response = await fetch(`/api/v1/images/${image.id}?size=photo`, {
         credentials: "same-origin",
+        headers: clientHeaders(),
       });
       if (!response.ok) throw new Error("photo");
       setExisting(await response.blob());

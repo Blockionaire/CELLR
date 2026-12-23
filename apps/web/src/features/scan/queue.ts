@@ -178,9 +178,13 @@ export interface QueueDeps {
   now?: () => number;
 }
 
-/** The scan said "stop paying": the household's scan limit, or the platform's AI budget. */
+/**
+ * The scan said "stop sending": the household's scan limit, the platform's AI budget, or the person has not allowed
+ * the AI to read labels (nothing was sent; the photos that wait are kept, paused, until they resume).
+ */
 export const stopsPaidReading = (r: ScanResult) =>
-  r.outcome === "unread" && (r.reason === "limit" || r.reason === "budget");
+  r.outcome === "unread" &&
+  (r.reason === "limit" || r.reason === "budget" || r.reason === "consent");
 
 /** A read that can be tried again by asking the model once more (a paid reading, so only when asked). */
 export const canReadAgain = (item: QueueItem) =>
@@ -190,7 +194,8 @@ export const canReadAgain = (item: QueueItem) =>
       item.result?.outcome === "unread" &&
       (item.result.reason === "ai-down" ||
         item.result.reason === "limit" ||
-        item.result.reason === "budget")));
+        item.result.reason === "budget" ||
+        item.result.reason === "consent")));
 
 /**
  * The label names another producer, name or kind than the wine it matched. Decided by the same domain function as
@@ -680,9 +685,14 @@ export class ScanQueue {
   get items(): readonly QueueItem[] {
     return this.list;
   }
-  /** True once the scan limit or budget stopped the batch. */
+  /**
+   * True while photos wait for the person to resume (the scan limit, the budget or a missing consent stopped the
+   * batch, or a restore brought them back unsent). Read from the photos themselves, never from how the queue got
+   * there: reading one photo again (`retry`) takes the queue out of its stop, but the others still wait, and
+   * resuming must stay on offer for them.
+   */
   get paused() {
-    return this.stopped;
+    return this.list.some((i) => i.status === "paused");
   }
   /** When a per-person limit stopped the batch and the server said when it ends: that moment (ms). Else null. */
   get resumeAt() {

@@ -55,6 +55,8 @@ export function outcomeOfError(error: unknown): Outcome {
       return { kind: "gone" };
     case "AI_UNAVAILABLE":
       return error.retryable ? { kind: "failed", reason: "unavailable" } : { kind: "off" };
+    case "CONSENT_REQUIRED":
+      return { kind: "consent" };
     default:
       return { kind: "failed", reason: "error" };
   }

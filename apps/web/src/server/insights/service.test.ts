@@ -488,3 +488,89 @@ describe("reservations", () => {
     expect((await service.reservations()).vintages.size).toBe(0);
   });
 });
+
+describe("no profile or valuation without the person's consent", () => {
+  const refused = {
+    ok: false,
+    kind: "consent",
+    usage: { model: "", tokensIn: 0, tokensOut: 0, latencyMs: 0, notSent: true, reported: true },
+  } as const;
+  const noConsent = (over: Partial<InsightsDeps> = {}) => {
+    const spend = vi.fn(async () => {});
+    const claimShared = vi.fn(async () => ({ mine: true, token: "t" }));
+    const s = setup({ spend, claimShared, ...over });
+    s.llm.mayUse = vi.fn(async () => false);
+    return { ...s, spend, claimShared };
+  };
+
+  it("a new profile: refused before any claim, spend or call, with its own error", async () => {
+    const base = setup();
+    // a shareable wine, so a claim would be taken if the check came later
+    const getShared = vi.fn(async () => ({ eligible: true, profile: null }));
+    const s = noConsent({ repo: { ...base.repo, getShared } });
+    await expect(s.service.generate("v1")).rejects.toMatchObject({ code: "CONSENT_REQUIRED" });
+    expect(s.llm.mayUse).toHaveBeenCalledWith("wine_insight");
+    expect(s.llm.generateObject).not.toHaveBeenCalled();
+    expect(s.spend).not.toHaveBeenCalled();
+    expect(s.claimShared).not.toHaveBeenCalled();
+    expect(s.recorded).toEqual([]);
+    expect(s.saved).toHaveLength(0);
+  });
+
+  it("a profile that already exists is shown without consent: nothing is sent for it", async () => {
+    const base = setup();
+    const getInsight = vi.fn(async () => ({
+      row: {
+        output: storedProfile(PROFILE_VERSION),
+        model: "m",
+        generatedAt: "2026-01-01",
+        myValueCents: null,
+      },
+    }));
+    const s = noConsent({ repo: { ...base.repo, getInsight } });
+    expect((await s.service.generate("v1")).insight?.output.summary).toBe(
+      "The words the person read first.",
+    );
+    expect(s.llm.generateObject).not.toHaveBeenCalled();
+  });
+
+  it("withdrawn while researching: the search attempt is refused and no fallback without search is made", async () => {
+    const s = setup({}, refused);
+    s.llm.mayUse = vi.fn(async () => true);
+    await expect(s.service.generate("v1")).rejects.toMatchObject({ code: "CONSENT_REQUIRED" });
+    expect(s.llm.generateObject).toHaveBeenCalledTimes(1);
+    expect(s.recorded).toEqual([]); // nothing was sent, so nothing is recorded
+    expect(s.saved).toHaveLength(0);
+  });
+
+  it("withdrawn after a failed search: the fallback is refused, nothing is written", async () => {
+    const answers: AiResult<unknown>[] = [{ ok: false, kind: "timeout", usage }, refused];
+    const s = setup();
+    vi.mocked(s.llm.generateObject).mockImplementation((async () =>
+      answers.shift()!) as LlmProvider["generateObject"]);
+    await expect(s.service.generate("v1")).rejects.toMatchObject({ code: "CONSENT_REQUIRED" });
+    expect(s.llm.generateObject).toHaveBeenCalledTimes(2);
+    expect(s.recorded).toEqual(["timeout"]); // the sent first call only
+    expect(s.saved).toHaveLength(0);
+  });
+
+  it("a valuation: refused before the history is read or anything spent", async () => {
+    const spendValuation = vi.fn(async () => {});
+    const s = noConsent({ spendValuation });
+    await expect(s.service.valuate("v1")).rejects.toMatchObject({ code: "CONSENT_REQUIRED" });
+    expect(s.llm.mayUse).toHaveBeenCalledWith("wine_valuation");
+    expect(s.llm.generateObject).not.toHaveBeenCalled();
+    expect(spendValuation).not.toHaveBeenCalled();
+    expect(s.repo.listValuations).not.toHaveBeenCalled();
+    expect(s.repo.addValuation).not.toHaveBeenCalled();
+    expect(s.recorded).toEqual([]);
+  });
+
+  it("a valuation refused at the attempt itself: nothing recorded or kept", async () => {
+    const s = setup({}, refused);
+    s.llm.mayUse = vi.fn(async () => true);
+    await expect(s.service.valuate("v1")).rejects.toMatchObject({ code: "CONSENT_REQUIRED" });
+    expect(s.repo.addValuation).not.toHaveBeenCalled();
+    expect(s.recorded).toEqual([]);
+  });
+});

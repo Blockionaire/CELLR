@@ -113,11 +113,7 @@ export function createHouseholdService(repo: HouseholdRepository, deps: Househol
           throw new DomainError("VALIDATION", "Change your choice about the AI on its own.");
         // The person the screen showed must be the one signed in: a tab still showing someone who signed out would
         // otherwise record its choice for whoever is signed in now.
-        if (consent.userId !== userId)
-          throw new DomainError(
-            "CONFLICT",
-            "You are signed in as someone else now. Look at your choice about the AI again.",
-          );
+        if (consent.userId !== userId) throw new DomainError("PERSON_CHANGED");
         // A consent names the text the person was shown. An older text (a client that has not caught up) is not
         // recorded as agreement to the current one: the client must show the new text and ask again.
         if (consent.given && consent.version !== AI_CONSENT_VERSIONS[consent.purpose])

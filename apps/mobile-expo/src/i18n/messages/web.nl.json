@@ -252,6 +252,8 @@
     "PIN_INVALID": "Die pincode klopt niet. Na vijf foute pogingen gaat de pincode uit en log je in met een code per e-mail.",
     "REAUTH_REQUIRED": "Bevestig eerst dat jij het bent, met een code die we je mailen.",
     "SIGNUP_CLOSED": "CELLR is voorlopig alleen op uitnodiging en dit e-mailadres staat nog niet op de lijst.",
+    "CONSENT_REQUIRED": "Hiervoor is de AI nodig, en daarvoor eerst je toestemming. Je kunt die geven, of verder zonder.",
+    "PERSON_CHANGED": "Je bent nu als iemand anders ingelogd. Bekijk je keuze over de AI opnieuw.",
     "INTERNAL": "Er ging iets mis aan onze kant. Probeer opnieuw.",
     "known": {
       "otpCode": "Vul de 6-cijferige code uit je e-mail in.",
@@ -846,7 +848,8 @@
       "ai-down": "We konden dit etiket nu niet lezen. Je foto is bewaard: vul de wijn hieronder in, of probeer een andere foto.",
       "limit": "Je hebt veel gescand in korte tijd. Je foto is bewaard: vul de wijn hieronder in.",
       "not-a-label": "Dit lijkt geen wijnetiket. Probeer een andere foto, of vul de wijn hieronder in.",
-      "budget": "Etiketten lezen is even gepauzeerd. Je foto is bewaard: vul de wijn hieronder in."
+      "budget": "Etiketten lezen is even gepauzeerd. Je foto is bewaard: vul de wijn hieronder in.",
+      "consent": "Voor het lezen van het etiket is je toestemming nodig om de foto naar de AI te sturen. Je foto is bewaard: vul de wijn hieronder in, of geef toestemming."
     },
     "unreadTitle": "Vul het zelf in",
     "series": {
