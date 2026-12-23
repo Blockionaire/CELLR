@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
   buildTasteProfile,
+  gaugeArc,
+  gaugePoint,
   NO_PREFERENCES,
   offerTasteOnboarding,
   SaveTastePreferencesSchema,
   scalesFor,
+  scalesOn,
+  tasteAnswers,
   tasteSection,
   tasteExampleVintageIds,
   tasteTabs,
@@ -207,5 +211,41 @@ describe("example wines and whether their pages open", () => {
         [rioja[1]!.vintageId, true],
         [rioja[2]!.vintageId, true],
       ]);
+  });
+});
+
+describe("the profile's tabs, answers and gauges", () => {
+  it("shows tannin on the overview, red and orange only", () => {
+    expect(scalesOn("overview")).toContain("tannin");
+    expect(scalesOn("orange")).toContain("tannin");
+    expect(scalesOn("white")).toEqual(["body", "sweetness", "acidity"]);
+  });
+
+  it("does not keep a tannin answer that is no longer asked, and ends the offer", () => {
+    const answers = { body: 3, tannin: 5, sweetness: null, acidity: 4 };
+    expect(tasteAnswers({ ...answers, wineFocus: "white_rose" })).toEqual({
+      ...answers,
+      wineFocus: "white_rose",
+      tannin: null,
+      onboarded: true,
+    });
+    expect(tasteAnswers({ ...answers, wineFocus: "both" }).tannin).toBe(5);
+    expect(
+      SaveTastePreferencesSchema.safeParse(tasteAnswers({ ...answers, wineFocus: null })).success,
+    ).toBe(true);
+  });
+
+  it("runs a gauge from the left end over the top to the right end", () => {
+    const at = (v: number) => {
+      const p = gaugePoint(v, 46);
+      return [Math.round(p.x), Math.round(p.y)];
+    };
+    expect([at(1), at(3), at(5), at(9)]).toEqual([
+      [14, 60],
+      [60, 14],
+      [106, 60],
+      [106, 60],
+    ]);
+    expect(gaugeArc(1, 5, 46)).toMatch(/^M 14 [\d.]+ A 46 46 0 0 1 106 /);
   });
 });

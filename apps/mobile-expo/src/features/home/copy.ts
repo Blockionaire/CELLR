@@ -49,7 +49,7 @@ export function paidMoney(home: HomeView, locale: string): string | null {
   }
 }
 
-/** "12 bottles · 5 wines · €340 paid": the cellar in one line, the way into Cellar. */
+/** "12 bottles · 5 wines · €340 paid": the cellar in one line, the way into Insights. */
 export function figures(t: Translate, home: HomeView, locale: string): string {
   const counts = t("home.summary", { bottles: home.bottleCount, wines: home.wineCount });
   const money = paidMoney(home, locale);
@@ -109,3 +109,15 @@ export const unplacedLine = (t: Translate, count: number): string =>
 /** "28 of 40 spots taken". */
 export const spaceLine = (t: Translate, space: { used: number; capacity: number }): string =>
   t("mobile.home.space", space);
+
+/** "4 wines rated · average 4.2 ★", or what the journal is for while nothing is rated. */
+export const ratingsLine = (
+  t: Translate,
+  ratings: { wines: number; average: number | null },
+): string =>
+  ratings.wines > 0
+    ? t("home.ratingsSummary", {
+        count: ratings.wines,
+        average: ratings.average?.toFixed(1) ?? "—",
+      })
+    : t("home.ratingsStart");

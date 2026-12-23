@@ -30,7 +30,7 @@ void SplashScreen.preventAutoHideAsync();
  * - signed out: only the sign-in screen, which also shows the restoring state and a configuration problem;
  * - signed in without a household yet: only onboarding;
  * - signed in with a household: the tabs (Home, Cellar, Scan, Places, Profile), and over them the scanner (a modal),
- *   adding by hand, a wine, history and the label-reading consent.
+ *   adding by hand, a wine, history, the wishlist, my ratings, the taste profile, Insights and the label-reading consent.
  * Signing out takes every signed-in screen away with what is on it.
  *
  * Only WP0 and WP-SDK edit this file (docs/mobile/NATIVE-APP-PLAN.md §3). A package that needs a new stack screen
@@ -105,6 +105,7 @@ function Navigation({ signedIn, needsHousehold, opening }: Guards) {
   const theme = useTheme();
   const { colors } = theme;
   const t = useTranslations("mobile");
+  const web = useTranslations();
   const overTabs = useStackHeader();
   return (
     <ThemeProvider value={navigationTheme(theme)}>
@@ -119,6 +120,23 @@ function Navigation({ signedIn, needsHousehold, opening }: Guards) {
             <Stack.Screen name="add" options={{ ...overTabs, title: t("add.title") }} />
             <Stack.Screen name="wine/[vintageId]" options={{ ...overTabs, title: "" }} />
             <Stack.Screen name="history" options={{ ...overTabs, title: t("cellar.history") }} />
+            <Stack.Screen
+              name="wishlist/index"
+              options={{ ...overTabs, title: web("wishlist.title") }}
+            />
+            <Stack.Screen
+              name="wishlist/add"
+              options={{ ...overTabs, title: web("wishlist.addTitle") }}
+            />
+            <Stack.Screen name="ratings" options={{ ...overTabs, title: web("ratings.title") }} />
+            <Stack.Screen
+              name="taste-profile"
+              options={{ ...overTabs, title: web("taste.title") }}
+            />
+            <Stack.Screen
+              name="insights"
+              options={{ ...overTabs, title: web("insightsPage.title") }}
+            />
             <Stack.Screen
               name="consent"
               options={{ ...overTabs, presentation: "modal", title: t("consent.title") }}

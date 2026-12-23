@@ -1,0 +1,66 @@
+import {
+  formatStars,
+  formatVintage,
+  MIN_FAVOURITE_WINES,
+  type TasteProfileView,
+  type TasteScale,
+  type TasteSection,
+  type WineRef,
+} from "@cellr/domain";
+import type { Translate } from "../places/copy";
+
+/** THE TASTE PROFILE'S WORDS that are built from data, checked in both languages by copy.test.ts. */
+
+/** "Medium", "Very full": what a value of 1 to 5 means on a scale. */
+export const levelWord = (t: Translate, scale: TasteScale, value: number): string =>
+  t(`taste.scales.${scale}.levels.${value}`);
+
+/** What VoiceOver reads for a gauge: the scale, my own setting and the trend. The same words as on the web. */
+export function gaugeSpoken(
+  t: Translate,
+  scale: TasteScale,
+  mine: number | null,
+  trend: { value: number; wines: number } | null,
+): string {
+  return [
+    t(`taste.scales.${scale}.name`),
+    mine !== null
+      ? t("taste.gauge.mineSpoken", { value: mine, word: levelWord(t, scale, mine) })
+      : t("taste.gauge.mineUnset"),
+    trend
+      ? t("taste.gauge.trendSpoken", { value: trend.value, count: trend.wines })
+      : t("taste.gauge.trendNone"),
+  ].join(". ");
+}
+
+/** The line under the three figures: how far along the profile is. */
+export function heroLine(t: Translate, { overview: o }: TasteProfileView): string {
+  const toGo = Math.max(0, MIN_FAVOURITE_WINES - o.winesRated);
+  return o.tastings === 0
+    ? t("taste.heroEmpty")
+    : toGo > 0
+      ? t("taste.heroToGo", { count: toGo })
+      : t("taste.heroReady", { count: o.tastings });
+}
+
+/** "4 wines tasted, 3 rated · average 4.2★". */
+export const typeSummary = (t: Translate, s: TasteSection): string =>
+  [
+    t("taste.typeSummary", { wines: s.winesTasted, rated: s.winesRated }),
+    s.average !== null ? t("taste.typeAverage", { stars: s.average }) : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+/** "3 wines · average 4.2★", for a kind of wine tasted. */
+export const tastedLine = (t: Translate, wines: number, average: number | null): string =>
+  [
+    t("taste.wines", { count: wines }),
+    average !== null ? t("taste.typeAverage", { stars: average }) : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+export const exampleTitle = (e: WineRef): string =>
+  `${e.producer} ${e.wineName} ${formatVintage(e.year)}`;
+export const exampleStars = (e: WineRef): string => `${formatStars(e.score)}★`;
