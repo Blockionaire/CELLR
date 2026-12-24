@@ -80,6 +80,8 @@ describe("my ratings' words", () => {
     );
     expect(starsSpoken(en, 7)).toBe("Rated 3.5 out of 5");
     expect(starsSpoken(nl, null)).toBe("Geen sterren");
+    expect(starsSpoken(nl, 8.4)).toContain("4,2");
+    expect(starsSpoken(en, 8)).toContain("4.0");
   });
 
   it("says how many wines are behind a mean", () => {

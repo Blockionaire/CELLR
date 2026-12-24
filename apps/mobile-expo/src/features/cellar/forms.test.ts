@@ -3,6 +3,12 @@ import { describe, expect, it } from "vitest";
 import { detail } from "./fixtures";
 import {
   correctedYear,
+  scoreAtX,
+  SentScore,
+  slideEnd,
+  STAR_GAP,
+  starAtX,
+  starFeel,
   stepStars,
   tapStar,
   tastingFormOf,
@@ -49,14 +55,97 @@ describe("How was it?", () => {
     expect(tapStar(8, 4)).toBe(7);
     expect(tapStar(7, 4)).toBe(8);
     expect(tapStar(7, 2)).toBe(4);
+    // never below one star: the first star tapped again stays one star
+    expect(tapStar(2, 1)).toBe(2);
+    expect(tapStar(null, 1)).toBe(2);
   });
 
-  it("VoiceOver steps in half stars, between none and five", () => {
-    expect(stepStars(null, 1)).toBe(1);
-    expect(stepStars(1, -1)).toBeNull();
+  it("VoiceOver's swipes step in half stars, from one star to five", () => {
+    expect(stepStars(null, 1)).toBe(2);
+    expect(stepStars(2, -1)).toBeNull();
     expect(stepStars(null, -1)).toBeNull();
     expect(stepStars(10, 1)).toBe(10);
     expect(stepStars(7, 1)).toBe(8);
+    expect(stepStars(8, -1)).toBe(7);
+    // a rating between two halves goes to the next half: 4.2 up is 4.5, down is 4.0
+    expect(stepStars(8.4, 1)).toBe(9);
+    expect(stepStars(8.4, -1)).toBe(8);
+    // an older half-star rating steps up to one star, down to none
+    expect(stepStars(1, 1)).toBe(2);
+    expect(stepStars(1, -1)).toBeNull();
+    // from none to 4.5 stars in eight swipes, not 36
+    let score: number | null = null;
+    for (let i = 0; i < 8; i++) score = stepStars(score, 1);
+    expect(score).toBe(9);
+  });
+
+  it("the − and + buttons and VoiceOver step in tenths, from one star to five", () => {
+    expect(stepStars(null, 1, "tenth")).toBe(2);
+    expect(stepStars(null, -1, "tenth")).toBeNull();
+    expect(stepStars(8, 1, "tenth")).toBe(8.2);
+    expect(stepStars(8.4, -1, "tenth")).toBe(8.2);
+    expect(stepStars(9.8, 1, "tenth")).toBe(10);
+    expect(stepStars(10, 1, "tenth")).toBe(10);
+    expect(stepStars(2, -1, "tenth")).toBeNull();
+    // an older half-star rating steps up to one star
+    expect(stepStars(1, 1, "tenth")).toBe(2);
+    // never floating-point noise: every step lands on a tenth of a star
+    let score: number | null = null;
+    for (let i = 0; i < 45; i++) {
+      score = stepStars(score, 1, "tenth");
+      expect(Math.abs(score! * 5 - Math.round(score! * 5))).toBeLessThan(1e-9);
+    }
+    expect(score).toBe(10);
+  });
+
+  it("sliding across the stars gives tenths, gaps included, from one star to five", () => {
+    const size = 40;
+    const unit = size + STAR_GAP;
+    expect(scoreAtX(-20, size)).toBe(2);
+    expect(scoreAtX(0, size)).toBe(2);
+    expect(scoreAtX(unit * 3 + size * 0.2, size)).toBe(6.4);
+    expect(scoreAtX(unit * 4 - 1, size)).toBe(8); // in the gap after the fourth star: four whole stars
+    expect(scoreAtX(unit * 4 + size, size)).toBe(10);
+    expect(scoreAtX(1000, size)).toBe(10);
+    for (let x = 0; x <= 5 * unit; x += 0.7) {
+      const s = scoreAtX(x, size);
+      expect(s).toBeGreaterThanOrEqual(2);
+      expect(s).toBeLessThanOrEqual(10);
+      expect(Math.abs(s * 5 - Math.round(s * 5))).toBeLessThan(1e-9);
+    }
+  });
+
+  it("a tap lands on one star", () => {
+    expect(starAtX(-5, 40)).toBe(1);
+    expect(starAtX(10, 40)).toBe(1);
+    expect(starAtX(46 * 2 + 3, 40)).toBe(3);
+    expect(starAtX(1000, 40)).toBe(5);
+  });
+
+  it("a slide that something else takes over goes back to what it was", () => {
+    expect(slideEnd(8, 6.4, false)).toBe(6.4);
+    expect(slideEnd(8, 6.4, true)).toBe(8);
+    expect(slideEnd(null, 4, true)).toBeNull();
+  });
+
+  it("an older render does not overwrite the score just sent", () => {
+    const sent = new SentScore(8);
+    expect(sent.send(8)).toBe(false);
+    expect(sent.send(8.2)).toBe(true);
+    expect(sent.send(8.4)).toBe(true);
+    sent.rendered(8.2); // the render of the first move comes in late
+    expect(sent.shown).toBe(8.4);
+    sent.rendered(8.4);
+    sent.rendered(6); // after that a change from outside counts again
+    expect(sent.shown).toBe(6);
+  });
+
+  it("the phone ticks on each tenth and taps firmly on a whole star", () => {
+    expect(starFeel(8, 8)).toBe("none");
+    expect(starFeel(8, null)).toBe("none");
+    expect(starFeel(8, 8.2)).toBe("tick");
+    expect(starFeel(7.8, 8)).toBe("whole");
+    expect(starFeel(null, 2)).toBe("whole");
   });
 
   it("needs stars, a word or a note", () => {
