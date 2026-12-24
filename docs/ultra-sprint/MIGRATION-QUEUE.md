@@ -31,13 +31,16 @@ Each step needs the owner's go. Once 0070 is applied, `db push` refuses any vers
 | 0085      | `20270104000085_account_content_deletion.sql`                                     | #319              | In the release branch; `../MIGRATIONS.md` §2f     |
 | 0086      | `20270105000086_social_safety.sql`                                                | #318              | In the release branch; `../MIGRATIONS.md` §2g     |
 | 0087      | `20270106000087_ai_spend_claim.sql`                                               | #321              | In the release branch; `../MIGRATIONS.md` §2h     |
+| 0088      | `20270107000088_deleted_people_in_feedback_reports.sql`                           | after #343        | Draft PR on the release; `../MIGRATIONS.md` §2i   |
 
 SEC-2 (`../MIGRATIONS.md` §2b, 2026-12-20) takes 0076–0078 next. Once any of them is applied, 0064 and 0066–0069 must
 take versions above the newest one applied.
 
 0085, 0086 and 0087 go to the databases together, in that order, before the one merge of `release/social-and-deletion`
-(`../MIGRATIONS.md` §2f–2h). None is applied yet. 0084 is the number of open work that is not in that release: once 0087 is
-applied, it must take a version above `20270106000087` before it ships.
+(`../MIGRATIONS.md` §2f–2h). None is applied yet. 0088 follows them as a release of its own (§2i): it replaces a function
+of 0085 and one of 0086, so it never goes before them. 0084 (the postponed Sommelier) is the number of open work that is
+in neither release: once 0088 is applied, it must take a version above `20270107000088` before it ships (above
+`20270106000087` if it ships before 0088, which then needs a later version itself).
 
 ## Known discrepancies
 

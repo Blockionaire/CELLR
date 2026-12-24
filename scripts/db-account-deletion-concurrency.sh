@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Account deletion, migration 0085, under real concurrency: separate database sessions, committing for real.
+# Account deletion, migrations 0085 and 0088, under real concurrency: separate database sessions, committing for real.
 #
 #   1. Someone joins the household that only the person deleting their account is in, at the moment it is claimed:
 #      a. the join is under way first (it holds its invite): the claim waits for it, then sees two people and claims
@@ -24,6 +24,11 @@
 #      c. after the last check: refused, nothing published.
 #   7. Two people deleting their accounts at once, each with a label photo naming the same file: the second waits
 #      for the first, and the file is listed for removal exactly once (in order, and in parallel rounds).
+#   8. Two people who reported each other's photos (reports that came in as feedback, 0088) deleting their accounts at once:
+#      a. the sign-in of the one is being deleted, which holds the reports they sent: the last check of the other does
+#         not wait for them, and is ready;
+#      b. 10 rounds of both from the first step to the sign-in itself, in no order: no deadlock, no error, and no report
+#         that names either of them is left.
 # Uses a throwaway Postgres like scripts/db-test.sh; never point it anywhere else.
 #   bash scripts/db-account-deletion-concurrency.sh
 set -euo pipefail
@@ -405,4 +410,61 @@ for round in $(seq 1 6); do
     || fail "7: round $round: not every shared file is listed ($(su "select count(*) from private.storage_deletions where path like '$H7/%'") of 10)"
 done
 ok "7: two deletions at once, photos naming the same files: the second waits for the first, every file listed once (and in 6 parallel rounds)"
+
+# ---- 8. two people who reported each other, deleting at once -------------------------------------------------------------
+# Users 11 and 12 as new, who each sent 10 reports about the other's photos.
+reported_each_other() {
+  su "insert into auth.users (id, email, created_at, email_confirmed_at)
+        select test.uid(n), 'user' || n || '@example.test', now() - interval '30 days', now() - interval '30 days'
+          from unnest(array[11, 12]) n;
+      insert into public.beta_feedback (user_id, category, message, location)
+        select test.uid(x.sender), 'other',
+               'Content report from the app''s Report action.' || E'\nkind: photo\nid: ' || gen_random_uuid()
+                 || E'\nauthor: ' || test.uid(x.about) || E'\nreason: other', 'report: photo'
+          from (values (11, 12), (12, 11)) x(sender, about), generate_series(1, 10)" >/dev/null
+}
+reports_left() { su "select count(*) from public.beta_feedback where location = 'report: photo'"; }
+reported_each_other
+[ "$(reports_left)" = 20 ] || fail "8a: the reports were not made"
+: >"$OUT/race8"
+steps_until_done 11 "$OUT/race8"
+[ -s "$OUT/race8" ] && { cat "$OUT/race8"; fail "8a: the steps failed"; }
+gate_close
+SESSION_ACTOR=as_owner held 0 "delete from auth.users where id = test.uid(12)" "select 1" >"$OUT/signout8" &
+A=$!
+parked "$A"
+PGAPPNAME=cellr_second ready_of 11 >"$OUT/ready8" &
+B=$!
+blocked_or_done "$B"
+[ "$BLOCKED" = 0 ] || fail "8a: the last check waited for the reports the other person's deletion holds"
+wait "$B"
+gate_open
+wait "$A"
+grep -q '"ready": true' "$OUT/ready8" || { cat "$OUT/ready8"; fail "8a: the last check was not ready"; }
+grep -qi error "$OUT/signout8" && { cat "$OUT/signout8"; fail "8a: the other sign-in was not deleted"; }
+# those about 11 went with the account of 12, who sent them; the ones 11 sent are still there, and go with 11
+[ "$(reports_left)" = 10 ] || fail "8a: $(reports_left) reports left, not the 10 user 11 sent"
+su "delete from auth.users where id = test.uid(11)" >/dev/null
+[ "$(reports_left)" = 0 ] || fail "8a: $(reports_left) reports left"
+# leave U: a whole deletion, each call its own transaction; what goes wrong is written to race8
+leave() {
+  local r
+  steps_until_done "$1" "$OUT/race8"
+  r="$(ready_of "$1")"
+  case "$r" in *'"ready": true'*) ;; *) echo "not ready: $r" >>"$OUT/race8" ;; esac
+  psql "$PGURL" -X -qtA -v ON_ERROR_STOP=1 -c "delete from auth.users where id = test.uid($1)" >>"$OUT/race8" 2>&1 || true
+}
+for round in $(seq 1 10); do
+  reported_each_other
+  : >"$OUT/race8"
+  leave 11 &
+  A=$!
+  leave 12 &
+  B=$!
+  wait "$A"; wait "$B"
+  [ -s "$OUT/race8" ] && { cat "$OUT/race8"; fail "8b: round $round: a deletion failed"; }
+  [ "$(su "select count(*) from auth.users where id in (test.uid(11), test.uid(12))")" = 0 ] || fail "8b: round $round: an account stayed"
+  [ "$(reports_left)" = 0 ] || fail "8b: round $round: $(reports_left) reports left"
+done
+ok "8: two people who reported each other deleting at once: neither waits for the other's reports, 10 rounds without a deadlock, and no report about them left"
 echo "all account deletion races hold"

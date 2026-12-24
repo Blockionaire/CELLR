@@ -108,8 +108,20 @@ words only, have no kind yet: the app sends those through the feedback route, wi
 Report on a wine's page sends every tasting and label photo of another member that way, with the ids only.
 
 **Those reports are feedback, not reports,** also in how long they stay, and the privacy page says so: they are on
-`/admin/feedback`, the purge does not touch them, and they go when the account of the person who sent them is deleted. The
-reported person's id stays in them until then, also after that person deleted their account.
+`/admin/feedback`, the periods above do not hold for them, and they go when the account of the person who sent them is
+deleted, or that of the person they are about (migration 0088), whichever goes first.
+
+- **The whole row goes, not only the reported person's id.** The photo or tasting it is about is deleted with the
+  account, so there is nothing left to judge. The reporter's own words are about this person and can name them, which no
+  database can tell. And the reports queue does the same. The price: what those words say about a third person goes too.
+- **Which rows:** only the exact form the apps write (`private.feedback_report_author`): the category, the place
+  `report: photo` or `report: tasting`, and the fixed first lines with the kind, the item's id and `author: <id>`. An id
+  in anyone's own words does not count, so nobody can make another person's feedback go. Both apps test their form
+  against the database's; **change it in all three places,** and keep the old form recognised.
+- **When:** in the last check before the sign-in is deleted (`account_deletion_ready`), and only when it says "ready", so
+  that starting a deletion and staying does not clear reports. It never fails or waits because of them. The daily job
+  `content-reports-purge` takes the rest: a report sent after that check, one that was locked, and one about an account
+  that was deleted in the dashboard.
 
 To move them here:
 

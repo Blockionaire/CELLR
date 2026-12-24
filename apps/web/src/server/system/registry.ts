@@ -465,7 +465,7 @@ const components = [
     status: "implemented",
     summary: "Who am I, account deletion with all files",
     responsibility:
-      "The signed-in person's account view and deleting an account: households, photos, avatar, bottle photos and finally the auth user (service role). Since 1.44.1 the last step tells a certain refusal (Supabase Auth answered one of an allowlist of refusals that delete nothing, 400, 401, 403 or 429: 409 ACCOUNT_NOT_DELETED) from an unknown outcome (no answer, any 5xx, a 404, any other status: the plain server error, which promises nothing), so a client restores a session only when the sign-in certainly still exists. Since 1.52.0 (migration 0085, App Store guideline 5.1.1(v)) the person's own content is taken out of every household by their verified user id through service-role functions, also households they left or were removed from: their label photos (rows, and through the durable list private.storage_deletions every file no surviving row names), the notes they alone wrote on bottles and wishes (bottles.notes_by, wishlist_items.note_by, kept by a trigger: a note someone else also wrote in, or whose writer is unknown, has no single author and stays; older notes get no author and stay, as the texts say; a wish copied by merging two wines locks its source and takes no note of a person whose deletion runs; the rows' updated_at is kept, also when deleting the sign-in at the end clears who added, opened or wrote them), and the catalogue pictures made from their library photos (private.bottle_art_sources; others' photos in a mixed picture go back to review; admin_publish_bottle_art locks the photos before checking them and refuses a contributor whose deletion runs). Files are locked per path, so two deletions sharing one file list it once, and no row may name a file on the clean-up list. A household only they are in is claimed first (private.household_closures, against a join at that moment, which join_household then answers as an unknown code, still counted against its rate limit; a claim left by someone no longer in it is taken over) and then deleted in batches. While a deletion runs (private.account_deletions, a 15-minute lease) no new content of theirs is accepted, and the sign-in goes only after account_deletion_ready finds nothing left. Each request works for at most 10 seconds (server/account/content.ts, ACCOUNT_CONTENT_BUDGET_MS) in bounded steps; work left is the certain ACCOUNT_NOT_DELETED with its own sentence, and trying again carries on.",
+      "The signed-in person's account view and deleting an account: households, photos, avatar, bottle photos and finally the auth user (service role). Since 1.44.1 the last step tells a certain refusal (Supabase Auth answered one of an allowlist of refusals that delete nothing, 400, 401, 403 or 429: 409 ACCOUNT_NOT_DELETED) from an unknown outcome (no answer, any 5xx, a 404, any other status: the plain server error, which promises nothing), so a client restores a session only when the sign-in certainly still exists. Since 1.52.0 (migration 0085, App Store guideline 5.1.1(v)) the person's own content is taken out of every household by their verified user id through service-role functions, also households they left or were removed from: their label photos (rows, and through the durable list private.storage_deletions every file no surviving row names), the notes they alone wrote on bottles and wishes (bottles.notes_by, wishlist_items.note_by, kept by a trigger: a note someone else also wrote in, or whose writer is unknown, has no single author and stays; older notes get no author and stay, as the texts say; a wish copied by merging two wines locks its source and takes no note of a person whose deletion runs; the rows' updated_at is kept, also when deleting the sign-in at the end clears who added, opened or wrote them), and the catalogue pictures made from their library photos (private.bottle_art_sources; others' photos in a mixed picture go back to review; admin_publish_bottle_art locks the photos before checking them and refuses a contributor whose deletion runs). Files are locked per path, so two deletions sharing one file list it once, and no row may name a file on the clean-up list. A household only they are in is claimed first (private.household_closures, against a join at that moment, which join_household then answers as an unknown code, still counted against its rate limit; a claim left by someone no longer in it is taken over) and then deleted in batches. While a deletion runs (private.account_deletions, a 15-minute lease) no new content of theirs is accepted, and the sign-in goes only after account_deletion_ready finds nothing left. Each request works for at most 10 seconds (server/account/content.ts, ACCOUNT_CONTENT_BUDGET_MS) in bounded steps; work left is the certain ACCOUNT_NOT_DELETED with its own sentence, and trying again carries on. Since 1.57.0 (migration 0088) that last check, when it is ready, also deletes the reports about the person that came in as feedback; it never waits or fails because of them, and the daily content-reports-purge takes what it left.",
     inputs: ["Verified user"],
     outputs: ["Deleted rows and files", "Deleted auth user"],
     sources: [W + "server/account/"],
@@ -1081,7 +1081,7 @@ const components = [
     status: "implemented",
     summary: "Bug reports and ideas from testers",
     responsibility:
-      "Stores a tester's feedback, rate-limited, for the admin's feedback page. A report of another member's tasting or label photo (the page of a wine, on the web and in the app) comes in here too: its kind and ids, never its words or picture. From the app, a written tasting goes to the reports queue instead (svc-safety) when the server has migration 0086, and a report here also holds the reason and the reporter's own words.",
+      "Stores a tester's feedback, rate-limited, for the admin's feedback page. A report of another member's tasting or label photo (the page of a wine, on the web and in the app) comes in here too: its kind and ids, never its words or picture. From the app, a written tasting goes to the reports queue instead (svc-safety) when the server has migration 0086, and a report here also holds the reason and the reporter's own words. Since 1.57.0 (migration 0088) such a report also goes when the person it is about deletes their account, recognised only by the exact form both apps send (private.feedback_report_author).",
     inputs: ["Feedback form", "Reports of another member's tasting or photo"],
     outputs: ["beta_feedback"],
     sources: [W + "server/feedback/"],
@@ -1635,6 +1635,7 @@ const components = [
       M + "20261210000060_scan_sessions.sql",
       M + "20270102000083_pin_attempts.sql",
       M + "20270105000086_social_safety.sql",
+      M + "20270107000088_deleted_people_in_feedback_reports.sql",
     ],
     cronJobs: [
       "catalog-scan-reads-purge",
@@ -3235,12 +3236,17 @@ const edges: SystemEdge[] = [
     "privileged-ops",
     "data-ops",
     "data-write",
-    "AI usage, budget holds, device registration, product events and beta feedback",
+    "AI usage, budget holds, device registration, product events and beta feedback; the last check of an account deletion takes the reports about that person that came in as feedback (0088)",
     web("server/privileged/push-registration.ts", '.from("push_subscriptions")'),
     web("server/privileged/server-calls.ts", '.from("analytics_events")'),
     web("server/privileged/server-calls.ts", '.from("beta_feedback")'),
     web("server/privileged/ai-usage.ts", '.from("ai_usage")'),
     web("server/privileged/ai-budget.ts", '.rpc("ai_budget_hold"'),
+    web("server/privileged/account-content.ts", 'db.rpc("account_deletion_ready"'),
+    ev(
+      M + "20270107000088_deleted_people_in_feedback_reports.sql",
+      "perform private.drop_feedback_reports(p_user, 1000);",
+    ),
   ),
   edge(
     "privileged-ops",
@@ -3466,6 +3472,16 @@ const edges: SystemEdge[] = [
   ),
   edge(
     "pg-cron",
+    "data-ops",
+    "ops",
+    "the same daily job deletes reports that came in as feedback about people who have no account any more",
+    ev(
+      M + "20270107000088_deleted_people_in_feedback_reports.sql",
+      "m := private.drop_feedback_reports(null, null);",
+    ),
+  ),
+  edge(
+    "pg-cron",
     "svc-scan-sessions",
     "ops",
     "expires open batches after 7 days, clears the answers kept for batches no longer open, deletes closed ones after 30 (daily)",
@@ -3499,7 +3515,7 @@ const edges: SystemEdge[] = [
     "github-actions",
     "svc-account",
     "verifies",
-    "an account deletion under real concurrency, on a throwaway database, on every PR: a join while a household is claimed, content added during the last check, two deletions at once and one run twice, a wish copied and a picture published at the moment of a deletion, two deletions sharing a file (0085); and 0085 on a database already holding households of every history: no existing note gets an author, every row as it was, updated_at included, also after a member's sign-in is deleted",
+    "an account deletion under real concurrency, on a throwaway database, on every PR: a join while a household is claimed, content added during the last check, two deletions at once and one run twice, a wish copied and a picture published at the moment of a deletion, two deletions sharing a file (0085), two people who reported each other (0088); and 0085 on a database already holding households of every history: no existing note gets an author, every row as it was, updated_at included, also after a member's sign-in is deleted",
     ev(".github/workflows/ci.yml", "bash scripts/db-account-deletion-concurrency.sh"),
     ev("scripts/db-account-deletion-concurrency.sh", "account_deletion_step"),
     ev(".github/workflows/ci.yml", "bash scripts/db-account-deletion-upgrade.sh"),
@@ -4093,7 +4109,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.55.0",
+  version: "1.57.0",
   reviewedOn: "2026-12-24",
   repository: "Blockionaire/CELLR",
   components,

@@ -748,7 +748,7 @@ reports about them go; a report they made stays without their id. 0087 keeps no 
 (`account_deletion_ready`) does not have to know the tables of the other two.
 
 **0084** (the postponed Sommelier) is not in this release. Once 0087 is applied it needs a version above
-`20270106000087`.
+`20270106000087`, and above `20270107000088` once 0088 is (§2i, a release of its own after this one).
 
 ## 2f. Release 0085 (deleting an account takes the person's own content too): migration first, then the server
 
@@ -988,6 +988,65 @@ minutes; then the next one takes it over. Nothing has to be cleaned by hand.
 **If step 1 aborts.** `db push` applies the file with its history row in one transaction: nothing of 0087 is applied.
 With `canceling statement due to lock timeout` `households` or `wine_vintages` was busy: 0087's only locks on existing
 tables are on those two, for the foreign keys of the new table. Rerun at a quieter moment.
+
+## 2i. Release 0088 (reports about a deleted person that came in as feedback): migration first, then the texts
+
+One pull request and two steps, each with the owner's go for that step, staging first, then production, **after the
+release of §2f–2h**. `20270107000088_deleted_people_in_feedback_reports.sql` adds one index and two private functions, and
+replaces two functions with the same name, arguments and kind of answer:
+
+| Function                        | Last defined in  | What is different                                                                                |
+| ------------------------------- | ---------------- | ------------------------------------------------------------------------------------------------ |
+| `public.account_deletion_ready` | `20270104000085` | when its answer is "ready", it deletes the reports about that person that came in as feedback    |
+| `public.content_reports_purge`  | `20270105000086` | after its own work, it deletes such reports about people who have no account; it counts them too |
+
+**It deletes rows of `beta_feedback` when it is applied:** reports about people who are already gone, once. From then on
+the last check of a deletion does it, and the daily job `content-reports-purge` for what the check cannot see (a report
+sent later, one that was locked, an account deleted in the dashboard). Only the exact form the two apps write counts.
+Why the row goes and not only the id, and how a row is recognised: the head of the file and `SOCIAL-SAFETY.md` §2.
+
+**The server needs no change:** the one that is live keeps working on both sides of it. What does depend on it is the
+privacy page of the pull request, which says that these reports go. So the migration goes first.
+
+**Before you start.** The pull request is approved; a recent production backup is checked (`BACKUP-RECOVERY.md`). On
+each target `pnpm exec supabase migration list --linked` shows `20270106000087` as the last version applied remotely.
+**Anything else: stop**, and compare with §5. How many reports there are at all, read-only (the most that can go):
+
+```sql
+select count(*) from public.beta_feedback where location in ('report: photo', 'report: tasting');
+```
+
+**Step 1. Apply 0088, staging first, then production,** from a checkout of the pull request's head, as in §2:
+`migration list`, `db push --linked --dry-run --skip-vault` (exactly `20270107000088_deleted_people_in_feedback_reports.sql`),
+`db push --linked --skip-vault`, then `migration list` again and `pnpm db:types:check` (nothing changes there). Then,
+read-only:
+
+```sql
+-- 0: no report names someone without an account
+select count(*) from public.beta_feedback f
+ where private.feedback_report_author(f) is not null
+   and not exists (select 1 from auth.users u where u.id = private.feedback_report_author(f));
+-- two rows, each t, f, f
+select p.proname, has_function_privilege('service_role', p.oid, 'execute') as server,
+       has_function_privilege('authenticated', p.oid, 'execute') as signed_in,
+       has_function_privilege('anon', p.oid, 'execute') as visitor
+  from pg_proc p where p.pronamespace = 'public'::regnamespace
+   and p.proname in ('account_deletion_ready', 'content_reports_purge');
+-- one row, '23 3 * * *', active: the job of 0086, which now does this too
+select jobname, schedule, active from cron.job where jobname = 'content-reports-purge';
+```
+
+**Step 2. Merge the pull request** (Vercel deploys it). Then check with two test accounts of one household on staging:
+one reports the other's label photo on the page of a wine, the other deletes their account, and the report is gone from
+`/admin/feedback`.
+
+**Rolling the app back** needs no step in the database; only the texts are then the older ones, which promise less than
+the database does. Rows that were deleted come back from a backup only.
+
+**If step 1 aborts.** `db push` applies the file with its history row in one transaction: nothing of 0088 is applied.
+With `canceling statement due to lock timeout` `beta_feedback` was busy, the only table it locks. Rerun later.
+
+**0084** needs a version above `20270107000088` once 0088 is applied.
 
 ## 3. Production inventory (verified read-only, 2026-11-02; re-verified 2026-11-17 and 2026-11-18)
 

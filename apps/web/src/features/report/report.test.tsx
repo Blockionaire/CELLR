@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { NextIntlClientProvider } from "next-intl";
 import type { ReactNode } from "react";
@@ -77,6 +79,31 @@ describe("what a report sends", () => {
     });
     expect(message).not.toContain("words");
     expect(message).toContain("vintage: v-1");
+  });
+
+  // When the reported person deletes their account, the database finds these reports by their form (migration 0088).
+  it("in the form the database recognises, with the person it is about", () => {
+    const sql = readFileSync(
+      path.resolve(
+        import.meta.dirname,
+        "../../../../../supabase/migrations/20270107000088_deleted_people_in_feedback_reports.sql",
+      ),
+      "utf8",
+    );
+    const form = new RegExp(
+      /'(\^Content report from [^\n]*)'\) m\n/.exec(sql)![1]!.replaceAll("''", "'"),
+    );
+    for (const kind of ["tasting", "photo"] as const)
+      for (const refs of [{}, tasting.refs!]) {
+        const sent = reportFeedback({ ...tasting, kind, refs });
+        const found = form.exec(sent.message);
+        expect([found?.[1], found?.[2]]).toEqual([kind, OTHER]);
+        expect(sent).toMatchObject({
+          category: "other",
+          device: null,
+          location: `report: ${kind}`,
+        });
+      }
   });
 });
 
