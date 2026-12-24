@@ -151,8 +151,10 @@ const fits = ({ rows, cols }: Size, { row, col }: At) => row <= rows && col <= c
 export const canLand = (plan: LetGo): plan is Drop => plan.kind !== "back";
 
 /** Why a held bottle does not lift, or null when it does. */
-export const heldBack = (now: { offline: boolean; saving: boolean }): "offline" | "saving" | null =>
-  now.offline ? "offline" : now.saving ? "saving" : null;
+export const heldBack = (now: {
+  offline: boolean;
+  saving: boolean;
+}): "offline" | "saving" | null => (now.offline ? "offline" : now.saving ? "saving" : null);
 
 // ---- The place before the server has answered ---------------------------------------------------------------------
 

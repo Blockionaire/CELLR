@@ -178,8 +178,7 @@ export class RackDrag {
   }
 
   /** Whether a tap that comes in now belongs to a drag that is going on or only just ended. */
-  readonly dragging = (): boolean =>
-    this.lifted !== null || Date.now() - this.endedAt < AFTER_DRAG;
+  readonly dragging = (): boolean => this.lifted !== null || Date.now() - this.endedAt < AFTER_DRAG;
 
   // ---- Where things are ----
 
@@ -378,8 +377,7 @@ export class RackDrag {
     const plan = this.plan(canceled ? null : this.over);
     if (canLand(plan)) {
       feel("land");
-      // Its old spot is empty, or holds the other bottle, from this moment on.
-      this.show({ ...lifted, from: null, held: false });
+      this.show({ ...lifted, held: false });
       now.onDrop(plan);
       this.glide(plus(this.gridNow(ground), middleOf(plan.to)), ground);
       return;
@@ -534,7 +532,10 @@ function DragMarks({ drag, unit }: { drag: RackDrag; unit: RackUnit }) {
   const lifted = useLifted(drag);
   const free = useMemo(() => (lifted?.held ? freeSpotsPath(unit) : null), [lifted?.held, unit]);
   const size = mapSize(unit);
-  const from = lifted?.from ? middleOf(lifted.from) : null;
+  // Until the bottle is drawn elsewhere: once it is let go on another spot, this one is empty or holds the other bottle.
+  const stillThere =
+    lifted?.from && bottleOn(unit, lifted.from)?.bottleId === lifted.bottle.bottleId;
+  const from = stillThere && lifted.from ? middleOf(lifted.from) : null;
   return (
     <View
       accessibilityElementsHidden

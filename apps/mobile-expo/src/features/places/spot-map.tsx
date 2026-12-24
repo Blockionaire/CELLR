@@ -10,15 +10,7 @@ import { space } from "../../ui/tokens";
 import { spotLabel, type Translate } from "./copy";
 import { WINE_TINT } from "./kinds";
 import { DragGrid, RackScroll, type RackDrag } from "./drag";
-import {
-  BOARD,
-  COL_NUMBER,
-  GAP,
-  PITCH,
-  sameCell,
-  SHELF_NUMBER,
-  SPOT,
-} from "./drag-model";
+import { BOARD, COL_NUMBER, GAP, PITCH, sameCell, SHELF_NUMBER, SPOT } from "./drag-model";
 import { shelvesOf, type Cell } from "./model";
 
 /** The bottle standing in a taken slot (the web's h-9). */
