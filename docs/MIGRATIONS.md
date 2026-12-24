@@ -999,7 +999,7 @@ tables are on those two, for the foreign keys of the new table. Rerun at a quiet
 
 ## 2l. Release 0091 (a Wijnkelder backup comes over once): after 0088–0090 and before 0092, migration first by preference
 
-One pull request (#357) and two steps, each with the owner's go for that step. `20270110000091_wijnkelder_import_once.sql`
+One pull request (#357) and four steps, each with the owner's go for that step. `20270110000091_wijnkelder_import_once.sql`
 only adds: one private table (`private.wijnkelder_imports`, no client role, not even the service role), three private
 helpers, and two functions for a signed-in person on their own household (`import_wijnkelder_once`, which runs with that
 person's own rights and row-level security, and `wijnkelder_import_lookup`). No existing table, function, policy or right
@@ -1025,7 +1025,7 @@ of 0091. When one of 0088–0090 is dropped or must wait, it takes a version abo
 each target `pnpm exec supabase migration list --linked` shows `20270109000090` (0090) as the last version applied
 remotely, and 0092 not applied. **Anything else: stop**, and compare with §5.
 
-**Step 1. Apply 0091, staging first, then production,** as in §2. Only from a checkout of the pull request's branch with
+**Step 1. Apply 0091 to staging only,** as in §2. Only from a checkout of the pull request's branch with
 `main` merged in after 0088–0090 were applied **and merged**: `supabase/migrations` must hold 0088, 0089 and 0090. Without
 those files `db push` stops with "Remote migration versions not found in local migrations directory"; do not repair the
 history for that, merge `main`. Then:
@@ -1049,21 +1049,21 @@ from pg_class where oid = 'private.wijnkelder_imports'::regclass;
 
 gives `import_wijnkelder_once, f, t, f, f` and `wijnkelder_import_lookup, t, t, f, f`, and then `t, f, f, f`.
 
-**Step 2. Merge the pull request** (Vercel deploys it).
-
-**Step 3. The largest import, on staging, with invented data.** The time a call may take is set by the function itself
-(45 seconds) and honoured by PostgREST; CI proves that on the real Supabase stack (`scripts/real-stack-smoke.mjs`), where
+**Step 2. The largest import, on staging, with invented data, before production has anything of it.** The time a call
+may take is set by the function itself (45 seconds) and honoured by PostgREST; CI proves that on the real Supabase stack (`scripts/real-stack-smoke.mjs`), where
 5000 bottles also go in through the API. The hosted project's own speed and gateway are only seen here:
 
 1. `node scripts/invented-wijnkelder-backup.mjs > invented-backup.json` (outside the checkout, or delete it afterwards):
    5000 bottles of 500 wines nobody makes, 1000 of them opened.
-2. On staging, sign in as a test account made for this, with a household of its own and nobody else in it. Profile →
-   Bring your cellar over → that file. The review says 4000 bottles, 1000 opened, 500 wines and 5 racks,
+2. Open the Vercel Preview of the pull request, at the commit that will be merged: a Preview runs on staging
+   (`review-environment/PREVIEW-ISOLATION.md`). Sign in as a test account made for this, with a household of
+   its own and nobody else in it. Profile → Bring your cellar over → that file. The review says 4000 bottles, 1000 opened, 500 wines and 5 racks,
    and that 46 bottles shared a spot and 8 have none yet.
 3. Confirm. It must end in "Your cellar is here", within 60 seconds (the route's own limit). Write down how long it took.
-   An error: look whether the cellar is empty (it must be: all or nothing), keep the message, and do not go on to
-   production before it is understood.
-4. Choose the same file again. The review says when it came over and asks for a tick. Do not tick.
+   An error: look whether the cellar is empty (it must be: all or nothing), keep the message, and **do not go on to
+   step 3** before it is understood.
+4. The doubles check. Choose the same file again: the review says when it came over and asks for a tick. Do not tick. The
+   cellar still holds 4000 bottles and 5 racks. If the file could be added without that question: stop, as for an error.
 5. Remove it: delete that test account in the app (Profile → Delete account). Its household goes with it, with the
    bottles, places, wines and the record of the import. Then, read-only, both must be 0:
 
@@ -1072,12 +1072,18 @@ select (select count(*) from public.wines where name like 'Invented Cuvée %') a
        (select count(*) from public.producers where name like 'Invented Estate %') as producers;
 ```
 
-Never on production.
+Never on production. Only when all of this went as written: step 3.
+
+**Step 3. Apply 0091 to production,** the same file from the same checkout, with the same commands and the same two
+read-only checks as in step 1. Once staging has the file it no longer changes: what step 2 finds wrong in it is put right
+by a new migration, reviewed, and step 2 is done again with it before either goes to production.
+
+**Step 4. Merge the pull request** (Vercel deploys it).
 
 **Rolling back: the app only.** The server from before ignores the functions and works against 0091 unchanged (and can add
 twice again), so the migration stays. Removing it is a later forward migration, after no deployment uses it.
 
-**If step 1 aborts.** `db push` applies the file with its history row in one transaction: nothing of 0091 is applied. With
+**If step 1 or 3 aborts.** `db push` applies the file with its history row in one transaction: nothing of 0091 is applied. With
 `canceling statement due to lock timeout` `households` or `auth.users` was busy: 0091's only locks on existing tables are
 on those two, for the foreign keys of the new table, and it waits at most 5 seconds for them. Rerun at a quieter moment.
 

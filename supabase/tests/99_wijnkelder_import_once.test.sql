@@ -232,6 +232,40 @@ begin
         and b.notes = 'Fles ' || ((substr(l.label, 7)::int - 1) * 900 + (b.loc_row - 1) * 30 + b.loc_col)) = 4000
     and (select count(*) from public.tastings t join public.bottles b on b.id = t.bottle_id
           where b.status = 'opened' and t.note = b.notes) = 1000);
+
+  -- Each bottle its own: every field of it, whether and when it was opened, and its tasting, in an order that is neither
+  -- that of a spot nor of a value, with the opened ones all through the list.
+  select jsonb_agg(jsonb_build_object('vintage_id', case when n % 2 = 0 then v1 else v2 end, 'format_ml', case when n % 7 = 0 then 1500 else 750 end,
+                     'unit', case when n % 5 > 0 then (n - 1) / 900 end, 'loc_row', case when n % 5 > 0 then ((n - 1) % 900) / 30 + 1 end,
+                     'loc_col', case when n % 5 > 0 then (n - 1) % 30 + 1 end, 'purchase_price_cents', n, 'currency', 'EUR',
+                     'purchased_at', date '2001-01-01' + n, 'purchased_from', 'Winkel ' || n, 'notes', 'Eigen ' || n,
+                     'opened', n % 5 = 0, 'opened_at', case when n % 5 = 0 then timestamptz '2016-01-01T12:00:00Z' + n * interval '1 hour' end)
+                   order by pos),
+         jsonb_agg(jsonb_build_object('vintage_id', case when n % 2 = 0 then v1 else v2 end, 'bottle', pos - 1, 'score', 1 + (n % 91) / 10.0,
+                                      'note', 'Proef ' || n, 'tasted_at', '2020-05-01T12:00:00Z') order by n)
+           filter (where n % 5 = 0)
+    into big, bad
+    from (select n, row_number() over (order by md5(n::text)) as pos from generate_series(1, 5000) n) mixed;
+  plan := jsonb_set(jsonb_set(jsonb_set(plan, '{bottles}', big), '{tastings}', bad), '{units}',
+    (select jsonb_agg(jsonb_build_object('label', 'Eigen ' || n, 'kind', 'rack', 'rows', 30, 'cols', 30) order by n) from generate_series(1, 6) n));
+  started := clock_timestamp();
+  j := public.import_wijnkelder_once(h1, gen_random_uuid(), repeat('9', 64), null, plan);
+  took := clock_timestamp() - started;
+  raise notice 'import once: 5000 bottles in a mixed order, all fields filled in, took %', took;
+  perform test.rec('import once: every bottle has its own fields, its own day and its own tasting (' || round(extract(epoch from took), 1) || ' s)',
+    j->>'status' = 'added' and took < interval '8 seconds'
+    and (select count(*) from public.bottles b
+           cross join lateral (select case when b.notes like 'Eigen %' then substr(b.notes, 7)::int end as n) x
+           left join public.cellar_locations l on l.id = b.location_id
+           left join public.tastings t on t.bottle_id = b.id
+          where b.household_id = h1 and b.notes like 'Eigen %'
+            and b.vintage_id = case when n % 2 = 0 then v1 else v2 end and b.format_ml = case when n % 7 = 0 then 1500 else 750 end
+            and b.purchase_price_cents = n and b.currency = 'EUR' and b.purchased_at = date '2001-01-01' + n and b.purchased_from = 'Winkel ' || n
+            and case when n % 5 = 0
+                then b.status = 'opened' and b.opened_at = timestamptz '2016-01-01T12:00:00Z' + n * interval '1 hour'
+                     and t.note = 'Proef ' || n and t.score = round(1 + (n % 91) / 10.0, 1)
+                else b.status = 'in_cellar' and b.opened_at is null and t.id is null
+                     and l.label = 'Eigen ' || ((n - 1) / 900 + 1) and b.loc_row = ((n - 1) % 900) / 30 + 1 and b.loc_col = (n - 1) % 30 + 1 end) = 5000);
   before := test.in_household(h1);
 
   -- ---- at most twenty in 24 hours, per household ---------------------------------------------------------------------
@@ -242,10 +276,10 @@ begin
     j := public.import_wijnkelder_once(h1, gen_random_uuid(), encode(sha256(('many ' || n)::bytea), 'hex'), null, nil);
     exit when j->>'status' <> 'added';
   end loop;
-  perform test.rec('import once: twenty files in a day come in, older ones do not count', j->>'status' = 'added' and test.imports(h1) = 24);
+  perform test.rec('import once: twenty files in a day come in, older ones do not count', j->>'status' = 'added' and test.imports(h1) = 25);
   ask := format('select public.import_wijnkelder_once(%L, %L, %L, null, %L::jsonb)', h1, gen_random_uuid(), repeat('e', 64), plan);
   perform test.rec('import once: the next one is refused, and nothing of it is there',
-    test.error_of(ask) = '54000:too_many_imports' and test.imports(h1) = 24 and test.in_household(h1) = before);
+    test.error_of(ask) = '54000:too_many_imports' and test.imports(h1) = 25 and test.in_household(h1) = before);
   perform test.as_user(2);
   perform test.rec('import once: for another member of the household too', test.error_of(ask) = '54000:too_many_imports');
   j := public.import_wijnkelder_once(h1, k1, hash_a, null, nil);
@@ -261,11 +295,11 @@ begin
   perform test.as_user(2);
   j := public.import_wijnkelder_once(h1, k6, repeat('d', 64), null, nil);
   perform test.su();
-  perform test.rec('import once: (before) three imports of one person, two of the other',
-    test.imports(h1) = 5 and test.import_row(h1, k6) like '%' || test.uid(2) || '%');
+  perform test.rec('import once: (before) four imports of one person, two of the other',
+    test.imports(h1) = 6 and test.import_row(h1, k6) like '%' || test.uid(2) || '%');
   delete from auth.users where id = test.uid(2);
   perform test.rec('import once: a deleted account leaves the imports, with nothing of the person in them',
-    test.imports(h1) = 5
+    test.imports(h1) = 6
     and not exists (select 1 from private.wijnkelder_imports r where r::text like '%' || test.uid(2) || '%')
     and test.import_row(h1, k6) is not null and test.import_row(h1, k1) like '%' || test.uid(1) || '%');
   perform test.as_user(1);

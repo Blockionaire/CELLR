@@ -71,7 +71,7 @@ import type {
 } from "./types";
 import { createHash, randomUUID } from "node:crypto";
 import { backupHash, type ImportOnce } from "./import-once";
-import { planWithinLimits, runImport, runImportOnce } from "./import-run";
+import { planWithinLimits, runImport, runImportOnce, writesAnything } from "./import-run";
 import type { BottleAddAnswer, BottleAddOnce } from "./repository";
 
 /** How many times a add retries when two people grab the same free spot at the same moment. */
@@ -1147,8 +1147,8 @@ export function createCellarService(
         return known ? { ...outcome, once: { earlier: known.byFile, replayed: false } } : outcome;
       }
       const active = await household();
-      // A backup with nothing in it leaves nothing to recognise it by.
-      if (importOnce && plan.bottles.length + plan.tastings.length > 0) {
+      // Whatever writes anything goes through the claim; a backup with nothing in it has nothing to add twice.
+      if (importOnce && writesAnything(plan)) {
         const done = await runImportOnce(repo, importOnce, active, plan, {
           key: input.idempotencyKey ?? randomUUID(),
           hash,
