@@ -47,7 +47,6 @@ version 1.1, next to the Sommelier.
 | Web feature                                                            | Why                                                                                          |
 | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
 | Reminders by push                                                      | The server only knows browser push; the iPhone needs a server part. Home shows the reminders |
-| Import from Wijnkelder                                                 | Stays on the web (NATIVE-APP-PLAN §1)                                                        |
 | Points, sharing bottle photos with the library, catalogue contribution | Later in the plan                                                                            |
 | Catalogue record pages and community reviews                           | Behind server flags, and they bring moderation duties                                        |
 | Rack builder, 3D cellar, Smart Cellar                                  | Behind server flags                                                                          |

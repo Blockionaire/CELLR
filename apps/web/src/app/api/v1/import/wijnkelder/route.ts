@@ -14,7 +14,10 @@ const MAX_IMPORT_BYTES = 4 * 1024 * 1024;
  * or the same report after it has been written into the household.
  */
 export const POST = authed(async ({ request, ctx }) => {
-  const input = await readJson(request, ImportRequestSchema, { maxBytes: MAX_IMPORT_BYTES });
+  const input = await readJson(request, ImportRequestSchema, {
+    maxBytes: MAX_IMPORT_BYTES,
+    tooLarge: "That is more than we can bring in at once. Try a smaller file.",
+  });
   const services = servicesFor(ctx);
   if (!input.dryRun) await services.limiter.enforce(LIMITS.import);
   return services.cellar.importWijnkelder(input);

@@ -241,6 +241,17 @@ describe("readJson", () => {
     await expect(
       readJson(post({ pad: "x".repeat(MAX_BODY_BYTES + 10) }), schema),
     ).rejects.toMatchObject({ code: "VALIDATION" });
+    // counted in bytes: these are two each
+    await expect(
+      readJson(post({ pad: "é".repeat(MAX_BODY_BYTES * 0.6) }), schema),
+    ).rejects.toMatchObject({ message: "That request is too large." });
+  });
+  it("says what is too large in the route's own words", async () => {
+    const tooLarge = "That is more than we can bring in at once. Try a smaller file.";
+    for (const request of [post({}, { "content-length": "100" }), post({ pad: "x".repeat(100) })])
+      await expect(readJson(request, schema, { maxBytes: 50, tooLarge })).rejects.toMatchObject({
+        message: tooLarge,
+      });
   });
 });
 
