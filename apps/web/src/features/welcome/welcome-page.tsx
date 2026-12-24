@@ -4,6 +4,7 @@ import { LegalLinks } from "@/features/legal/legal-links";
 import { LOCALES, type Locale } from "@/i18n/config";
 import type { PublicSite } from "@/lib/public-site";
 import { SIGN_IN_PATH } from "@/lib/routes";
+import type { SignupTexts } from "@/lib/signup-texts";
 import { BootSplash } from "@/ui/boot-splash";
 import { buttonStyles } from "@/ui/button";
 import { cardStyles } from "@/ui/card";
@@ -55,11 +56,13 @@ export async function WelcomePage({
   locale,
   asked,
   site,
+  signup,
 }: {
   locale: Locale;
   /** The page was asked for in this language (`?lang=`): links to the other public pages keep it. */
   asked: Locale | undefined;
   site: PublicSite;
+  signup: SignupTexts;
 }) {
   const t = await getTranslations({ locale, namespace: "welcome" });
   const tl = await getTranslations({ locale, namespace: "legal.links" });
@@ -107,7 +110,7 @@ export async function WelcomePage({
                 </a>
               )}
             </div>
-            <p className="mt-5 max-w-md text-small text-ink-2">{t("status")}</p>
+            <p className="mt-5 max-w-md text-small text-ink-2">{t(`status.${signup}`)}</p>
           </div>
           <RackScene
             title={t("example.title")}
