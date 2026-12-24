@@ -882,7 +882,12 @@
     "valueSizeUnknown": "flesformaat niet vermeld",
     "valueMissed": "Opgezocht op {day}: geen prijs met een betrouwbare bron gevonden.",
     "valueOtherVintages": "Andere jaargangen: ongeveer {price}",
-    "valueOtherVintagesNote": "Gezien voor {years}. Alleen een indicatie: het is niet de waarde van deze wijn en telt in geen enkel totaal mee."
+    "valueOtherVintagesNote": "Gezien voor {years}. Alleen een indicatie: het is niet de waarde van deze wijn en telt in geen enkel totaal mee.",
+    "valueSizeUnsure": "Geen pagina zegt voor welk flesformaat deze prijs is: het kan een halve fles, een magnum of een doos zijn.",
+    "valueConverted": "omgerekend uit een andere munt",
+    "valueAuctionNote": "veiling",
+    "valueAuctionOffer": "Prijs op één veiling: {price}.",
+    "valueAuctionRange": "Prijzen op veilingen: {low} tot {high}."
   },
   "insightsPage": {
     "title": "Inzichten",
@@ -2039,12 +2044,14 @@
       "own": "Je eigen waarde",
       "market": "Schatting uit gevonden prijzen",
       "offer": "Vraagprijs van één winkel",
+      "auction": "Veilingprijs",
       "ai": "AI-schatting"
     },
     "method": {
       "own": "Deze waarde heb je zelf ingevuld; hij is niet opgezocht.",
       "market": "De AI las vraagprijzen voor deze wijn en jaargang op de pagina's hierboven; de waarde is het midden van die prijzen.",
       "offer": "Gebaseerd op de vraagprijs van één winkel: één aanbod, geen marktprijs.",
+      "auction": "Alleen gebaseerd op veilingen, zoals de AI ze las; er is geen winkelprijs gevonden. De koper betaalt vaak nog kosten bovenop.",
       "ai": "Geschat door de AI op basis van wat die van deze wijn weet, zonder gecontroleerde bronnen."
     },
     "paidTitle": "Wat je betaalde",

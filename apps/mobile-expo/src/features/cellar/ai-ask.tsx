@@ -1,4 +1,4 @@
-import type { ValuationSource, VintageInsightView } from "@cellr/domain";
+import { sourceNotes, type ValuationSource, type VintageInsightView } from "@cellr/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import * as WebBrowser from "expo-web-browser";
 import { useCallback, useSyncExternalStore } from "react";
@@ -149,8 +149,10 @@ export function SourceLinks({ sources }: { sources: readonly ValuationSource[] }
   const styles = useStyles();
   const { colors } = useTheme();
   const t = useTranslations("insights");
-  const label = (source: ValuationSource) =>
-    source.sizeUnknown ? `${source.name} (${t("valueSizeUnknown")})` : source.name;
+  const label = (source: ValuationSource) => {
+    const notes = sourceNotes(source).map((key) => t(key));
+    return notes.length > 0 ? `${source.name} (${notes.join(", ")})` : source.name;
+  };
   return (
     <View style={styles.wrap}>
       {sources

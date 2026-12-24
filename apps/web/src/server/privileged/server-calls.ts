@@ -3,6 +3,7 @@ import {
   type AiConsentPurpose,
   DomainError,
   type OtherVintages,
+  sourceMarks,
   type ValuationSource,
 } from "@cellr/domain";
 import type { RequestContext } from "@/server/context";
@@ -135,11 +136,7 @@ async function assertMember(db: ReturnType<typeof writer>, userId: string, house
 
 /** The pages a price came from, as they are stored: these fields and nothing else. */
 const storedSources = (sources: readonly ValuationSource[]) =>
-  sources.map((s) => ({
-    name: s.name,
-    url: s.url,
-    ...(s.sizeUnknown ? { sizeUnknown: true } : {}),
-  }));
+  sources.map((s) => ({ name: s.name, url: s.url, ...sourceMarks(s) }));
 
 /**
  * What the AI found about a household's wine, after the server checked it and spent the budget for it: written by the

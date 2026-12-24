@@ -1,6 +1,7 @@
 import "server-only";
 import {
   InsightOutputSchema,
+  sourceMarks,
   type OtherVintages,
   type ValuationSource,
   type AcquiredHow,
@@ -27,15 +28,9 @@ const isEmpty = (e: BottleExtras) =>
 function readSources(value: unknown): ValuationSource[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap((s: unknown) => {
-    const o = s as { name?: unknown; url?: unknown; sizeUnknown?: unknown };
+    const o = s as { name?: unknown; url?: unknown };
     return typeof o?.name === "string" && typeof o.url === "string" && o.url.startsWith("https://")
-      ? [
-          {
-            name: o.name,
-            url: o.url,
-            ...(o.sizeUnknown === true ? { sizeUnknown: true as const } : {}),
-          },
-        ]
+      ? [{ name: o.name, url: o.url, ...sourceMarks(o) }]
       : [];
   });
 }

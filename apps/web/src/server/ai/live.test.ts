@@ -21,13 +21,7 @@ import {
   insightUserMessage,
   parseInsight,
 } from "./prompts/insight";
-import {
-  parseValuation,
-  VALUATION_LIMITS,
-  VALUATION_SCHEMA,
-  VALUATION_SYSTEM,
-  valuationUserMessage,
-} from "./prompts/valuation";
+import { VALUATION_LIMITS, valuationRequest } from "./prompts/valuation";
 import {
   parseSommelier,
   SOMMELIER_SCHEMA,
@@ -304,14 +298,11 @@ describe.skipIf(process.env.LIVE_AI !== "1")(
     );
 
     it(
-      "finds what a bottle sells for, with pages it really opened",
-      { timeout: 120_000 },
+      "finds what a bottle sells for, with pages the search reports, within the app's own limits",
+      { timeout: VALUATION_LIMITS.timeoutMs + 10_000 },
       async () => {
-        const result = await provider.generateObject({
-          task: "wine_valuation",
-          model: "chat",
-          system: VALUATION_SYSTEM,
-          user: valuationUserMessage({
+        const result = await provider.generateObject(
+          valuationRequest({
             producer: "Château Margaux",
             wine: "Pavillon Rouge",
             year: 2015,
@@ -320,15 +311,7 @@ describe.skipIf(process.env.LIVE_AI !== "1")(
             currency: "EUR",
             language: "Dutch",
           }),
-          schemaName: "wine_valuation",
-          jsonSchema: VALUATION_SCHEMA,
-          parse: parseValuation,
-          ...VALUATION_LIMITS,
-          timeoutMs: 90_000,
-          temperature: 0,
-          webSearch: true,
-          requireSearch: true,
-        });
+        );
         expect(result.ok).toBe(true);
         if (!result.ok) return;
         const v = checkValuation(result.value, "EUR", result.consulted ?? [], 2015).valuation;

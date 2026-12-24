@@ -3,6 +3,7 @@ import { costOf, estimateCost, priceOf } from "@/server/ai/pricing";
 import type { LlmProvider } from "@/server/ai/types";
 import type { AiEnv } from "@/server/env";
 import type { Ledger } from "./ledger";
+import type { Trace } from "./trace";
 import { type Phase, requestFor } from "./versions";
 import type { EvalWine } from "./wines";
 
@@ -11,36 +12,39 @@ export interface Saved {
   id: string;
   phase: Phase;
   at: string;
+  /** Why there is no answer, when the call was made and gave none (a time-out, an answer cut off); else null. */
+  failed: string | null;
   answer: unknown;
   consulted: string[];
   webCalls: number;
   costMicro: number | null;
+  latencyMs: number;
+  /** What the provider's raw answer said about each web call. */
+  trace: Trace | null;
 }
 
-/** On top of the app's own high estimate: pages that turn out longer than it counts on. */
-const MARGIN = 1.25;
 /** This many failures in a row are no bad luck (a refused key, no credit): stop paying for them. */
 const FAILURES_IN_A_ROW = 3;
 
-/** The most one call is expected to cost, held before it is sent. */
+/** The most one call is expected to cost, as the app itself holds it (with its room for long pages), before it is sent. */
 export function reservationFor(env: AiEnv, phase: Phase, w: EvalWine): number {
   const request = requestFor(phase, w);
   const { model, maxOutputTokens } = planCall(env, request);
   if (!priceOf(model)) throw new Error(`No price is known for the model "${model}".`);
-  return Math.ceil(
-    MARGIN *
-      estimateCost({
-        model,
-        promptChars: request.system.length + request.user.length,
-        images: 0,
-        maxOutputTokens,
-        webSearch: true,
-        searches: request.maxSearches!,
-      }),
-  );
+  return estimateCost({
+    model,
+    promptChars: request.system.length + request.user.length,
+    images: 0,
+    maxOutputTokens,
+    webSearch: true,
+    searches: request.maxSearches!,
+  });
 }
 
 export type Ended = "done" | "ceiling" | "over its reservation" | "failures";
+
+/** These say something about the question; a refused key or a busy provider does not, and that wine is asked again. */
+const SAVED_FAILURES = new Set(["timeout", "invalid", "refused"]);
 
 /** Asks one wine after another, each at most once, until they are done or the money is. */
 export async function ask(options: {
@@ -52,9 +56,12 @@ export async function ask(options: {
   has: (phase: Phase, id: string) => boolean;
   save: (answer: Saved) => void;
   say: (line: string) => void;
+  /** What the last raw answer said (./trace.ts). */
+  trace?: () => Trace | null;
   now?: () => Date;
 }): Promise<Ended> {
-  const { env, provider, phase, wines, ledger, has, save, say, now = () => new Date() } = options;
+  const { env, provider, phase, wines, ledger, has, save, say } = options;
+  const { now = () => new Date(), trace = () => null } = options;
   let failures = 0;
   for (const w of wines) {
     if (has(phase, w.id)) continue;
@@ -63,20 +70,25 @@ export async function ask(options: {
     const result = await provider.generateObject(requestFor(phase, w));
     const costMicro = costOf(result.usage).usdMicro;
     const within = held.settle(costMicro);
-    if (result.ok) {
-      failures = 0;
+    failures = result.ok ? 0 : failures + 1;
+    const seen = trace();
+    const failed = result.ok ? null : [result.kind, seen?.incomplete].filter(Boolean).join(", ");
+    if (result.ok || SAVED_FAILURES.has(result.kind))
       save({
         id: w.id,
         phase,
         at: now().toISOString(),
-        answer: result.value,
-        consulted: result.consulted ?? [],
+        failed,
+        answer: result.ok ? result.value : null,
+        consulted: result.ok ? (result.consulted ?? []) : [],
         webCalls: result.usage.webSearchCalls ?? 0,
         costMicro,
+        latencyMs: result.usage.latencyMs,
+        trace: seen,
       });
-    } else failures += 1;
+    const seconds = Math.round(result.usage.latencyMs / 1000);
     say(
-      `${w.id}: ${result.ok ? "answered" : `failed (${result.kind})`}; $${(ledger.spent() / 1e6).toFixed(3)} so far`,
+      `${w.id}: ${failed === null ? "answered" : `failed (${failed})`} in ${seconds} s; $${(ledger.spent() / 1e6).toFixed(3)} so far`,
     );
     if (!within) return "over its reservation";
     if (failures === FAILURES_IN_A_ROW) return "failures";

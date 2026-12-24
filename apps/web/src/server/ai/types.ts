@@ -44,8 +44,16 @@ export interface GenerateObjectRequest<T> {
   webSearch?: boolean;
   /** With `webSearch`: at most this many web calls, searching and opening pages together (the budget holds this many; default 3). */
   maxSearches?: number;
-  /** With `webSearch`: the model must search before it answers (it may otherwise answer without). */
+  /**
+   * With `webSearch`: the model must use the tool (`tool_choice: "required"`). The provider does not document whether that
+   * holds for the first step only, so a task that should stop searching early asks for the search in its prompt instead.
+   */
   requireSearch?: boolean;
+  /**
+   * With `webSearch`: search as from this country (ISO code), or from nowhere in particular (null). Absent: the provider
+   * searches as from the United States.
+   */
+  searchCountry?: string | null;
 }
 
 export interface AiUsage {
@@ -86,7 +94,10 @@ export type AiResult<T> =
       ok: true;
       value: T;
       usage: AiUsage;
-      /** With `webSearch`: the addresses of the pages the searches found and the ones the model opened. */
+      /**
+       * With `webSearch`: the addresses the provider itself reports, found by its searches or cited by it. A page the
+       * model merely says it opened is not among them (./openai.ts).
+       */
       consulted?: string[];
     }
   | { ok: false; kind: AiErrorKind; usage: AiUsage };

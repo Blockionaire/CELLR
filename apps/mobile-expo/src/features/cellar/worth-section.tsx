@@ -6,7 +6,9 @@ import {
   formatRoughMoney,
   myValueText,
   parseMoneyToCents,
+  sizeUnsure,
   valueBasisOf,
+  valueSizeUnsure,
   valueWordsOf,
   type PriceMiss,
   type VintageInsightView,
@@ -134,11 +136,12 @@ function WorthFacts({ view }: { view: VintageInsightView }) {
         <Text tone="ink2" variant="small">
           {words.key === "valueMine"
             ? t("valueMine")
-            : words.key === "valueSingleOffer"
-              ? t("valueSingleOffer", { price: money(words.priceCents) })
+            : "priceCents" in words
+              ? t(words.key, { price: money(words.priceCents) })
               : t(words.key, { low: money(words.lowCents), high: money(words.highCents) })}
         </Text>
       ) : null}
+      {valueSizeUnsure(view) ? <Text variant="small">{t("valueSizeUnsure")}</Text> : null}
       {basis ? <Text variant="small">{basis}</Text> : null}
       {looked ? (
         <View style={styles.group}>
@@ -195,6 +198,7 @@ function Missed({ miss }: { miss: PriceMiss }) {
             {t("valueOtherVintages", {
               price: formatRoughMoney(other.cents, other.currency, locale),
             })}
+            {sizeUnsure(other.sources) ? ` ${t("valueSizeUnsure")}` : ""}
           </Text>
           <Text tone="ink2" variant="caption">
             {t("valueOtherVintagesNote", { years: yearsText(other) })}
@@ -318,6 +322,9 @@ function ValueSheet({
         <View style={styles.group}>
           <Eyebrow>{t(`kind.${kind}`)}</Eyebrow>
           <Text variant="display">{worthMoney(worth)}</Text>
+          {valueSizeUnsure(view) ? (
+            <Text variant="small">{tInsights("valueSizeUnsure")}</Text>
+          ) : null}
           <Text tone="ink2">{t(`method.${kind}`)}</Text>
         </View>
       ) : null}

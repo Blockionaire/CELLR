@@ -882,7 +882,12 @@
     "valueSizeUnknown": "bottle size not stated",
     "valueMissed": "Looked up on {day}: no price with a trustworthy source was found.",
     "valueOtherVintages": "Other vintages: about {price}",
-    "valueOtherVintagesNote": "Seen for {years}. Only an indication: it is not this wine's value and counts in no total."
+    "valueOtherVintagesNote": "Seen for {years}. Only an indication: it is not this wine's value and counts in no total.",
+    "valueSizeUnsure": "No page says which bottle size this price is for: it may be a half bottle, a magnum or a case.",
+    "valueConverted": "converted from another currency",
+    "valueAuctionNote": "auction",
+    "valueAuctionOffer": "Price at one auction: {price}.",
+    "valueAuctionRange": "Prices at auctions: {low} to {high}."
   },
   "insightsPage": {
     "title": "Insights",
@@ -2039,12 +2044,14 @@
       "own": "Your own value",
       "market": "Estimate from prices found",
       "offer": "One shop's asking price",
+      "auction": "Auction price",
       "ai": "AI estimate"
     },
     "method": {
       "own": "You entered this value yourself; it was not looked up.",
       "market": "The AI read asking prices for this wine and vintage on the pages above; the value is the middle of that range.",
       "offer": "Based on one shop's asking price: a single offer, not a market price.",
+      "auction": "Based on auctions only, as the AI read them; no shop's price was found. The buyer often pays fees on top.",
       "ai": "Estimated by the AI from what it knows about this wine, without checked sources."
     },
     "paidTitle": "What you paid",

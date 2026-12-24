@@ -12,12 +12,13 @@ import { planCall } from "@/server/ai/models";
 import { estimateCost } from "@/server/ai/pricing";
 import {
   marketOf,
+  searchCountryOf,
   VALUATION_VERSION,
   valuationQuestion,
   type ValuationFacts,
 } from "@/server/ai/prompts/valuation";
 import type { PriceLookupCount } from "@/server/privileged/price-lookups";
-import { createInsightsService, type InsightsDeps } from "./service";
+import { createInsightsService, type InsightsDeps, PAID_CALL_MS } from "./service";
 import { memorySpendClaims } from "./spend-claims.testkit";
 import type { InsightsRepository, StoredPriceMiss } from "./types";
 
@@ -344,9 +345,12 @@ describe("what a bottle is worth", () => {
     expect(call).toMatchObject({
       task: "wine_valuation",
       webSearch: true,
-      requireSearch: true,
-      maxSearches: 4,
+      searchCountry: "NL",
+      maxSearches: 3,
+      timeoutMs: PAID_CALL_MS.valuation,
     });
+    // it may stop after its first search, which the prompt demands
+    expect(call.requireSearch).toBeUndefined();
     expect(s.recorded).toEqual(["ok"]);
     expect(s.repo.savePriceMiss).not.toHaveBeenCalled();
     // words and numbers: no wine, page, price, person or household
@@ -365,9 +369,28 @@ describe("what a bottle is worth", () => {
     expect(marketOf("EUR", "English")).toBe("euro area");
     expect(marketOf("GBP", "Dutch")).toBe("United Kingdom");
     expect(marketOf("XYZ", "English")).toBeNull();
+    expect(searchCountryOf("GBP", "Dutch")).toBe("GB");
+    for (const currency of ["EUR", "XYZ"]) expect(searchCountryOf(currency, "English")).toBeNull();
   });
 
-  it("one lookup is never held at more than before: 4 web calls, 700 tokens, no longer a prompt", async () => {
+  it("an answer without any search is a failure, not a wine without a price", async () => {
+    const s = setup(
+      {},
+      { ok: true, value: found, usage: { ...usage, webSearchCalls: 0 }, consulted: [] },
+    );
+    await expect(s.service.valuate("v1")).rejects.toMatchObject({ code: "AI_UNAVAILABLE" });
+    expect(s.recorded).toEqual(["ok"]);
+  });
+
+  it("a call that times out or is cut off is paid once: the press ends there", async () => {
+    for (const kind of ["timeout", "invalid"] as const) {
+      const s = setup({}, { ok: false, kind, usage });
+      await expect(s.service.valuate("v1")).rejects.toMatchObject({ code: "AI_UNAVAILABLE" });
+      expect(s.llm.generateObject).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("one lookup is held at no more than v2 was, now with room for long pages: 3 web calls", async () => {
     const s = setup({}, answer(["https://shop.example/w"]));
     await s.service.valuate("v1");
     const call = vi.mocked(s.llm.generateObject).mock.calls[0]![0];
@@ -387,9 +410,10 @@ describe("what a bottle is worth", () => {
         webSearch: true,
         searches,
       });
-    // v2: a system prompt of 1,496 characters, no market line, 4 calls, 700 + 2,000 (reasoning) tokens.
+    // v2: a system prompt of 1,496 characters, no market line, 4 calls, 700 + 2,000 (reasoning) tokens; its hold had
+    // no room for long pages, which every estimate with web search has now (1.25, ./pricing.ts).
     const market = "Person's market: Netherlands and Belgium\n";
-    const before = held(1_496 + call.user.length - market.length, 4, 2_700);
+    const before = held(1_496 + call.user.length - market.length, 4, 2_700) / 1.25;
     expect(held(call.system.length + call.user.length)).toBeLessThanOrEqual(before);
     expect(before).toBeLessThan(50_000); // micro-USD
   });
