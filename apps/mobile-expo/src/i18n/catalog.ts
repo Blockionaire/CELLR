@@ -6,6 +6,8 @@ import cellarEn from "./messages/mobile/cellar.en.json";
 import cellarNl from "./messages/mobile/cellar.nl.json";
 import consentEn from "./messages/mobile/consent.en.json";
 import consentNl from "./messages/mobile/consent.nl.json";
+import dinnerEn from "./messages/mobile/dinner.en.json";
+import dinnerNl from "./messages/mobile/dinner.nl.json";
 import friendsEn from "./messages/mobile/friends.en.json";
 import friendsNl from "./messages/mobile/friends.nl.json";
 import homeEn from "./messages/mobile/home.en.json";
@@ -45,6 +47,7 @@ import type { Locale } from "./locale";
  *   friends     Friends, sharing, recommendations
  *   report      Reporting someone else's content (any screen)
  *   batch       Scanning several bottles in a row
+ *   dinner      What to drink with dinner, from your own cellar
  *   import      Bringing the old Wijnkelder app's cellar over
  *
  * Both languages of an area hold the same keys (catalog.test.ts). The app's own files write its name as "{app}",
@@ -69,6 +72,7 @@ const en = {
     cellar: cellarEn,
     add: addEn,
     batch: batchEn,
+    dinner: dinnerEn,
     places: placesEn,
     profile: profileEn,
     security: securityEn,
@@ -91,6 +95,7 @@ const nl: Messages = {
     cellar: cellarNl,
     add: addNl,
     batch: batchNl,
+    dinner: dinnerNl,
     places: placesNl,
     profile: profileNl,
     security: securityNl,

@@ -1,4 +1,5 @@
 import { normalizeText, type WineType } from "./cellar";
+import { phraseFinder } from "./phrases";
 
 /**
  * WHEN TO DRINK IT — an estimate, not an oracle. A wine's window comes from where it is from (the style
@@ -352,14 +353,27 @@ export interface WineFacts {
   name?: string | null;
 }
 
+const stylePhrases = STYLE_WORDS.flatMap(([style, words]) =>
+  words.map((w) => ({ style, words: w.trim() })),
+);
+const stylesIn = phraseFinder(stylePhrases.map((p) => p.words));
+
+/** The style of region the record names in words (region, appellation or name); null when it names none. */
+export function placeStyleOf(
+  wine: Pick<WineFacts, "region" | "appellation" | "name">,
+): WineStyle | null {
+  // The first style of the list that is named: they stand in order of precedence.
+  const [first] = stylesIn(
+    normalizeText(`${wine.region ?? ""} ${wine.appellation ?? ""} ${wine.name ?? ""}`),
+  );
+  return first === undefined ? null : stylePhrases[first]!.style;
+}
+
 /** Which style of region this wine is from: the words win, then the country, then "standard". */
 export function styleOf(
   wine: Pick<WineFacts, "countryCode" | "region" | "appellation" | "name">,
 ): WineStyle {
-  const text = ` ${normalizeText(`${wine.region ?? ""} ${wine.appellation ?? ""} ${wine.name ?? ""}`)} `;
-  for (const [style, words] of STYLE_WORDS)
-    if (words.some((w) => text.includes(` ${w.trim()} `))) return style;
-  return COUNTRY_STYLE[wine.countryCode ?? ""] ?? "standard";
+  return placeStyleOf(wine) ?? COUNTRY_STYLE[wine.countryCode ?? ""] ?? "standard";
 }
 
 /** Words on a label that say how ambitious a bottle is, and so how long it can wait. First match wins. */

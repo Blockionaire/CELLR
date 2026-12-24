@@ -1,0 +1,74 @@
+{
+  "title": "Wat eet je?",
+  "intro": "Kies een gerecht en zie welke flessen uit je kelder er het best bij passen.",
+  "searchLabel": "Zoek een gerecht",
+  "searchPlaceholder": "Biefstuk, sushi, lasagne…",
+  "found": "{count, plural, one {# gerecht} other {# gerechten}}",
+  "notFoundTitle": "Dat gerecht kennen we niet",
+  "notFoundBody": "Kies uit de lijst hieronder wat er het dichtst bij komt.",
+  "allDishes": "Alle gerechten",
+  "allDishesHint": "Toont alle gerechten, met een zoekveld",
+  "dishHint": "Toont welke flessen uit je kelder erbij passen",
+  "loading": "We kijken in je kelder…",
+  "failed": "Je kelder kon niet worden geladen",
+  "stale": "Wat je ziet kan verouderd zijn. Trek omlaag om het opnieuw te proberen.",
+  "best": "Uit je kelder",
+  "first": "Eerste keus",
+  "level": {
+    "great": "Past heel goed",
+    "good": "Past goed",
+    "could-work": "Kan ermee door"
+  },
+  "reason": {
+    "grape": "{grape} hoort hier van oudsher bij",
+    "region": "{region} is hier een klassieke keuze",
+    "regionUnnamed": "De streek is hier een klassieke keuze",
+    "tannin": "Stevig genoeg voor zo'n rijk gerecht",
+    "sweetness": "Zoet genoeg om het dessert bij te houden",
+    "salty": "Zoet tegenover zout",
+    "off-dry": "Een vleugje zoet past hier goed bij",
+    "acidity": "Fris zuur maakt het gerecht lichter",
+    "body": "Even vol als het gerecht zelf",
+    "colour": "De juiste kleur hierbij"
+  },
+  "caution": {
+    "tannin-clash": "De tannine wordt hier hard bij",
+    "too-dry": "Droger dan het gerecht",
+    "too-sweet": "Aan de zoete kant hiervoor",
+    "tannin-firm": "De tannine is hiervoor aan de stevige kant",
+    "too-light": "Aan de lichte kant hiervoor",
+    "too-heavy": "Aan de zware kant hiervoor",
+    "low-acidity": "Mag hiervoor frisser zijn",
+    "unusual-colour": "Een andere kleur ligt meer voor de hand",
+    "no-classic": "Geen klassieker hierbij, maar het kan"
+  },
+  "ripeness": {
+    "best": "Nu op zijn best",
+    "soon": "Kun je het best binnenkort openen",
+    "early": "Kan open, en wordt nog beter",
+    "past": "Over zijn hoogtepunt: proef hem voor je hem inschenkt",
+    "maybe-past": "Misschien over zijn hoogtepunt, zeker weten we dat niet"
+  },
+  "knowledge": {
+    "country": "Aan de gegevens zien we geen druif of stijl, dus dit is een ruwe schatting",
+    "colour": "We kennen alleen de kleur. Vul de streek in voor een beter antwoord"
+  },
+  "place": "Ligt in {place}",
+  "placeMore": "Ligt in {place} en op {count, plural, one {# andere plek} other {# andere plekken}}",
+  "someKept": "{count, plural, one {# fles is} other {# flessen zijn}} bewaard voor {title}",
+  "wineHint": "Opent deze wijn",
+  "asideTitle": "Past erbij, maar nu niet",
+  "aside": {
+    "young": "Nog te jong: vanaf {year}",
+    "youngUnknown": "Nog te jong",
+    "reserved": "Bewaard voor {title}"
+  },
+  "notTonightTitle": "Wat hier het best bij past, is niet voor vanavond",
+  "notTonightBody": "Wat bij dit gerecht past, is nog te jong of wordt voor iets bewaard.",
+  "noneTitle": "Niets in je kelder past hier echt bij",
+  "noneBody": "{count, plural, one {We hebben # wijn bekeken.} other {We hebben # wijnen bekeken.}} Dat zeggen we liever dan dat we een fles noemen die niet past.",
+  "another": "Kies een ander gerecht",
+  "emptyTitle": "Je kelder is nog leeg",
+  "emptyBody": "Voeg je flessen toe en zie hier welke bij het eten past.",
+  "about": "{count, plural, one {# wijn} other {# wijnen}} bekeken, met vuistregels over smaak. Zonder AI, en niet meer dan een voorstel."
+}

@@ -22,9 +22,11 @@ export interface ChipProps {
   accessibilityLabel?: string;
   /**
    * What the chip is for VoiceOver: `toggle` (a filter that is on or off, the default), `radio` (one of a
-   * `ChipGroup radio`), or `remove` (an active filter taken off with a tap: a button with a ×).
+   * `ChipGroup radio`), `remove` (an active filter taken off with a tap: a button with a ×), or `button` (it leads
+   * somewhere: a dish that opens its answer).
    */
-  role?: "toggle" | "radio" | "remove";
+  role?: "toggle" | "radio" | "remove" | "button";
+  accessibilityHint?: string;
   disabled?: boolean;
 }
 
@@ -41,18 +43,26 @@ export function Chip({
   dot,
   accessibilityLabel,
   role = "toggle",
+  accessibilityHint,
   disabled = false,
 }: ChipProps) {
   const styles = useStyles();
   const tone = selected ? "onAccent" : "ink2";
   return (
     <Press
+      accessibilityHint={accessibilityHint}
       accessibilityLabel={
         accessibilityLabel ?? (count === undefined ? label : `${label}, ${count}`)
       }
-      accessibilityRole={role === "remove" ? "button" : role === "radio" ? "radio" : "togglebutton"}
+      accessibilityRole={
+        role === "remove" || role === "button"
+          ? "button"
+          : role === "radio"
+            ? "radio"
+            : "togglebutton"
+      }
       accessibilityState={
-        role === "remove"
+        role === "remove" || role === "button"
           ? { disabled }
           : role === "radio"
             ? { selected, disabled }
