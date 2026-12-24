@@ -2,6 +2,7 @@ import type { DrinkPhase, Facet } from "@cellr/domain";
 import { ScrollView, View } from "react-native";
 import { useTranslations } from "use-intl";
 import { Chip } from "../../ui/chip";
+import { RollingNumber } from "../../ui/rolling-number";
 import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { space, spacing } from "../../ui/tokens";
@@ -109,7 +110,7 @@ export function ShownLine({ words }: { words: ShownWords }) {
           <Text tone="ink2" variant="small">
             {words.title}
           </Text>
-          <Text variant="headline">{words.amount}</Text>
+          <RollingNumber text={words.amount} variant="headline" />
         </>
       ) : null}
       <Text tone="ink2" variant="small">

@@ -4,7 +4,8 @@ import { Pressable, View } from "react-native";
 import { useTranslations } from "use-intl";
 import { useStarsNumber } from "../../i18n/stars";
 import { Icon } from "../../ui/icon";
-import { PRESSED, PRESSED_STILL } from "../../ui/motion";
+import { PRESSED_STILL } from "../../ui/motion";
+import { Press } from "../../ui/press";
 import { Eyebrow, Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { MIN_TOUCH, radii, shadows, space } from "../../ui/tokens";
@@ -157,14 +158,11 @@ export const WineCard = memo(function WineCard({
   const height = pictureHeight;
   return (
     <View style={[styles.card, { width }]}>
-      <Pressable
+      <Press
         accessibilityLabel={label}
         accessibilityRole="button"
         onPress={() => onOpen(item.vintageId)}
-        style={({ pressed }) => [
-          styles.cardBody,
-          pressed ? (reduced ? styles.pressedStill : styles.cardPressed) : null,
-        ]}
+        style={styles.cardBody}
       >
         <View style={styles.lift}>
           <WinePicture
@@ -208,7 +206,7 @@ export const WineCard = memo(function WineCard({
             {lies}
           </Text>
         </View>
-      </Pressable>
+      </Press>
       {/* After the card's button, not inside it: its own VoiceOver element, and a tap on it never opens the wine. */}
       <View style={styles.heartOnPicture}>
         <FavoriteHeart
@@ -306,7 +304,6 @@ const useStyles = makeStyles(({ colors, scheme }) => ({
   card: { paddingBottom: space.lg },
   cardBody: { gap: space.md },
   // the web's active:scale-[0.97]; one Reduce Motion rule for card, heart and spot: dim instead
-  cardPressed: PRESSED,
   pressedStill: PRESSED_STILL,
   // the web's shadow-raised: a lift on paper, none on noir
   lift: { borderRadius: 20, boxShadow: scheme === "dark" ? undefined : shadows.raised },

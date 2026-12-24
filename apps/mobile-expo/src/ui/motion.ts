@@ -6,8 +6,16 @@ import { durations } from "./tokens";
  * What a pressed card, place spot or chip does, the same everywhere: it gives a little, or under Reduce Motion it
  * only dims (see `useReducedMotion`).
  */
-export const PRESSED = { transform: [{ scale: 0.97 }] } as const;
+export const PRESSED_SCALE = 0.97;
+export const PRESSED = { transform: [{ scale: PRESSED_SCALE }] } as const;
 export const PRESSED_STILL = { opacity: 0.7 } as const;
+
+/**
+ * The two springs of a press (ui/press.tsx): in at once and without a bounce, so the finger feels it land; out a
+ * little slower with a small overshoot, so it lets go softly. Animated.spring's speed and bounciness.
+ */
+export const PRESS_IN = { speed: 40, bounciness: 0 } as const;
+export const PRESS_OUT = { speed: 16, bounciness: 8 } as const;
 
 /**
  * Reduce Motion (Settings › Accessibility › Motion), read once for the whole app and kept up to date by one
