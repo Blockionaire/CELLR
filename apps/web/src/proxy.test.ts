@@ -11,7 +11,7 @@ vi.mock("@/lib/public-env", () => ({
 }));
 vi.mock("@/server/env", () => ({ getAdminAllowlist: () => new Set<string>() }));
 
-const { proxy } = await import("./proxy");
+const { config, proxy } = await import("./proxy");
 
 const KEY = "sb-project-auth-token";
 const NOW = () => Math.floor(Date.now() / 1000);
@@ -180,6 +180,66 @@ describe("proxy: session cookies are written only with a real session write", ()
   it("writes nothing for a signed-out visitor", async () => {
     const response = await proxy(request([{ name: "locale", value: "nl" }]));
     expect(response.headers.getSetCookie()).toEqual([]);
+  });
+});
+
+describe("proxy: the front door", () => {
+  const rewritten = (response: NextResponse) => response.headers.get("x-middleware-rewrite");
+
+  it("signed out, / is the welcome page, under its own address, with the page's policy and no cookie", async () => {
+    const response = await proxy(request([], "https://cellr.test/?lang=nl"));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("location")).toBeNull();
+    expect(rewritten(response)).toBe("https://cellr.test/welcome?lang=nl");
+    expect(response.headers.get("Content-Security-Policy")).toContain("'nonce-");
+    expect(response.headers.getSetCookie()).toEqual([]);
+  });
+
+  it("a visitor without a session is answered without asking Supabase anything", async () => {
+    await proxy(request([]));
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("signed in, / is the app exactly as before", async () => {
+    const response = await proxy(request(sessionCookies(session(A, NOW() + 3600))));
+    expect(rewritten(response)).toBeNull();
+    expect(response.headers.get("location")).toBeNull();
+  });
+
+  it("an expired session that cannot be renewed is cleared on the welcome page, never cached", async () => {
+    auth.refresh = async () =>
+      Response.json({ code: "refresh_token_not_found", msg: "Invalid" }, { status: 400 });
+    const response = await proxy(request(sessionCookies(session(A, NOW() - 10))));
+    expect(rewritten(response)).toBe("https://cellr.test/welcome");
+    const cleared = sessionWrites(response);
+    expect(cleared.length).toBeGreaterThan(0);
+    for (const cookie of cleared) expect(cookie).toMatchObject({ value: "", maxAge: 0 });
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+  });
+
+  it("every other page of the app still goes to sign-in and remembers where", async () => {
+    const response = await proxy(request([], "https://cellr.test/cellar?filter=red"));
+    expect(response.headers.get("location")).toBe(
+      "https://cellr.test/sign-in?next=%2Fcellar%3Ffilter%3Dred",
+    );
+  });
+
+  it("the welcome page has no address of its own: /welcome leads to /, signed out and signed in", async () => {
+    for (const cookies of [[], sessionCookies(session(A, NOW() + 3600))]) {
+      const response = await proxy(request(cookies, "https://cellr.test/welcome"));
+      expect(response.status).toBe(307);
+      expect(response.headers.get("location")).toBe("https://cellr.test/");
+    }
+  });
+
+  it("robots.txt and the sitemap are answered without the proxy; look-alikes are not", () => {
+    const [matcher] = config.matcher;
+    const guarded = (path: string) => new RegExp(`^${matcher}$`).test(path);
+    expect(guarded("/robots.txt")).toBe(false);
+    expect(guarded("/sitemap.xml")).toBe(false);
+    expect(guarded("/robots.txt/x")).toBe(true);
+    expect(guarded("/")).toBe(true);
+    expect(guarded("/cellar")).toBe(true);
   });
 });
 

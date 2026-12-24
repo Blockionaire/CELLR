@@ -1,7 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { getLocale, getTranslations } from "next-intl/server";
-import { isLocale, LOCALES, type Locale } from "@/i18n/config";
+import { getTranslations } from "next-intl/server";
+import { LOCALES } from "@/i18n/config";
+import { pageLocale } from "@/i18n/page-locale";
+import { publicPageMetadata } from "@/lib/public-metadata";
+import type { PublicSite } from "@/lib/public-site";
 import { PageHeader } from "@/ui/page-header";
 import { LEGAL_DOCS, LEGAL_PATHS, LEGAL_TEXT_DATE, parseLegalBody, type LegalDoc } from "./body";
 
@@ -17,25 +20,26 @@ export interface LegalWho {
   draft: boolean;
 }
 
-/** `?lang=en|nl` shows the page in that language whatever the browser asks (a link for each language). */
-async function pageLocale(lang: string | undefined): Promise<Locale> {
-  if (isLocale(lang)) return lang;
-  const current = await getLocale();
-  return isLocale(current) ? current : "en";
-}
-
 /**
- * The page's title, and while who runs CELLR is not filled in (the pages are a draft): no indexing, no following.
+ * The page's title, description and addresses. Not to be indexed unless the public pages are open to search engines
+ * (lib/public-site.ts), and never while who runs CELLR is not filled in (the pages are a draft).
  */
 export async function legalMetadata(
   doc: LegalDoc,
   lang: string | undefined,
   draft: boolean,
+  site: PublicSite,
 ): Promise<Metadata> {
   const locale = await pageLocale(lang);
   const t = await getTranslations({ locale, namespace: "legal" });
-  const title = t(`${doc}.title` as never) as string;
-  return draft ? { title, robots: { index: false, follow: false, nocache: true } } : { title };
+  return publicPageMetadata({
+    page: LEGAL_PATHS[doc],
+    locale,
+    title: t(`${doc}.title` as never) as string,
+    description: t(`descriptions.${doc}`),
+    site,
+    indexable: site.indexing && !draft,
+  });
 }
 
 function Body({ text }: { text: string }) {

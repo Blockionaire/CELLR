@@ -313,6 +313,12 @@ them. The registration number is left out while it is not set. Only the name and
 publicly: no postal address and no phone number on the website (the owner's decision, 2026-12-23).
 The texts are in `apps/web/messages/{en,nl}.json` (`legal`); they have not been reviewed by a lawyer.
 
+### The public website and search engines
+
+A visitor who is not signed in sees a welcome page at `/`. The whole site asks search engines not to index it until you
+open the public pages. The three variables, how to switch it on, how to check and how to go back:
+[PUBLIC-WEBSITE.md](PUBLIC-WEBSITE.md).
+
 ### Bringing your old Wijnkelder cellar over
 
 _Profile → Bring your cellar over_. In the old Wijnkelder app make a backup (a small `.json` file), choose it

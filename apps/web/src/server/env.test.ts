@@ -77,6 +77,23 @@ describe("getSommelierParts (CELLR_SOMMELIER)", () => {
   });
 });
 
+describe("getPublicSite (the public website)", () => {
+  it("nothing set: no address, nothing indexed, no App Store link", async () => {
+    for (const name of ["CELLR_SITE_URL", "CELLR_PUBLIC_INDEXING", "CELLR_APP_STORE_URL"])
+      vi.stubEnv(name, undefined);
+    const { getPublicSite } = await load();
+    expect(getPublicSite()).toEqual({ origin: null, indexing: false, appStoreUrl: null });
+  });
+
+  it("the switch and an address are not enough outside production (every case: lib/public-site.test.ts)", async () => {
+    vi.stubEnv("CELLR_SITE_URL", "https://cellr.example");
+    vi.stubEnv("CELLR_PUBLIC_INDEXING", "on");
+    vi.stubEnv("VERCEL_ENV", "preview");
+    const { getPublicSite } = await load();
+    expect(getPublicSite()).toMatchObject({ origin: "https://cellr.example", indexing: false });
+  });
+});
+
 describe("getLegalIdentity (who runs CELLR, for the legal pages)", () => {
   const set = (name?: string, email?: string, registration?: string) => {
     vi.stubEnv("CELLR_LEGAL_NAME", name);
