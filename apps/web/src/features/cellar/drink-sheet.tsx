@@ -2,7 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { windowStretches, type DrinkSummary } from "@cellr/domain";
+import { stretchYears, type DrinkSummary } from "@cellr/domain";
 import { useInsight } from "@/features/insights/hooks";
 import { ChevronRightIcon } from "@/ui/icons";
 import { Sheet } from "@/ui/sheet";
@@ -89,9 +89,7 @@ function DrinkBody({
   }
 
   const { from, until } = drink;
-  const stretches = windowStretches(from, until);
-  const bestFrom = Math.round(stretches.best[0]);
-  const bestUntil = Math.round(stretches.best[1]);
+  const [bestFrom, bestUntil] = stretchYears(from, until).best;
   const phase = phaseForYear(drink, selected) ?? "unknown";
   const meaning =
     phase === "young"

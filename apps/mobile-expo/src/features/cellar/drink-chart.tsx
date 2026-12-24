@@ -64,18 +64,21 @@ export function DrinkChart({
   const plot = size === "large" ? PLOT_LARGE : PLOT;
   const model = chartModel(drink, year, opened, Math.max(1, width), plot);
   const chosen = explore && model ? keepYear(explore.selected, model.pick) : null;
-  const [holding, setHolding] = useState(false);
-  // inside the sheet, a finger moving through the years holds the sheet still until it lets go
-  const hold = useSheetHold();
+  // the drag and the lift hold the sheet each under its own name, so the one that loses never frees it while the
+  // other goes on; each hold also goes when the chart unmounts mid-gesture (useSheetHold)
+  const [holding, setHolding] = useState({ drag: false, lift: false });
+  const holdDrag = useSheetHold();
+  const holdLift = useSheetHold();
   const [scrub] = useState(() => new YearScrub(chosen ?? 0));
   useLayoutEffect(() => {
     if (chosen !== null) scrub.set(chosen);
   }, [chosen, scrub]);
-  const move = (px: number) => {
+  // `tick` false: the finger's own tick has just been given (picking the point up), so no second one with it
+  const move = (px: number, tick = true) => {
     if (!explore || !model) return;
     const next = scrub.to(model.pick, px);
     if (next === null) return;
-    void Haptics.selectionAsync().catch(() => undefined);
+    if (tick) void Haptics.selectionAsync().catch(() => undefined);
     explore.onSelect(next);
   };
   const drag = usePanGesture({
@@ -85,14 +88,14 @@ export function DrinkChart({
     activeOffsetX: [-SCRUB_START, SCRUB_START],
     failOffsetY: [-SCRUB_SLANT, SCRUB_SLANT],
     onActivate: (event) => {
-      setHolding(true);
-      hold(true);
+      setHolding((was) => ({ ...was, drag: true }));
+      holdDrag(true);
       move(event.x);
     },
     onUpdate: (event) => move(event.x),
     onFinalize: () => {
-      setHolding(false);
-      hold(false);
+      setHolding((was) => ({ ...was, drag: false }));
+      holdDrag(false);
     },
   });
   // resting on the chart picks the point up (a firmer tick), and the finger then moves it through the years
@@ -102,15 +105,15 @@ export function DrinkChart({
     maxPointers: 1,
     activateAfterLongPress: LONG_PRESS,
     onActivate: (event) => {
-      setHolding(true);
-      hold(true);
+      setHolding((was) => ({ ...was, lift: true }));
+      holdLift(true);
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
-      move(event.x);
+      move(event.x, false);
     },
     onUpdate: (event) => move(event.x),
     onFinalize: () => {
-      setHolding(false);
-      hold(false);
+      setHolding((was) => ({ ...was, lift: false }));
+      holdLift(false);
     },
   });
   const tap = useTapGesture({
@@ -234,7 +237,7 @@ export function DrinkChart({
                 cy={point.y}
                 fill={colors.ink}
                 fillOpacity={0.15}
-                r={holding ? 20 : 14}
+                r={holding.drag || holding.lift ? 20 : 14}
               />
               <Circle
                 cx={point.x}

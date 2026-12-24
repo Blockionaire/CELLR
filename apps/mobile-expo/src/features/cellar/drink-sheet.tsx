@@ -1,4 +1,4 @@
-import { windowStretches, type DrinkSummary } from "@cellr/domain";
+import { stretchYears, type DrinkSummary } from "@cellr/domain";
 import * as Haptics from "expo-haptics";
 import { useState } from "react";
 import { View } from "react-native";
@@ -83,9 +83,7 @@ function DrinkBody({
     );
 
   const { from, until } = drink;
-  const stretches = windowStretches(from, until);
-  const bestFrom = Math.round(stretches.best[0]);
-  const bestUntil = Math.round(stretches.best[1]);
+  const [bestFrom, bestUntil] = stretchYears(from, until).best;
   const phase = phaseForYear(drink, selected) ?? "unknown";
   const meaning =
     phase === "young"

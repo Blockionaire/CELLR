@@ -128,11 +128,29 @@ describe("the glance sheets, as the web's", () => {
       'explore={{ selected, onSelect: setSelected, label: t("chooseYear") }}',
     );
     expect(chart).toContain("const next = scrub.to(model.pick, px);");
-    expect(chart).toContain("if (next === null) return;\n    void Haptics.selectionAsync()");
+    expect(chart).toContain(
+      "if (next === null) return;\n    if (tick) void Haptics.selectionAsync()",
+    );
+    // picking the point up on another year: the firm tick alone, not a year's tick with it
+    expect(chart).toMatch(
+      /ImpactFeedbackStyle\.Light\)\.catch\(\(\) => undefined\);\s+move\(event\.x, false\);/,
+    );
     expect(chart).toContain("activateAfterLongPress: LONG_PRESS");
     expect(chart).toContain("failOffsetY: [-SCRUB_SLANT, SCRUB_SLANT]");
-    expect(chart.match(/hold\(true\)/g)).toHaveLength(2);
-    expect(chart.match(/hold\(false\)/g)).toHaveLength(2);
+    // the drag and the lift each hold under their own name and let go only of their own
+    expect(chart).toContain("const holdDrag = useSheetHold();");
+    expect(chart).toContain("const holdLift = useSheetHold();");
+    for (const who of ["Drag", "Lift"]) {
+      expect(chart.match(new RegExp(`hold${who}\\(true\\)`, "g"))).toHaveLength(1);
+      expect(chart.match(new RegExp(`hold${who}\\(false\\)`, "g"))).toHaveLength(1);
+    }
+    expect(chart).toMatch(
+      /onFinalize: \(\) => \{\s+setHolding\(\(was\) => \(\{ \.\.\.was, drag: false \}\)\);\s+holdDrag\(false\);/,
+    );
+    expect(chart).toMatch(
+      /onFinalize: \(\) => \{\s+setHolding\(\(was\) => \(\{ \.\.\.was, lift: false \}\)\);\s+holdLift\(false\);/,
+    );
+    expect(chart).not.toMatch(/\bhold\((true|false)\)/);
     // VoiceOver: an adjustable control with the year and its phase
     expect(chart).toContain('accessibilityRole="adjustable"');
     expect(chart).toContain(

@@ -2,8 +2,10 @@ import {
   chartYears,
   drinkQuality,
   phaseInYear,
+  stretchYears,
   windowStretches,
   yearFraction,
+  yearSpan,
   type DrinkPhase,
   type DrinkSummary,
 } from "@cellr/domain";
@@ -152,8 +154,9 @@ export function chartModel(
   const area = `${line} L${(x(end) * sx).toFixed(1)},${(BASE * sy).toFixed(1)} L${(x(start) * sx).toFixed(1)},${(BASE * sy).toFixed(1)} Z`;
 
   const stretches = windowStretches(from, until);
-  const bestFrom = Math.round(stretches.best[0]);
-  const bestUntil = Math.round(stretches.best[1]);
+  // in words: whole years inside the window, never backwards (stretchYears)
+  const spans = stretchYears(from, until);
+  const [bestFrom, bestUntil] = spans.best;
   const band = (kind: "opening" | "best" | "ready") => {
     const [a, b] = stretches[kind];
     return { kind, x: x(a) * sx, width: Math.max(0, x(b) - x(a)) * sx };
@@ -223,9 +226,9 @@ export function chartModel(
     marks,
     years: years.map((l) => ({ label: l.label, x: l.x * sx })),
     legend: {
-      opening: `${from}–${Math.round(stretches.opening[1])}`,
-      best: `${bestFrom}–${bestUntil}`,
-      ready: `${Math.round(stretches.ready[0])}–${until}`,
+      opening: yearSpan(spans.opening),
+      best: yearSpan(spans.best),
+      ready: yearSpan(spans.ready),
     },
     pick,
   };
