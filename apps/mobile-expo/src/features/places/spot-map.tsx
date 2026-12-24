@@ -1,6 +1,6 @@
 import type { RackUnit, WineType } from "@cellr/domain";
 import { memo, useCallback, useLayoutEffect, useMemo, useRef } from "react";
-import { Pressable, ScrollView, View } from "react-native";
+import { Pressable, View } from "react-native";
 import Svg, { Path, Rect } from "react-native-svg";
 import { useStage } from "../../ui/bottle";
 import { PRESSED, PRESSED_STILL, useReducedMotion } from "../../ui/motion";
@@ -9,18 +9,22 @@ import { makeStyles } from "../../ui/theme";
 import { space } from "../../ui/tokens";
 import { spotLabel, type Translate } from "./copy";
 import { WINE_TINT } from "./kinds";
+import { DragGrid, RackScroll, type RackDrag } from "./drag";
+import {
+  BOARD,
+  COL_NUMBER,
+  GAP,
+  PITCH,
+  sameCell,
+  SHELF_NUMBER,
+  SPOT,
+} from "./drag-model";
 import { shelvesOf, type Cell } from "./model";
 
-/** The web's 44 px round slot (rack-grid.tsx), Apple's minimum target too, 6 points apart. */
-const SPOT = 44;
-const GAP = 6;
-const PITCH = SPOT + GAP;
 /** The bottle standing in a taken slot (the web's h-9). */
 const BOTTLE = 36;
 /** The shelf and position numbers stay inside their narrow cells at the largest Dynamic Type sizes. */
 const NUMBER_SCALE = 1.3;
-const SHELF_NUMBER = 24;
-const COL_NUMBER = 20;
 
 export interface SpotMapProps {
   unit: RackUnit;
@@ -33,6 +37,8 @@ export interface SpotMapProps {
   /** What tapping does, for VoiceOver ("Puts the bottle here"). */
   hint?: string;
   disabled?: boolean;
+  /** Bottles can be held and dragged to another spot (drag.tsx); without it a spot is only tapped. */
+  drag?: RackDrag;
 }
 
 /**
@@ -44,7 +50,8 @@ export interface SpotMapProps {
  * with a plus in the accent where a bottle can go; the bottle being moved has the accent ring. Every spot is a
  * VoiceOver element of its own ("Shelf 2, spot 5: Producer · Wine 2019"), and the list (spot-list.tsx) reads the same
  * place shelf by shelf. A pressed spot shrinks a little, or dims under Reduce Motion, as a card does. A place of
- * hundreds of spots stays light: each spot is drawn again only when it changes, and its bottle is one flat shape.
+ * hundreds of spots stays light: each spot is drawn again only when it changes, and its bottle is one flat shape. With
+ * `drag` a held bottle lifts and goes where it is let go; what that shows lies over the spots and redraws none.
  */
 export function SpotMap({
   unit,
@@ -54,6 +61,7 @@ export function SpotMap({
   currentBottleId = null,
   hint,
   disabled = false,
+  drag,
 }: SpotMapProps) {
   const styles = useStyles();
   // Read once for the whole map, not once per spot.
@@ -67,13 +75,12 @@ export function SpotMap({
   }, [onTap]);
   const tap = useCallback((cell: Cell) => latest.current?.(cell), []);
   return (
-    <ScrollView
-      accessibilityLabel={t("placement.pickerLabel", { unit: unit.label })}
-      contentContainerStyle={styles.scroller}
-      horizontal
-      showsHorizontalScrollIndicator
+    <RackScroll
+      contentStyle={styles.scroller}
+      drag={drag}
+      label={t("placement.pickerLabel", { unit: unit.label })}
     >
-      <View>
+      <DragGrid drag={drag} unit={unit}>
         <View
           accessibilityElementsHidden
           importantForAccessibility="no-hide-descendants"
@@ -107,9 +114,9 @@ export function SpotMap({
                   disabled={disabled}
                   hint={hint}
                   key={cell.col}
-                  label={spotLabel(t, cell, currentBottleId)}
                   onTap={onTap && canTap(cell) ? tap : undefined}
                   reduced={reduced}
+                  t={t}
                 />
               ))}
             </View>
@@ -120,8 +127,8 @@ export function SpotMap({
             />
           </View>
         ))}
-      </View>
-    </ScrollView>
+      </DragGrid>
+    </RackScroll>
   );
 }
 
@@ -146,26 +153,31 @@ export function useSpotLook() {
   return useStyles();
 }
 
-const Spot = memo(function Spot({
-  cell,
-  label,
-  current,
-  hint,
-  disabled,
-  onTap,
-  reduced,
-}: {
+interface SpotProps {
   cell: Cell;
-  label: string;
+  t: Translate;
   current: boolean;
   hint: string | undefined;
   disabled: boolean;
   onTap: ((cell: Cell) => void) | undefined;
   /** Reduce Motion, read once by the map. */
   reduced: boolean;
-}) {
+}
+
+/** Drawn again only when what it shows or does changed: a place read again makes new cells of the same spots. */
+const sameSpot = (a: SpotProps, b: SpotProps): boolean =>
+  sameCell(a.cell, b.cell) &&
+  a.t === b.t &&
+  a.current === b.current &&
+  a.hint === b.hint &&
+  a.disabled === b.disabled &&
+  a.onTap === b.onTap &&
+  a.reduced === b.reduced;
+
+const Spot = memo(function Spot({ cell, t, current, hint, disabled, onTap, reduced }: SpotProps) {
   const styles = useStyles();
   const bottle = cell.bottle;
+  const label = spotLabel(t, cell, current ? bottle?.bottleId : null);
   const stage = useStage(bottle?.type ?? "red");
   const look = [
     styles.spot,
@@ -207,7 +219,7 @@ const Spot = memo(function Spot({
       {ring}
     </View>
   );
-});
+}, sameSpot);
 
 const useStyles = makeStyles(({ colors }) => ({
   scroller: { paddingVertical: space.xs, paddingHorizontal: space.xs, paddingRight: space.lg },
@@ -250,11 +262,11 @@ const useStyles = makeStyles(({ colors }) => ({
     borderColor: colors.accentFg,
   },
   board: {
-    height: 3,
+    height: BOARD.height,
     borderRadius: 2,
     marginLeft: SHELF_NUMBER + GAP / 2,
-    marginTop: 6,
-    marginBottom: 8,
+    marginTop: BOARD.above,
+    marginBottom: BOARD.below,
     backgroundColor: colors.hairline,
   },
   // the card's rule (wine-card.tsx): a little smaller, or dimmed under Reduce Motion

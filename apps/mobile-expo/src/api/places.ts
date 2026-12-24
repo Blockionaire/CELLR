@@ -21,7 +21,8 @@ import type { ApiClient, RequestOptions } from "./client";
  *   that would leave a bottle without its spot is refused (409); no bottle is ever moved or taken out by it.
  * - `DELETE /storage/:id` deletes an empty place, owner only. A place that still holds bottles is refused (409).
  * - `PATCH /bottles/:id { action: "move" }` puts a bottle on a spot, or takes it off its spot; the same move twice
- *   is answered as it is.
+ *   is answered as it is. `{ action: "swap" }` trades the spots of two placed bottles, both at once: the same swap twice
+ *   is refused (409), because the two are no longer where they were seen.
  */
 
 export { fetchRacks } from "./bottles";
@@ -69,5 +70,25 @@ export const moveBottleTo = (
   api.patch<BottleActionResult>(
     `/bottles/${encodeURIComponent(bottleId)}`,
     { action: "move", to: { locationId: to.locationId, row: to.row, col: to.col } },
+    options,
+  );
+
+/**
+ * `PATCH /api/v1/bottles/:id { action: "swap", with, expected }`: two placed bottles trade spots in one step on the
+ * server, as the web's racks do. `spot` is where each was seen: when either has moved since, nothing changes (409).
+ */
+export const swapBottles = (
+  api: ApiClient,
+  bottle: { bottleId: string; spot: Spot },
+  other: { bottleId: string; spot: Spot },
+  options?: RequestOptions,
+): Promise<BottleActionResult> =>
+  api.patch<BottleActionResult>(
+    `/bottles/${encodeURIComponent(bottle.bottleId)}`,
+    {
+      action: "swap",
+      with: other.bottleId,
+      expected: { self: bottle.spot, other: other.spot },
+    },
     options,
   );
