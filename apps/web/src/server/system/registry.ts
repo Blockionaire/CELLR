@@ -1180,7 +1180,7 @@ const components = [
     status: "implemented",
     summary: "Pure TypeScript: contracts, Tonight, pairing, taste",
     responsibility:
-      "Framework-free business rules and contracts shared by server and (later) a native client: Tonight ranking, pairing, taste profile, matching, storage layout, feature switches, and the display helpers both clients share so they say the same thing for the same data (known-messages.ts: a server sentence to its message key; local-date.ts; format.ts: money and calendar days; countries.ts: country names; maturity.ts: the tone of a drinking phase). Locale-dependent wording uses Intl; a runtime without Intl.DisplayNames shows the country code.",
+      "Framework-free business rules and contracts shared by server and (later) a native client: Tonight ranking, pairing, taste profile, matching, storage layout, feature switches, and the display helpers both clients share so they say the same thing for the same data (known-messages.ts: a server sentence to its message key; local-date.ts; format.ts: money and calendar days; countries.ts: country names; maturity.ts: the tone of a drinking phase; money.ts: amounts are never added or compared across currencies, so totals count only amounts in the household's currency and name the bottles left out, each bottle's price and each value keep their own currency, and the purchase form never offers a price in another one). Locale-dependent wording uses Intl; a runtime without Intl.DisplayNames shows the country code.",
     inputs: ["Plain data"],
     outputs: ["Decisions, schemas"],
     sources: [D],

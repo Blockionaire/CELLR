@@ -1,7 +1,28 @@
-import { countryName, moneyComparison, placeLine, type StatsView } from "@cellr/domain";
+import {
+  countryName,
+  moneyComparison,
+  placeLine,
+  type StatsView,
+  type Uncounted,
+} from "@cellr/domain";
 import type { Translate } from "../places/copy";
 
 /** INSIGHTS' WORDS that are built from data, checked in both languages by copy.test.ts. */
+
+/**
+ * The one plain line beside a total when prices in another currency were left out of it, as on the web (the
+ * domain's money.ts: amounts of different currencies are never added): "2 bottles priced in SEK are not included.",
+ * one sentence per other currency. Null when nothing was left out, so a household with one currency sees nothing new.
+ */
+export function uncountedLine(
+  t: Translate,
+  uncounted: readonly Uncounted[] | undefined,
+): string | null {
+  if (!uncounted || uncounted.length === 0) return null;
+  return uncounted
+    .map((u) => t("common.uncountedPrices", { count: u.count, currency: u.currency }))
+    .join(" ");
+}
 
 /** Whole units, as the web's page writes amounts ("€1,240"). */
 export function wholeMoney(cents: number, currency: string, locale: string): string {

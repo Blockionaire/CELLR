@@ -1,5 +1,6 @@
 import {
   currentValueCents,
+  currentValueCurrency,
   formatDay,
   formatMoney,
   myValueText,
@@ -7,6 +8,7 @@ import {
   valueBasisOf,
   valueWordsOf,
   type VintageInsightView,
+  worthAgainstPaid,
 } from "@cellr/domain";
 import { useState } from "react";
 import { View } from "react-native";
@@ -107,7 +109,10 @@ function WorthFacts({ view }: { view: VintageInsightView }) {
   const styles = useStyles();
   const t = useTranslations("insights");
   const locale = useLocale();
-  const money = (cents: number) => formatMoney(cents, view.currency, locale);
+  // The value, its range and its history in the currency they were made in, never relabelled (money.ts).
+  const money = (cents: number) => formatMoney(cents, currentValueCurrency(view), locale);
+  const historyMoney = (cents: number) =>
+    formatMoney(cents, view.valuation?.currency ?? view.currency, locale);
   const worth = currentValueCents(view);
   if (worth === null) return <Text tone="ink2">{t("valueNone")}</Text>;
   const words = valueWordsOf(view);
@@ -158,7 +163,7 @@ function WorthFacts({ view }: { view: VintageInsightView }) {
               <Text tone="ink2" variant="small">
                 {formatDay(point.valuedAt, locale)}
               </Text>
-              <Text variant="small">{money(point.cents)}</Text>
+              <Text variant="small">{historyMoney(point.cents)}</Text>
             </View>
           ))}
         </View>
@@ -261,11 +266,13 @@ function ValueSheet({
   const tInsights = useTranslations("insights");
   const kind = valueBasisOf(view);
   const worth = currentValueCents(view);
+  // What was paid is in the household's currency, the worth in its own: compared only when they are the same.
   const money = (cents: number) => formatMoney(cents, view.currency, locale);
-  const delta =
-    worth !== null && averageCents !== null && averageCents > 0
-      ? (worth - averageCents) / averageCents
-      : null;
+  const worthMoney = (cents: number) => formatMoney(cents, currentValueCurrency(view), locale);
+  const delta = worthAgainstPaid(
+    { cents: worth, currency: currentValueCurrency(view) },
+    { cents: averageCents, currency: view.currency },
+  );
   const percent = new Intl.NumberFormat(locale, {
     style: "percent",
     signDisplay: "exceptZero",
@@ -276,7 +283,7 @@ function ValueSheet({
       {kind && worth !== null ? (
         <View style={styles.group}>
           <Eyebrow>{t(`kind.${kind}`)}</Eyebrow>
-          <Text variant="display">{money(worth)}</Text>
+          <Text variant="display">{worthMoney(worth)}</Text>
           <Text tone="ink2">{t(`method.${kind}`)}</Text>
         </View>
       ) : null}

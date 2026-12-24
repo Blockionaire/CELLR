@@ -452,6 +452,29 @@ describe.each(KINDS)("a $kind is paid for once", ({ kind, ask, rows }) => {
   });
 });
 
+describe("a value that another request looked up", () => {
+  it("comes in the currency it was made in, also when the household keeps another one by now", async () => {
+    const w = world();
+    w.state.hold = true;
+    const paying = w.request().valuate("v1");
+    await settle();
+    // the household changed its currency while the lookup was on its way
+    const waiting = w
+      .request({ household: async () => ({ id: "h1", currency: "SEK" }) })
+      .valuate("v1");
+    await settle();
+    w.letGo();
+    const [paid, waited] = await Promise.all([paying, waiting]);
+    expect(waited.valuation).toEqual(paid.valuation);
+    expect(waited.valuation?.currency).toBe("EUR");
+    expect(waited.valueHistory).toEqual(paid.valueHistory);
+    expect(waited.valueHistory).toHaveLength(1);
+    expect(waited.currency).toBe("SEK");
+    expect(w.calls).toHaveLength(1);
+    expect(w.state.spent).toBe(1);
+  });
+});
+
 describe("a lookup that finds no price", () => {
   const noPrice = { code: "NOT_FOUND", message: "No price with a trustworthy source was found." };
 

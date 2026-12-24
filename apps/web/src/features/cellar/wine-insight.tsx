@@ -5,6 +5,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useState, type FormEvent, type ReactNode } from "react";
 import {
   currentValueCents,
+  currentValueCurrency,
   ERROR_MESSAGES,
   myValueText,
   parseMoneyToCents,
@@ -492,7 +493,10 @@ export function WorthFacts({
   const t = useTranslations("insights");
   const locale = useLocale();
   const day = useDay();
-  const money = useMoney(view.currency ?? currency);
+  // The value, its range and its history in the currency they were made in, never relabelled (money.ts).
+  const money = useMoney(view.currency ? currentValueCurrency(view) : currency);
+  // The line of looked-up values is in the latest one's currency (the server keeps only those).
+  const historyMoney = useMoney(view.valuation?.currency ?? view.currency ?? currency);
   const legacy = view.insight?.output.value ?? null;
   const v = view.valuation;
   const worth = currentValueCents(view);
@@ -565,7 +569,7 @@ export function WorthFacts({
                 <ValueLine
                   label={t("valueHistory")}
                   points={view.valueHistory.map((h) => ({ month: h.valuedAt, cents: h.cents }))}
-                  format={money}
+                  format={historyMoney}
                   monthLabel={monthLabel}
                 />
               </div>

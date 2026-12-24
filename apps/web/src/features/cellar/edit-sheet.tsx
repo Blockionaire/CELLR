@@ -52,8 +52,9 @@ function EditForm({ detail, onClose }: { detail: VintageDetail; onClose: () => v
 
   const { wine, bottles } = detail;
   // Against the bottles the form opened with: an untouched price never overwrites another member's new one.
-  const [purchase] = useState(() => purchaseForm(bottles));
-  const { draft: paid, pricesDiffer } = purchase;
+  // A shared price is offered only in the household's currency, the one an edited price is saved in (money.ts).
+  const [purchase] = useState(() => purchaseForm(bottles, detail.currency));
+  const { draft: paid, pricesDiffer, otherCurrency } = purchase;
   const symbol = (() => {
     try {
       return (
@@ -196,7 +197,16 @@ function EditForm({ detail, onClose }: { detail: VintageDetail; onClose: () => v
             label={t("priceLabel", { symbol })}
             inputMode="decimal"
             autoComplete="off"
-            hint={pricesDiffer ? t("pricesDiffer") : undefined}
+            hint={
+              otherCurrency !== null
+                ? t("priceOtherCurrency", {
+                    currency: otherCurrency,
+                    household: detail.currency ?? "EUR",
+                  })
+                : pricesDiffer
+                  ? t("pricesDiffer")
+                  : undefined
+            }
             value={price}
             onChange={(e) => setPrice(e.target.value)}
           />

@@ -356,6 +356,34 @@ describe("what a bottle is worth", () => {
     const s = setup({ repo: { ...base.repo, listValuations: vi.fn(async () => null) } });
     await expect(s.service.valuate("v1")).rejects.toMatchObject({ code: "INTERNAL" });
   });
+
+  it("draws its history in one currency: the latest value's, never SEK and EUR on one line", async () => {
+    const base = setup();
+    const at = (valuedAt: string, currency: string, cents: number): Valuation => ({
+      lowCents: cents,
+      highCents: cents,
+      currency,
+      basis: "",
+      sources: [],
+      valuedAt,
+    });
+    const s = setup({
+      repo: {
+        ...base.repo,
+        listValuations: vi.fn(async () => [
+          at("2026-09-01T00:00:00Z", "EUR", 2000),
+          at("2026-10-01T00:00:00Z", "SEK", 25000),
+          at("2026-11-01T00:00:00Z", "EUR", 2200),
+        ]),
+      },
+    });
+    const view = await s.service.get("v1");
+    expect(view.valuation?.currency).toBe("EUR");
+    expect(view.valueHistory).toEqual([
+      { cents: 2000, valuedAt: "2026-09-01T00:00:00Z" },
+      { cents: 2200, valuedAt: "2026-11-01T00:00:00Z" },
+    ]);
+  });
 });
 
 describe("a wine profile", () => {

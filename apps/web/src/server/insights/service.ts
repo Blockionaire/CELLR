@@ -175,10 +175,13 @@ export function createInsightsService(deps: InsightsDeps) {
     const history = {
       valuationsReady: valuations !== null,
       valuation: latest,
-      valueHistory: (valuations ?? []).map((v) => ({
-        cents: Math.round((v.lowCents + v.highCents) / 2),
-        valuedAt: v.valuedAt,
-      })),
+      // One line in one currency: only the values in the latest one's (never mixed, no conversion; money.ts).
+      valueHistory: (valuations ?? [])
+        .filter((v) => v.currency === latest?.currency)
+        .map((v) => ({
+          cents: Math.round((v.lowCents + v.highCents) / 2),
+          valuedAt: v.valuedAt,
+        })),
       nextValuationAt: nextValuationAt(latest?.valuedAt ?? null, now()),
     };
     if (found === null)

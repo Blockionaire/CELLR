@@ -265,7 +265,8 @@
     "loading": "Loading",
     "skipToContent": "Skip to content",
     "oneFewer": "One fewer",
-    "oneMore": "One more"
+    "oneMore": "One more",
+    "uncountedPrices": "{count, plural, one {# bottle priced in {currency} is not included.} other {# bottles priced in {currency} are not included.}}"
   },
   "drink": {
     "title": "When to drink it",
@@ -332,6 +333,7 @@
     "purchaseSection": "What you paid",
     "applyAll": "Applies to all {count, plural, one {# bottle} other {# bottles}} in your cellar.",
     "pricesDiffer": "The prices differ. Leave this empty to keep them.",
+    "priceOtherCurrency": "The price is in {currency}. Leave this empty to keep it; a price entered here is in {household}.",
     "priceLabel": "Price per bottle ({symbol})",
     "dateLabel": "Purchase date",
     "shopLabel": "Bought at",
@@ -1066,7 +1068,7 @@
     "addHouseholdTitle": "Another household",
     "householdNameLabel": "Household name",
     "currencyLabel": "Currency",
-    "currencyHint": "Used for the prices of bottles you add from now on. Prices already entered keep their own currency.",
+    "currencyHint": "Nothing is converted when you change it. Bottle prices keep the currency they were entered in, and totals count only amounts in this currency. Your own values and wishlist prices are shown in it.",
     "saveHousehold": "Save household",
     "householdSaved": "Household updated.",
     "deleteHousehold": "Delete household…",
