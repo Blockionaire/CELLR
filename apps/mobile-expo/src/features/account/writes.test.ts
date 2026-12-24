@@ -62,6 +62,20 @@ describe("another household (createHouseholdAdder)", () => {
     expect(s.server.householdsNamed("Test 3")).toHaveLength(1);
   });
 
+  it("makes it in the currency chosen, and in euros when none was", async () => {
+    const s = setup();
+    const adder = createHouseholdAdder(s.api, (await fetchMe(s.api)).households);
+    await adder.add("create", "In kronor", "SEK");
+    await adder.add("create", "In euros");
+    const bodies = s.server.requests
+      .filter((r) => r.method === "POST" && POST_HOUSEHOLDS.test(r.path))
+      .map((r) => r.body);
+    expect(bodies).toEqual([
+      { name: "In kronor", currency: "SEK" },
+      { name: "In euros", currency: "EUR" },
+    ]);
+  });
+
   it("made, but refused when made active (429): trying again only makes it active, never a second one", async () => {
     const s = setup();
     const adder = createHouseholdAdder(s.api, (await fetchMe(s.api)).households);

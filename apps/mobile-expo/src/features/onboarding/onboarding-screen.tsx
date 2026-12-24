@@ -1,4 +1,4 @@
-import type { HouseholdSummary, Me } from "@cellr/domain";
+import { startingCurrency, type HouseholdSummary, type Me } from "@cellr/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Switch, View } from "react-native";
@@ -8,6 +8,7 @@ import { fetchMe } from "../../api/cellar";
 import { meKey } from "../../api/keys";
 import { updateProfile } from "../../api/me";
 import { useRouter } from "expo-router";
+import { CurrencyChoice, useDeviceCurrency } from "../account/currency-choice";
 import { DELETE_ACCOUNT_ROUTES } from "../account/routes";
 import { useSignOut } from "../account/use-sign-out";
 import { getRuntime, type Runtime } from "../../runtime";
@@ -315,6 +316,9 @@ function HouseholdStep({
   );
   const [mode, setMode] = useState<Mode>("create");
   const [householdName, setHouseholdName] = useState("");
+  const device = useDeviceCurrency();
+  // The iPhone's own currency when the households offer it, otherwise EUR; the owner can change it later.
+  const [currency, setCurrency] = useState(() => startingCurrency(device));
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [outcome, setOutcome] = useState<Outcome>(NOTHING);
@@ -355,7 +359,7 @@ function HouseholdStep({
 
   const submit = () => {
     if (mode === "create") {
-      const check = checkHouseholdName(householdName);
+      const check = checkHouseholdName(householdName, currency);
       if (!check.ok) return setOutcome({ ...NOTHING, error: checkText(t, check.key) });
       void attempt((c) => c.create(check.value));
     } else {
@@ -413,17 +417,28 @@ function HouseholdStep({
           value={mode}
         />
         {mode === "create" ? (
-          <Field
-            autoCapitalize="words"
-            disabled={busy}
-            error={outcome.offer ? null : outcome.error}
-            label={t("onboarding.householdNameLabel")}
-            maxLength={80}
-            onChange={setHouseholdName}
-            onSubmit={submit}
-            placeholder={t("onboarding.householdNamePlaceholder")}
-            value={householdName}
-          />
+          <>
+            <Field
+              autoCapitalize="words"
+              disabled={busy}
+              error={outcome.offer ? null : outcome.error}
+              label={t("onboarding.householdNameLabel")}
+              maxLength={80}
+              onChange={setHouseholdName}
+              onSubmit={submit}
+              placeholder={t("onboarding.householdNamePlaceholder")}
+              value={householdName}
+            />
+            <CurrencyChoice
+              disabled={busy}
+              label={t("profile.currencyLabel")}
+              onChange={setCurrency}
+              value={currency}
+            />
+            <Text tone="ink2" variant="small">
+              {t("mobile.profile.household.currencyNew")}
+            </Text>
+          </>
         ) : (
           <Field
             autoCapitalize="none"
