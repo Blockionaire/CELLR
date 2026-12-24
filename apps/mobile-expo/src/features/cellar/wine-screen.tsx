@@ -364,11 +364,32 @@ function Loaded({
     if (outcome.status === "done") setSaid(success(next ? tFavorite("add") : tFavorite("removed")));
   };
 
+  /**
+   * What the pill's Undo does. Going well is the pill's too; a failure is something to read and to try again, so it
+   * becomes the page's Notice (`opened`), whose button goes on with this very bottle.
+   */
+  const undoOnPill = (result: Opened) => ({
+    label: tOpen("undo"),
+    onPress: () =>
+      void undo
+        .run(() => writes.restore(result.bottleId, result.previous))
+        .then((outcome) => {
+          if (outcome.status === "done") setSaid(success(tOpen("restored")));
+          else if (outcome.status === "failed") setOpened(result);
+        }),
+  });
   const onOpened = (result: Opened) => {
     setSheet(null);
     undo.reset();
-    // The notice it shows is announced (ui/states.tsx), with "already opened" when it was.
-    setOpened(result);
+    // "It was opened already" is more to read than a pill holds: the page's Notice, with its Undo.
+    setOpened(result.repeated ? result : null);
+    if (!result.repeated)
+      setSaid(
+        success(tOpen("done", { count: result.remaining }), {
+          flourish: "uncork",
+          action: undoOnPill(result),
+        }),
+      );
   };
   /** Nothing is left of this vintage: its page has nothing more to show, and History has the bottle. */
   const leaveEmpty = () => {
@@ -382,6 +403,20 @@ function Loaded({
   const onTaken = (done: TakenOut) => {
     setOpened(null);
     undo.reset();
+    const { taken, bottleId, empties } = done;
+    const over = showing.current;
+    // Out as asked, and this page stays: the sheet goes and the pill says it, with Undo, as on the web.
+    if (
+      taken.status === "out" &&
+      !taken.repeated &&
+      !empties &&
+      (over === "open" || over === null)
+    ) {
+      setSheet(null);
+      const out = { bottleId, previous: taken.previous, remaining: 0, repeated: false };
+      setSaid(success(takenText(taken), { action: undoOnPill(out) }));
+      return;
+    }
     // The sheet shows it, with Undo; closed meanwhile, it does when it is opened again, and the page says it now.
     takeOut.setDone(done);
     if (showing.current === "open") return;

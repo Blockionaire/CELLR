@@ -40,8 +40,8 @@ function useArrival(still: boolean, delay = 0) {
  * A bottle that has just gone into the cellar comes down onto its stage and settles, the web's `.settle-in`: from a
  * little above and a little aslant, turning on its foot. Once. Under Reduce Motion it simply stands there.
  */
-export function Settle({ still = false, children }: { still?: boolean; children: ReactNode }) {
-  const { at, seen } = useArrival(still);
+export function Settle({ children }: { children: ReactNode }) {
+  const { at, seen } = useArrival(false);
   return (
     <Animated.View
       style={{

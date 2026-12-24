@@ -12,7 +12,7 @@ import { dropOtherHouseholds, queryClient } from "../api/query-cache";
 import { friendsOn } from "../features/friends/switch";
 import { I18nProvider } from "../i18n/provider";
 import { getRuntime, type Runtime } from "../runtime";
-import { Boot } from "../ui/boot";
+import { Boot, useCover } from "../ui/boot";
 import { SPLASH_AT_MOST } from "../ui/boot-model";
 import { AppErrorBoundary } from "../ui/error-boundary";
 import { useAppFonts } from "../ui/fonts";
@@ -120,6 +120,11 @@ function Navigation({
   const t = useTranslations("mobile");
   const web = useTranslations();
   const overTabs = useStackHeader();
+  const { covered, uncover } = useCover(opening);
+  // Which of the three first screens is right can change at the very moment the cover starts to dissolve (the session
+  // turned out to have ended; a new account has no household yet). That change is a cut: moving, the wrong one would
+  // show through.
+  const first = { animation: covered ? "none" : "default" } as const;
   return (
     <ThemeProvider value={navigationTheme(theme)}>
       <StatusBar style={theme.scheme === "dark" ? "light" : "dark"} />
@@ -128,7 +133,7 @@ function Navigation({
           screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.canvas } }}
         >
           <Stack.Protected guard={signedIn && !needsHousehold}>
-            <Stack.Screen name="(tabs)" />
+            <Stack.Screen name="(tabs)" options={first} />
             <Stack.Screen name="scan" options={{ presentation: "modal" }} />
             <Stack.Screen name="scan-batch" options={{ presentation: "modal" }} />
             <Stack.Screen name="add" options={{ ...overTabs, title: t("add.title") }} />
@@ -169,13 +174,19 @@ function Navigation({
             </Stack.Protected>
           </Stack.Protected>
           <Stack.Protected guard={signedIn && needsHousehold}>
-            <Stack.Screen name="onboarding" />
+            <Stack.Screen name="onboarding" options={first} />
           </Stack.Protected>
           <Stack.Protected guard={!signedIn}>
-            <Stack.Screen name="sign-in" />
+            <Stack.Screen name="sign-in" options={first} />
           </Stack.Protected>
         </Stack>
-        <Boot label={t("shell.opening")} onDrawn={onDrawn} waiting={opening} />
+        <Boot
+          covered={covered}
+          label={t("shell.opening")}
+          onDrawn={onDrawn}
+          onGone={uncover}
+          waiting={opening}
+        />
       </View>
     </ThemeProvider>
   );

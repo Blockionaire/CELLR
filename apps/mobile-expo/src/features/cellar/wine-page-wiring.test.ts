@@ -108,3 +108,23 @@ describe("at a glance", () => {
     expect(wine).toContain('accessibilityRole="button"');
   });
 });
+
+describe("a bottle that left the cellar", () => {
+  const screen = read("features", "cellar", "wine-screen.tsx");
+
+  it("is said by the pill: opened with its cork, taken out without, both with Undo", () => {
+    expect(screen).toMatch(/flourish: "uncork",\s+action: undoOnPill\(result\),/);
+    expect(screen).toContain("setSaid(success(takenText(taken), { action: undoOnPill(out) }));");
+    expect(screen.match(/flourish: "uncork"/g)).toHaveLength(1);
+  });
+
+  it("puts a failed Undo in the page, where it can be tried again for the same bottle", () => {
+    expect(screen).toContain(".run(() => writes.restore(result.bottleId, result.previous))");
+    expect(screen).toContain('else if (outcome.status === "failed") setOpened(result);');
+  });
+
+  it("keeps what is more to read in the page or the sheet: gone already, or the last of its vintage", () => {
+    expect(screen).toContain("setOpened(result.repeated ? result : null);");
+    expect(screen).toMatch(/taken\.status === "out" &&\s+!taken\.repeated &&\s+!empties &&/);
+  });
+});

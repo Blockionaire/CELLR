@@ -20,6 +20,10 @@ export const saved = (text: string, more: Pick<Said, "flourish" | "action"> = {}
 });
 export const noted = (text: string): Said => ({ text, kind: "note" });
 
+/** What VoiceOver hears of a banner: the words, and that there is something to do about it. */
+export const spoken = (said: Said): string =>
+  said.action ? `${said.text} ${said.action.label}.` : said.text;
+
 /** The banner's part of an outcome: a real save only. */
 export const bannerOf = (said: Said | null): Said | null => (said?.kind === "saved" ? said : null);
 /** The page's part: everything else, as a Notice. */

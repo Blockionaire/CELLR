@@ -42,9 +42,9 @@ export function createAuthService(
   deps: AuthServiceDeps = { isSignupAllowed, checkPin, pinStatus, spendPinStepUp, recordPinProof },
 ) {
   return {
-    async requestCode({ email }: OtpRequest): Promise<void> {
+    async requestCode({ email, captchaToken }: OtpRequest): Promise<void> {
       if (!(await deps.isSignupAllowed(email))) throw new DomainError("SIGNUP_CLOSED");
-      await gateway.sendEmailOtp(email);
+      await gateway.sendEmailOtp(email, captchaToken);
     },
     /**
      * Signs in with the emailed code; says whether this person has a PIN (so the app can offer one). The server
@@ -86,10 +86,10 @@ export function createAuthService(
      * Step-up before a PIN is set or changed: a code to the signed-in person's own email (3 per 15 minutes). The
      * address comes from the verified session, never from the request.
      */
-    async sendPinStepUpCode(caller: StepUpCaller): Promise<void> {
+    async sendPinStepUpCode(caller: StepUpCaller, captchaToken?: string): Promise<void> {
       if (!caller.email) throw new DomainError("FORBIDDEN");
       await deps.spendPinStepUp(caller.userId, "code");
-      await gateway.sendStepUpCode(caller.email);
+      await gateway.sendStepUpCode(caller.email, captchaToken);
     },
     /**
      * The code checked by Supabase Auth (5 tries per 15 minutes, counted before the check). Right, and the caller's

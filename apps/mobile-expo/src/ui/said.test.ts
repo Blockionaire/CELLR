@@ -11,6 +11,7 @@ import {
   noted,
   noteOf,
   saved,
+  spoken,
   type BannerHost,
 } from "./said";
 
@@ -180,6 +181,13 @@ describe("the saved banner's life", () => {
 });
 
 describe("what is a banner and what stays in the page", () => {
+  it("tells VoiceOver that there is something to do about it", () => {
+    expect(spoken(saved("Removed."))).toBe("Removed.");
+    expect(spoken(saved("Removed.", { action: { label: "Undo", onPress: () => undefined } }))).toBe(
+      "Removed. Undo.",
+    );
+  });
+
   it("shows a real save as the banner and anything else as a notice", () => {
     expect(bannerOf(saved("Saved"))).toEqual({ text: "Saved", kind: "saved" });
     expect(noteOf(saved("Saved"))).toBeNull();

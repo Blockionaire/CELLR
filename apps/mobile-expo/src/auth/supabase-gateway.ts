@@ -31,8 +31,8 @@ import { RenewalError, type TokenSet } from "./tokens";
  * Covered with the real supabase-js against a fake Auth in supabase-gateway.renewal.test.ts.
  */
 export interface AuthGateway {
-  /** Sends the e-mail code. Rejects with a SignInError. */
-  sendCode(email: string): Promise<void>;
+  /** Sends the e-mail code, with the robot check's token if there is one. Rejects with a SignInError. */
+  sendCode(email: string, captchaToken?: string): Promise<void>;
   /** Exchanges the code for a session. Rejects with a SignInError. */
   verifyCode(email: string, code: string): Promise<TokenSet>;
   /** Exchanges a refresh token for a new pair: exactly one call to Auth. Rejects with a RenewalError. */
@@ -75,9 +75,12 @@ export function createSupabaseAuthGateway(options: {
   };
 
   return {
-    async sendCode(email) {
+    async sendCode(email, captchaToken) {
       const { error } = await settled(() =>
-        auth().signInWithOtp({ email, options: { shouldCreateUser: true } }),
+        auth().signInWithOtp({
+          email,
+          options: { shouldCreateUser: true, ...(captchaToken ? { captchaToken } : {}) },
+        }),
       );
       if (error) throw mapSignInError(error, "send");
     },

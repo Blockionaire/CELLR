@@ -12,7 +12,7 @@ import { GlassFill } from "./glass";
 import { Icon } from "./icon";
 import { useReducedMotion } from "./motion";
 import { Press } from "./press";
-import { BannerRun, bannerAway, type BannerHost, type Said } from "./said";
+import { BannerRun, bannerAway, spoken, type BannerHost, type Said } from "./said";
 import { useScreenReader } from "./screen-reader";
 import { Text } from "./text";
 import { makeStyles } from "./theme";
@@ -58,7 +58,7 @@ export function SavedBanner({ said, onGone }: { said: Said | null; onGone: () =>
     if (!said) return;
     run.show(said, reader.current);
     const told = setTimeout(
-      () => AccessibilityInfo.announceForAccessibilityWithOptions(said.text, { queue: true }),
+      () => AccessibilityInfo.announceForAccessibilityWithOptions(spoken(said), { queue: true }),
       ANNOUNCE_AFTER_MS,
     );
     return () => {
