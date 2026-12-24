@@ -61,6 +61,7 @@ version 1.1, next to the Sommelier.
 | #312         | Purchase, gifts and occasions, label photos, merging, sources and ratings on the wine's page; showing the profile photo; downloading my data |
 | #313         | Wishlist, my ratings, taste profile, Insights                                                                                                |
 | #315         | Deleting an account from onboarding; reporting another member's content                                                                      |
+| this one     | Item 2: how many bottles after a scan, with the place, price and date (feat/mobile-bulk-scan, together with Bulk Scan)                       |
 
 #314 (friends) and #316 (the AI profile and value) are outside this list.
 

@@ -19,6 +19,7 @@ const BUILT: readonly (readonly unknown[])[] = [
   keys.historyKey(U, H),
   keys.catalogKey(U, H, "rioja"),
   keys.racksKey(U, H),
+  keys.scanAccessKey(U, H),
   keys.storageKey(U, H),
   keys.membersKey(U, H),
   keys.invitesKey(U, H),

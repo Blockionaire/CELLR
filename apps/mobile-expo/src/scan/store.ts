@@ -7,6 +7,7 @@ import type {
 } from "@cellr/domain";
 import type { Spot } from "../api/bottles";
 import type { LocalPhoto } from "../api/scan";
+import type { ScanAdd } from "./flow";
 
 /**
  * THE SCAN IN PROGRESS: one at a time, in memory only. It holds a household's data (the photo on disk, what the label
@@ -65,6 +66,11 @@ export interface ScanDraft {
   saved: AddBottlesResult | null;
   /** How many times saving was tried. */
   attempts: number;
+  /**
+   * The add the first attempt sent (how many, where, price, date): sent again unchanged while that attempt may have
+   * gone through. Null for a scan saved as one plain bottle.
+   */
+  sent: ScanAdd | null;
   placed: { spot: Spot; label: string } | null;
   busy: "reading" | "saving" | "placing" | null;
   /** The last failure, for the screen to word. Cleared by the next attempt. */
