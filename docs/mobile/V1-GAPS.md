@@ -111,7 +111,7 @@ full run of any of them.
 | ------------------- | ----------------------------------------------------------------------------------------- | ---------------------------------- |
 | #357, #364 (drafts) | One backup comes over once; the wishlist and own values too                               | Review, migration 0091             |
 | #368                | Cards and buttons that spring when pressed, rolling figures, bottles settling in the rack | Review, and a conflict with `main` |
-| #369 (draft)        | The app made ready for the first TestFlight build, up to the owner's own steps            | Review                             |
+| #369                | The app made ready for the first TestFlight build, up to the owner's own steps            | Review                             |
 | #347 (draft)        | Reports about deleted people go; a profile photo during a deletion                        | Migrations 0088, 0089              |
 | #361 (draft)        | Protections for an open sign-up                                                           | Review, migration 0092             |
 | #352, #353 (drafts) | A better price look-up                                                                    | Review; migration 0090 for #353    |

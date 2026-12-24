@@ -21,33 +21,64 @@ Claude puts 1 and 2 in one file (`apps/mobile-expo/src/config/app-name.json`) th
 ## At Apple
 
 5. [developer.apple.com](https://developer.apple.com/account) › Identifiers › **+** › App IDs › App. Enter your identifier **with
-   `.preview` at the end**. Tick no capabilities.
-6. [App Store Connect](https://appstoreconnect.apple.com) › Apps › **+** › New App: iOS, a test name (for example the name followed by "Preview"), the
-   main language, the identifier from step 5, and any SKU (for example `cellar-preview`).
+   `.preview` at the end**. Tick no capabilities. It is permanent once a build is uploaded.
+6. [App Store Connect](https://appstoreconnect.apple.com) › Apps › **+** › New App: iOS, a **test name** (for example the name followed by
+   "Preview"), the main language, the identifier from step 5, and a SKU (a code only you see, for example `cellar-preview`).
+   - **Do not skip this step.** Without it, the build command makes the record itself, **with the app's real name**.
+   - The test name is held as long as this record exists. The SKU can never be used again, not even after
+     [removing the app](https://developer.apple.com/help/app-store-connect/create-an-app-record/remove-an-app/).
+7. App Store Connect › Users and Access › Integrations. If it shows **Request Access**, ask for it now: step 13 needs it, and
+   Apple [reviews the request](https://developer.apple.com/help/app-store-connect/get-started/app-store-connect-api/).
 
 ## At Expo
 
-7. In PowerShell, in the CELLR folder on the newest `main`: `pnpm install`, then `cd apps/mobile-expo`.
-8. `npx eas-cli@latest login`, then `npx eas-cli@latest init`. Say **yes** to creating the project. It then warns that it cannot write
-   the project id into the app's settings: that is right. Copy the id.
-9. In the same window: `$env:CELLR_EAS_PROJECT_ID = "the id"`. A new window needs this line again.
-10. On [expo.dev](https://expo.dev) › the project › Environment variables, add these three to **preview** only, visibility **Sensitive**. The values
+8. In PowerShell, in the CELLR folder on the newest `main`: `pnpm install`, then `cd apps/mobile-expo`.
+9. `npx eas-cli@latest login`, then `npx eas-cli@latest init`. Say **yes** to creating the project. It shows the project id and
+   then **ends with a red error, "Cannot automatically write to dynamic config". That is expected.** Copy the id.
+10. In the same window: `$env:CELLR_EAS_PROJECT_ID = "the id"`. A new window needs this line again.
+11. On [expo.dev](https://expo.dev) › the project › Environment variables, add these three to **preview** only, visibility **Sensitive**. The values
     are the staging ones already in your `.env.local`:
     `EXPO_PUBLIC_API_BASE_URL`, `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY`.
-11. Check it, which builds nothing: `npx eas-cli@latest env:exec preview "pnpm build:check preview"`. It must say **Ready for a preview
+12. Check it, which builds nothing: `npx eas-cli@latest env:exec preview "pnpm build:check preview"`. It must say **Ready for a preview
     build**. If not, it names what is missing.
 
 ## Build
 
-12. Tell Claude you approve build 1. Then: `npx eas-cli@latest build --platform ios --profile preview --auto-submit`
-    - Sign in to Apple when asked. Say **yes** to making a certificate, a profile and an App Store Connect key.
+13. Tell Claude you approve build 1. Then: `npx eas-cli@latest build --platform ios --profile preview --auto-submit`
+    - **"Commit changes to git?"** Answer **no**, stop, and tell Claude: something in the folder differs from `main`.
+    - Sign in to Apple when asked. Say **yes** to making a certificate, a profile and an App Store Connect API key.
+    - **"Select role for the generated API key"**: choose **APP_MANAGER**, not the default ADMIN. If it does not ask, stop and
+      tell Claude. What you grant here is explained below.
     - If it offers a **paid plan**, say **no** and stop.
-13. Wait. You may close the window: Expo's website shows the progress.
-14. In App Store Connect › the test app › TestFlight, check that you are an internal tester. Install the app with **TestFlight** on
-    your iPhone, and follow [BUILD-1-TEST.md](BUILD-1-TEST.md). If Apple e-mails about "missing reasons", send Claude that text.
+14. Wait. You may close the window once the upload to TestFlight is scheduled: Expo's website shows the progress.
+15. App Store Connect › Apps › the test app › **TestFlight**. The build command normally makes a group "Team (Expo)" under
+    Internal Testing with you in it. If you are not in one:
+    1. **+** next to Internal Testing, name the group, tick **Enable automatic distribution**, **Create**.
+    2. Open the group › **Invite Testers** › tick yourself › **Add**.
+    3. If the build is not listed in the group: **Add Builds** › choose it › **Next**.
+16. Open the invitation on your iPhone, install the app with **TestFlight**, and follow [BUILD-1-TEST.md](BUILD-1-TEST.md). If Apple e-mails
+    about "missing reasons", send Claude that text.
+
+## What you give Expo in step 13
+
+- **An App Store Connect API key.** With it, Expo can upload builds without you. Apple applies such a key to **all your
+  apps**; it cannot be limited to one. The role is what you can limit. An ADMIN key could also manage users.
+  **App Manager is enough**: Apple allows it to [upload builds](https://developer.apple.com/help/app-store-connect/manage-builds/upload-builds/).
+- **The distribution certificate and profile**, which sign the app.
+
+Expo **keeps both on its servers**, encrypted, for the next builds ([Expo on security](https://docs.expo.dev/app-signing/security/)). To take them back, do both:
+
+- **At Apple, which is what really ends it.** The key: App Store Connect › Users and Access › Integrations › Team Keys › Edit ›
+  Revoke Key. The certificate: developer.apple.com › Certificates › Revoke.
+- **At Expo, which removes its copy:** the project's Credentials page on expo.dev, or `npx eas-cli@latest credentials`.
 
 ## Do not
 
 - Do not run `npx testflight`: it makes a **production** build.
-- Do not run `eas submit` on its own: it uses the real app's identifier. Step 12 submits by itself.
+- Do not run `eas submit` on its own: it uses the real app's identifier. Step 13 submits by itself.
 - Do not start another build to try something. Each one needs your approval.
+
+## Still open
+
+- **CAPTCHA at sign-in** ([OPEN-SIGNUP.md](../OPEN-SIGNUP.md)). If you want it in the first version, tell Claude **before** build 1: it adds native
+  code to the app, so it is a separate change first.

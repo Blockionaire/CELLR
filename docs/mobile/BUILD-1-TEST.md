@@ -19,7 +19,7 @@ short script for the phone. The steps before it are in [FIRST-BUILD.md](FIRST-BU
 | Native code                             | The versions inside Expo Go                                           | Exactly ours, compiled for the first time: gestures (dragging a bottle, stars), haptics, gradients, SF Symbols, image decoding. `react-native-reanimated` and `react-native-worklets` are built in as well, though the app does not use them | 7, 8  |
 | Speed                                   | Development code, slow                                                | Compiled ahead of time. Only here can start-up be measured (T1)                                                                                                                                                                              | 2     |
 | Fonts                                   | Loaded from the computer                                              | Packed in the app. If loading fails, the system font shows and nothing says so: look for it                                                                                                                                                  | 2     |
-| Language                                | Follows the phone                                                     | The same, and iOS Settings gains a Language choice for the app itself                                                                                                                                                                        | 8     |
+| Language                                | Follows the phone                                                     | The same, and iOS Settings can show a Language choice for the app itself                                                                                                                                                                     | 8     |
 | Links into the app                      | None                                                                  | None. The app has a URL scheme because the router wants one, but nothing sends links to it, and no website is associated                                                                                                                     | –     |
 | Notifications, background work          | None                                                                  | None: the app has no such code, so iOS never asks                                                                                                                                                                                            | –     |
 | Updates                                 | Every reload                                                          | Only with a new build: updates over the air are not installed                                                                                                                                                                                | –     |
@@ -40,7 +40,9 @@ About 25 minutes, on staging, with accounts A and B from the README's device tes
 6. **Mobile data.** Turn Wi-Fi off. Pull down in Cellar: it loads. Turn on airplane mode: the app says it is offline and
    keeps what it had. Turn everything back on.
 7. **Touch.** Give a tasting its stars by sliding (you feel ticks). In a rack, hold a bottle and drag it to another spot.
-8. **Dutch.** iOS Settings › the app › Language › Dutch. The app is Dutch, and still signed in.
+8. **Dutch.** iOS Settings › the app › Language › Dutch. The app is Dutch, and still signed in. No Language row? It may only
+   appear when the phone has two or more preferred languages (not verified): add Dutch under General › Language & Region
+   and look again.
 9. **Files.** Profile › Download my data: the share sheet opens. If you have an old Wijnkelder backup, choose it in the
    import screen, look at the summary, and **cancel**.
 10. **Nothing left behind.** Close the app and open it: still A. Restart the iPhone: still A. Delete the app and install it
@@ -62,5 +64,5 @@ Read on 2026-12-24 from Expo's own pages. Nothing here needs a paid plan.
   [expo.dev/eas-build-status](https://expo.dev/eas-build-status). After the upload, Apple needs "usually 10-15 minutes"
   ([submit](https://docs.expo.dev/submit/ios/)). Build 1's own times are the first real figures: note them.
 - A TestFlight build can be used for **90 days** ([Apple](https://developer.apple.com/help/app-store-connect/test-a-beta-version/testflight-overview/)).
-- Expo Go moves to SDK 59 in January. EAS is not tied to that: it has a build machine for SDK 58
-  ([list](https://docs.expo.dev/build-reference/infrastructure/)), so build 1 need not wait for the move.
+- Expo **plans** to move Expo Go to SDK 59 "in early January" ([SDK 59 beta](https://expo.dev/changelog/sdk-59-beta)); the date can shift. EAS is not
+  tied to it: it has a build machine for SDK 58 ([list](https://docs.expo.dev/build-reference/infrastructure/)), so build 1 need not wait for the move.
