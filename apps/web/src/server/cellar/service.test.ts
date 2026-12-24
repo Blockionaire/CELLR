@@ -2334,6 +2334,7 @@ describe("the cellar's own list: what a search also looks in, and what each wine
   const foundBy = vi.fn<(household: string, wines: unknown) => Promise<FoundBy>>(async () => ({
     wines: new Map([["v1", { grapes: ["Sangiovese"], notes: ["For our anniversary"] }]]),
     grapeNames: { Sangiovese: ["Brunello"] },
+    notesCut: false,
   }));
   const profiles = async () => ({
     windows: [{ vintageId: "v1", from: 2030, until: 2040 }],
@@ -2345,6 +2346,10 @@ describe("the cellar's own list: what a search also looks in, and what each wine
     const view = await serviceWith({ foundBy, profiles }).browse();
     expect(view.currency).toBe("EUR");
     expect(view.grapeNames).toEqual({ Sangiovese: ["Brunello"] });
+    // said only when it is so
+    expect(view).not.toHaveProperty("notesCut");
+    const cut = async () => ({ ...(await foundBy("h1", [])), notesCut: true });
+    expect((await serviceWith({ foundBy: cut, profiles }).browse()).notesCut).toBe(true);
     // the words are asked for the wines in the cellar only, with the grapes their profiles name
     expect(foundBy).toHaveBeenCalledWith(
       expect.any(String),

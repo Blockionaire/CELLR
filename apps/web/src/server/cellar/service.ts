@@ -909,6 +909,7 @@ export function createCellarService(
         ...(found && Object.keys(found.grapeNames).length > 0
           ? { grapeNames: found.grapeNames }
           : {}),
+        ...(found?.notesCut ? { notesCut: true } : {}),
         items: view.items.map((i) => {
           const words = found?.wines.get(i.vintageId);
           return {

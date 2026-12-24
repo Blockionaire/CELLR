@@ -19,6 +19,12 @@ export type CellarSort = (typeof SORTS)[number];
 export const sortsFor = (items: readonly Pick<CellarItem, "worth">[]): readonly CellarSort[] =>
   items.some((item) => item.worth) ? SORTS : SORTS.filter((sort) => sort !== "value");
 
+/** The order the list is in: the chosen one, or the server's own when this answer cannot be put in that order. */
+export const sortFor = (
+  items: readonly Pick<CellarItem, "worth">[],
+  chosen: CellarSort,
+): CellarSort => (sortsFor(items).includes(chosen) ? chosen : "recent");
+
 /** Vintages grouped the way people talk about them. */
 export const VINTAGE_BANDS = ["2020s", "2010s", "2000s", "older", "nv"] as const;
 export type VintageBand = (typeof VINTAGE_BANDS)[number];

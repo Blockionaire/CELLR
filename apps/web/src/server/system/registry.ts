@@ -183,6 +183,8 @@ const components = [
       "expo-haptics",
       "expo-blur",
       "react-native-svg",
+      // one use only, the robot check before a code (ui/robot-check-view.tsx); a lint rule keeps it there
+      "react-native-webview",
       "@expo-google-fonts/geist",
       "@expo-google-fonts/instrument-serif",
       "use-intl",
@@ -548,7 +550,7 @@ const components = [
         title:
           "Open sign-up: anyone can have sign-in codes sent, at Supabase Auth directly or through CELLR",
         detail:
-          "Applies from the day the sign-up list is emptied; until then an unknown address is refused before an e-mail is sent. Supabase Auth can be called directly with the public key (the native app does), past any firewall rule or count on CELLR's own routes: a script can then use up the project's e-mails of the hour, so that nobody can sign in with a code, and send mail to strangers. Only Supabase's own limits hold there, and CAPTCHA, which is advised before or on the day and is not built (web, native app, PIN step-up codes). On CELLR's own routes, POST /api/v1/auth/otp/request and /otp/verify count nothing themselves, unlike the PIN (migration 0083). Supabase Auth limits codes per address (minimum interval), per caller address and per project (e-mails an hour), but a browser's request reaches it from the web server's address, so the per-caller limit is shared by everybody who signs in on the web, and one script can use it, or the hour's e-mails, up. The native app calls Supabase Auth itself and has the caller's own address. The settings that day, CAPTCHA with its size, and the fix for the own routes (a per-source budget in the database, or forwarding the caller's address): docs/OPEN-SIGNUP.md.",
+          "Applies from the day the sign-up list is emptied; until then an unknown address is refused before an e-mail is sent. Supabase Auth can be called directly with the public key (the native app does), past any firewall rule or count on CELLR's own routes: a script can then use up the project's e-mails of the hour, so that nobody can sign in with a code, and send mail to strangers. Only Supabase's own limits hold there, and a robot check (Cloudflare Turnstile), which is built for every place that asks for a code (the web, the native app, the code before a PIN) and stays off until its site key is set (CELLR_TURNSTILE_SITE_KEY) and Supabase's own CAPTCHA switch is on: without that switch nothing demands the check. On CELLR's own routes, POST /api/v1/auth/otp/request and /otp/verify count nothing themselves, unlike the PIN (migration 0083). Supabase Auth limits codes per address (minimum interval), per caller address and per project (e-mails an hour), but a browser's request reaches it from the web server's address, so the per-caller limit is shared by everybody who signs in on the web, and one script can use it, or the hour's e-mails, up. The native app calls Supabase Auth itself and has the caller's own address. The settings that day, CAPTCHA with its size, and the fix for the own routes (a per-source budget in the database, or forwarding the caller's address): docs/OPEN-SIGNUP.md.",
       },
       {
         id: "R-AUTH-2",
@@ -582,13 +584,22 @@ const components = [
     ],
     sources: [W + "server/auth/"],
     routes: [
+      "/api/v1/auth/check",
       "/api/v1/auth/otp/request",
       "/api/v1/auth/otp/verify",
       "/api/v1/auth/pin",
+      "/api/v1/auth/robot-check",
       "/api/v1/auth/sign-out",
       "/api/v1/me/pin",
       "/api/v1/me/pin/code",
       "/api/v1/me/pin/confirm",
+    ],
+    gates: [
+      {
+        name: "CELLR_TURNSTILE_SITE_KEY",
+        kind: "env",
+        note: "The robot check before a sign-in code is e-mailed (Cloudflare Turnstile). Unset, which is how it ships, GET /api/v1/auth/check answers that there is none, the check's page is a 404, and nothing of Cloudflare is loaded. Set, both clients show that one page (the web in a frame, the app in a web view) and send its token with the request for a code. The value is the widget's public site key; its secret half belongs in Supabase Auth's CAPTCHA setting and is refused here (lib/turnstile-site-key.ts). Whether either is set is hosted configuration, unknown here (docs/OPEN-SIGNUP.md).",
+      },
     ],
   },
   {
@@ -1949,6 +1960,28 @@ const components = [
     outputs: ["Uptime checks and round triggers", "Alerts to the owner"],
     // its configuration lives in Better Stack; the repository has only the setup procedure
     sources: ["docs/sprints/system-health/OPERATIONS.md"],
+  },
+  {
+    id: "cloudflare-turnstile",
+    name: "Cloudflare Turnstile (robot check)",
+    layer: "planned",
+    status: "planned",
+    summary: "Tells people from scripts before a sign-in code is sent",
+    responsibility:
+      "Cloudflare's free robot check. CELLR's side is built and off: no account, widget or key exists yet as far as this repository knows. When it is on, its script runs only inside CELLR's own small page (server/auth/robot-check-page.ts, with a content security policy of its own), hands back a token that works once and for five minutes, and Supabase Auth, which alone holds the secret key, asks Cloudflare whether the token is good. Planned until staging has proved it with real keys; the steps are in docs/OPEN-SIGNUP.md.",
+    inputs: ["The visitor's internet address and technical details of the browser or phone"],
+    outputs: ["A one-time token", "Its verdict, to Supabase Auth"],
+    sources: ["docs/OPEN-SIGNUP.md"],
+    hosts: ["challenges.cloudflare.com"],
+    risks: [
+      {
+        id: "R-AUTH-3",
+        severity: "low",
+        title: "With the robot check on, signing in with a code depends on Cloudflare too",
+        detail:
+          "Once Supabase's CAPTCHA switch is on, no code is sent without a good token: when Cloudflare is down, blocked on a network, or refuses somebody, that person cannot get a code (a PIN and a running session keep working). Both clients say so in plain words and let the person try again. An app version without the check in it cannot do it at all and shows only a general error, so the switch goes on only when every version in use has it. The way back is the switch in Supabase. With the check on, the web also trusts Cloudflare's script as its own code: the page that loads it has CELLR's own origin, so the script could reach the sign-in or PIN page around the frame, and through it the API with the person's session; that page's policy does not prevent it. A real boundary needs another origin, which is later work. In the app the web view is one: no session, no cookies of CELLR's. Not yet proved: that the check accepts a web visitor although Supabase passes on the web server's address and not the visitor's (docs/OPEN-SIGNUP.md).",
+      },
+    ],
   },
   {
     id: "plan-incident-engine",
@@ -4062,6 +4095,9 @@ const edges: SystemEdge[] = [
   ),
 
   // Planned
+  planned("app-pwa", "cloudflare-turnstile", "the check, in CELLR's own framed page"),
+  planned("app-expo-proof", "cloudflare-turnstile", "the check, in the app's one web view"),
+  planned("supabase-auth", "cloudflare-turnstile", "is this token good (secret key held by Auth)"),
   planned("plan-native-client", "api-v1", "Authorization: Bearer on every call"),
   planned(
     "plan-native-client",

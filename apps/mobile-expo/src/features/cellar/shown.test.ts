@@ -67,9 +67,13 @@ describe("the line above the list", () => {
   });
 
   it("writes a wine's own worth while the list is in that order, or that it is not known", () => {
-    expect(worthWords(words("en"), 36000, at)).toBe("€360");
-    expect(worthWords(words("nl"), null, { ...at, locale: "nl" })).toBe("Waarde onbekend");
+    expect(worthWords(words("en"), worth({ cents: 36000 }), at)).toBe("€360");
+    const none = worth({ cents: null, counted: 0, unknown: 2 });
+    expect(worthWords(words("nl"), none, { ...at, locale: "nl" })).toBe("Waarde onbekend");
     expect(worthWords(words("en"), undefined, at)).toBe("Value not known");
+    // known, only not in the household's currency
+    const elsewhere = worth({ cents: null, counted: 0, otherCurrency: 2 });
+    expect(worthWords(words("en"), elsewhere, at)).toBe("Value in another currency");
   });
 });
 
@@ -86,6 +90,19 @@ describe("the ripeness strip and the line on screen", () => {
     expect(screen).toContain("`${query} ${JSON.stringify(choice.filters)}`,");
     const announce = readFileSync(join(__dirname, "..", "..", "ui", "announce.ts"), "utf8");
     expect(announce).toContain("}, [message, about]);");
+  });
+
+  it("says that long notes are searched by their beginning only when the answer cut them, while searching", () => {
+    expect(screen).toContain('cellar.data.notesCut && query.trim() !== "" ? (');
+    expect(words("nl")("cellar.notesCut")).toBe(
+      "Van lange notities wordt alleen het begin doorzocht.",
+    );
+  });
+
+  it("falls back to the server's order when an answer says no worth, everywhere at once", () => {
+    // the list, the sheet's chip and the count on the filter button all read this one choice
+    expect(screen).toContain("const sort = sortFor(all ?? [], chosen.sort);");
+    expect(screen).toContain("useMemo<ListChoice>(() => ({ ...chosen, sort }), [chosen, sort])");
   });
 
   it("roll the amount to its new value, and read as one sentence", () => {

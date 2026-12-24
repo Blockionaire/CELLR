@@ -1,3 +1,4 @@
+import type { Worth } from "@cellr/domain";
 import { leftOutWords, wholeMoney } from "../insights/copy";
 import type { Translate } from "../places/copy";
 import type { Shown } from "./list";
@@ -33,11 +34,12 @@ export function shownWords(
   };
 }
 
-/** One wine's own worth while the list is ordered by it: "€ 360", or that it is not known. */
+/** One wine's own worth while the list is ordered by it: "€ 360", that it is in another currency, or not known. */
 export function worthWords(
   t: Translate,
-  cents: number | null | undefined,
+  worth: Worth | undefined,
   { currency, locale }: { currency: string | null; locale: string },
 ): string {
-  return cents != null && currency ? wholeMoney(cents, currency, locale) : t("cellar.noWorth");
+  if (worth && worth.cents !== null && currency) return wholeMoney(worth.cents, currency, locale);
+  return t(worth && worth.otherCurrency > 0 ? "cellar.worthElsewhere" : "cellar.noWorth");
 }

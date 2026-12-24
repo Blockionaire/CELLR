@@ -69,6 +69,9 @@ Everything else is a **no** above and can follow version 1: search one's own win
 wine's page (6, S), several bottles at once (8, M), "Where is it?" (9, S), scan to wishlist and shortcuts from the cellar
 (10, S), profiles after an add or a batch (16, M), a batch that survives closing the app (17, L).
 
+Worth, for later: an own value on a vintage held only in two odd sizes (say a half and a magnum) counts for neither, and
+the value over time counts an older look-up in the household's currency, also when today's is in another.
+
 Wishes that are not web gaps: short introduction screens in the app, not built.
 
 Done since the first version of this list: 1 (take a bottle out, #312 and #326), 2 (several bottles from one scan, #322),
@@ -107,13 +110,13 @@ full run of any of them.
 
 ## Open pull requests that touch this list
 
-| Pull request        | What it brings                                                     | Waits for                       |
-| ------------------- | ------------------------------------------------------------------ | ------------------------------- |
-| #357, #364 (drafts) | One backup comes over once; the wishlist and own values too        | Review, migration 0091          |
-| #347 (draft)        | Reports about deleted people go; a profile photo during a deletion | Migrations 0088, 0089           |
-| #361 (draft)        | Protections for an open sign-up                                    | Review, migration 0092          |
-| #352, #353 (drafts) | A better price look-up                                             | Review; migration 0090 for #353 |
-| #335                | The design pass, prepared (documents only)                         | Review                          |
+| Pull request        | What it brings                                                     | Waits for              |
+| ------------------- | ------------------------------------------------------------------ | ---------------------- |
+| #357, #364 (drafts) | One backup comes over once; the wishlist and own values too        | Review, migration 0091 |
+| #347 (draft)        | Reports about deleted people go; a profile photo during a deletion | Migrations 0088, 0089  |
+| #361 (draft)        | Protections for an open sign-up                                    | Review, migration 0092 |
+| #353 (draft)        | A better price look-up                                             | Review, migration 0090 |
+| #335                | The design pass, prepared (documents only)                         | Review                 |
 
 None of these is needed for the first TestFlight build. #361 belongs before the day sign-up opens.
 
