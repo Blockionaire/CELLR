@@ -3,6 +3,7 @@ import {
   CLIENT_HOUSEHOLD_HEADER,
   CLIENT_PERSON_HEADER,
   knownMessage,
+  ownErrorOf,
   parseRateLimitInfo,
   sendsHousehold,
   type ErrorCode,
@@ -156,17 +157,7 @@ async function request<T>(
   if (response.status === 204) return undefined as T;
   const json: unknown = await response.json().catch(() => null);
   if (!response.ok) {
-    const error = (
-      json as {
-        error?: { code?: ErrorCode; message?: string; retryable?: boolean; limit?: unknown };
-      } | null
-    )?.error;
-    const failure = new ApiError(
-      error?.code ?? "INTERNAL",
-      error?.message ?? "",
-      error?.retryable ?? response.status >= 500,
-      parseRateLimitInfo(error?.limit),
-    );
+    const failure = failureOf(response.status, json);
     noticeOtherPerson(failure, sent[CLIENT_PERSON_HEADER]);
     // the household changed elsewhere: the screens read it again; nothing is sent again by itself
     if (sent[CLIENT_HOUSEHOLD_HEADER] && failure.code === "HOUSEHOLD_CHANGED") onOtherHousehold();
@@ -203,6 +194,20 @@ export const api = {
     ),
   delete: <T = void>(path: string) => request<T>("DELETE", path),
 };
+
+/**
+ * A failed answer as an error. Not our server's words but the hosting platform's (`ownErrorOf`): INTERNAL without its
+ * sentence, so a write may have happened.
+ */
+export function failureOf(status: number, body: unknown): ApiError {
+  const error = ownErrorOf(status, body);
+  return new ApiError(
+    error?.code ?? "INTERNAL",
+    error?.message ?? "",
+    error?.retryable ?? status >= 500,
+    parseRateLimitInfo(error?.limit),
+  );
+}
 
 /**
  * Picks the wording for an error. Server text that is just the code's stock sentence is replaced by

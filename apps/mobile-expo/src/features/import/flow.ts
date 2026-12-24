@@ -11,7 +11,7 @@ import { ApiError, householdChanged } from "../../api/client";
 import { IMPORT_TIMEOUT_MS, type CellarNow } from "../../api/import";
 import { mayHaveHappened, sessionGone } from "../../api/write-runner";
 import type { BackupChoice, BackupProblem, ReadBackup } from "./backup";
-import type { ImportMark, ImportMarks, MarkOwner } from "./marks";
+import { CLOCKS, type Clocks, type ImportMark, type ImportMarks, type MarkOwner } from "./marks";
 import { cellarBottles, plannedBottles, present, total, type Tally } from "./overlap";
 
 /**
@@ -38,6 +38,8 @@ import { cellarBottles, plannedBottles, present, total, type Tally } from "./ove
  *    places: said so, and asked first. Nothing at all: it can be tried again. A backup without bottles in the cellar
  *    cannot be looked up: said so.
  * 4. The mark is kept before the request goes, so an app closed meanwhile still knows.
+ * 5. Every wait is counted on a clock that cannot be set (marks.ts, two clocks): changing the phone's time neither
+ *    shortens it nor makes "nothing had come over" true.
  *
  * It belongs to the person and household it was started for: `current()` false drops whatever comes back, and once
  * the session has ended (`sameSession()` false) nothing is written to the Keychain or said either: the wipe was first.
@@ -146,7 +148,7 @@ export interface ImportFlowDeps {
   sameSession(): boolean;
   /** Another household is active now, says the server. */
   householdChanged(): void;
-  now?: () => number;
+  clocks?: Clocks;
 }
 
 export interface ImportFlow {
@@ -178,8 +180,9 @@ function worse(next: Caution | null, seen: Caution | null): "changed" | "sentBef
 }
 
 /**
- * Whether the server itself said that it failed: then it has stopped. A gateway that gave up waiting also answers with
- * an error, but without our own words in it, and the server behind it may still be at work.
+ * Whether the server itself said that it failed: then it has stopped. A platform that gave up waiting also answers with
+ * an error, in our shape too, but the client keeps a sentence only when the answer is our server's own (`ownErrorOf`);
+ * without one, the server behind it may still be at work.
  */
 const serverStopped = (error: unknown): boolean =>
   error instanceof ApiError && error.status !== null && error.serverMessage !== null;
@@ -188,7 +191,8 @@ const serverStopped = (error: unknown): boolean =>
 const tooLarge = (error: unknown): boolean => error instanceof ApiError && error.status === 413;
 
 export function createImportFlow(deps: ImportFlowDeps): ImportFlow {
-  const { marks, owner, sameSession, now = Date.now } = deps;
+  const { marks, owner, sameSession } = deps;
+  const { now, running } = deps.clocks ?? CLOCKS;
   let attached = false;
   const current = () => attached && deps.current();
   let state: ImportState = START;
@@ -199,7 +203,10 @@ export function createImportFlow(deps: ImportFlowDeps): ImportFlow {
   };
   /** One step at a time: a second tap does nothing. */
   let working = false;
-  /** What the lost answer's check compares with: the cellar right before the send, and when the server is done. */
+  /**
+   * What the lost answer's check compares with: the cellar right before the send, and when the server is done, on this
+   * launch's own clock (`running`).
+   */
   let sent: {
     before: Tally;
     places: ReadonlySet<string>;
@@ -241,7 +248,7 @@ export function createImportFlow(deps: ImportFlowDeps): ImportFlow {
             places: 0,
           }
         : null;
-    const underWay = known.some((m) => m.state === "sent" && now() < m.settles);
+    const underWay = await marks.busy(owner);
     return { here, places: new Set(cellar.places.map((p) => p.id)), caution, earlier, underWay };
   }
 
@@ -256,7 +263,7 @@ export function createImportFlow(deps: ImportFlowDeps): ImportFlow {
     bottles: number,
   ) {
     if (!sameSession()) return;
-    if (!key) await marks.put({ ...owner, file, at: now(), settles: now(), state: "done" });
+    if (!key) await marks.put({ ...owner, file, at: now(), busyFor: 0, state: "done" });
     await deps.refresh().catch(() => undefined);
     if (current()) set({ step: "done", outcome, bottles });
   }
@@ -344,15 +351,14 @@ export function createImportFlow(deps: ImportFlowDeps): ImportFlow {
           const more = worse(seen.caution, caution);
           if (more) return back({ kind: more }, { caution: seen.caution, accepted: false });
 
-          const at = now();
           // With a key the server remembers it, for every phone and after a sign-out.
-          const keep = (settles: number) =>
+          const keep = (busyFor: number) =>
             sameSession() && !key
-              ? marks.put({ ...owner, file, at, settles, state: "sent" })
+              ? marks.put({ ...owner, file, at: now(), busyFor, state: "sent" })
               : Promise.resolve();
           // For an app closed from here on: this send may take its own time, and the server's comes after it.
-          const longest = () => now() + IMPORT_TIMEOUT_MS + SETTLE_MS;
-          await keep(longest());
+          const longest = IMPORT_TIMEOUT_MS + SETTLE_MS;
+          await keep(longest);
           // The screen, person or household went away meanwhile: nothing goes, and there is no one to tell.
           if (!current()) return unsent(file, seen.earlier);
           let went = false;
@@ -363,7 +369,7 @@ export function createImportFlow(deps: ImportFlowDeps): ImportFlow {
               report.scoreScale,
               () => {
                 went = true;
-                void keep(longest());
+                void keep(longest);
               },
               key ? { key, again: caution?.known?.key ?? null } : null,
             );
@@ -382,9 +388,10 @@ export function createImportFlow(deps: ImportFlowDeps): ImportFlow {
               return;
             }
             // Counted from now, which is after the last send, however long that took.
-            const settledAt = serverStopped(error) ? now() : now() + SETTLE_MS;
+            const busyFor = serverStopped(error) ? 0 : SETTLE_MS;
+            const settledAt = running() + busyFor;
             sent = { before: seen.here, places: seen.places, settledAt, earlier: seen.earlier };
-            await keep(settledAt);
+            await keep(busyFor);
             if (current()) set({ step: "unsure", review, busy: false, look: null });
             return;
           }
@@ -422,7 +429,7 @@ export function createImportFlow(deps: ImportFlowDeps): ImportFlow {
               problem: { kind: "nothingArrived" },
             });
           }
-          const over = now() >= settledAt; // before the look: what lands during it is seen the next time
+          const over = running() >= settledAt; // before the look: what lands during it is seen the next time
           const planned = plannedBottles(review.backup);
           const of = total(planned);
           const cellar = await deps.look();

@@ -13,6 +13,20 @@ export const GUTTER = 20;
 /** In one column a 4:5 picture would fill the screen: it is never taller than this. */
 export const MAX_PICTURE = 320;
 
+/**
+ * Where the note that the list may be out of date goes: pinned above the list, so it is seen however far the list
+ * scrolled; in the list's header at the largest text sizes, where a pinned note would leave a small phone little room
+ * for wines; nowhere while offline, when the offline line already says the same.
+ */
+export function staleNoteAt(
+  failed: boolean,
+  offline: boolean,
+  fontScale: number,
+): "above" | "header" | null {
+  if (!failed || offline) return null;
+  return fontScale >= ONE_COLUMN_SCALE ? "header" : "above";
+}
+
 /** The view the cellar opens in: the web's grid, or the list from the largest text sizes on. */
 export const startView = (fontScale: number): CellarView =>
   fontScale >= ONE_COLUMN_SCALE ? "list" : "grid";

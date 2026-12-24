@@ -9,10 +9,10 @@ import {
   type WijnkelderBackup,
 } from "@cellr/domain";
 import { describe, expect, it, vi } from "vitest";
-import { ApiError } from "../../api/client";
-import { IMPORT_TIMEOUT_MS, type CellarNow } from "../../api/import";
+import { ApiError, createApiClient } from "../../api/client";
+import { IMPORT_TIMEOUT_MS, importWijnkelder, type CellarNow } from "../../api/import";
 import { SignedOutError } from "../../auth/tokens";
-import { deferred, fakeStorage, settle } from "../../test/fakes";
+import { deferred, fakeStorage, platformAnswer, settle } from "../../test/fakes";
 import type { BackupChoice } from "./backup";
 import { cellarItem, oldBackup, oldBottle } from "./fixtures";
 import { createImportFlow, importLocked, SETTLE_MS, type ImportState } from "./flow";
@@ -23,7 +23,7 @@ const OWNER = { userId: "user-a", householdId: "house-1" };
 const network = () => new ApiError("NETWORK", "", true);
 const refusal = (code: "RATE_LIMITED" | "FORBIDDEN" | "HOUSEHOLD_CHANGED", status: number) =>
   new ApiError(code, "", false, null, status);
-/** An answer with an error: the server's own (with its sentence), or a gateway's that gave up waiting for it. */
+/** An answer with an error: the server's own (with its sentence), or somebody else's (none: api/client.ts). */
 const failure = (status: number, message = "") =>
   new ApiError("INTERNAL", message, true, null, status);
 
@@ -49,15 +49,19 @@ function setup(
   const backup = options.backup ?? oldBackup();
   const file = fingerprint(backup);
   const keychain = options.keychain ?? fakeStorage();
-  const marks = createImportMarks({ storage: keychain, key: "imports" });
   const world = {
     cellar: [] as CellarItem[],
     places: [] as { id: string; empty: boolean }[],
-    now: 1_000_000,
+    /** Time that really goes by. */
+    wait: 0,
+    /** What the phone's clock is set ahead by. */
+    set: 0,
     current: true,
     session: true,
     once: options.once,
   };
+  const clocks = { now: () => 1_000_000 + world.wait + world.set, running: () => 50 + world.wait };
+  const marks = createImportMarks({ storage: keychain, key: "imports" }, clocks);
   const outcome = (committed: boolean, scoreScale: ScoreScale | null): ImportOutcome => {
     const { report } = planWijnkelderImport(backup, { scoreScale: scoreScale ?? undefined });
     const { counts } = report;
@@ -111,7 +115,7 @@ function setup(
     owner: OWNER,
     current: () => world.current,
     sameSession: () => world.session,
-    now: () => world.now,
+    clocks,
   });
   const detach = flow.attach();
   const seen: ImportState[] = [];
@@ -137,6 +141,20 @@ const reviewed = async (options?: Parameters<typeof setup>[0]) => {
   await s.flow.choose();
   expect(s.flow.state().step).toBe("review");
   return s;
+};
+
+/** The import sent by the real client to a hosting platform that answers for our server. */
+const throughTheClient = (status: number) => {
+  const send = vi.fn(async () => platformAnswer(status));
+  const session = { accessToken: async () => "a", renew: async () => "a", epoch: () => 0 };
+  const api = createApiClient({ baseUrl: "http://localhost", session, fetch: send });
+  const write = (
+    backup: WijnkelderBackup,
+    scoreScale: ScoreScale | null,
+    onSend: () => void,
+    once: { key: string; again: string | null } | null = null,
+  ) => importWijnkelder(api, { backup, scoreScale, dryRun: false, once }, { beforeSend: onSend });
+  return { send, write };
 };
 
 describe("from the file to the cellar", () => {
@@ -249,7 +267,7 @@ describe("never twice without asking", () => {
 
   it("only an earlier send turns up, with the cellar as it was: said as that", async () => {
     const { flow, deps, marks, file } = await reviewed();
-    await marks.put({ ...OWNER, file, at: 1, settles: 2, state: "sent" });
+    await marks.put({ ...OWNER, file, at: 1, busyFor: 1, state: "sent" });
     await flow.confirm();
     expect(deps.write).not.toHaveBeenCalled();
     expect(flow.state()).toMatchObject({
@@ -323,7 +341,7 @@ describe("when no answer comes", () => {
     expect(flow.state()).toMatchObject({ step: "unsure", look: { kind: "almost" } });
     expect(deps.refresh).not.toHaveBeenCalled();
     expect(await marks.of(OWNER)).toMatchObject([{ state: "sent" }]);
-    world.now += SETTLE_MS;
+    world.wait += SETTLE_MS;
     await flow.check();
     expect(flow.state()).toEqual({ step: "done", outcome: null, bottles: 5 });
     expect(deps.refresh).toHaveBeenCalledOnce();
@@ -338,7 +356,7 @@ describe("when no answer comes", () => {
     await flow.check();
     expect(flow.state()).toMatchObject({ look: { kind: "almost" } });
     world.cellar = [];
-    world.now += SETTLE_MS;
+    world.wait += SETTLE_MS;
     await flow.check();
     expect(flow.state()).toMatchObject({ step: "review", problem: { kind: "nothingArrived" } });
   });
@@ -346,27 +364,27 @@ describe("when no answer comes", () => {
   it("the server's time starts when the last send is over, not when the first one began", async () => {
     const { flow, deps, world, marks } = await reviewed();
     deps.write.mockImplementationOnce(async (_, __, onSend) => {
-      world.now += 20_000; // waited for a token
+      world.wait += 20_000; // waited for a token
       onSend();
-      world.now += 30_000; // sent all of it, and the token was refused
-      world.now += 20_000; // a new one
+      world.wait += 30_000; // sent all of it, and the token was refused
+      world.wait += 20_000; // a new one
       onSend();
       await settle();
       // an app closed now knows that this second send may take its full time, and the server's after it
       expect(await marks.of(OWNER)).toMatchObject([
-        { settles: world.now + IMPORT_TIMEOUT_MS + SETTLE_MS },
+        { at: 1_000_000 + world.wait, busyFor: IMPORT_TIMEOUT_MS + SETTLE_MS },
       ]);
-      world.now += IMPORT_TIMEOUT_MS; // sent again, and no answer in all that time
+      world.wait += IMPORT_TIMEOUT_MS; // sent again, and no answer in all that time
       throw network();
     });
     await flow.confirm();
-    const over = world.now;
+    const over = world.wait;
     await flow.check();
     expect(flow.state()).toMatchObject({ step: "unsure", look: { kind: "wait" } });
-    world.now = over + SETTLE_MS - 1;
+    world.wait = over + SETTLE_MS - 1;
     await flow.check();
     expect(flow.state()).toMatchObject({ step: "unsure", look: { kind: "wait" } });
-    world.now = over + SETTLE_MS;
+    world.wait = over + SETTLE_MS;
     await flow.check();
     expect(flow.state()).toMatchObject({ step: "review", problem: { kind: "nothingArrived" } });
   });
@@ -377,7 +395,7 @@ describe("when no answer comes", () => {
     await flow.confirm();
     await flow.check();
     expect(flow.state()).toMatchObject({ step: "unsure", look: { kind: "wait" } });
-    world.now += SETTLE_MS;
+    world.wait += SETTLE_MS;
     await flow.check();
     expect(flow.state()).toMatchObject({ step: "review", problem: { kind: "nothingArrived" } });
     expect(await marks.of(OWNER)).toEqual([]);
@@ -405,6 +423,94 @@ describe("when no answer comes", () => {
     },
   );
 
+  it.each([404, 429, 500, 502, 504])(
+    "the platform's own %i, in our shape, is no refusal: no second try before the server's time is over",
+    async (status) => {
+      const { flow, deps, world, marks, file } = await reviewed();
+      const { send, write } = throughTheClient(status);
+      deps.write.mockImplementation(write);
+      await flow.confirm();
+      expect(flow.state()).toMatchObject({ step: "unsure", look: null });
+      expect(await marks.of(OWNER)).toMatchObject([{ file, state: "sent" }]);
+      await flow.confirm();
+      world.wait += SETTLE_MS - 1;
+      await flow.check();
+      expect(flow.state()).toMatchObject({ step: "unsure", look: { kind: "wait" } });
+      expect(send).toHaveBeenCalledOnce();
+      world.wait += 1;
+      await flow.check();
+      expect(flow.state()).toMatchObject({ step: "review", problem: { kind: "nothingArrived" } });
+    },
+  );
+
+  it("cut off half-way by the platform (504): what stands there is said, and not sent again", async () => {
+    const { flow, deps, world, backup } = await reviewed();
+    deps.write.mockImplementation(throughTheClient(504).write);
+    await flow.confirm();
+    world.cellar = imported(backup).slice(0, 1);
+    world.wait += SETTLE_MS;
+    await flow.check();
+    expect(flow.state()).toMatchObject({ step: "unsure", look: { kind: "partly", got: 3, of: 6 } });
+  });
+
+  it("the platform's own 413 is a definite no: it was too large to reach the server", async () => {
+    const { flow, deps, marks } = await reviewed();
+    deps.write.mockImplementation(throughTheClient(413).write);
+    await flow.confirm();
+    expect(flow.state()).toMatchObject({ step: "review", problem: { kind: "failed" } });
+    expect(await marks.of(OWNER)).toEqual([]);
+  });
+
+  it.each([
+    ["forward", 86_400_000],
+    ["back", -86_400_000],
+  ])(
+    "the phone's clock set %s meanwhile neither shortens the wait nor lengthens it",
+    async (_, by) => {
+      const { flow, deps, world } = await reviewed();
+      deps.write.mockImplementationOnce(lost());
+      await flow.confirm();
+      world.set = by;
+      await flow.check();
+      expect(flow.state()).toMatchObject({ step: "unsure", look: { kind: "wait" } });
+      world.wait += SETTLE_MS;
+      await flow.check();
+      expect(flow.state()).toMatchObject({ step: "review", problem: { kind: "nothingArrived" } });
+    },
+  );
+
+  it.each([
+    ["forward", 86_400_000, 0],
+    ["back", -86_400_000, IMPORT_TIMEOUT_MS + SETTLE_MS],
+  ])(
+    "the app closed and the clock set %s: the next launch still asks, and never says that nothing came over",
+    async (_, by, wait) => {
+      const first = await reviewed();
+      first.deps.write.mockReturnValueOnce(new Promise(() => undefined));
+      void first.flow.confirm();
+      await settle();
+      const again = setup({ keychain: first.keychain });
+      again.world.set = by;
+      await again.flow.choose();
+      expect(again.flow.state()).toMatchObject({
+        review: { caution: { earlier: { state: "sent" } }, accepted: false },
+      });
+      await again.flow.confirm();
+      expect(again.deps.write).not.toHaveBeenCalled();
+      again.flow.accept(true);
+      if (wait > 0) {
+        await again.flow.confirm();
+        expect(again.flow.state()).toMatchObject({ problem: { kind: "underWay" } });
+        again.world.wait += wait;
+      }
+      await again.flow.confirm();
+      expect(again.deps.write).toHaveBeenCalledOnce();
+      expect(again.seen).not.toContainEqual(
+        expect.objectContaining({ problem: { kind: "nothingArrived" } }),
+      );
+    },
+  );
+
   it("places without bottles are said, and the next try asks first", async () => {
     const { flow, deps, world } = await reviewed();
     world.places = [{ id: "mine", empty: true }];
@@ -414,7 +520,7 @@ describe("when no answer comes", () => {
       }),
     );
     await flow.confirm();
-    world.now += SETTLE_MS;
+    world.wait += SETTLE_MS;
     await flow.check();
     expect(flow.state()).toMatchObject({
       step: "review",
@@ -437,7 +543,7 @@ describe("when no answer comes", () => {
       }),
     );
     await flow.confirm();
-    world.now += SETTLE_MS;
+    world.wait += SETTLE_MS;
     await flow.check();
     expect(flow.state()).toMatchObject({ step: "unsure", look: { kind: "unfinished", count: 1 } });
     expect(deps.refresh).toHaveBeenCalledOnce();
@@ -448,7 +554,7 @@ describe("when no answer comes", () => {
     deps.write.mockImplementationOnce(lost());
     await flow.confirm();
     world.cellar = imported(backup).slice(0, 1);
-    world.now += SETTLE_MS;
+    world.wait += SETTLE_MS;
     await flow.check();
     expect(flow.state()).toMatchObject({ step: "unsure", look: { kind: "partly", got: 3, of: 6 } });
   });
@@ -460,7 +566,7 @@ describe("when no answer comes", () => {
     s.flow.accept(true);
     s.deps.write.mockImplementationOnce(lost());
     await s.flow.confirm();
-    s.world.now += SETTLE_MS;
+    s.world.wait += SETTLE_MS;
     await s.flow.check();
     expect(s.flow.state()).toMatchObject({ step: "review", problem: { kind: "nothingArrived" } });
   });
@@ -475,7 +581,7 @@ describe("when no answer comes", () => {
     await flow.confirm();
     await flow.check();
     expect(flow.state()).toMatchObject({ step: "unsure", look: { kind: "waitOpened" } });
-    world.now += SETTLE_MS;
+    world.wait += SETTLE_MS;
     await flow.check();
     expect(flow.state()).toMatchObject({ step: "unsure", look: { kind: "cannotTell" } });
   });
@@ -492,10 +598,10 @@ describe("when no answer comes", () => {
     again.flow.accept(true);
     await again.flow.confirm();
     expect(again.flow.state()).toMatchObject({ problem: { kind: "underWay" } });
-    again.world.now += SETTLE_MS; // not enough: the send itself may have gone on after the app was closed
+    again.world.wait += SETTLE_MS; // not enough: the send itself may have gone on after the app was closed
     await again.flow.confirm();
     expect(again.deps.write).not.toHaveBeenCalled();
-    again.world.now += IMPORT_TIMEOUT_MS;
+    again.world.wait += IMPORT_TIMEOUT_MS;
     await again.flow.confirm();
     expect(again.deps.write).toHaveBeenCalledOnce();
   });
@@ -632,6 +738,19 @@ describe("a server that brings an import over once (0091)", () => {
     });
     expect(deps.write).toHaveBeenCalledOnce();
     expect(deps.refresh).toHaveBeenCalledOnce();
+  });
+
+  it("cut off by the hosting platform (its own 504): the server is asked, nothing is sent again", async () => {
+    const { flow, deps } = await reviewed({ once });
+    const { send, write } = throughTheClient(504);
+    deps.write.mockImplementation(write);
+    await flow.confirm();
+    expect(flow.state()).toMatchObject({ step: "unsure", look: null });
+    await flow.confirm();
+    deps.status.mockResolvedValueOnce({ state: "done", import: done("key-1") });
+    await flow.check();
+    expect(flow.state()).toMatchObject({ step: "done", bottles: 5 });
+    expect(send).toHaveBeenCalledOnce();
   });
 
   it("not in: tried again at once, with the same key", async () => {

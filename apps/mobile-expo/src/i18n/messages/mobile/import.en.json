@@ -9,7 +9,7 @@
   "chooseHint": "Opens your iPhone's files. Nothing is added yet.",
   "into": "Everything goes into {household}.",
   "confirmHint": "Adds it all to {household}",
-  "sending": "Bringing your cellar over. This can take a minute; keep {app} open.",
+  "sending": "Bringing your cellar over. This can take a few minutes; keep {app} open.",
   "readOnly": "You can look in this household's cellar, but not add to it. Ask its owner, or choose another household in Profile.",
   "unreadable": "That file didn't open. Check in the Files app that it is there and downloaded, and choose it again.",
   "pickerFailed": "Your iPhone couldn't hand over that file. Check in the Files app that it is there and downloaded, and choose it again.",
@@ -17,7 +17,7 @@
   "fileTooBig": "That file is too large to read on this iPhone. On a computer, the {app} website can bring it over.",
   "changed": "Your cellar changed while you were reading this, so nothing was sent. Look at what is there now.",
   "sentBefore": "It turns out this same file was sent from this iPhone before, so nothing was sent now. Read what we know about it first.",
-  "underWay": "An earlier try may still be on its way. Wait a minute, then try again.",
+  "underWay": "An earlier try may still be on its way. Wait three minutes, then try again.",
   "nothingArrived": "We looked: nothing had come over. You can try again.",
   "onlyPlaces": "We looked: no bottle came over, but {count, plural, one {# new place} other {# new places}} did. Delete what is empty in Places first, or you will have {count, plural, one {it} other {them}} twice.",
   "tastingsSkipped": "Your ratings and notes could not be kept this time. Everything else came over.",
@@ -41,10 +41,10 @@
     "checking": "Looking in your cellar…"
   },
   "look": {
-    "wait": "It isn't all there yet, but it may still be on its way. Look again in a minute.",
+    "wait": "It isn't all there yet, but it may still be on its way. Look again in two minutes.",
     "running": "Your cellar is coming over right now. Look again in a minute.",
-    "waitOpened": "The opened bottles in this file may still be on their way. Look again in a minute.",
-    "almost": "Your bottles are there. We're not sure yet that everything is finished, so look again in a minute.",
+    "waitOpened": "The opened bottles in this file may still be on their way. Look again in two minutes.",
+    "almost": "Your bottles are there. We're not sure yet that everything is finished, so look again in two minutes.",
     "unfinished": "Your bottles came over, but it stopped halfway: {count, plural, one {# bottle you had opened stands} other {# bottles you had opened stand}} in your cellar as if still full, and ratings may be missing. Don't bring the file over again. Look in your cellar first, and tell us with Share feedback in Profile if you need help.",
     "partly": "{got} of the {count} bottles came over. Bringing the file over again would add those twice. Look in your cellar first, and tell us with Share feedback in Profile if you need help.",
     "cannotTell": "This file has no bottles in the cellar, only opened ones, so we can't tell. Look in History: if they are there, it worked."

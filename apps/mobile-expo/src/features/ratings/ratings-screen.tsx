@@ -27,6 +27,8 @@ import { EmptyState } from "../../ui/empty-state";
 import { Field } from "../../ui/field";
 import { MeterRow } from "../../ui/meter";
 import { Section } from "../../ui/section";
+import { SavedBanner } from "../../ui/banner";
+import { saved, type Said } from "../../ui/said";
 import { Notice } from "../../ui/states";
 import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
@@ -74,14 +76,13 @@ function Ratings({ scope }: { scope: AccountScope }) {
   const cellar = useCellarContext();
   const accessToken = useAccessToken(scope.runtime.session, scope.userId);
   const [rating, setRating] = useState<JournalEntry | null>(null);
-  const [said, setSaid] = useState<string | null>(null);
+  const [said, setSaid] = useState<Said | null>(null);
   return (
     <>
       <ReadScreen
         failed={t("mobile.mine.ratings.failed")}
         loading={t("mobile.mine.ratings.loading")}
         onRefresh={() => taste.refetch()}
-        pinned={said ? <Notice message={said} tone="ok" /> : undefined}
         read={read}
         scope={scope}
         t={t}
@@ -99,6 +100,7 @@ function Ratings({ scope }: { scope: AccountScope }) {
           />
         )}
       </ReadScreen>
+      <SavedBanner onGone={() => setSaid(null)} said={said} />
       {rating?.bottleId && cellar ? (
         <TastingSheet
           bottleId={rating.bottleId}
@@ -107,7 +109,7 @@ function Ratings({ scope }: { scope: AccountScope }) {
           onClose={() => setRating(null)}
           onSaved={(message) => {
             setRating(null);
-            setSaid(message);
+            setSaid(saved(message));
           }}
           title={`${rating.wineName} ${formatVintage(rating.year)}`}
           writes={cellar.writes}
