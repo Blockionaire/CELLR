@@ -984,7 +984,7 @@ const components = [
     status: "implemented",
     summary: "AI drink windows, notes, values; shared profiles",
     responsibility:
-      "Asks the model (optionally with web research) for a vintage's insight or value, stores it, reuses what is stored and publishes shared wine profiles through a claimed research slot. Before the allowance and the money are spent it takes the claim of this household, vintage and kind (value or profile; migration 0087, five minutes, given back by its holder only) and reads again what is stored; a request that does not get the claim waits for that answer (a few at a time per server process; the rest hear at once that it is being looked up) and never pays, and without an answer from either claim nothing is spent. PATCH on the insight route is the free way (reuse): the household's own stored profile, or the shared profile of this exact wine and vintage, which is then kept for the household; it never asks the model, spends no allowance and takes no research claim, and answers without a profile when there is nothing to reuse. Bulk Scan's profile queue asks it for every added wine before anything is paid for. The insight and value routes may run 300 s, the plan's limit, so that a paid answer is kept. A value lookup may use four web calls in one attempt of at most 60 s. An answer without a completed search that reported a page is a failure, and booked as one (invalid_output). A page counts only when the provider itself reports it (found by a search or cited), never because the model says it opened it, and only for this wine and vintage. The check can also leave out prices per case or without tax and mark auction prices and converted amounts, but the present question does not ask for that. A page that does not state the bottle size counts only near the prices for 75 cl. When no page states one, the prices must agree; the value is then shown on the wine's page with a warning, does not make a new look-up wait, and is in no total, value over time or history (derived from the stored sources). Another size never counts.",
+      "Asks the model (optionally with web research) for a vintage's insight or value, stores it, reuses what is stored and publishes shared wine profiles through a claimed research slot. Before the allowance and the money are spent it takes the claim of this household, vintage and kind (value or profile; migration 0087, five minutes, given back by its holder only) and reads again what is stored; a request that does not get the claim waits for that answer (a few at a time per server process; the rest hear at once that it is being looked up) and never pays, and without an answer from either claim nothing is spent. PATCH on the insight route is the free way (reuse): the household's own stored profile, or the shared profile of this exact wine and vintage, which is then kept for the household; it never asks the model, spends no allowance and takes no research claim, and answers without a profile when there is nothing to reuse. Bulk Scan's profile queue asks it for every added wine before anything is paid for. The insight and value routes may run 300 s, the plan's limit, so that a paid answer is kept. A value lookup may use four web calls in one attempt of at most 60 s. An answer without a completed search that reported a page is a failure, and booked as one (invalid_output). A page counts only when the provider itself reports it (found by a search or cited), never because the model says it opened it, and only for this wine and vintage. The check can also leave out prices per case or without tax and mark auction prices and converted amounts, but the present question does not ask for that. A page that does not state the bottle size counts only near the prices for 75 cl. When no page states one, the prices must agree; the value is then shown on the wine's page with a warning, does not make a new look-up wait, and is in no total, value over time or history (derived from the stored sources). Another size never counts. A lookup that found no price is kept with a fingerprint of what was asked, and the same question is paid for again only after two weeks. A corrected wine or a newer search is another question, which a person's own tap may ask at once; the lookup a client does by itself waits two weeks after any such answer about that vintage. Prices of other vintages are kept with it as an indication, never as a value. A lookup that failed (also one whose searches reported no page) is no such answer and has no wait. Without 0090 there is no wait, as before; when the database fails no lookup starts.",
     inputs: ["Vintage", "Stored insights"],
     outputs: ["vintage_insights / valuations", "Shared wine profiles", "Reminders data"],
     sources: [
@@ -1460,7 +1460,7 @@ const components = [
     status: "implemented",
     summary: "Insights, valuations, shared profiles, tastings, preferences",
     responsibility:
-      "What CELLR knows or estimated about vintages, and what the person tasted and prefers. Who is paying for a profile or a value right now is in private.ai_spend_claims (migration 0087, outside the generated types; reached only through functions of the service role; it names a household and a vintage, no person).",
+      "What CELLR knows or estimated about vintages, and what the person tasted and prefers. Who is paying for a profile or a value right now is in private.ai_spend_claims (migration 0087, outside the generated types; reached only through functions of the service role; it names a household and a vintage, no person). A lookup that found no price is in valuation_misses (migration 0090): its day, a fingerprint of what was asked and what other vintages cost, which is no value and in no total. How lookups end is counted per day in private.price_lookup_counts (0090, outside the generated types), without a wine, person or household.",
     inputs: [],
     outputs: [],
     sources: [M + "20261030000022_shared_wine_profiles.sql"],
@@ -1468,6 +1468,7 @@ const components = [
       "shared_wine_profiles",
       "taste_preferences",
       "tastings",
+      "valuation_misses",
       "vintage_insights",
       "vintage_valuations",
     ],
@@ -3056,6 +3057,7 @@ const edges: SystemEdge[] = [
     "read wine profiles and valuations, set the household's own value; a shared profile read (reuse, no model)",
     web("server/insights/repository.ts", '.from("vintage_insights")'),
     web("server/insights/repository.ts", '.from("vintage_valuations")'),
+    web("server/insights/repository.ts", '.from("valuation_misses")'),
     web("server/insights/repository.ts", '.rpc("shared_wine_profile"'),
     web("server/insights/service.ts", "async reuse(vintageId: string)"),
   ),
@@ -3076,9 +3078,11 @@ const edges: SystemEdge[] = [
     "svc-insights",
     "privileged-ops",
     "request",
-    "claim before paying for a profile or a value (0087); claim and publish shared profiles",
+    "claim before paying for a profile or a value (0087); claim and publish shared profiles; keep that no price was found, and count how a lookup ended after the answer went out (0090)",
     web(SERVICES, "spendClaims: aiSpendClaims(ctx.userId)"),
     web("server/insights/service.ts", "deps.spendClaims.claim(key)"),
+    web("server/insights/repository.ts", "server().recordPriceMiss("),
+    web(SERVICES, "after(() => countPriceLookup(count))"),
     web(SERVICES, "publishShared: publishSharedProfile"),
   ),
   wired(
@@ -3391,13 +3395,17 @@ const edges: SystemEdge[] = [
     "privileged-ops",
     "data-intelligence",
     "data-write",
-    "publish shared wine profiles; a household's wine profile with its shared-cache result, and its valuations (0079); take and give back the claim to pay for one (0087)",
+    "publish shared wine profiles; a household's wine profile with its shared-cache result, and its valuations (0079); take and give back the claim to pay for one (0087); that a price lookup found none, and the daily counts of how lookups ended (0090)",
     web("server/privileged/shared-profiles.ts", '.rpc("publish_shared_wine_profile"'),
     web("server/privileged/server-calls.ts", '.from("vintage_insights")'),
     web("server/privileged/server-calls.ts", '.from("vintage_valuations")'),
     web("server/privileged/ai-spend-claims.ts", '.rpc("claim_ai_spend"'),
     web("server/privileged/ai-spend-claims.ts", '.rpc("release_ai_spend"'),
     ev(M + "20270106000087_ai_spend_claim.sql", "create table private.ai_spend_claims"),
+    web("server/privileged/server-calls.ts", '.rpc("record_valuation_miss"'),
+    web("server/privileged/price-lookups.ts", '.rpc("count_price_lookup"'),
+    ev(M + "20270109000090_price_lookup_outcomes.sql", "create table public.valuation_misses"),
+    ev(M + "20270109000090_price_lookup_outcomes.sql", "create table private.price_lookup_counts"),
   ),
   edge(
     "privileged-ops",
@@ -4191,7 +4199,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.66.8",
+  version: "1.66.10",
   reviewedOn: "2026-12-24",
   repository: "Blockionaire/CELLR",
   components,

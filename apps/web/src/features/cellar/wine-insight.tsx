@@ -7,14 +7,20 @@ import {
   currentValueCents,
   currentValueCurrency,
   ERROR_MESSAGES,
+  formatRoughMoney,
+  knownMessage,
   myValueText,
   parseMoneyToCents,
   PROFILE_SCALES,
   profileAction,
+  sizeUnsure,
   sourceNotes,
   valueSizeUnsure,
   valueWordsOf,
+  yearsText,
   type InsightOutput,
+  type PriceMiss,
+  type ValuationSource,
   type VintageInsightView,
 } from "@cellr/domain";
 import {
@@ -29,7 +35,7 @@ import { ApiError, errorMessage } from "@/lib/api";
 import { Button } from "@/ui/button";
 import { Field } from "@/ui/field";
 import { useToast } from "@/ui/toast";
-import { useDay, useMoney } from "./bottle-bits";
+import { useDay, useMoney, useOwnDay } from "./bottle-bits";
 import { FLAVOR_COLOUR, FLAVOR_ICON, PAIRING_ICON } from "./profile-icons";
 import { EYEBROW, Section, Tag } from "./vintage-bits";
 
@@ -336,7 +342,7 @@ export function PairsSection({ vintageId }: { vintageId: string }) {
 
 /**
  * What a bottle is worth now: your own number if you gave one, else the latest value looked up on the web, with
- * the pages it came from, and how it moved. A new lookup at most once a month.
+ * the pages it came from, and how it moved. A new lookup at most once a month, and two weeks after one that found none.
  */
 export function WorthSection({
   vintageId,
@@ -378,9 +384,12 @@ export function WorthSection({
       // Looked up less than a month ago, elsewhere: the page then shows that value and from when it can be again.
       if (e instanceof ApiError && e.code === "CONFLICT" && (await refetch()).data?.nextValuationAt)
         return;
-      setLookupError(
-        e instanceof ApiError && e.code === "NOT_FOUND" ? t("valueNotFound") : message(e),
-      );
+      // Only the server's own "no price" is that; a failure or a deleted wine says what it is.
+      const noPrice = e instanceof ApiError && knownMessage(e.serverMessage) === "noPrice";
+      // Kept with its day, which the page then shows; when it could not be kept it is said here.
+      const kept = noPrice ? (await refetch()).data : null;
+      if (kept?.priceMiss && kept.nextValuationAt) return;
+      setLookupError(noPrice ? t("valueNotFound") : message(e));
     }
   }
 
@@ -494,7 +503,7 @@ export function WorthFacts({
 }) {
   const t = useTranslations("insights");
   const locale = useLocale();
-  const day = useDay();
+  const day = useOwnDay();
   // The value, its range and its history in the currency they were made in, never relabelled (money.ts).
   const money = useMoney(view.currency ? currentValueCurrency(view) : currency);
   // The line of looked-up values is in the latest one's currency (the server keeps only those).
@@ -504,9 +513,7 @@ export function WorthFacts({
   const worth = currentValueCents(view);
   const words = valueWordsOf(view);
   const monthLabel = (iso: string) =>
-    new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", timeZone: "UTC" }).format(
-      new Date(iso),
-    );
+    new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" }).format(new Date(iso));
   return (
     <>
       {worth !== null ? (
@@ -544,33 +551,7 @@ export function WorthFacts({
                 <div>
                   <p className={EYEBROW}>{t("valueSources")}</p>
                   <p className="text-caption text-ink-2">{t("valueSourcesNote")}</p>
-                  <ul
-                    className="mt-1.5 flex flex-wrap gap-2"
-                    data-testid={`${testIdPrefix}value-sources`}
-                  >
-                    {v.sources.map((s) => (
-                      <li key={s.url}>
-                        <a
-                          href={s.url}
-                          target="_blank"
-                          rel="noopener noreferrer nofollow"
-                          className="inline-flex min-h-9 items-center gap-1 rounded-full bg-raised px-3 text-small text-ink underline-offset-2 hover:underline"
-                        >
-                          {s.name}
-                          {sourceNotes(s).length > 0 && (
-                            <span className="text-ink-2">
-                              (
-                              {sourceNotes(s)
-                                .map((key) => t(key))
-                                .join(", ")}
-                              )
-                            </span>
-                          )}
-                          <span aria-hidden="true">↗</span>
-                        </a>
-                      </li>
-                    ))}
-                  </ul>
+                  <PriceSources sources={v.sources} testId={`${testIdPrefix}value-sources`} />
                 </div>
               ) : (
                 <p className="text-caption text-ink-2">{t("valueNoSources")}</p>
@@ -596,8 +577,68 @@ export function WorthFacts({
           )}
         </>
       ) : (
-        <p className="text-body text-ink-2">{t("valueNone")}</p>
+        !view.priceMiss && <p className="text-body text-ink-2">{t("valueNone")}</p>
       )}
+      {view.priceMiss && <Missed miss={view.priceMiss} testId={`${testIdPrefix}value-missed`} />}
     </>
+  );
+}
+
+/** The pages a price came from, each a link. */
+function PriceSources({ sources, testId }: { sources: ValuationSource[]; testId?: string }) {
+  const t = useTranslations("insights");
+  return (
+    <ul className="mt-1.5 flex flex-wrap gap-2" data-testid={testId}>
+      {sources.map((s) => (
+        <li key={s.url}>
+          <a
+            href={s.url}
+            target="_blank"
+            rel="noopener noreferrer nofollow"
+            className="inline-flex min-h-9 items-center gap-1 rounded-full bg-raised px-3 text-small text-ink underline-offset-2 hover:underline"
+          >
+            {s.name}
+            {sourceNotes(s).length > 0 && (
+              <span className="text-ink-2">
+                {`(${sourceNotes(s)
+                  .map((key) => t(key))
+                  .join(", ")})`}
+              </span>
+            )}
+            <span aria-hidden="true">↗</span>
+          </a>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * The latest lookup found no price: when that was, and what OTHER vintages cost when the pages said so. Small, in its own
+ * words and with its pages: never where the value stands, and no total or history has it.
+ */
+function Missed({ miss, testId }: { miss: PriceMiss; testId: string }) {
+  const t = useTranslations("insights");
+  const day = useOwnDay();
+  const locale = useLocale();
+  const other = miss.otherVintages;
+  return (
+    <div role="status" data-testid={testId} className="mt-2 flex flex-col gap-2">
+      <p className="text-body text-ink-2">{t("valueMissed", { day: day(miss.lookedUpAt) })}</p>
+      {other && (
+        <div>
+          <p className="text-small text-ink">
+            {t("valueOtherVintages", {
+              price: formatRoughMoney(other.cents, other.currency, locale),
+            })}
+            {sizeUnsure(other.sources) && ` ${t("valueSizeUnsure")}`}
+          </p>
+          <p className="text-caption text-ink-2">
+            {t("valueOtherVintagesNote", { years: yearsText(other) })}
+          </p>
+          <PriceSources sources={other.sources} />
+        </div>
+      )}
+    </div>
   );
 }

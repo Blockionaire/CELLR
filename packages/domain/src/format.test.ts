@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { formatDay, formatMoney } from "./format";
+import { formatDay, formatMoney, formatOwnDay } from "./format";
 
 /** Intl puts (narrow) no-break spaces between amount and symbol; compare with plain ones. */
 const plain = (text: string) => text.replace(/[\u00a0\u202f]/g, " ");
@@ -44,6 +44,15 @@ describe("formatDay", () => {
     expect(formatDay("2026-10-12T23:30:00+02:00", "en")).toBe("Oct 12, 2026");
     expect(formatDay("2026-10-12T01:00:00+02:00", "en")).toBe("Oct 11, 2026");
     expect(formatDay("2026-10-12T10:00:00Z", "nl")).toBe("12 okt 2026");
+  });
+
+  it("or in the reader's own time zone, for the day something happened", () => {
+    const late = "2026-12-24T23:30:00Z";
+    vi.stubEnv("TZ", "Europe/Amsterdam");
+    expect(formatOwnDay(late, "nl")).toBe("25 dec 2026");
+    vi.stubEnv("TZ", "America/Los_Angeles");
+    expect(formatOwnDay(late, "en")).toBe("Dec 24, 2026");
+    expect(formatOwnDay("2026-12-24", "en")).toBe("Dec 24, 2026");
   });
 
   it("refuses a string that is not a date, as before", () => {

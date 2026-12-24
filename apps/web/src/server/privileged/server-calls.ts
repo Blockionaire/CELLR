@@ -2,6 +2,7 @@ import "server-only";
 import {
   type AiConsentPurpose,
   DomainError,
+  type OtherVintages,
   sourceMarks,
   type ValuationSource,
 } from "@cellr/domain";
@@ -10,6 +11,7 @@ import type { Database, Json } from "@/server/db/database.types";
 import { isMissingTable, mapDbError } from "@/server/db/errors";
 import { logError } from "@/server/log";
 import { createServiceClient } from "./client";
+import { isMissingFunction } from "./db-errors";
 
 type Fns = Database["public"]["Functions"];
 type ArgsOf<F extends keyof Fns> = Omit<Fns[F]["Args"], "p_actor">;
@@ -132,6 +134,10 @@ async function assertMember(db: ReturnType<typeof writer>, userId: string, house
   if (!count) throw new DomainError("FORBIDDEN");
 }
 
+/** The pages a price came from, as they are stored: these fields and nothing else. */
+const storedSources = (sources: readonly ValuationSource[]) =>
+  sources.map((s) => ({ name: s.name, url: s.url, ...sourceMarks(s) }));
+
 /**
  * What the AI found about a household's wine, after the server checked it and spent the budget for it: written by the
  * server only (0079), for this request's person, in a household they belong to now (the database also keeps the
@@ -204,10 +210,32 @@ export function profileWrites(userId: string) {
         high_cents: valuation.highCents,
         currency: valuation.currency,
         basis: valuation.basis,
-        sources: valuation.sources.map((s) => ({ name: s.name, url: s.url, ...sourceMarks(s) })),
+        sources: storedSources(valuation.sources),
         model,
       });
       if (error && isMissingTable(error)) return false;
+      if (error) throw mapDbError(error);
+      return true;
+    },
+
+    /**
+     * A lookup found no price (0090), in place of an earlier time. The database checks the person's membership and the
+     * vintage itself, in the same step. False before that database step.
+     */
+    async recordPriceMiss(
+      householdId: string,
+      vintageId: string,
+      miss: { question: string; otherVintages: OtherVintages | null },
+    ): Promise<boolean> {
+      const other = miss.otherVintages;
+      const { error } = await writer().rpc("record_valuation_miss", {
+        p_household_id: householdId,
+        p_vintage_id: vintageId,
+        p_question: miss.question,
+        ...(other ? { p_other_vintages: { ...other, sources: storedSources(other.sources) } } : {}),
+        p_actor: userId,
+      });
+      if (error && isMissingFunction(error)) return false;
       if (error) throw mapDbError(error);
       return true;
     },

@@ -10,9 +10,15 @@ import {
 import type { AiResult, LlmProvider } from "@/server/ai";
 import { planCall } from "@/server/ai/models";
 import { estimateCost } from "@/server/ai/pricing";
+import {
+  VALUATION_VERSION,
+  valuationQuestion,
+  type ValuationFacts,
+} from "@/server/ai/prompts/valuation";
+import type { PriceLookupCount } from "@/server/privileged/price-lookups";
 import { createInsightsService, type InsightsDeps, PAID_CALL_MS } from "./service";
 import { memorySpendClaims } from "./spend-claims.testkit";
-import type { InsightsRepository } from "./types";
+import type { InsightsRepository, StoredPriceMiss } from "./types";
 
 vi.mock("server-only", () => ({}));
 
@@ -60,6 +66,17 @@ const detail = {
   bottles: [{ id: "b1" }, { id: "b2" }],
 } as unknown as VintageDetail;
 
+/** What is asked about `detail`, and its fingerprint. */
+const facts: Omit<ValuationFacts, "language"> = {
+  producer: "Margaux",
+  wine: "Pavillon",
+  year: 2015,
+  region: "Bordeaux",
+  country: "FR",
+  currency: "EUR",
+};
+const question = valuationQuestion(facts);
+
 function setup(
   over: Partial<InsightsDeps> = {},
   answer: AiResult<unknown> = { ok: true, value: raw, usage },
@@ -77,6 +94,8 @@ function setup(
     reminders: vi.fn(async () => []),
     listValuations: vi.fn(async () => [] as Valuation[] | null),
     addValuation: vi.fn(async () => true),
+    getPriceMiss: vi.fn(async () => null as StoredPriceMiss | null),
+    savePriceMiss: vi.fn(async () => true),
     allValuations: vi.fn(async () => []),
     listOwnValues: vi.fn(async () => new Map<string, number>()),
     getShared: vi.fn(async () => ({ eligible: false, profile: null })),
@@ -94,6 +113,7 @@ function setup(
     ) as LlmProvider["generateObject"],
   };
   const recorded: string[] = [];
+  const counted: PriceLookupCount[] = [];
   const service = createInsightsService({
     repo,
     household: async () => ({ id: "h1", currency: "EUR" }),
@@ -104,10 +124,11 @@ function setup(
     spend: async () => {},
     now: () => new Date("2026-12-20T12:00:00Z"),
     recordUsage: async (e) => void recorded.push(e.status),
+    countPriceLookup: (c) => void counted.push(c),
     today: () => "2026-12-20",
     ...over,
   });
-  return { service, repo, llm, saved, recorded };
+  return { service, repo, llm, saved, recorded, counted };
 }
 
 const storedProfile = (
@@ -287,8 +308,15 @@ describe("what a bottle is worth", () => {
     basis: "Two shops.",
     sources: [offer("https://shop.example/w", 40), offer("https://cave.example/w", 60)],
   };
-  const answer = (consulted: string[]) =>
-    ({ ok: true, value: found, usage, consulted }) as AiResult<unknown>;
+  const answer = (consulted: string[], sources: unknown[] = found.sources) =>
+    ({ ok: true, value: { ...found, sources }, usage, consulted }) as AiResult<unknown>;
+  const NO_PRICE = "No price with a trustworthy source was found.";
+  const missed = (lookedUpAt: string, asked = question) => ({
+    repo: {
+      ...setup().repo,
+      getPriceMiss: vi.fn(async () => ({ lookedUpAt, otherVintages: null, question: asked })),
+    },
+  });
 
   it("is looked up on the web, kept with its real sources, and accounted for", async () => {
     const s = setup(
@@ -320,6 +348,11 @@ describe("what a bottle is worth", () => {
       timeoutMs: PAID_CALL_MS.valuation,
     });
     expect(s.recorded).toEqual(["ok"]);
+    expect(s.repo.savePriceMiss).not.toHaveBeenCalled();
+    // words and numbers: no wine, page, price, person or household
+    expect(s.counted).toEqual([
+      { outcome: "value", reason: null, vintageGiven: true, searches: 1, sources: 2 },
+    ]);
   });
 
   it("no completed search, or none that reported a page: a failure, booked as one, not a wine without a price", async () => {
@@ -329,6 +362,9 @@ describe("what a bottle is worth", () => {
       const s = setup({}, { ok: true, value: found, usage, ...searched });
       await expect(s.service.valuate("v1")).rejects.toMatchObject({ code: "AI_UNAVAILABLE" });
       expect(s.recorded).toEqual(["invalid_output"]);
+      // no wait, and counted as what it is
+      expect(s.repo.savePriceMiss).not.toHaveBeenCalled();
+      expect(s.counted).toMatchObject([{ outcome: "failed", reason: "no_search", sources: 0 }]);
     }
     expect(warn).toHaveBeenCalledTimes(2);
     warn.mockRestore();
@@ -394,6 +430,151 @@ describe("what a bottle is worth", () => {
     const s = setup({}, answer(["https://elsewhere.example/", "https://shop.example/other"]));
     await expect(s.service.valuate("v1")).rejects.toMatchObject({ code: "NOT_FOUND" });
     expect(s.repo.addValuation).not.toHaveBeenCalled();
+    expect(s.repo.savePriceMiss).toHaveBeenCalledWith("h1", "v1", {
+      question,
+      otherVintages: null,
+    });
+    expect(s.counted).toEqual([
+      { outcome: "none", reason: "not_opened", vintageGiven: true, searches: 1, sources: 2 },
+    ]);
+  });
+
+  it("only other vintages: kept as an indication with the miss, never as a value", async () => {
+    const other = { ...found.sources[0]!, price: 18, vintage: 2019 };
+    const s = setup({}, answer(["https://shop.example/w"], [other]));
+    await expect(s.service.valuate("v1")).rejects.toMatchObject({
+      code: "NOT_FOUND",
+      message: NO_PRICE,
+    });
+    expect(s.repo.addValuation).not.toHaveBeenCalled();
+    expect(s.repo.savePriceMiss).toHaveBeenCalledWith("h1", "v1", {
+      question,
+      otherVintages: {
+        cents: 1800,
+        currency: "EUR",
+        fromYear: 2019,
+        toYear: 2019,
+        sources: [{ name: "Shop", url: "https://shop.example/w" }],
+      },
+    });
+    expect(s.counted[0]).toMatchObject({ outcome: "other_vintages", reason: "other_vintage" });
+  });
+
+  it("a count that fails changes nothing about the lookup", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const countPriceLookup = () => {
+      throw new Error("outside a request");
+    };
+    const s = setup({ countPriceLookup }, answer(["https://shop.example/w"]));
+    await s.service.valuate("v1");
+    expect(s.repo.addValuation).toHaveBeenCalledOnce();
+    log.mockRestore();
+  });
+
+  it("a miss that cannot be kept is still told as no price", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const s = setup({}, answer(["https://elsewhere.example/"]));
+    vi.mocked(s.repo.savePriceMiss).mockRejectedValueOnce(new Error("database unavailable"));
+    await expect(s.service.valuate("v1")).rejects.toMatchObject({ message: NO_PRICE });
+    expect(log).toHaveBeenCalled();
+    log.mockRestore();
+  });
+
+  it("a failed call is no miss: another error, nothing kept, and it may be tried again at once", async () => {
+    const failed = (kind: "timeout" | "consent", more = {}) =>
+      ({ ok: false, kind, usage: { ...usage, ...more } }) as AiResult<unknown>;
+    const s = setup({}, failed("timeout"));
+    await expect(s.service.valuate("v1")).rejects.toMatchObject({ code: "AI_UNAVAILABLE" });
+    expect(s.repo.savePriceMiss).not.toHaveBeenCalled();
+    expect(s.counted).toEqual([
+      { outcome: "failed", reason: "timeout", vintageGiven: true, searches: 0, sources: 0 },
+    ]);
+    // nothing was sent: no lookup to count
+    const unsent = setup({}, failed("consent", { notSent: true }));
+    await expect(unsent.service.valuate("v1")).rejects.toMatchObject({ code: "CONSENT_REQUIRED" });
+    expect(unsent.counted).toEqual([]);
+  });
+
+  it("after a miss nothing is paid for two weeks, and the page says since and until when", async () => {
+    const recent = setup(missed("2026-12-10T00:00:00Z"), answer(["https://shop.example/w"]));
+    await expect(recent.service.valuate("v1")).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(recent.llm.generateObject).not.toHaveBeenCalled();
+    const view = await recent.service.get("v1");
+    expect(view).toMatchObject({ valuation: null, nextValuationAt: "2026-12-25T00:00:00.000Z" });
+    expect(view.priceMiss).toEqual({ lookedUpAt: "2026-12-10T00:00:00Z", otherVintages: null });
+    const old = setup(missed("2026-12-01T00:00:00Z"), answer(["https://shop.example/w"]));
+    await old.service.valuate("v1");
+    expect(old.llm.generateObject).toHaveBeenCalledOnce();
+  });
+
+  it("a corrected wine is another question: a person may look it up at once, nothing does so by itself", async () => {
+    // Not a year: the bottles then go to another vintage, and the miss stays with the one it is about.
+    const corrected: Partial<ValuationFacts>[] = [
+      { producer: "Palmer" },
+      { wine: "Alter Ego" },
+      { region: "Margaux" },
+      { country: "IT" },
+      { currency: "SEK" },
+    ];
+    for (const change of corrected) {
+      const before = valuationQuestion({ ...facts, ...change });
+      expect(before, JSON.stringify(change)).not.toBe(question);
+      const s = setup(missed("2026-12-19T00:00:00Z", before), answer(["https://shop.example/w"]));
+      expect(await s.service.get("v1")).toMatchObject({ priceMiss: null, nextValuationAt: null });
+      await expect(s.service.valuate("v1", { automatic: true })).rejects.toMatchObject({
+        code: "CONFLICT",
+      });
+      expect(s.llm.generateObject).not.toHaveBeenCalled();
+      await s.service.valuate("v1");
+      expect(s.llm.generateObject).toHaveBeenCalledOnce();
+    }
+  });
+
+  it("a profile that fills in the region or country starts no second paid look-up; two weeks later one may", async () => {
+    const before = valuationQuestion({ ...facts, region: null, country: null });
+    const at = async (lookedUpAt: string) => {
+      const s = setup(missed(lookedUpAt, before), answer(["https://shop.example/w"]));
+      const asked = await s.service.valuate("v1", { automatic: true }).then(
+        () => "asked",
+        (e: DomainError) => e.code,
+      );
+      return [asked, vi.mocked(s.llm.generateObject).mock.calls.length];
+    };
+    // now is 2026-12-20T12:00Z
+    expect(await at("2026-12-06T12:01:00Z")).toEqual(["CONFLICT", 0]);
+    expect(await at("2026-12-06T12:00:00Z")).toEqual(["asked", 1]);
+  });
+
+  it("so is the same wine asked by a better version of the search; the fingerprint names nothing", async () => {
+    expect(question).toMatch(/^[0-9a-f]{64}$/);
+    const { createHash } = await import("node:crypto");
+    const of = (version: string) =>
+      createHash("sha256")
+        .update(JSON.stringify([version, "Margaux", "Pavillon", 2015, "Bordeaux", "FR", "EUR"]))
+        .digest("hex");
+    expect(of(VALUATION_VERSION)).toBe(question);
+    expect(of("wine_valuation@v0")).not.toBe(question);
+  });
+
+  it("whether there is a miss cannot be read: an error, and nothing is paid", async () => {
+    const s = setup({}, answer(["https://shop.example/w"]));
+    vi.mocked(s.repo.getPriceMiss).mockRejectedValue(new DomainError("INTERNAL"));
+    await expect(s.service.valuate("v1")).rejects.toMatchObject({ code: "INTERNAL" });
+    expect(s.llm.generateObject).not.toHaveBeenCalled();
+  });
+
+  it("a miss from before the latest value is not shown and does not count", async () => {
+    const over = missed("2026-10-01T00:00:00Z");
+    const value: Valuation = {
+      lowCents: 1000,
+      highCents: 1000,
+      currency: "EUR",
+      basis: "",
+      sources: [],
+      valuedAt: "2026-11-10T00:00:00Z",
+    };
+    const s = setup({ repo: { ...over.repo, listValuations: vi.fn(async () => [value]) } });
+    expect(await s.service.get("v1")).toMatchObject({ priceMiss: null, nextValuationAt: null });
   });
 
   it("a valuation that cannot be kept is an error, not a value shown as kept", async () => {

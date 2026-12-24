@@ -555,6 +555,13 @@ export function mergeInsight(stored: InsightOutput, fresh: InsightOutput): Insig
 export const VALUATION_INTERVAL_DAYS = 30;
 
 /**
+ * After a lookup that found no price, the next one (which costs as much) waits this long. Shops' stock and what a
+ * search finds change over weeks: a week later the answer is mostly the same "no", and a month is long for someone who
+ * has no price at all yet. A lookup that failed (a timeout, the AI away) has no answer and no wait.
+ */
+export const PRICE_MISS_WAIT_DAYS = 14;
+
+/**
  * What kind of price a page shows. `shop`: one bottle, as a consumer pays it, tax included. `auction`: one bottle at an
  * auction. `ex_tax`: without tax or duty (in bond, trade, or a shelf price before sales tax: `SALES_TAX_LATER`).
  * `per_case`: only for several bottles together.
@@ -627,6 +634,16 @@ export interface OtherVintages {
   fromYear: number;
   toYear: number;
   sources: ValuationSource[];
+}
+
+/** "2018–2020", or "2019" when there is one. */
+export const yearsText = ({ fromYear, toYear }: Pick<OtherVintages, "fromYear" | "toYear">) =>
+  fromYear === toYear ? String(fromYear) : `${fromYear}–${toYear}`;
+
+/** The latest lookup, when it found no price: when that was, and what other vintages cost if it saw that. */
+export interface PriceMiss {
+  lookedUpAt: string;
+  otherVintages: OtherVintages | null;
 }
 
 /**
@@ -882,11 +899,30 @@ export function checkValuation(
   });
 }
 
-/** When a new value may be looked up again (ISO), or null when that may happen now. */
-export function nextValuationAt(lastValuedAt: string | null, now: Date): string | null {
-  if (lastValuedAt === null) return null;
-  const next = Date.parse(lastValuedAt) + VALUATION_INTERVAL_DAYS * 86_400_000;
-  return next > now.getTime() ? new Date(next).toISOString() : null;
+const DAY_MS = 86_400_000;
+/** The first place on earth where a day begins is this much ahead of UTC. */
+const FIRST_DAWN_MS = 14 * 3_600_000;
+
+/**
+ * From which day a new value may be looked up (the start of that day in UTC, so `formatDay` names it everywhere the
+ * same), or null when that may happen now: VALUATION_INTERVAL_DAYS after the last value, and PRICE_MISS_WAIT_DAYS after a
+ * lookup that found none, whichever is later. The wait itself is exact, never shorter: each lookup costs money. Only the
+ * day it names is rounded, up: the first one that begins nowhere on earth before the wait is over. So whoever comes back
+ * on that day finds the button, whatever their time zone, and often it is there a day earlier.
+ */
+export function nextValuationAt(
+  lastValuedAt: string | null,
+  now: Date,
+  missedAt: string | null = null,
+): string | null {
+  const after = (at: string | null, days: number) =>
+    at === null ? 0 : Date.parse(at) + days * DAY_MS;
+  const next = Math.max(
+    after(lastValuedAt, VALUATION_INTERVAL_DAYS),
+    after(missedAt, PRICE_MISS_WAIT_DAYS),
+  );
+  if (next <= now.getTime()) return null;
+  return new Date(Math.ceil((next + FIRST_DAWN_MS) / DAY_MS) * DAY_MS).toISOString();
 }
 
 export const midCents = (v: Pick<Valuation, "lowCents" | "highCents">) =>
@@ -905,9 +941,20 @@ export interface VintageInsightView {
   valuation: Valuation | null;
   /** Every value looked up so far, oldest first (the middle of each range); without those of an unsure size. */
   valueHistory: Array<{ cents: number; valuedAt: string }>;
-  /** When a new value may be looked up (ISO); null when that may happen now. */
+  /** From which day a new value may be looked up (its start in UTC); null when that may happen now. */
   nextValuationAt: string | null;
+  /**
+   * The latest lookup, when it found no price for the wine as it is now. Absent from a server of before this existed.
+   */
+  priceMiss?: PriceMiss | null;
 }
+
+/**
+ * A look-up of the value. `automatic`: a client does it by itself, nobody tapped; the server then waits after any
+ * look-up without a price. Without it, also from a client of before this existed, it is a person's own tap.
+ */
+export const LookUpValueSchema = z.object({ automatic: z.boolean().default(false) });
+export type LookUpValue = z.input<typeof LookUpValueSchema>;
 
 export const SaveMyValueSchema = z.object({
   myValueCents: z.number().int().min(0).max(MAX_PRICE_CENTS).nullable(),

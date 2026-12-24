@@ -10,7 +10,7 @@ import {
   type InsightsDeps,
 } from "./service";
 import { memorySpendClaims } from "./spend-claims.testkit";
-import type { InsightRow, InsightsRepository } from "./types";
+import type { InsightRow, InsightsRepository, StoredPriceMiss } from "./types";
 import { MAX_WAITERS } from "./waiters";
 
 vi.mock("server-only", () => ({}));
@@ -71,6 +71,7 @@ function world(options: { seconds?: number; answer?: "fails" | "no price" | "no 
   const profiles = new Map<string, InsightRow>();
   const profileWrites: string[] = [];
   const valuations: Array<Valuation & { of: string }> = [];
+  const misses = new Map<string, StoredPriceMiss>();
   const calls: GenerateObjectRequest<unknown>[] = [];
   const pending: Array<() => void> = [];
   const state = { spent: 0, hold: false, time: Date.parse("2026-12-20T12:00:00Z"), sleeps: 0 };
@@ -113,6 +114,11 @@ function world(options: { seconds?: number; answer?: "fails" | "no price" | "no 
         return true;
       },
       getShared: async () => ({ eligible: false, profile: null }),
+      getPriceMiss: async (_h: string, v: string) => misses.get(at(v)) ?? null,
+      savePriceMiss: async (_h: string, v: string, miss: Omit<StoredPriceMiss, "lookedUpAt">) => {
+        misses.set(at(v), { ...miss, lookedUpAt: new Date(state.time).toISOString() });
+        return true;
+      },
       listValuations: async (_h: string, v: string) => valuations.filter((x) => x.of === at(v)),
       addValuation: async (_h: string, v: string, x: Omit<Valuation, "valuedAt">) => {
         valuations.push({ ...x, of: at(v), valuedAt: new Date(state.time).toISOString() });
@@ -149,6 +155,7 @@ function world(options: { seconds?: number; answer?: "fails" | "no price" | "no 
     profiles,
     profileWrites,
     valuations,
+    misses,
     calls,
     state,
     letGo: () => {
@@ -514,6 +521,37 @@ describe("a lookup that finds no price", () => {
     expect(w.calls).toHaveLength(1);
     expect(w.state.spent).toBe(1);
     expect(w.valuations).toHaveLength(0);
+    // and it is paid for once: the next ask waits two weeks, whoever asks
+    await expect(w.request().valuate("v1")).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(w.calls).toHaveLength(1);
+    w.state.time += 14 * 86_400_000;
+    await expect(w.request().valuate("v1")).rejects.toMatchObject(noPrice);
+    expect(w.calls).toHaveLength(2);
+    // another household pays for its own
+    await expect(w.request({}, "h2").valuate("v1")).rejects.toMatchObject(noPrice);
+    expect(w.calls).toHaveLength(3);
+  });
+
+  it("found by another server process while this request waited: no price, and nothing paid", async () => {
+    const w = world({ answer: "no price" });
+    let other: Promise<unknown> | null = null;
+    const elsewhere = {
+      ...w.spend.claims,
+      claim: async () => ({ token: null }) as const,
+      running: async () => {
+        other ??= w
+          .request()
+          .valuate("v1")
+          .catch(() => null);
+        await other;
+        return false;
+      },
+    };
+    await expect(w.request({ spendClaims: elsewhere }).valuate("v1")).rejects.toMatchObject(
+      noPrice,
+    );
+    expect(w.calls).toHaveLength(1);
+    expect(w.state.spent).toBe(1);
   });
 
   it("the other request ran in another server process: only that nothing came of it", async () => {

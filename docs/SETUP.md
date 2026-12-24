@@ -287,7 +287,12 @@ middle price for a stated 75 cl. When no page states one, all prices must be clo
 the highest), the amount itself says that the size is unsure, and it is shown on the wine's page only: no total, value
 over time or history counts it, and a new lookup need not wait for it. Another size or vintage never counts. An answer
 without a completed search, or whose searches reported no page, is a failure, and counted as one on `/admin`. Without such a page nothing is kept. Each lookup is kept, so the cellar's value can be shown over time. A new
-lookup is possible at most once a month per wine (and about 30 per hour per person). One lookup cost 2.3 to
+lookup is possible at most once a month per wine (and about 30 per hour per person). With the step
+`20270109000090_price_lookup_outcomes.sql` a lookup that found no price is kept too: the page says when it was, shows what
+other vintages cost if a page said so (an indication with its pages, never a value or part of a total), and the next try is
+possible after two weeks, or by a person's own tap at once when the wine is corrected. The lookup that happens by itself waits two
+weeks after any lookup without a price, also when the wine changed meanwhile. A lookup that failed has no wait.
+One lookup cost 2.3 to
 4.8 cents in the test, 3 on average, and about 6 are held for it in the AI budget beforehand. That is an estimate, not a
 cap: the number of web calls (four, searches and opened pages together), the length of the answer and the time
 (60 seconds, one attempt) are limited, but how long the pages are is not. A lookup that times out is paid for and

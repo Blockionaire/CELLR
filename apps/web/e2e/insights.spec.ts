@@ -320,7 +320,10 @@ test.describe("a wine's profile", () => {
     ).toHaveLength(0);
   });
 
-  test("a price without a page the search really opened is not kept", async ({ page, request }) => {
+  test("a price without a page the search really opened is not kept; that there was none is, and it is not paid for again", async ({
+    page,
+    request,
+  }) => {
     const { email } = await arrive(page, "insightabsurd");
     const m = marker();
     const { vintageId } = await furnish(request, email, m);
@@ -333,12 +336,93 @@ test.describe("a wine's profile", () => {
     await page.getByRole("button", { name: "Tell me about this wine" }).click();
     await expect(page.getByTestId("insight").getByText(PROFILE.summary)).toBeVisible();
     await page.getByRole("button", { name: "Look up the value" }).click();
-    await expect(page.getByTestId("value").getByRole("alert")).toContainText(
-      "No price with a trustworthy source",
-    );
+    // An answer, not a failure: it stands where the value would, with its day, and no alert says it once more.
+    const value = page.getByTestId("value");
+    const missed = page.getByTestId("value-missed");
+    await expect(missed).toContainText("no price with a trustworthy source was found");
+    await expect(value.getByRole("alert")).toHaveCount(0);
     await expect(page.getByTestId("worth")).toHaveCount(0);
     expect(
       await sql("select 1 from public.vintage_valuations where vintage_id = $1", [vintageId]),
+    ).toHaveLength(0);
+    const kept = await sql<{ at: string }>(
+      "select looked_up_at::text as at from public.valuation_misses where vintage_id = $1",
+      [vintageId],
+    );
+    expect(kept).toHaveLength(1);
+
+    // The day it was in the reader's own time zone, and a day from which it may be asked again: the first that begins
+    // nowhere on earth (14 hours ahead of UTC) before the two weeks are over. No button until then.
+    const lookedUp = new Date(kept[0]!.at);
+    const own = await page.evaluate(
+      (ms) =>
+        new Intl.DateTimeFormat("en", { day: "numeric", month: "short", year: "numeric" }).format(
+          ms,
+        ),
+      lookedUp.getTime(),
+    );
+    const again = new Intl.DateTimeFormat("en", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      timeZone: "UTC",
+    }).format(
+      Math.ceil((lookedUp.getTime() + (14 * 24 + 14) * 3_600_000) / 86_400_000) * 86_400_000,
+    );
+    const lookUp = page.getByRole("button", { name: /Look up (the value|again)/ });
+    const saidSo = async () => {
+      await expect(missed).toContainText(`Looked up on ${own}`);
+      await expect(value).toContainText(`Can be looked up again from ${again}`);
+      await expect(lookUp).toHaveCount(0);
+    };
+    await saidSo();
+    await page.reload();
+    await saidSo();
+
+    // Another client that asks anyway, by itself or by a tap, is refused before anything is paid for.
+    const calls = async () =>
+      (
+        (await (
+          await fetch(`${STACK}/__test/openai/calls?match=${encodeURIComponent(m)}`)
+        ).json()) as { calls: unknown[] }
+      ).calls.length;
+    expect(await calls()).toBe(2);
+    const token = await sessionToken(email);
+    for (const body of [undefined, {}, { automatic: true }])
+      expect((await api(request, token, "post", `/cellar/${vintageId}/value`, body)).status()).toBe(
+        409,
+      );
+    expect(await calls()).toBe(2);
+
+    // Two weeks later the button is back.
+    await sql(
+      "update public.valuation_misses set looked_up_at = now() - interval '15 days' where vintage_id = $1",
+      [vintageId],
+    );
+    await page.reload();
+    await expect(lookUp).toBeVisible();
+  });
+
+  test("a look-up whose search reports no page failed: said as that, nothing kept, and it may be tried again", async ({
+    page,
+    request,
+  }) => {
+    const { email } = await arrive(page, "insightnosearch");
+    const m = marker();
+    const { vintageId } = await furnish(request, email, m);
+    await program(m, { sequence: [PROFILE, VALUE] });
+
+    await page.goto(`/cellar/${vintageId}`);
+    await page.getByRole("button", { name: "Tell me about this wine" }).click();
+    await expect(page.getByTestId("insight").getByText(PROFILE.summary)).toBeVisible();
+    await page.getByRole("button", { name: "Look up the value" }).click();
+    const alert = page.getByTestId("value").getByRole("alert");
+    await expect(alert).toBeVisible();
+    await expect(alert).not.toContainText("No price");
+    await expect(page.getByRole("button", { name: "Look up the value" })).toBeVisible();
+    await expect(page.getByTestId("value-missed")).toHaveCount(0);
+    expect(
+      await sql("select 1 from public.valuation_misses where vintage_id = $1", [vintageId]),
     ).toHaveLength(0);
   });
 });

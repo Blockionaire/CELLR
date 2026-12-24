@@ -1,4 +1,5 @@
 import "server-only";
+import { after } from "next/server";
 import { createFeedbackRepository } from "@/server/feedback/repository";
 import { createFeedbackService } from "@/server/feedback/service";
 import { getLlmProvider } from "@/server/ai";
@@ -23,6 +24,7 @@ import { createCellarService } from "@/server/cellar/service";
 import type { RequestContext } from "@/server/context";
 import { aiConsentCheck, createHouseholdRepository } from "@/server/households/repository";
 import { recordAiUsage } from "@/server/privileged/ai-usage";
+import { countPriceLookup } from "@/server/privileged/price-lookups";
 import { createImageRepository } from "@/server/images/repository";
 import { createImageService } from "@/server/images/service";
 import { createExportRepository } from "@/server/export/repository";
@@ -184,6 +186,8 @@ export function servicesFor(ctx: RequestContext) {
     publishShared: publishSharedProfile,
     // one paid call at a time per household, vintage and kind (0087): without this claim nothing is spent
     spendClaims: aiSpendClaims(ctx.userId),
+    // after the answer went out: counting never holds a lookup up
+    countPriceLookup: (count) => after(() => countPriceLookup(count)),
     claimShared: claimSharedProfileResearch,
     releaseShared: releaseSharedProfileResearch,
     recordUsage: ({ householdId, task, status, usage }) =>
