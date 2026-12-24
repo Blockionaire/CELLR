@@ -26,8 +26,13 @@ export interface HouseholdAdder {
    * 2. after an attempt that may have gone through (no answer, a server error), `GET /me` is read first: a household
    *    that was not there before (and, for a new one, has that name) is that attempt's, and it is opened instead;
    * 3. only otherwise is the write sent again.
+   * A new household is made in `currency` (EUR when none is given); joining ignores it.
    */
-  add(mode: AddMode, value: string): Promise<{ household: HouseholdSummary; me: Me }>;
+  add(
+    mode: AddMode,
+    value: string,
+    currency?: string,
+  ): Promise<{ household: HouseholdSummary; me: Me }>;
 }
 
 /** `households`: what `GET /me` listed when the screen opened, so that one appearing later is told apart. */
@@ -41,10 +46,10 @@ export function createHouseholdAdder(
   /** Per way in: made or joined, not active yet. */
   const pending: Record<AddMode, HouseholdSummary | null> = { create: null, join: null };
 
-  async function send(mode: AddMode, value: string): Promise<HouseholdSummary> {
+  async function send(mode: AddMode, value: string, currency?: string): Promise<HouseholdSummary> {
     try {
       return mode === "create"
-        ? await createHousehold(api, CreateHouseholdSchema.parse({ name: value }))
+        ? await createHousehold(api, CreateHouseholdSchema.parse({ name: value, currency }))
         : await joinHousehold(api, value);
     } catch (error) {
       if (!sessionGone(error) && mayHaveHappened(error)) maybe[mode] = true;
@@ -53,13 +58,13 @@ export function createHouseholdAdder(
   }
 
   return {
-    async add(mode, value) {
+    async add(mode, value, currency) {
       let made = pending[mode];
       if (!made && maybe[mode]) {
         const now = await fetchMe(api);
         made = appeared(before, now.households, mode === "create" ? value : undefined);
       }
-      made ??= await send(mode, value);
+      made ??= await send(mode, value, currency);
       pending[mode] = made;
       const me = await setActiveHousehold(api, made.id);
       pending[mode] = null;
