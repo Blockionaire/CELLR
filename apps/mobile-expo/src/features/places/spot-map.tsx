@@ -17,8 +17,6 @@ const GAP = 6;
 const PITCH = SPOT + GAP;
 /** The bottle standing in a taken slot (the web's h-9). */
 const BOTTLE = 36;
-/** A tall, narrow place (a column of 30 shelves) scrolls inside this height instead of making the page that long. */
-const MAX_HEIGHT = 560;
 /** The shelf and position numbers stay inside their narrow cells at the largest Dynamic Type sizes. */
 const NUMBER_SCALE = 1.3;
 const SHELF_NUMBER = 24;
@@ -40,12 +38,13 @@ export interface SpotMapProps {
 /**
  * ONE PLACE FROM THE FRONT, as the web's RackGrid (apps/web/src/features/cellar/rack-grid.tsx; the flat grid of v1,
  * docs/mobile/NATIVE-APP-PLAN.md §2). Shelves top to bottom, each with a board under its bottles, positions left to
- * right, numbered on both edges, so a spot can be found in a 30 by 30 rack too; a wide place scrolls sideways. A taken
- * spot is a round slot on its wine's stage with the bottle standing in it; a free one is a dashed circle, with a plus
- * in the accent where a bottle can go; the bottle being moved has the accent ring. Every spot is a VoiceOver element
- * of its own ("Shelf 2, spot 5: Producer · Wine 2019"), and the list (spot-list.tsx) reads the same place shelf by
- * shelf. A pressed spot shrinks a little, or dims under Reduce Motion, as a card does. A place of hundreds of spots
- * stays light: each spot is drawn again only when it changes, and its bottle is one flat shape.
+ * right, numbered on both edges, so a spot can be found in a 30 by 30 rack too. A wide place scrolls sideways; a tall
+ * one is as tall as it is and scrolls with the page (a scroll inside the page's scroll would catch the page's own).
+ * A taken spot is a round slot on its wine's stage with the bottle standing in it; a free one is a dashed circle,
+ * with a plus in the accent where a bottle can go; the bottle being moved has the accent ring. Every spot is a
+ * VoiceOver element of its own ("Shelf 2, spot 5: Producer · Wine 2019"), and the list (spot-list.tsx) reads the same
+ * place shelf by shelf. A pressed spot shrinks a little, or dims under Reduce Motion, as a card does. A place of
+ * hundreds of spots stays light: each spot is drawn again only when it changes, and its bottle is one flat shape.
  */
 export function SpotMap({
   unit,
@@ -68,62 +67,60 @@ export function SpotMap({
   }, [onTap]);
   const tap = useCallback((cell: Cell) => latest.current?.(cell), []);
   return (
-    <ScrollView nestedScrollEnabled style={styles.tall}>
-      <ScrollView
-        accessibilityLabel={t("placement.pickerLabel", { unit: unit.label })}
-        contentContainerStyle={styles.scroller}
-        horizontal
-        showsHorizontalScrollIndicator
-      >
-        <View>
-          <View
-            accessibilityElementsHidden
-            importantForAccessibility="no-hide-descendants"
-            style={styles.row}
-          >
-            <View style={styles.corner} />
-            {shelves[0]?.map((cell) => (
-              <View key={cell.col} style={styles.colNumber}>
-                <Text maxFontSizeMultiplier={NUMBER_SCALE} tone="ink3" variant="micro">
-                  {cell.col}
-                </Text>
-              </View>
-            ))}
-          </View>
-          {shelves.map((cells, i) => (
-            <View key={i}>
-              <View style={styles.row}>
-                <View
-                  accessibilityElementsHidden
-                  importantForAccessibility="no-hide-descendants"
-                  style={styles.shelfNumber}
-                >
-                  <Text maxFontSizeMultiplier={NUMBER_SCALE} tone="ink3" variant="micro">
-                    {i + 1}
-                  </Text>
-                </View>
-                {cells.map((cell) => (
-                  <Spot
-                    cell={cell}
-                    current={cell.bottle !== null && cell.bottle.bottleId === currentBottleId}
-                    disabled={disabled}
-                    hint={hint}
-                    key={cell.col}
-                    label={spotLabel(t, cell, currentBottleId)}
-                    onTap={onTap && canTap(cell) ? tap : undefined}
-                    reduced={reduced}
-                  />
-                ))}
-              </View>
-              <View
-                accessibilityElementsHidden
-                importantForAccessibility="no-hide-descendants"
-                style={[styles.board, { width: cells.length * PITCH - GAP }]}
-              />
+    <ScrollView
+      accessibilityLabel={t("placement.pickerLabel", { unit: unit.label })}
+      contentContainerStyle={styles.scroller}
+      horizontal
+      showsHorizontalScrollIndicator
+    >
+      <View>
+        <View
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          style={styles.row}
+        >
+          <View style={styles.corner} />
+          {shelves[0]?.map((cell) => (
+            <View key={cell.col} style={styles.colNumber}>
+              <Text maxFontSizeMultiplier={NUMBER_SCALE} tone="ink3" variant="micro">
+                {cell.col}
+              </Text>
             </View>
           ))}
         </View>
-      </ScrollView>
+        {shelves.map((cells, i) => (
+          <View key={i}>
+            <View style={styles.row}>
+              <View
+                accessibilityElementsHidden
+                importantForAccessibility="no-hide-descendants"
+                style={styles.shelfNumber}
+              >
+                <Text maxFontSizeMultiplier={NUMBER_SCALE} tone="ink3" variant="micro">
+                  {i + 1}
+                </Text>
+              </View>
+              {cells.map((cell) => (
+                <Spot
+                  cell={cell}
+                  current={cell.bottle !== null && cell.bottle.bottleId === currentBottleId}
+                  disabled={disabled}
+                  hint={hint}
+                  key={cell.col}
+                  label={spotLabel(t, cell, currentBottleId)}
+                  onTap={onTap && canTap(cell) ? tap : undefined}
+                  reduced={reduced}
+                />
+              ))}
+            </View>
+            <View
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
+              style={[styles.board, { width: cells.length * PITCH - GAP }]}
+            />
+          </View>
+        ))}
+      </View>
     </ScrollView>
   );
 }
@@ -213,7 +210,6 @@ const Spot = memo(function Spot({
 });
 
 const useStyles = makeStyles(({ colors }) => ({
-  tall: { maxHeight: MAX_HEIGHT, flexGrow: 0 },
   scroller: { paddingVertical: space.xs, paddingHorizontal: space.xs, paddingRight: space.lg },
   row: { flexDirection: "row" },
   corner: { width: SHELF_NUMBER, height: COL_NUMBER },
