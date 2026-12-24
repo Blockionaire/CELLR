@@ -124,7 +124,7 @@ export function OpenSheet({
           {held || busy ? null : (
             <>
               <Button
-                disabled={!selected}
+                disabled={!selected && !unsettled(out.write.state)} // back to a held try, also of the last bottle
                 kind="quiet"
                 label={t("remove")}
                 onPress={() => setTakingOut(true)}

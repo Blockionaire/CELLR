@@ -222,6 +222,13 @@ describe("the sheet opened again", () => {
     expect((await fetchVintage(s.api, VINTAGE)).bottles).toHaveLength(2);
   });
 
+  it("holds a try for the last bottle too, with nothing left in the list", () => {
+    expect(held({ write: failed(true), bottles: [] })).toBe("try");
+    expect(bottleToTakeOut([], null, first, failed(true))).toBe(first);
+    expect(held({ done: { bottleId: "first" }, write: DONE, bottles: [] })).toBe("result");
+    expect(held({ bottles: [] })).toBeNull();
+  });
+
   it("shows a result that came while it was closed, until its Undo has settled", () => {
     const out = { done: { bottleId: "first" }, write: DONE, bottles: [second] };
     expect(held(out)).toBe("result");
