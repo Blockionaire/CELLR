@@ -25,6 +25,7 @@ const REVIEWED: Record<string, Reasons> = {
   "@expo/log-box": NONE,
   expo: NONE,
   "expo-asset": NONE,
+  "expo-camera": NONE,
   "expo-constants": { UserDefaults: ["CA92.1"] },
   "expo-crypto": NONE,
   "expo-file-system": {
@@ -77,6 +78,12 @@ const OUTSIDE_PODS: Record<string, Reasons> = {
   "libavif/libdav1d": NONE,
 };
 
+/**
+ * A podspec that lies in a package and is not built: expo-camera's barcode reader (and its ZXingObjC), which
+ * app.config.ts switches off. store-config.test.ts holds that switch; without it these pods need looking at.
+ */
+const NOT_BUILT = ["ExpoCameraBarcodeScanning.podspec"];
+
 /** React Native's own pods, which its manifests above cover, and Expo's. */
 const KNOWN_PODS =
   /^(React|RCT|Yoga|hermes-engine|RNWorklets|ExpoModules|react-native-safe-area-context)/;
@@ -110,7 +117,7 @@ const podspecs = (at: string): string[] =>
     .filter((dir) => existsSync(dir))
     .flatMap((dir) =>
       readdirSync(dir)
-        .filter((f) => f.endsWith(".podspec"))
+        .filter((f) => f.endsWith(".podspec") && !NOT_BUILT.includes(f))
         .map((f) => join(dir, f)),
     );
 
