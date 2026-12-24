@@ -14,7 +14,8 @@ export const NETWORK_MESSAGE = "You seem to be offline. Check your connection an
 
 /** A sentence for the sign-in screen, as its full key in the catalogue. */
 export type SignInMessageKey =
-  | `errors.${"RATE_LIMITED" | "OTP_INVALID" | "PIN_INVALID" | "SIGNUP_CLOSED" | "INTERNAL" | "network"}`
+  | `errors.${"RATE_LIMITED" | "OTP_INVALID" | "PIN_INVALID" | "SIGNUP_CLOSED" | "CHECK_FAILED" | "INTERNAL" | "network"}`
+  | "mobile.security.signIn.updateRequired"
   | `mobile.security.wipe.${"stillRunning" | "incomplete" | "lastAccountMayRemain"}`;
 
 const SIGN_IN_MESSAGES: Record<SignInFailure, SignInMessageKey> = {
@@ -24,6 +25,8 @@ const SIGN_IN_MESSAGES: Record<SignInFailure, SignInMessageKey> = {
   NETWORK: "errors.network",
   // The web's own sentence for an address that is not on the list (contract §3.1 step 3, S5: an owner decision).
   SIGNUP_CLOSED: "errors.SIGNUP_CLOSED",
+  CHECK_FAILED: "errors.CHECK_FAILED",
+  UPDATE_REQUIRED: "mobile.security.signIn.updateRequired",
   INTERNAL: "errors.INTERNAL",
 };
 

@@ -33,7 +33,8 @@ About 25 minutes, on staging, with accounts A and B from the README's device tes
 2. **Start.** Open it from closed, three times. The splash shows the glass on the right background in light and in dark
    mode, with no white flash. Titles are in the serif typeface. Note roughly how many seconds until you can tap.
 3. **Signed out first.** The first start shows the sign-in screen. Sign in as A with the code from the e-mail. If the app
-   shows "configuration" problems instead, stop: the build has wrong settings.
+   shows "configuration" problems instead, stop: the build has wrong settings. When staging has the robot check on, also do
+   steps A2 and A7 of [OPEN-SIGNUP.md](../OPEN-SIGNUP.md) section 6 here: its web view is compiled for the first time in this build.
 4. **Camera.** Scan › Take a photo. The question names our app and speaks of wine labels and a profile photo. **Refuse**:
    the app explains and offers Settings. Allow it there and take the photo of the label.
 5. **A photo from the library.** Scan › Choose a photo. iOS asks for no permission.
