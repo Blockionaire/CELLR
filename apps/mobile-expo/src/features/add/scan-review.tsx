@@ -28,8 +28,19 @@ import { NewWineFields, WineOption, YearField } from "./fields";
 /**
  * THE REVIEW AFTER A SCAN (the web's `ScanReview`, for one bottle): what the label says, and how sure each part is.
  * The rules are in scan/review.ts; this only shows them and passes the person's changes to the flow (scan/flow.ts:
- * `choose`, `editNew`, `setYear`), so the draft, its key and its save stay the flow's.
+ * `choose`, `editNew`, `setYear`), so the draft, its key and its save stay the flow's. A photo of a batch scan
+ * (scan/batch.ts) is reviewed the same way, through the same three changes bound to that photo.
  */
+
+/** What the review reads of a scan: the single scan's draft, or one photo of a batch. */
+export type ReviewDraft = Pick<ScanDraft, "choice" | "fields" | "editingNew" | "year" | "saved"> & {
+  /** Something of it is on its way (a reading, a save): nothing can be changed meanwhile. */
+  busy: string | null;
+};
+
+/** The changes the review passes on. */
+export type ReviewActions = Pick<ScanFlow, "choose" | "editNew" | "setYear">;
+
 export function ScanReview({
   draft,
   result,
@@ -37,9 +48,9 @@ export function ScanReview({
   t,
   footer,
 }: {
-  draft: ScanDraft;
+  draft: ReviewDraft;
   result: ScanResult;
-  flow: ScanFlow;
+  flow: ReviewActions;
   t: Translate;
   /** Under the review: the save, its failures and the ways out. Told whether the vintage is one yet. */
   footer: (vintageReady: boolean) => ReactNode;
@@ -241,7 +252,7 @@ function Sources({
   );
 }
 
-function FieldsProblem({ draft, t }: { draft: ScanDraft; t: Translate }) {
+function FieldsProblem({ draft, t }: { draft: ReviewDraft; t: Translate }) {
   const problem = fieldsProblem(draft.fields);
   if (!problem || draft.choice) return null;
   const text =
@@ -269,9 +280,9 @@ function Vintage({
   nv,
   onChange,
 }: {
-  draft: ScanDraft;
+  draft: ReviewDraft;
   result: ScanResult;
-  flow: ScanFlow;
+  flow: ReviewActions;
   t: Translate;
   text: string;
   nv: boolean;
