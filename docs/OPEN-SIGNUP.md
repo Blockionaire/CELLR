@@ -43,7 +43,8 @@ All of this can be done, and checked, while CELLR is still invite-only.
       stranger who calls Supabase directly. Raise one only when Supabase's Auth log shows `429` for real people on the
       web, in small steps, and preferably with the robot check on. Write the old value down.
 - [ ] **Supabase → Authentication → Emails:** the minimum interval per user is still 30 seconds or more.
-- [ ] **Migration 0092 is applied** (`docs/MIGRATIONS.md` §2m), staging first, with the owner's yes. Until then the app
+- [ ] **Migration 0092 is applied, and its clean-up job has run** (`docs/MIGRATIONS.md` §2m, the stop condition), staging first, with the
+      owner's yes. The job can be missing with only a warning: **sign-up stays closed until it is right on both databases.** Until then the app
       counts no sign-in codes, knows no AI limit per person, and `/admin` has nothing to warn with.
 - [ ] **One rate limit in Vercel's firewall** (optional since 0092): paths that start with `/api/v1/auth/otp`, counted per
       IP address, for example 100 requests in 10 minutes, then refuse. CELLR counts these itself now, more finely (section

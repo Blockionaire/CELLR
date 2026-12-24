@@ -1007,7 +1007,8 @@ hourly pg_cron job (`sign-in-counts-purge`). No existing function or right chang
 **The app works on both sides of it.** The server from before never calls these functions. The server of the pull request
 works without 0092, with less protection: sign-in codes are not counted, a limit per person is not applied (only the
 total holds), `/admin` says that the numbers need this file, and System › Health misses the new job. So there is no
-hurry, and no order between the app and the migration. **It has to be in before sign-up opens** (`OPEN-SIGNUP.md` §2).
+hurry, and no order between the app and the migration. **It has to be in before sign-up opens, and its clean-up job has to have run**
+(`OPEN-SIGNUP.md` §2; the stop condition below).
 
 **Order of the versions.** 0088-0091 are other people's work and come first: `db push` refuses a version older than the
 newest applied one. 0092 depends on nothing in them. If one of them is dropped, 0092 can go without it; if one still has
@@ -1017,13 +1018,18 @@ to come after 0092 is applied, it gets a new, later version (§1). Never `--incl
 backup is checked (`BACKUP-RECOVERY.md`). `pnpm exec supabase migration list --linked` shows, on each target, the last
 of 0088-0091 that goes before it as the last version applied remotely. **Anything else: stop**, and compare with §5.
 
+**The branch must first contain 0088 to 0091 from `main`, before any push to a database.** Merge `main` into the pull request's branch once they are
+merged, and look: `ls supabase/migrations` shows the files of 0088, 0089, 0090 and 0091 (those that are released) before
+`20270111000092`. Then generate the database types again (`pnpm db:types`), commit them, and wait for green checks on that
+head. Push from a checkout of exactly that head. Without those files the history of the database and the checkout differ, `db push`
+stops, and `pnpm db:types:check` compares with types that miss their tables and functions. **Never answer that with
+`migration repair`.**
+
 **Step 1. Apply it, staging first, then production,** as in §2: `migration list`, `db push --linked --dry-run
 --skip-vault` (exactly `20270111000092_open_signup_guards.sql`), `db push --linked --skip-vault`, `migration list` again
 and `pnpm db:types:check`. Then, read-only:
 
 ```sql
--- one row, '12 * * * *', active: without it the privacy policy's "about a day" is not true
-select jobname, schedule, active from cron.job where jobname = 'sign-in-counts-purge';
 -- two rows, both true
 select relname, relrowsecurity from pg_class
  where oid in ('private.sign_in_uses'::regclass, 'private.sign_in_salts'::regclass);
@@ -1034,6 +1040,47 @@ select p.proname, has_function_privilege('service_role', p.oid, 'execute')  as s
   from pg_proc p where p.pronamespace = 'public'::regnamespace
    and p.proname in ('sign_in_budget', 'ai_budget_hold_for', 'admin_sign_up_watch', 'sign_in_purge');
 ```
+
+**The clean-up job is really there and runs. If not: STOP, sign-up does not open.** The migration only warns when it cannot schedule
+the job, and still counts as applied. Without the job nothing deletes the counts, and the privacy policy's "about a day" is not true.
+**On each of the two databases,** read-only, the second query after the first 12 minutes past the hour:
+
+```sql
+-- exactly one row: '12 * * * *', active = true, command 'select public.sign_in_purge()'
+select jobid, username, schedule, active, command from cron.job where jobname = 'sign-in-counts-purge';
+-- its last runs: the newest one 'succeeded', not more than about an hour ago
+select d.status, d.start_time, d.return_message from cron.job_run_details d join cron.job j using (jobid)
+ where j.jobname = 'sign-in-counts-purge' order by d.start_time desc limit 3;
+```
+
+**Open sign-up stays off** (the sign-up list keeps its rows, `OPEN-SIGNUP.md` §3) **until both queries are right on staging and on
+production.** Look once more on the day itself.
+
+**When the job is missing, there twice, inactive or failing.** With the owner's go for that database:
+
+- `relation "cron.job" does not exist`: pg_cron is off. Turn it on (Supabase dashboard, Database › Extensions, or
+  `create extension if not exists pg_cron;`), then schedule the job as below;
+- no row, or another schedule or command: schedule it. Not active: switch it on. **Do both as the role that owns the existing job**
+  (`username` in the first query; see who you are with `select current_user;`): a job's name is unique per role, so
+  `cron.schedule` replaces it only for its own role, and as another role it adds a second one. With no row yet, use the role the
+  migrations are applied with (`postgres`):
+
+  ```sql
+  select cron.schedule('sign-in-counts-purge', '12 * * * *', 'select public.sign_in_purge()');
+  select cron.alter_job(jobid, active := true) from cron.job where jobname = 'sign-in-counts-purge';
+  ```
+
+- two rows: keep the one that is right and remove the other by its `jobid`, as the role that owns that one. Never by name:
+
+  ```sql
+  select cron.unschedule(<jobid of the extra one>);
+  ```
+
+- no run yet: wait until 12 minutes past the hour, and look again;
+- the newest run `failed`: read `return_message`, and fix the cause first.
+
+Then both queries again. If pg_cron cannot be used on a database at all, sign-up does not open: another hourly schedule comes first, in a
+pull request of its own.
 
 **Step 2. Check, once the app is there too.** `/admin` shows "Sign-up and spending" with numbers. Ask for a code on the web:
 the number of codes goes up by one. Six codes for one address within a quarter of an hour (30 seconds apart): the sixth
