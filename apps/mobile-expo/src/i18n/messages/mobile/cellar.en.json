@@ -67,7 +67,8 @@
   "merge": {
     "failed": "Your wines couldn't be loaded.",
     "uncertain": "They may have been merged already. Try again with the same wine to find out: nothing can move twice.",
-    "already": "It was done already: the first try went through. The bottles are with {target} now."
+    "already": "It was done already: the first try went through. The bottles are with {target} now.",
+    "targetGone": "{target} is no longer in your list: someone may have merged it already. Nothing was moved now. Go back to choose another wine."
   },
   "ratings": {
     "failed": "The ratings couldn't be loaded."
