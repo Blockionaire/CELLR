@@ -58,7 +58,8 @@ const FROM_EAS = [
 ] as const;
 
 /** What a value looks like when somebody still has to fill it in. */
-const PLACEHOLDER = /your([-_. ]|company|name|app|team|domain)|example|placeholder|change-?me|\.\.\.|[<>…]/i;
+const PLACEHOLDER =
+  /your([-_. ]|company|name|app|team|domain)|example|placeholder|change-?me|\.\.\.|[<>…]/i;
 /** Names that lead nowhere on the internet (RFC 2606, RFC 6761), and a bare name or an address. */
 const NOWHERE = /^[^.]+$|\.(test|invalid|localhost|local|internal)$|^[\d.]+$|^\[/i;
 
