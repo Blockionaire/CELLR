@@ -4200,11 +4200,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-<<<<<<< origin/feat/cellar-list-motion
   version: "1.68.0",
-=======
-  version: "1.67.0",
->>>>>>> origin/feat/cellar-list-search
   reviewedOn: "2026-12-24",
   repository: "Blockionaire/CELLR",
   components,
