@@ -10,6 +10,8 @@ import friendsEn from "./messages/mobile/friends.en.json";
 import friendsNl from "./messages/mobile/friends.nl.json";
 import homeEn from "./messages/mobile/home.en.json";
 import homeNl from "./messages/mobile/home.nl.json";
+import importEn from "./messages/mobile/import.en.json";
+import importNl from "./messages/mobile/import.nl.json";
 import mineEn from "./messages/mobile/mine.en.json";
 import mineNl from "./messages/mobile/mine.nl.json";
 import onboardingEn from "./messages/mobile/onboarding.en.json";
@@ -43,6 +45,7 @@ import type { Locale } from "./locale";
  *   friends     Friends, sharing, recommendations
  *   report      Reporting someone else's content (any screen)
  *   batch       Scanning several bottles in a row
+ *   import      Bringing the old Wijnkelder app's cellar over
  *
  * Both languages of an area hold the same keys (catalog.test.ts). The app's own files write its name as "{app}",
  * which is APP_NAME here, before any message is read.
@@ -61,6 +64,7 @@ const en = {
     shell: shellEn,
     friends: friendsEn,
     home: homeEn,
+    import: importEn,
     onboarding: onboardingEn,
     cellar: cellarEn,
     add: addEn,
@@ -82,6 +86,7 @@ const nl: Messages = {
     shell: shellNl,
     friends: friendsNl,
     home: homeNl,
+    import: importNl,
     onboarding: onboardingNl,
     cellar: cellarNl,
     add: addNl,

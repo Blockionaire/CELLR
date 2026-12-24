@@ -1,8 +1,11 @@
 import type { Metadata, Viewport } from "next";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { getLocale } from "next-intl/server";
 import { FrameMessages } from "@/i18n/client-messages-provider";
-import { getEnvironmentLabel } from "@/server/env";
+import { isLocale } from "@/i18n/config";
+import { PAGE_LANGUAGE_HEADER } from "@/i18n/page-language";
+import { RobotCheckProvider } from "@/features/auth/robot-check-on";
+import { getEnvironmentLabel, getTurnstileSiteKey } from "@/server/env";
 import { EnvironmentBadge } from "@/ui/environment-badge";
 import { Providers } from "@/ui/providers";
 import { readThemeCookie, THEME_COOKIE } from "@/ui/theme-cookie";
@@ -43,7 +46,9 @@ export const viewport: Viewport = {
 };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  const locale = await getLocale();
+  // a public page shown in the language it was asked for (?lang=) says so in <html>, for search engines and readers
+  const asked = (await headers()).get(PAGE_LANGUAGE_HEADER);
+  const locale = isLocale(asked) ? asked : await getLocale();
   const theme = readThemeCookie((await cookies()).get(THEME_COOKIE)?.value);
 
   return (
@@ -51,7 +56,10 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       <body>
         {/* the translations of the frame only: the app and its pages add their own (i18n/client-messages.ts) */}
         <FrameMessages>
-          <Providers>{children}</Providers>
+          <Providers>
+            {/* whether a code can only be asked for after a robot check: off unless a site key is set */}
+            <RobotCheckProvider on={getTurnstileSiteKey() !== null}>{children}</RobotCheckProvider>
+          </Providers>
         </FrameMessages>
         {getEnvironmentLabel() === "staging" && <EnvironmentBadge />}
       </body>

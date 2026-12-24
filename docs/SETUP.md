@@ -93,7 +93,7 @@ so 160 are stored.)
 
 ## 3. Configure sign-in (email code)
 
-CELLR signs people in with a **6-digit code typed into the app**, not a magic link. (On iPhone a link tapped in
+CELLR signs people in with a **code typed into the app** (6 digits), not a magic link. (On iPhone a link tapped in
 Mail opens Safari instead of the installed app, so the session lands in the wrong place.)
 
 **Order matters: Supabase only lets you edit the email templates after custom SMTP is switched on.**
@@ -132,6 +132,22 @@ Mail opens Safari instead of the installed app, so the session lands in the wron
 5. _Authentication → URL Configuration_: set **Site URL** to your Vercel URL (step 5). Codes don't use it,
    but Supabase requires one.
 
+**Changing the length of the code later.** The web, the server and the iPhone app accept 6 to 8 digits
+(`SIGN_IN_CODE` in `packages/domain/src/auth.ts`, the one place that says so). In this order, and only with the
+owner's yes:
+
+1. **Every version of the app in use accepts it.** A version from before this was built takes six digits only: with
+   a longer code its people could then sign in with their PIN only.
+2. **The web first.** Set `SIGN_IN_CODE.sent` and `otp_length` under `[auth.email]` in `supabase/config.toml` to the new
+   number (a test keeps the two equal), and deploy. The web's form then sends a code by itself only at that length, and
+   a 6-digit code still works with the button.
+3. **Then Supabase**, staging before production: _Authentication → Sign In / Providers → Email → Email OTP length_. Try
+   a code on the web and in the app, for a new and an existing account, and setting a PIN.
+
+Going back is the other way round: Supabase first, then the web. If Supabase is changed first by mistake, nobody is
+locked out: the web tries a typed code once too early and says it is wrong, but takes the whole code after that.
+Do not choose more than 8: that needs `SIGN_IN_CODE.max`, and an app that knows it, first.
+
 ## 4. Private beta: who may create an account
 
 Anyone with your URL could otherwise create an account (and, later, spend your AI budget). The gate is a
@@ -155,6 +171,9 @@ delete from private.allowed_signups where entry = 'tom@example.com';
 **An empty list means sign-up is open**, so add yourself before deploying. People who already have an account
 are never locked out by changes to the list. Someone not on the list sees: _"CELLR is invite-only for now,
 and this email isn't on the list yet."_ (no email is sent to them).
+
+Do not empty the list to "try it": opening sign-up for everybody has its own runbook, with what to set and check
+first and how to go back: [OPEN-SIGNUP.md](OPEN-SIGNUP.md).
 
 ## 5. Deploy on Vercel
 
@@ -205,7 +224,7 @@ The free **Hobby** plan is meant for personal, non-commercial use, which fits a 
 
 ## 6. First run — and installing it on your phone
 
-1. Open the deployed URL → enter your email → type the 6-digit code.
+1. Open the deployed URL → enter your email → type the code from the e-mail.
 2. Create your household, enter your name. You land on Home.
 3. _Profile → Invite someone_ → send the code to a second person → they sign in, choose **Join with a code**.
 4. **iPhone:** Safari → Share → **Add to Home Screen**. Open it from the icon: it runs full-screen.
@@ -259,11 +278,21 @@ creates it is migration 0005, which you have already run.
 ### What a bottle is worth (value with sources)
 
 With `OPENAI_API_KEY` set and the database step `20261019000014_valuations.sql` run, the app looks up what one
-bottle sells for today: the AI searches the web (shops, merchants, auctions) and only pages the search provider reports
-as consulted count as sources (the exact page, not just the site); the price, vintage and bottle size are what the AI
-read on those pages, not independently checked. Without such a page nothing is kept. Each lookup is kept, so the cellar's value can be shown over
-time. A new lookup is possible at most once a month per wine (and about 30 per hour per person); one lookup costs
-roughly 3 cents. The first lookup happens by itself after a wine is added; the wine page has a button for the
+bottle sells for today: the AI searches the web (shops, merchants, auctions) and only pages the search provider itself reports count as sources (the exact
+page, not just the site; a page the AI only says it opened does not); the price, vintage and bottle size are what the AI
+read on those pages, not independently checked. The question does not ask whether a price includes tax, is for a case, comes
+from an auction or was converted, so a price without VAT can slip in (about 7 of 86 pages in the test of December 2026); the check
+is ready to leave such prices out, or to mark them, once a question asks for it. A page that does not state the bottle size is marked, and counts only within 25% of the
+middle price for a stated 75 cl. When no page states one, all prices must be close together (the lowest at least 80% of
+the highest), the amount itself says that the size is unsure, and it is shown on the wine's page only: no total, value
+over time or history counts it, and a new lookup need not wait for it. Another size or vintage never counts. An answer
+without a completed search, or whose searches reported no page, is a failure, and counted as one on `/admin`. Without such a page nothing is kept. Each lookup is kept, so the cellar's value can be shown over time. A new
+lookup is possible at most once a month per wine (and about 30 per hour per person). One lookup cost 2.3 to
+4.8 cents in the test, 3 on average, and about 6 are held for it in the AI budget beforehand. That is an estimate, not a
+cap: the number of web calls (four, searches and opened pages together), the length of the answer and the time
+(60 seconds, one attempt) are limited, but how long the pages are is not. A lookup that times out is paid for and
+finds nothing; asking again is then a new lookup. How often it finds a price, and what it really costs, can be measured
+with `scripts/price-eval` (paid, only with the owner's approval). The first lookup happens by itself after a wine is added; the wine page has a button for the
 next one. Values from older wine profiles become the first entry of each history when the step is run.
 
 The wine profile itself (description, taste, aromas, dishes) is written once and then stays as it is; asking again
@@ -312,6 +341,12 @@ While the name or the e-mail address is missing, the pages carry a "Draft" notic
 them. The registration number is left out while it is not set. Only the name and the contact e-mail are shown
 publicly: no postal address and no phone number on the website (the owner's decision, 2026-12-23).
 The texts are in `apps/web/messages/{en,nl}.json` (`legal`); they have not been reviewed by a lawyer.
+
+### The public website and search engines
+
+A visitor who is not signed in sees a welcome page at `/`. The whole site asks search engines not to index it until you
+open the public pages. The three variables, how to switch it on, how to check and how to go back:
+[PUBLIC-WEBSITE.md](PUBLIC-WEBSITE.md).
 
 ### Bringing your old Wijnkelder cellar over
 

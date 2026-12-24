@@ -758,8 +758,9 @@ another. What 0086 keeps about a person follows their sign-in by foreign key: bl
 reports about them go; a report they made stays without their id. 0087 keeps no person at all. So 0085's last check
 (`account_deletion_ready`) does not have to know the tables of the other two.
 
-**0088, 0089 and 0084 are not in this release.** 0088 and 0089 follow together after it (§2i–2j). 0084 (the postponed
-Sommelier) comes after them and needs a version above `20270108000089`.
+**0088, 0089 and 0084 are not in this release.** 0088 is a release of its own after it (§2i), and 0089 one after 0088
+(§2j): if the dry run shows either, this is the wrong checkout. 0084 (the postponed Sommelier) comes after them and needs
+a version above `20270108000089`.
 
 ## 2f. Release 0085 (deleting an account takes the person's own content too): migration first, then the server
 
@@ -1000,52 +1001,24 @@ minutes; then the next one takes it over. Nothing has to be cleaned by hand.
 With `canceling statement due to lock timeout` `households` or `wine_vintages` was busy: 0087's only locks on existing
 tables are on those two, for the foreign keys of the new table. Rerun at a quieter moment.
 
-## 2i–2j. Releases 0088 and 0089 go together: the daily job first, both migrations in one push, then one merge
+## 2i. Release 0088 (reports about a deleted person that came in as feedback): a release of its own, after §2f–2h
 
-0088 (#345) and 0089 are released as one, from #347, which includes #345 (#345 is closed as included). **Where §2i or
-§2j speak of a pull request, a merge or an order of their own, this section goes before them.** Everything else in them
-holds: what each migration does, the stop condition and read-only checks, the checks after the deployment, rolling back.
-Each step needs the owner's go for that step.
+**Not part of the release of §2f–2h,** which is done: 0085, 0086 and 0087 were applied on staging and production on
+2026-12-24, and #343 is live. 0088 comes from its own pull request, from `release/feedback-reports-0088`. The order, each
+step with the owner's go for that step:
 
-1. **Before you start.** The release of §2f–2h is done (applied on 2026-12-24, #343 live). #347 is approved, its checks
-   are green and it has no conflict with `main`; a recent production backup is checked (`BACKUP-RECOVERY.md`). On each
-   database `pnpm exec supabase migration list --linked` shows `20270106000087` as the last version applied remotely.
+1. **Before you start.** The pull request is approved, its checks are green and it has no conflict with `main`; a recent
+   production backup is checked (`BACKUP-RECOVERY.md`). On each database
+   `pnpm exec supabase migration list --linked` shows `20270106000087` as the last version applied remotely.
    **Anything else: stop**, and compare with §5.
-2. **The daily job of 0088, on both databases, before anything is applied on either. If it is not right on one of them:
-   STOP, for both migrations.** `content-reports-purge` is scheduled exactly once, active, and its newest run succeeded,
-   not more than about a day ago: the read-only queries of §2i, "Before you start", and how to set it right there.
-3. **Staging: apply both in one push,** from a checkout of #347's head, as in §2: `migration list`, then
-   `db push --linked --dry-run --skip-vault`, which must show exactly these two, in this order: `20270107000088`,
-   `20270108000089`. Then `db push --linked --skip-vault`, `migration list` again, `pnpm db:types:check`, and the
-   read-only checks of step 1 of §2i and of step 1 of §2j.
-4. **Production: the same, minutes before the merge, not hours,** with #347 ready to merge (checks green, no conflict).
-   From then on the database deletes the reports about people who are gone, and refuses a merge that would drop a note,
-   while the live texts still describe the older behaviour. Nothing breaks in between.
-5. **Merge #347** right after step 4. Then the checks after the deployment of §2i (step 2) and §2j (step 2), on staging.
-   The day after, the newest run of the daily job is `succeeded` on both databases.
-
-**If only one of the two is applied.** `db push` applies each file in a transaction of its own with its history row, in
-order. If 0088 stops, neither is applied. If 0089 stops, 0088 stays and 0089 is not there. Nothing breaks in either
-state: the live server works against both, and the new server works with 0088 alone, except that its merge dialog then
-promises a refusal that 0089 has not brought yet. Look up the reason in that migration's section ("If step 1 aborts")
-and run step 3 or 4 again; the dry run then shows only what is left. **Do not merge until both are on production.**
-
-**Rolling back.** The app needs no step in the database: the server from before works against both migrations. One
-thing then waits (§2j): someone whose deletion has a profile photo file listed cannot finish deleting until a new server
-is back. The migrations are not undone: what they add is removed by a later forward migration, never while a server that
-calls it is live, and the reports 0088 deleted come back from a backup only.
-
-**The two against each other.** 0088 replaces `content_reports_purge` (0086) and adds an index on `beta_feedback` and
-two private functions. 0089 replaces `merge_wines` (0085), adds three functions and a trigger on `profiles`, and widens
-the bucket check of `private.storage_deletions`. They replace no function in common, lock no table in common, and
-neither needs an object of the other.
-
-**0084** (the postponed Sommelier) needs a version above `20270108000089`.
-
-## 2i. Release 0088 (reports about a deleted person that came in as feedback): released with 0089 (§2i–2j)
-
-**Not part of the release of §2f–2h,** which is done. 0088 is released together with 0089, from #347, which includes
-#345: the order is that of §2i–2j, which goes before what this section says of its own pull request, merge or order.
+2. **The daily job, on both databases, before 0088 is applied on either. If it is not right on one of them: STOP.** The
+   two job queries of "The daily job" below: `content-reports-purge` is scheduled exactly once, active, and its newest
+   run succeeded, not more than about a day ago. How to set it right is there too.
+3. **Staging: apply 0088** and run its read-only checks (step A below).
+4. **Production: repeat the two job queries of step 2 on production first;** if either is not right, STOP. Then apply
+   0088 there and run its read-only checks (step A below), minutes before the merge, not hours, with the pull request
+   ready to merge (checks green, no conflict).
+5. **Merge the pull request** into `main`, right after step 4 (step B below).
 
 **What it does.** `20270107000088_deleted_people_in_feedback_reports.sql` adds one index and two private functions, and replaces
 one function with the same name, arguments and kind of answer: `public.content_reports_purge` (last defined in
@@ -1061,11 +1034,8 @@ the file and `SOCIAL-SAFETY.md` §2.
 texts of the pull request (the privacy page and the deletion screens), which say that these reports go within about a
 day. So the migration goes first.
 
-**Before you start.** The pull request is approved; a recent production backup is checked (`BACKUP-RECOVERY.md`). Then,
-**on each of the two databases, before 0088 is applied there:**
+**The daily job (step 2; on production again in step 4).** On each of the two databases, before 0088 is applied there:
 
-- `pnpm exec supabase migration list --linked` shows `20270106000087` as the last version applied remotely. **Anything
-  else: stop**, and compare with §5.
 - **The daily job is really there and runs. If not: STOP.** Every one of these rows depends on it: without it nothing is
   deleted after the first time, and the texts would promise what does not happen. Read-only:
 
@@ -1117,10 +1087,12 @@ right. With the owner's go for that database:
 If pg_cron cannot be used on a database at all, 0088 is not released: another daily schedule comes first, in a pull
 request of its own.
 
-**Step 1. Apply 0088, staging first, then production minutes before the merge,** with the pull request ready to merge
+**Step A. Apply 0088, staging first, then production minutes before the merge,** with the pull request ready to merge
 (checks green, no conflict): from then on the database deletes these reports, and until the merge the live texts still
-describe the older, longer time. Nothing breaks in between. Both together with 0089, in one push (§2i–2j, steps 3 and 4;
-`pnpm db:types:check`: 0088 changes nothing there). Then, read-only:
+describe the older, longer time. Nothing breaks in between. Both from a checkout of the pull request's head, as in §2:
+`migration list`, `db push --linked --dry-run --skip-vault` (exactly `20270107000088_deleted_people_in_feedback_reports.sql`),
+`db push --linked --skip-vault`, then `migration list` again and `pnpm db:types:check` (nothing changes there). Then,
+read-only:
 
 ```sql
 -- 0: no report names someone without an account. If not 0, the next run of the job takes them; look again the day after
@@ -1136,21 +1108,27 @@ select has_function_privilege('service_role', p.oid, 'execute') as server,
 
 The day after, the newest run of the job is `succeeded` (the second query of the stop condition, or System › Health).
 
-**Step 2. Merge the pull request** into `main` (Vercel deploys it), right after 0088 is on production. Then check with two test
+**Step B. Merge the pull request** into `main` (Vercel deploys it), right after 0088 is on production. Then check with two test
 accounts of one household on staging: one reports the other's label photo on the page of a wine, and the other deletes
 their account. The report is gone from `/admin/feedback` after the next run of the job.
 
 **Rolling the app back** needs no step in the database; only the texts are then the older ones, which promise less than
 the database does. Rows that were deleted come back from a backup only.
 
-**If step 1 aborts.** `db push` applies the file with its history row in one transaction: nothing of 0088 is applied,
-and 0089, after it in the same push, is not applied either.
+**If step A aborts.** `db push` applies the file with its history row in one transaction: nothing of 0088 is applied.
 With `canceling statement due to lock timeout` `beta_feedback` was busy, the only table it locks. Rerun later.
 
-## 2j. Release 0089 (a profile photo during an account deletion; a merge that would drop a wish's note): released with 0088 (§2i–2j)
+**0084** (the postponed Sommelier) comes after 0089 (§2j).
 
-**Released together with 0088,** from this pull request (#347), which includes #345: the order is that of §2i–2j, which
-goes before what this section says of its own pull request, merge or order.
+## 2j. Release 0089 (a profile photo during an account deletion; a merge that would drop a wish's note): a release of its own, after 0088
+
+**After 0088 (§2i), a release of its own.** The pull request of 0089 (#347) has `release/feedback-reports-0088` (#390) as
+its base until that is merged, only to show its own difference. The order, each step with the owner's go for that step:
+
+1. 0088 is released as in §2i: applied on both databases, and #390 merged;
+2. #347 gets `main` as its base, and its checks are green again;
+3. 0089 is applied on staging, then on production minutes before the merge, not hours (step 1 below);
+4. #347 is merged into `main` (step 2 below).
 
 **What it does.** `20270108000089_account_avatar_and_wish_merge.sql` closes two gaps that are older than 0085:
 
@@ -1174,7 +1152,7 @@ goes before what this section says of its own pull request, merge or order.
   (`merge_wishes_changed`, SQLSTATE 40001, nothing changed). The server answers that with a sentence of its own
   ("try again"), and trying again gives the right answer.
 
-**The server works on both sides of it, and the order of §2i–2j still matters.** Without 0089 the new server takes the
+**The server works on both sides of it, and the order above still matters.** Without 0089 the new server takes the
 profile photo off as before (it removes the file the profile names), and an upload it cannot assign nor remove stays as
 before. A server from before this release, against 0089, has a new photo refused while a deletion runs, and a merge
 refused (`wish_notes_differ`) or undone (`merge_wishes_changed`): it knows neither, so the person gets the generic
@@ -1182,11 +1160,13 @@ failure, with nothing changed. Otherwise it works unchanged. 0089 goes before th
 the new merge dialog says that differing notes are to be sorted out first: against a database without 0089 such a merge
 drops the wish silently, and the dialog would be untrue.
 
-**Before you start.** The pull request is approved; a recent production backup is checked (`BACKUP-RECOVERY.md`). The start of
-§2i–2j is checked.
+**Before you start.** The pull request is approved; a recent production backup is checked (`BACKUP-RECOVERY.md`). On each
+target `pnpm exec supabase migration list --linked` shows `20270107000088` as the last version applied remotely.
+**Anything else: stop**, and compare with §5.
 
-**Step 1. Apply 0089, staging first, then production,** together with 0088, in one push (§2i–2j, steps 3 and 4). Then,
-read-only:
+**Step 1. Apply 0089, staging first, then production,** from a checkout of the pull request's head, as in §2:
+`migration list`, `db push --linked --dry-run --skip-vault` (exactly `20270108000089_account_avatar_and_wish_merge.sql`),
+`db push --linked --skip-vault`, then `migration list` again and `pnpm db:types:check`. Then, read-only:
 
 ```sql
 -- three rows, each t, f, f
@@ -1217,8 +1197,7 @@ remove, or an upload it could neither assign nor remove) cannot finish deleting 
 last check counts that file and only the new server removes it. Do not drop the new functions while a server that calls
 them is live; removing them is a later forward migration.
 
-**If step 1 aborts.** `db push` applies the file with its history row in one transaction: nothing of 0089 is applied;
-0088, applied before it in the same push, stays (§2i–2j).
+**If step 1 aborts.** `db push` applies the file with its history row in one transaction: nothing of 0089 is applied.
 With `canceling statement due to lock timeout`, `profiles` (the new trigger) or `private.storage_deletions` (the bucket
 check) was busy. Rerun later.
 

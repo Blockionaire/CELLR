@@ -1,3 +1,5 @@
+import type { SignupTexts } from "@/lib/signup-texts";
+
 /** The legal texts are plain strings in messages/*.json: paragraphs split by a blank line, list items by "- ". */
 export type LegalBlock = { kind: "p"; text: string } | { kind: "ul"; items: string[] };
 
@@ -41,11 +43,20 @@ export const LEGAL_DOCS = {
 } as const;
 export type LegalDoc = keyof typeof LEGAL_DOCS;
 
-export const LEGAL_PATHS: Record<LegalDoc, string> = {
+export const LEGAL_PATHS = {
   privacy: "/privacy",
   terms: "/terms",
   support: "/support",
-};
+} as const satisfies Record<LegalDoc, string>;
 
 /** The date the texts were last changed: bump it with every change to a `legal.*` text. */
 export const LEGAL_TEXT_DATE = "2026-12-24";
+
+/** The pages with a text that changes on the day sign-up opens (`bodyOpen`, docs/OPEN-SIGNUP.md). */
+export const DOCS_THAT_CHANGE: readonly LegalDoc[] = ["terms", "support"];
+
+/** When what a page now says was last changed: that day too, for a page whose text changed with it. */
+export const legalTextDate = (doc: LegalDoc, signup: SignupTexts): string =>
+  signup.say === "open" && DOCS_THAT_CHANGE.includes(doc) && signup.since > LEGAL_TEXT_DATE
+    ? signup.since
+    : LEGAL_TEXT_DATE;

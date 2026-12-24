@@ -4,7 +4,12 @@ import Link from "next/link";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { currentValueCents, currentValueCurrency, ERROR_MESSAGES } from "@cellr/domain";
+import {
+  currentValueCents,
+  currentValueCurrency,
+  ERROR_MESSAGES,
+  valueSizeUnsure,
+} from "@cellr/domain";
 import { isConsentRequired } from "@/features/ai-consent/hooks";
 import { WineConsentCard } from "@/features/ai-consent/wine";
 import { errorMessage } from "@/lib/api";
@@ -76,7 +81,10 @@ export function AddedProfile({ vintageId }: { vintageId: string }) {
               </li>
             )}
             {worth !== null ? (
-              <li>{t("profileValue", { value: money(worth) })}</li>
+              <li>
+                {t("profileValue", { value: money(worth) })}
+                {valueSizeUnsure(data!) && ` (${ti("valueSizeUnknown")})`}
+              </li>
             ) : (
               busy &&
               data?.valuationsReady && (

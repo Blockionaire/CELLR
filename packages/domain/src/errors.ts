@@ -14,6 +14,8 @@ export const ERROR_CODES = [
   "INVITE_INVALID",
   "OTP_INVALID",
   "PIN_INVALID",
+  /** Supabase Auth wanted a robot check that was missing or did not hold (./robot-check): no code was sent. */
+  "CHECK_FAILED",
   "REAUTH_REQUIRED",
   "SIGNUP_CLOSED",
   /** The person has not (or no longer) agreed to send this to the AI provider (./ai-consent). Not retryable. */
@@ -54,6 +56,7 @@ export const ERROR_HTTP_STATUS: Record<ErrorCode, number> = {
   INVITE_INVALID: 422,
   OTP_INVALID: 422,
   PIN_INVALID: 422,
+  CHECK_FAILED: 422,
   REAUTH_REQUIRED: 403,
   SIGNUP_CLOSED: 403,
   CONSENT_REQUIRED: 403,
@@ -80,6 +83,8 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   OTP_INVALID: "That code didn't work. Check it, or ask for a new one.",
   PIN_INVALID:
     "That PIN didn't work. After five wrong tries the PIN switches off and you sign in with an email code.",
+  CHECK_FAILED:
+    "We couldn't check that you're not a robot, so no code was sent. Try again. If it keeps happening, turn off your ad blocker or try another network.",
   REAUTH_REQUIRED: "First confirm it's you with a code we email you.",
   SIGNUP_CLOSED: "CELLR is invite-only for now, and this email isn't on the list yet.",
   CONSENT_REQUIRED:
@@ -131,6 +136,40 @@ export const isDomainError = (e: unknown): e is DomainError => e instanceof Doma
 /** Wire format of every failed /api/v1 response. */
 export interface ApiErrorBody {
   error: { code: ErrorCode; message: string; retryable: boolean; limit?: RateLimitInfo };
+}
+
+const isErrorCode = (value: unknown): value is ErrorCode =>
+  (ERROR_CODES as readonly unknown[]).includes(value);
+
+/** What a failed answer says, when it is the server's own. `retryable` is null when the body leaves it out. */
+export interface OwnError {
+  code: ErrorCode;
+  message: string;
+  retryable: boolean | null;
+  /** As it came: read it with `parseRateLimitInfo`. */
+  limit: unknown;
+}
+
+/**
+ * Whether a failed answer is OUR server's (`ApiErrorBody`), and what it says; null when it is somebody else's. The
+ * hosting platform answers its own errors (a function that ran out of time, a route that is not there) in the same shape
+ * when a client asks for JSON: `{"error":{"code":"504","message":"…"}}`. Taken for ours, such an answer would pass for
+ * a refusal, "nothing was done", while the function may have been cut off half-way. So it is ours only with a code of
+ * ours, and a 5xx only with a code that we send with a 5xx. A client makes INTERNAL of anything else: a write may have
+ * happened, and the platform's sentence is not shown.
+ */
+export function ownErrorOf(status: number, body: unknown): OwnError | null {
+  const error = (body as { error?: unknown } | null | undefined)?.error;
+  if (!error || typeof error !== "object") return null;
+  const { code, message, retryable, limit } = error as Record<string, unknown>;
+  if (!isErrorCode(code)) return null;
+  if (status >= 500 && ERROR_HTTP_STATUS[code] < 500) return null;
+  return {
+    code,
+    message: typeof message === "string" ? message : "",
+    retryable: typeof retryable === "boolean" ? retryable : null,
+    limit: limit ?? null,
+  };
 }
 
 /** Reads a `limit` from an error body; anything not shaped like one is null. */

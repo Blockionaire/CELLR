@@ -5,6 +5,7 @@ import type { TokenSet } from "../auth/tokens";
 import { createPhotoFileRegistry, type PhotoFileSystem } from "../scan/photo-files";
 import { createInsightAsks } from "../features/cellar/insight-asks";
 import { createRecommendings } from "../features/friends/recommend-store";
+import { createImportMarks } from "../features/import/marks";
 import { createBatchStore } from "../scan/batch";
 import { createScanStore } from "../scan/store";
 import type { WipeParts } from "../wipe";
@@ -80,6 +81,16 @@ export function jsonResponse(status: number, body?: unknown): Response {
   } as Response;
 }
 
+/**
+ * An error of the hosting platform's own (a function cut off, a route that is not there): the shape of our errors, with
+ * a code that is none of ours. Seen for a 404; taken to be the same for its other statuses.
+ */
+export const platformAnswer = (status: number, headers: Record<string, string> = {}): Response =>
+  new Response(
+    JSON.stringify({ error: { code: String(status), message: "A platform's own sentence" } }),
+    { status, headers: { "content-type": "application/json", ...headers } },
+  );
+
 /** What a fake photo file holds: its own name, as bytes, so a test can tell which file was sent. */
 export const contentOf = (uri: string) => new TextEncoder().encode(`jpeg bytes of ${uri}`);
 
@@ -124,6 +135,7 @@ export function fakeWipeParts(queryClient: QueryClient) {
     unsureWithdrawals,
     insightAsks: createInsightAsks(),
     recommendings: createRecommendings(() => "recommendation-key"),
+    importMarks: createImportMarks({ storage: fakeStorage(), key: "imports" }),
   };
   return { parts, disk, photoFiles, imageCache, unsureWithdrawals };
 }

@@ -1,16 +1,19 @@
 import {
-  formatStars,
+  PHASE_TONE,
   formatVintage,
   reminderWhen,
   type CellarItem,
+  type DrinkPhase,
   type DrinkSummary,
   type HomeView,
   type OpenedEntry,
   type Reminder,
 } from "@cellr/domain";
+import type { Palette } from "../../ui/tokens";
 import type { Translate } from "../places/copy";
 import { daysSince, partOfDay } from "./model";
 import { uncountedLine } from "../insights/copy";
+import { starsNumber, scoreNumber } from "../../i18n/stars";
 
 /**
  * HOME'S WORDS that are built from data (WP7). The web's own (`home`, `drink`) wherever the web has them, the app's
@@ -72,6 +75,12 @@ export function phaseWord(t: Translate, drink: DrinkSummary): string | null {
   return t(`drink.phase.${drink.phase}`);
 }
 
+/** The domain's tone of a phase (maturity.ts), as a colour of the palette. */
+export function phaseColour(phase: DrinkPhase): keyof Palette {
+  const tone = PHASE_TONE[phase];
+  return tone === "muted" ? "ink3" : tone;
+}
+
 /** Why tonight's bottle: "At its best · 2020–2030 · You have 3." (the web's PickWords). */
 export function pickWhy(t: Translate, pick: CellarItem): string {
   const parts: string[] = [];
@@ -104,7 +113,7 @@ export function openedWhen(t: Translate, iso: string, now: number, locale: strin
 
 /** What the row of a bottle opened lately says on its right: the stars given, "Rate it", or nothing. */
 export function openedValue(t: Translate, entry: OpenedEntry): string | undefined {
-  if (entry.myScore !== null) return t("home.ratedStars", { stars: formatStars(entry.myScore) });
+  if (entry.myScore !== null) return t("home.ratedStars", { stars: scoreNumber(t, entry.myScore) });
   return entry.rated ? undefined : t("home.rateIt");
 }
 
@@ -124,6 +133,6 @@ export const ratingsLine = (
   ratings.wines > 0
     ? t("home.ratingsSummary", {
         count: ratings.wines,
-        average: ratings.average?.toFixed(1) ?? "—",
+        average: ratings.average === null ? "—" : starsNumber(t, ratings.average),
       })
     : t("home.ratingsStart");

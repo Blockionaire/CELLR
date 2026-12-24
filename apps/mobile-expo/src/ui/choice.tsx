@@ -3,7 +3,7 @@ import { Pressable, View } from "react-native";
 import { Icon, type IconProps } from "./icon";
 import { Text } from "./text";
 import { makeStyles } from "./theme";
-import { MIN_TOUCH, radii, space } from "./tokens";
+import { MIN_TOUCH, radii, shadows, space } from "./tokens";
 
 /**
  * Choosing: one of a few as rows (`ChoiceGroup` of `Choice`), one of two or three side by side (`Segmented`), and a
@@ -49,10 +49,12 @@ export function Choice({ label, detail, icon, selected, onPress, disabled = fals
           </Text>
         ) : null}
       </View>
+      {/* An empty ring is the control itself: a firmer line than the thin symbols, to be seen at 3:1 or more. */}
       <Icon
-        color={selected ? "accentFg" : "ink3"}
+        color={selected ? "accentFg" : "ink2"}
         name={selected ? "checkmark.circle.fill" : "circle"}
         size={22}
+        weight="regular"
       />
     </Pressable>
   );
@@ -88,7 +90,11 @@ export function ChoiceGroup({
   );
 }
 
-/** Two or three choices side by side, one selected ("Start one" or "Join with a code"): iOS's segmented control. */
+/**
+ * Two or three choices side by side, one selected ("Start one" or "Join with a code"): the web's segmented switch
+ * (apps/web/src/ui/segmented.tsx), a raised track with the chosen one on a lifted surface pill, 36 points high with a
+ * 44-point target.
+ */
 export function Segmented<T extends string>({
   label,
   value,
@@ -113,6 +119,7 @@ export function Segmented<T extends string>({
             accessibilityRole="radio"
             accessibilityState={{ selected, disabled }}
             disabled={disabled}
+            hitSlop={{ top: space.xs, bottom: space.xs }}
             key={option.value}
             onPress={() => onChange(option.value)}
             style={({ pressed }) => [
@@ -123,9 +130,9 @@ export function Segmented<T extends string>({
           >
             <Text
               style={styles.centered}
-              tone={selected ? "onAccent" : "ink"}
+              tone={selected ? "ink" : "ink2"}
               variant="small"
-              weight="semibold"
+              weight="medium"
             >
               {option.label}
             </Text>
@@ -166,7 +173,7 @@ export function TickBox({
   );
 }
 
-const useStyles = makeStyles(({ colors }) => ({
+const useStyles = makeStyles(({ colors, scheme }) => ({
   group: { gap: space.sm },
   list: { gap: space.sm },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
@@ -191,7 +198,8 @@ const useStyles = makeStyles(({ colors }) => ({
   segmented: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: space.xs,
+    rowGap: space.xs,
+    borderCurve: "continuous",
     padding: space.xs,
     borderRadius: radii.pill,
     backgroundColor: colors.raised,
@@ -200,14 +208,25 @@ const useStyles = makeStyles(({ colors }) => ({
     flexGrow: 1,
     flexBasis: 0,
     minWidth: 120,
-    minHeight: MIN_TOUCH,
+    // the web's h-9; with the track's 4 points above and below, the target is 44
+    minHeight: MIN_TOUCH - 2 * space.xs,
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: space.md,
-    paddingVertical: space.xs,
+    paddingHorizontal: space.lg,
+    paddingVertical: space.xxs,
     borderRadius: radii.pill,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    borderColor: "transparent",
   },
-  segmentOn: { backgroundColor: colors.accent },
+  // The web's sliding pill: the surface, with the raised shadow on paper. On noir the surface is barely darker than
+  // the track (about 1.1 : 1), so the chosen one also has an edge in the third ink (about 5 : 1), where the web has
+  // none.
+  segmentOn: {
+    backgroundColor: colors.surface,
+    borderColor: scheme === "dark" ? colors.ink3 : "transparent",
+    boxShadow: scheme === "dark" ? undefined : shadows.raised,
+  },
   centered: { textAlign: "center" },
   tick: {
     minHeight: MIN_TOUCH,

@@ -5,7 +5,7 @@ import { BottleTile } from "./bottle";
 import { useDurations } from "./motion";
 import { Text } from "./text";
 import { makeStyles } from "./theme";
-import { space } from "./tokens";
+import { radii, space } from "./tokens";
 
 const RACK: readonly { type: WineType; lift: boolean }[] = [
   { type: "red", lift: false },
@@ -16,7 +16,7 @@ const RACK: readonly { type: WineType; lift: boolean }[] = [
 /**
  * An invitation, never "No records" (the web's EmptyState, apps/web/src/ui/empty-state.tsx): a little rack of three
  * bottles that rise into place (still under Reduce Motion), a title, one line, and one clear next step: the
- * `action`, a primary Button, with at most a quiet second way beside it. `illustration={false}` for an empty result
+ * `action`, a primary Button, with at most quiet other ways under it. `illustration={false}` for an empty result
  * inside a list (no match for a search).
  */
 export function EmptyState({
@@ -27,7 +27,7 @@ export function EmptyState({
 }: {
   title: string;
   body?: string;
-  /** The next step: one primary Button, and at most one secondary or quiet one after it. */
+  /** The next step: one primary Button, and secondary or quiet ones after it. */
   action?: ReactNode;
   illustration?: boolean;
 }) {
@@ -40,7 +40,7 @@ export function EmptyState({
           {title}
         </Text>
         {body ? (
-          <Text style={styles.center} tone="ink2">
+          <Text style={[styles.center, styles.body]} tone="ink2">
             {body}
           </Text>
         ) : null}
@@ -91,7 +91,8 @@ function Rack() {
           }}
         >
           <BottleTile
-            bottle={56}
+            // the web's w-8 bottle (32 points wide), standing 8 points up and cut off by the tile's top
+            bottle={102}
             style={[styles.tile, bottle.lift ? styles.lift : null]}
             type={bottle.type}
           />
@@ -106,14 +107,19 @@ const useStyles = makeStyles(() => ({
     flexGrow: 1,
     alignItems: "center",
     justifyContent: "center",
-    gap: space.xl,
+    // the web's mb-8 under the rack and mt-8 above the action; px-6 py-12
+    gap: space.xxl,
     paddingHorizontal: space.xl,
-    paddingVertical: space.xxl,
+    paddingVertical: 48,
   },
   rack: { flexDirection: "row", alignItems: "flex-end", gap: space.md },
-  tile: { width: 72, height: 72 },
+  // the web's size-20 tile with the card's radius
+  tile: { width: 80, height: 80, borderRadius: radii.card, paddingBottom: space.sm },
   lift: { marginBottom: space.md },
   words: { alignItems: "center", gap: space.sm, maxWidth: 360 },
   center: { textAlign: "center" },
-  actions: { alignSelf: "stretch", gap: space.sm },
+  // the web's max-w-xs
+  body: { maxWidth: 320 },
+  // one pill, centred, as on the web
+  actions: { alignItems: "center", gap: space.sm },
 }));

@@ -10,6 +10,7 @@ import {
   maison,
   noir,
   radii,
+  shadows,
   spacing,
   typeScale,
   wineTints,
@@ -136,5 +137,30 @@ describe("the design tokens match the web's stylesheet", () => {
       new RegExp(`const ${name} = "(#[0-9a-fA-F]{6})"`).exec(glyph)?.[1] ?? "missing";
     expect(colour(labelPaper.paper)).toEqual(colour(constant("PAPER")));
     expect(colour(labelPaper.ink)).toEqual(colour(constant("PAPER_INK")));
+  });
+});
+
+describe("the web's depth", () => {
+  /** "0 1px 0 rgba(60, 36, 20, 0.08), 0 10px 22px -14px …" as layers of [offsets, colour]. */
+  const layers = (text: string) =>
+    [...text.matchAll(/((?:-?\d+(?:px)?\s+){2,3}-?\d+(?:px)?)\s+(rgba?\([^)]*\))/g)].map(
+      ([, offsets, paint]) => [offsets!.trim().replace(/\s+/g, " "), colour(paint!)] as const,
+    );
+
+  it("the raised shadow is the web's --shadow-raised on paper (none on noir)", () => {
+    const web = [
+      ...declaration("shadow-raised").matchAll(
+        /((?:-?\d+(?:px)?\s+){2,3}-?\d+(?:px)?)\s+light-dark\((rgba?\([^)]*\)),\s*transparent\)/g,
+      ),
+    ].map(([, offsets, paint]) => [offsets!.trim().replace(/\s+/g, " "), colour(paint!)] as const);
+    expect(web).toHaveLength(2);
+    expect(layers(shadows.raised)).toEqual(web);
+  });
+
+  it("the glow is the web's `glow`: 28 points of --glow on noir (none on paper)", () => {
+    const [paper, night] = skins("glow");
+    expect(colour(paper)).toEqual([0, 0, 0, 0]);
+    expect(/box-shadow:\s*0 0 28px var\(--glow\)/.test(css)).toBe(true);
+    expect(layers(shadows.glow)).toEqual([["0 0 28px", colour(night)]]);
   });
 });

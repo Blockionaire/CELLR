@@ -97,6 +97,7 @@ export async function startMockSupabase({
   const db = new pg.Pool({ connectionString: pgUrl, max: 4 });
   const codes = new Map(); // email → { code, expires }
   const refresh = new Map(); // refresh token → { userId, sessionId, signedInAt }
+  const spentChecks = new Set(); // robot-check tokens already used (addresses that start with "robotcheck-")
   const links = new Map(); // hashed token (from an admin-made sign-in link) → email
   const b64 = (v) =>
     Buffer.from(typeof v === "string" ? v : JSON.stringify(v)).toString("base64url");
@@ -218,6 +219,23 @@ export async function startMockSupabase({
         .trim()
         .toLowerCase();
       if (!email) return goTrueError(res, 422, "validation_failed", "Email is required");
+      // GoTrue with its CAPTCHA setting on, for these addresses only (e2e/robot-check.spec.ts): a token is good once.
+      if (email.startsWith("robotcheck-")) {
+        const token = String(body.gotrue_meta_security?.captcha_token ?? "");
+        const why = !token.startsWith("good-")
+          ? "no captcha response found in request"
+          : spentChecks.has(token)
+            ? "timeout-or-duplicate"
+            : null;
+        if (why)
+          return goTrueError(
+            res,
+            400,
+            "captcha_failed",
+            `captcha protection: request disallowed (${why})`,
+          );
+        spentChecks.add(token);
+      }
       if (!(await findUser(email))) {
         if (body.create_user === false)
           return goTrueError(res, 422, "otp_disabled", "Signups not allowed for otp");
@@ -234,7 +252,7 @@ export async function startMockSupabase({
       // any other address, and only when the demo start script asks for it (this fixture binds to localhost anyway).
       const fixed =
         process.env.DEMO_FIXED_OTP &&
-        /^\d{6}$/.test(process.env.DEMO_FIXED_OTP) &&
+        /^\d{6,8}$/.test(process.env.DEMO_FIXED_OTP) &&
         email.endsWith("@demo.cellr.test")
           ? process.env.DEMO_FIXED_OTP
           : null;

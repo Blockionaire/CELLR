@@ -92,6 +92,28 @@ export function slimWijnkelderBackup(backup: WijnkelderBackup): WijnkelderBackup
   };
 }
 
+/** The most a slimmed backup may weigh, in bytes: hosting platforms refuse a request above about 4.5 MB. */
+export const MAX_SLIM_BACKUP_BYTES = 3.5 * 1024 * 1024;
+
+/** How many bytes a text takes when it is sent (UTF-8): an é is two, a € three, an emoji four. */
+export function utf8Bytes(text: string): number {
+  let bytes = text.length;
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    // a surrogate pair is two units and four bytes; a lone half is sent as the three-byte replacement character
+    if (code >= 0xd800 && code <= 0xdbff && (text.charCodeAt(i + 1) & 0xfc00) === 0xdc00) {
+      bytes += 2;
+      i += 1;
+    } else if (code > 0x7ff) bytes += 2;
+    else if (code > 0x7f) bytes += 1;
+  }
+  return bytes;
+}
+
+/** Whether a slimmed backup is too big to send in one go. */
+export const slimBackupTooBig = (backup: WijnkelderBackup): boolean =>
+  utf8Bytes(JSON.stringify(backup)) > MAX_SLIM_BACKUP_BYTES;
+
 // ---- Little readers: tolerant of what an old, hand-edited file may contain ------------------------------
 
 const text = (v: unknown): string =>

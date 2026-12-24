@@ -3,7 +3,6 @@ import {
   formatDay,
   bottlePrice,
   formatMoney,
-  formatStars,
   formatVintage,
   placeLine,
   type BottleActionResult,
@@ -17,12 +16,12 @@ import { Stack, useNavigation, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import {
   AccessibilityInfo,
-  Pressable,
   RefreshControl,
   ScrollView,
   useWindowDimensions,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLocale, useTranslations } from "use-intl";
 import { fetchInsight, fetchVintage } from "../../api/cellar";
 import { fetchExtras } from "../../api/extras";
@@ -31,7 +30,9 @@ import { unsettled } from "../../api/write-runner";
 import { Button } from "../../ui/button";
 import { Icon } from "../../ui/icon";
 import { Loading } from "../../ui/loading";
-import { OfflineBanner } from "../../ui/offline-banner";
+import { SavedBanner } from "../../ui/banner";
+import { bannerOf, noted, noteOf, saved as success, type Said } from "../../ui/said";
+import { FLOATING_BAR, FloatingBar, RoundButton } from "../../ui/floating";
 import { Eyebrow, Text } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
 import { MIN_TOUCH, fonts, radii, space, spacing } from "../../ui/tokens";
@@ -62,6 +63,7 @@ import { TastingSheet } from "./tasting-sheet";
 import { VintageSheet } from "./vintage-sheet";
 import { WorthSection } from "./worth-section";
 import { ReportButton } from "../report/report-button";
+import { useStarsNumber } from "../../i18n/stars";
 
 /**
  * A wine's name in the display face, sized by its length as the web's `nameSize(name, "page")`
@@ -125,6 +127,7 @@ function Wine({
   const queryClient = useQueryClient();
   const styles = useStyles();
   const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
   const tCellar = useTranslations("mobile.cellar");
   const errorMessage = useErrorText();
   const accessToken = useAccessToken(runtime.session, userId);
@@ -159,10 +162,8 @@ function Wine({
   if (!wine.data) {
     return (
       <View style={styles.screen}>
-        <Stack.Screen options={{ title: "" }} />
-        <OfflineBanner />
         {wine.error ? (
-          <View style={styles.centered}>
+          <View style={[styles.centered, { paddingTop: insets.top + FLOATING_BAR }]}>
             <LoadFailed
               error={wine.error}
               message={errorMessage(wine.error)}
@@ -174,6 +175,7 @@ function Wine({
         ) : (
           <Loading label={tCellar("loadingWine")} />
         )}
+        <FloatingBar />
       </View>
     );
   }
@@ -191,6 +193,8 @@ function Wine({
         <RefreshControl
           onRefresh={() => void refresh()}
           refreshing={pulling}
+          // the page has no bar: the spinner comes below the clock and the Dynamic Island
+          progressViewOffset={insets.top}
           tintColor={colors.accentFg}
         />
       }
@@ -227,6 +231,7 @@ function Loaded({
   const locale = useLocale();
   const t = useTranslations("vintage");
   const tTasting = useTranslations("tasting");
+  const number = useStarsNumber();
   const tDrink = useTranslations("drink");
   const tTypes = useTranslations("wineTypes");
   const tOpen = useTranslations("openBottle");
@@ -234,8 +239,10 @@ function Loaded({
   const tExtras = useTranslations("bottleExtras");
   const tMerge = useTranslations("merge");
   const tEdit = useTranslations("editWine");
+  const tInsights = useTranslations("insights");
   const tCellar = useTranslations("mobile.cellar");
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const tCommon = useTranslations("common");
   const errorMessage = useErrorText();
   const { wine } = detail;
@@ -251,8 +258,13 @@ function Loaded({
 
   const [sheet, setSheet] = useState<SheetName>(null);
   const [rating, setRating] = useState<BottleView | null>(null);
-  const [said, setSaid] = useState<string | null>(() =>
-    merged !== null ? tMerge("done", { count: merged }) : corrected ? tEdit("saved") : null,
+  // A real save is the banner at the foot; "nothing has changed" and the like stay a Notice in the page (said.ts).
+  const [said, setSaid] = useState<Said | null>(() =>
+    merged !== null
+      ? success(tMerge("done", { count: merged }))
+      : corrected
+        ? success(tEdit("saved"))
+        : null,
   );
   const navigation = useNavigation();
   const mounted = useRef(true);
@@ -278,10 +290,10 @@ function Loaded({
     enabled: context.householdId !== null,
   });
   const extrasOf = (bottleId: string) => extras.data?.items.find((e) => e.bottleId === bottleId);
-  const saved = (message: string) => {
+  const saved = (message: string, kind: Said["kind"] = "saved") => {
     setSheet(null);
     setAbout(null);
-    announce(message, setSaid);
+    setSaid({ text: message, kind });
   };
   const [opened, setOpened] = useState<Opened | null>(null);
   const undo = useWrite<BottleActionResult>();
@@ -311,8 +323,7 @@ function Loaded({
   const toggleFavorite = async (next: boolean) => {
     setWanted(next);
     const outcome = await favorite.run(() => writes.setFavorite(wine.id, next));
-    if (outcome.status === "done")
-      announce(next ? tFavorite("add") : tFavorite("removed"), setSaid);
+    if (outcome.status === "done") setSaid(success(next ? tFavorite("add") : tFavorite("removed")));
   };
 
   const onOpened = (result: Opened) => {
@@ -340,7 +351,7 @@ function Loaded({
     if (done.empties && navigation.isFocused()) {
       AccessibilityInfo.announceForAccessibility(text); // spoken here: the page that would say it is about to go
       leaveEmpty();
-    } else announce(text, setSaid);
+    } else setSaid(done.taken.status === "elsewhere" ? noted(text) : success(text));
   };
   /** More bottles of this wine and vintage: add by hand, with both filled in (features/add/start.ts). */
   const openOnce = useOpenOnce();
@@ -399,10 +410,11 @@ function Loaded({
             maximumFractionDigits: 0,
           }).format(facts.delta)
         : null;
+    const label = delta ? `${tCellar("worth")} ${delta}` : tCellar("worth");
     cells.push({
       key: "worth",
       value: formatMoney(facts.worthCents, facts.worthCurrency, locale),
-      label: delta ? `${tCellar("worth")} ${delta}` : tCellar("worth"),
+      label: facts.worthSizeUnsure ? `${label}\n${tInsights("valueSizeUnknown")}` : label,
     });
   }
 
@@ -411,28 +423,12 @@ function Loaded({
 
   return (
     <View style={styles.screen}>
-      <Stack.Screen
-        options={{
-          title: vintage,
-          headerRight: () => (
-            <Pressable
-              accessibilityLabel={tFavorite("label", { wine: name })}
-              accessibilityRole="togglebutton"
-              accessibilityState={{
-                checked: shownFavorite,
-                busy: favorite.state.status === "pending",
-              }}
-              hitSlop={8}
-              onPress={() => void toggleFavorite(!shownFavorite)}
-              style={styles.headerButton}
-            >
-              <Icon name={shownFavorite ? "heart.fill" : "heart"} size={22} />
-            </Pressable>
-          ),
-        }}
-      />
-      <OfflineBanner />
-      <ScrollView contentContainerStyle={styles.content} refreshControl={refreshControl}>
+      {/* No bar over the wine: its stage reaches the top, with round buttons floating over it (FloatingBar). */}
+      <Stack.Screen options={{ title: vintage }} />
+      <ScrollView
+        contentContainerStyle={[styles.content, { paddingTop: insets.top + spacing.gutter }]}
+        refreshControl={refreshControl}
+      >
         {/* The web's stage: the bottle standing on the page, the year large and faint behind it. */}
         <View style={styles.stage}>
           <Text
@@ -506,14 +502,16 @@ function Loaded({
             ) : null}
             {facts.summary ? (
               <View
-                accessibilityLabel={tTasting("rated", { stars: facts.summary.average })}
+                accessibilityLabel={tTasting("rated", {
+                  stars: number.stars(facts.summary.average),
+                })}
                 accessible
                 style={styles.inline}
               >
                 <Icon name="star.fill" size={14} />
                 <Text tone="ink2" variant="small">
                   {tTasting("ratingSummary", {
-                    average: facts.summary.average,
+                    average: number.stars(facts.summary.average),
                     count: facts.summary.count,
                   })}
                 </Text>
@@ -538,7 +536,7 @@ function Loaded({
           <View accessibilityLabel={t("glance")} style={styles.glance}>
             {cells.map((cell) => (
               <View
-                accessibilityLabel={`${cell.label}: ${cell.value.replace("\n", ", ")}`}
+                accessibilityLabel={`${cell.label.replace("\n", ", ")}: ${cell.value.replace("\n", ", ")}`}
                 accessible
                 key={cell.key}
                 style={styles.cell}
@@ -582,7 +580,7 @@ function Loaded({
             tone={undo.state.status === "failed" ? "danger" : "ok"}
           />
         ) : null}
-        {said ? <Notice message={said} tone="ok" /> : null}
+        <Notice message={noteOf(said)} tone="info" />
 
         <View style={styles.actions}>
           {facts.count > 0 ? (
@@ -770,7 +768,7 @@ function Loaded({
           averageCents={facts.averageCents}
           context={context}
           key={`worth-${detail.vintageId}`}
-          onSaid={(message) => announce(message, setSaid)}
+          onSaid={(message) => setSaid(success(message))}
           title={`${wine.name} ${vintage}`}
           view={insight.data}
           vintageId={detail.vintageId}
@@ -780,14 +778,16 @@ function Loaded({
           <Section title={tTasting("sectionTitle")}>
             {facts.summary ? (
               <View
-                accessibilityLabel={tTasting("rated", { stars: facts.summary.average })}
+                accessibilityLabel={tTasting("rated", {
+                  stars: number.stars(facts.summary.average),
+                })}
                 accessible
                 style={styles.inline}
               >
                 <Stars score={facts.summary.average * 2} />
                 <Text>
                   {tTasting("ratingSummary", {
-                    average: facts.summary.average,
+                    average: number.stars(facts.summary.average),
                     count: facts.summary.count,
                   })}
                 </Text>
@@ -837,7 +837,7 @@ function Loaded({
           accessToken={accessToken}
           context={context}
           detail={detail}
-          onSaid={(message) => announce(message, setSaid)}
+          onSaid={(message) => setSaid(success(message))}
         />
 
         {facts.history.length > 0 ? (
@@ -878,9 +878,19 @@ function Loaded({
             merging.start();
             setSheet("merge");
           }}
-          onSaid={(message) => announce(message, setSaid)}
+          onSaid={(message) => setSaid(success(message))}
         />
       </ScrollView>
+      <FloatingBar>
+        <RoundButton
+          icon={shownFavorite ? "heart.fill" : "heart"}
+          label={tFavorite("label", { wine: name })}
+          onPress={() => void toggleFavorite(!shownFavorite)}
+          role="togglebutton"
+          state={{ checked: shownFavorite, busy: favorite.state.status === "pending" }}
+        />
+      </FloatingBar>
+      <SavedBanner onGone={() => setSaid(null)} said={bannerOf(said)} />
 
       {sheet === "open" ? (
         <OpenSheet
@@ -950,9 +960,10 @@ function Loaded({
           onClose={() => setRating(null)}
           onSaved={(message) => {
             setRating(null);
-            announce(message, setSaid);
+            setSaid(success(message));
           }}
           title={`${wine.name} ${vintage}`}
+          type={wine.type}
           writes={writes}
         />
       ) : null}
@@ -961,10 +972,6 @@ function Loaded({
 }
 
 /** Shows it on the page until the next one; the notice says it for VoiceOver (ui/states.tsx). */
-function announce(message: string, show: (message: string) => void) {
-  show(message);
-}
-
 /** When to drink it: the phase, the years left, the window as a bar with today on it, and what that means. */
 function DrinkSection({ detail, facts }: { detail: VintageDetail; facts: WineFacts }) {
   const styles = useStyles();
@@ -1026,6 +1033,7 @@ function TastingItem({
   const styles = useStyles();
   const locale = useLocale();
   const t = useTranslations("tasting");
+  const number = useStarsNumber();
   const who = tasting.mine ? t("you") : (tasting.userName ?? t("someone"));
   const words = tasting.descriptors.map((d) => t(`descriptors.${d}`));
   return (
@@ -1033,7 +1041,7 @@ function TastingItem({
       <View
         accessibilityLabel={[
           who,
-          tasting.score === null ? null : t("rated", { stars: formatStars(tasting.score) }),
+          tasting.score === null ? null : t("rated", { stars: number.score(tasting.score) }),
           formatDay(tasting.tastedAt, locale),
           words.join(", "),
           tasting.note,
@@ -1048,7 +1056,7 @@ function TastingItem({
             <Text variant="small" weight="medium">
               {who}
             </Text>
-            {tasting.score !== null ? <Stars score={tasting.score} size={14} /> : null}
+            {tasting.score !== null ? <Stars score={tasting.score} size={14} withNumber /> : null}
           </View>
           <Text tone="ink2" variant="caption">
             {formatDay(tasting.tastedAt, locale)}
@@ -1085,12 +1093,6 @@ const useStyles = makeStyles(({ colors }) => ({
   screen: { flex: 1, backgroundColor: colors.canvas },
   centered: { flex: 1, justifyContent: "center", padding: spacing.gutter },
   content: { padding: spacing.gutter, gap: space.lg, paddingBottom: space.xxl },
-  headerButton: {
-    minWidth: MIN_TOUCH,
-    minHeight: MIN_TOUCH,
-    alignItems: "center",
-    justifyContent: "center",
-  },
   // the web's stage: 21rem tall, the full width of the screen, the bottle on its floor
   stage: {
     height: 336,

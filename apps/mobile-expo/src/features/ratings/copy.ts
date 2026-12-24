@@ -1,11 +1,11 @@
 import {
-  formatStars,
   formatVintage,
   type JournalEntry,
   type RatingInsights,
   type TastingView,
 } from "@cellr/domain";
 import type { Translate } from "../places/copy";
+import { starsNumber, scoreNumber } from "../../i18n/stars";
 
 /** MY RATINGS' WORDS that are built from data, checked in both languages by copy.test.ts. */
 
@@ -15,13 +15,13 @@ export const wineTitle = (e: Pick<JournalEntry, "producer" | "wineName" | "year"
 
 /** "3.5 out of 5 stars", or "No stars". */
 export const starsSpoken = (t: Translate, score: number | null): string =>
-  score === null ? t("ratings.unrated") : t("tasting.rated", { stars: formatStars(score) });
+  score === null ? t("ratings.unrated") : t("tasting.rated", { stars: scoreNumber(t, score) });
 
 /** A mean always says how many wines are behind it: "4.4 ★ · 3 wines". */
 export const meanText = (t: Translate, average: number, wines: number): string =>
-  `${average.toFixed(1)} ★ · ${t("ratings.insights.wines", { count: wines })}`;
+  `${starsNumber(t, average)} ★ · ${t("ratings.insights.wines", { count: wines })}`;
 export const meanSpoken = (t: Translate, average: number, wines: number): string =>
-  `${t("tasting.rated", { stars: average.toFixed(1) })}, ${t("ratings.insights.wines", { count: wines })}`;
+  `${t("tasting.rated", { stars: starsNumber(t, average) })}, ${t("ratings.insights.wines", { count: wines })}`;
 
 /** "You drink most from …, but rate … highest: …"; null when there is no such contrast. */
 export function contrastText(t: Translate, { oftenVsBest: c }: RatingInsights): string | null {
@@ -31,7 +31,7 @@ export function contrastText(t: Translate, { oftenVsBest: c }: RatingInsights): 
     oftenWines: c.often.wines,
     best: c.best.key,
     bestWines: c.best.wines,
-    average: c.best.average.toFixed(1),
+    average: starsNumber(t, c.best.average),
   });
 }
 
@@ -41,7 +41,7 @@ export function discoveryText(t: Translate, { discovery: d }: RatingInsights): s
   return t("ratings.insights.discovery", {
     name: d.kind === "style" ? t(`wineTypes.${d.favourite.key}`) : d.favourite.key,
     wines: d.favourite.wines,
-    average: d.favourite.average.toFixed(1),
+    average: starsNumber(t, d.favourite.average),
     share: Math.round(d.share * 100),
   });
 }

@@ -1,17 +1,26 @@
-import { OtpCodeSchema, type PinStatus } from "@cellr/domain";
+import {
+  OtpCodeSchema,
+  SIGN_IN_CODE_EXAMPLE,
+  SIGN_IN_CODE_FIELD_LENGTH,
+  type PinStatus,
+} from "@cellr/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFocusEffect } from "expo-router";
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { TextInput, View } from "react-native";
 import { useTranslations } from "use-intl";
 import { ApiError } from "../../api/client";
 import { fetchMe } from "../../api/cellar";
 import { meKey, pinKey } from "../../api/keys";
+import { SignInError } from "../../auth/auth-errors";
+import { createRobotCheck, RobotCheckStopped } from "../../auth/robot-check";
 import type { Runtime } from "../../runtime";
 import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";
 import { Loading } from "../../ui/loading";
+import { signInMessage, type SignInMessageKey } from "../../ui/copy";
 import { PrivacyCover } from "../../ui/privacy-cover";
+import { RobotCheckView } from "../../ui/robot-check-view";
 import { Screen } from "../../ui/screen";
 import { Text } from "../../ui/text";
 import { useTheme } from "../../ui/theme";
@@ -41,7 +50,7 @@ type Step =
   | { kind: "confirm"; first: string }
   | { kind: "saving" };
 type Notice = "pin.saved" | "pin.removed" | null;
-type Problem = PinProblem | ApiErrorKey | "errors.known.otpCode";
+type Problem = PinProblem | ApiErrorKey | SignInMessageKey | "errors.known.otpCode";
 
 /**
  * Profile › Sign-in and security (WP1): whether a PIN is set, setting or changing it (twice, the same, and not one
@@ -70,6 +79,10 @@ export function SecurityScreen({ runtime, userId }: { runtime: Runtime; userId: 
     queryKey: meKey(userId),
     queryFn: ({ signal }) => fetchMe(runtime.api, signal),
   });
+  const robot = useMemo(
+    () => createRobotCheck({ baseUrl: runtime.config.apiBaseUrl }),
+    [runtime.config.apiBaseUrl],
+  );
   const [step, setStep] = useState<Step>({ kind: "status" });
   const [pin, setPin] = useState("");
   const [code, setCode] = useState("");
@@ -88,11 +101,12 @@ export function SecurityScreen({ runtime, userId }: { runtime: Runtime; userId: 
 
   /** Every PIN typed here, gone; back to the status. */
   const reset = useCallback(() => {
+    robot.stop(); // also when the server is still being asked: no code goes out for a screen that was left
     setPin("");
     setCode("");
     setProblem(null);
     setStep({ kind: "status" });
-  }, []);
+  }, [robot]);
 
   // Leaving the screen (another tab, back) forgets everything typed; the screen is not unmounted by a tab switch.
   useFocusEffect(useCallback(() => reset, [reset]));
@@ -150,11 +164,12 @@ export function SecurityScreen({ runtime, userId }: { runtime: Runtime; userId: 
     setBusy(true);
     setProblem(null);
     try {
-      await sendStepUpCode(runtime.api);
+      await sendStepUpCode(runtime.api, await robot.token());
       setCode("");
       setStep({ kind: "code", sent: true });
     } catch (error) {
-      setProblem(apiErrorKey(error));
+      if (!(error instanceof RobotCheckStopped))
+        setProblem(error instanceof SignInError ? signInMessage(error) : apiErrorKey(error));
     } finally {
       setBusy(false);
     }
@@ -284,13 +299,13 @@ export function SecurityScreen({ runtime, userId }: { runtime: Runtime; userId: 
                     autoFocus
                     editable={!busy}
                     inputMode="numeric"
-                    maxLength={7}
+                    maxLength={SIGN_IN_CODE_FIELD_LENGTH}
                     onChangeText={(value) => {
                       setCode(value);
                       if (problem) setProblem(null);
                     }}
                     onSubmitEditing={() => void confirmCode()}
-                    placeholder="123456"
+                    placeholder={SIGN_IN_CODE_EXAMPLE}
                     placeholderTextColor={colors.ink3}
                     returnKeyType="done"
                     style={shared.input}
@@ -310,6 +325,7 @@ export function SecurityScreen({ runtime, userId }: { runtime: Runtime; userId: 
                   />
                 </>
               )}
+              <RobotCheckView baseUrl={runtime.config.apiBaseUrl} check={robot} />
               <Button disabled={busy} kind="quiet" label={t("common.cancel")} onPress={reset} />
             </>
           ) : choosing ? (

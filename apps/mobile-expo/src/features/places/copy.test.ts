@@ -140,10 +140,18 @@ describe("the places' own words", () => {
         "mobile.places.place.goneTitle",
         "mobile.places.edit.deleteNote",
         "mobile.places.move.reloadedTaken",
+        "mobile.places.drag.offline",
+        "mobile.places.drag.saving",
+        "mobile.places.drag.unplacedHint",
+        "racks.dragHint",
+        "racks.unplacedNoSwap",
+        "racks.unplacedTitle",
       ])
         expect(t(key)).not.toBe(key);
       expect(t("mobile.places.move.uncertain")).toContain("CELLR");
       expect(t("mobile.places.edit.uncertain")).toContain("CELLR");
+      expect(t("mobile.places.drag.uncertain")).toContain("CELLR");
+      expect(t("moveBottle.swapped", { a: "Alpha", b: "Beta" })).toMatch(/Alpha .+ Beta /);
       expect(t("mobile.places.edit.wontFitTitle", { count: 1 })).toMatch(/^1 (bottle|fles) /);
       expect(t("mobile.places.edit.wontFitTitle", { count: 3 })).toMatch(/^3 (bottles|flessen) /);
       expect(t("mobile.places.edit.wontFitBody", { count: 1 })).toMatch(/moved by itself|vanzelf/);

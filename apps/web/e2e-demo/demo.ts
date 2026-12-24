@@ -10,7 +10,7 @@ export async function signInDemo(page: Page, email = OWNER, base = "") {
   await page.getByLabel("Email").fill(email);
   await page.getByRole("button", { name: "Send me a code" }).click();
   await expect(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
-  await page.getByLabel("6-digit code").fill(CODE);
+  await page.getByLabel("Sign-in code").fill(CODE);
   await page.waitForFunction(
     () =>
       !location.pathname.startsWith("/sign-in") ||

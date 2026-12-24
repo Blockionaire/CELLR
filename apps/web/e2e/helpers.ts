@@ -71,7 +71,7 @@ export async function signIn(page: Page, email: string) {
   await page.getByLabel("Email").fill(email);
   await page.getByRole("button", { name: "Send me a code" }).click();
   await expect(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
-  await page.getByLabel("6-digit code").fill(await codeFor(email));
+  await page.getByLabel("Sign-in code").fill(await codeFor(email));
   // Without a PIN the app offers one first: not now.
   await page.waitForFunction(
     () =>
@@ -240,6 +240,9 @@ export async function messagesGone(page: Page) {
 
 /** WCAG 2.1 AA violations on the current page, as readable one-liners (empty = clean). */
 export async function audit(page: Page) {
+  // While a page refreshes, Next.js replaces the <title>; for a moment there is none. Wait for it:
+  // a page that never gets a title still fails here.
+  await expect(page).toHaveTitle(/\S/);
   const results = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
     .analyze();

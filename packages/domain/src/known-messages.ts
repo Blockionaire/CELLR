@@ -5,7 +5,7 @@
  */
 export const KNOWN_MESSAGES = {
   // Checks shared with the server (packages/domain).
-  "Enter the 6-digit code from your email.": "otpCode",
+  "Enter the whole code from your email.": "otpCode",
   "Enter 6 digits.": "sixDigits",
   "Choose a PIN that is harder to guess.": "weakPin",
   "Use a 2-letter country code.": "countryCode",

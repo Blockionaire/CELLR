@@ -31,7 +31,8 @@ export function VintageSheet({
   onClose: () => void;
   /** The bottle is on this vintage's page now. */
   onMoved: (vintageId: string) => void;
-  onSaid: (message: string) => void;
+  /** A real save, or "note" for an outcome that changed nothing (a Notice in the page, not the banner). */
+  onSaid: (message: string, kind?: "note") => void;
 }) {
   const t = useTranslations("editWine");
   const tVintage = useTranslations("vintage");
@@ -53,7 +54,7 @@ export function VintageSheet({
     setProblem(next === undefined);
     if (next === undefined) return;
     if (next === detail.year && !uncertain) {
-      onSaid(tCellar("edit.nothing"));
+      onSaid(tCellar("edit.nothing"), "note");
       return;
     }
     const outcome = await save.run(() => setBottleYear(runtime.api, bottleId, next));
@@ -74,6 +75,7 @@ export function VintageSheet({
   return (
     <Sheet
       footer={<Button busy={busy} label={t("save")} onPress={() => void submit()} />}
+      locked={busy}
       onClose={close}
       open
       subtitle={`${detail.wine.name} ${formatVintage(detail.year)}`}

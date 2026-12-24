@@ -19,6 +19,7 @@ import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";
 import { EmptyState } from "../../ui/empty-state";
 import { ListRow } from "../../ui/list-row";
+import { RollingNumber } from "../../ui/rolling-number";
 import { Section } from "../../ui/section";
 import { Eyebrow, Text, type Tone } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
@@ -52,6 +53,7 @@ import {
   wholeMoney,
   type MoneyWords,
 } from "./copy";
+import { starsNumber } from "../../i18n/stars";
 
 /**
  * INSIGHTS, the cellar in numbers, as the web's page (apps/web/src/features/stats/insights-screen.tsx): what is in
@@ -260,7 +262,7 @@ function Numbers({
             {stats.topRated.map((r, i) => (
               <Pressable
                 accessibilityHint={t("mobile.mine.insights.wineHint")}
-                accessibilityLabel={`${i + 1}. ${r.producer} ${r.wineName} ${formatVintage(r.year)}, ${p("starsOf", { stars: r.stars })}`}
+                accessibilityLabel={`${i + 1}. ${r.producer} ${r.wineName} ${formatVintage(r.year)}, ${p("starsOf", { stars: starsNumber(t, r.stars) })}`}
                 accessibilityRole="button"
                 key={r.vintageId}
                 onPress={() => openWine(r.vintageId)}
@@ -285,7 +287,7 @@ function Numbers({
                 </View>
                 <View style={styles.stars}>
                   <Text variant="small" weight="semibold">
-                    {r.stars.toFixed(1)}
+                    {starsNumber(t, r.stars)}
                   </Text>
                   <Stars score={r.stars * 2} size={14} />
                 </View>
@@ -389,7 +391,7 @@ function Value({ stats, money, t }: { stats: StatsView; money: MoneyWords; t: Tr
         style={styles.worthBlock}
       >
         <View style={styles.worth}>
-          <Text variant="display">{money.worth}</Text>
+          {money.worth ? <RollingNumber text={money.worth} /> : null}
           {money.gain ? (
             <View style={[styles.gain, { borderColor: colors[money.tone] }]}>
               <Text tone={money.tone} variant="caption" weight="semibold">
@@ -499,7 +501,7 @@ function Tile({
         accessible
         style={styles.tileText}
       >
-        <Text variant={big ? "display" : "headline"}>{value}</Text>
+        <RollingNumber text={value} variant={big ? "display" : "headline"} />
         <Text tone="ink2" variant="small">
           {label}
         </Text>

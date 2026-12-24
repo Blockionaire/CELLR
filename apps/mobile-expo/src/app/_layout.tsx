@@ -31,7 +31,7 @@ void SplashScreen.preventAutoHideAsync();
  * - signed out: only the sign-in screen, which also shows the restoring state and a configuration problem;
  * - signed in without a household yet: only onboarding;
  * - signed in with a household: the tabs (Home, Cellar, Scan, Places, Profile), and over them the scanner (a modal),
- *   adding by hand, a wine, history, the wishlist, my ratings, the taste profile, Insights and the label-reading consent;
+ *   adding by hand, a wine, history, bringing the old Wijnkelder app's cellar over, the wishlist, my ratings, the taste profile, Insights and the label-reading consent;
  *   and, only in builds with the friends area (config/env.ts, EXPO_PUBLIC_CELLR_FRIENDS), Friends and a friend's page.
  *   They are over the tabs because they are reached from Home, from Profile and from a wine, and keep the web's addresses.
  * Signing out takes every signed-in screen away with what is on it.
@@ -122,8 +122,13 @@ function Navigation({ signedIn, needsHousehold, opening }: Guards) {
             <Stack.Screen name="scan" options={{ presentation: "modal" }} />
             <Stack.Screen name="scan-batch" options={{ presentation: "modal" }} />
             <Stack.Screen name="add" options={{ ...overTabs, title: t("add.title") }} />
-            <Stack.Screen name="wine/[vintageId]" options={{ ...overTabs, title: "" }} />
+            <Stack.Screen
+              name="wine/[vintageId]"
+              // no bar over the wine: round buttons float over its stage (ui/floating.tsx), from the first frame
+              options={{ ...overTabs, title: "", headerShown: false }}
+            />
             <Stack.Screen name="history" options={{ ...overTabs, title: t("cellar.history") }} />
+            <Stack.Screen name="import" options={{ ...overTabs, title: web("import.title") }} />
             <Stack.Screen
               name="wishlist/index"
               options={{ ...overTabs, title: web("wishlist.title") }}

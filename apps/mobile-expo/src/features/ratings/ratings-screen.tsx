@@ -1,12 +1,10 @@
 import {
   filterJournal,
   formatDay,
-  formatStars,
   formatVintage,
   journalTypes,
   keptJournalType,
   ratingInsights,
-  starBand,
   topRated,
   type JournalEntry,
   type JournalSort,
@@ -29,6 +27,8 @@ import { EmptyState } from "../../ui/empty-state";
 import { Field } from "../../ui/field";
 import { MeterRow } from "../../ui/meter";
 import { Section } from "../../ui/section";
+import { SavedBanner } from "../../ui/banner";
+import { saved, type Said } from "../../ui/said";
 import { Notice } from "../../ui/states";
 import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
@@ -44,6 +44,7 @@ import { ReadScreen } from "../mine/read-screen";
 import { errorText, type Translate } from "../places/copy";
 import { starsSpoken, tastingOf, wineTitle } from "./copy";
 import { RatingInsightsCard } from "./insights-card";
+import { bandNumber, scoreNumber, starsNumber } from "../../i18n/stars";
 
 /** How many entries are drawn at first; more on request, as on the web (the journal itself is bounded too). */
 const PAGE = 30;
@@ -75,14 +76,13 @@ function Ratings({ scope }: { scope: AccountScope }) {
   const cellar = useCellarContext();
   const accessToken = useAccessToken(scope.runtime.session, scope.userId);
   const [rating, setRating] = useState<JournalEntry | null>(null);
-  const [said, setSaid] = useState<string | null>(null);
+  const [said, setSaid] = useState<Said | null>(null);
   return (
     <>
       <ReadScreen
         failed={t("mobile.mine.ratings.failed")}
         loading={t("mobile.mine.ratings.loading")}
         onRefresh={() => taste.refetch()}
-        pinned={said ? <Notice message={said} tone="ok" /> : undefined}
         read={read}
         scope={scope}
         t={t}
@@ -100,6 +100,7 @@ function Ratings({ scope }: { scope: AccountScope }) {
           />
         )}
       </ReadScreen>
+      <SavedBanner onGone={() => setSaid(null)} said={said} />
       {rating?.bottleId && cellar ? (
         <TastingSheet
           bottleId={rating.bottleId}
@@ -108,9 +109,10 @@ function Ratings({ scope }: { scope: AccountScope }) {
           onClose={() => setRating(null)}
           onSaved={(message) => {
             setRating(null);
-            setSaid(message);
+            setSaid(saved(message));
           }}
           title={`${rating.wineName} ${formatVintage(rating.year)}`}
+          type={rating.type}
           writes={cellar.writes}
         />
       ) : null}
@@ -277,7 +279,7 @@ function Summary({
   const { summary: s } = data;
   const best = topRated(data.entries, 3);
   const most = Math.max(1, ...s.distribution);
-  const average = s.average === null ? "—" : String(s.average);
+  const average = s.average === null ? "—" : starsNumber(t, s.average);
   const under =
     s.average === null ? t("ratings.noStarsYet") : t("ratings.averageOf", { count: s.scored });
   return (
@@ -289,7 +291,9 @@ function Summary({
           <Figure
             label={under}
             spoken={
-              s.average === null ? under : `${t("tasting.rated", { stars: s.average })}, ${under}`
+              s.average === null
+                ? under
+                : `${t("tasting.rated", { stars: starsNumber(t, s.average) })}, ${under}`
             }
             value={average}
           >
@@ -331,7 +335,7 @@ function Summary({
                 </Text>
               </View>
               <Text variant="small" weight="medium">
-                {formatStars(entry.score!)} ★
+                {scoreNumber(t, entry.score!)} ★
               </Text>
             </Pressable>
           ))}
@@ -346,9 +350,9 @@ function Summary({
                 <MeterRow
                   figure={String(count)}
                   key={i}
-                  label={starBand(i)}
+                  label={bandNumber(t, i)}
                   share={count / most}
-                  spoken={t("ratings.distributionRow", { stars: starBand(i), count })}
+                  spoken={t("ratings.distributionRow", { stars: bandNumber(t, i), count })}
                 />
               );
             })}
@@ -430,7 +434,7 @@ function JournalCard({
               <>
                 <Stars score={e.score} size={14} />
                 <Text variant="caption" weight="medium">
-                  {formatStars(e.score)}
+                  {scoreNumber(t, e.score)}
                 </Text>
               </>
             )}

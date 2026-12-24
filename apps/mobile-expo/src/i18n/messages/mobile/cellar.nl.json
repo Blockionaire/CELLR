@@ -1,4 +1,5 @@
 {
+  "importOld": "Haal mijn kelder uit Wijnkelder over",
   "history": "Geschiedenis",
   "loading": "Je kelder laden…",
   "loadingWine": "Deze wijn laden…",
@@ -13,7 +14,10 @@
   "favoriteMark": "Favoriet",
   "photoAlt": "Het etiket van {wine}",
   "worth": "Nu waard",
-  "starsHint": "Tik op een ster. Tik nog eens voor een halve ster.",
+  "starsHint": "Veeg omhoog of omlaag voor een halve ster meer of minder; de acties geven een tiende.",
+  "tenthMore": "Een tiende meer",
+  "tenthLess": "Een tiende minder",
+  "decimalSign": ",",
   "noStars": "Geen sterren",
   "words": "{count, plural, =0 {Geen woorden gekozen} one {# woord gekozen} other {# woorden gekozen}}",
   "ai": {

@@ -20,6 +20,9 @@ import { scanGateIn, type ScanGate } from "@/lib/scan-bulk-gate";
 import { demoOriginsIn } from "@/lib/demo-origins";
 import { getPublicEnv, type PublicEnv } from "@/lib/public-env";
 import { environmentLabelIn } from "@/lib/database-isolation";
+import { publicSiteIn, type PublicSite } from "@/lib/public-site";
+import { signupTextsIn, type SignupTexts } from "@/lib/signup-texts";
+import { turnstileSiteKeyIn } from "@/lib/turnstile-site-key";
 import { APPROVED_STAGING_DATABASE_HOSTS } from "@/lib/staging-databases";
 import { logWarn } from "./log";
 
@@ -202,6 +205,14 @@ export function getPushEnv(): PushEnv | null {
   return { publicKey, privateKey, subject };
 }
 
+/**
+ * The robot check before a code is e-mailed (docs/OPEN-SIGNUP.md): Cloudflare Turnstile's site key
+ * (CELLR_TURNSTILE_SITE_KEY), or null when there is no check. Null: nothing of Cloudflare is loaded or named anywhere, and a code is asked for without it.
+ */
+export function getTurnstileSiteKey(): string | null {
+  return turnstileSiteKeyIn(process.env);
+}
+
 /** What a scheduled job must show to run (Vercel sends it as "Authorization: Bearer …"). Null = no scheduled jobs. */
 export function getCronSecret(): string | null {
   return process.env.CRON_SECRET?.trim() || null;
@@ -362,4 +373,22 @@ export function getLegalIdentity(): LegalIdentity {
   const email = rawEmail && /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(rawEmail) ? rawEmail : null;
   const registration = clean(process.env.CELLR_LEGAL_REGISTRATION);
   return { name, email, registration, draft: !name || !email };
+}
+
+/**
+ * The public website (docs/PUBLIC-WEBSITE.md): its own address (CELLR_SITE_URL), whether search engines may index the
+ * four public pages (CELLR_PUBLIC_INDEXING=on, and only on production) and the app's page in the App Store
+ * (CELLR_APP_STORE_URL). Unset: no address is claimed, nothing is indexed and no App Store button is shown. The rule
+ * and its reasons: lib/public-site.ts, which next.config.ts also reads for the header every answer carries.
+ */
+export function getPublicSite(): PublicSite {
+  return publicSiteIn(process.env);
+}
+
+/**
+ * What the public pages say about creating an account (CELLR_SIGNUP_TEXTS: "open" and the day, or the invite-only texts). Texts
+ * only: access is the database's sign-up list, and nothing here opens or closes it (docs/OPEN-SIGNUP.md).
+ */
+export function getSignupTexts(): SignupTexts {
+  return signupTextsIn(process.env);
 }

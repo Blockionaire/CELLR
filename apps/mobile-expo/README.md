@@ -200,13 +200,13 @@ never disagree. The behaviour and the words are the web's Places (`apps/web/src/
 `new-place-sheet.tsx`, `rack-sheets.tsx`; the `racks`, `newPlace`, `placement`, `moveBottle` and `errors`
 messages); what only the app says is in `mobile/places.*.json`.
 
-| Screen                | What                                                                                                                                                                                                                                                                                           |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `places/index`        | Each place: its kind (an SF Symbol and the word), its name, "12 of 40 · 28 free" and a bar. The bottles without a place, each a tap away from the picker. Loading, empty ("Where do your bottles live?"), error, offline (the web's "You're offline") and out-of-date states; pull to refresh. |
-| `places/[id]`         | One place as a flat map: shelves top to bottom, positions left to right, numbered on both edges; a wide place scrolls sideways (30 by 30 is the largest the database allows). Or as a list, shelf by shelf, the default while VoiceOver is on. A taken spot: move the bottle, or see the wine. |
-| `places/new`          | A kind, which brings its template's shelves and positions (`DEFAULT_TEMPLATE_FOR_KIND`, the web's starting grids) and a free name ("Wine fridge 2"); then `POST /storage`.                                                                                                                     |
-| `places/edit?id=`     | The name, the kind and the size (`PATCH /storage/:id`, only what changed), and delete (`DELETE /storage/:id`).                                                                                                                                                                                 |
-| `places/move?bottle=` | The real `PlacePicker` over every place: a free spot (`PATCH /bottles/:id { action: "move" }`), or off its spot.                                                                                                                                                                               |
+| Screen                | What                                                                                                                                                                                                                                                                                                                                                                 |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `places/index`        | Each place: its kind (an SF Symbol and the word), its name, "12 of 40 · 28 free" and a bar. The bottles without a place, each a tap away from the picker. Loading, empty ("Where do your bottles live?"), error, offline (the web's "You're offline") and out-of-date states; pull to refresh.                                                                       |
+| `places/[id]`         | One place as a flat map: shelves top to bottom, positions left to right, numbered on both edges; a wide place scrolls sideways (30 by 30 is the largest the database allows). Or as a list, shelf by shelf, the default while VoiceOver is on. A taken spot: move the bottle, or see the wine. On the map a bottle is also held and dragged to another spot (below). |
+| `places/new`          | A kind, which brings its template's shelves and positions (`DEFAULT_TEMPLATE_FOR_KIND`, the web's starting grids) and a free name ("Wine fridge 2"); then `POST /storage`.                                                                                                                                                                                           |
+| `places/edit?id=`     | The name, the kind and the size (`PATCH /storage/:id`, only what changed), and delete (`DELETE /storage/:id`).                                                                                                                                                                                                                                                       |
+| `places/move?bottle=` | The real `PlacePicker` over every place: a free spot (`PATCH /bottles/:id { action: "move" }`), or off its spot.                                                                                                                                                                                                                                                     |
 
 - **Writes** (`features/places/writes.ts`, over the app's one write runner, `src/api/write-runner.ts`): one at a time (a second tap sends nothing), never resent by the app, and
   after one that went through `refreshAfterChange`. A failure says whether it may have happened (no answer, a server
@@ -225,6 +225,18 @@ messages); what only the app says is in `mobile/places.*.json`.
   tries gets the server's own sentence, translated ("Only the household's owner can delete a place.").
 - **Moving**: a spot taken meanwhile (409) is certain: the places are reloaded and the person picks another. After no
   answer, "tap the same spot again" (harmless). A bottle gone meanwhile says so.
+- **Dragging** (`features/places/drag.tsx`, `drag-page.tsx`; what a drop does, the hit test and the scrolling at the
+  edges in `drag-model.ts`): hold a bottle on a place's map for 300 ms and it lifts; its old spot shows an outline, the
+  free spots light up and the spot under the finger is marked. Let go on a free spot and it is there at once, saved with
+  the move above. Let go on another bottle and the two trade places (`{ action: "swap", with, expected }`, one step on
+  the server, refused when either is no longer where it was seen). Let go anywhere else and it goes back; nothing is
+  sent. Held and let go without dragging it was a press, and does what a tap does. When a line above the map appears or
+  goes during a drag, so that another spot lies under the finger, the bottle goes back too. A refusal puts it back with the server's reason and reads the places again; after no answer it is put back too,
+  with "it may have moved already", until the places say that it did. A bottle under "Not placed yet", above the map, is
+  dragged in the same way, to a free spot only. No bottle lifts while the phone is offline or a move is being saved,
+  and a line says why. One gesture serves the whole rack, and the lifted bottle and the mark are moved by the native
+  side, so no spot is drawn again while the finger moves. With VoiceOver the taps are the way; under Reduce Motion
+  nothing grows or glides.
 - **Nothing of the person or household before**: every Places screen is keyed by person and active household, and so
   is the tab's stack: another household or a new sign-in starts the tab again from its list. A write whose answer
   comes after that is dropped (no message, no navigation, no refresh for the next person). The cached answers are
@@ -456,16 +468,58 @@ rule is plain TypeScript in `src/scan/batch.ts`, tested in `batch.test.ts`. The 
 - **The same wine twice.** A later photo of the same wine and vintage offers **Count with photo N**; the batch never
   counts by itself. A counted photo follows the other's wine and year (a correction there applies to both) and can be
   counted separately again; leaving the first out gives it back as its own row.
-- **One place for all**, or **Not placed yet**: the bottles take the place's next free spots, and when it is full the
-  rest stay without a place (the summary says how many). Fixed once adding began.
+- **Confirming.** A photo read with confidence is **Ready**; any other is **Needs checking**, and its card always
+  says what the label reads, and what one tap on **Confirm** accepts before the tap (`quickLookOf`): the best match
+  among the household's wines only when the label does not contradict it ("1 other wine could also be it"; a label
+  without a name of its own is named by its appellation, as the server's match names it); else the
+  label as read, as a new wine, with **Is it one of these?** as the second choice when the household has wines like
+  it. A new wine the person started typing is never replaced by a match. A label without a year offers **No vintage
+  (NV)** and **Enter the year** on the card; Confirm waits for one. A reading without a usable name is never accepted
+  that way: the card names what is missing and **Check** opens the review at that field. A counted photo is ready when
+  its first photo is (it shows no reading of its own); **Count separately** needs its own look. Over the list, the
+  counts of ready, needs checking, being read and added, and the one next step, naming the button that is there on
+  that photo's card. VoiceOver hears the next step, a confirmation (and which photo opens next), the pause, a full
+  batch, the camera's notices and the summary (once, at the end of each run), each once (iOS reads no live regions);
+  a confirmation is queued after the tap's own feedback; after a confirmation on a card
+  its focus goes to the next step. Only ready photos are added; the others stay in the list and the main button says
+  so.
+- **A place for every bottle** (`scan/batch-places.ts`, no AI). Each card shows where its bottles go: a proposal by
+  default (the place where the same wine already goes, else the first place with room for all its bottles, on its
+  next free spots in reading order; never a spot twice, never more than a place's free spots), or the person's
+  choice. **Change place** offers the proposal, no place, a place (its next free spot) or an exact free spot on the
+  map or list (the spots planned for the other photos read as taken, "Photo 2"). A spot that is taken, or a place
+  that is gone, is said on the card and holds that photo until another is chosen. **Put all in…** sets the same
+  choice for every bottle not added yet, as a shortcut. The plan is computed over `GET /racks` when adding, and is
+  what the screen shows: each photo is sent with its place and first spot (`slot`); photos with an exact spot go
+  first, and so is a photo that may have been added on its spot; after each add with a place the places are read
+  again and the rest is planned over them (a bottle the server put on a spot planned for a later photo moves that
+  photo on). The free counts and spot pickers, the summary's included, leave out the spots planned for other photos;
+  an added bottle moved off its spot since frees that spot. A spot taken meanwhile (409, the server's own "spot taken"
+  message, which it gives only for a key it did not know) adds nothing and undoes the key: the next free spot of the
+  same place is proposed and the next tap sends the same key; a photo that may have been added is then no longer
+  frozen. Every other refusal of such a photo (401, 403, 404, 408, other 409s, 413, 422, 429 can come before the
+  server looks the key up) keeps it as **May have been added**: the reason and the unsure wording, no **Leave out**,
+  its wine and place unchanged, and **Look in my cellar**. A passing refusal (401, 403, 408, 413, 429) leaves it
+  ready for **Try again** with the same body and key. A refusal a retry would only meet again (404, 422, a 409 but
+  "spot taken", such as "added, and no longer in the cellar") says that the server answered but whether it was added
+  cannot be told; the photo is no longer counted as ready, and after a look in the cellar **Put this photo aside**
+  (asked first) sets that photo alone aside: not added from this batch, and counted as put aside in the summary.
 - **Saving once.** **Add N bottles** adds each photo as one `POST /bottles` with its own idempotency key, made with the
   photo and never changed (the same uuid as its `sessionItem`), its photo (`imageId`), count, price and date. A new
   wine is created once and reused by the photos counted with it. The result is per photo: **Added**, **Not added**
   (the server refused it: nothing was added; it can be corrected and tried again) or **May have been added** (no
-  answer: frozen, and **Try again** sends the same key, so it cannot add twice). A photo not read, without a wine or
-  without a decided vintage is not added and stays in the list. A missing year is never guessed.
-- **The summary** says what was added, placed and left without a place, what may have been added and what was not;
-  **Open cellar** and **End batch** end the batch and send the server its counts (`POST …/complete`, counts only, best
+  answer: frozen, and **Try again** sends the same key, so it cannot add twice). A new wine made on a try that did not
+  add is that photo's wine from then on: its wine can no longer be changed, so a second try never makes a second
+  wine. The wine sent is always the one chosen now (`effective`), for a photo counted with another too, never an id
+  kept from an earlier try. An answer to a key the server knew shows what it added the first time (`replayedDifferent`, as the single
+  scan says it), on the card and in the summary. What the button counted is what is added: the photos are fixed at
+  the press, no wine, place, count or confirmation changes while it adds, and a photo that becomes ready meanwhile
+  waits for the next press. A photo not read, without a wine or without a decided vintage is not added and stays in
+  the list. A missing year is never guessed.
+- **The summary** says what was added, placed and left without a place, what may have been added and what was not.
+  Every added bottle without a spot (the place filled meanwhile, or no place chosen) is named, "Photo 2 · Producer ·
+  Wine", with **Choose a place**: a free spot puts it there (`PATCH /bottles/:id`, `moveBottleTo`, with the batch's
+  household); a failure says why and can be tried again. **Open cellar** and **End batch** end the batch and send the server its counts (`POST …/complete`, counts only, best
   effort).
 - **Whose batch.** One person and one household: a switch of either, a sign-out, a session that ends or a refusal of
   the person drops it with its photo files (`scan/scope.ts`, the wipe list, `auth/person-recovery.ts`), also while a
@@ -672,6 +726,43 @@ My ratings; the taste profile leads to the ratings and back.
 - **Left out**: "Not buying it? Save to wishlist" after a scan (the scanner's files were being changed elsewhere), a
   scan button in the wishlist's add flow, and ways in from the Cellar tab.
 
+### Bringing the old Wijnkelder app's cellar over
+
+`/import`, from Profile → Your data and from an empty cellar (`features/import`): the web's importer on the iPhone, with
+the domain's own parser, on the web's route (`POST /api/v1/import/wijnkelder`).
+
+- **The file.** The old app is a web page on the home screen; its backup is a `.json` file that the person saves to the
+  Files app (the four steps on the first screen). It is chosen with expo-file-system's file picker, so there is no new
+  module. iOS gives the app a copy: it is moved to `<caches>/BackupImport`, a folder every wipe and every start empties,
+  read, and deleted at once, whatever comes of it. It is read a megabyte at a time and the label photos, most of its
+  size, are left out while they pass (`features/import/read.ts`), so no more than the backup without its photos is ever
+  in memory; after each megabyte the screen gets its turn. A file above 150 MB is not read; a slimmed backup above 3.5 MB (bytes, not characters; the web's limit too)
+  is not sent. That a backup is being read is kept in the same Keychain item as below: when iOS ended the app meanwhile,
+  the next visit says so. A picker that fails says so; only closing it is silent. **Not proven**: the time and memory
+  a large file takes on a real iPhone.
+- **Nothing is written before the confirm.** A dry run on the server gives the review: the counts, what was understood
+  only partly, what is left out, the scale of the old scores. The app also says what the old app has and CELLR does not
+  take: label photos, the wishlist, own drinking dates and values.
+- **Never twice without asking.** The server adds everything again for every import (register: R-IMP-1). So the app sends
+  once and never resends (only a refused token is renewed and the request sent again, as everywhere); compares the
+  backup with `GET /cellar` before the review and again right before the send, with `GET /me` before and after each
+  look, so that it is never another household's cellar; and remembers in a Keychain item
+  (`cellr.imports.<environment>`: person, household, a fingerprint, when it was sent, for how long the server may be
+  busy with it, whether an answer came) which files this phone sent. Anything found has to be ticked first.
+- **A lost answer** leads to a step without a second try: "Look in my cellar". It concludes nothing while the
+  server may still be working on it: until 75 s after the phone gave up (not after it began: a wait for a token, a
+  renewal and the upload come first), as the route may run for 60. The server can still take everything back until
+  then, so all bottles there is "look again in two minutes". After it: all there is done; a part, or opened bottles that
+  stand in the cellar as full, is said so and never offered again; only empty new places is said so and has to be ticked;
+  nothing at all may be tried again. An import may take 65 seconds here. A lost answer is also every answer that is not
+  in our server's own words: the hosting platform cuts a function off with a 504 in our own error shape, and the client
+  makes INTERNAL, "may have happened", of anything that is not (`ownErrorOf` in the domain; so for every write). The
+  time is counted on a clock that cannot be set (`features/import/marks.ts`): the phone's own is only used for a mark of
+  an earlier launch, and when it stands before the mark the whole time is waited again. Set ahead between two launches
+  it ends that wait early; the question before a second send stays.
+- **It belongs to one person and household**: a switch or sign-out starts the screen again, the household is named in the
+  request (R-NAT-7), and what comes back for the one before is dropped.
+
 ### AI consent (WP3)
 
 Stacked on the server's consent (PRs #276 and #294, `packages/domain/src/ai-consent.ts`). Only the purpose `wine`:
@@ -788,27 +879,45 @@ The production guard works in both directions, on the SHA-256 of each URL's host
 `src/config/env.test.ts` tests both directions with made-up hosts. The host is compared as DNS names it; see "Which
 environment the phone can reach", below, for what the guard does not catch.
 
-Three more variables are read by `app.config.ts` when a build is configured, and are not inlined into the bundle:
+Two more variables are read by `app.config.ts` when a build is configured, and are not inlined into the bundle:
 
-| Variable               | What                                                                                                                                                  |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `CELLR_APP_VARIANT`    | `development`, `preview` or `production` (unset). The bundle identifier is `com.blockionaire.winecellar`, with `.dev` or `.preview` for the first two |
-| `CELLR_IOS_BUNDLE_ID`  | Replaces that bundle identifier, whole                                                                                                                |
-| `CELLR_EAS_PROJECT_ID` | The EAS project id, once the app is linked to the owner's Expo account. Unset, no project id is written                                               |
+| Variable               | What                                                                                                                                                                                                |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CELLR_APP_VARIANT`    | `development`, `preview` or `production` (unset); each profile of `eas.json` sets its own. The first two add `.dev` or `.preview` to the bundle identifier                                          |
+| `CELLR_EAS_PROJECT_ID` | The EAS project id, once the app is linked to the owner's Expo account. Set in the shell that runs `eas` (it does not read `.env.local`); on EAS's own machine `EAS_BUILD_PROJECT_ID` says the same |
 
-The name people see is in one place, `src/config/app-name.json` (`APP_NAME`): `app.config.ts` uses it for the Home
-Screen and the permission prompts, and the app's own copy writes it as `{app}`. The bundle identifier, the slug
-(`winecellar`) and the URL scheme (the bundle identifier) become permanent once an App Store Connect record or an
-Expo project uses them; neither exists yet. The Keychain item (`cellr.session.<environment>`, `src/auth/token-store.ts`)
-and the install marker (`cellr-installed`) keep the proof's names: renaming either needs a migration that moves the
-stored session, or a phone that runs the proof is signed out and its old item is left behind. Renaming the cleaned
-marker (`cellr-cleaned`) only has the next launch run the cleaners once more.
+The name people see and the bundle identifier are in one place, `src/config/app-name.json`. `app.config.ts` uses the
+name (`APP_NAME`) for the Home Screen and the permission prompts, and the app's own copy writes it as `{app}`. **The
+identifier there is a placeholder** (`com.example.…`) until the owner has decided it, and no build starts with it. The
+bundle identifier, the slug (`winecellar`) and the URL scheme (the bundle identifier) become permanent once an App Store
+Connect record or an Expo project uses them; neither exists yet. The Keychain item (`cellr.session.<environment>`,
+`src/auth/token-store.ts`) and the install marker (`cellr-installed`) keep the proof's names: renaming either needs a
+migration that moves the stored session, or a phone that runs the proof is signed out and its old item is left behind.
+Renaming the cleaned marker (`cellr-cleaned`) only has the next launch run the cleaners once more.
 
-`eas.json` has three build profiles, each setting `CELLR_APP_VARIANT`, and `EXPO_PUBLIC_CELLR_FRIENDS` as `on` in
-`preview` and `off` in `production`: `development` (internal), `preview` (store,
-`EXPO_PUBLIC_CELLR_ENV=staging`) and `production` (store, `EXPO_PUBLIC_CELLR_ENV=production`). Each profile reads the
-other variables from the EAS environment of the same name. None of them has run: that needs the owner's Expo and
-Apple accounts.
+`eas.json` has three build profiles:
+
+| Profile       | For                                                                                                                                          | Environment | Friends area |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | ------------ |
+| `development` | A phone registered with Apple, without TestFlight. Not needed for build 1, and not a development client (`expo-dev-client` is not installed) | staging     | on           |
+| `preview`     | TestFlight                                                                                                                                   | staging     | on           |
+| `production`  | TestFlight and the App Store                                                                                                                 | production  | off          |
+
+Each reads the three addresses and keys (`EXPO_PUBLIC_API_BASE_URL`, `EXPO_PUBLIC_SUPABASE_URL`,
+`EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY`) from the EAS environment of its own name. None of the profiles has run: that
+needs the owner's Expo and Apple accounts, step by step in `docs/mobile/FIRST-BUILD.md`.
+
+**A build that is not ready does not start** (`src/config/build-check.ts`, called by `app.config.ts`). It names every
+variable that is missing, still a placeholder, or of the wrong environment, and never a value. Production with
+staging's hosts is refused, and so is the other way round, by the same rules the app applies when it opens. On your own
+computer the three EAS variables can only be judged once EAS has fetched them; on EAS's machine everything has to be
+there. To know before a build is spent:
+
+```bash
+npx eas-cli@latest env:exec preview "pnpm build:check preview"   # in apps/mobile-expo; builds and uploads nothing
+```
+
+Expo Go, the tests and `expo export` set no variant and need none of this.
 
 Copy [`.env.example`](.env.example) to `.env.local` in this directory and fill it in. `.env*` files are ignored by
 Git. Never put a service-role key, an `sb_secret_` key, any other server variable or a production URL in it: the
@@ -872,32 +981,33 @@ iPhone, `eas go`, builds Expo Go through EAS and needs the paid Apple membership
 
 ## Versions, and why
 
-| Package                                                                                                                    | Version                   | Why                                                                                                                                                  |
-| -------------------------------------------------------------------------------------------------------------------------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `expo`                                                                                                                     | 58.1.4 (SDK 58)           | The current stable SDK on 2026-12-18 (`docs.expo.dev/versions/latest` is v58; SDK 59 is in beta), and the one Expo Go runs.                          |
-| `react-native`, `react`                                                                                                    | 0.88.2, 19.3.0            | The versions SDK 58 is built for. `react` is the same version as the web app, so the workspace holds one copy.                                       |
-| `expo-router`                                                                                                              | 58.1.1                    | File-based routes in `src/app`, with protected routes for the signed-in / signed-out split.                                                          |
-| `expo-secure-store`                                                                                                        | 58.0.4                    | The iOS Keychain.                                                                                                                                    |
-| `expo-file-system`                                                                                                         | 58.0.18                   | The install and cleaned markers (empty files), and deleting photo files.                                                                             |
-| `expo-image-picker`                                                                                                        | 58.0.10                   | The system camera and the photo picker.                                                                                                              |
-| `expo-image-manipulator`                                                                                                   | 58.0.16                   | Shrinks a photo to the web's two JPEGs.                                                                                                              |
-| `expo-image`                                                                                                               | 58.0.19                   | Shows the photo, with caches the wipe can clear.                                                                                                     |
-| `expo-crypto`                                                                                                              | 58.0.9                    | `randomUUID` for the idempotency key (Hermes has no `crypto.randomUUID`).                                                                            |
-| `expo-constants`, `expo-linking`, `react-native-screens`, `react-native-safe-area-context`, `react-native-gesture-handler` | the versions SDK 58 names | Peer dependencies Expo Router requires. Declared here so that pnpm does not pick a newer one than Expo Go carries.                                   |
-| `@supabase/supabase-js`                                                                                                    | 2.117.3                   | The same version as the web app. Used for Supabase Auth only.                                                                                        |
-| `@tanstack/react-query`                                                                                                    | 5.104.1                   | The same version as the web app. In memory only; nothing is persisted.                                                                               |
-| `use-intl`                                                                                                                 | 4.14.9                    | Translations, with the web's ICU messages. The same version as the web's `next-intl`. MIT.                                                           |
-| `@formatjs/intl-pluralrules`                                                                                               | 8.0.0                     | `Intl.PluralRules` for English and Dutch, installed only where the engine lacks it (Hermes). MIT.                                                    |
-| `expo-font`, `expo-splash-screen`                                                                                          | 58.0.12, 58.0.15          | Loads the fonts and keeps the splash screen up until they are there. MIT.                                                                            |
-| `@expo-google-fonts/geist`, `@expo-google-fonts/instrument-serif`                                                          | 0.4.2, 0.4.1              | The web's typefaces as TTF files (iOS cannot load the web's WOFF2). Code MIT, fonts SIL Open Font License 1.1.                                       |
-| `expo-symbols`                                                                                                             | 58.0.5                    | SF Symbols, the system's own icons. MIT.                                                                                                             |
-| `expo-localization`                                                                                                        | 58.0.5                    | The phone's languages and time zone. MIT.                                                                                                            |
-| `expo-network`                                                                                                             | 58.0.6                    | Whether the phone is online, for the offline banner. MIT.                                                                                            |
-| `react-native-svg`                                                                                                         | 15.16.0                   | The web's bottle (`ui/bottle.tsx`) and soft radial light (`ui/glow.tsx`), drawn with the web's own paths. The version SDK 58 names; in Expo Go. MIT. |
-| `expo-linear-gradient`                                                                                                     | 58.0.4                    | The deep-wine gradient of the Tonight card. The version SDK 58 names; in Expo Go. MIT.                                                               |
-| `expo-web-browser`                                                                                                         | 58.1.0                    | Opens web pages (privacy, terms, support) in an in-app browser. MIT.                                                                                 |
-| `vitest`                                                                                                                   | 5.0.3                     | The same test runner and version as the rest of the repository. See "Checks" for why not Expo's Jest preset.                                         |
-| `typescript`, `eslint`                                                                                                     | 6.0.3, 9.39.5             | The same versions as the rest of the workspace.                                                                                                      |
+| Package                                                                                                                    | Version                   | Why                                                                                                                                                                                   |
+| -------------------------------------------------------------------------------------------------------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `expo`                                                                                                                     | 58.1.4 (SDK 58)           | The current stable SDK on 2026-12-18 (`docs.expo.dev/versions/latest` is v58; SDK 59 is in beta), and the one Expo Go runs.                                                           |
+| `react-native`, `react`                                                                                                    | 0.88.2, 19.3.0            | The versions SDK 58 is built for. `react` is the same version as the web app, so the workspace holds one copy.                                                                        |
+| `expo-router`                                                                                                              | 58.1.1                    | File-based routes in `src/app`, with protected routes for the signed-in / signed-out split.                                                                                           |
+| `expo-secure-store`                                                                                                        | 58.0.4                    | The iOS Keychain.                                                                                                                                                                     |
+| `expo-file-system`                                                                                                         | 58.0.18                   | The install and cleaned markers (empty files), and deleting photo files.                                                                                                              |
+| `expo-image-picker`                                                                                                        | 58.0.10                   | The system camera and the photo picker.                                                                                                                                               |
+| `expo-image-manipulator`                                                                                                   | 58.0.16                   | Shrinks a photo to the web's two JPEGs.                                                                                                                                               |
+| `expo-image`                                                                                                               | 58.0.19                   | Shows the photo, with caches the wipe can clear.                                                                                                                                      |
+| `expo-crypto`                                                                                                              | 58.0.9                    | `randomUUID` for the idempotency key (Hermes has no `crypto.randomUUID`).                                                                                                             |
+| `expo-constants`, `expo-linking`, `react-native-screens`, `react-native-safe-area-context`, `react-native-gesture-handler` | the versions SDK 58 names | Peer dependencies Expo Router requires. Declared here so that pnpm does not pick a newer one than Expo Go carries.                                                                    |
+| `@supabase/supabase-js`                                                                                                    | 2.117.3                   | The same version as the web app. Used for Supabase Auth only.                                                                                                                         |
+| `@tanstack/react-query`                                                                                                    | 5.104.1                   | The same version as the web app. In memory only; nothing is persisted.                                                                                                                |
+| `use-intl`                                                                                                                 | 4.14.9                    | Translations, with the web's ICU messages. The same version as the web's `next-intl`. MIT.                                                                                            |
+| `@formatjs/intl-pluralrules`                                                                                               | 8.0.0                     | `Intl.PluralRules` for English and Dutch, installed only where the engine lacks it (Hermes). MIT.                                                                                     |
+| `expo-font`, `expo-splash-screen`                                                                                          | 58.0.12, 58.0.15          | Loads the fonts and keeps the splash screen up until they are there. MIT.                                                                                                             |
+| `@expo-google-fonts/geist`, `@expo-google-fonts/instrument-serif`                                                          | 0.4.2, 0.4.1              | The web's typefaces as TTF files (iOS cannot load the web's WOFF2). Code MIT, fonts SIL Open Font License 1.1.                                                                        |
+| `expo-symbols`                                                                                                             | 58.0.5                    | SF Symbols, the system's own icons. MIT.                                                                                                                                              |
+| `expo-localization`                                                                                                        | 58.0.5                    | The phone's languages and time zone. MIT.                                                                                                                                             |
+| `expo-network`                                                                                                             | 58.0.6                    | Whether the phone is online, for the offline banner. MIT.                                                                                                                             |
+| `react-native-svg`                                                                                                         | 15.16.0                   | The web's bottle (`ui/bottle.tsx`) and soft radial light (`ui/glow.tsx`), drawn with the web's own paths. The version SDK 58 names; in Expo Go. MIT.                                  |
+| `react-native-webview`                                                                                                     | 14.0.1                    | The robot check before a sign-in code (`ui/robot-check-view.tsx`), and nothing else: a lint rule keeps every other file from importing it. The version SDK 58 names; in Expo Go. MIT. |
+| `expo-linear-gradient`                                                                                                     | 58.0.4                    | The deep-wine gradient of the Tonight card. The version SDK 58 names; in Expo Go. MIT.                                                                                                |
+| `expo-web-browser`                                                                                                         | 58.1.0                    | Opens web pages (privacy, terms, support) in an in-app browser. MIT.                                                                                                                  |
+| `vitest`                                                                                                                   | 5.0.3                     | The same test runner and version as the rest of the repository. See "Checks" for why not Expo's Jest preset.                                                                          |
+| `typescript`, `eslint`                                                                                                     | 6.0.3, 9.39.5             | The same versions as the rest of the workspace.                                                                                                                                       |
 
 All versions are exact, as everywhere in this repository. `pnpm --filter @cellr/mobile-expo doctor` (`expo install
 --check`) says whether they still match the SDK.
@@ -988,7 +1098,7 @@ The tests cover the token store, the single-flight renewal, sign-out and what it
 | Scan                        | `scan/flow.test.ts`: the photo and its small copy go to `POST /scans` with the bearer, as their own bytes with a declared length; a failed read (network or file) keeps the photo; a cancelled camera, a camera error or a photo taken while the session changed hands sends nothing. `api/multipart.test.ts`: the body through the installed `expo/fetch` and a standard multipart parser. `device/camera.test.ts`: the two JPEGs, the original deleted, every file deleted when a copy fails or a wipe ran meanwhile. `api/scan.test.ts`, `residue.test.ts`: the upload is bound to the session generation of before the file reads; A's photo, read slowly while A signs out and B signs in, is never sent. `scan/flow.test.ts`: a scan left while its files are read sends nothing; after an answer that may have reached the server the photo is read again only on confirmation.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | One bottle after a retry    | `scan/flow.test.ts`: the debug switch drops the add's answer after the server did it; the retry sends the same key and there is one bottle; also several lost answers, an unreadable success, a request that never left, a lost wine creation, another wine picked after an uncertain attempt (the first add's wine shown), a double tap; leaving during a save keeps the key, discarding sends no `POST /bottles`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | Placement                   | `scan/flow.test.ts`: `PATCH /bottles/:id`, never `/smart-cellar`; a lost move answer, then the same move again; a spot taken meanwhile. The cellar is told about a save and a placement, also a slow placement that lands after Done, and not after the session changed hands.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| Places                      | `features/places/model.test.ts`: the map of a place (900 spots without a search per spot), shelves as runs, the templates' sizes, free names, the checks before a create or a change, the bottles a smaller size leaves without a spot, only the changed fields sent. `writes.test.ts`: one write at a time, never resent, refreshed once after it went through, dropped after a sign-out or when its screen went away; what a failed move, create or delete means. `copy.test.ts`: the spot labels and the server's refusals in English and Dutch from the real catalogue. `api/places.test.ts`: the routes and bodies the server's schemas accept, `DELETE` with the bearer. `residue.test.ts`: nothing of A's places after a sign-out or a household switch; A's create landing after B signed in shows and refreshes nothing; a member's delete refused.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Places                      | `features/places/model.test.ts`: the map of a place (900 spots without a search per spot), shelves as runs, the templates' sizes, free names, the checks before a create or a change, the bottles a smaller size leaves without a spot, only the changed fields sent. `writes.test.ts`: one write at a time, never resent, refreshed once after it went through, dropped after a sign-out or when its screen went away; what a failed move, create or delete means. `copy.test.ts`: the spot labels and the server's refusals in English and Dutch from the real catalogue. `api/places.test.ts`: the routes and bodies the server's schemas accept, `DELETE` with the bearer. `residue.test.ts`: nothing of A's places after a sign-out or a household switch; A's create landing after B signed in shows and refreshes nothing; a member's delete refused. `drag-model.test.ts`: the spot under a finger, scrolling at the edges, what letting go does, and the place as it is shown before the server has answered. `rack-drag.test.ts`: a whole hold, drag and release over a rack of plain numbers, also when the rack moves or goes away under the finger. `drag-wiring.test.ts` reads from the source what keeps the hold apart from scrolling, tapping and VoiceOver.                                                                                                                                                                                                                                                                                                                       |
 | Home and onboarding         | `features/home/model.test.ts`: what Home shows by the web's rules (the bottles to open, tonight's bottle not listed twice, the bottle to rate, attention, an empty cellar) and its words in English and Dutch from the real catalogue. `features/onboarding/household.test.ts`: a household made once after a lost answer, a retry that never reached the server sent once, nothing sent when the check fails, a double tap, a wrong, expired or used-up code, someone who already belongs (the code not spent), a lost join that used the last use, a household made but not opened yet. `steps.test.ts`: the order of the steps and the checks before sending. `residue.test.ts`: nothing of A's Home or reminders after a sign-out or a household switch; a household made by N whose answer comes after N signed out and B signed in stores nothing.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | Adding a bottle (WP5)       | `scan/flow.test.ts`: the draft carries its household; a switch drops it with its key and files, also during the camera, an upload waiting for its token, an upload on its way and a save on its way (no bottle in either household); a draft of another household is never saved; the consent gate (needed: nothing sent, then read after consent; a scan discarded while it asks sends nothing); a label without its kind but with Chardonnay saved as white; a contradicted match not chosen; edited fields and vintage. `scan/review.test.ts`: the web's statuses, the grape's suggestion and its mark, the field sources and conflicts, the vintage's source. `scan/scope.test.ts`. `features/add/search.test.ts`: the pause, cancelled and stale answers, the one-minute cache without records, a 429 with and without the server's time, offline and errors, the own-list fallback. `manual.test.ts`: quantity, price, date and spot sent; a new wine created once; one key across retries and other choices; a 409 certain; a screen gone lands nowhere. `details.test.ts`, `copy.test.ts` (English and Dutch, the real catalogue), `api/client.test.ts` (`retryAfterSeconds`). `residue.test.ts`: a household switch drops A's scan, also with an upload or a save on its way; an add by hand landing after B signed in lands nowhere.                                                                                                                                                                                                                                                      |
 | Profile                     | `features/account/model.test.ts`: what deleting does to each household (the server's rule), leaving, the checks, a lost create or join found again, the legal addresses from the configured origin. `writes.test.ts`: a household made or joined but refused when made active (429) is only made active again, never made twice or a code spent twice; a lost create found in `GET /me`, one that never left sent again once; a removal, leave or delete that went through and whose settling failed only settles on the retry, a lost one answered 404 is done, a first 404 is not. `delete-account.test.ts`: over the real session manager, deleted wipes everything and writes the marker back, the marker goes before the request, a refusal wipes nothing and puts the markers back (the next launch is signed in; a sign-out begun meanwhile keeps them away), a lost answer is checked by one renewal (refused: wiped; works: still there; offline: said so), never resent. `copy.test.ts`: every key the Profile screens use, in English and Dutch; the 409 names the households. `api/households.test.ts`: the routes and bodies the server's schemas accept, `PUT` and `DELETE` with a body through the client. `residue.test.ts`: another household leaves no answer of the one before; deleting the active one makes another active; a deleted account leaves nothing for B; a lost answer after the deletion is never resent and ends signed out; one that never reached the server leaves the person signed in; the only owner of a shared household is refused, the household named. |
@@ -1034,7 +1144,9 @@ R-NAT-4), resuming an add interrupted by closing the app (R-NAT-5) and linking t
 
 - **Store readiness (WP9)**: the icon (light, dark, tinted) and the splash glass are generated by `pnpm icons`
   (`scripts/generate-icons.mjs`, into `assets/`; never edit them by hand). The camera text in English and Dutch, the
-  privacy manifest and export compliance are in `app.config.ts`. Store texts, App Privacy and age-rating answers,
+  privacy manifest and export compliance are in `app.config.ts`, held by `src/config/store-config.test.ts` and
+  `src/config/privacy-manifest.test.ts` (a new native package, or a new file in `src/api`, fails there until it has been
+  looked at). The first build: `docs/mobile/FIRST-BUILD.md` and `docs/mobile/BUILD-1-TEST.md`. Store texts, App Privacy and age-rating answers,
   review notes, the screenshot plan and the release gates: `docs/mobile/STORE-SUBMISSION.md`.
 - **Remember a failed cleaner across a restart: done** (`src/auth/session.ts`, rule 8; `src/auth/cleanup-record.ts`).
   Every wipe takes a second empty marker, `cellr-cleaned`, away before it starts (a sign-out already when it begins)
@@ -1117,6 +1229,26 @@ in), once in light and once in dark mode.
     text size (Settings › Accessibility › Display & Text Size) nothing is cut off and every button can still be hit.
 11. **Nothing left behind.** With a place open, sign out (Profile). Sign in as B: Places shows only B's places, and
     the tab starts on its list. Once WP8 lets you switch households, the Places tab starts again on the list of the new household.
+12. **Drag.** On a place's map, hold a bottle for a moment: a tap in the hand, it grows and stands above the finger, its
+    old spot shows an outline and the free spots light up. Slide over the spots: the one under the finger gets a ring.
+    Let go on a free one: a light tap, it settles there; go back and open the place again: it is still there, and on
+    the web too. Let go beside the rack, and once on its own spot after dragging around: it glides back. Hold one
+    and let go without moving: it settles back and its menu opens, as after a tap.
+13. **Swap.** Drag a bottle onto another one: they trade places, and a banner at the foot of the page names both.
+14. **Drag at the edges.** In a place wider and taller than the screen (30 by 30 if you can), drag to each of the four
+    edges and wait: the rack or the page scrolls along, the ring stays under the finger, and letting go lands on the
+    ringed spot. Everything stays smooth.
+15. **Drag against the rest.** Scroll the page and a wide rack with a finger that starts on a bottle; rest a finger on
+    an empty spot for a second and then scroll; swipe back from the left edge; pull to refresh; tap a bottle shortly:
+    each does what it did before, and no bottle lifts.
+16. **Not placed yet.** Drag a bottle from the row above the map to a free spot: it leaves the row. Onto a taken spot: it
+    goes back, "A bottle without a place can only go to a free spot."
+17. **Refused.** With the place open on the phone, put a bottle on a free spot on the web, then drag another one there on
+    the phone: it goes back, "That spot was just taken…", and the map shows the new bottle. In airplane mode a held
+    bottle does not lift, a line says why, and its menu stays closed. With the scanner's **Drop the next write's answer** on: the bottle goes
+    back, "it may have moved already", and the map shows where it is after a moment.
+18. **Reduce Motion and VoiceOver.** With Reduce Motion on, nothing grows or glides. With VoiceOver on, the map (choose
+    **Map**) reads each spot, a double tap on a bottle offers **Move**, and nothing speaks of dragging above the map.
 
 Write down per step: worked or not, and anything unexpected.
 
@@ -1141,7 +1273,7 @@ with at least three wines, one with two bottles in a place, and one wine from th
    Then **a bottle out without opening it**: **Open a bottle**, **Remove it from the cellar instead**, choose **Gave away**,
    confirm, close: History shows it as given away, the page does not ask how it was. Put it back from History. Do it once more
    with **Drop the next write's answer** on and tap the button again: it says that the first try went through.
-5. **How was it?** Tap **How was it?** for the opened bottle: give three and a half stars, a word and a note, save.
+5. **How was it?** Tap **How was it?** for the opened bottle: slide across the stars to 4.2 (a light tick on every tenth, a firmer one on each whole star), or tap four stars and press + twice; add a word and a note, save. The wine page shows 4.2.
    The note shows on the page and the score in History. Open it again and remove it (tap twice).
 6. **Favourite and edit.** Tap the heart (top right): it fills, and the list marks the wine. Tap **Edit**, change the
    region, save: the page shows it. For a catalogue wine there is no Edit, and the page says why.
@@ -1198,6 +1330,13 @@ code under Profile. Do it once in English and once in Dutch, once in light and o
 7. **VoiceOver and text size.** With VoiceOver on, the tick box reads its state, the choice reads "Start one,
    selected"; at the largest text size nothing is cut off and every button can be hit.
 8. **Nothing left behind.** Sign out, sign in as B: Home shows only B's household; nothing of A's or N's.
+9. **How Home moves.** With at least two wines ready to drink: **Something else** a few times, also quickly: the words
+   slide in, the bottle comes down on its foot with a light tap in the hand, the shadow gathers, and the two buttons do
+   not move. A bottle picture is there at once, not first the drawn bottle. Scroll slowly down and up, and pull down:
+   the bottle leans a little and stands straight again at the top. Open a wine and come back: the bottle does not fade
+   in again. Flick "Time to open" and "Recently added": each comes to rest with a bottle in line with the page, and the
+   last one can be seen whole. Tap the bottle itself: its page opens. Then with Reduce Motion on: nothing slides, falls
+   or leans. With VoiceOver on, **Something else** says the new wine's name, and the bottle is not a stop of its own.
 
 ### Device test: Adding a bottle (WP5)
 
@@ -1360,6 +1499,23 @@ and account B in another household. Once in English and once in Dutch, once in l
    through the months. At the largest text size nothing is cut off.
 10. **Nothing left behind.** Sign out, sign in as B: none of A's wishes, ratings, answers or figures.
 
+### Device test: Bringing the old app's cellar over
+
+Not done yet. With a test household and an invented backup, never someone's real one:
+
+1. In the old app on the home screen: Instellingen → Back-up → "Back-up opslaan". Note exactly what iOS shows, how the
+   file gets into the Files app, and whether the old app can be used again after that. Correct the steps on the import
+   screen (`mobile.import.step*`) where they differ.
+2. Profile → Your data → "Bring your cellar over". The picker shows the file; closing it changes nothing.
+3. Choose a photo saved as a file, a text file, another `.json`: each says what is wrong.
+4. Choose the backup, then one with label photos near the limit (140 to 150 MB): it is read without the app closing,
+   the spinner keeps turning and **Back** answers meanwhile. Note how long it takes. One above 150 MB says that it is
+   too large.
+5. The review matches the old app's numbers. Change the score scale. Confirm: the cellar, places and History are filled.
+6. The same file again: it says so and asks for the tick.
+7. Airplane mode right after the confirm: "We didn't hear back"; "Look in my cellar" tells what happened.
+8. VoiceOver and the largest text size on every step.
+
 ### Device test: AI consent (WP3)
 
 Not run yet. The same set-up (Expo Go, a **non-production** environment where #294 is deployed). You need two test
@@ -1409,8 +1565,16 @@ year. Do it once in English and once in Dutch, and once with VoiceOver on.
 4. **Correct and count.** On the second photo of the same wine, **Count with photo 1**: photo 1 shows 2 bottles.
    **Check and correct** on the label without a year: give one, or NV. On the wine it does not know: check the fields.
    On photo 1, set 3 bottles and a price. **Leave out** the photo that is not a label.
-5. **Place.** Choose the place. **Add 5 bottles** (3 + 1 + 1). Each row shows **Added**; the summary says 5 bottles of
-   3 wines, how many were placed and how many have no place yet. **Open cellar**: they are there, once.
+5. **Confirm and place.** The list says how many are ready and which photo needs a look next; the main button counts
+   only ready bottles. **Check**, then **Confirm** each photo that needs a look: the next one opens. Each card shows a
+   proposed place and spot, never one spot twice; photos of the same wine are proposed side by side. On one photo,
+   **Change place** → tap a free spot; on another, **No place**. Try **Put all in…** and set it back. **Add 5
+   bottles** (3 + 1 + 1). Each row shows **Added**; the summary says 5 bottles of 3 wines, how many were placed and
+   names the bottle without a place: **Choose a place**, tap a spot: "Placed". **Open cellar**: they are there, once,
+   on the spots shown.
+   - **The owner's case** (24 December): a place with exactly 2 free spots, and 3 bottles scanned. The third card
+     says the place is full for one bottle. Add all: the summary names that bottle with **Choose a place**; free a
+     spot from the web, open the picker again, and place it.
 6. **Lost answers** (development build; the switch **Drop the next write's answer** is in the single scanner and
    holds for the next write of any screen). In a new batch, add photo A and wait for "Found" (that also started the
    batch). Close, open Scan, arm the switch, **Go on with your batch**, add photo B: "Answer not received", then its

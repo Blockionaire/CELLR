@@ -27,7 +27,8 @@ export function EditSheet({
   detail: VintageDetail;
   writes: CellarWrites;
   onClose: () => void;
-  onSaved: (message: string) => void;
+  /** A real save, or "note" for an outcome that changed nothing (a Notice in the page, not the banner). */
+  onSaved: (message: string, kind?: "note") => void;
 }) {
   const t = useTranslations("editWine");
   const tAdd = useTranslations("addBottle");
@@ -55,7 +56,7 @@ export function EditSheet({
     }
     setProblem(null);
     if (checked.patch === null) {
-      onSaved(tCellar("edit.nothing"));
+      onSaved(tCellar("edit.nothing"), "note");
       return;
     }
     const { patch } = checked;
@@ -66,6 +67,7 @@ export function EditSheet({
   return (
     <Sheet
       footer={<Button busy={busy} label={t("save")} onPress={() => void submit()} />}
+      locked={busy}
       onClose={onClose}
       open
       subtitle={wine.name}

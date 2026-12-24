@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, type InputHTMLAttributes, type ReactNode } from "react";
+import { SIGN_IN_CODE_EXAMPLE, SIGN_IN_CODE_FIELD_LENGTH } from "@cellr/domain";
 import { cn } from "./cn";
 
 export interface FieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, "id"> {
@@ -71,16 +72,17 @@ export function Field({
   );
 }
 
-/** The 6-digit sign-in code: one field so iOS/Android can autofill it from the email. */
+/** The sign-in code: one field so iOS/Android can autofill it from the email. */
 export function CodeField(
   props: Omit<FieldProps, "inputMode" | "autoComplete" | "maxLength" | "type">,
 ) {
   return (
     <Field
+      placeholder={SIGN_IN_CODE_EXAMPLE}
       {...props}
       inputMode="numeric"
       autoComplete="one-time-code"
-      maxLength={7}
+      maxLength={SIGN_IN_CODE_FIELD_LENGTH}
       inputClassName={cn(
         "text-center font-medium tracking-[0.5em] text-headline tnum",
         props.inputClassName,

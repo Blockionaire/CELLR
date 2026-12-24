@@ -1,5 +1,6 @@
 import { BlockSchema, ContentReportSchema } from "@cellr/domain";
 import { describe, expect, it, vi } from "vitest";
+import { platformAnswer } from "../test/fakes";
 import { friendsApp } from "../test/friends-app";
 import { ApiError, type ApiClient } from "./client";
 import { isHouseholdWrite } from "./household-header";
@@ -61,16 +62,20 @@ describe("blocking and reporting: the web's routes, in bodies the server's schem
     await expect(fetchBlocks(answering(failed).api)).rejects.toBe(failed);
   });
 
-  // What the real client makes of the web's 404 page: no error body, so INTERNAL with the status.
-  it("a server older than the routes is not ready either, and that is a definite no too", async () => {
-    const { api, network } = friendsApp();
-    network.mockImplementation(
+  // What the real client makes of the web's 404 page and of the hosting platform's own 404: INTERNAL with the status.
+  it.each([
+    [
+      "a page",
       async () =>
         new Response("<!DOCTYPE html><title>404</title>", {
           status: 404,
           headers: { "content-type": "text/html" },
         }),
-    );
+    ],
+    ["the platform's JSON", async () => platformAnswer(404)],
+  ])("a server older than the routes (%s) is not ready, a definite no too", async (_, page) => {
+    const { api, network } = friendsApp();
+    network.mockImplementation(page);
     expect(await api.get("/blocks").catch((e: unknown) => e)).toMatchObject({
       code: "INTERNAL",
       status: 404,
