@@ -250,6 +250,14 @@ const FORMAT_ML: Record<string, number> = {
   methusalem: 6000,
 };
 
+// What CELLR keeps at most (the database's own limits).
+const MAX_NOTE = 2000;
+const MAX_SHOP = 120;
+const MAX_PRODUCER = 120;
+const MAX_NAME = 160;
+const MAX_REGION = 120;
+const MAX_APPELLATION = 160;
+
 const MAX_UNIT = 30; // the biggest rack the app draws, either way
 const MAX_PER_WINE = 200;
 const FLOOR_YEAR = 1800;
@@ -314,6 +322,7 @@ export const IMPORT_WARNINGS = [
   "quantity-capped",
   "rack-too-big",
   "spot-taken",
+  "text-cut",
 ] as const;
 export type ImportWarning = (typeof IMPORT_WARNINGS)[number];
 
@@ -449,6 +458,10 @@ export interface PlanOptions {
   scoreScale?: ScoreScale | undefined;
 }
 
+/** The first `max` characters, without half an emoji at the end. */
+const firstPart = (value: string, max: number): string =>
+  value.length <= max ? value : value.slice(0, max).replace(/[\uD800-\uDBFF]$/, "");
+
 export function planWijnkelderImport(
   backup: WijnkelderBackup,
   options: PlanOptions = {},
@@ -469,6 +482,16 @@ export function planWijnkelderImport(
       skipped.push({ what, reason, example });
   };
 
+  /** Text that fits; when it did not, that is said, with whose it was. */
+  const cut = new Set<string>();
+  const fitted = (value: string, max: number, whose: string): string | null => {
+    if (value.length > max && !cut.has(whose)) {
+      cut.add(whose);
+      warn("text-cut", whose);
+    }
+    return firstPart(value, max) || null;
+  };
+
   // Scores from everywhere in the file decide the scale (unless it was given).
   const allScores = [
     ...backup.flessen.map((f) => num(f.score)),
@@ -479,10 +502,11 @@ export function planWijnkelderImport(
 
   /** Facts about a wine, from a bottle record or from the snapshot an old note or history entry kept. */
   const factsOf = (r: Record<string, unknown>, label: string): WineFacts | null => {
-    const name = text(r.naam);
-    if (name === "") return null;
-    let producer = text(r.producent);
-    if (producer === "") {
+    const whole = text(r.naam);
+    const name = fitted(whole, MAX_NAME, firstPart(whole, MAX_NAME));
+    if (name === null) return null;
+    let producer = fitted(text(r.producent), MAX_PRODUCER, name);
+    if (producer === null) {
       producer = "Unknown producer";
       warn("producer-missing", name);
     }
@@ -504,8 +528,8 @@ export function planWijnkelderImport(
       producer,
       type: type ?? "red",
       countryCode,
-      region: text(r.regio) || null,
-      appellation: text(r.appellatie) || null,
+      region: fitted(text(r.regio), MAX_REGION, name),
+      appellation: fitted(text(r.appellatie), MAX_APPELLATION, name),
       year,
     };
   };
@@ -624,6 +648,8 @@ export function planWijnkelderImport(
       if (priceRaw >= 0 && priceRaw <= 1_000_000) priceCents = Math.round(priceRaw * 100);
       else warn("price-invalid", `${facts.name}: ${String(f.aankoopPrijs)}`);
     }
+    const purchasedFrom = fitted(text(f.leverancier), MAX_SHOP, facts.name);
+    const notes = fitted(text(f.notitie), MAX_NOTE, facts.name);
     const purchasedAt = isoDay(f.aankoopDatum);
     if (text(f.aankoopDatum) !== "" && purchasedAt === null)
       warn("date-invalid", `${facts.name}: ${text(f.aankoopDatum)}`);
@@ -659,8 +685,8 @@ export function planWijnkelderImport(
         formatMl,
         priceCents,
         purchasedAt,
-        purchasedFrom: text(f.leverancier) || null,
-        notes: text(f.notitie) || null,
+        purchasedFrom,
+        notes,
         unitKey: spot?.unitKey ?? null,
         row: spot?.row ?? null,
         col: spot?.col ?? null,
@@ -757,7 +783,7 @@ export function planWijnkelderImport(
       year,
       bottleKey,
       score,
-      note: note === "" ? null : note.slice(0, 2000),
+      note: fitted(note, MAX_NOTE, wine.name),
       tastedAt: `${day ?? "2000-01-01"}T12:00:00.000Z`,
     });
   }

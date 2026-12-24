@@ -14,9 +14,11 @@
 -- - The file's hash says "this very backup": in the same household with another key (another phone, another member, the
 --   file chosen again) it is refused with who and when, and goes in only when the person says so. They say so by naming
 --   the import they were shown (p_seen), so an import that landed since is shown first, never doubled silently.
--- - Imports into one household take their turn (an advisory lock until the end of the transaction).
+-- - Imports into one household take their turn (an advisory lock until the end of the transaction), at most 20 in 24
+--   hours: far more than moving house takes, and a bound on what calling the function directly can fill.
 -- - Kept: the hash (SHA-256 of what is imported, made by the server), counts, the person and the time. Nothing of the
---   backup itself. It goes with the household, and with the account of the person who imported.
+--   backup itself. It goes with the household. When the person who imported deletes their account only who it was goes
+--   (null from then on), so a household that stays still knows the file.
 -- Waiting for a table lock is bounded: a busy table aborts the step cleanly, to be retried.
 set local lock_timeout = '5s';
 
@@ -24,7 +26,8 @@ create table private.wijnkelder_imports (
   household_id uuid        not null references public.households on delete cascade,
   key          uuid        not null,
   file_hash    text        not null check (file_hash ~ '^[0-9a-f]{64}$'),
-  imported_by  uuid        not null references auth.users on delete cascade,
+  -- null once their account is deleted: the bottles stay in the household, and so does what is known of the file
+  imported_by  uuid        references auth.users on delete set null,
   -- whole numbers only (private.scan_counts_ok, 20261210000060); null only inside the transaction that claims the key
   counts       jsonb       check (counts is null or private.scan_counts_ok(counts)),
   created_at   timestamptz not null default now(),
@@ -35,10 +38,11 @@ create index wijnkelder_imports_person_idx on private.wijnkelder_imports (import
 alter table private.wijnkelder_imports enable row level security;
 revoke all on private.wijnkelder_imports from public, anon, authenticated, service_role;
 
--- What a member may know of an import: its key, when, whether it was their own (never who else), and the counts.
+-- What a member may know of an import: its key, when, whether it was their own (never who else; not theirs when that
+-- person's account is gone), and the counts.
 create function private.wijnkelder_import_said(r private.wijnkelder_imports) returns jsonb
   language sql stable security definer set search_path = '' as $$
-  select pg_catalog.jsonb_build_object('key', r.key, 'at', r.created_at, 'mine', r.imported_by = auth.uid(),
+  select pg_catalog.jsonb_build_object('key', r.key, 'at', r.created_at, 'mine', coalesce(r.imported_by = auth.uid(), false),
                                        'counts', r.counts)
 $$;
 
@@ -63,6 +67,11 @@ begin
    order by created_at desc, key limit 1;
   if found and r.key is distinct from p_seen then
     return pg_catalog.jsonb_build_object('status', 'same_file', 'import', private.wijnkelder_import_said(r));
+  end if;
+  -- A generous end to it, counted under the lock and after the answers that add nothing.
+  if (select count(*) from private.wijnkelder_imports
+       where household_id = p_household and created_at > pg_catalog.clock_timestamp() - interval '24 hours') >= 20 then
+    raise exception 'too_many_imports' using errcode = '54000';
   end if;
   -- the time after the lock: of two imports that waited for each other the later one is the newest
   insert into private.wijnkelder_imports (household_id, key, file_hash, imported_by, created_at)
@@ -126,10 +135,12 @@ end $$;
 --    "values":[{"vintage_id","my_value_cents"}]}
 -- A wish that is on the list already stays as it is, and an own value that was given already is not replaced.
 -- Answers {"status":"added"|"replayed"|"same_file"|"mismatch","import":{"key","at","mine","counts"}}; only "added" wrote
--- anything. Any error undoes the whole call, the claim included.
+-- anything. Any error undoes the whole call, the claim included; too_many_imports (54000) is the 21st in 24 hours.
 --
--- statement_timeout: PostgREST applies a function's own setting to the call. The API's default (8 seconds) is enough for
--- the largest import the app allows (supabase/tests/99_wijnkelder_import_once.test.sql measures it); this is for a slow day.
+-- statement_timeout: only for a call through the API, where PostgREST sets a function's own timeout before it runs it
+-- (Postgres itself would not apply it to a statement already under way). scripts/real-stack-smoke.mjs shows that on the
+-- real stack. The API's default (8 seconds) is enough for the largest import the app allows
+-- (supabase/tests/99_wijnkelder_import_once.test.sql measures it); this is for a slow day.
 create function public.import_wijnkelder_once(p_household uuid, p_key uuid, p_file_hash text, p_seen uuid, p_plan jsonb)
   returns jsonb language plpgsql volatile security invoker set search_path = '' set statement_timeout = '45s' as $$
 declare

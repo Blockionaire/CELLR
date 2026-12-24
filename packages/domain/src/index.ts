@@ -13,6 +13,7 @@ export * from "./drink-window";
 export * from "./pairing";
 export * from "./tonight";
 export * from "./wijnkelder-import";
+export * from "./import-overlap";
 export * from "./image";
 export * from "./scan";
 export * from "./scan-provenance";

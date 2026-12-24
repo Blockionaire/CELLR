@@ -1050,6 +1050,7 @@
       "noPrice": "Er is geen prijs met een betrouwbare bron gevonden.",
       "beingAsked": "Dit wordt al opgezocht. Kijk over een minuut nog eens.",
       "importUneven": "De import klopte niet helemaal en is daarom teruggedraaid.",
+      "importsToday": "Er is vandaag al veel naar deze kelder overgehaald. Morgen kun je weer meer overhalen.",
       "notAllowed": "Dat mag niet.",
       "notReady": "Dit onderdeel is nog niet helemaal klaar. Probeer het later opnieuw.",
       "notSwitchedOn": "Dit staat nog niet aan.",
@@ -1611,6 +1612,11 @@
       "twice": "Er wordt niets vervangen: wat hier nog staat, staat er dan twee keer.",
       "accept": "Voeg alles nog een keer toe"
     },
+    "here": {
+      "title": "Dit staat hier misschien al",
+      "already": "{already, plural, one {# fles} other {# flessen}} van de {count, plural, one {# fles} other {# flessen}} in dit bestand {already, plural, one {staat} other {staan}} al in je kelder.",
+      "accept": "Voeg toch alles toe"
+    },
     "safeAgain": "Valt de verbinding weg, druk dan opnieuw op de knop. Er komt niets dubbel binnen.",
     "onlyOnce": "Doe dit één keer. Nogmaals doen zou alles een tweede keer toevoegen.",
     "doneTitle": "Je kelder staat hier",
@@ -1627,7 +1633,8 @@
       "format-unknown": "{count, plural, one {# flesformaat} other {# flesformaten}} herkenden we niet, zoals “{example}”. Ze tellen als 75 cl.",
       "quantity-capped": "{count, plural, one {# wijn heeft} other {# wijnen hebben}} een enorm aantal flessen, zoals {example}. Er komen maximaal 200 per wijn over.",
       "rack-too-big": "{count, plural, one {# rek is} other {# rekken zijn}} groter dan het grootste dat we kunnen tekenen, zoals {example}. De flessen die niet passen hebben nog geen plek.",
-      "spot-taken": "{count, plural, one {# fles deelde} other {# flessen deelden}} een plek, zoals {example}. Ze namen de eerstvolgende vrije."
+      "spot-taken": "{count, plural, one {# fles deelde} other {# flessen deelden}} een plek, zoals {example}. Ze namen de eerstvolgende vrije.",
+      "text-cut": "{count, plural, one {# wijn heeft} other {# wijnen hebben}} een tekst die te lang is voor ons, zoals {example}. We bewaren het eerste deel."
     },
     "skipped": {
       "bottle-no-name": "Een fles zonder naam is weggelaten.",

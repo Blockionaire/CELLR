@@ -101,6 +101,8 @@ export const KNOWN_MESSAGES = {
   "No price with a trustworthy source was found.": "noPrice",
   "This is already being looked up. Look again in a minute.": "beingAsked",
   "The import came out uneven, so it was taken back.": "importUneven",
+  "A lot has been brought into this cellar today. You can bring over more tomorrow.":
+    "importsToday",
   "Not allowed.": "notAllowed",
   "Tick the box to let CELLR use your photo.": "consentRequired",
   "Sending photos isn't available right now.": "photosUnavailable",

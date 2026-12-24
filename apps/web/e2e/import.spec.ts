@@ -249,6 +249,14 @@ test.describe("bringing a cellar over from Wijnkelder", () => {
     await confirm.click();
     await expect(page.getByRole("heading", { name: "Your cellar is here" })).toBeVisible();
     expect(await bottles()).toBe(18);
+
+    // A cellar brought over before imports were kept: the server knows nothing of it, its bottles tell.
+    await sql("delete from private.wijnkelder_imports where household_id = $1", [householdId]);
+    await page.goto("/profile/import");
+    await upload(page, JSON.stringify(BACKUP));
+    await expect(page.getByRole("heading", { name: "This may be here already" })).toBeVisible();
+    await expect(page.getByText(/6 bottles out of the 6 bottles in this file are/)).toBeVisible();
+    await expect(confirm).toBeDisabled();
   });
 
   test("it is yours alone: another household sees none of it, and strangers are turned away", async ({
