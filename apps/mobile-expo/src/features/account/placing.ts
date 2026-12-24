@@ -73,7 +73,7 @@ export class Placing {
     const zoom =
       this.at.zoom < 1 ? 1 - give(1 - this.at.zoom, 0, 0.5) : give(this.at.zoom, MAX_ZOOM, 1);
     const reach = this.reach(Math.max(1, zoom));
-    return { x: give(x, reach.x, this.frame), y: give(y, reach.y, this.frame), zoom };
+    return { x: give(x, reach.x, this.frame / 3), y: give(y, reach.y, this.frame / 3), zoom };
   }
 
   /** The fingers let go: within the limits again. The new place, to go to. */

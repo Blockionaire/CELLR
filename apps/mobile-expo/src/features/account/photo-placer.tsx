@@ -9,6 +9,7 @@ import {
   useSimultaneousGestures,
 } from "react-native-gesture-handler";
 import type { SquareCrop } from "../../device/camera";
+import { useAnnounce } from "../../ui/announce";
 import { Button } from "../../ui/button";
 import { Icon, type IconProps } from "../../ui/icon";
 import { useReducedMotion } from "../../ui/motion";
@@ -120,6 +121,7 @@ export function PhotoPlacer({
 }) {
   const styles = useStyles();
   const t = useText();
+  useAnnounce(t("avatar.placeHint")); // it came by itself, after the camera
   const reduced = useReducedMotion();
   const { width } = useWindowDimensions();
   const [frame] = useState(() => Math.min(FRAME, width - spacing.gutter * 4));
