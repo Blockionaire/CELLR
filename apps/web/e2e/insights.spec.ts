@@ -351,7 +351,8 @@ test.describe("a wine's profile", () => {
     );
     expect(kept).toHaveLength(1);
 
-    // The day it was in the reader's own time zone, and the day from which it may be asked again; no button until then.
+    // The day it was in the reader's own time zone, and a day from which it may be asked again: the first that begins
+    // nowhere on earth (14 hours ahead of UTC) before the two weeks are over. No button until then.
     const lookedUp = new Date(kept[0]!.at);
     const own = await page.evaluate(
       (ms) =>
@@ -365,7 +366,9 @@ test.describe("a wine's profile", () => {
       month: "short",
       year: "numeric",
       timeZone: "UTC",
-    }).format(lookedUp.getTime() + 14 * 86_400_000);
+    }).format(
+      Math.ceil((lookedUp.getTime() + (14 * 24 + 14) * 3_600_000) / 86_400_000) * 86_400_000,
+    );
     const lookUp = page.getByRole("button", { name: /Look up (the value|again)/ });
     const saidSo = async () => {
       await expect(missed).toContainText(`Looked up on ${own}`);

@@ -903,15 +903,12 @@ const DAY_MS = 86_400_000;
 /** The first place on earth where a day begins is this much ahead of UTC. */
 const FIRST_DAWN_MS = 14 * 3_600_000;
 
-/** Whether a lookup without a price is less than PRICE_MISS_WAIT_DAYS ago, to the minute. */
-export const missWaits = (missedAt: string, now: Date): boolean =>
-  now.getTime() - Date.parse(missedAt) < PRICE_MISS_WAIT_DAYS * DAY_MS;
-
 /**
  * From which day a new value may be looked up (the start of that day in UTC, so `formatDay` names it everywhere the
- * same), or null when that may happen now: a month after the last value, and PRICE_MISS_WAIT_DAYS after a lookup that
- * found none, whichever is later. The wait ends when the day named begins for the first person on earth: whoever comes
- * back on that day finds the button, whatever their time zone. So a wait can be up to a day and a half shorter.
+ * same), or null when that may happen now: VALUATION_INTERVAL_DAYS after the last value, and PRICE_MISS_WAIT_DAYS after a
+ * lookup that found none, whichever is later. The wait itself is exact, never shorter: each lookup costs money. Only the
+ * day it names is rounded, up: the first one that begins nowhere on earth before the wait is over. So whoever comes back
+ * on that day finds the button, whatever their time zone, and often it is there a day earlier.
  */
 export function nextValuationAt(
   lastValuedAt: string | null,
@@ -924,8 +921,8 @@ export function nextValuationAt(
     after(lastValuedAt, VALUATION_INTERVAL_DAYS),
     after(missedAt, PRICE_MISS_WAIT_DAYS),
   );
-  const day = Math.floor(next / DAY_MS) * DAY_MS;
-  return day - FIRST_DAWN_MS > now.getTime() ? new Date(day).toISOString() : null;
+  if (next <= now.getTime()) return null;
+  return new Date(Math.ceil((next + FIRST_DAWN_MS) / DAY_MS) * DAY_MS).toISOString();
 }
 
 export const midCents = (v: Pick<Valuation, "lowCents" | "highCents">) =>
@@ -954,7 +951,7 @@ export interface VintageInsightView {
 
 /**
  * A look-up of the value. `automatic`: a client does it by itself, nobody tapped; the server then waits after any
- * look-up without a price (`missWaits`). Without it, also from a client of before this existed, it is a person's own tap.
+ * look-up without a price. Without it, also from a client of before this existed, it is a person's own tap.
  */
 export const LookUpValueSchema = z.object({ automatic: z.boolean().default(false) });
 export type LookUpValue = z.input<typeof LookUpValueSchema>;

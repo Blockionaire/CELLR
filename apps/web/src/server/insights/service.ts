@@ -4,7 +4,6 @@ import {
   checkOrigin,
   checkValuation,
   mergeInsight,
-  missWaits,
   nextValuationAt,
   profileUpgrade,
   profileLanguage,
@@ -627,8 +626,7 @@ export function createInsightsService(deps: InsightsDeps) {
         const missed = standingMiss(kept, question, last);
         const end = nextValuationAt(standing(history), now())
           ? ("value" as const)
-          : nextValuationAt(null, now(), missed?.lookedUpAt ?? null) ||
-              (automatic && kept && missWaits(kept.lookedUpAt, now()))
+          : nextValuationAt(null, now(), (automatic ? kept : missed)?.lookedUpAt ?? null)
             ? ("miss" as const)
             : null;
         return { last, end };

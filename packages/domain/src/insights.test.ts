@@ -6,7 +6,6 @@ import {
   InsightOutputSchema,
   mergeInsight,
   myValueText,
-  missWaits,
   nextValuationAt,
   PROFILE_VERSION,
   profileAction,
@@ -553,7 +552,7 @@ describe("what a bottle is worth, with sources", () => {
   it("can be looked up again a month after the last time", () => {
     const now = new Date("2026-10-18T12:00:00Z");
     expect(nextValuationAt(null, now)).toBeNull();
-    expect(nextValuationAt("2026-10-01T12:00:00Z", now)).toBe("2026-10-31T00:00:00.000Z");
+    expect(nextValuationAt("2026-10-01T12:00:00Z", now)).toBe("2026-11-02T00:00:00.000Z");
     expect(nextValuationAt("2026-09-01T12:00:00Z", now)).toBeNull();
   });
   it("names the years of other vintages, and their price in whole units", () => {
@@ -564,26 +563,34 @@ describe("what a bottle is worth, with sources", () => {
   });
   it("two weeks after a lookup that found nothing; the later of the two waits counts", () => {
     const now = new Date("2026-10-18T12:00:00Z");
-    expect(nextValuationAt(null, now, "2026-10-10T12:00:00Z")).toBe("2026-10-24T00:00:00.000Z");
+    expect(nextValuationAt(null, now, "2026-10-10T12:00:00Z")).toBe("2026-10-26T00:00:00.000Z");
     expect(nextValuationAt(null, now, "2026-10-04T12:00:00Z")).toBeNull();
     expect(nextValuationAt("2026-09-01T12:00:00Z", now, "2026-10-10T12:00:00Z")).toBe(
-      "2026-10-24T00:00:00.000Z",
+      "2026-10-26T00:00:00.000Z",
     );
     expect(nextValuationAt("2026-10-01T12:00:00Z", now, "2026-08-01T12:00:00Z")).toBe(
-      "2026-10-31T00:00:00.000Z",
+      "2026-11-02T00:00:00.000Z",
     );
   });
-  it("the day it names has begun for nobody yet, and on it everybody may", () => {
-    const missed = "2026-10-10T12:00:00Z";
-    const at = (now: string) => nextValuationAt(null, new Date(now), missed);
-    // the first place where 24 October begins is 14 hours ahead of UTC
-    expect(at("2026-10-23T09:59:59Z")).toBe("2026-10-24T00:00:00.000Z");
-    expect(at("2026-10-23T10:00:00Z")).toBeNull();
+  it("neither wait is a second shorter than it says, so nothing is paid for early", () => {
+    const value = (now: string) => nextValuationAt("2026-10-01T12:00:00Z", new Date(now));
+    expect(value("2026-10-31T11:59:59Z")).not.toBeNull();
+    expect(value("2026-10-31T12:00:00Z")).toBeNull();
+    const miss = (now: string) => nextValuationAt(null, new Date(now), "2026-10-10T12:00:00Z");
+    expect(miss("2026-10-24T11:59:59Z")).not.toBeNull();
+    expect(miss("2026-10-24T12:00:00Z")).toBeNull();
   });
-  it("what is looked up without a tap waits the two weeks in full", () => {
-    const missed = "2026-10-10T12:00:00Z";
-    expect(missWaits(missed, new Date("2026-10-24T11:59:00Z"))).toBe(true);
-    expect(missWaits(missed, new Date("2026-10-24T12:00:00Z"))).toBe(false);
+  it("on the day it names everybody may: it begins nowhere before the wait is over", () => {
+    const hour = 3_600_000;
+    for (let h = 0; h < 48; h++) {
+      const at = Date.parse("2026-10-01T00:00:00Z") + h * hour;
+      const over = at + 30 * 24 * hour;
+      const day = nextValuationAt(new Date(at).toISOString(), new Date(over - 1))!;
+      // the first place where a day begins is 14 hours ahead of UTC
+      const dawn = Date.parse(day) - 14 * hour;
+      expect(dawn).toBeGreaterThanOrEqual(over);
+      expect(dawn).toBeLessThan(over + 24 * hour);
+    }
   });
 });
 

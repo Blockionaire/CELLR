@@ -500,7 +500,7 @@ describe("what a bottle is worth", () => {
     await expect(recent.service.valuate("v1")).rejects.toMatchObject({ code: "CONFLICT" });
     expect(recent.llm.generateObject).not.toHaveBeenCalled();
     const view = await recent.service.get("v1");
-    expect(view).toMatchObject({ valuation: null, nextValuationAt: "2026-12-24T00:00:00.000Z" });
+    expect(view).toMatchObject({ valuation: null, nextValuationAt: "2026-12-25T00:00:00.000Z" });
     expect(view.priceMiss).toEqual({ lookedUpAt: "2026-12-10T00:00:00Z", otherVintages: null });
     const old = setup(missed("2026-12-01T00:00:00Z"), answer(["https://shop.example/w"]));
     await old.service.valuate("v1");
