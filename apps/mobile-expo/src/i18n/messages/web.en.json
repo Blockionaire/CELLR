@@ -760,7 +760,7 @@
   },
   "import": {
     "title": "Bring your cellar over",
-    "subtitle": "From the Wijnkelder app, with your bottles, spots, ratings and notes.",
+    "subtitle": "From the Wijnkelder app, with your bottles, spots, ratings, notes and wishlist.",
     "step1": "In the Wijnkelder app, open its settings and make a backup. You get a small file.",
     "step2": "Choose that file here. First we only read it, and show you what would come over.",
     "step3": "Happy with it? Confirm, and your cellar is here in a moment.",
@@ -777,6 +777,8 @@
     "countPlaces": "Racks",
     "countTastings": "Ratings and notes",
     "countFavorites": "Favourites",
+    "countWishes": "Wishlist",
+    "countValues": "Your own values",
     "unplaced": "{count, plural, one {# bottle has no spot yet} other {# bottles have no spot yet}}. You can place {count, plural, one {it} other {them}} later.",
     "scaleQuestion": "What were your old scores out of?",
     "scaleLabel": "Score scale",
@@ -784,6 +786,8 @@
     "scaleHint": "We worked it out from your scores. Change it if we got it wrong; everything becomes half stars.",
     "warningsTitle": "Worth knowing",
     "skippedTitle": "Left out",
+    "notOverTitle": "Stays behind",
+    "notOver": "Label photos, classifications and alcohol percentages don’t come over.",
     "confirm": "Bring it all over",
     "nothingToBring": "There is nothing to bring over",
     "chooseOther": "Choose another file",
@@ -798,6 +802,9 @@
     "onlyOnce": "Do this once. Doing it again would add everything a second time.",
     "doneTitle": "Your cellar is here",
     "doneBody": "{bottles, plural, one {# bottle} other {# bottles}} now in your cellar, {opened, plural, =0 {none} other {# more}} already opened, with {tastings, plural, =0 {no ratings} one {# rating or note} other {# ratings and notes}}.",
+    "doneWishes": "{count, plural, one {# wine} other {# wines}} came onto your wishlist.",
+    "doneValues": "{count, plural, one {# value of your own} other {# values of your own}} came along.",
+    "doneKept": "{count, plural, one {# wish or value was} other {# wishes or values were}} here already and stayed as {count, plural, one {it was} other {they were}}.",
     "tastingsSkipped": "Your ratings and notes are waiting for one more database step before they can be kept. Everything else came over. The setup guide, “Updating the database”, shows what to do.",
     "openCellar": "Open my cellar",
     "warning": {
@@ -810,7 +817,10 @@
       "format-unknown": "{count, plural, one {# bottle size} other {# bottle sizes}} we didn’t recognise, like “{example}”. They count as 75 cl.",
       "quantity-capped": "{count, plural, one {# wine has} other {# wines have}} an enormous number of bottles, like {example}. At most 200 per wine come over.",
       "rack-too-big": "{count, plural, one {# rack is} other {# racks are}} bigger than the biggest we can draw, like {example}. The bottles that don’t fit have no spot yet.",
-      "spot-taken": "{count, plural, one {# bottle shared} other {# bottles shared}} a spot, like {example}. They took the next free one."
+      "spot-taken": "{count, plural, one {# bottle shared} other {# bottles shared}} a spot, like {example}. They took the next free one.",
+      "currency-differs": "{count, plural, one {# amount is} other {# amounts are}} in {example}, and this cellar counts in another currency. Prices you paid stay in {example}; your own values and wishlist prices go into the notes. Nothing is converted.",
+      "value-differs": "{count, plural, one {# vintage has} other {# vintages have}} more than one value of your own, like {example}. We keep the highest one of a normal bottle.",
+      "text-cut": "{count, plural, one {# wine has} other {# wines have}} a text that is too long for us, like {example}. We keep the first part."
     },
     "skipped": {
       "bottle-no-name": "A bottle without a name was left out.",
@@ -821,7 +831,10 @@
       "note-no-content": "A note without a score or words was left out.",
       "history-no-name": "A history entry without a wine name was left out.",
       "history-unknown-bottle": "A history entry about a bottle that isn’t in the backup was left out ({example}).",
-      "history-no-content": "A history entry without details was left out."
+      "history-no-content": "A history entry without details was left out.",
+      "wish-no-name": "A wine without a name on your wishlist was left out.",
+      "wish-not-yet": "Your wishlist can’t come over yet. It stays in the Wijnkelder app.",
+      "value-not-yet": "The values you gave your bottles can’t come over yet. They stay in the Wijnkelder app."
     }
   },
   "insights": {

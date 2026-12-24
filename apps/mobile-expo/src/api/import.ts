@@ -1,5 +1,6 @@
 import type {
   CellarItem,
+  ImportLanguage,
   ImportOutcome,
   ImportStatus,
   ScoreScale,
@@ -29,6 +30,8 @@ export const importWijnkelder = (
     backup: WijnkelderBackup;
     dryRun: boolean;
     scoreScale: ScoreScale | null;
+    /** What the lines the import adds to notes are written in: they are kept as text. */
+    language: ImportLanguage;
     /** This import's own key, and the earlier import the person chose to add to; only for a server that keeps them. */
     once?: { key: string; again: string | null } | null;
   },
@@ -39,6 +42,7 @@ export const importWijnkelder = (
     {
       backup: input.backup,
       dryRun: input.dryRun,
+      language: input.language,
       ...(input.scoreScale === null ? {} : { scoreScale: input.scoreScale }),
       ...(input.once ? { idempotencyKey: input.once.key } : {}),
       ...(input.once?.again ? { again: input.once.again } : {}),

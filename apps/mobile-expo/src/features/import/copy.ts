@@ -1,4 +1,4 @@
-import type { ImportReport } from "@cellr/domain";
+import { skippedCode, type ImportOutcome, type ImportReport } from "@cellr/domain";
 import { ApiError } from "../../api/client";
 import { clockTime } from "../add/copy";
 import { errorText, type Translate } from "../places/copy";
@@ -87,4 +87,23 @@ export const warningTexts = (t: Translate, report: ImportReport): string[] =>
   report.warnings.map((w) => t(`import.warning.${w.code}`, { count: w.count, example: w.example }));
 
 export const skippedTexts = (t: Translate, report: ImportReport): string[] =>
-  report.skipped.map((s) => t(`import.skipped.${s.what}-${s.reason}`, { example: s.example }));
+  report.skipped.map((s) => t(`import.skipped.${skippedCode(s)}`, { example: s.example }));
+
+/** What never comes over; a server from before wishes and own values came along leaves those behind as well. */
+export const notOverTexts = (t: Translate, report: ImportReport): string[] => [
+  t("import.notOver"),
+  ...(report.counts.wishes === undefined ? [t("mobile.import.notOverOlder")] : []),
+];
+
+/** After the import: the wishes and own values that came in, and those that were here already and stayed. */
+export function extrasText(t: Translate, { report, written }: ImportOutcome): string | null {
+  if (!written) return null;
+  const { wishes = 0, values = 0 } = written;
+  const kept = (report.counts.wishes ?? 0) + (report.counts.values ?? 0) - wishes - values;
+  const lines = [
+    wishes > 0 ? t("import.doneWishes", { count: wishes }) : "",
+    values > 0 ? t("import.doneValues", { count: values }) : "",
+    kept > 0 ? t("import.doneKept", { count: kept }) : "",
+  ];
+  return lines.filter(Boolean).join(" ") || null;
+}

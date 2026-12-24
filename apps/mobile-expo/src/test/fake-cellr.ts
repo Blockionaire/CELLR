@@ -11,6 +11,7 @@ import {
   buildStats,
   buildTasteProfile,
   planWijnkelderImport,
+  withoutExtras,
   slotsFor,
   summarizeJournal,
   type AddWish,
@@ -1177,8 +1178,9 @@ export function fakeCellr() {
       return jsonResponse(201, answer);
     }
     if (method === "POST" && path === "/import/wijnkelder") {
-      const { backup, dryRun, scoreScale, idempotencyKey, again } = body as ImportRequest;
-      const plan = planWijnkelderImport(backup, { scoreScale });
+      const { backup, dryRun, scoreScale, language, idempotencyKey, again } = body as ImportRequest;
+      const whole = planWijnkelderImport(backup, { scoreScale, language });
+      const plan = h.imports ? whole : withoutExtras(whole);
       const file = JSON.stringify(backup);
       const tell = ({ file: _, by, ...kept }: FakeImport) => ({ ...kept, mine: by === userId });
       const before = h.imports?.findLast((i) => i.file === file) ?? null;
@@ -1234,6 +1236,8 @@ export function fakeCellr() {
         opened: counts.bottlesOpened,
         tastings: counts.tastings,
         favorites: counts.favorites,
+        wishes: plan.wishes.length,
+        values: plan.values.length,
       };
       h.imports?.push({
         key: idempotencyKey ?? id("import"),

@@ -408,6 +408,19 @@ export const IMPORT_WARNINGS = [
 ] as const;
 export type ImportWarning = (typeof IMPORT_WARNINGS)[number];
 
+/** What could not be used at all, and why. `not-yet`: this server's database cannot keep them (`withoutExtras`). */
+type Skipped =
+  | { what: "bottle" | "note" | "history"; reason: "no-name" | "unknown-bottle" | "no-content" }
+  | { what: "wish"; reason: "no-name" | "not-yet" }
+  | { what: "value"; reason: "not-yet" };
+type CodeOf<S> = S extends { what: infer W extends string; reason: infer R extends string }
+  ? `${W}-${R}`
+  : never;
+export type SkippedCode = CodeOf<Skipped>;
+/** Under this name the clients keep the sentence that says it. */
+export const skippedCode = ({ what, reason }: Skipped): SkippedCode =>
+  `${what}-${reason}` as SkippedCode;
+
 export interface ImportReport {
   scoreScale: ScoreScale | null;
   counts: {
@@ -424,13 +437,7 @@ export interface ImportReport {
   };
   /** What was understood only partly, with how often and one example. */
   warnings: Array<{ code: ImportWarning; count: number; example: string }>;
-  /** What could not be used at all, and why. */
-  skipped: Array<{
-    what: "bottle" | "note" | "history" | "wish" | "value";
-    /** `not-yet`: this server cannot keep them until its database step has run (`withoutExtras`). */
-    reason: "no-name" | "unknown-bottle" | "no-content" | "not-yet";
-    example: string;
-  }>;
+  skipped: Array<Skipped & { example: string }>;
 }
 
 export interface ImportPlan {
@@ -570,13 +577,9 @@ export function planWijnkelderImport(
     else warnings.set(code, { count: 1, example });
   };
   const skipped: ImportReport["skipped"] = [];
-  const skip = (
-    what: ImportReport["skipped"][number]["what"],
-    reason: ImportReport["skipped"][number]["reason"],
-    example: string,
-  ) => {
+  const skip = (what: Skipped["what"], reason: Skipped["reason"], example: string) => {
     if (!skipped.some((s) => s.what === what && s.reason === reason))
-      skipped.push({ what, reason, example });
+      skipped.push({ what, reason, example } as ImportReport["skipped"][number]);
   };
 
   const words = WORDS[options.language ?? "en"];
@@ -834,14 +837,14 @@ export function planWijnkelderImport(
 
     for (let i = 0; i < quantity; i++) {
       let spot: { unitKey: string; row: number; col: number } | null = null;
-      if (unit) {
+      // Without an exact spot in the old app it gets none here either: its rack goes in the note, never a made-up spot.
+      if (unit && wanted) {
         const occupied = taken.get(unit.key)!;
         const free = (r: number, c: number) =>
           r <= unit.rows && c <= unit.cols && !occupied.some((o) => o.row === r && o.col === c);
-        if (i === 0 && wanted && free(wanted.row, wanted.col))
-          spot = { unitKey: unit.key, ...wanted };
+        if (i === 0 && free(wanted.row, wanted.col)) spot = { unitKey: unit.key, ...wanted };
         else {
-          if (i === 0 && wanted)
+          if (i === 0)
             warn("spot-taken", `${facts.name}: ${unit.label} ${wanted.row}/${wanted.col}`);
           const [next] = nextFreeSlots({ rows: unit.rows, cols: unit.cols }, occupied, 1);
           if (next) spot = { unitKey: unit.key, row: next.row, col: next.col };
@@ -1050,8 +1053,6 @@ export function withoutExtras(plan: ImportPlan): ImportPlan {
   if (wishes.length + values.length === 0) return plan;
   const here = new Set([...plan.bottles, ...plan.tastings].map((x) => x.wineKey));
   const nameOf = (key: string) => plan.wines.find((w) => w.key === key)?.name ?? "";
-  const behind = (what: "wish" | "value", all: ReadonlyArray<{ wineKey: string }>) =>
-    all.slice(0, 1).map((x) => ({ what, reason: "not-yet" as const, example: nameOf(x.wineKey) }));
   return {
     ...plan,
     wines: plan.wines.filter((w) => w.favorite || here.has(w.key)),
@@ -1060,7 +1061,19 @@ export function withoutExtras(plan: ImportPlan): ImportPlan {
     report: {
       ...report,
       counts: { ...report.counts, wishes: 0, values: 0 },
-      skipped: [...report.skipped, ...behind("wish", wishes), ...behind("value", values)],
+      skipped: [
+        ...report.skipped,
+        ...wishes.slice(0, 1).map((w) => ({
+          what: "wish" as const,
+          reason: "not-yet" as const,
+          example: nameOf(w.wineKey),
+        })),
+        ...values.slice(0, 1).map((v) => ({
+          what: "value" as const,
+          reason: "not-yet" as const,
+          example: nameOf(v.wineKey),
+        })),
+      ],
     },
   };
 }

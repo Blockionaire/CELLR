@@ -24,6 +24,10 @@ const BACKUP = {
       leverancier: "Wijnhandel Smit",
       favoriet: true,
       notitie: "Cadeau",
+      huidigeWaarde: 60,
+      druiven: ["Merlot"],
+      drinkVanaf: 2025,
+      drinkTot: 2032,
       locatie: { kelder: "Kelder", rek: "1", rij: 2, vak: 3 },
       // The old app kept label photos inside the backup; the browser must not send them.
       foto: `data:image/jpeg;base64,${"A".repeat(120_000)}`,
@@ -66,6 +70,16 @@ const BACKUP = {
     { flesId: "gone", datum: "2025-12-24", score: 4, tekst: "" },
     { flesId: "nobody", datum: "2025-01-01", score: 3, tekst: "?" },
   ],
+  wenslijst: [
+    {
+      naam: "Barolo Bedacht",
+      producent: "Cantina Finta",
+      kleur: "rood",
+      prijs: 45,
+      notitie: "Tip",
+    },
+  ],
+  instellingen: { valuta: "EUR" },
 };
 
 const upload = (page: import("@playwright/test").Page, content: string, name = "backup.json") =>
@@ -106,6 +120,8 @@ test.describe("bringing a cellar over from Wijnkelder", () => {
     await expect(count("Racks")).toHaveText("2");
     await expect(count("Ratings and notes")).toHaveText("2");
     await expect(count("Favourites")).toHaveText("1");
+    await expect(count("Wishlist")).toHaveText("1");
+    await expect(count("Your own values")).toHaveText("1");
     // What could not be understood is said, not hidden.
     await expect(
       page.getByText(/1 wine has a country we didn’t recognise, like “Atlantis”/),
@@ -128,7 +144,30 @@ test.describe("bringing a cellar over from Wijnkelder", () => {
         /6 bottles now in your cellar, 3 more already opened, with 2 ratings and notes/,
       ),
     ).toBeVisible();
+    await expect(
+      page.getByText(/1 wine came onto your wishlist\. 1 value of your own/),
+    ).toBeVisible();
     await page.screenshot({ path: shot(`import-done-${project()}`) });
+
+    // The wishlist and the own value, and what has no field of its own as lines in the bottle's note.
+    expect(
+      await sql(
+        `select w.name, i.year, i.note, i.max_price_cents from public.wishlist_items i
+           join public.wines w on w.id = i.wine_id where i.household_id = $1`,
+        [householdId],
+      ),
+    ).toEqual([{ name: "Barolo Bedacht", year: null, note: "Tip", max_price_cents: 4500 }]);
+    expect(
+      await sql("select my_value_cents from public.vintage_insights where household_id = $1", [
+        householdId,
+      ]),
+    ).toEqual([{ my_value_cents: 6000 }]);
+    expect(
+      await sql(
+        "select distinct notes from public.bottles where household_id = $1 and purchase_price_cents = 4850 and status = 'in_cellar'",
+        [householdId],
+      ),
+    ).toEqual([{ notes: "Cadeau\nGrapes: Merlot\nMy drinking window: 2025–2032" }]);
 
     // Everything is where the old app had it.
     const { call } = await apiClient(request, email);

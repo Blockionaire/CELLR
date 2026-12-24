@@ -1,4 +1,9 @@
-import { IMPORT_WARNINGS, type ImportReport } from "@cellr/domain";
+import {
+  IMPORT_WARNINGS,
+  type ImportOutcome,
+  type ImportReport,
+  type SkippedCode,
+} from "@cellr/domain";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createTranslator, type IntlError } from "use-intl/core";
@@ -10,8 +15,10 @@ import { LOCALES, type Locale } from "../../i18n/locale";
 import type { Translate } from "../places/copy";
 import {
   cautionLines,
+  extrasText,
   importErrorText,
   lookText,
+  notOverTexts,
   problemText,
   skippedTexts,
   warningTexts,
@@ -114,19 +121,56 @@ describe("what the import says", () => {
     expect(problemText(en, { kind: "failed", error: new SignedOutError() }, "en")).toBeNull();
   });
 
+  it("says which wishes and own values came in, and which were here already", () => {
+    type Extras = { wishes?: number; values?: number };
+    const outcome = (counts: Extras, written: Extras | null) =>
+      ({ committed: true, report: { counts }, written }) as unknown as ImportOutcome;
+    const both = { wishes: 3, values: 1 };
+    expect(extrasText(en, outcome(both, both))).toBe(
+      "3 wines came onto your wishlist. 1 value of your own came along.",
+    );
+    expect(extrasText(nl, outcome(both, { wishes: 2, values: 0 }))).toBe(
+      "2 wijnen op je verlanglijst gezet. 2 wensen of waardes stonden hier al en bleven zoals ze waren.",
+    );
+    // nothing of the kind in the file, a server from before, and a dry run
+    expect(extrasText(en, outcome({ wishes: 0, values: 0 }, { wishes: 0, values: 0 }))).toBeNull();
+    expect(extrasText(en, outcome({}, {}))).toBeNull();
+    expect(extrasText(en, outcome(both, null))).toBeNull();
+  });
+
+  it("a server from before leaves the wishlist and own values behind too, and that is said", () => {
+    const report = (counts: object) => ({ counts }) as unknown as ImportReport;
+    expect(notOverTexts(en, report({ wishes: 0, values: 0 }))).toHaveLength(1);
+    expect(notOverTexts(nl, report({}))).toEqual([
+      catalog.nl.import.notOver,
+      expect.stringContaining("verlanglijst"),
+    ]);
+  });
+
   it.each(LOCALES)("words every warning and everything left out (%s)", (locale) => {
+    const codes: Record<SkippedCode, true> = {
+      "bottle-no-name": true,
+      "bottle-unknown-bottle": true,
+      "bottle-no-content": true,
+      "note-no-name": true,
+      "note-unknown-bottle": true,
+      "note-no-content": true,
+      "history-no-name": true,
+      "history-unknown-bottle": true,
+      "history-no-content": true,
+      "wish-no-name": true,
+      "wish-not-yet": true,
+      "value-not-yet": true,
+    };
     const report = {
       warnings: IMPORT_WARNINGS.map((code) => ({ code, count: 2, example: "Fictief" })),
-      skipped: (["bottle", "note", "history"] as const).flatMap((what) =>
-        (["no-name", "unknown-bottle", "no-content"] as const).map((reason) => ({
-          what,
-          reason,
-          example: "Fictief",
-        })),
-      ),
+      skipped: Object.keys(codes).map((code) => {
+        const [, what, reason] = /^(\w+)-(.+)$/.exec(code)!;
+        return { what, reason, example: "Fictief" };
+      }),
     } as unknown as ImportReport;
     expect(warningTexts(translator(locale), report)).toHaveLength(IMPORT_WARNINGS.length);
-    expect(skippedTexts(translator(locale), report)).toHaveLength(9);
+    expect(skippedTexts(translator(locale), report)).toHaveLength(12);
   });
 
   it("every key the screen uses exists in both languages", () => {

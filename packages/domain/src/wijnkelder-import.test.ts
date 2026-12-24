@@ -432,6 +432,24 @@ describe("what CELLR has no field for", () => {
     expect(note({ kelder: "Kelder", rek: "1", rij: 1, vak: 1 })).toBeNull(); // it has its spot
   });
 
+  it("a bottle without an exact spot never takes one in a rack that others do have spots in", () => {
+    const plan = planWijnkelderImport(
+      backup({
+        flessen: [
+          fles({ id: "a", locatie: { kelder: "Kelder", rek: "1", rij: null, vak: null } }),
+          fles({ id: "b", naam: "B", aantal: 1 }),
+        ],
+      }),
+    );
+    expect(plan.bottles.map((b) => [b.row, b.col])).toEqual([
+      ...Array.from({ length: 3 }, () => [null, null]),
+      [2, 3],
+    ]);
+    expect(plan.bottles[0]!.notes).toBe("Cadeau\nKept in: Kelder, rack 1");
+    expect(plan.report.counts.unplaced).toBe(3);
+    expect(plan.report.warnings).toEqual([]);
+  });
+
   it("texts that are too long are cut and said; our lines stay whole", () => {
     const plan = planWijnkelderImport(
       backup({

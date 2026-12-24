@@ -1014,6 +1014,10 @@ when. Nothing of the backup itself. It goes with the household and with the acco
 iPhone app say and do what they did (risk R-IMP-1). So a merge before the migration breaks nothing; it only protects
 nobody yet.
 
+**The wishlist and own values** of the old app are written by the same function, so they come over only once 0091 is
+applied. Until then the server leaves them behind and the review says so. Someone who brought a cellar over before that
+step can add the wishlist by hand; bringing the file over again would add the bottles a second time.
+
 **Version order.** `db push` refuses a version older than the newest applied one. 0088, 0089 and 0090 are numbers of open
 work; 0091 needs none of them. Once 0091 is applied, whichever of them is not applied yet must take a version above
 `20270110000091` before it ships. The owner decides which goes first.

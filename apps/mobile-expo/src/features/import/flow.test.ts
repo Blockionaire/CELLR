@@ -73,6 +73,8 @@ function setup(
             opened: counts.bottlesOpened,
             tastings: counts.tastings,
             favorites: counts.favorites,
+            wishes: counts.wishes ?? 0,
+            values: counts.values ?? 0,
             tastingsSkipped: false,
           }
         : null,
