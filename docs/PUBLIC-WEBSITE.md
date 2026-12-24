@@ -13,7 +13,8 @@ value: the repository is public, the values are in Vercel.
 | `/support` | support                                                                                               |
 
 Every other page asks for a sign-in and comes back afterwards. All four are in English and Dutch: the visitor's own
-choice or browser decides, and `?lang=en` or `?lang=nl` picks one.
+choice or browser decides, and `?lang=en` or `?lang=nl` picks one, in `<html lang>` too (the proxy tells the root layout,
+`apps/web/src/i18n/page-language.ts`).
 
 - `apps/web/src/proxy.ts` shows the welcome page at `/` by rewriting the request to `/welcome`, which is no address of
   its own (it leads back to `/`). The welcome page reads no session and no database, and sets no cookie, so it stays up

@@ -69,7 +69,14 @@ test("the language is the browser's, or the one asked for", async ({ page, brows
   await page.getByRole("link", { name: "Nederlands" }).click();
   await expect(page).toHaveURL(/\/\?lang=nl$/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Elke fles op zijn plek.");
-  await expect(page.locator('a[href="/privacy?lang=nl"]')).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("lang", "nl");
+  // the next page keeps the language, also without loading a new document; sign-in is in the visitor's own again
+  await page.locator('a[href="/privacy?lang=nl"]').click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Privacybeleid");
+  await expect(page.locator("html")).toHaveAttribute("lang", "nl");
+  await page.locator('a[href="/privacy?lang=en"]').click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Privacy policy");
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
 });
 
 test("signing in from the welcome page opens the app, and / is the app from then on", async ({
@@ -97,6 +104,14 @@ test("the installed app, signed out, goes on to signing in", async ({ page }) =>
         ? ({ ...ask("all"), matches: true, media: query } as MediaQueryList)
         : ask(query);
   });
+  await page.goto("/");
+  await expect(page).toHaveURL(/\/sign-in$/);
+});
+
+test("so does an iPhone that only has Apple's own flag for it", async ({ page }) => {
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, "standalone", { value: true, configurable: true }),
+  );
   await page.goto("/");
   await expect(page).toHaveURL(/\/sign-in$/);
 });

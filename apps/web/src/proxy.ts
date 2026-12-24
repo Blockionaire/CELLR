@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { askedLanguage, PAGE_LANGUAGE_HEADER } from "@/i18n/page-language";
 import { buildCsp } from "@/lib/csp";
 import { getPublicEnv, isDevelopment } from "@/lib/public-env";
 import {
@@ -31,6 +32,12 @@ export async function proxy(request: NextRequest) {
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("x-nonce", nonce);
   requestHeaders.set("Content-Security-Policy", csp);
+  // The language a public page is asked for in, for <html lang> (never what the visitor sent under this name). "/" is
+  // one of them only as the welcome page, below.
+  requestHeaders.delete(PAGE_LANGUAGE_HEADER);
+  const language = askedLanguage(request.nextUrl);
+  if (language && request.nextUrl.pathname !== "/")
+    requestHeaders.set(PAGE_LANGUAGE_HEADER, language);
 
   let response = NextResponse.next({ request: { headers: requestHeaders } });
   /** The headers @supabase/ssr asks for with a session write, or null when this request wrote no session cookie. */
@@ -81,12 +88,14 @@ export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
   const kind = classifyPath(pathname);
   // The front door, signed out: the welcome page, under the address "/" (it reads no session and no database).
-  if (showsWelcome(pathname, request.method, signedIn))
+  if (showsWelcome(pathname, request.method, signedIn)) {
+    if (language) requestHeaders.set(PAGE_LANGUAGE_HEADER, language);
     return finish(
       NextResponse.rewrite(new URL(WELCOME_PATH + search, request.url), {
         request: { headers: requestHeaders },
       }),
     ); // carries a cleared session too
+  }
 
   let redirectTo: URL | null = null;
   if (pathname === WELCOME_PATH) {

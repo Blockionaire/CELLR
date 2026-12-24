@@ -159,7 +159,7 @@ export function PlacesVisual({ names }: { names: Record<"rack" | "fridge" | "she
             key={place.key}
             className="flex items-center justify-between gap-2 rounded-control bg-surface px-3 py-2.5"
           >
-            <span className="truncate text-small text-ink">{names[place.key]}</span>
+            <span className="min-w-0 text-small text-ink">{names[place.key]}</span>
             <span className="flex shrink-0 gap-1 sm:gap-1.5">
               {place.spots.map((tint, i) => (
                 <span
