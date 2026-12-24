@@ -3,17 +3,22 @@ import { View } from "react-native";
 import { Card } from "./card";
 import { Eyebrow, Text } from "./text";
 import { makeStyles } from "./theme";
-import { MIN_TOUCH, space } from "./tokens";
+import { fonts, MIN_TOUCH, space } from "./tokens";
 
 export interface SectionProps {
   title: string;
   /** One quiet line under the title. */
   description?: string;
+  /** The small bronze line above the title (the web's `eyebrow`). */
+  eyebrow?: string;
+  /** How many things the section holds, quietly beside the title (the web's SectionHeader `count`). */
+  count?: number;
   /** One link or button at the far end of the title ("See all"). */
   action?: ReactNode;
   /**
    * - `plain`: the title over the content, set off from what is above by a hairline (a wine's page).
-   * - `card`: the same title and content in a card.
+   * - `card`: the same title and content in a card, as the web's Insights cards: 16 pt padding, the serif title at
+   *   24 pt with 16 pt under it.
    * - `page`: the web Home's sections: a larger serif title (`headline`) standing on the page, no line and no card.
    * - `group`: a small title over a card of rows or controls, as iOS's grouped lists (Profile, a form).
    */
@@ -31,6 +36,8 @@ export interface SectionProps {
 export function Section({
   title,
   description,
+  eyebrow,
+  count,
   action,
   variant = "plain",
   tone = "default",
@@ -54,13 +61,22 @@ export function Section({
   const header = (
     <View style={[styles.header, variant === "page" ? styles.pageHeader : null]}>
       <View style={styles.fill}>
+        {eyebrow ? <Eyebrow>{eyebrow}</Eyebrow> : null}
         <Text
           accessibilityRole="header"
           serif
-          style={tone === "danger" ? styles.danger : null}
+          style={[
+            variant === "card" ? styles.cardTitle : null,
+            tone === "danger" ? styles.danger : null,
+          ]}
           variant={variant === "page" ? "headline" : "title"}
         >
           {title}
+          {count !== undefined ? (
+            <Text style={styles.count} tone="ink3" variant="small">
+              {`  ${count}`}
+            </Text>
+          ) : null}
         </Text>
         {description ? (
           <Text tone="ink2" variant="small">
@@ -73,7 +89,7 @@ export function Section({
   );
   if (variant === "card")
     return (
-      <Card>
+      <Card padding="sm" style={styles.card}>
         {header}
         <View>{children}</View>
       </Card>
@@ -97,6 +113,9 @@ const useStyles = makeStyles(({ colors }) => ({
     borderTopColor: colors.hairline,
   },
   page: { gap: space.md, paddingTop: space.lg },
+  card: { gap: space.lg },
+  cardTitle: { fontSize: 24, lineHeight: 28 },
+  count: { fontFamily: fonts.sans, fontVariant: ["tabular-nums"] },
   group: { gap: space.sm },
   danger: { color: colors.danger },
 }));

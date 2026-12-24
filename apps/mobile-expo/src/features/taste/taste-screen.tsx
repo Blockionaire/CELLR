@@ -95,7 +95,7 @@ function Profile({
       <Text tone="ink2">{t("taste.subtitle")}</Text>
       <Hero data={data} t={t} />
       {offerTasteOnboarding(data) && data.ready.preferences ? (
-        <Card style={styles.offer}>
+        <Card padding="sm" style={styles.offer} variant="tile">
           <Text accessibilityRole="header" serif variant="title">
             {t("taste.onboarding.offerTitle")}
           </Text>
@@ -357,7 +357,8 @@ function Favourites({
 }
 
 const useStyles = makeStyles(({ colors }) => ({
-  offer: { backgroundColor: colors.raised },
+  // The web's offer: the raised fill at the card's radius, no edge and no shadow.
+  offer: { borderRadius: radii.card },
   figures: { flexDirection: "row", gap: space.sm },
   figure: { flex: 1, alignItems: "center", gap: space.xs },
   value: { flexDirection: "row", alignItems: "center", gap: space.xs },
