@@ -367,6 +367,13 @@ function Unsure({ flow, state, t }: { flow: ImportFlow; state: Step<"unsure">; t
         label={busy ? t("mobile.import.unsure.checking") : t("mobile.import.unsure.check")}
         onPress={() => void flow.check()}
       />
+      {look?.kind === "partly" ? (
+        <Button
+          kind="secondary"
+          label={t("import.openCellar")}
+          onPress={() => router.dismissTo("/cellar")}
+        />
+      ) : null}
       <Button
         kind="secondary"
         label={t("mobile.import.openHistory")}
