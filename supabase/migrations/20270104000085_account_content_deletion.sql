@@ -15,15 +15,16 @@
 --    alone change it; once someone else (or a writer nobody knows) has words in it, it has no single author and it
 --    stays, for everyone. Only the text goes; the bottle or wish stays, and so does when it last changed (also when
 --    the sign-in itself is deleted at the end and on delete set null clears who added, opened or wrote it). Never
---    another person's words. Notes written before this release get an author only where it is certain: a household
---    that only ever had its creator in it, as far as the database can show (section 6); every other existing note
---    keeps no author and stays.
+--    another person's words. Notes written before this release get no author and stay (section 6): nothing in the
+--    database proves who wrote them. A copy of a wish (merging two wines) locks the wish it copies and keeps its
+--    note's author, but takes no note of a person whose deletion runs.
 -- 3. The catalogue pictures made from their library photos (wine_bottle_art): the link from a source photo to the
 --    picture made of it is kept from now on as its own record, history included (private.bottle_art_sources, also
 --    when a photo is withdrawn or moved to another picture later); existing links are copied in. A picture made only
 --    from their photos is deleted; one made from theirs and others' is deleted too (it is made from their photo), and
 --    the other contributors' photos go back to the admin as approved, to be published again: nothing of theirs is
---    lost. A deleted picture's file goes on the existing list (bottle_art_orphans).
+--    lost. A deleted picture's file goes on the existing list (bottle_art_orphans). Publishing a picture locks the
+--    photos it is made from before checking them, and refuses a photo whose contributor's deletion runs or is gone.
 -- 4. A household they alone are in is CLAIMED first, atomically (private.household_closures): its invites are locked,
 --    so a join under way finishes first and is seen, and from then on nobody can join it (join_household answers as
 --    for an unknown code, so the attempt still counts against its rate limit). Only then are its photos
@@ -104,17 +105,35 @@ create or replace function private.account_deleting(p_user uuid) returns boolean
                   where d.user_id = p_user and d.seen_at > clock_timestamp() - interval '15 minutes')
 $$;
 
--- Refuses new content of a person whose account deletion is running. The lock is shared (one person's writes do not
--- wait for each other); the last check before the sign-in goes takes it exclusively, so it waits for every write of
--- theirs under way, and every later one finds the deletion running.
+-- A write that puts something of a person's somewhere takes this first: whether their account deletion runs. The lock
+-- is shared (one person's writes do not wait for each other); the last check before the sign-in goes takes it
+-- exclusively, so it waits for every such write under way, and every later one finds the deletion running.
+create or replace function private.deletion_hold(p_user uuid) returns boolean
+  language plpgsql volatile security definer set search_path = '' as $$
+begin
+  if p_user is null then return false; end if;
+  perform pg_catalog.pg_advisory_xact_lock_shared(private.account_deletion_key(p_user));
+  return private.account_deleting(p_user);
+end $$;
+
+-- Refuses new content of a person whose account deletion is running (see deletion_hold).
 create or replace function private.refuse_while_deleting(p_user uuid) returns void
   language plpgsql volatile security definer set search_path = '' as $$
 begin
-  if p_user is null then return; end if;
-  perform pg_catalog.pg_advisory_xact_lock_shared(private.account_deletion_key(p_user));
-  if private.account_deleting(p_user) then
+  if private.deletion_hold(p_user) then
     raise exception 'account_deleting' using errcode = 'P0001';
   end if;
+end $$;
+
+-- The lock of one storage path: a path is checked and listed for removal, or named by a new row, one transaction at
+-- a time. Several paths are always taken in their sorted order.
+create or replace function private.lock_storage_paths(p_paths text[]) returns void
+  language plpgsql volatile security definer set search_path = '' as $$
+declare p text;
+begin
+  for p in select distinct x from unnest(coalesce(p_paths, '{}')) x where x is not null order by 1 loop
+    perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('cellr.storage_path:' || p, 0));
+  end loop;
 end $$;
 
 -- Who alone wrote the text a row holds now, or null: nobody, or more than one person, or someone unknown.
@@ -226,9 +245,15 @@ create or replace function private.wishlist_note_author() returns trigger
 begin
   if tg_op = 'INSERT' then
     new.note_by := private.note_author(true, new.note, null, null, new.note_by, new.added_by);
-    if coalesce(pg_catalog.current_setting('cellr.copied_note', true), '') <> 'on'
-       and private.new_words(new.note, null) then
-      perform private.refuse_while_deleting(coalesce(auth.uid(), new.note_by));
+    if coalesce(pg_catalog.current_setting('cellr.copied_note', true), '') <> 'on' then
+      if private.new_words(new.note, null) then
+        perform private.refuse_while_deleting(coalesce(auth.uid(), new.note_by));
+      end if;
+    elsif private.deletion_hold(new.note_by) then
+      -- a copy of a note whose writer's deletion runs: the copy takes no note (the deletion takes the original);
+      -- the hold makes the last check wait for this copy, and a copy after the sign-in went has no writer to name
+      new.note := null;
+      new.note_by := null;
     end if;
   else
     new.note_by := private.note_author(false, new.note, old.note, old.note_by, new.note_by, new.added_by);
@@ -253,6 +278,30 @@ end $$;
 drop trigger if exists bottle_images_while_deleting on public.bottle_images;
 create trigger bottle_images_while_deleting before insert on public.bottle_images
   for each row execute function private.refuse_photo_while_deleting();
+
+-- A file on the clean-up list is never named by a row again: the server may be removing that very file at this
+-- moment (between account_files_take and account_files_done). A new row, or a row given another file, may not name a
+-- listed path. The paths are locked as drop_label_photos locks them, so a row written and a listing at the same
+-- moment never both pass. The app never does this: every file it stores gets a new random folder.
+create or replace function private.refuse_listed_path() returns trigger
+  language plpgsql security definer set search_path = '' as $$
+declare ps text[] := array[new.original_path, new.web_path, new.texture_path];
+begin
+  if tg_op = 'UPDATE' then
+    ps := array(select x from unnest(ps) x
+                 where x is not null
+                   and x not in (select y from unnest(array[old.original_path, old.web_path, old.texture_path]) y
+                                  where y is not null));
+  end if;
+  perform private.lock_storage_paths(ps);
+  if exists (select 1 from private.storage_deletions q where q.bucket = 'bottle-images' and q.path = any (ps)) then
+    raise exception 'file_being_removed' using errcode = 'P0001';
+  end if;
+  return new;
+end $$;
+drop trigger if exists bottle_images_listed_path on public.bottle_images;
+create trigger bottle_images_listed_path before insert or update of original_path, web_path, texture_path
+  on public.bottle_images for each row execute function private.refuse_listed_path();
 
 create or replace function private.refuse_submission_while_deleting() returns trigger
   language plpgsql security definer set search_path = '' as $$
@@ -328,6 +377,10 @@ create or replace function private.record_bottle_art_source() returns trigger
   language plpgsql security definer set search_path = '' as $$
 begin
   if new.art_id is not null then
+    -- never a picture of someone whose deletion runs (the hold also makes the last check wait for this)
+    if private.deletion_hold(new.user_id) then
+      raise exception 'bad_source' using errcode = '22023';
+    end if;
     insert into private.bottle_art_sources (art_id, submission_id, user_id)
     values (new.art_id, new.id, new.user_id)
     on conflict (art_id, submission_id) do nothing;
@@ -337,6 +390,55 @@ end $$;
 drop trigger if exists bottle_photo_submissions_art_source on public.bottle_photo_submissions;
 create trigger bottle_photo_submissions_art_source after insert or update of art_id on public.bottle_photo_submissions
   for each row execute function private.record_bottle_art_source();
+
+-- Publishing a picture: as 20261112000035, with three changes. The wine's pictures and then the photos it is made from
+-- are locked first, each in the order of their ids (as an account deletion locks them: pictures, then photos), and
+-- only then checked, so none can go (the contributor's sign-in deleted) between the check and the update. A photo
+-- whose contributor's deletion runs is refused (bad_source, nothing changed; the hold makes that deletion's last check
+-- wait). And every photo named must be updated, else nothing is published. Same signature; create or replace keeps
+-- its grants.
+create or replace function public.admin_publish_bottle_art(p_art uuid, p_sources uuid[], p_actor uuid)
+  returns boolean language plpgsql volatile security definer set search_path = '' as $$
+declare wid uuid; wstatus public.catalog_status; wanted int; n int; who uuid;
+begin
+  select a.wine_id, w.status into wid, wstatus
+    from public.wine_bottle_art a join public.wines w on w.id = a.wine_id
+   where a.id = p_art and a.vintage_id is null;
+  if wid is null then return false; end if;
+  perform 1 from public.wine_bottle_art a where a.wine_id = wid and a.vintage_id is null order by a.id for update;
+  if not exists (select 1 from public.wine_bottle_art a where a.id = p_art and a.wine_id = wid and a.vintage_id is null) then
+    return false;
+  end if;
+  select count(distinct x) into wanted from unnest(coalesce(p_sources, '{}'::uuid[])) x where x is not null;
+  perform 1 from public.bottle_photo_submissions s where s.id = any (coalesce(p_sources, '{}')) order by s.id for update;
+  if exists (
+    select 1 from unnest(coalesce(p_sources, '{}'::uuid[])) as src(id)
+      left join public.bottle_photo_submissions s on s.id = src.id
+     where s.id is null
+        or not coalesce(s.source_wine_id = wid
+                or (wstatus = 'canonical' and s.canonical_wine_id = wid and s.reviewed_by is not null
+                    and s.status in ('approved', 'used')
+                    and not private.link_contradicts(s.source_wine_id, wid)), false)) then
+    raise exception 'bad_source' using errcode = '22023';
+  end if;
+  for who in select distinct s.user_id from public.bottle_photo_submissions s
+              where s.id = any (coalesce(p_sources, '{}')) order by 1 loop
+    if private.deletion_hold(who) then
+      raise exception 'bad_source' using errcode = '22023';
+    end if;
+  end loop;
+  update public.wine_bottle_art set published_at = null, published_by = null
+   where wine_id = wid and vintage_id is null and published_at is not null and id <> p_art;
+  update public.wine_bottle_art set published_at = now(), published_by = p_actor where id = p_art;
+  update public.bottle_photo_submissions
+     set status = 'used', art_id = p_art, reviewed_at = now(), reviewed_by = p_actor
+   where id = any (coalesce(p_sources, '{}'));
+  get diagnostics n = row_count;
+  if n <> wanted then
+    raise exception 'bad_source' using errcode = '22023';   -- the whole publishing is undone
+  end if;
+  return true;
+end $$;
 
 -- ---- 5. Merging two wines copies a wish's note with its author ------------------------------------------------------
 -- As 20261226000076, except: the wishes copied onto the target keep who wrote their note (note_by), marked as a copy
@@ -397,7 +499,9 @@ begin
     delete from public.vintage_insights where household_id = hid and vintage_id = sv.id;
   end loop;
 
-  -- Wishes and favourites follow the wine. A wish copied keeps who wrote its note (0085).
+  -- Wishes and favourites follow the wine. A wish copied keeps who wrote its note (0085): the wishes are locked
+  -- first, in the order of their ids as an account deletion locks them, so the copy reads each note as it is now.
+  perform 1 from public.wishlist_items where household_id = hid and wine_id = p_source order by id for update;
   perform pg_catalog.set_config('cellr.copied_note', 'on', true);
   insert into public.wishlist_items (household_id, wine_id, year, note, max_price_cents, added_by, note_by)
     select household_id, p_target, year, note, max_price_cents, added_by, note_by
@@ -425,58 +529,12 @@ begin
   return moved;
 end $$;
 
--- ---- 6. Existing notes: an author only where it is certain --------------------------------------------------------
--- A household that only ever had one person in it, as far as the database can show: its creator is its only member,
--- no invite of it was ever used or made by anyone else, and nobody else's id is on anything in it (bottles added or
--- opened, an opened bottle without a name, photos, wishes, tastings; a row whose person was deleted shows no name and
--- counts as someone else). Its notes are its creator's. The one thing the database cannot see is an invite that was
--- used and then deleted by hand outside CELLR's apps (they never delete one): such a household is not told apart.
--- Every other existing note keeps no author, and stays when anyone's account is deleted. only_member_ever answers
--- that household's creator, or null.
-create or replace function private.only_member_ever(p_household uuid) returns uuid
-  language sql stable security definer set search_path = '' as $$
-  select h.created_by
-    from public.households h
-   where h.id = p_household and h.created_by is not null
-     and exists (select 1 from public.household_members m where m.household_id = h.id and m.user_id = h.created_by)
-     and not exists (select 1 from public.household_members m
-                      where m.household_id = h.id and m.user_id <> h.created_by)
-     and not exists (select 1 from public.household_invites i
-                      where i.household_id = h.id and (i.uses > 0 or i.created_by <> h.created_by))
-     and not exists (select 1 from public.bottles b
-                      where b.household_id = h.id
-                        and (b.added_by is distinct from h.created_by
-                             or (b.opened_by is not null and b.opened_by <> h.created_by)
-                             or (b.status <> 'in_cellar' and b.opened_by is null and b.opened_at is not null)))
-     and not exists (select 1 from public.bottle_images i
-                      where i.household_id = h.id and i.created_by is distinct from h.created_by)
-     and not exists (select 1 from public.wishlist_items w
-                      where w.household_id = h.id and w.added_by is distinct from h.created_by)
-     and not exists (select 1 from public.tastings t where t.household_id = h.id and t.user_id <> h.created_by)
-$$;
-revoke all on function private.only_member_ever(uuid) from public, anon, authenticated, service_role;
-
--- One statement (also where the file is applied statement by statement), with updated_at kept as it was: it is when
--- a gifted or removed bottle left, and naming a note's author is no change of the bottle (keep_updated_at above).
-do $$
-begin
-  perform pg_catalog.set_config('cellr.keep_updated_at', 'on', true);
-  -- materialized: only_member_ever runs once per household
-  with certain as materialized
-    (select h.id as household_id, private.only_member_ever(h.id) as user_id from public.households h)
-  update public.bottles b set notes_by = c.user_id
-    from certain c
-   where c.user_id is not null and b.household_id = c.household_id and b.notes_by is null
-     and nullif(btrim(coalesce(b.notes, '')), '') is not null;
-  with certain as materialized
-    (select h.id as household_id, private.only_member_ever(h.id) as user_id from public.households h)
-  update public.wishlist_items w set note_by = c.user_id
-    from certain c
-   where c.user_id is not null and w.household_id = c.household_id and w.note_by is null
-     and nullif(btrim(coalesce(w.note, '')), '') is not null;
-  perform pg_catalog.set_config('cellr.keep_updated_at', '', true);
-end $$;
-
+-- ---- 6. Existing notes keep no author; existing pictures keep their sources -------------------------------------
+-- A note written before this release gets no author, anywhere: nothing the database holds proves who wrote it. Every
+-- trace of who was in a household (a membership, a used invite, a name on a row) can be removed or changed later by
+-- the people in it, so a household that looks as if only its creator was ever in it may have had someone write in its
+-- notes. No author means the note stays when anyone's account is deleted: never another person's words. The texts
+-- (deletion screens, privacy policy) say that such notes stay, and that a person can delete them themselves first.
 -- Pictures already made from library photos: the link the submissions hold today.
 insert into private.bottle_art_sources (art_id, submission_id, user_id)
   select s.art_id, s.id, s.user_id from public.bottle_photo_submissions s where s.art_id is not null
@@ -510,9 +568,12 @@ begin
   update public.bottles b set back_image_id = null
    where b.household_id = any (homes) and b.back_image_id = any (p_ids);
   perform pg_catalog.set_config('cellr.keep_updated_at', '', true);
+  -- each path one transaction at a time: a deletion at the same moment of another row naming the same file waits
+  -- for this one to commit, and then sees this row gone (else each would see the other's row, and neither list it)
+  perform private.lock_storage_paths(paths);
   delete from public.bottle_images i where i.id = any (p_ids);
   get diagnostics n = row_count;
-  -- a statement of its own: it sees the rows deleted above as gone
+  -- a statement of its own: it sees the rows deleted above as gone, and other deletions of the same paths committed
   insert into private.storage_deletions (bucket, path, user_id)
     select 'bottle-images', f.path, p_user
       from unnest(paths) as f(path)
@@ -710,7 +771,8 @@ end $$;
 
 -- ---- 8. Privileges --------------------------------------------------------------------------------------------------
 revoke all on function private.account_deletion_key(uuid), private.account_deleting(uuid),
-  private.refuse_while_deleting(uuid), private.note_author(boolean, text, text, uuid, uuid, uuid),
+  private.refuse_while_deleting(uuid), private.deletion_hold(uuid), private.lock_storage_paths(text[]),
+  private.refuse_listed_path(), private.note_author(boolean, text, text, uuid, uuid, uuid),
   private.new_words(text, text), private.keep_updated_at(),
   private.bottles_note_author(), private.wishlist_note_author(), private.refuse_photo_while_deleting(),
   private.refuse_submission_while_deleting(), private.refuse_invite_while_deleting(),

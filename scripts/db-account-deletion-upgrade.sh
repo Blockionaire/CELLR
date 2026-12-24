@@ -1,19 +1,20 @@
 #!/usr/bin/env bash
-# Rehearses migration 0085's backfill on a THROWAWAY database that already holds households, the way production does:
+# Rehearses migration 0085 on a THROWAWAY database that already holds households, the way production does:
 # built with every migration before 0085, filled through the app's own functions, and only then upgraded.
 #
 #   1. Before: households of every history: one only its creator was ever in; one shared now; one someone joined and
 #      left; one with an invite never used; one with an invite that expired unused; one with an invite used and then
-#      expired; and five only their creator is in, each with one trace of someone else: a bottle opened by someone no
-#      longer there, a bottle nobody knows who added, someone else's label photo, wish or tasting. Bottles in the
-#      cellar, opened, gifted and removed, with notes and blank notes; wishes with notes; in the shared household also
-#      a bottle nobody knows who added, and one member's photo, tasting and opening on the other's bottles; library
-#      photos used for pictures. Every bottle and wish is given its own updated_at far in the past. A picture is taken
-#      of every row.
+#      expired; one where someone wrote in the creator's notes and left, and the owner then deleted the used invite
+#      (no trace of them is left); and five only their creator is in, each with one trace of someone else: a bottle
+#      opened by someone no longer there, a bottle nobody knows who added, someone else's label photo, wish or
+#      tasting. Bottles in the cellar, opened, gifted and removed, with notes and blank notes; wishes with notes; in
+#      the shared household also a bottle nobody knows who added, and one member's photo, tasting and opening on the
+#      other's bottles; library photos used for pictures. Every bottle and wish is given its own updated_at far in the
+#      past. A picture is taken of every row.
 #   2. 0085 is applied: THIS IS WHAT A RELEASE DEPLOYS.
-#   3. A note gets an author only in the households where it is certain (only ever their creator, no invite used, no
-#      trace of anyone else); everywhere else it has none. Blank notes have none. Every other column of every bottle
-#      and wish is the same as before, updated_at included. Every picture's sources are known.
+#   3. No note from before gets an author, in any household: nothing the database holds proves who wrote it (see the
+#      household where every trace of a second writer was removed). Every column of every bottle and wish is the same
+#      as before, updated_at included. Every picture's sources are known.
 #   4. Afterwards a member of the shared household writes notes, and then their sign-in is deleted (as the server does
 #      at the end of an account deletion): who added, opened or wrote what of theirs is nobody now, and when every
 #      bottle and wish last changed, the other member's included, is still what it was.
@@ -44,7 +45,7 @@ for f in "$ROOT"/supabase/migrations/*.sql; do
   apply "$f" || { cat "$WORK/apply.err"; fail "could not build the database as it was: $(basename "$f")"; }
 done
 psql "$PGURL" -X -q -v ON_ERROR_STOP=1 -f "$ROOT/supabase/tests/_framework.sql" >/dev/null 2>&1
-su "select test.mk_users(9)" >/dev/null
+su "select test.mk_users(11)" >/dev/null
 
 # ---- 1. Households of every history ---------------------------------------------------------------------------------
 # household NAME CREATOR: made by its creator, with a wine and a vintage of its own; prints "household vintage wine"
@@ -104,8 +105,21 @@ as 9 "delete from public.household_members where household_id = '$H_USEDEXP' and
 bottles 8 "$H_USEDEXP" "$V_USEDEXP" >/dev/null
 su "update public.household_invites set expires_at = now() - interval '1 day' where household_id in ('$H_EXPIRED', '$H_USEDEXP')" >/dev/null
 
-# alone now, but a bottle was opened by someone who was there and is gone (the invite was then deleted by hand: the
-# one history the database cannot tell; here the opened_by still shows it)
+# someone joined, wrote in the creator's bottle note and wish, and left; the owner then deleted the used invite, as an
+# owner may: the household now looks as if only its creator was ever in it, and the words are partly someone else's
+read -r H_ERASED V_ERASED _ <<<"$(household "Invite used then deleted" 10)"
+join 11 "$(invite 10 "$H_ERASED")"
+bottles 10 "$H_ERASED" "$V_ERASED" >/dev/null
+as 11 "update public.bottles set notes = notes || ', and eleven wrote this'
+        where household_id = '$H_ERASED' and notes = 'note 4 by 10';
+       update public.wishlist_items set note = note || ', and eleven wrote this' where household_id = '$H_ERASED'" >/dev/null
+as 11 "delete from public.household_members where household_id = '$H_ERASED' and user_id = test.uid(11)" >/dev/null
+as 10 "delete from public.household_invites where household_id = '$H_ERASED'" >/dev/null
+[ "$(su "select count(*) from public.household_invites where household_id = '$H_ERASED'")" = 0 ] \
+  && [ "$(su "select count(*) from public.household_members where household_id = '$H_ERASED'")" = 1 ] \
+  || fail "the household whose used invite was deleted was not made as meant"
+
+# alone now, but a bottle was opened by someone who was there and is gone (here the opened_by still shows it)
 read -r H_TRACE V_TRACE _ <<<"$(household "A trace of someone" 5)"
 bottles 5 "$H_TRACE" "$V_TRACE" >/dev/null
 su "update public.bottles set opened_by = test.uid(9) where household_id = '$H_TRACE' and status = 'opened'" >/dev/null
@@ -141,7 +155,7 @@ su "insert into public.tastings (household_id, vintage_id, bottle_id, user_id, s
        where household_id = '$H_SHARED' and notes = 'note 4 by 2'" >/dev/null
 
 # every household was made (a failure inside $(...) cannot stop the script itself)
-for h in "$H_ALONE" "$H_SHARED" "$H_LEFT" "$H_UNUSED" "$H_EXPIRED" "$H_USEDEXP" "$H_TRACE" "$H_NOADDER" "$H_PHOTO" "$H_WISH" "$H_TASTING"; do
+for h in "$H_ALONE" "$H_SHARED" "$H_LEFT" "$H_UNUSED" "$H_EXPIRED" "$H_USEDEXP" "$H_ERASED" "$H_TRACE" "$H_NOADDER" "$H_PHOTO" "$H_WISH" "$H_TASTING"; do
   [[ "$h" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] || fail "a household was not made: $h"
 done
 
@@ -183,8 +197,8 @@ picture() {   # every column there was before 0085, of every bottle and wish; "p
 }
 picture "$WORK/before"
 bottles_n=$(su "select count(*) from public.bottles"); wishes_n=$(su "select count(*) from public.wishlist_items")
-[ "$bottles_n" = 73 ] && [ "$wishes_n" = 13 ] || fail "the database from before was not built as meant ($bottles_n bottles, $wishes_n wishes)"
-echo "• before 0085: 11 households of every history, $bottles_n bottles (in the cellar, opened, gifted, removed; blank notes; one nobody knows who added), $wishes_n wishes, label photos and tastings, 2 pictures from 3 library photos"
+[ "$bottles_n" = 79 ] && [ "$wishes_n" = 14 ] || fail "the database from before was not built as meant ($bottles_n bottles, $wishes_n wishes)"
+echo "• before 0085: 12 households of every history, $bottles_n bottles (in the cellar, opened, gifted, removed; blank notes; one nobody knows who added), $wishes_n wishes, label photos and tastings, 2 pictures from 3 library photos"
 
 # ---- 2. 0085 ------------------------------------------------------------------------------------------------------
 apply "$ROOT/supabase/migrations/${MIGRATION}_account_content_deletion.sql" || { cat "$WORK/apply.err"; fail "0085 did not apply"; }
@@ -198,25 +212,13 @@ picture "$WORK/after"
 diff -u "$WORK/before" "$WORK/after" >"$WORK/diff" || { head -40 "$WORK/diff"; fail "0085 changed a bottle or a wish (updated_at included)"; }
 echo "• after 0085: every bottle and wish has every column as before, updated_at included"
 
-authors() {   # the notes' authors of one household, as "notes-with-author/notes-without"
-  su "select count(*) filter (where notes_by is not null) || '/' || count(*) filter (where notes_by is null)
-        from public.bottles where household_id = '$1' and nullif(btrim(coalesce(notes, '')), '') is not null"
-}
-[ "$(authors "$H_ALONE")" = "4/0" ] || fail "the household only its creator was ever in: $(authors "$H_ALONE")"
-[ "$(su "select count(*) from public.bottles where household_id = '$H_ALONE' and notes_by is distinct from test.uid(1) and nullif(btrim(coalesce(notes, '')), '') is not null")" = 0 ] \
-  || fail "a note in the household only its creator was in has another author"
-[ "$(authors "$H_UNUSED")" = "4/0" ] || fail "an invite never used: $(authors "$H_UNUSED")"
-[ "$(authors "$H_EXPIRED")" = "4/0" ] || fail "an invite that expired unused: $(authors "$H_EXPIRED")"
-for h in "$H_SHARED" "$H_LEFT" "$H_USEDEXP" "$H_TRACE" "$H_NOADDER" "$H_PHOTO" "$H_WISH" "$H_TASTING"; do
-  a="$(authors "$h")"
-  case "$a" in 0/*) ;; *) fail "a household with someone else in its history got authors: $a" ;; esac
-done
-[ "$(su "select count(*) from public.bottles where nullif(btrim(coalesce(notes, '')), '') is null and notes_by is not null")" = 0 ] \
-  || fail "a blank note got an author"
-[ "$(su "select count(*) from public.wishlist_items where household_id in ('$H_ALONE', '$H_UNUSED', '$H_EXPIRED') and note_by is not null")" = 3 ] \
-  && [ "$(su "select count(*) from public.wishlist_items where household_id not in ('$H_ALONE', '$H_UNUSED', '$H_EXPIRED') and note_by is not null")" = 0 ] \
-  || fail "the wishes' authors are not where it is certain"
-echo "• authors only where certain: 3 households (only ever their creator, an invite unused or expired unused); none where someone joined, left, is in it now, or left a trace (an opening, a bottle nobody knows who added, a photo, a wish, a tasting); blank notes none"
+[ "$(su "select count(*) from public.bottles where notes_by is not null")" = 0 ] \
+  && [ "$(su "select count(*) from public.wishlist_items where note_by is not null")" = 0 ] \
+  || fail "a note from before 0085 got an author"
+[ "$(su "select count(*) from public.bottles where household_id = '$H_ERASED' and notes like '%eleven wrote this'")" = 1 ] \
+  && [ "$(su "select count(*) from public.wishlist_items where household_id = '$H_ERASED' and note like '%eleven wrote this'")" = 1 ] \
+  || fail "the words someone else wrote in the household whose used invite was deleted are not there as before"
+echo "• no note from before 0085 has an author, in any of the 12 households: also not where every trace of a second writer was removed, whose words therefore stay"
 [ "$(su "select count(*) from private.bottle_art_sources")" = 3 ] \
   && [ "$(su "select count(distinct art_id) from private.bottle_art_sources")" = 2 ] \
   || fail "the pictures' sources were not all copied in"
@@ -251,4 +253,4 @@ as 2 "update public.bottles set purchased_from = 'A shop' where household_id = '
 [ "$(su "select updated_at > timestamptz '$before_edit' from public.bottles where household_id = '$H_SHARED' and notes = 'note 3 by 2'")" = t ] \
   || fail "a normal edit did not move when the bottle last changed"
 echo "• a normal edit still moves it"
-echo "the backfill of 0085 names authors only where certain and leaves every row as it was; deleting a sign-in later keeps when every row last changed"
+echo "0085 names no author for a note from before it and leaves every row as it was; deleting a sign-in later keeps when every row last changed"

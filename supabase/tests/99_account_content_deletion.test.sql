@@ -54,7 +54,7 @@ declare
   i1 uuid; i2 uuid; i3 uuid; i4 uuid; i5 uuid;
   wish1 uuid; wish2 uuid; wish3 uuid; wish4 uuid; wish5 uuid;
   s1 uuid; s2 uuid; s3 uuid; s4 uuid; a0 uuid; a1 uuid; a2 uuid; a3 uuid;
-  r jsonb; got text[]; n int;
+  r jsonb; got text[]; n int; wc uuid; wt uuid; ap uuid; sp uuid;
 begin
   perform test.mk_users(4);
   -- user 2 makes Shared and user 1 joins it; user 1 alone in Mine; user 3 makes Left, which user 1 joined and left
@@ -321,8 +321,18 @@ begin
   perform test.rec('not ready while files are still to remove', not (r ->> 'ready')::boolean and (r -> 'left' ->> 'files')::int = 4
     and (r -> 'left' ->> 'photos')::int = 0 and (r -> 'left' ->> 'notes')::int = 0 and (r -> 'left' ->> 'households')::int = 0);
   perform test.as_user(2);
-  -- user 2 names one of the listed files again: it is kept, and its entry crossed off
-  insert into public.bottle_images (household_id, side, original_path) values (h1, 'front', h1 || '/u1/a.jpg');
+  perform test.rec('nobody names a file on the clean-up list again (the server may be removing it), new or changed',
+    test.error_of(format('insert into public.bottle_images (household_id, side, original_path) values (%L, ''front'', %L)', h1, h1 || '/u1/a.jpg'))
+      like '%file_being_removed%'
+    and test.error_of(format('update public.bottle_images set texture_path = %L where id = %L', h1 || '/u1/a-tex.png', i2))
+      like '%file_being_removed%');
+  perform test.rec('...a file of its own, new, is fine',
+    test.affected(format('update public.bottle_images set texture_path = %L where id = %L', h1 || '/u2/b-tex.png', i2)) = 1);
+  -- a row naming a listed file anyway (written past that guard, as a restore could): it is kept, its entry crossed off
+  perform test.su();
+  execute 'alter table public.bottle_images disable trigger bottle_images_listed_path';
+  insert into public.bottle_images (household_id, side, original_path, created_by) values (h1, 'front', h1 || '/u1/a.jpg', test.uid(2));
+  execute 'alter table public.bottle_images enable trigger bottle_images_listed_path';
   perform test.as_service();
   got := public.account_files_take(test.uid(1), 2);
   perform test.rec('files are taken in bounded batches, never one a row names', cardinality(got) = 2 and not (h1 || '/u1/a.jpg' = any (got)));
@@ -347,6 +357,49 @@ begin
   perform test.su();
   perform test.rec('...and that household was not touched', exists (select 1 from public.households where id = h6)
     and (select count(*) from public.household_members where household_id = h6) = 2);
+
+  -- ---- copies and pictures of a person whose deletion runs ---------------------------------------------------------------
+  -- user 2 wrote a wish's note on a wine of the shared household, then their deletion starts; merging that wine copies
+  -- the wish without the note (the deletion takes the original)
+  perform test.as_user(2);
+  wc := test.d_wine(h1, 'Copied'); wt := test.d_wine(h1, 'Copied into');
+  insert into public.wishlist_items (household_id, wine_id, year, note) values (h1, wc, 2015, 'two''s last wish');
+  perform test.su();
+  insert into private.account_deletions (user_id) values (test.uid(2));
+  perform test.as_service();
+  perform public.merge_wines_as_user(test.uid(2), wc, wt);
+  perform test.su();
+  perform test.rec('a wish copied while its note''s writer is being deleted: the copy has no note, nobody''s words carried on',
+    (select note is null and note_by is null from public.wishlist_items where wine_id = wt and year = 2015)
+    and not exists (select 1 from public.wishlist_items where note = 'two''s last wish'));
+  -- a picture from user 3's library photo: refused while user 3's deletion runs, and a photo that is not there refuses
+  -- the whole publishing
+  perform test.as_user(2);
+  wc := test.d_wine(h1, 'Pictured');
+  perform test.su();
+  delete from private.account_deletions where user_id = test.uid(2);
+  sp := test.d_photo(test.uid(3), wc, 'sp.jpg'); ap := test.d_art(wc, 'ap');
+  insert into private.account_deletions (user_id) values (test.uid(3))
+  on conflict (user_id) do update set seen_at = clock_timestamp();
+  perform test.as_service();
+  perform test.rec('no picture is published from a photo whose contributor''s deletion runs',
+    test.error_of(format('select public.admin_publish_bottle_art(%L, array[%L]::uuid[], %L)', ap, sp, test.uid(2))) like '%bad_source%');
+  perform test.rec('...nor with a photo that is not there (nothing changes)',
+    test.error_of(format('select public.admin_publish_bottle_art(%L, array[%L, %L]::uuid[], %L)', ap, sp, gen_random_uuid(), test.uid(2))) like '%bad_source%');
+  perform test.su();
+  perform test.rec('...the picture is not published, and the photo not used',
+    (select published_at is null from public.wine_bottle_art where id = ap)
+    and (select status || '|' || coalesce(art_id::text, '-') from public.bottle_photo_submissions where id = sp) = 'approved|-'
+    and not exists (select 1 from private.bottle_art_sources where art_id = ap));
+  delete from private.account_deletions where user_id = test.uid(3);
+  perform test.as_service();
+  perform test.rec('once that deletion is given up the same picture is published, from its photo',
+    public.admin_publish_bottle_art(ap, array[sp, sp], test.uid(2)));
+  perform test.su();
+  perform test.rec('...the photo used and the picture''s source known',
+    (select published_at is not null from public.wine_bottle_art where id = ap)
+    and (select art_id from public.bottle_photo_submissions where id = sp) = ap
+    and exists (select 1 from private.bottle_art_sources where art_id = ap and user_id = test.uid(3)));
 
   -- ---- a claim left behind is taken over --------------------------------------------------------------------------------
   -- user 3 claimed Left once (a deletion given up), and is no longer in it; user 4 is now alone in it and deletes
