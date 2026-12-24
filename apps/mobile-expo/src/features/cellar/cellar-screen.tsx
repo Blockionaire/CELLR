@@ -42,6 +42,7 @@ import { EmptyState } from "../../ui/empty-state";
 import { LoadFailed, StaleNote } from "../../ui/states";
 import { PhaseLabel, useErrorText } from "./parts";
 import { WinePicture } from "./picture";
+import { useStarsNumber } from "../../i18n/stars";
 
 /**
  * THE CELLAR (WP4): `GET /api/v1/cellar` for the active household, searched, filtered and sorted on the phone with
@@ -351,6 +352,7 @@ const Row = memo(function Row({
   const tDrink = useTranslations("drink");
   const tCellar = useTranslations("mobile.cellar");
   const tTasting = useTranslations("tasting");
+  const number = useStarsNumber();
   const from = placeLine(item.region, item.countryCode, locale);
   const { first, more } = placeLineOf(item);
   const lies = `${first ?? t("noPlace")}${more > 0 ? ` +${more}` : ""}`;
@@ -362,7 +364,7 @@ const Row = memo(function Row({
     t("bottlesLabel", { count: item.count }),
     lies,
     item.drink.phase === "unknown" ? null : tDrink(`phase.${item.drink.phase}`),
-    item.rating ? tTasting("rated", { stars: item.rating.average }) : null,
+    item.rating ? tTasting("rated", { stars: number.stars(item.rating.average) }) : null,
     item.favorite ? tCellar("favoriteMark") : null,
   ]
     .filter(Boolean)

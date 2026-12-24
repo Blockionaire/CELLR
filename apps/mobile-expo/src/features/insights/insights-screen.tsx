@@ -52,6 +52,7 @@ import {
   wholeMoney,
   type MoneyWords,
 } from "./copy";
+import { starsNumber } from "../../i18n/stars";
 
 /**
  * INSIGHTS, the cellar in numbers, as the web's page (apps/web/src/features/stats/insights-screen.tsx): what is in
@@ -260,7 +261,7 @@ function Numbers({
             {stats.topRated.map((r, i) => (
               <Pressable
                 accessibilityHint={t("mobile.mine.insights.wineHint")}
-                accessibilityLabel={`${i + 1}. ${r.producer} ${r.wineName} ${formatVintage(r.year)}, ${p("starsOf", { stars: r.stars })}`}
+                accessibilityLabel={`${i + 1}. ${r.producer} ${r.wineName} ${formatVintage(r.year)}, ${p("starsOf", { stars: starsNumber(t, r.stars) })}`}
                 accessibilityRole="button"
                 key={r.vintageId}
                 onPress={() => openWine(r.vintageId)}
@@ -285,7 +286,7 @@ function Numbers({
                 </View>
                 <View style={styles.stars}>
                   <Text variant="small" weight="semibold">
-                    {r.stars.toFixed(1)}
+                    {starsNumber(t, r.stars)}
                   </Text>
                   <Stars score={r.stars * 2} size={14} />
                 </View>
