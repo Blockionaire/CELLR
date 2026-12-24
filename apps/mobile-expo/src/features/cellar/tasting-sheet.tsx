@@ -92,6 +92,7 @@ export function TastingSheet({
           onPress={() => void submit()}
         />
       }
+      locked={busy}
       onClose={onClose}
       open
       subtitle={title}

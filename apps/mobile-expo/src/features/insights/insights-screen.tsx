@@ -261,7 +261,7 @@ function Numbers({
             {stats.topRated.map((r, i) => (
               <Pressable
                 accessibilityHint={t("mobile.mine.insights.wineHint")}
-                accessibilityLabel={`${i + 1}. ${r.producer} ${r.wineName} ${formatVintage(r.year)}, ${p("starsOf", { stars: r.stars })}`}
+                accessibilityLabel={`${i + 1}. ${r.producer} ${r.wineName} ${formatVintage(r.year)}, ${p("starsOf", { stars: starsNumber(t, r.stars) })}`}
                 accessibilityRole="button"
                 key={r.vintageId}
                 onPress={() => openWine(r.vintageId)}

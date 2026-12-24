@@ -281,7 +281,7 @@ class StarSlider {
  * Setting stars to a tenth, as the web's StarsInput (apps/web/src/ui/stars.tsx), made for a thumb: slide sideways
  * across the stars and they fill as you go, with the number above them following the finger and a light tick on
  * every tenth (a firmer one on a whole star); let go and the stars settle with a small spring. A touch becomes a
- * slide only after SLIDE_START points mostly sideways (forms.ts, `touchKind`); one that goes up or down first is the
+ * slide only after SLIDE_START points mostly sideways (forms.ts); one that goes up or down first is the
  * sheet's scroll and sets nothing, and while a slide lasts the sheet neither scrolls nor closes (`useSheetHold`). A
  * tap gives that many whole stars (tap the full star again for half a star less, never below one star); − and +
  * move a tenth. For VoiceOver it is one adjustable element: a swipe up or down moves half a star, its actions "a
@@ -321,6 +321,7 @@ export function StarsInput({
   const slide = usePanGesture({
     runOnJS: true,
     enabled: !disabled,
+    maxPointers: 1,
     activeOffsetX: [-SLIDE_START, SLIDE_START],
     failOffsetY: [-SLIDE_SLANT, SLIDE_SLANT],
     onActivate: (event) => slider.slideStart(event.x),
@@ -343,7 +344,6 @@ export function StarsInput({
     if (name === "decrement") slider.nudge(-1, "half", true);
     if (name === "tenthMore") slider.nudge(1, "tenth", true);
     if (name === "tenthLess") slider.nudge(-1, "tenth", true);
-    // "activate" (a double tap) is taken here so that it never lands on a star as a tap would.
   };
   const off = (direction: 1 | -1) =>
     disabled || (direction < 0 ? score === null : score !== null && score >= 10);
@@ -401,10 +401,9 @@ export function StarsInput({
       </View>
       <GestureDetector gesture={touch}>
         <View
+          // Only the custom actions are named: every name given here is read in the rotor; VoiceOver's swipes come as
+          // increment and decrement without one.
           accessibilityActions={[
-            { name: "increment" },
-            { name: "decrement" },
-            { name: "activate" },
             { name: "tenthMore", label: tCellar("tenthMore") },
             { name: "tenthLess", label: tCellar("tenthLess") },
           ]}
@@ -415,6 +414,8 @@ export function StarsInput({
           accessibilityValue={{ text: value }}
           accessible
           onAccessibilityAction={onAction}
+          // A double tap would land in the middle of the stars as a tap (3 stars): taking it here changes nothing.
+          onAccessibilityTap={() => undefined}
           style={[styles.slider, disabled ? styles.nudgeOff : null]}
         >
           <Animated.View

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { catalog } from "./catalog";
-import { scoreNumber, starsNumber } from "./stars";
+import { bandNumber, scoreNumber, starsNumber } from "./stars";
 
 const translator =
   (locale: "en" | "nl") =>
@@ -20,6 +20,13 @@ describe("a number of stars, the one way the app writes it", () => {
     expect(starsNumber(translator("nl"), 5)).toBe("5,0");
     expect(scoreNumber(translator("nl"), 8.4)).toBe("4,2");
     expect(scoreNumber(translator("en"), 7)).toBe("3.5");
+  });
+
+  it("writes a half-star band the same way", () => {
+    expect(bandNumber(translator("en"), 7)).toBe("4.0–4.4");
+    expect(bandNumber(translator("nl"), 8)).toBe("4,5–4,9");
+    expect(bandNumber(translator("nl"), 9)).toBe("5,0");
+    expect(bandNumber(translator("en"), 0)).toBe("0.5–0.9");
   });
 
   it("rounds an average to a tenth", () => {

@@ -227,6 +227,7 @@ function Loaded({
   const locale = useLocale();
   const t = useTranslations("vintage");
   const tTasting = useTranslations("tasting");
+  const number = useStarsNumber();
   const tDrink = useTranslations("drink");
   const tTypes = useTranslations("wineTypes");
   const tOpen = useTranslations("openBottle");
@@ -506,14 +507,16 @@ function Loaded({
             ) : null}
             {facts.summary ? (
               <View
-                accessibilityLabel={tTasting("rated", { stars: facts.summary.average })}
+                accessibilityLabel={tTasting("rated", {
+                  stars: number.stars(facts.summary.average),
+                })}
                 accessible
                 style={styles.inline}
               >
                 <Icon name="star.fill" size={14} />
                 <Text tone="ink2" variant="small">
                   {tTasting("ratingSummary", {
-                    average: facts.summary.average,
+                    average: number.stars(facts.summary.average),
                     count: facts.summary.count,
                   })}
                 </Text>
@@ -780,14 +783,16 @@ function Loaded({
           <Section title={tTasting("sectionTitle")}>
             {facts.summary ? (
               <View
-                accessibilityLabel={tTasting("rated", { stars: facts.summary.average })}
+                accessibilityLabel={tTasting("rated", {
+                  stars: number.stars(facts.summary.average),
+                })}
                 accessible
                 style={styles.inline}
               >
                 <Stars score={facts.summary.average * 2} />
                 <Text>
                   {tTasting("ratingSummary", {
-                    average: facts.summary.average,
+                    average: number.stars(facts.summary.average),
                     count: facts.summary.count,
                   })}
                 </Text>

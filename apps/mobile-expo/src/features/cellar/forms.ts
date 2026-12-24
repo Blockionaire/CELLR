@@ -105,22 +105,13 @@ export function stepStars(
 }
 
 /**
- * When a touch on the stars is a slide: only once it went `SLIDE_START` points sideways, and only while it went less
- * than `SLIDE_SLANT` up or down by then (mostly sideways). A touch that went up or down first is the sheet's scroll
- * and sets nothing; one that moved less than `SLIDE_START` and let go is a tap. The gesture handler gets these as
- * its offsets (parts.tsx); `touchKind` says the same rule in words, for the tests.
+ * When a touch on the stars is a slide: only once it went `SLIDE_START` points sideways while it went less than
+ * `SLIDE_SLANT` up or down (mostly sideways). A touch that went up or down first is the sheet's scroll and sets
+ * nothing; one that moved less than `SLIDE_START` and let go is a tap. The gesture handler takes these as its
+ * offsets (parts.tsx: the Pan's activeOffsetX and failOffsetY, the Tap's maxDistance).
  */
 export const SLIDE_START = 10;
 export const SLIDE_SLANT = 8;
-export function touchKind(
-  dx: number,
-  dy: number,
-  lifted: boolean,
-): "tap" | "slide" | "scroll" | "open" {
-  if (Math.abs(dy) >= SLIDE_SLANT && Math.abs(dx) < SLIDE_START) return "scroll";
-  if (Math.abs(dx) >= SLIDE_START) return Math.abs(dy) < SLIDE_SLANT ? "slide" : "scroll";
-  return lifted ? "tap" : "open";
-}
 
 /** What a slide leaves: where the finger let go, or, when something else took the touch, what it was before. */
 export const slideEnd = (

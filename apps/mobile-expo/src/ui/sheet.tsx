@@ -52,7 +52,6 @@ export function Sheet({
   };
   return (
     <Modal
-      allowSwipeDismissal={!locked && !held}
       animationType={reduced ? "none" : "slide"}
       onRequestClose={close}
       presentationStyle="pageSheet"

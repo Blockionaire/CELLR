@@ -5,8 +5,6 @@ import {
   correctedYear,
   scoreAtX,
   SentScore,
-  SLIDE_SLANT,
-  SLIDE_START,
   slideEnd,
   STAR_GAP,
   starAtX,
@@ -15,7 +13,6 @@ import {
   tapStar,
   tastingFormOf,
   tastingInput,
-  touchKind,
   wineFormOf,
   winePatch,
 } from "./forms";
@@ -123,18 +120,6 @@ describe("How was it?", () => {
     expect(starAtX(10, 40)).toBe(1);
     expect(starAtX(46 * 2 + 3, 40)).toBe(3);
     expect(starAtX(1000, 40)).toBe(5);
-  });
-
-  it("a touch is a slide only once it went mostly sideways, a tap when it hardly moved", () => {
-    expect(touchKind(3.4, 1, true)).toBe("tap"); // a rolling thumb
-    expect(touchKind(SLIDE_START - 0.5, 2, true)).toBe("tap");
-    expect(touchKind(4, 2, false)).toBe("open");
-    expect(touchKind(SLIDE_START, 2, false)).toBe("slide");
-    expect(touchKind(-SLIDE_START - 5, 3, false)).toBe("slide");
-    // a diagonal or upward move is the sheet's scroll and sets nothing
-    expect(touchKind(SLIDE_START, SLIDE_SLANT, false)).toBe("scroll");
-    expect(touchKind(2, SLIDE_SLANT, false)).toBe("scroll");
-    expect(touchKind(1, -20, true)).toBe("scroll");
   });
 
   it("a slide that something else takes over goes back to what it was", () => {
