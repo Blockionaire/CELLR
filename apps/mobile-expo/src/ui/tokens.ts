@@ -184,7 +184,7 @@ export const space = { xxs: 2, xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 } a
  * The web's depth (`--shadow-raised`, `--glow`), for React Native's `boxShadow`: the raised lift is on paper only,
  * the glow (behind a primary button) on noir only. Above raised lie two more levels, each drawn for both skins:
  * `floating` (`--shadow-floating`: what lies over the page, such as the Scan button) and `overlay`
- * (`--shadow-overlay`: what comes up over everything). On noir a shadow alone is invisible, so there depth is a
+ * (`--shadow-overlay`: what comes up over everything, such as the message pill). On noir a shadow alone is invisible, so there depth is a
  * hairline of light and a deeper drop.
  */
 export const shadows = {

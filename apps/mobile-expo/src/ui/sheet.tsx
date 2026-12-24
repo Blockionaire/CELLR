@@ -5,6 +5,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useTranslations } from "use-intl";
 import { Icon } from "./icon";
 import { useReducedMotion } from "./motion";
+import { LoadingAs } from "./skeleton";
 import { Text } from "./text";
 import { makeStyles } from "./theme";
 import { MIN_TOUCH, radii, space, spacing } from "./tokens";
@@ -89,7 +90,7 @@ export function Sheet({
                 keyboardShouldPersistTaps="handled"
                 scrollEnabled={!held}
               >
-                {children}
+                <LoadingAs shape="lines">{children}</LoadingAs>
               </ScrollView>
               {footer ? <View style={styles.footer}>{footer}</View> : null}
             </KeyboardAvoidingView>

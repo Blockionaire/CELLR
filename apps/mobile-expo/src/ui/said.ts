@@ -7,9 +7,17 @@
 export interface Said {
   text: string;
   kind: "saved" | "note";
+  /** A small drawing beside a banner's words that plays once, instead of the check: a bottle that was opened. */
+  flourish?: "uncork";
+  /** One thing to do about it, on the banner itself: Undo. */
+  action?: { label: string; onPress: () => void };
 }
 
-export const saved = (text: string): Said => ({ text, kind: "saved" });
+export const saved = (text: string, more: Pick<Said, "flourish" | "action"> = {}): Said => ({
+  text,
+  kind: "saved",
+  ...more,
+});
 export const noted = (text: string): Said => ({ text, kind: "note" });
 
 /** The banner's part of an outcome: a real save only. */
@@ -18,8 +26,10 @@ export const bannerOf = (said: Said | null): Said | null => (said?.kind === "sav
 export const noteOf = (said: Said | null): string | null =>
   said?.kind === "note" ? said.text : null;
 
-/** How long a saved banner stays before it goes by itself. */
+/** How long a saved banner stays before it goes by itself, and with something to do on it: the web's times. */
 export const BANNER_MS = 3500;
+export const ACTION_MS = 8000;
+export const bannerMs = (said: Said): number => (said.action ? ACTION_MS : BANNER_MS);
 
 /** What the banner needs from the outside world: its fade, a timer, and a way to say it has gone. */
 export interface BannerHost {
@@ -40,20 +50,23 @@ export interface BannerHost {
 export class BannerRun {
   private current: Said | null = null;
   private timer: unknown = null;
+  private leaving = false;
 
   constructor(private readonly host: BannerHost) {}
 
   show(said: Said, stays: boolean) {
     this.cancel();
     this.current = said;
+    this.leaving = false;
     this.host.fadeIn();
-    if (!stays) this.timer = this.host.setTimer(() => this.hide(), BANNER_MS);
+    if (!stays) this.timer = this.host.setTimer(() => this.hide(), bannerMs(said));
   }
 
   /** It goes: by itself after the wait, or at a tap. */
   hide() {
     const mine = this.current;
-    if (mine === null) return;
+    if (mine === null || this.leaving) return;
+    this.leaving = true;
     this.clear();
     this.host.fadeOut((finished) => {
       if (finished && this.current === mine) {
@@ -61,6 +74,14 @@ export class BannerRun {
         this.host.gone();
       }
     });
+  }
+
+  /** Its button: does it once, however often it is tapped while the banner leaves. */
+  act() {
+    const action = this.leaving ? undefined : this.current?.action;
+    if (!action) return;
+    this.hide();
+    action.onPress();
   }
 
   /** VoiceOver came on: the banner stays until it is tapped or replaced. */

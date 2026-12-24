@@ -114,7 +114,7 @@ function Home({ scope }: { scope: HomeScope }) {
       <Screen>
         {header}
         {loading ? (
-          <Loading label={t("mobile.home.loading")} />
+          <Loading label={t("mobile.home.loading")} shape="home" />
         ) : (
           <LoadFailed
             error={failure}

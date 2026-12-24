@@ -122,7 +122,7 @@ function Friend({ scope, friendId }: { scope: FriendScope; friendId: string }) {
             title={t("mobile.friends.friendFailed")}
           />
         ) : (
-          <Loading label={t("mobile.friends.friendLoading")} />
+          <Loading label={t("mobile.friends.friendLoading")} shape="list" />
         )}
       </Screen>
       {sheet}

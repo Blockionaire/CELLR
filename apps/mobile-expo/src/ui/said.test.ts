@@ -1,7 +1,16 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { BANNER_MS, BannerRun, bannerOf, noted, noteOf, saved, type BannerHost } from "./said";
+import {
+  ACTION_MS,
+  BANNER_MS,
+  BannerRun,
+  bannerOf,
+  noted,
+  noteOf,
+  saved,
+  type BannerHost,
+} from "./said";
 
 /** A banner host with a clock and fades that finish only when told, as Animated's do. */
 function fakeHost() {
@@ -96,6 +105,32 @@ describe("the saved banner's life", () => {
     expect(f.pending()).toBe(1);
     f.advance(BANNER_MS);
     expect(f.log).toContain("out");
+  });
+
+  it("stays longer with something to do on it, and does that once however often it is tapped", () => {
+    const f = fakeHost();
+    const run = new BannerRun(f.host);
+    let undone = 0;
+    run.show(saved("Opened", { action: { label: "Undo", onPress: () => undone++ } }), false);
+    f.advance(ACTION_MS - 1);
+    expect(f.log).not.toContain("out");
+    run.act();
+    run.act();
+    expect(undone).toBe(1);
+    f.finishFade();
+    expect(f.log.at(-1)).toBe("gone");
+    run.act();
+    expect(undone).toBe(1);
+  });
+
+  it("does nothing any more once it is on its way out by itself", () => {
+    const f = fakeHost();
+    const run = new BannerRun(f.host);
+    let undone = 0;
+    run.show(saved("Opened", { action: { label: "Undo", onPress: () => undone++ } }), false);
+    f.advance(ACTION_MS);
+    run.act();
+    expect(undone).toBe(0);
   });
 
   it("stays with VoiceOver on until it is tapped or replaced", () => {

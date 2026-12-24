@@ -150,7 +150,7 @@ function BatchScan({ scope }: { scope: AddScope }) {
         keyboardShouldPersistTaps="handled"
       >
         {householdId === null || access.isPending ? (
-          <Loading label={t("common.loading")} />
+          <Loading label={t("common.loading")} shape="page" />
         ) : access.data === undefined ? (
           <View style={styles.section}>
             <Text tone="danger">{t("mobile.batch.accessFailed")}</Text>
@@ -1337,7 +1337,7 @@ function SaveAll({
             <LoadFailed error={racksError} onRetry={onRetryRacks} t={t} />
           </>
         ) : (
-          <Loading label={t("mobile.batch.placesLoading")} />
+          <Loading label={t("mobile.batch.placesLoading")} shape="lines" />
         )
       ) : null}
       <Button

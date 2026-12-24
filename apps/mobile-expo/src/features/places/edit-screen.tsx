@@ -63,7 +63,7 @@ function EditPlace({ scope, id }: { scope: PlacesScope; id: string }) {
             t={t}
           />
         ) : (
-          <Loading label={t("mobile.places.loading")} />
+          <Loading label={t("mobile.places.loading")} shape="form" />
         )}
       </Screen>
     );

@@ -116,7 +116,7 @@ function Scanner({ scope }: { scope: AddScope }) {
             t={t}
           />
         ) : scope.me.data === undefined && scope.me.isPending ? (
-          <Loading label={t("common.loading")} />
+          <Loading label={t("common.loading")} shape="page" />
         ) : (
           <Start
             batchPhotos={batchPhotos}
@@ -318,7 +318,7 @@ function Draft(props: {
         style={styles.photo}
       />
 
-      {draft.busy === "reading" ? <Loading label={t("scan.reading")} /> : null}
+      {draft.busy === "reading" ? <Loading label={t("scan.reading")} shape="working" /> : null}
 
       {draft.consentNeeded && !draft.busy ? (
         // Asked here, over the photo just taken: "Allow" reads this photo (the gate is asked again first), "Not
@@ -478,7 +478,7 @@ function SpotChoice({
         racks.error ? (
           <LoadFailed error={racks.error} onRetry={() => void refetch()} t={t} />
         ) : (
-          <Loading label={t("mobile.add.where.loading")} />
+          <Loading label={t("mobile.add.where.loading")} shape="lines" />
         )
       ) : units.length === 0 ? (
         <Card>

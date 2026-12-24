@@ -3,7 +3,7 @@ import { QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-q
 import { Stack, ThemeProvider } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
-import { useEffect, type ReactNode } from "react";
+import { useCallback, useEffect, type ReactNode } from "react";
 import { View } from "react-native";
 import { useTranslations } from "use-intl";
 import { fetchMe } from "../api/cellar";
@@ -12,17 +12,19 @@ import { dropOtherHouseholds, queryClient } from "../api/query-cache";
 import { friendsOn } from "../features/friends/switch";
 import { I18nProvider } from "../i18n/provider";
 import { getRuntime, type Runtime } from "../runtime";
+import { Boot } from "../ui/boot";
+import { SPLASH_AT_MOST } from "../ui/boot-model";
 import { AppErrorBoundary } from "../ui/error-boundary";
 import { useAppFonts } from "../ui/fonts";
 import { useStackHeader } from "../ui/header";
-import { Loading } from "../ui/loading";
 import { navigationTheme, useTheme } from "../ui/theme";
 import { useSession } from "../ui/use-session";
 
 /** A screen that crashed shows the web's "something went wrong" with a way to try again (ui/error-boundary.tsx). */
 export const ErrorBoundary = AppErrorBoundary;
 
-// The splash screen stays until the fonts are in, so the first screen is drawn in CELLR's type.
+// The system's splash screen stays until the fonts are in and the launch scene has drawn the same glass (ui/boot.tsx):
+// the one goes over in the other, and the first screen is drawn in CELLR's type.
 void SplashScreen.preventAutoHideAsync();
 
 /**
@@ -41,16 +43,19 @@ void SplashScreen.preventAutoHideAsync();
  */
 export default function RootLayout() {
   const fontsReady = useAppFonts();
+  const goLive = useCallback(() => void SplashScreen.hideAsync(), []);
   useEffect(() => {
-    if (fontsReady) void SplashScreen.hideAsync();
-  }, [fontsReady]);
+    if (!fontsReady) return;
+    const late = setTimeout(goLive, SPLASH_AT_MOST);
+    return () => clearTimeout(late);
+  }, [fontsReady, goLive]);
   if (!fontsReady) return null;
 
   const result = getRuntime();
   return (
     <QueryClientProvider client={queryClient}>
       <Signed runtime={result.ok ? result.runtime : null}>
-        {(guards) => <Navigation {...guards} />}
+        {(guards) => <Navigation {...guards} onDrawn={goLive} />}
       </Signed>
     </QueryClientProvider>
   );
@@ -60,7 +65,7 @@ interface Guards {
   signedIn: boolean;
   /** Signed in and `GET /me` says there is no active household. */
   needsHousehold: boolean;
-  /** Signed in and the first `GET /me` has not answered yet. */
+  /** Not known yet who is signed in, or signed in and the first `GET /me` has not answered yet. */
   opening: boolean;
 }
 
@@ -99,12 +104,17 @@ function Signed({
     signedIn,
     // Only a definite answer leads to onboarding: when `GET /me` failed (offline), the tabs show the error instead.
     needsHousehold: signedIn && me.data !== undefined && me.data.activeHouseholdId === null,
-    opening: signedIn && me.isPending,
+    opening: (runtime !== null && status === "restoring") || (signedIn && me.isPending),
   };
   return <I18nProvider userId={signedIn ? userId : null}>{children(guards)}</I18nProvider>;
 }
 
-function Navigation({ signedIn, needsHousehold, opening }: Guards) {
+function Navigation({
+  signedIn,
+  needsHousehold,
+  opening,
+  onDrawn,
+}: Guards & { onDrawn: () => void }) {
   const theme = useTheme();
   const { colors } = theme;
   const t = useTranslations("mobile");
@@ -165,7 +175,7 @@ function Navigation({ signedIn, needsHousehold, opening }: Guards) {
             <Stack.Screen name="sign-in" />
           </Stack.Protected>
         </Stack>
-        {opening ? <Loading cover label={t("shell.opening")} /> : null}
+        <Boot label={t("shell.opening")} onDrawn={onDrawn} waiting={opening} />
       </View>
     </ThemeProvider>
   );
