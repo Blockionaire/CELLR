@@ -9,6 +9,7 @@ import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";
 import { Loading } from "../../ui/loading";
 import { useReducedMotion } from "../../ui/motion";
+import { saved, type Said } from "../../ui/said";
 import { Screen } from "../../ui/screen";
 import { Notice } from "../../ui/states";
 import { Text } from "../../ui/text";
@@ -35,7 +36,7 @@ import { usePlaceView, ViewToggle } from "./view-toggle";
 import { moveFailure, spotTakenMeanwhile } from "./writes";
 
 /** What is said over the page about the last drag: why there was none, or why the bottle went back. */
-type Said =
+type Reason =
   | { kind: NotDragged }
   /** `open`: the drop may have gone through; the words go once the places show that it did. */
   | { kind: "failed"; message: string; note: string | null; open: Drop | null };
@@ -66,8 +67,8 @@ function Place({ scope, id }: { scope: PlacesScope; id: string }) {
   const screenReader = useScreenReader();
   const [drag] = useState(() => new RackDrag());
   const [sent, setSent] = useState<readonly SentDrop[]>([]);
-  const [said, setSaid] = useState<Said | null>(null);
-  const [swapped, setSwapped] = useState<string | null>(null);
+  const [said, setSaid] = useState<Reason | null>(null);
+  const [swapped, setSwapped] = useState<Said | null>(null);
   // Only a pull shows the refresh wheel: the reading after every drop would push the rack down under the finger.
   const [pulled, setPulled] = useState(false);
 
@@ -96,7 +97,9 @@ function Place({ scope, id }: { scope: PlacesScope; id: string }) {
     if (result.status === "dropped") return;
     if (result.status === "done") {
       if (drop.kind === "swap")
-        setSwapped(t("moveBottle.swapped", { a: drop.bottle.wineName, b: drop.other.wineName }));
+        setSwapped(
+          saved(t("moveBottle.swapped", { a: drop.bottle.wineName, b: drop.other.wineName })),
+        );
       else
         AccessibilityInfo.announceForAccessibility(
           t("moveBottle.moved", {
@@ -212,7 +215,7 @@ function Place({ scope, id }: { scope: PlacesScope; id: string }) {
       drag={drag}
       floating={
         <>
-          <SavedBanner message={swapped} onGone={() => setSwapped(null)} top={space.sm} />
+          <SavedBanner onGone={() => setSwapped(null)} said={swapped} />
           {over ? null : (
             <View pointerEvents="box-none" style={styles.said}>
               <View style={styles.saidCard}>

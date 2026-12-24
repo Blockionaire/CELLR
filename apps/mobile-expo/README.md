@@ -1132,7 +1132,7 @@ in), once in light and once in dark mode.
     old spot shows an outline and the free spots light up. Slide over the spots: the one under the finger gets a ring.
     Let go on a free one: a light tap, it settles there; go back and open the place again: it is still there, and on
     the web too. Let go beside the rack, and once on its own spot: it glides back.
-13. **Swap.** Drag a bottle onto another one: they trade places, and a banner names both.
+13. **Swap.** Drag a bottle onto another one: they trade places, and a banner at the foot of the page names both.
 14. **Drag at the edges.** In a place wider and taller than the screen (30 by 30 if you can), drag to each of the four
     edges and wait: the rack or the page scrolls along, the ring stays under the finger, and letting go lands on the
     ringed spot. Everything stays smooth.

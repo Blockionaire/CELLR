@@ -122,7 +122,11 @@ function Navigation({ signedIn, needsHousehold, opening }: Guards) {
             <Stack.Screen name="scan" options={{ presentation: "modal" }} />
             <Stack.Screen name="scan-batch" options={{ presentation: "modal" }} />
             <Stack.Screen name="add" options={{ ...overTabs, title: t("add.title") }} />
-            <Stack.Screen name="wine/[vintageId]" options={{ ...overTabs, title: "" }} />
+            <Stack.Screen
+              name="wine/[vintageId]"
+              // no bar over the wine: round buttons float over its stage (ui/floating.tsx), from the first frame
+              options={{ ...overTabs, title: "", headerShown: false }}
+            />
             <Stack.Screen name="history" options={{ ...overTabs, title: t("cellar.history") }} />
             <Stack.Screen
               name="wishlist/index"

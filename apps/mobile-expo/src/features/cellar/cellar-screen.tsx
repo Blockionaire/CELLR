@@ -43,7 +43,7 @@ import { EmptyState } from "../../ui/empty-state";
 import { useReducedMotion } from "../../ui/motion";
 import { LoadFailed, Notice, StaleNote, useOffline } from "../../ui/states";
 import { heartOf, heartTaps, type HeartWish } from "./favorite";
-import { gridLayout, linesOf, renderCounts, startView, type CellarView } from "./grid";
+import { gridLayout, linesOf, renderCounts, staleNoteAt, startView, type CellarView } from "./grid";
 import { useWrite } from "./hooks";
 import { useErrorText } from "./parts";
 import { WineCard, WineRow } from "./wine-card";
@@ -92,6 +92,10 @@ function CellarList({ context }: { context: CellarContext }) {
   const [view, setView] = useState<CellarView>(() => startView(fontScale));
   const { columns, cardWidth, pictureHeight } = gridLayout(screenWidth, fontScale);
   const counts = renderCounts(view, columns);
+  const staleAt = staleNoteAt(Boolean(cellar.error), offline, fontScale);
+  const staleNote = cellar.error ? (
+    <StaleNote message={errorMessage(cellar.error)} stale={tCellar("stale")} />
+  ) : null;
   const [pulling, setPulling] = useState(false);
   // Typing stays quick with hundreds of wines: the list follows the field a moment later when it must.
   const query = useDeferredValue(choice.query);
@@ -271,11 +275,7 @@ function CellarList({ context }: { context: CellarContext }) {
       </View>
 
       {/* Above the list, not in its header: an old list and a failed heart are seen however far it scrolled. */}
-      {cellar.error ? (
-        <View style={styles.above}>
-          <StaleNote message={errorMessage(cellar.error)} stale={tCellar("stale")} />
-        </View>
-      ) : null}
+      {staleAt === "above" ? <View style={styles.above}>{staleNote}</View> : null}
       {favorite.state.status === "failed" && wish ? (
         <View style={styles.above}>
           <Notice
@@ -301,6 +301,7 @@ function CellarList({ context }: { context: CellarContext }) {
         // cards; the search field, a stale note and a failed heart stay above the list.
         ListHeaderComponent={
           <View style={styles.listHeader}>
+            {staleAt === "header" ? staleNote : null}
             <View style={styles.viewRow}>
               <Segmented
                 label={t("viewLabel")}

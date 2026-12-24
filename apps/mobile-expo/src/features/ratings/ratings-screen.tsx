@@ -28,6 +28,7 @@ import { Field } from "../../ui/field";
 import { MeterRow } from "../../ui/meter";
 import { Section } from "../../ui/section";
 import { SavedBanner } from "../../ui/banner";
+import { saved, type Said } from "../../ui/said";
 import { Notice } from "../../ui/states";
 import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
@@ -75,7 +76,7 @@ function Ratings({ scope }: { scope: AccountScope }) {
   const cellar = useCellarContext();
   const accessToken = useAccessToken(scope.runtime.session, scope.userId);
   const [rating, setRating] = useState<JournalEntry | null>(null);
-  const [said, setSaid] = useState<string | null>(null);
+  const [said, setSaid] = useState<Said | null>(null);
   return (
     <>
       <ReadScreen
@@ -99,7 +100,7 @@ function Ratings({ scope }: { scope: AccountScope }) {
           />
         )}
       </ReadScreen>
-      <SavedBanner message={said} onGone={() => setSaid(null)} top={space.sm} />
+      <SavedBanner onGone={() => setSaid(null)} said={said} />
       {rating?.bottleId && cellar ? (
         <TastingSheet
           bottleId={rating.bottleId}
@@ -108,7 +109,7 @@ function Ratings({ scope }: { scope: AccountScope }) {
           onClose={() => setRating(null)}
           onSaved={(message) => {
             setRating(null);
-            setSaid(message);
+            setSaid(saved(message));
           }}
           title={`${rating.wineName} ${formatVintage(rating.year)}`}
           writes={cellar.writes}
