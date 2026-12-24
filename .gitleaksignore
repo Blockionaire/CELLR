@@ -18,3 +18,6 @@ a97c689a80f87a32bcf75349e09d8791e33b286d:apps/web/src/server/health/health.test.
 # code in commit 3c7c29e5 on feat/mobile-profile (PR #288); replaced by a low-entropy dummy in a later commit.
 # History is not rewritten, so the fingerprint stays.
 3c7c29e5c8699c64933f5d5f2da05d6c0c731e32:apps/mobile-expo/src/api/households.test.ts:generic-api-key:58
+# False positive: a made-up UUID used as a test idempotency key in commit 12fcedd5 on feat/wijnkelder-import-once
+# (PR #357). The full scan reads every branch. History is not rewritten, so the fingerprint stays.
+12fcedd5cd13bf81f591b084346cab38871ac867:apps/web/e2e/import.spec.ts:generic-api-key:218
