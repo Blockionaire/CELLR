@@ -53,9 +53,10 @@ export interface RackRenderer {
 /**
  * The website's studio (storage3d/template-scene.tsx, Lighting): a warm key from the upper left, a cool rim from
  * behind, a warm low light from the right, a soft sky, and a warm light inside the place at the top. On a light page
- * the sky is a little brighter.
+ * the sky is a little brighter. Kept low, as in the owner's recording of the website: the wood reads dark and the
+ * warm light at the top stands out.
  */
-const SKY: Record<Scheme, number> = { light: 0.75, dark: 0.5 };
+const SKY: Record<Scheme, number> = { light: 0.55, dark: 0.35 };
 /** The warm light inside the place, at the top: the website's warm strip (palette.ts, LIGHT_TONES.warm). */
 const INSIDE = "#ffd7a3";
 /** The ring round the last bottle taken out: the app's gold (ui/tokens, hero.gold). */
@@ -126,7 +127,7 @@ function boardMaterial(scene: RackScene, material: BoardMaterial): THREE.Materia
     case "shelf":
       // the inside a step darker than the frame, as the light falls into it (the website's palette.ts, shade)
       return new THREE.MeshStandardMaterial({
-        color: new THREE.Color(look.shelf.tone).multiplyScalar(0.72),
+        color: new THREE.Color(look.shelf.tone).multiplyScalar(0.58),
         ...SURFACE[look.shelf.material],
       });
     case "back":
@@ -331,7 +332,7 @@ function heroOf(b: SceneBottle, label: Label | undefined): Hero {
 }
 
 /** The place behind a bottle on display, out of focus: drawn this many times smaller, then softened and enlarged. */
-const BLUR_SCALE = 8;
+const BLUR_SCALE = 6;
 
 const BLUR_VERTEX = `
 varying vec2 vUv;
@@ -341,21 +342,26 @@ void main() {
 }
 `;
 
-/** A 3 by 3 tent over the small picture, then the renderer's own tone mapping and colour space. */
+/**
+ * A 5 by 5 binomial (Gaussian-like) blur over the small picture, so its enlarged pixels do not show as blocks, then
+ * the renderer's own tone mapping and colour space.
+ */
 const BLUR_FRAGMENT = `
 uniform sampler2D map;
 uniform vec2 texel;
 uniform float opacity;
 varying vec2 vUv;
+float weight(int i) {
+  return i == 0 ? 6.0 : (i == 1 || i == -1 ? 4.0 : 1.0);
+}
 void main() {
   vec3 sum = vec3(0.0);
-  for (int x = -1; x <= 1; x++) {
-    for (int y = -1; y <= 1; y++) {
-      float w = (x == 0 ? 2.0 : 1.0) * (y == 0 ? 2.0 : 1.0);
-      sum += w * texture2D(map, vUv + vec2(float(x), float(y)) * texel * 1.2).rgb;
+  for (int x = -2; x <= 2; x++) {
+    for (int y = -2; y <= 2; y++) {
+      sum += weight(x) * weight(y) * texture2D(map, vUv + vec2(float(x), float(y)) * texel).rgb;
     }
   }
-  gl_FragColor = vec4(sum / 16.0, opacity);
+  gl_FragColor = vec4(sum / 256.0, opacity);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }
@@ -391,13 +397,13 @@ export function createRackRenderer(
     400,
   );
   const hemi = new THREE.HemisphereLight("#fff3e2", "#2b1d16", SKY[scheme]);
-  const key = new THREE.DirectionalLight("#fff0da", 2.1);
+  const key = new THREE.DirectionalLight("#fff0da", 1.5);
   key.position.set(-7, 10, 12);
   const rim = new THREE.DirectionalLight("#dfe8ff", 0.9);
   rim.position.set(8, 3, -6);
   // the website's warm low light, softer: without the website's shading inside the place it would light the boards
   // too evenly
-  const low = new THREE.PointLight("#ffc394", 16, 40, 2);
+  const low = new THREE.PointLight("#ffc394", 10, 40, 2);
   low.position.set(6, -3, 9);
   const inside = new THREE.PointLight(INSIDE, 0, 6, 1.6);
   world.add(hemi, key, rim, low, inside);

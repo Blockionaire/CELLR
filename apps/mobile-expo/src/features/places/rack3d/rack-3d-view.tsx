@@ -651,8 +651,8 @@ export default function Rack3DView({
 }
 
 /**
- * The GL view: its multisampling chosen per place and fixed for its life (the view is made again for another place),
- * and drawn with at most two pixels per point (view-layout.ts, glBox).
+ * The GL view: its multisampling chosen when it is made and kept for its life (expo-gl reads it only then; a place
+ * that grows past the light-detail size keeps it), and drawn with at most two pixels per point (view-layout.ts, glBox).
  */
 function Surface({
   box,
@@ -663,10 +663,11 @@ function Surface({
   detail: "full" | "light";
   onContextCreate: (gl: ExpoWebGLRenderingContext) => void;
 }) {
+  const [msaa] = useState(() => msaaFor(detail));
   const fit = glBox(box.width, box.height, PixelRatio.get());
   return (
     <GLView
-      msaaSamples={msaaFor(detail)}
+      msaaSamples={msaa}
       onContextCreate={onContextCreate}
       pointerEvents="none"
       style={{
