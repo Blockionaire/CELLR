@@ -453,6 +453,26 @@ describe("gpt-6-luna for scans and valuations", () => {
     });
   });
 
+  it("says so when no search was completed: there are no pages to give, not an empty list of them", async () => {
+    const answered = async (output: unknown[]) => {
+      const { fetcher } = fakeFetch(
+        searched([
+          ...output,
+          { type: "message", content: [{ type: "output_text", text: '{"producer":"X"}' }] },
+        ]),
+      );
+      return createOpenAiProvider(luna, fetcher).generateObject(valuation);
+    };
+    const search = (status: string) => ({
+      type: "web_search_call",
+      status,
+      action: { type: "search", sources: [] },
+    });
+    expect(await answered([])).not.toHaveProperty("consulted");
+    expect(await answered([search("failed")])).not.toHaveProperty("consulted");
+    expect(await answered([search("completed")])).toMatchObject({ consulted: [] });
+  });
+
   it("an answer that was cut off fails once: one paid call, its cost kept, and the log says why", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const { fetcher, calls } = fakeFetch(

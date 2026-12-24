@@ -373,13 +373,13 @@ describe("what a bottle is worth", () => {
     for (const currency of ["EUR", "XYZ"]) expect(searchCountryOf(currency, "English")).toBeNull();
   });
 
-  it("an answer without any search is a failure, not a wine without a price", async () => {
-    const s = setup(
-      {},
-      { ok: true, value: found, usage: { ...usage, webSearchCalls: 0 }, consulted: [] },
-    );
+  it("an answer without a completed search is a failure, not a wine without a price", async () => {
+    const s = setup({}, { ok: true, value: found, usage });
     await expect(s.service.valuate("v1")).rejects.toMatchObject({ code: "AI_UNAVAILABLE" });
     expect(s.recorded).toEqual(["ok"]);
+    // no wait, and counted as what it is
+    expect(s.repo.savePriceMiss).not.toHaveBeenCalled();
+    expect(s.counted).toMatchObject([{ outcome: "failed", reason: "invalid" }]);
   });
 
   it("a call that times out or is cut off is paid once: the press ends there", async () => {

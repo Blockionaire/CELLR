@@ -664,15 +664,15 @@ export function createInsightsService(deps: InsightsDeps) {
             .catch(() => {});
         if (!result.ok && result.kind === "consent") throw consentRequired();
         if (!result.ok) throw new DomainError("AI_UNAVAILABLE", undefined, { retryable: true });
-        // it answered without looking: that says nothing about the wine's price, and starts no wait
-        if (!result.usage.webSearchCalls) {
+        // it answered without a search, or every search failed: that says nothing about the wine's price, so no wait
+        if (!result.consulted) {
           count({ outcome: "failed", reason: "invalid", sources: 0 });
           throw aiAway();
         }
         const { valuation, otherVintages, reason } = checkValuation(
           result.value,
           currency,
-          result.consulted ?? [],
+          result.consulted,
           detail.year,
         );
         count({

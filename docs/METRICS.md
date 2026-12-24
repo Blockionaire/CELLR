@@ -122,9 +122,10 @@ group by 1, 2, 3 order by lookups desc;
 | `none`           | No price that counts                                                                                  |
 | `failed`         | The call gave no answer: `reason` is how (`timeout`, `rate_limited`, …). The person may try again now |
 
-The reason is the check the best page of the answer failed: `no_source` (no page named), `not_opened` (the search did not
-find or open it), `other_wine`, `no_price`, `other_size`, `other_vintage`, `vintage_not_stated`, or `price_spread` (the
-prices were too far apart). Counting is done after the answer went out and never delays or fails a lookup, so a count can
+The reason is the check the best page of the answer failed: `no_source` (no page named), `not_opened` (the search
+does not report it; an address the model only says it opened is not enough), `other_wine`, `no_price` (none for one bottle
+with tax: in bond and per case do not count), `other_size`, `other_vintage`, `vintage_not_stated`, or `price_spread` (the
+prices were too far apart). `failed` with `invalid` is an answer that was cut off or came without a completed search. Counting is done after the answer went out and never delays or fails a lookup, so a count can
 be missing: these are shares to compare, not the bill.
 
 ## Platform AI budget

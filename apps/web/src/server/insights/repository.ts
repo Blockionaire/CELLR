@@ -28,7 +28,7 @@ const isEmpty = (e: BottleExtras) =>
 function readSources(value: unknown): ValuationSource[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap((s: unknown) => {
-    const o = s as { name?: unknown; url?: unknown };
+    const o = s as Partial<Record<keyof ValuationSource, unknown>> | null;
     return typeof o?.name === "string" && typeof o.url === "string" && o.url.startsWith("https://")
       ? [{ name: o.name, url: o.url, ...sourceMarks(o) }]
       : [];
