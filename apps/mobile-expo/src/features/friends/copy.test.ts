@@ -94,13 +94,22 @@ describe("who has a recommendation, and a sharing setting in words", () => {
   const friends = [ann, { ...ann, userId: "2", handle: "ben", displayName: null }];
 
   it("names one or several people in the same sentence, in both languages", () => {
-    expect(en("mobile.friends.recommendMaybe", { names: namesOf(en, friends) })).toContain(
-      "whether it reached Ann and @ben:",
+    expect(en("mobile.friends.recommendGot", { names: namesOf(en, friends) })).toBe(
+      "Sent to Ann and @ben.",
     );
-    expect(nl("mobile.friends.recommendAgain", { names: namesOf(nl, friends) })).toContain(
-      "versturen naar Ann en @ben",
+    expect(nl("mobile.friends.recommendGot", { names: namesOf(nl, friends) })).toBe(
+      "Verstuurd naar Ann en @ben.",
     );
     expect(namesOf(en, [])).toBe("");
+  });
+
+  it("warns about each person who may have it on their own, by name", () => {
+    expect(en("mobile.friends.recommendMaybe", { name: nameOf(en, ann) })).toContain(
+      "whether it reached Ann:",
+    );
+    expect(nl("mobile.friends.recommendAgain", { name: nameOf(nl, ann) })).toContain(
+      "versturen naar Ann",
+    );
   });
 
   it("says a setting as the choice says it, with the names of the chosen", () => {
