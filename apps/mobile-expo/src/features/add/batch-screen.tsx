@@ -47,6 +47,7 @@ import type { WineChoice } from "../../scan/store";
 import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";
 import { Choice, ChoiceGroup } from "../../ui/choice";
+import { Loading } from "../../ui/loading";
 import { useReducedMotion } from "../../ui/motion";
 import { Reveal } from "../../ui/reveal";
 import { Text } from "../../ui/text";
