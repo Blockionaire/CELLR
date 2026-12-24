@@ -61,10 +61,9 @@ Whether a reviewer asks for more in a household app is a judgement, not somethin
 
 ## What can still be built without the owner
 
-| #   | What                                                                                                                                                                    | For   | Size |
-| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- | ---- |
-| 20  | **Expo SDK 59** once it is stable: Expo Go then stops opening this app ([NATIVE-APP-PLAN.md](NATIVE-APP-PLAN.md) §5, step 3)                                            | —     | M    |
-| 21  | **The privacy manifest and the file picker** of #351: decide whether reason 3B52.1 is repeated ([STORE-SUBMISSION.md](STORE-SUBMISSION.md) §1), before the first upload | Apple | S    |
+| #   | What                                                                                                                         | For | Size |
+| --- | ---------------------------------------------------------------------------------------------------------------------------- | --- | ---- |
+| 20  | **Expo SDK 59** once it is stable: Expo Go then stops opening this app ([NATIVE-APP-PLAN.md](NATIVE-APP-PLAN.md) §5, step 3) | —   | M    |
 
 Everything else is a **no** above and can follow version 1: search one's own wines from a scan (5, M), move from the
 wine's page (6, S), several bottles at once (8, M), "Where is it?" (9, S), scan to wishlist and shortcuts from the cellar
@@ -75,7 +74,8 @@ Wishes that are not web gaps: short introduction screens in the app, not built.
 Done since the first version of this list: 1 (take a bottle out, #312 and #326), 2 (several bottles from one scan, #322),
 3 (rename the household and its currency, #325), 4 (correct a vintage, #312), 7 (swap two bottles, #363),
 11 (profile photo, #312), 13 (send the code again), 14 (a place's kind and size), 15 (add more from the wine's page), 18
-(the privacy policy and support page speak of the iPhone app) and 19 (version `1.0.0`), the last five in #340.
+(the privacy policy and support page speak of the iPhone app) and 19 (version `1.0.0`), the last five in #340; and 21 (the
+privacy manifest names the file picker's reason, 3B52.1).
 
 **Migrations 0085, 0086 and 0087** (deleting an account completely, reports and blocking, one payment per question to the
 AI) are applied on staging and production since 2026-12-24.
@@ -95,29 +95,30 @@ full run of any of them.
 
 ## What only the owner can do
 
-| What                                                                                                                                                                                                                                                            | Why it is needed                                                                                                                     | For         |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ----------- |
-| Confirm the **name** and the **bundle identifier**. Both are open again: `CELLR` and the identifier in `app.config.ts` are working values, the identifier is to be replaced, and nothing is registered under the name until it is confirmed                     | The app record needs both, and an identifier can never change after the first upload                                                 | Apple       |
-| The primary language, the app record, the EAS project, the condition on the publishable key (OD-017), and approval of **each build**                                                                                                                            | Nothing has been proven on a signed build yet                                                                                        | Apple       |
-| **Open sign-up** at the public release. Decided on 2026-12-24 (D1); the day itself follows [OPEN-SIGNUP.md](../OPEN-SIGNUP.md). The texts then change with one setting (`CELLR_SIGNUP_TEXTS`, #356). Before it: the protections in #361 (draft, migration 0092) | Until then someone who finds the app in the store and is not on the guest list cannot get in, and review can refuse an app like that | Apple, user |
-| Fill in **who runs CELLR**: `CELLR_LEGAL_NAME` and `CELLR_CONTACT_EMAIL` in production, and have the legal texts checked                                                                                                                                        | Until both are set, the privacy, terms and support pages call themselves a draft                                                     | Apple       |
-| Decide **who reads reports** (`/admin/reports`) and how soon                                                                                                                                                                                                    | Guideline 1.2 asks for a timely answer; nobody is alerted                                                                            | Apple       |
-| The **reviewer's account**: a PIN, a filled household, a second member with a tasting and a label photo (else the reviewer cannot see Report), and no AI consent given yet, so that the reviewer sees the question                                              | Guideline 2.1                                                                                                                        | Apple       |
-| Enter the store's forms: privacy, age rating, trader status, content rights, countries, screenshots                                                                                                                                                             | [STORE-SUBMISSION.md](STORE-SUBMISSION.md) §3, §4, §6 and §7                                                                         | Apple       |
+| What                                                                                                                                                                                                                                                                                                                          | Why it is needed                                                                                                                     | For         |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ----------- |
+| Confirm the **name** and the **bundle identifier**. Both are open again: `CELLR` is a working value and the identifier a placeholder, both in `src/config/app-name.json`, no build starts before the identifier is decided ([FIRST-BUILD.md](FIRST-BUILD.md)), and nothing is registered under the name until it is confirmed | The app record needs both, and an identifier can never change after the first upload                                                 | Apple       |
+| The primary language, the app record, the EAS project, the condition on the publishable key (OD-017), and approval of **each build**                                                                                                                                                                                          | Nothing has been proven on a signed build yet                                                                                        | Apple       |
+| **Open sign-up** at the public release. Decided on 2026-12-24 (D1); the day itself follows [OPEN-SIGNUP.md](../OPEN-SIGNUP.md). The texts then change with one setting (`CELLR_SIGNUP_TEXTS`, #356). Before it: the protections in #361 (draft, migration 0092)                                                               | Until then someone who finds the app in the store and is not on the guest list cannot get in, and review can refuse an app like that | Apple, user |
+| Fill in **who runs CELLR**: `CELLR_LEGAL_NAME` and `CELLR_CONTACT_EMAIL` in production, and have the legal texts checked                                                                                                                                                                                                      | Until both are set, the privacy, terms and support pages call themselves a draft                                                     | Apple       |
+| Decide **who reads reports** (`/admin/reports`) and how soon                                                                                                                                                                                                                                                                  | Guideline 1.2 asks for a timely answer; nobody is alerted                                                                            | Apple       |
+| The **reviewer's account**: a PIN, a filled household, a second member with a tasting and a label photo (else the reviewer cannot see Report), and no AI consent given yet, so that the reviewer sees the question                                                                                                            | Guideline 2.1                                                                                                                        | Apple       |
+| Enter the store's forms: privacy, age rating, trader status, content rights, countries, screenshots                                                                                                                                                                                                                           | [STORE-SUBMISSION.md](STORE-SUBMISSION.md) §3, §4, §6 and §7                                                                         | Apple       |
 
 ## Open pull requests that touch this list
 
-| Pull request        | What it brings                                                                            | Waits for                          |
-| ------------------- | ----------------------------------------------------------------------------------------- | ---------------------------------- |
-| #357, #364 (drafts) | One backup comes over once; the wishlist and own values too                               | Review, migration 0091             |
-| #368                | Cards and buttons that spring when pressed, rolling figures, bottles settling in the rack | Review, and a conflict with `main` |
-| #369 (draft)        | The app made ready for the first TestFlight build, up to the owner's own steps            | Review                             |
-| #347 (draft)        | Reports about deleted people go; a profile photo during a deletion                        | Migrations 0088, 0089              |
-| #361 (draft)        | Protections for an open sign-up                                                           | Review, migration 0092             |
-| #352, #353 (drafts) | A better price look-up                                                                    | Review; migration 0090 for #353    |
-| #335                | The design pass, prepared (documents only)                                                | Review                             |
+| Pull request        | What it brings                                                                            | Waits for                               |
+| ------------------- | ----------------------------------------------------------------------------------------- | --------------------------------------- |
+| #357, #364 (drafts) | One backup comes over once; the wishlist and own values too                               | Review, migration 0091                  |
+| #368                | Cards and buttons that spring when pressed, rolling figures, bottles settling in the rack | Review, and a conflict with `main`      |
+| #369                | The app made ready for the first TestFlight build, up to the owner's own steps            | Review                                  |
+| #347 (draft)        | Reports about deleted people go; a profile photo during a deletion                        | Migrations 0088, 0089                   |
+| #361 (draft)        | Protections for an open sign-up                                                           | Review, migration 0092                  |
+| #372 (draft)        | The robot check at sign-in (Cloudflare Turnstile), off                                    | **Before build 1**: it adds native code |
+| #352, #353 (drafts) | A better price look-up                                                                    | Review; migration 0090 for #353         |
+| #335                | The design pass, prepared (documents only)                                                | Review                                  |
 
-Only #369 is needed for the first TestFlight build. #361 belongs before the day sign-up opens.
+#372 must be on `main` before the first TestFlight build is made. #361 belongs before the day sign-up opens.
 
 ## Known limits that are not web gaps
 

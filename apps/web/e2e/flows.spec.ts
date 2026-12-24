@@ -125,12 +125,12 @@ test.describe("first run", () => {
     await page.goto("/sign-in");
     await page.getByLabel("Email").fill(email);
     await page.getByRole("button", { name: "Send me a code" }).click();
-    await page.getByLabel("6-digit code").fill("000000");
+    await page.getByLabel("Sign-in code").fill("000000");
     await expect(page.locator("form").getByRole("alert")).toHaveText(
       "That code didn't work. Check it, or ask for a new one.",
     );
-    await page.getByLabel("6-digit code").fill("");
-    await page.getByLabel("6-digit code").fill(await (await import("./helpers")).codeFor(email));
+    await page.getByLabel("Sign-in code").fill("");
+    await page.getByLabel("Sign-in code").fill(await (await import("./helpers")).codeFor(email));
     await page.getByTestId("pin-offer").getByRole("button", { name: "Not now" }).click();
     await page.waitForURL(/\/onboarding$/);
   });

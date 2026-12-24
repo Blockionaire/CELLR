@@ -6,7 +6,8 @@
   },
   "signIn": {
     "or": "of",
-    "pinIntro": "Eerder ingelogd met een code en een pincode ingesteld? Vul je e-mailadres in en daarna je pincode."
+    "pinIntro": "Eerder ingelogd met een code en een pincode ingesteld? Vul je e-mailadres in en daarna je pincode.",
+    "updateRequired": "Deze versie van {app} is te oud om een inlogcode aan te vragen. Werk {app} bij in de App Store en probeer het daarna opnieuw."
   },
   "wipe": {
     "problem": "De vorige sessie kon niet helemaal van dit toestel worden verwijderd. Probeer het opnieuw voordat iemand anders deze telefoon gebruikt.",

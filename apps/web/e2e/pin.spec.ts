@@ -14,7 +14,7 @@ async function emailAndCode(page: Page, email: string) {
   await page.goto("/sign-in");
   await page.getByLabel("Email").fill(email);
   await page.getByRole("button", { name: "Send me a code" }).click();
-  await page.getByLabel("6-digit code").fill(await codeFor(email));
+  await page.getByLabel("Sign-in code").fill(await codeFor(email));
 }
 
 test.describe("sign-in PIN", () => {

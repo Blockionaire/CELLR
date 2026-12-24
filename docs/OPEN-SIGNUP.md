@@ -32,19 +32,16 @@ All of this can be done, and checked, while CELLR is still invite-only.
       ([quotas](https://resend.com/docs/knowledge-base/account-quotas-and-limits)), and over the limit an e-mail is
       not sent later either: people simply cannot sign in with a code. A larger plan costs money: the owner decides
       first.
-- [ ] **CAPTCHA: decide, and preferably have it on before or on the day.** It is the only thing here that also guards
-      Supabase Auth itself (gap 1): with it on, Supabase sends no code without a solved check, whoever asks. Supabase
-      Auth supports [Cloudflare Turnstile and hCaptcha](https://supabase.com/docs/guides/auth/auth-captcha), and both
-      have a free variant ([Turnstile's](https://developers.cloudflare.com/turnstile/plans/)). It is **not built**: size
-      **M**, about three to five days with testing. Section 6 compares the two and gives the advice. The iPhone app
-      has to know it **before** it is switched on: a version without it can then no longer ask for a code. So it
-      belongs in the version that goes to the App Store first. Opening without it is possible; it means accepting gap 1.
+- [ ] **The robot check (CAPTCHA) is on.** It is the only thing here that also guards Supabase Auth itself (gap 1): with it on,
+      Supabase sends no code without a solved check, whoever asks. It is built, for the web and the app, and off. Section 6
+      has the owner's steps, the proof on staging and the order. Opening without it is possible; it means accepting
+      gap 1.
 - [ ] **Supabase → Authentication → Rate Limits.** _Emails per hour_ is the one limit that holds whoever asks, so it is
       the brake on abuse as well as on growth: set it to what the e-mail plan can carry in an hour, not higher (SETUP
       suggested 30, enough for a few friends). **Leave the limits per IP address as they are.** Everybody on the web
-      comes from the web server's address and shares them (section 6, "The visitor's address", has a possible way
-      out), but a higher number is also a higher number for every stranger who calls Supabase directly. Raise one only when Supabase's Auth log shows `429` for real people on the
-      web, in small steps, and preferably with CAPTCHA on. Write the old value down.
+      comes from the web server's address and shares them (gap 1 has a possible way out), but a higher number is also a higher number for every
+      stranger who calls Supabase directly. Raise one only when Supabase's Auth log shows `429` for real people on the
+      web, in small steps, and preferably with the robot check on. Write the old value down.
 - [ ] **Supabase → Authentication → Emails:** the minimum interval per user is still 30 seconds or more.
 - [ ] **Migration 0092 is applied** (`docs/MIGRATIONS.md` §2m), staging first, with the owner's yes. Until then the app
       counts no sign-in codes, knows no AI limit per person, and `/admin` has nothing to warn with.
@@ -111,27 +108,28 @@ redeploy; scanning then keeps the photo and the person fills in the wine by hand
 
 Read from the code on 2026-12-24. Hosted settings are not visible from the repository: "hosted" means check it.
 
-| What                             | The limit                                                                                                                                                                                      | Where                                          |
-| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
-| Codes to one e-mail address      | one per 30 seconds                                                                                                                                                                             | hosted: Supabase, minimum interval per user    |
-| Codes and checks per IP address  | Supabase's own, by default 30 sign-ins and 30 checks per 5 minutes. On the web everybody shares them (section 6); the app, and anyone who calls Supabase directly, has an address of their own | hosted: Supabase, Rate Limits                  |
-| Codes through CELLR's own server | per visitor and address 5 per 15 minutes; per visitor 30 per 15 minutes and 200 a day; per address 100 an hour, from anywhere                                                                  | migration 0092                                 |
-| Tries of a code, the same way    | 10 per 15 minutes; 60 per 15 minutes and 400 a day; 300 an hour                                                                                                                                | migration 0092                                 |
-| E-mails in total                 | per hour at Supabase, per day and month at Resend                                                                                                                                              | hosted                                         |
-| A code                           | 6 digits, valid 15 minutes                                                                                                                                                                     | hosted: Supabase, as in `docs/SETUP.md` §3     |
-| PIN                              | five wrong tries lock it; per IP address 10 in 15 minutes and 30 a day; 1,000 an hour for everybody                                                                                            | migration 0083                                 |
-| AI per person per hour           | 200 labels (the purchase check's label reading counts as one), 40 wine profiles, 30 value estimates, 60 Sommelier questions                                                                    | `server/ratelimit/service.ts`                  |
-| Without AI, per person per hour  | 120 purchase check comparisons, 300 answers of the Sommelier's own engines                                                                                                                     | `server/ratelimit/service.ts`                  |
-| AI in total                      | dollars per UTC day and month, held before each call. **No limit while unset**                                                                                                                 | `AI_BUDGET_DAILY_USD`, `AI_BUDGET_MONTHLY_USD` |
-| AI per person                    | dollars per UTC day, inside the total. **No limit while unset**                                                                                                                                | `AI_BUDGET_PERSON_DAILY_USD`, migration 0092   |
-| AI without a yes                 | nothing goes to the AI before the person allowed it                                                                                                                                            | `server/ai/consent.ts`                         |
-| Photos per person per hour       | 500 uploads                                                                                                                                                                                    | `server/ratelimit/service.ts`                  |
-| Households per person per hour   | 5 new, 20 invitations, 10 tries at an invitation code (48 random bits)                                                                                                                         | migrations 0002 and 0085                       |
-| Export, import, feedback         | 10, 6 and 10 per hour                                                                                                                                                                          | `server/ratelimit/service.ts`                  |
-| Finding people, friend requests  | 60 and 30 per hour                                                                                                                                                                             | migration 0086                                 |
-| Other people's data              | row-level security: a person sees their own households only                                                                                                                                    | the permission suite in `supabase/tests`       |
-| The shared wine list             | nothing is published without the owner's approval                                                                                                                                              | `docs/CATALOG.md`                              |
-| 18 or older                      | asked once of a new person, on the web and in the app. A question, not a check; nothing is kept                                                                                                | onboarding                                     |
+| What                             | The limit                                                                                                                                                                                  | Where                                          |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------- |
+| Codes to one e-mail address      | one per 30 seconds                                                                                                                                                                         | hosted: Supabase, minimum interval per user    |
+| Codes and checks per IP address  | Supabase's own, by default 30 sign-ins and 30 checks per 5 minutes. On the web everybody shares them (gap 1); the app, and anyone who calls Supabase directly, has an address of their own | hosted: Supabase, Rate Limits                  |
+| Codes through CELLR's own server | per visitor and address 5 per 15 minutes; per visitor 30 per 15 minutes and 200 a day; per address 100 an hour, from anywhere                                                              | migration 0092                                 |
+| Tries of a code, the same way    | 10 per 15 minutes; 60 per 15 minutes and 400 a day; 300 an hour                                                                                                                            | migration 0092                                 |
+| A robot check before a code      | off until it is switched on (section 6)                                                                                                                                                    | hosted: Supabase, CAPTCHA, and Vercel          |
+| E-mails in total                 | per hour at Supabase, per day and month at Resend                                                                                                                                          | hosted                                         |
+| A code                           | 6 digits, valid 15 minutes                                                                                                                                                                 | hosted: Supabase, as in `docs/SETUP.md` §3     |
+| PIN                              | five wrong tries lock it; per IP address 10 in 15 minutes and 30 a day; 1,000 an hour for everybody                                                                                        | migration 0083                                 |
+| AI per person per hour           | 200 labels (the purchase check's label reading counts as one), 40 wine profiles, 30 value estimates, 60 Sommelier questions                                                                | `server/ratelimit/service.ts`                  |
+| Without AI, per person per hour  | 120 purchase check comparisons, 300 answers of the Sommelier's own engines                                                                                                                 | `server/ratelimit/service.ts`                  |
+| AI in total                      | dollars per UTC day and month, held before each call. **No limit while unset**                                                                                                             | `AI_BUDGET_DAILY_USD`, `AI_BUDGET_MONTHLY_USD` |
+| AI per person                    | dollars per UTC day, inside the total. **No limit while unset**                                                                                                                            | `AI_BUDGET_PERSON_DAILY_USD`, migration 0092   |
+| AI without a yes                 | nothing goes to the AI before the person allowed it                                                                                                                                        | `server/ai/consent.ts`                         |
+| Photos per person per hour       | 500 uploads                                                                                                                                                                                | `server/ratelimit/service.ts`                  |
+| Households per person per hour   | 5 new, 20 invitations, 10 tries at an invitation code (48 random bits)                                                                                                                     | migrations 0002 and 0085                       |
+| Export, import, feedback         | 10, 6 and 10 per hour                                                                                                                                                                      | `server/ratelimit/service.ts`                  |
+| Finding people, friend requests  | 60 and 30 per hour                                                                                                                                                                         | migration 0086                                 |
+| Other people's data              | row-level security: a person sees their own households only                                                                                                                                | the permission suite in `supabase/tests`       |
+| The shared wine list             | nothing is published without the owner's approval                                                                                                                                          | `docs/CATALOG.md`                              |
+| 18 or older                      | asked once of a new person, on the web and in the app. A question, not a check; nothing is kept                                                                                            | onboarding                                     |
 
 **Why these numbers for codes.** Somebody who mistypes needs two or three tries, and a new code perhaps twice: 10 tries and
 5 codes in a quarter of an hour leave room, and after at most a quarter of an hour it goes on. A family, an office or a
@@ -144,17 +142,18 @@ protected by Supabase's own limit, one code per address per 30 seconds. A PIN, t
 working. The refusal is the same with or without an account.
 
 A visitor's own limits are counted first. Past those, a request writes nothing new and uses up nothing of any address, so
-a script that makes up a new address every time does not fill the database.
+a script that makes up a new address every time does not fill the database. A request that the robot check refuses counts like any
+other: our server counts before it asks Supabase for a code.
 
 **An open option, not a decision: codes of 8 digits.** At 300 tries an hour somebody can guess one person's 6-digit code
 with a chance of about 0.03% an hour, as long as a code is out. `/admin` warns about codes asked for, and about refusals,
 but not about tries that stay under the limit. And `/verify` at Supabase can be called directly: per IP address it takes
 30 tries per 5 minutes, about the same 0.03% an hour for each, and
 [its code](https://github.com/supabase/auth/blob/master/internal/api/verify.go) shows no limit per e-mail address, so a
-hundred addresses make it about 4%. CAPTCHA does not help here: `/verify` has no check. Two more digits make every one of
+hundred addresses make it about 4%. The robot check does not help here: `/verify` has no check. Two more digits make every one of
 these chances a hundred times smaller, which would settle both. Supabase can send 6 to 10 digits, with one setting for the
-web and the app. CELLR takes exactly six today (`packages/domain/src/auth.ts`, the fields and texts of the web and the
-app), so as with CAPTCHA the app has to know it first: a version that takes only six could no longer sign in with a code.
+web and the app. CELLR sends six today and already accepts 6 to 8, on the web and in the app (#371). What is left: every version of the app in
+use accepts eight, one line in `packages/domain/src/auth.ts` (`SIGN_IN_CODE.sent`) and in `supabase/config.toml`, and then the setting.
 
 **What does not pass our server, and so is not counted:** every code the iPhone app asks for or tries, and every call a
 script makes to Supabase Auth directly (gap 1). Off Vercel, or when Vercel names no address, only the address counts.
@@ -172,9 +171,9 @@ script makes to Supabase Auth directly (gap 1). Off Vercel, or when Vercel names
 
 ## 5. What is missing
 
-None of this is built. Closed since the first version of this document: codes counted on our own server, an AI limit per
-person, warnings on `/admin` (section 4; these three work once migration 0092 is applied), and the age question on the
-web. Size: S is up to a day, M a few days.
+Of this only the robot check is built, and it is off (gap 3, and part of gap 1). Closed since the first version of this document: codes
+counted on our own server, an AI limit per person, warnings on `/admin` (section 4; these three work once migration 0092 is
+applied), and the age question on the web. Size: S is up to a day, M a few days.
 
 1. **Anyone can make CELLR send sign-in codes** (register: R-AUTH-1). _Matters most._ CELLR's own server
    counts them (section 4), but there is a second way in:
@@ -183,116 +182,164 @@ web. Size: S is up to a day, M a few days.
      and no count of CELLR's own sees it. With sign-up open, a script can **use up the hour's e-mails**, and then
      nobody can sign in with a code, and it can **send CELLR's e-mail to strangers**, which also harms how well CELLR's
      e-mail arrives. What limits it: _emails per hour_, one code per address per 30 seconds, and Supabase's limit per IP
-     address (section 2). What stops a script: **CAPTCHA**.
+     address (section 2). What stops a script: **the robot check** (section 6), once it is on.
 
    While CELLR is invite-only, an address that is not on the list gets no e-mail either way.
-   - **CAPTCHA, M** (advised, before or on the day): section 6. It stops scripts, not a patient person: the limits stay.
+   - **The robot check** (advised, before or on the day). Built, and off: section 6. It stops scripts, not a patient person: the limits
+     stay.
+   - An option, not advised or refused yet, for the limit everybody on the web shares at Supabase: our server
+     [passes the visitor's address on](https://supabase.com/docs/guides/auth/rate-limits/ip-forwarding). The sign-in route would then hold a
+     secret key where it now uses the public one, and such a key may skip the robot check: to be proved on staging first. It does
+     not stop a script that calls Supabase directly.
 
 2. **Accounts that never finish stay for ever** (R-AUTH-2), **S**. Asking for a code makes the account before the code is
    typed, also for an address somebody else typed in. `/admin` counts them ("Unfinished accounts"); nothing removes them.
    Proposal: a nightly job in the database (one migration, like the other purges) that deletes accounts that were never
    confirmed and never signed in after 7 days, a line in the privacy policy, and a test that it never touches an account
    that did sign in. Somebody who comes back later simply starts again. The owner decides, because it deletes accounts.
-3. **No check that a visitor is a person**, **M**: CAPTCHA, under gap 1. Advised before or on the day, not only once abuse
-   shows, because switching it on later locks out everybody whose version of the app does not know it.
+3. **No check that a visitor is a person** until the robot check is switched on (section 6).
 4. **No limit on photos in total**, **M**. 500 uploads an hour per person is generous on purpose, for somebody who
    digitises a cellar, and nothing limits the sum. It costs storage, not AI. Proposal: count bytes per household where a
    photo is saved (one migration), refuse above a generous total (for example 5 GB, some thousands of photos) with a
    plain sentence on the web and in the app, and show the largest on `/admin`. The owner decides the total. Until then:
    Supabase's spend cap.
 5. **Several accounts, several shares.** Somebody who makes ten accounts has ten times the limits per person. The totals
-   (the AI budget, the e-mails per hour) still hold. CAPTCHA makes it more work; nothing prevents it.
+   (the AI budget, the e-mails per hour) still hold. The robot check makes it more work; nothing prevents it.
 6. **Nobody is told when the page is not open.** The warnings are on `/admin` only. A message by e-mail or push is **S to M**,
    and asks which channel the owner wants.
 
-## 6. The robot check (CAPTCHA): comparison and advice
+## 6. The robot check (Cloudflare Turnstile)
 
-Read on 2026-12-24 from the services' own pages. A proposal: there is no account and no code, and the owner decides.
+Decided by the owner on 2026-12-24: it goes into the first version in the App Store. It is **built, and off**. Nobody has made
+an account or a key yet, and nothing here has been tried on staging or in a real build.
 
-**Advice: Cloudflare Turnstile, free plan, in "managed" mode, and built into the first version in the App Store.** Supabase
-Auth supports [two services](https://supabase.com/docs/guides/auth/auth-captcha), so the choice is between these:
+### How it works
 
-|                     | Cloudflare Turnstile                                                                                                                        | hCaptcha                                                                                            |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| Free plan           | [Unlimited checks](https://developers.cloudflare.com/turnstile/plans/), 20 widgets, 10 host names each                                      | [10,000 requests a month](https://www.hcaptcha.com/terms) (§7); above that they may end the service |
-| Next plan up        | Enterprise, price on request                                                                                                                | [Pro, $139 a month, or $99 paid yearly](https://www.hcaptcha.com/pricing)                           |
-| What a person sees  | Usually nothing to do; sometimes [a box to tick, never a picture puzzle](https://developers.cloudflare.com/turnstile/concepts/widget/)      | On the free plan a [traditional puzzle](https://www.hcaptcha.com/pricing); rarely one only from Pro |
-| Role under the GDPR | [Processor](https://www.cloudflare.com/turnstile-privacy-policy/) for the check, but a controller of its own for improving the detection    | [Processor](https://docs.hcaptcha.com/faq)                                                          |
-| Data to the US      | US company; [EU-US framework, standard clauses, and a processing agreement in its normal terms](https://www.cloudflare.com/trust-hub/gdpr/) | US company; [the same framework and clauses](https://www.hcaptcha.com/gdpr)                         |
-| iPhone              | A page of ours in a [web view](https://developers.cloudflare.com/turnstile/get-started/mobile-implementation/)                              | A [ready-made part](https://github.com/hCaptcha/react-native-hcaptcha), a web view inside           |
+- **Two switches.** The **site key** in Vercel (`CELLR_TURNSTILE_SITE_KEY`) makes the web and the app do the check. The **CAPTCHA
+  setting in Supabase** makes the check compulsory. Only the second one stops a script.
+- **Without a site key, nothing of Cloudflare is loaded or contacted,** on the web or in the app. The web asks for a code as it did
+  before. The app does one thing more: before every code it asks our own server whether there is a check. When that server does not
+  answer, the app goes on after at most eight seconds.
+- **When it is asked.** Only when somebody asks for a code: to sign in or sign up, to have the code sent again, and to set or
+  change a PIN. Typing a code, signing in with a PIN and staying signed in ask nothing. Deleting an account asks no code.
+- **What a person sees.** Usually only the button that waits a few seconds. Now and then a box to tick. If Cloudflare does not
+  answer, the code is asked for without the check: while Supabase's setting is off that simply works, and once it is on
+  the person reads that the check did not work and can try again. Every try does a new check, because an answer of
+  Cloudflare's works once and for five minutes.
+- **Where it runs.** In one small page of ours (`/api/v1/auth/robot-check`), which the web shows in a frame and the app in a web
+  view. Only that page loads Cloudflare's script, and the content security policy of the rest of CELLR is unchanged.
+- **What that does not protect.** With the check on, the web trusts Cloudflare's script as its own code: the frame has the same
+  address as CELLR, so the script could reach the sign-in or PIN page around it. That is so on every site that uses Turnstile in its
+  own pages. A real wall needs another address for that page, which is later work. In the app the wall is real: the web view has no
+  session and nothing of CELLR's.
+- **The app gets the key from our server,** so turning it on, off or changing the key needs no new version of the app. If our
+  server ever asks for a kind of check the app does not know, the app says "please update".
 
-The 10,000 stands in hCaptcha's terms, in the Customer Appendix, §7 "Overages", for the "Publisher (free) tier". Its pricing
-page calls the free plan Basic and names no monthly limit for it. Ask hCaptcha before relying on either.
+### What the owner does
 
-On paper hCaptcha's privacy role is a little simpler. Turnstile still fits better: no puzzle, and no monthly number that a
-script can use up, after which nobody could sign in. Neither company is European; Supabase offers no other.
+One account and two "widgets" (Cloudflare's word for a pair of keys): one for staging, one for production. It is free: the
+[free plan](https://developers.cloudflare.com/turnstile/plans/) has unlimited checks and asks for no paid product. Stop if
+Cloudflare asks for a payment.
 
-**What a person sees.** Under the e-mail field a small line, "Checking that you are not a robot", mostly for a moment. Now and
-then a box to tick. If the check cannot load: "The check did not load. Try again, or sign in with your PIN." It is asked
-only when a code is sent. Typing the code, the PIN and staying signed in ask nothing: in
-Supabase's code `/verify` has no check ([api.go](https://github.com/supabase/auth/blob/master/internal/api/api.go)), and
-the renewal of a session is exempt from it
-([middleware.go](https://github.com/supabase/auth/blob/master/internal/api/middleware.go)).
+1. Make a free account at [Cloudflare](https://dash.cloudflare.com/sign-up), with two-step sign-in. No domain has to be moved to
+   Cloudflare.
+2. Open **Turnstile** and choose **Add widget**. Name it "CELLR staging". Under host names, add the staging site's address,
+   without `https://`. Mode: **Managed**. Pre-clearance: **No**.
+3. Do the same for "CELLR production", with the production site's address. If the site gets its own domain later, add that
+   address here **before** the change, or nobody can get a code.
+4. Each widget shows two keys. They are entered in two places:
 
-**What the iPhone app needs.** `react-native-webview`, and a small page on our own website that holds the check and hands its
-answer (valid for five minutes, once) to the app. [Expo Go contains that part](https://docs.expo.dev/versions/v58.0.0/sdk/webview/),
-so it can be tried there. A real build has it only when it was made with it: a version without it cannot get it without
-an update from the store. In the App Store,
-[data collected in a web view must be declared](https://developer.apple.com/app-store/app-privacy-details/), so the App Privacy
-answers are looked at again.
+   | Key            | Secret? | Where it goes                                                                                                                                           | Never                                  |
+   | -------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+   | **Site key**   | No      | Vercel, `CELLR_TURNSTILE_SITE_KEY`: the staging widget's in the staging project (`cellr-staging`), the production widget's in Production. Then redeploy | One entry for both environments        |
+   | **Secret key** | **Yes** | Supabase, in the project of the same environment: **Authentication → Bot and Abuse Protection → Enable CAPTCHA protection**, Turnstile                  | Vercel, the repository, a chat, a mail |
 
-**What the web needs.** The check on the sign-in form, its answer passed on by `/api/v1/auth/otp/request`, and
-`challenges.cloudflare.com` as a frame in the Content-Security-Policy (`apps/web/src/lib/csp.ts`). The code that confirms
-setting a PIN goes through our server on both, and needs the check too. Cloudflare has
-[test keys](https://developers.cloudflare.com/turnstile/troubleshooting/testing/) for the automatic tests.
+   Our server refuses a secret key that is put in the site key's place by mistake: it then behaves as if no key were set.
 
-**The visitor's address.** By default Supabase sees the address of our server for everything that comes through the web. It
-uses that for its limits per IP address, and passes it to the check as `remoteip`. Cloudflare calls that field
-[optional](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/) and does not say that another
-address fails the check. Supabase has a way to pass on the visitor's own address:
-[IP address forwarding](https://supabase.com/docs/guides/auth/rate-limits/ip-forwarding), a setting, plus the header
-`Sb-Forwarded-For` on requests made with a secret API key (`sb_secret_…`; not a publishable key, nor the older `anon` and
-`service_role` keys). In [Supabase's code](https://github.com/supabase/auth/blob/master/internal/utilities/request.go) that
-address then counts for the limits and goes to the check too. So visitors of the web would no longer share one limit. It
-does not close gap 1: a script that calls Supabase directly stays as it is. An option, not advised or refused yet.
-**Unverified**, and to be proved on staging before choosing it:
+**Always in this order:**
 
-- **Whether the check still works.** Supabase's code skips CAPTCHA for a request with admin rights. A secret key stands for
-  the `service_role` role, but what Supabase's own gateway makes of it before Auth sees it is not public. Test: switch on,
-  a secret key, no check in the request. If a code is sent, the web would have to verify the check itself at Cloudflare,
-  and our server would need Turnstile's secret as well.
-- **Whether a stranger can use the header.** The page says a publishable key cannot; Auth's code does not look at the key,
-  so something before it must. If not, a script could make up addresses and pass the limits per IP address.
-- **What it costs in safety.** The sign-in route would hold a key that passes row-level security, where it now uses the
-  public one: a separate key for each environment. The address would come from the header our own counts trust
-  (`client-source.ts`), not from `x-forwarded-for` as in Supabase's example.
+- **On:**
+  1. The site key in Vercel, and redeploy.
+  2. **Look whether the key is live:** open `<site>/api/v1/auth/check` in a browser. It must show `"kind":"turnstile"`. If it shows
+     `{"check":null}`, the key is not live (no redeploy, the wrong environment, a typing error, or the secret key in its place):
+     **leave Supabase off** and correct that first. A code that arrives proves nothing here, because it also arrives without a check.
+  3. Ask for a code on the web and in the app: it arrives.
+  4. Only now the setting in Supabase.
+  5. At once, ask for a code on the web and in the app again. If one fails, **switch Supabase off first** and look for the cause
+     afterwards. Until then nobody can get a code; signing in with a PIN and open sessions go on working.
+- **Off, or trouble:** the setting in Supabase first. That works at once, for everybody, without a deploy. The site key may stay.
+- **Production's Supabase setting goes on only when** staging has proved everything below **and** every app version in use has the
+  check in it. An app from before this change would show only a general error. No such version has been handed out, as
+  long as **build 1 is made after this change**.
 
-**The order, so that nobody is locked out.** Supabase has one switch, for the web and the app together:
+### Proof on staging, part A: without an account
 
-1. The owner says yes and makes the account. The secret key goes into Supabase only (unless the web has
-   to verify the check itself, see above), never into the repository.
-2. The web and the app get the check and send its answer along. While the switch is off Supabase ignores it, and a check
-   that does not load stops nobody.
-3. **Staging: switch on, and prove** a code on the web, in Expo Go and in a real build; the PIN, setting a PIN, and
-   staying signed in; a request without the check is refused. Also that a code asked for on the web passes, although
-   by default Supabase tells the service our server's address and not the visitor's.
-4. **The first version in the App Store has the check in it**, also if the switch stays off for now.
-5. **Production: switch on** once no version without the check is in use, before or on the day sign-up opens. Watch `/admin`
-   and Supabase's Auth log. Trouble: the same switch turns it off at once.
+Cloudflare has [public test keys](https://developers.cloudflare.com/turnstile/troubleshooting/testing/) that give a fixed answer. They
+work on every host name and protect nothing, so they are for staging only. The secret ones are public as well.
 
-If version 1 goes out **without** it, switching on later stops everybody who has not updated from getting a code. They would
-see a general error, because the app cannot tell them to update. Only their PIN and open sessions would go on working.
+Put the site key in the staging site's Vercel project (`cellr-staging`) and redeploy; put the secret key in **staging's** Supabase.
 
-**The privacy text it asks for** (in both languages when it is built; the owner approves it, and
-`docs/TOOLS.md` gets the service too):
+| Step | Site key                   | Secret key in Supabase                | Do this                                                                                       | Good is                                                                                                                            |
+| ---- | -------------------------- | ------------------------------------- | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| A1   | `1x00000000000000000000AA` | setting still **off**                 | Open `<site>/api/v1/auth/check`. Then ask for a code, on the web and in the app               | It shows `"kind":"turnstile"` (with `{"check":null}` stop: the key is not live, and Supabase stays off). The code arrives, on both |
+| A2   | the same                   | `1x0000000000000000000000000000000AA` | The same, with the setting **on**. Also "send again", and a new address                       | The code arrives every time                                                                                                        |
+| A3   | the same                   | the same                              | Sign in with a PIN. Set a new PIN with a code. Leave both open for over an hour and come back | All work; nobody is signed out                                                                                                     |
+| A4   | the same                   | the same                              | Ask Supabase directly, without a check (below)                                                | `400` with `captcha_failed`, and no e-mail                                                                                         |
+| A5   | the same                   | `2x0000000000000000000000000000000AA` | Ask for a code, on both                                                                       | "We couldn't check that you're not a robot…", and trying again is possible                                                         |
+| A6   | the same                   | `3x0000000000000000000000000000000AA` | The same: Cloudflare now says "already used"                                                  | The same sentence                                                                                                                  |
+| A7   | `3x00000000000000000000FF` | `1x0000000000000000000000000000000AA` | Ask for a code: the box shows. Light and dark, English and Dutch, once with **VoiceOver**     | The box is read out and can be ticked; the code arrives. Cancel works                                                              |
+| A8   | `2x00000000000000000000AB` | the same as A7                        | Ask for a code: the check itself fails                                                        | The sentence of A5 within about 20 seconds, not an endless wait                                                                    |
+| A9   | no key                     | the same as A7                        | Ask for a code: what a forgotten site key looks like                                          | The sentence of A5. Then turn the Supabase setting off: codes come again                                                           |
 
-> When you ask for a sign-in code, Cloudflare Turnstile checks that you are a person and not a script. For that, Cloudflare
-> (an American company) receives your internet address and technical details of your browser or phone, not your e-mail
-> address or anything in your cellar. It does this for us, and also uses these details to improve its detection of
-> scripts. The basis is our legitimate interest in keeping CELLR safe and working. More: Cloudflare's Turnstile privacy
-> addendum.
+For A4, with staging's own address and public key filled in (never paste the result anywhere public):
 
-**Not certain.** Whether Dutch law wants consent for what the check reads from a device: Cloudflare calls it strictly
-necessary, and a lawyer has not looked at it. Which App Privacy type covers it. And whether point 3, and what is
-marked unverified under "The visitor's address", hold on the hosted Supabase: its code was read on the main branch, which
-need not be the version that runs there. Only staging can show it.
+```bash
+curl -i "$STAGING_SUPABASE_URL/auth/v1/otp" \
+  -H "apikey: $STAGING_PUBLISHABLE_KEY" -H "content-type: application/json" \
+  -d '{"email":"you@example.com","create_user":false}'
+```
+
+"The app" is Expo Go first, and then the TestFlight build: the web view is compiled into it for the first time there.
+
+A wrong try counts as a try. Three in a quarter of an hour use up the codes for setting a PIN; wait, or use another account.
+
+### Proof on staging, part B: with the staging widget's real keys
+
+Test keys always give the same answer, so they cannot show what Cloudflare thinks of a real visitor.
+
+- [ ] **B1.** Enter the staging widget's site key and secret key, in the order above.
+- [ ] **B2. The visitor's address.** Ask for a code on the web, on Wi-Fi and on mobile data, five times each, in two browsers. This is
+      the point that no document settles (below). On a phone, also ask **with the keyboard open**: the check is then partly off the screen,
+      and a browser may slow it down. Good is: the code arrives every time, within a few seconds.
+- [ ] **B3.** The same in the app, on Wi-Fi and on mobile data.
+- [ ] **B4.** Repeat A4. Then use one answer twice: that must be refused too. (Take `captchaToken` from the request `otp/request` in the
+      browser's developer tools, **wait ten seconds**, and send it again: Cloudflare may still let a repeat within the first seconds through.)
+- [ ] **B5.** Cloudflare's Turnstile page shows the checks, and Supabase's Auth log no unexplained `captcha_failed`. Our own log says
+      `robot_check_refused`, with "missing" (the check did not run) or "sent" (Cloudflare refused it).
+- [ ] **B6.** Leave it on for a few days of normal use before production.
+
+If B2 fails, turn the setting off. The web then needs one of two changes first, and the app needs none: pass the visitor's
+address on ([IP address forwarding](https://supabase.com/docs/guides/auth/rate-limits/ip-forwarding)), or verify the web's
+check on our own server.
+
+While staging's setting is on, a preview without the staging site key cannot get a code. Sign in there with a PIN.
+
+### What the source settles, and what it does not
+
+Read on 2026-12-24 in Supabase Auth's public code
+([middleware.go](https://github.com/supabase/auth/blob/master/internal/api/middleware.go),
+[api.go](https://github.com/supabase/auth/blob/master/internal/api/api.go)). The hosted version can differ from it.
+
+- **Do admin credentials skip the check? Yes, and that does not help or hurt us.** The check is skipped only for a request that
+  carries an admin key. CELLR asks for codes with the public key, on the web and in the app, so its requests are checked
+  like a stranger's. The admin key is used only to make the one-time link after a right PIN, which is why a PIN needs no
+  check. **A4 proves the first half, A3 the second.**
+- **The visitor's address.** For a code asked for on the web, Supabase sees our server's address, and passes that to Cloudflare. Cloudflare
+  calls the field [optional](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/) and does not
+  say that a different address makes the check fail. So it should work, and **only B2 proves it.** The app asks Supabase
+  itself, with the phone's own address.
+- **Not certain:** whether Dutch law wants consent for what the check reads from a device (Cloudflare calls it strictly necessary;
+  no lawyer has looked), and whether "Other Data" is the App Privacy type Apple means (`docs/mobile/STORE-SUBMISSION.md` §3).
+
+The privacy policy already says what happens when the check is on, in words that are also true while it is off. The check
+stops scripts, not a patient person: the limits in sections 2 and 4 stay.

@@ -8,7 +8,7 @@
  * (docs/mobile/NATIVE-AUTH-CONTRACT.md §4): the environment's API base URL, its Supabase project URL and its
  * publishable key. A service-role key, an `sb_secret_*` key or any other server variable never belongs here.
  */
-import { sha256Hex } from "./sha256";
+import { sha256Hex } from "./sha256.ts"; // ".ts": Node reads this file too (build-check.ts)
 
 /**
  * The environments a build may talk to. Each one is held to its own hosts: a production build must name

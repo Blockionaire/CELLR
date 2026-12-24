@@ -19,6 +19,7 @@ import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";
 import { EmptyState } from "../../ui/empty-state";
 import { ListRow } from "../../ui/list-row";
+import { RollingNumber } from "../../ui/rolling-number";
 import { Section } from "../../ui/section";
 import { Eyebrow, Text, type Tone } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
@@ -390,7 +391,7 @@ function Value({ stats, money, t }: { stats: StatsView; money: MoneyWords; t: Tr
         style={styles.worthBlock}
       >
         <View style={styles.worth}>
-          <Text variant="display">{money.worth}</Text>
+          {money.worth ? <RollingNumber text={money.worth} /> : null}
           {money.gain ? (
             <View style={[styles.gain, { borderColor: colors[money.tone] }]}>
               <Text tone={money.tone} variant="caption" weight="semibold">
@@ -500,7 +501,7 @@ function Tile({
         accessible
         style={styles.tileText}
       >
-        <Text variant={big ? "display" : "headline"}>{value}</Text>
+        <RollingNumber text={value} variant={big ? "display" : "headline"} />
         <Text tone="ink2" variant="small">
           {label}
         </Text>
