@@ -31,7 +31,10 @@ import {
   summaryOf,
   type Batch,
 } from "./batch";
+import { dotOf } from "../features/add/tray";
+import { createFinder } from "../features/add/viewfinder-model";
 import type { AiConsentGate, ConsentAnswer } from "./consent-gate";
+import type { PhotoSource, TakenFile, Viewfinder } from "./flow";
 import { createPhotoFileRegistry } from "./photo-files";
 
 const SESSION = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -1819,5 +1822,105 @@ describe("the wipe list", () => {
     });
     for (const clean of wipeCleaners({ ...wipe.parts, batches })) await clean();
     expect(batches.get()).toBeNull();
+  });
+});
+
+/** Photos from the scanner's own viewfinder, through the finder its screen uses (features/add/viewfinder-model.ts). */
+describe("photos from the viewfinder", () => {
+  const SHOT: TakenFile = { uri: "file:///cache/Camera/a.jpg", width: 3024, height: 4032 };
+
+  async function viewfinder() {
+    const ctx = setup();
+    // as device/camera.ts takes it: the photo out of the viewfinder first, then its copies
+    const copies = ctx.camera.take.getMockImplementation()!;
+    ctx.camera.take = vi.fn(async (source: PhotoSource | Viewfinder) =>
+      typeof source === "object" && !(await source.shoot()) ? null : copies(),
+    ) as never;
+    const finder = createFinder({
+      camera: { allowed: async () => true, discard: async () => undefined },
+      later: () => () => undefined,
+    });
+    finder.here(true);
+    await finder.open();
+    finder.ready(finder.get().attempt);
+    const press = (take: () => Promise<TakenFile>) =>
+      ctx.flow.add({ shoot: () => finder.shoot(take) });
+    /** The tray as the screen shows it: the photos of the batch not left out, with a mark. */
+    const tray = () =>
+      ctx
+        .batch()
+        .items.map((i) => ({ n: i.n, thumb: i.thumbUri!, dot: dotOf(stateOf(ctx.batch(), i)) }))
+        .filter((p) => p.dot !== null);
+    return { ...ctx, finder, press, tray };
+  }
+
+  it("a double tap adds one photo, and sends one", async () => {
+    const ctx = await viewfinder();
+    const shot = deferred<TakenFile>();
+    const take = vi.fn(() => shot.promise);
+    const taps = [ctx.press(take), ctx.press(take)];
+    shot.resolve(SHOT);
+    expect(await Promise.all(taps)).toEqual([{ status: "added" }, { status: "cancelled" }]);
+    await flush();
+    expect(take).toHaveBeenCalledTimes(1);
+    expect(ctx.tray()).toHaveLength(1);
+    expect(ctx.scans()).toHaveLength(1);
+  });
+
+  it("the tray loses nothing: every photo taken is in it, in order, whatever became of its reading", async () => {
+    const ctx = await viewfinder();
+    let read = 0;
+    ctx.handlers.scan = async () => {
+      read += 1;
+      if (read === 2) throw new ApiError("INTERNAL", "no", false, null, 500);
+      return found();
+    };
+    for (let i = 0; i < 4; i += 1) {
+      await ctx.press(async () => SHOT);
+      await flush();
+    }
+    const tray = ctx.tray();
+    expect(tray.map((p) => p.n)).toEqual([1, 2, 3, 4]);
+    expect(new Set(tray.map((p) => p.thumb)).size).toBe(4);
+    for (const photo of tray) expect(ctx.disk.files.has(photo.thumb)).toBe(true);
+    // only what the person takes out is gone from it
+    ctx.flow.drop(ctx.item(3).key);
+    await flush();
+    expect(ctx.tray().map((p) => p.n)).toEqual([1, 2, 4]);
+  });
+
+  it("going to the list during a photo waits for it, and the photo is in the batch", async () => {
+    const ctx = await viewfinder();
+    const shot = deferred<TakenFile>();
+    const pressed = ctx.press(() => shot.promise);
+    const gone = vi.fn();
+    void ctx.finder.settled().then(gone);
+    await flush();
+    expect(gone).not.toHaveBeenCalled();
+    shot.resolve(SHOT);
+    await pressed;
+    expect(gone).toHaveBeenCalledTimes(1);
+    expect(ctx.tray()).toHaveLength(1);
+  });
+
+  it("a camera that goes in the middle of a photo adds nothing, and what was there stays", async () => {
+    const ctx = await viewfinder();
+    await ctx.press(async () => SHOT);
+    const result = await ctx.press(() => Promise.reject(new Error("unmounted")));
+    expect(result.status).toBe("failed");
+    expect(ctx.tray()).toHaveLength(1);
+  });
+
+  it("a batch ended during a photo keeps none of its files, and sends nothing", async () => {
+    const ctx = await viewfinder();
+    const shot = deferred<TakenFile>();
+    const pressed = ctx.press(() => shot.promise);
+    await ctx.flow.end();
+    shot.resolve(SHOT);
+    expect(await pressed).toEqual({ status: "cancelled" });
+    await flush();
+    expect(ctx.scans()).toEqual([]);
+    expect(ctx.files.pending()).toEqual([]);
+    expect([...ctx.disk.files]).toEqual([]);
   });
 });

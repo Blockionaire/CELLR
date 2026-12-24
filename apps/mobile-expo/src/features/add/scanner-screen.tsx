@@ -45,7 +45,7 @@ import { ScanReview } from "./scan-review";
 import { TrayPhoto } from "./tray-photo";
 import { dotOf } from "./tray";
 import { Viewfinder } from "./viewfinder";
-import { createFinder } from "./viewfinder-model";
+import { createFinder, createOnce } from "./viewfinder-model";
 
 /** One label at a time, or Bulk Scan: a photo per wine, one after another (the web's two modes). */
 export type ScanMode = "single" | "bulk";
@@ -72,6 +72,9 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
   const locale = useLocale();
   const { runtime, userId, householdId } = scope;
   const [finder] = useState(() => createFinder({ camera: runtime.camera }));
+  const shooting = useSyncExternalStore(finder.subscribe, () => finder.get().shooting);
+  /** One single scan, or one visit to iOS's library or camera, at a time: a double tap starts one. */
+  const [once] = useState(createOnce);
   const [mode, setMode] = useState(first);
   const [notice, setNotice] = useState<StartResult | null>(null);
   const [added, setAdded] = useState<AddResult | null>(null);
@@ -111,6 +114,7 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
   useEffect(() => leaveWhenGone(runtime.scan), [runtime.scan]);
 
   const start = async (source: PhotoSource | PhotoFinder) => {
+    // (a second start would call off the first one's photo: scan/flow.ts)
     setNotice(null);
     setPreparing(true);
     setAway(typeof source === "string");
@@ -133,7 +137,12 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
     else setAway(false);
     setAdded(result);
   };
-  const take = mode === "bulk" ? add : start;
+  const take = (source: PhotoSource | PhotoFinder) =>
+    mode === "single"
+      ? once(() => start(source))
+      : typeof source === "string"
+        ? once(() => add(source))
+        : add(source); // the finder takes one at a time, and the next may come while the copies are made
 
   /** Back to the viewfinder for another photo; a scan whose save may have gone through is kept, and said. */
   const another = () => {
@@ -151,6 +160,10 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
   const toCellar = async () => {
     await runtime.scan.leave();
     router.dismissTo("/cellar");
+  };
+  const byHand = async () => {
+    if (mode === "bulk") await finder.settled();
+    if (mounted()) router.replace("/add");
   };
   const review = async () => {
     await finder.settled();
@@ -208,7 +221,8 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
       </View>
     ) : null;
 
-  const listed = bulk && !instead && batch !== null && (list || asks);
+  // (a photo still inside the camera is let out before the viewfinder goes: it is in the batch then)
+  const listed = bulk && !instead && batch !== null && (list || (asks && !shooting));
   const capturing = !listed && !(draft && !bulk);
   const header = (
     <View style={styles.header}>
@@ -244,7 +258,7 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
             onAdd={() => setList(false)}
             onCellar={() => ending(() => router.dismissTo("/cellar"))}
             onEnd={() => ending(() => router.back())}
-            onLibrary={() => void add("library")}
+            onLibrary={() => void take("library")}
             // a look only: the batch stays (closing this screen keeps it), and Bulk goes on with it
             onLook={() => router.dismissTo("/cellar")}
             scope={scope}
@@ -347,7 +361,7 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
               accessibilityHint={t("mobile.add.byHandHint")}
               kind="quiet"
               label={t("mobile.add.byHand")}
-              onPress={() => router.replace("/add")}
+              onPress={() => void byHand()}
             />
           </>
         )}

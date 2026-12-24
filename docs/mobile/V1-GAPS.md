@@ -77,6 +77,9 @@ Done since the first version of this list: 1 (take a bottle out, #312 and #326),
 (the privacy policy and support page speak of the iPhone app) and 19 (version `1.0.0`), the last five in #340; and 21 (the
 privacy manifest names the file picker's reason, 3B52.1).
 
+Also done: the scanner has the web's own viewfinder, for one label and for Bulk, instead of iOS's camera (#381). No
+iPhone has shown it yet: the steps are in the app's README, "Device test: The viewfinder".
+
 **Migrations 0085, 0086 and 0087** (deleting an account completely, reports and blocking, one payment per question to the
 AI) are applied on staging and production since 2026-12-24.
 

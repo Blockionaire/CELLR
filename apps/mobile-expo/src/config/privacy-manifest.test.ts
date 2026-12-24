@@ -201,6 +201,12 @@ describe("required-reason APIs", () => {
     expect([...new Set(outside)].sort()).toEqual(Object.keys(OUTSIDE_PODS).sort());
   });
 
+  it("the barcode reader's pod is not one of those Expo builds", () => {
+    const at = join(installed.get("expo-camera") ?? "", "expo-module.config.json");
+    const { apple } = JSON.parse(readFileSync(at, "utf8")) as { apple: { podspecPath: string[] } };
+    expect(apple.podspecPath).toEqual(["ios/ExpoCamera.podspec"]);
+  });
+
   it("the app declares each of those reasons, except the ones that are not about an app like this", () => {
     const needed: Record<string, Set<string>> = {};
     for (const reasons of [...Object.values(REVIEWED), ...Object.values(OUTSIDE_PODS)])

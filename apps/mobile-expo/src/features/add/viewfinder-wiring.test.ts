@@ -15,12 +15,40 @@ const live = read("..", "..", "device", "live-camera.tsx");
 
 describe("the live camera", () => {
   it("runs only in front of the person: on this screen, the app in the foreground, nothing over it", () => {
-    expect(finder).toContain("const running = focused && active && !paused;");
-    expect(finder).toContain("running={running}");
-    expect(live).toContain("active={running}");
+    expect(finder).toContain("inFront({ focused, active, paused, shooting: state.shooting })");
+    // taken off the screen, never paused: expo-camera does not say when a paused camera runs again
+    expect(finder).toContain("{showsCamera(state, running) && height > 0 ? (");
+    expect(finder).toContain("key={state.attempt}");
+    expect(live).not.toMatch(/\bactive=/);
+    expect(finder).toContain('const live = running && state.phase === "live";');
+    expect(finder).toContain("useEffect(() => finder.here(running), [finder, running]);");
     expect(finder).toContain("return finder.close;");
-    expect(finder).toContain("torch={state.light && running}");
+    expect(finder).toContain("torch={state.light}");
     expect(screen).toContain("paused={away || about || looked !== null}");
+  });
+
+  it("shows the picture in the photo's own shape, cut off by the viewfinder: the photo comes whole", () => {
+    expect(finder).toContain("frame={previewFrame(size)}");
+    expect(live).toContain('style={{ position: "absolute", ...frame }}');
+    expect(finder).toMatch(/finder: \{[^}]*overflow: "hidden"/);
+  });
+
+  it("asks for no metadata and no sound", () => {
+    expect(live).toContain("exif: false");
+    expect(live).toMatch(/\bmute\b/);
+  });
+
+  it("is not taken away from a photo inside it: by leaving, by the list, or by a question of the batch", () => {
+    for (const way of ["done", "byHand", "review"])
+      expect(screen.split(`const ${way} = async`)[1]?.split("};")[0], way).toContain(
+        "await finder.settled();",
+      );
+    expect(screen).toContain("(list || (asks && !shooting))");
+  });
+
+  it("takes one photo for a double tap", () => {
+    expect(finder).toContain("if (shut || finder.get().shooting) return;");
+    expect(screen).toContain("once(() => start(source))");
   });
 
   it("gives its photo to the scan as the other two sources do: one way to the AI", () => {

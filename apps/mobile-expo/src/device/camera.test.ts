@@ -222,7 +222,8 @@ describe("a profile photo", () => {
 });
 
 describe("a photo of the app's own viewfinder", () => {
-  const SHOT = { uri: "file:///cache/Camera/shot.jpg", width: 2160, height: 4000 };
+  // the whole 4:3 photo (viewfinder-model.ts, `previewFrame`), as iOS's own camera gives it
+  const SHOT = { uri: "file:///cache/Camera/shot.jpg", width: 3024, height: 4032 };
   beforeEach(() => sizes.set(SHOT.uri, SHOT));
 
   it("becomes the same two JPEGs, without iOS's camera, and its file is deleted", async () => {
@@ -232,7 +233,7 @@ describe("a photo of the app's own viewfinder", () => {
     const photo = await createCamera(registry).take({ shoot: async () => SHOT });
 
     expect(resizes).toEqual([{ height: 1600 }, { height: 480 }]);
-    expect(photo).toMatchObject({ width: 864, height: 1600 });
+    expect(photo).toMatchObject({ width: 1200, height: 1600 });
     expect(disk.files.has(SHOT.uri)).toBe(false);
     expect(registry.pending()).toEqual([photo!.uri, photo!.thumbUri]);
     expect(ImagePicker.launchCameraAsync).not.toHaveBeenCalled();

@@ -446,12 +446,20 @@ TypeScript next to them and in `src/scan/`. The words are the web's (`scan`, `ad
 - **Permission.** Asked when the scanner opens, never before. Refused: the screen says so, with a button to Settings;
   choosing a photo and adding by hand stay. Back from Settings the camera starts by itself.
 - **When it films.** Only while the viewfinder is in sight and the app is active. Leaving the screen, a sheet over it, the
-  background, the app switcher and a call that takes the screen stop it. The light goes out with it.
+  background, the app switcher and a call that takes the screen stop it. The light goes out with it. The camera view is
+  then taken off the screen, not paused: `expo-camera` says it is ready once per view, and iOS ends an app that asks a
+  camera for a photo before it runs. Back in front a new view starts, and the shutter waits until that one is ready.
+- **No photo is lost.** One press, one photo, also for a double tap. A photo still inside the camera is waited for before
+  the list, "Add it by hand" or closing Bulk takes the viewfinder away, and a tray photo opened or the control centre
+  leaves the camera on until it is out. Two ways do lose it: swiping the scanner away in that moment, and iOS stopping
+  the camera under it. A single scan that is left is never sent.
 - **When it fails.** Not started within 8 seconds, a photo that does not come within 10, or an error: the viewfinder says
   so, offers to try again, and the shutter opens iOS's camera.
 - **No sound, no barcodes.** The plugin's defaults write a microphone text and build a barcode reader; both are off
   (`app.config.ts`), and `config/store-config.test.ts` holds them off.
-- **The photo** is what the viewfinder shows (`expo-camera` cuts it to that shape), then made into the same two copies.
+- **The photo** is the whole 4:3 picture, as from iOS's camera, made into the same two copies. `expo-camera` cuts a
+  photo to the shape of its view, so that view has the photo's shape, covers the viewfinder and is cut off by it: the
+  photo holds a little more than the viewfinder shows.
   `expo-camera` writes to `Caches/Camera`: the original is deleted once the copies are made, and the folder is swept
   with the others. Copies are made one photo at a time, so a quick row of photos is never in memory together.
 - **What does not change:** the consent gate before every photo, the upload, one reading per photo, the batch's rules.
@@ -1572,9 +1580,13 @@ Not run yet; only an iPhone can show these. Once in Expo Go, and again on the fi
    is in the phone's language (own build), and the microphone is never asked for, nor listed under Settings › CELLR.
 2. **The camera stops.** Watch iOS's green dot. It goes out on: closing the scanner (also by swiping it down), Bulk's
    **Review**, a photo opened from the tray, the home screen, the app switcher, the lock button, and an incoming call that
-   takes the screen. Note what a call shown as a banner does. Back in the scanner it films again, with the light off.
-3. **A photo.** The shutter answers with a haptic, and the photo shows what the frame showed. Try a label close by, in
+   takes the screen. Note what a call shown as a banner does. Back in the scanner it films again, with the light off. Pull the
+   control centre down and away and press the shutter at once, ten times: it waits for the picture, and the app stays
+   open.
+3. **A photo.** The shutter answers with a haptic, and the photo shows what the viewfinder showed and a little more round it. Try a label close by, in
    poor light, with the light on, and with the phone on its side: sharp, upright and read as well as with iOS's camera.
+   Tap the shutter twice quickly: one photo. In Bulk, press it and at once **Review**, or a photo of the tray: the new
+   photo is in the tray too.
 4. **Twenty in a row.** Bulk, twenty photos as fast as the shutter allows, on the oldest iPhone at hand: no crash, no
    photo lost, the readings follow one at a time, and the twenty-first is refused in words.
 5. **The way out.** Refuse the camera, then restore it from Settings. If the viewfinder ever says that the camera

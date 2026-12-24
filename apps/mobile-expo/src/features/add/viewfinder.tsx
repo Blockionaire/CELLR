@@ -9,6 +9,7 @@ import {
   Animated,
   Easing,
   ScrollView,
+  type ScrollViewInstance,
   StyleSheet,
   View,
   type LayoutChangeEvent,
@@ -25,7 +26,7 @@ import { useAppActive } from "../../ui/use-app-active";
 import type { Translate } from "./copy";
 import { ReadingLine } from "./reading";
 import type { TrayDot } from "./tray";
-import type { Finder } from "./viewfinder-model";
+import { inFront, previewFrame, showsCamera, type Finder } from "./viewfinder-model";
 
 /**
  * THE SCANNER'S VIEWFINDER, the web's (apps/web/src/features/scan/capture.tsx) with the iPhone's own camera behind it:
@@ -35,7 +36,7 @@ import type { Finder } from "./viewfinder-model";
  *
  * - The press is answered at once: a tick in the hand and a flash (no flash under Reduce Motion), then the photo.
  * - The camera runs only while this is in front: not under another screen or sheet, nor while the app is away, a call
- *   included. It starts again by itself.
+ *   included; a photo being taken is let out first. It starts again by itself, and the shutter waits for it.
  * - Refused, it leads to Settings; when it cannot start, the shutter opens iOS's own camera instead (`onSystemCamera`).
  *   The library works in every state.
  * - VoiceOver: the shutter, the light, the library, Review and each photo are buttons with names; two fingers tapped
@@ -52,6 +53,10 @@ const MAX_SCALE = 1.4;
 const SHUTTER = 76;
 const THUMB = 48;
 const TRAY = THUMB + space.sm;
+/** How far above its place in the tray a photo starts: in the picture it was taken from. */
+const FLIGHT = 88;
+/** The room above the row for that flight, as a scroll view cuts off what leaves it. Only touches of the frame. */
+const ROOM = 128;
 /** A viewfinder lower than this has no room for the hint and the tray both: with photos in the tray the hint goes. */
 const LOW = 430;
 
@@ -97,10 +102,11 @@ export function Viewfinder({
   const active = useAppActive();
   const state = useSyncExternalStore(finder.subscribe, finder.get);
   const camera = useRef<LiveCameraRef>(null);
-  const [height, setHeight] = useState(0);
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  const { height } = size;
   const [flash] = useState(() => new Animated.Value(0));
-  const running = focused && active && !paused;
-  const live = state.phase === "live";
+  const running = inFront({ focused, active, paused, shooting: state.shooting });
+  const live = running && state.phase === "live";
   const count = bulk ? bulk.photos.length + bulk.coming : 0;
   const tray = count > 0;
   /** Photos there before the viewfinder opened: they do not drop in again. */
@@ -114,9 +120,13 @@ export function Viewfinder({
     return finder.close;
   }, [finder]);
   useEffect(() => finder.here(running), [finder, running]);
+  useEffect(() => {
+    if (!active) finder.interrupted();
+  }, [active, finder]);
 
   const press = () => {
-    if (shut) return;
+    // asked of the finder too: the second tap of a double tap can come before this is drawn again
+    if (shut || finder.get().shooting) return;
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
     if (!live) return onSystemCamera();
     if (!reduced) {
@@ -145,7 +155,6 @@ export function Viewfinder({
   useAnnounce(state.phase === "refused" || state.phase === "failed" ? words : null);
   // in Bulk Scan the tray's counter says it
   useAnnounce(state.shooting && !bulk ? t("mobile.add.camera.taken") : null);
-  const mounted = state.phase === "starting" || live;
   // The frame begins under the hint, the web's 16 %, and ends above what stands at the foot, on the smallest iPhone too; the web's 28 % and, over a tray, 38 %.
   const foot = Math.max(height * 0.28, SHUTTER + space.xl + space.lg);
   const top = Math.max(height * 0.16, MIN_TOUCH + space.xl + space.sm);
@@ -153,21 +162,22 @@ export function Viewfinder({
 
   return (
     <View
-      onLayout={(e: LayoutChangeEvent) => setHeight(e.nativeEvent.layout.height)}
+      onLayout={({ nativeEvent: { layout } }: LayoutChangeEvent) =>
+        setSize({ width: layout.width, height: layout.height })
+      }
       onMagicTap={press}
       style={styles.finder}
     >
       <LinearGradient colors={[hero.from, hero.to]} style={StyleSheet.absoluteFill} />
-      {mounted ? (
-        <Shown shown={live && running}>
+      {showsCamera(state, running) && height > 0 ? (
+        <Shown shown={live}>
           <LiveCamera
+            frame={previewFrame(size)}
             key={state.attempt}
             onBroken={() => finder.broken(state.attempt)}
             onReady={() => finder.ready(state.attempt)}
             ref={camera}
-            running={running}
-            style={StyleSheet.absoluteFill}
-            torch={state.light && running}
+            torch={state.light}
           />
         </Shown>
       ) : null}
@@ -237,7 +247,7 @@ export function Viewfinder({
       <Animated.View pointerEvents="none" style={[styles.flash, { opacity: flash }]} />
 
       <View pointerEvents="box-none" style={styles.foot}>
-        {bulk && tray ? <Tray before={before} bulk={bulk} count={count} t={t} /> : null}
+        {bulk && tray ? <Tray before={before} bulk={bulk} count={count} live={live} t={t} /> : null}
         {/* Three columns of one width: whatever arrives beside it, the shutter never moves. */}
         <View style={styles.row}>
           <View style={styles.column}>
@@ -417,15 +427,19 @@ function Tray({
   bulk,
   count,
   before,
+  live,
   t,
 }: {
   bulk: BulkTray;
   count: number;
   before: number;
+  /** Photos can come out of the picture now; else the row keeps to itself, off the button above it. */
+  live: boolean;
   t: Translate;
 }) {
-  const row = useRef<ScrollView>(null);
+  const row = useRef<ScrollViewInstance>(null);
   const counter = t("scan.bulk.counter", { count, limit: bulk.limit });
+  const room = live ? ROOM : 0;
   useAnnounce(counter);
   return (
     <View style={styles.tray}>
@@ -443,12 +457,12 @@ function Tray({
       </View>
       <ScrollView
         accessibilityLabel={t("scan.bulk.trayLabel")}
-        contentContainerStyle={styles.thumbs}
+        contentContainerStyle={[styles.thumbs, { paddingTop: room + space.sm }]}
         horizontal
         onContentSizeChange={() => row.current?.scrollToEnd({ animated: false })}
         ref={row}
         showsHorizontalScrollIndicator={false}
-        style={styles.scroll}
+        style={[styles.scroll, { marginTop: -room }]}
       >
         {/* By place, not by photo: the empty place that dropped in becomes the photo, without dropping in again. */}
         {Array.from({ length: count }, (_, place) => {
@@ -490,7 +504,7 @@ function Tray({
   );
 }
 
-/** Drops in from the picture above it and settles; simply there when it was there before, or under Reduce Motion. */
+/** Flies in out of the picture above it, larger at first, and settles; simply there when it was there before, or under Reduce Motion. */
 function Drop({ still, children }: { still: boolean; children: ReactNode }) {
   const reduced = useReducedMotion();
   const [there] = useState(() => new Animated.Value(still ? 1 : 0));
@@ -503,10 +517,15 @@ function Drop({ still, children }: { still: boolean; children: ReactNode }) {
   return (
     <Animated.View
       style={{
-        opacity: there,
+        opacity: there.interpolate({
+          inputRange: [0, 0.25],
+          outputRange: [0, 1],
+          extrapolate: "clamp",
+        }),
         transform: [
-          { translateY: there.interpolate({ inputRange: [0, 1], outputRange: [-18, 0] }) },
-          { scale: there.interpolate({ inputRange: [0, 1], outputRange: [0.5, 1] }) },
+          { translateX: there.interpolate({ inputRange: [0, 1], outputRange: [space.lg, 0] }) },
+          { translateY: there.interpolate({ inputRange: [0, 1], outputRange: [-FLIGHT, 0] }) },
+          { scale: there.interpolate({ inputRange: [0, 1], outputRange: [1.6, 1] }) },
         ],
       }}
     >
@@ -680,7 +699,7 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(0, 0, 0, 0.4)",
   },
   scroll: { flex: 1 },
-  thumbs: { gap: space.sm, paddingTop: space.sm, paddingRight: space.lg },
+  thumbs: { gap: space.sm, paddingLeft: space.xs, paddingRight: space.lg },
   thumb: {
     width: THUMB,
     height: THUMB,
