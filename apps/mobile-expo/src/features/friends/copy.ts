@@ -1,5 +1,6 @@
 import { personName, tasteHeadline, type FriendTaste, type PersonCard } from "@cellr/domain";
 import type { Translate } from "../places/copy";
+import type { ShareSetting } from "./model";
 
 /**
  * THE FRIENDS AREA'S WORDS that are built from data. The web's own (`friends`, `insights`) wherever the web has them,
@@ -9,6 +10,13 @@ import type { Translate } from "../places/copy";
 
 export const nameOf = (t: Translate, person: PersonCard): string =>
   personName(person, t("friends.someone"));
+
+/** "Ann, Ben and Cas"; empty for nobody. */
+export const namesOf = (t: Translate, people: readonly PersonCard[]): string =>
+  listWords(
+    t,
+    people.map((person) => nameOf(t, person)),
+  );
 
 /** "@ann · friends since Dec 2026": what stands under a name. The account name only when it is not the name itself. */
 export function underName(t: Translate, person: PersonCard, detail?: string | null): string {
@@ -62,6 +70,21 @@ export function tasteSentence(t: Translate, taste: FriendTaste): string {
       }),
     );
   return parts.join(" ");
+}
+
+/** "Chosen friends: Ann and Ben", "All friends" or "Nobody": one sharing setting in words. */
+export function settingLine(
+  t: Translate,
+  setting: ShareSetting,
+  friends: readonly (PersonCard & { userId: string })[],
+): string {
+  if (setting.mode === "friends") return t("friends.modeFriends");
+  if (setting.mode === "none") return t("friends.modeNone");
+  const names = namesOf(
+    t,
+    friends.filter((f) => setting.picks.includes(f.userId)),
+  );
+  return names ? `${t("friends.modeChosen")} (${names})` : t("friends.modeChosen");
 }
 
 /** What the row in Profile says under "Friends": who I am to them and what waits, as the web's FriendsEntry. */

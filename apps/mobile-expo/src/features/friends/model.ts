@@ -1,4 +1,5 @@
 import {
+  SHARE_ITEMS,
   FEEDBACK_MESSAGE_MIN,
   FindPersonSchema,
   HandleSchema,
@@ -64,11 +65,31 @@ export const relationNow = (
 // ---- A friend's page --------------------------------------------------------------------------------------------------
 
 /**
- * We are not friends any more (they removed me, or left CELLR): `GET /friends/:id` answers 404. What an earlier answer
- * held is then no "older version" to keep showing: it is theirs, and no longer shared.
+ * We are not friends any more (they removed me, or left CELLR): `GET /friends/:id` answers 404 (a 403 is read alike).
+ * What an earlier answer held is then no "older version" to keep showing: it is theirs, and no longer shared.
  */
 export const noLongerFriends = (error: unknown): boolean =>
-  error instanceof ApiError && error.code === "NOT_FOUND";
+  error instanceof ApiError && (error.code === "NOT_FOUND" || error.code === "FORBIDDEN");
+
+/**
+ * What a visit to a friend's page may show: only an answer that came during this visit. `before` is when the answer
+ * that was already here had come (0: none). What they share can have been switched off since, so an older answer is
+ * never shown while the new one is on its way, nor when it does not come.
+ */
+export const readThisVisit = <T>(
+  query: { data: T | undefined; dataUpdatedAt: number },
+  before: number,
+): T | undefined => (query.dataUpdatedAt === before ? undefined : query.data);
+
+/** Back to where the page was opened from, or to the friends screen when it was opened by its address. */
+export function leaveFriend(router: {
+  canGoBack: () => boolean;
+  back: () => void;
+  replace: (to: "/friends") => void;
+}): void {
+  if (router.canGoBack()) router.back();
+  else router.replace("/friends");
+}
 
 export const FRIEND_TABS = ["taste", "ratings", "cellar"] as const satisfies readonly ShareItem[];
 
@@ -144,18 +165,73 @@ export const regionBars = (taste: FriendTaste, number: (value: number) => string
 
 // ---- What I share ----------------------------------------------------------------------------------------------------
 
-export const withMode = (view: SharingView, item: ShareItem, mode: ShareMode): SharingView => ({
-  ...view,
-  modes: { ...view.modes, [item]: mode },
+/** One setting: who sees this item. */
+export interface ShareSetting {
+  mode: ShareMode;
+  picks: string[];
+}
+
+/** What I changed and did not save yet, with what the setting was when I began to change it. */
+export type ShareEdits = Partial<Record<ShareItem, { from: ShareSetting; to: ShareSetting }>>;
+
+export const settingOf = (view: SharingView, item: ShareItem): ShareSetting => ({
+  mode: view.modes[item],
+  picks: view.picks[item],
 });
+
+/** The picked friends count only where "chosen" is on, in any order (as the domain's `sameSharing`). */
+const sameSetting = (a: ShareSetting, b: ShareSetting): boolean =>
+  a.mode === b.mode &&
+  (a.mode !== "chosen" || [...a.picks].sort().join() === [...b.picks].sort().join());
+
+/** The newest answer with my edits over it; every setting I did not touch is the server's. */
+export function withEdits(now: SharingView, edits: ShareEdits): SharingView {
+  const view = { modes: { ...now.modes }, picks: { ...now.picks } };
+  for (const item of SHARE_ITEMS) {
+    const edit = edits[item];
+    if (!edit) continue;
+    view.modes[item] = edit.to.mode;
+    view.picks[item] = edit.to.picks;
+  }
+  return view;
+}
+
+/** Changes one setting; changed back to what it was, it is no edit. */
+export function editSetting(
+  edits: ShareEdits,
+  now: SharingView,
+  item: ShareItem,
+  to: ShareSetting,
+): ShareEdits {
+  const from = edits[item]?.from ?? settingOf(now, item);
+  const { [item]: _, ...rest } = edits;
+  return sameSetting(from, to) && sameSetting(from, settingOf(now, item))
+    ? rest
+    : { ...rest, [item]: { from, to } };
+}
+
+/** The settings that were changed here and, meanwhile, to something else on another device: the person decides. */
+export const editConflicts = (edits: ShareEdits, now: SharingView): ShareItem[] =>
+  SHARE_ITEMS.filter((item) => {
+    const edit = edits[item];
+    const current = settingOf(now, item);
+    return edit !== undefined && !sameSetting(edit.from, current) && !sameSetting(edit.to, current);
+  });
+
+/** The person's answer to a conflict: my choice after all, knowing what it is now, or what it is now. */
+export function settleConflict(
+  edits: ShareEdits,
+  now: SharingView,
+  item: ShareItem,
+  keep: "mine" | "now",
+): ShareEdits {
+  const { [item]: edit, ...rest } = edits;
+  if (!edit || keep === "now") return rest;
+  return { ...rest, [item]: { from: settingOf(now, item), to: edit.to } };
+}
 
 export const toggled = (ids: readonly string[], id: string): string[] =>
   ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id];
-
-export const withPick = (view: SharingView, item: ShareItem, friendId: string): SharingView => ({
-  ...view,
-  picks: { ...view.picks, [item]: toggled(view.picks[item], friendId) },
-});
 
 // ---- Reporting -------------------------------------------------------------------------------------------------------
 

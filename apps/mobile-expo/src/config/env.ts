@@ -74,7 +74,7 @@ export interface RawEnv {
   EXPO_PUBLIC_API_BASE_URL: string | undefined;
   EXPO_PUBLIC_SUPABASE_URL: string | undefined;
   EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: string | undefined;
-  /** `on` or `off`; unset is off in production and on elsewhere. */
+  /** `on` or `off`; unset is on, except in production, where only exactly `on` is on. */
   EXPO_PUBLIC_CELLR_FRIENDS?: string | undefined;
 }
 
@@ -202,7 +202,8 @@ export function parseConfig(raw: RawEnv, options: ParseOptions = {}): ConfigResu
 
   const friendsValue = raw.EXPO_PUBLIC_CELLR_FRIENDS?.trim() || null;
   const friends = FRIENDS_SWITCH.find((v) => v === friendsValue) ?? null;
-  if (friendsValue && !friends)
+  // In production an unknown value is "off": a typing error must neither open the area nor stop the whole app.
+  if (friendsValue && !friends && environment !== "production")
     problems.push(`EXPO_PUBLIC_CELLR_FRIENDS must be one of: ${FRIENDS_SWITCH.join(", ")}.`);
 
   if (problems.length > 0 || !environment || !apiBaseUrl || !supabaseUrl || !key)
@@ -215,7 +216,10 @@ export function parseConfig(raw: RawEnv, options: ParseOptions = {}): ConfigResu
       supabaseUrl,
       supabasePublishableKey: key,
       binding: `${environment}|${apiBaseUrl}|${supabaseUrl}`,
-      friends: friends ? friends === "on" : environment !== "production",
+      friends:
+        environment === "production"
+          ? raw.EXPO_PUBLIC_CELLR_FRIENDS === "on" // exactly this, and nothing that looks like it
+          : friends !== "off",
     },
   };
 }

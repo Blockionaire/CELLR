@@ -8,11 +8,10 @@ import {
   type ShareItem,
 } from "@cellr/domain";
 import { useQueryClient } from "@tanstack/react-query";
-import { useRouter } from "expo-router";
-import { useEffect, useState, type ReactElement } from "react";
+import { useNavigation, useRouter } from "expo-router";
+import { useState, type ReactElement } from "react";
 import { Alert, FlatList, RefreshControl, View } from "react-native";
 import { useLocale } from "use-intl";
-import { removeFriend } from "../../api/friends";
 import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";
 import { Segmented } from "../../ui/choice";
@@ -29,13 +28,14 @@ import { useAccountScope, useText } from "../account/hooks";
 import { Stars } from "../cellar/parts";
 import { errorText } from "../places/copy";
 import { SpotMap } from "../places/spot-map";
-import { AFTER_REMOVAL, forgetFriend, refreshFriends } from "./cache";
+import { AFTER_REMOVAL, refreshFriends, removeAndEvict } from "./cache";
 import { nameOf, oneDecimal, sinceLine, underName } from "./copy";
 import { useFriend, useFriendWrite, type FriendScope } from "./hooks";
 import {
   bottleCount,
   drawnRacks,
   firstShared,
+  leaveFriend,
   noLongerFriends,
   rackUnit,
   type ReportAbout,
@@ -47,7 +47,7 @@ import { Taste } from "./taste";
 /**
  * A FRIEND'S PAGE (`/friends/:userId`), as the web's (apps/web/src/features/friends/friend-screen.tsx): their taste,
  * their ratings and their cellar, as far as they share each with me, and removing them. The server decides what is in
- * the answer. When we are no longer friends, nothing of an earlier answer is shown.
+ * the answer. Only an answer of this visit is shown, never an earlier one, and nothing once we are no longer friends.
  */
 export function FriendScreen({ friendId }: { friendId: string }) {
   const scope = useAccountScope();
@@ -58,29 +58,34 @@ export function FriendScreen({ friendId }: { friendId: string }) {
 function Friend({ scope, friendId }: { scope: FriendScope; friendId: string }) {
   const t = useText();
   const styles = useStyles();
-  const client = useQueryClient();
   const router = useRouter();
-  const friend = useFriend(scope, friendId);
-  const over = noLongerFriends(friend.error);
-  const { userId } = scope;
-  useEffect(() => {
-    if (!over) return;
-    // They ended it: the lists are fetched again, and what they shared goes from memory when this page closes.
-    void refreshFriends(client, userId, AFTER_REMOVAL);
-    return () => void forgetFriend(client, userId, friendId);
-  }, [client, over, userId, friendId]);
+  const navigation = useNavigation();
+  const { query: friend, view } = useFriend(scope, friendId);
+  const [removed, setRemoved] = useState(false);
+  // Here and not in the page: what is typed in it stays when the page has to be read again.
+  const [report, setReport] = useState<ReportAbout | null>(null);
+  const reporting = <ReportSheet about={report} onClose={() => setReport(null)} scope={scope} />;
+  const over = removed || noLongerFriends(friend.error);
+  /** I removed them: this page closes, unless something else is on screen by now. */
+  const onRemoved = () => {
+    setRemoved(true);
+    if (navigation.isFocused()) leaveFriend(router);
+  };
 
-  if (friend.data && !over)
+  if (view && !over)
     return (
       <View style={styles.screen}>
         <OfflineBanner />
         <Page
+          onRemoved={onRemoved}
+          onReport={setReport}
           refetch={() => void friend.refetch()}
           refreshing={friend.isRefetching}
           scope={scope}
           stale={friend.error}
-          view={friend.data}
+          view={view}
         />
+        {reporting}
       </View>
     );
   return (
@@ -90,7 +95,11 @@ function Friend({ scope, friendId }: { scope: FriendScope; friendId: string }) {
         {over ? (
           <Card>
             <Text variant="title">{t("errors.known.notFriends")}</Text>
-            <Button kind="secondary" label={t("friends.back")} onPress={() => router.back()} />
+            <Button
+              kind="secondary"
+              label={t("friends.back")}
+              onPress={() => leaveFriend(router)}
+            />
           </Card>
         ) : friend.error ? (
           <LoadFailed
@@ -104,6 +113,7 @@ function Friend({ scope, friendId }: { scope: FriendScope; friendId: string }) {
           <Loading label={t("mobile.friends.friendLoading")} />
         )}
       </Screen>
+      {reporting}
     </View>
   );
 }
@@ -121,35 +131,37 @@ function Page({
   stale,
   refetch,
   refreshing,
+  onRemoved,
+  onReport,
 }: {
   scope: FriendScope;
   view: FriendView;
   stale: unknown;
   refetch: () => void;
   refreshing: boolean;
+  onRemoved: () => void;
+  onReport: (about: ReportAbout) => void;
 }) {
   const t = useText();
   const locale = useLocale();
   const styles = useStyles();
   const { colors } = useTheme();
   const client = useQueryClient();
-  const router = useRouter();
   const [tab, setTab] = useState<ShareItem>(firstShared(view.access) ?? "taste");
   const [cellarView, setCellarView] = useState<"list" | "racks">("list");
   const [filter, setFilter] = useState("");
-  const [report, setReport] = useState<ReportAbout | null>(null);
   const removal = useFriendWrite<{ ok: true }>(() =>
     refreshFriends(client, scope.userId, AFTER_REMOVAL),
   );
   const { person } = view;
   const name = nameOf(t, person);
 
-  async function remove() {
-    const outcome = await removal.run(person.userId, () => removeFriend(scope.api, person.userId));
-    if (outcome.status !== "done") return;
-    router.back();
-    await forgetFriend(client, scope.userId, person.userId);
-  }
+  const remove = () =>
+    removal.run(person.userId, async () => {
+      const done = await removeAndEvict(scope.api, client, scope.userId, person.userId);
+      onRemoved(); // before the lists are fetched again, which may take long or fail
+      return done;
+    });
   const confirmRemove = () =>
     Alert.alert(t("friends.unfriendTitle", { name }), t("friends.unfriendBody", { name }), [
       { text: t("common.cancel"), style: "cancel" },
@@ -288,37 +300,34 @@ function Page({
       <Button
         kind="quiet"
         label={t("mobile.friends.report.action")}
-        onPress={() => setReport({ kind: "person", id: person.userId, person })}
+        onPress={() => onReport({ kind: "person", id: person.userId, person })}
       />
     </View>
   );
 
   return (
-    <>
-      <FlatList
-        ListFooterComponent={footer}
-        ListHeaderComponent={header}
-        automaticallyAdjustKeyboardInsets
-        contentContainerStyle={styles.content}
-        contentInsetAdjustmentBehavior="automatic"
-        data={rows}
-        keyExtractor={(row) => row.key}
-        keyboardDismissMode="interactive"
-        keyboardShouldPersistTaps="handled"
-        refreshControl={
-          <RefreshControl onRefresh={refetch} refreshing={refreshing} tintColor={colors.accentFg} />
-        }
-        renderItem={({ item }) =>
-          item.kind === "rating" ? (
-            <RatingCard rating={item.rating} />
-          ) : (
-            <CellarRow wine={item.wine} />
-          )
-        }
-        style={styles.screen}
-      />
-      <ReportSheet about={report} onClose={() => setReport(null)} scope={scope} />
-    </>
+    <FlatList
+      ListFooterComponent={footer}
+      ListHeaderComponent={header}
+      automaticallyAdjustKeyboardInsets
+      contentContainerStyle={styles.content}
+      contentInsetAdjustmentBehavior="automatic"
+      data={rows}
+      keyExtractor={(row) => row.key}
+      keyboardDismissMode="interactive"
+      keyboardShouldPersistTaps="handled"
+      refreshControl={
+        <RefreshControl onRefresh={refetch} refreshing={refreshing} tintColor={colors.accentFg} />
+      }
+      renderItem={({ item }) =>
+        item.kind === "rating" ? (
+          <RatingCard rating={item.rating} />
+        ) : (
+          <CellarRow wine={item.wine} />
+        )
+      }
+      style={styles.screen}
+    />
   );
 }
 

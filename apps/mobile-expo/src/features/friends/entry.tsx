@@ -143,6 +143,12 @@ export function FriendsOnHome({ scope, waiting }: { scope: FriendScope; waiting:
           </View>
         );
       })}
+      {invites.length > 0 ? (
+        // Accepting is consent, here as on the friends screen: say what a new friend will see.
+        <Text tone="ink3" variant="small">
+          {t("friends.acceptConsent")}
+        </Text>
+      ) : null}
       {wines.length > 0 ? (
         <Lead
           label={t("friends.entryRecommendations", { count: recommendations })}

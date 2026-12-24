@@ -222,10 +222,16 @@ export function matchesFriendFilter(q: string, ...parts: Array<string | null | n
 
 // ---- Recommending a wine to friends ------------------------------------------------------------------
 
+/** At most this many friends in one request, and this many recommendations an hour (the database's own limit, 0016). */
+export const RECOMMEND_FRIENDS_MAX = 50;
+export const RECOMMENDATIONS_PER_HOUR = 40;
+
 export const RecommendSchema = z.object({
   vintageId: z.uuid(),
-  friendIds: z.array(z.uuid()).min(1, "Choose a friend.").max(50),
+  friendIds: z.array(z.uuid()).min(1, "Choose a friend.").max(RECOMMEND_FRIENDS_MAX),
   note: z.string().trim().max(500).default(""),
+  /** One per submission: a server that knows it delivers a submission to each friend once, however often it is sent. */
+  key: z.uuid().optional(),
 });
 export type Recommend = z.infer<typeof RecommendSchema>;
 

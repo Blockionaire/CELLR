@@ -4,7 +4,6 @@ import { useRouter } from "expo-router";
 import { useState } from "react";
 import { Alert, RefreshControl, View } from "react-native";
 import { useLocale } from "use-intl";
-import { removeFriend } from "../../api/friends";
 import { Button } from "../../ui/button";
 import { EmptyState } from "../../ui/empty-state";
 import { Loading } from "../../ui/loading";
@@ -17,7 +16,7 @@ import { makeStyles, useTheme } from "../../ui/theme";
 import { space } from "../../ui/tokens";
 import { useAccountScope, useText } from "../account/hooks";
 import { errorText } from "../places/copy";
-import { AFTER_REMOVAL, refreshFriends } from "./cache";
+import { AFTER_REMOVAL, refreshFriends, removeAndEvict } from "./cache";
 import { nameOf, sinceLine } from "./copy";
 import { FindCard } from "./find-card";
 import {
@@ -241,7 +240,8 @@ function OutgoingCard({ scope, requests }: { scope: FriendScope; requests: Frien
       {
         text: t("friends.withdraw"),
         style: "destructive",
-        onPress: () => void write.run(r.userId, () => removeFriend(scope.api, r.userId)),
+        onPress: () =>
+          void write.run(r.userId, () => removeAndEvict(scope.api, client, scope.userId, r.userId)),
       },
     ]);
   if (requests.length === 0) return null;

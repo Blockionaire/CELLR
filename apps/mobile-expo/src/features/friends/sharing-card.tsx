@@ -8,8 +8,6 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { View } from "react-native";
-import { saveSharing } from "../../api/friends";
-import { sharingKey } from "../../api/keys";
 import { Button } from "../../ui/button";
 import { Segmented } from "../../ui/choice";
 import { Loading } from "../../ui/loading";
@@ -21,13 +19,25 @@ import { space } from "../../ui/tokens";
 import { useText } from "../account/hooks";
 import { errorText } from "../places/copy";
 import { refreshFriends } from "./cache";
+import { settingLine } from "./copy";
 import { useFriendWrite, useSharing, type FriendScope } from "./hooks";
-import { withMode, withPick } from "./model";
+import {
+  editConflicts,
+  editSetting,
+  settingOf,
+  settleConflict,
+  toggled,
+  withEdits,
+  type ShareEdits,
+  type ShareSetting,
+} from "./model";
 import { FriendCheck } from "./parts";
+import { saveShareEdits } from "./sharing";
 
 /**
  * WHAT I SHARE: ratings, taste profile and cellar, each with all my friends, nobody, or the friends I tick, as the
- * web's SharingCard. Nothing changes until "Save". When the saved choice could not be read, that is said, and no
+ * web's SharingCard. Nothing changes until "Save", which sends only what was changed here (sharing.ts); a setting that
+ * was changed somewhere else meanwhile is asked about. When the saved choice could not be read, that is said, and no
  * default is shown as if it were the choice.
  */
 export function SharingCard({
@@ -71,29 +81,31 @@ function Choices({
   const t = useText();
   const client = useQueryClient();
   const styles = useStyles();
-  const write = useFriendWrite<SharingView>(() =>
+  const write = useFriendWrite<{ asks: ShareItem[] }>(() =>
     refreshFriends(client, scope.userId, ["sharing"]),
   );
-  const [draft, setDraft] = useState<SharingView | null>(null);
-  const view = draft ?? saved;
-  const dirty = draft !== null && !sameSharing(draft, saved);
+  const [edits, setEdits] = useState<ShareEdits>({});
+  const view = withEdits(saved, edits);
+  const dirty = !sameSharing(view, saved);
+  const asks = editConflicts(edits, saved);
 
   async function save() {
-    if (!draft) return;
-    const outcome = await write.run("sharing", async () => {
-      const now = await saveSharing(scope.api, draft);
-      client.setQueryData(sharingKey(scope.userId), now);
-      return now;
-    });
-    if (outcome.status === "done") setDraft(null);
+    const outcome = await write.run("sharing", () =>
+      saveShareEdits(scope.api, client, scope.userId, edits),
+    );
+    if (outcome.status === "done" && outcome.result.asks.length === 0) setEdits({});
   }
-  const change = (next: SharingView) => {
+  const change = (item: ShareItem, to: ShareSetting) => {
     if (write.state.status === "done") write.reset();
-    setDraft(next);
+    setEdits((now) => editSetting(now, saved, item, to));
+  };
+  const settle = (item: ShareItem, keep: "mine" | "now") => {
+    write.reset();
+    setEdits((now) => settleConflict(now, saved, item, keep));
   };
   const cancel = () => {
     write.reset();
-    setDraft(null);
+    setEdits({});
   };
   const modes = [
     { value: "friends" as const, label: t("friends.modeFriends") },
@@ -118,7 +130,7 @@ function Choices({
             <Segmented
               disabled={write.busy}
               label={t(`friends.share.${item}.title`)}
-              onChange={(mode) => change(withMode(view, item, mode))}
+              onChange={(mode) => change(item, { ...settingOf(view, item), mode })}
               options={modes}
               value={view.modes[item]}
             />
@@ -127,9 +139,40 @@ function Choices({
                 disabled={write.busy}
                 friends={friends}
                 item={item}
-                onPick={(id) => change(withPick(view, item, id))}
+                onPick={(id) =>
+                  change(item, {
+                    ...settingOf(view, item),
+                    picks: toggled(view.picks[item], id),
+                  })
+                }
                 picked={view.picks[item]}
               />
+            ) : null}
+            {asks.includes(item) ? (
+              <View style={styles.ask}>
+                <Notice
+                  message={t("mobile.friends.sharingChanged", {
+                    now: settingLine(t, settingOf(saved, item), friends),
+                    mine: settingLine(t, settingOf(view, item), friends),
+                  })}
+                />
+                <View style={styles.buttons}>
+                  <Button
+                    accessibilityHint={t(`friends.share.${item}.title`)}
+                    disabled={write.busy}
+                    kind="secondary"
+                    label={t("mobile.friends.sharingKeepNow")}
+                    onPress={() => settle(item, "now")}
+                  />
+                  <Button
+                    accessibilityHint={t(`friends.share.${item}.title`)}
+                    disabled={write.busy}
+                    kind="secondary"
+                    label={t("mobile.friends.sharingUseMine")}
+                    onPress={() => settle(item, "mine")}
+                  />
+                </View>
+              </View>
             ) : null}
           </View>
         ))}
@@ -144,7 +187,12 @@ function Choices({
         ) : null}
         {dirty ? (
           <View style={styles.buttons}>
-            <Button busy={write.busy} label={t("common.save")} onPress={() => void save()} />
+            <Button
+              busy={write.busy}
+              disabled={asks.length > 0}
+              label={t("common.save")}
+              onPress={() => void save()}
+            />
             <Button
               disabled={write.busy}
               kind="quiet"
@@ -200,5 +248,6 @@ function Picks({
 const useStyles = makeStyles(() => ({
   items: { gap: space.xl, paddingTop: space.md },
   item: { gap: space.md },
+  ask: { gap: space.sm },
   buttons: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
 }));

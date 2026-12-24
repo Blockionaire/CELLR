@@ -6,10 +6,10 @@ import type {
   SharingView,
 } from "@cellr/domain";
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { AppState } from "react-native";
 import type { ApiClient } from "../../api/client";
 import {
-  fetchFriend,
   fetchFriends,
   fetchRecommendations,
   fetchSharing,
@@ -19,7 +19,8 @@ import {
 import { friendKey, friendsKey, recommendationsKey, sharingKey } from "../../api/keys";
 import type { WriteState } from "../../api/write-runner";
 import { useText } from "../account/hooks";
-import { refreshFriends } from "./cache";
+import { readFriend, refreshFriends } from "./cache";
+import { readThisVisit } from "./model";
 import { createFriendWriter, goneIsDone, type FriendWriter } from "./writes";
 
 /** Who the friends area is for: every answer is the person's own, whatever household is active. */
@@ -54,13 +55,44 @@ export const useSharing = (scope: FriendScope): UseQueryResult<SharingView> =>
     queryFn: ({ signal }) => fetchSharing(scope.api, signal),
   });
 
-/** `GET /friends/:id`: asked again every time the page opens, because what they share can change at any moment. */
-export const useFriend = (scope: FriendScope, friendId: string): UseQueryResult<FriendView> =>
-  useQuery({
-    queryKey: friendKey(scope.userId, friendId),
-    queryFn: ({ signal }) => fetchFriend(scope.api, friendId, signal),
+/**
+ * `GET /friends/:id`, for one visit to their page. What they share can change at any moment, so an answer is good for
+ * the visit it came in: it is asked again every time the page opens or the app comes back from the background, `view`
+ * is there only once that answer is, and nothing is kept when the page closes (`gcTime`).
+ */
+export function useFriend(
+  scope: FriendScope,
+  friendId: string,
+): { query: UseQueryResult<FriendView>; view: FriendView | undefined } {
+  const client = useQueryClient();
+  const { api, userId } = scope;
+  const updatedAt = () =>
+    client.getQueryState<FriendView>(friendKey(userId, friendId))?.dataUpdatedAt ?? 0;
+  const [before, setBefore] = useState(updatedAt);
+  const query = useQuery({
+    queryKey: friendKey(userId, friendId),
+    queryFn: ({ signal }) => readFriend(api, client, userId, friendId, signal),
     staleTime: 0,
+    gcTime: 0,
+    refetchOnMount: "always",
   });
+  const again = useEffectEvent(() => {
+    setBefore(updatedAt());
+    void query.refetch();
+  });
+  useEffect(() => {
+    let away = false;
+    const change = AppState.addEventListener("change", (state) => {
+      if (state === "background") away = true;
+      else if (state === "active" && away) {
+        away = false;
+        again();
+      }
+    });
+    return () => change.remove();
+  }, []);
+  return { query, view: readThisVisit(query, before) };
+}
 
 export interface FriendWrite<R> {
   state: WriteState<R>;

@@ -350,7 +350,12 @@ describe("the friends area's switch (guideline 1.2, STORE-SUBMISSION.md §7)", (
     expect(friends(LOCAL, "on")).toBe(true);
   });
 
-  it("refuses any other value rather than guess", () => {
+  it("in production anything but exactly 'on' is off, and the app still starts", () => {
+    for (const value of ["true", "1", "ON", "On", " on", "on ", "yes", "off,on"])
+      expect(friends(production, value)).toBe(false);
+  });
+
+  it("refuses any other value elsewhere, rather than guess", () => {
     for (const value of ["true", "1", "ON"])
       expect(friends(STAGING, value)).toEqual([
         "EXPO_PUBLIC_CELLR_FRIENDS must be one of: on, off.",
