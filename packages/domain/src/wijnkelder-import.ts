@@ -1118,17 +1118,15 @@ export function planWijnkelderImport(
   const tastings: PlannedTasting[] = [];
   const linked = new Set<string>();
   // Stars and words given while opening a bottle were kept twice: in the history and as a note. The history's are only
-  // needed when that note was thrown away later; the old app went on showing them.
-  const noteKey = (r: Record<string, unknown>, words: unknown) =>
-    JSON.stringify([text(r.flesId), text(r.datum), num(r.score), text(words)]);
-  const noted = new Set(backup.notities.map((n) => noteKey(n, n.tekst)));
-  const scored = new Set(backup.notities.map((n) => noteKey(n, "")));
+  // needed when that note was thrown away later; the old app went on showing them. A note of that bottle and day counts,
+  // whatever it says: the old app could not change one, so to correct it you threw it away and wrote another.
+  const bottleAndDay = (r: Record<string, unknown>) => `${text(r.flesId)}|${isoDay(r.datum) ?? ""}`;
+  const noted = new Set(backup.notities.map(bottleAndDay));
   const onlyInHistory = backup.historie.filter(
     (h) =>
       text(h.type) === "gedronken" &&
       (num(h.score) !== null || text(h.tekst) !== "") &&
-      // an app from before this did not send the words: then the stars tell
-      !("tekst" in h ? noted.has(noteKey(h, h.tekst)) : scored.has(noteKey(h, ""))),
+      !noted.has(bottleAndDay(h)),
   );
   for (const n of [...backup.notities, ...onlyInHistory]) {
     const snapshot = (

@@ -485,6 +485,13 @@ describe("what CELLR has no field for", () => {
     expect(of([note])).toMatchObject(once);
     expect(of([])).toMatchObject(once);
     expect(of([note])).toHaveLength(1);
+    // thrown away and written again, better: only what they say now
+    expect(of([{ ...note, score: 60, tekst: "Toch niet" }])).toMatchObject([
+      { bottleKey: "b4", score: 6, note: "Toch niet" },
+    ]);
+    expect(of([{ ...note, score: 60, tekst: "Toch niet" }])).toHaveLength(1);
+    // another day's note is about another glass
+    expect(of([{ ...note, datum: "2026-04-01" }])).toHaveLength(2);
     // an app from before this sends the history without its words
     const older = Object.fromEntries(Object.entries(drunk).filter(([key]) => key !== "tekst"));
     expect(of([note], older)).toHaveLength(1);

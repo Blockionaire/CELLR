@@ -999,8 +999,8 @@ tables are on those two, for the foreign keys of the new table. Rerun at a quiet
 
 ## 2l. Release 0091 (a Wijnkelder backup comes over once): after 0088–0090 and before 0092, migration first by preference
 
-One pull request (#357) and two steps, each with the owner's go for that step. `20270110000091_wijnkelder_import_once.sql`
-only adds: one private table (`private.wijnkelder_imports`, no client role, not even the service role), three private
+Two pull requests that go out together (#357 and #364, below) and two steps, each with the owner's go for that step.
+`20270110000091_wijnkelder_import_once.sql` only adds: one private table (`private.wijnkelder_imports`, no client role, not even the service role), three private
 helpers, and two functions for a signed-in person on their own household (`import_wijnkelder_once`, which runs with that
 person's own rights and row-level security, and `wijnkelder_import_lookup`). No existing table, function, policy or right
 changes, so the server that is live before the release keeps working against it unchanged.
@@ -1008,9 +1008,14 @@ changes, so the server that is live before the release keeps working against it 
 What it does: an import is one transaction with a claimed key. The same request again gets the first answer; the same file
 into the same household is refused until the person was shown the earlier import and chose to add it once more; an import
 that is cut off leaves nothing and holds nothing. At most 20 imports into one household in 24 hours. Kept per import: a
-SHA-256 of a fixed part of the file (its bottles, notes and history), eight counts, who and when. Nothing of the backup itself. It goes with the household. When
-the person who imported deletes their account only "who" goes (it becomes null), so a household that stays still knows
-the file.
+SHA-256 of a fixed part of the file (its bottles, notes and history), eight counts, who and when. Nothing of the backup
+itself. It goes with the household. When the person who imported deletes their account only "who" goes (it becomes null),
+so a household that stays still knows the file.
+
+**#357 and #364 go out together.** #357 is the import that comes over once; #364, built on it, brings the wishlist and the
+own values too. A file is known by the same hash with and without #364, so nothing breaks when they are apart. But whoever
+brings their cellar over in between leaves the wishlist and own values behind, and bringing the file over again for those
+adds every bottle a second time. Both stay drafts until the owner has agreed to 0091.
 
 **It does not fail closed.** Without the functions the new server imports as the old one did, and the website and the
 iPhone app say and do what they did (risk R-IMP-1). So a merge before the migration breaks nothing; it only protects
@@ -1019,6 +1024,12 @@ nobody yet.
 **The wishlist and own values** of the old app are written by the same function, so they come over only once 0091 is
 applied. Until then the server leaves them behind and the review says so. Someone who brought a cellar over before that
 step can add the wishlist by hand; bringing the file over again would add the bottles a second time.
+
+**Known limit: an own value counts for every bottle of its vintage.** CELLR keeps one per wine and year, whatever the
+size. From the file it is only taken when all bottles of that vintage in it had the same one, and never over a value that
+is there. But bottles of that vintage that stood in the cellar before the import and had no own value get it too, also
+when they are of another size: a value of a normal bottle then counts for an earlier magnum. The person can change it on
+the wine's page. Accepted for this release.
 
 **Version order.** `db push` refuses a version older than the newest applied one, so the numbers are the order: 0088 and
 0089 (§2i–2j), 0090 (§2k), **0091**, and only then 0092 (§2m). 0091 needs nothing of the three before it, and 0092 nothing
@@ -1053,7 +1064,9 @@ from pg_class where oid = 'private.wijnkelder_imports'::regclass;
 
 gives `import_wijnkelder_once, f, t, f, f` and `wijnkelder_import_lookup, t, t, f, f`, and then `t, f, f, f`.
 
-**Step 2. Merge the pull request** (Vercel deploys it).
+**Step 2. Merge both at once.** #364 holds everything of #357. Point #364 at `main`, wait for its checks, merge that one
+(Vercel deploys it once), and close #357 if GitHub does not do so itself. If #357 was merged first after all, #364 follows
+right after it.
 
 **Step 3. The largest import, on staging, with invented data.** The time a call may take is set by the function itself
 (45 seconds) and honoured by PostgREST; CI proves that on the real Supabase stack (`scripts/real-stack-smoke.mjs`), where
