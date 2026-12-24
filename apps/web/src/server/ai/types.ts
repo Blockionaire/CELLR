@@ -96,7 +96,8 @@ export type AiResult<T> =
       usage: AiUsage;
       /**
        * With `webSearch`: the addresses the provider itself reports, found by its searches or cited by it. A page the
-       * model merely says it opened is not among them (./openai.ts).
+       * model merely says it opened is not among them (./openai.ts). Absent when no search was completed: the answer
+       * then says nothing about what the web knows.
        */
       consulted?: string[];
     }

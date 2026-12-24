@@ -594,14 +594,9 @@ export function createInsightsService(deps: InsightsDeps) {
             .catch(() => {});
         if (!result.ok && result.kind === "consent") throw consentRequired();
         if (!result.ok) throw new DomainError("AI_UNAVAILABLE", undefined, { retryable: true });
-        // it answered without looking: that says nothing about the wine's price
-        if (!result.usage.webSearchCalls) throw aiAway();
-        const { valuation } = checkValuation(
-          result.value,
-          currency,
-          result.consulted ?? [],
-          detail.year,
-        );
+        // it answered without a search, or every search failed: that says nothing about the wine's price
+        if (!result.consulted) throw aiAway();
+        const { valuation } = checkValuation(result.value, currency, result.consulted, detail.year);
         if (!valuation) throw new DomainError("NOT_FOUND", NO_PRICE);
         // as with a profile: a lookup that cannot be kept (its database step missing) is said so, not shown as kept
         if (!(await deps.repo.addValuation(id, vintageId, valuation, result.usage.model)))

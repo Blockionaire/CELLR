@@ -252,7 +252,9 @@ export function createOpenAiProvider(
         );
         const items = body.output ?? [];
         usage.webSearchCalls = items.filter((o) => o.type === "web_search_call").length;
-        const consulted = reportedPages(items);
+        const searched = items.some(
+          (o) => o.type === "web_search_call" && o.status === "completed",
+        );
         const parts = items.flatMap((o) => (o.type === "message" ? (o.content ?? []) : []));
         if (parts.some((p) => p.type === "refusal")) return fail("refused");
         // Some models can return more than one message item; the answer is the one that fits the schema (each is
@@ -264,7 +266,7 @@ export function createOpenAiProvider(
               ok: true,
               value: request.parse(JSON.parse(part.text ?? "")),
               usage,
-              consulted,
+              ...(searched ? { consulted: reportedPages(items) } : {}),
             });
           } catch {
             // try the next one

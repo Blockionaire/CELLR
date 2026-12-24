@@ -12,7 +12,7 @@ export interface Saved {
   id: string;
   phase: Phase;
   at: string;
-  /** Why there is no answer, when the call was made and gave none (a time-out, an answer cut off); else null. */
+  /** Why there is no answer, when the call was made and gave none (a time-out, cut off, no search); else null. */
   failed: string | null;
   answer: unknown;
   consulted: string[];
@@ -72,7 +72,12 @@ export async function ask(options: {
     const within = held.settle(costMicro);
     failures = result.ok ? 0 : failures + 1;
     const seen = trace();
-    const failed = result.ok ? null : [result.kind, seen?.incomplete].filter(Boolean).join(", ");
+    // the app fails an answer without a completed search too
+    const failed = !result.ok
+      ? [result.kind, seen?.incomplete].filter(Boolean).join(", ")
+      : result.consulted
+        ? null
+        : "no completed search";
     if (result.ok || SAVED_FAILURES.has(result.kind))
       save({
         id: w.id,
