@@ -23,7 +23,7 @@ export interface AuthGateway {
    */
   exchangeTokenHash(tokenHash: string, userId: string): Promise<NativePinSession>;
   /**
-   * Sends a 6-digit code to an existing account's email, to confirm it is them before a PIN is set or changed. With a
+   * Sends a code to an existing account's email, to confirm it is them before a PIN is set or changed. With a
    * client that holds no cookies: the browser's session and its sign-in state are not touched, and no account is made.
    */
   sendStepUpCode(email: string): Promise<void>;
