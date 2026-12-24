@@ -78,7 +78,8 @@ Expo **keeps both on its servers**, encrypted, for the next builds ([Expo on sec
 - Do not run `eas submit` on its own: it uses the real app's identifier. Step 13 submits by itself.
 - Do not start another build to try something. Each one needs your approval.
 
-## Still open
+## Before build 1
 
-- **CAPTCHA at sign-in** ([OPEN-SIGNUP.md](../OPEN-SIGNUP.md)). If you want it in the first version, tell Claude **before** build 1: it adds native
-  code to the app, so it is a separate change first.
+- **The robot check at sign-in** (Cloudflare Turnstile, [OPEN-SIGNUP.md](../OPEN-SIGNUP.md) section 6). Decided on 2026-12-24: it is in the first
+  version. The change that adds it (`react-native-webview`) **must be on `main` before build 1 is made**: it is native code, so a build without
+  it can never get it later. It is off, and build 1 needs no Cloudflare account. The keys can come afterwards, without a new build.
