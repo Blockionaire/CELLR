@@ -143,10 +143,9 @@ begin
     (select note_by from public.wishlist_items where household_id = h1 and wine_id = wb and note like 'one wrote%') = test.uid(1));
   select id into wish2 from public.wishlist_items where household_id = h1 and wine_id = wb and note like 'one wrote%';
 
-  -- ---- existing notes: an author only where it is certain -------------------------------------------------------
-  perform test.rec('a household only its creator was ever in is told apart', private.only_member_ever(h2) = test.uid(1));
-  perform test.rec('...not one shared now', private.only_member_ever(h1) is null);
-  perform test.rec('...nor one someone left (its invite was used)', private.only_member_ever(h4) is null);
+  -- ---- existing notes: no author, anywhere (nothing proves who wrote them; scripts/db-account-deletion-upgrade.sh) ----
+  perform test.rec('no guess at who wrote a note from before: the function that guessed is not there',
+    to_regprocedure('private.only_member_ever(uuid)') is null);
 
   -- ---- label photos -----------------------------------------------------------------------------------------------
   perform test.as_user(1);
