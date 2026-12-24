@@ -13,22 +13,27 @@ import type { PhotoFileSystem } from "../scan/photo-files";
  */
 const MODULE_FOLDERS = ["ImagePicker", "ImageManipulator"] as const;
 
+/** Where "Download my data" writes its one file (device/export-file.ts): swept with the photo folders. */
+export const EXPORT_FOLDER = "DataExport";
+
+const SWEPT_FOLDERS = [...MODULE_FOLDERS, EXPORT_FOLDER];
+
 /** A photo file's name, as the picker and the manipulator write them (JPEG, PNG, HEIC). */
 export const isLoosePhoto = (name: string): boolean => /\.(jpe?g|png|heic|heif)$/i.test(name);
 
-/** The photo files in a folder, and in the folders inside it (the modules' own layout may nest). */
-function photosIn(folder: Directory, into: string[]): void {
+/** The files in a folder, and in the folders inside it (the modules' own layout may nest). */
+function filesIn(folder: Directory, into: string[]): void {
   if (!folder.exists) return;
   for (const entry of folder.list()) {
     if (entry instanceof File) into.push(entry.uri);
-    else if (entry instanceof Directory) photosIn(entry, into);
+    else if (entry instanceof Directory) filesIn(entry, into);
   }
 }
 
 export const photoFileSystem: PhotoFileSystem = {
   listPhotoFiles() {
     const found: string[] = [];
-    for (const name of MODULE_FOLDERS) photosIn(new Directory(Paths.cache, name), found);
+    for (const name of SWEPT_FOLDERS) filesIn(new Directory(Paths.cache, name), found);
     const cache = new Directory(Paths.cache);
     if (cache.exists)
       for (const entry of cache.list())
@@ -41,7 +46,7 @@ export const photoFileSystem: PhotoFileSystem = {
     if (file.exists) file.delete();
   },
   deleteModuleFolders() {
-    for (const name of MODULE_FOLDERS) {
+    for (const name of SWEPT_FOLDERS) {
       const folder = new Directory(Paths.cache, name);
       if (folder.exists) folder.delete();
     }

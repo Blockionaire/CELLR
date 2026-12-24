@@ -11,7 +11,7 @@ import { createSupabaseAuthGateway, type AuthGateway } from "./auth/supabase-gat
 import { createTokenStore } from "./auth/token-store";
 import { ENVIRONMENTS, readConfig, type AppConfig } from "./config/env";
 import { createInsightAsks, type InsightAsks } from "./features/cellar/insight-asks";
-import { createCamera } from "./device/camera";
+import { createCamera, type DeviceCamera } from "./device/camera";
 import { imageCache } from "./device/image-cache";
 import { cleanedMarkerFile, installMarkerFile } from "./device/install-marker-file";
 import { photoFileSystem } from "./device/photo-file-system";
@@ -24,7 +24,7 @@ import {
   type AiConsentGate,
 } from "./scan/consent-gate";
 import { createScanFlow, type ScanFlow } from "./scan/flow";
-import { createPhotoFileRegistry } from "./scan/photo-files";
+import { createPhotoFileRegistry, type PhotoFileRegistry } from "./scan/photo-files";
 import { bindScanToScope, scopeOf } from "./scan/scope";
 import { createScanStore, type ScanStore } from "./scan/store";
 import { wipeCleaners } from "./wipe";
@@ -40,6 +40,9 @@ export interface Runtime {
   api: ApiClient;
   scans: ScanStore;
   scan: ScanFlow;
+  /** The one camera, and the one list of files a wipe deletes: a wine's own photo, the profile photo and the export use them too. */
+  camera: DeviceCamera;
+  files: PhotoFileRegistry;
   /** The batch scan in progress (scan/batch.ts): several bottles in a row. */
   batches: BatchStore;
   batch: BatchFlow;
@@ -115,6 +118,7 @@ export function createRuntime(config: AppConfig): Runtime {
     onHouseholdChanged: () => void recoverPerson.household(),
   });
   const endServerSession = createServerSignOut({ baseUrl: config.apiBaseUrl });
+
   // The one gate before anything of a wine goes to the AI, read afresh every time (WP3). The single scan and the
   // batch scan share it, so a withdrawal stops both.
   const consentGate = createAiConsentGate({
@@ -194,6 +198,8 @@ export function createRuntime(config: AppConfig): Runtime {
     api,
     scans,
     scan,
+    camera,
+    files: photoFiles,
     batches,
     batch,
     unsureWithdrawals,

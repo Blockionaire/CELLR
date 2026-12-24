@@ -23,6 +23,7 @@ export const HOUSEHOLD_KINDS = [
   "reminders",
   "cellar",
   "wine",
+  "wines",
   "history",
   "catalog",
   "racks",
@@ -46,6 +47,7 @@ export const AFTER_BOTTLE_CHANGE: readonly HouseholdKind[] = [
   "reminders",
   "cellar",
   "wine",
+  "wines",
   "history",
   "racks",
   "storage",
@@ -86,6 +88,18 @@ export const wineKey = (userId: string, householdId: string, vintageId: string) 
  */
 export const wineInsightKey = (userId: string, householdId: string, vintageId: string) =>
   ["wine", userId, householdId, vintageId, "insight"] as const;
+/** `GET /cellar/:vintageId/extras`: per bottle, bought or a gift and what it is kept for. Of the `wine` kind too. */
+export const wineExtrasKey = (userId: string, householdId: string, vintageId: string) =>
+  ["wine", userId, householdId, vintageId, "extras"] as const;
+/** `GET /wines/:id/sources`, as the page of one vintage shows them. Of the `wine` kind too. */
+export const wineSourcesKey = (userId: string, householdId: string, vintageId: string) =>
+  ["wine", userId, householdId, vintageId, "sources"] as const;
+/** `GET /wines/:id/ratings`, as the page of one vintage shows them. Of the `wine` kind too. */
+export const wineRatingsKey = (userId: string, householdId: string, vintageId: string) =>
+  ["wine", userId, householdId, vintageId, "ratings"] as const;
+/** `GET /wines`: the household's wines, to merge one with another. */
+export const winesKey = (userId: string, householdId: string) =>
+  ["wines", userId, householdId] as const;
 /** `GET /cellar/history` (WP4). */
 export const historyKey = (userId: string, householdId: string) =>
   ["history", userId, householdId] as const;

@@ -1,4 +1,4 @@
-import type { ScanResult } from "@cellr/domain";
+import type { ImageSide, ScanResult } from "@cellr/domain";
 import type { ApiClient } from "./client";
 import { encodeMultipart, type MultipartBody, type MultipartPart } from "./multipart";
 
@@ -35,9 +35,11 @@ export interface ScanSessionRef {
   sessionItem: string;
 }
 
-export async function scanBody(
+/** The multipart body of one label photo: for `POST /scans`, and for `POST /images` (api/photos.ts). */
+export async function photoBody(
   photo: LocalPhoto,
   read: ReadFile,
+  side: ImageSide,
   random?: () => number,
   session?: ScanSessionRef | null,
 ): Promise<MultipartBody> {
@@ -51,13 +53,22 @@ export async function scanBody(
       type: "image/jpeg",
       bytes: await read(photo.thumbUri),
     });
-  parts.push({ name: "side", value: "front" });
+  parts.push({ name: "side", value: side });
   if (session) {
     parts.push({ name: "sessionId", value: session.sessionId });
     parts.push({ name: "sessionItem", value: session.sessionItem });
   }
+
   return encodeMultipart(parts, random);
 }
+
+/** A scan is always of the front label. */
+export const scanBody = (
+  photo: LocalPhoto,
+  read: ReadFile,
+  random?: () => number,
+  session?: ScanSessionRef | null,
+): Promise<MultipartBody> => photoBody(photo, read, "front", random, session);
 
 /**
  * Reads the files and uploads them. The session generation is taken BEFORE the first file is read, and the request

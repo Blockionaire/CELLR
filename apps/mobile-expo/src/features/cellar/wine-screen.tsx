@@ -11,13 +11,22 @@ import {
   type VintageDetail,
   type VintageInsightView,
 } from "@cellr/domain";
-import { useQuery, type UseQueryResult } from "@tanstack/react-query";
-import { Stack } from "expo-router";
-import { useState } from "react";
-import { Pressable, RefreshControl, ScrollView, useWindowDimensions, View } from "react-native";
+import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
+import { Stack, useNavigation, useRouter } from "expo-router";
+import { useEffect, useRef, useState } from "react";
+import {
+  AccessibilityInfo,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { useLocale, useTranslations } from "use-intl";
 import { fetchInsight, fetchVintage } from "../../api/cellar";
-import { wineInsightKey, wineKey } from "../../api/keys";
+import { fetchExtras } from "../../api/extras";
+import { wineExtrasKey, wineInsightKey, wineKey } from "../../api/keys";
+import { unsettled } from "../../api/write-runner";
 import { Button } from "../../ui/button";
 import { Icon } from "../../ui/icon";
 import { Loading } from "../../ui/loading";
@@ -25,10 +34,15 @@ import { OfflineBanner } from "../../ui/offline-banner";
 import { Eyebrow, Text } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
 import { MIN_TOUCH, fonts, radii, space, spacing } from "../../ui/tokens";
+import { CompleteSection } from "./complete-section";
 import { mineFor, spotOf, wineFacts, type WineFacts } from "./detail";
 import { EditSheet } from "./edit-sheet";
+import { ExtrasSheet } from "./extras-sheet";
 import { useAccessToken, useCellarContext, useWrite, type CellarContext } from "./hooks";
+import { LabelsSection } from "./label-photos";
+import { MergeSheet, useMerging } from "./merge-sheet";
 import { OpenSheet, type Opened } from "./open-sheet";
+import { extrasLine } from "./origins";
 import { Facts, PhasePill, Stars, useErrorText } from "./parts";
 import { tintOf } from "../../ui/bottle";
 import { Section } from "../../ui/section";
@@ -36,7 +50,12 @@ import { LoadFailed, Notice, StaleNote } from "../../ui/states";
 import { DrinkChart } from "./drink-chart";
 import { BottlePortrait } from "./portrait";
 import { PairsSection, TasteSection, WineProfile } from "./profile-section";
+import { PurchaseSheet } from "./purchase-sheet";
+import { RatingsSection } from "./ratings-section";
+import { SourcesSection } from "./sources-section";
+import { useTakeOut, useTakenText, type TakenOut } from "./take-out-sheet";
 import { TastingSheet } from "./tasting-sheet";
+import { VintageSheet } from "./vintage-sheet";
 import { WorthSection } from "./worth-section";
 import { ReportButton } from "../report/report-button";
 
@@ -54,20 +73,52 @@ function nameSize(name: string): { fontSize: number; lineHeight: number } {
 /**
  * ONE WINE (WP4): `GET /api/v1/cellar/:vintageId`, as the web's page shows it
  * (apps/web/src/features/cellar/vintage-screen.tsx): the picture, the facts, when to drink it, the bottles and where
- * each one is, what was paid and (when stored) what it is worth, what was said about it, and its history. Open a
- * bottle, say how it was, star it, correct the wine. The stored profile and value are read with the page
- * (`GET …/insight`); the AI is asked only for a tap, with the person's consent (insight-ask.ts).
+ * each one is, what was paid and (when stored) what it is worth, where each bottle came from and what it is kept for,
+ * what was said about it, its label photos, its history, its ratings and its sources. Open a bottle or take one out, say how it was,
+ * star it, correct the wine or one bottle's vintage, say what was paid, add its photos, merge it with its double. The stored profile and value
+ * are read with the page (`GET …/insight`); the AI is asked only for a tap, with the person's consent (insight-ask.ts).
+ *
+ * `merged`: this page was opened by a merge, which moved that many bottles here. `corrected`: it was opened by
+ * correcting a bottle's vintage, which is this one now.
  */
-export function WineScreen({ vintageId }: { vintageId: string }) {
+export function WineScreen({
+  vintageId,
+  merged = null,
+  corrected = false,
+}: {
+  vintageId: string;
+  merged?: number | null;
+  corrected?: boolean;
+}) {
   const context = useCellarContext();
   if (!context) return null;
-  return <Wine context={context} key={context.scope} vintageId={vintageId} />;
+  // A merge or another vintage replaces the page by another one: nothing of the first one's state goes along.
+  return (
+    <Wine
+      context={context}
+      corrected={corrected}
+      key={`${context.scope}:${vintageId}`}
+      merged={merged}
+      vintageId={vintageId}
+    />
+  );
 }
 
-type SheetName = "open" | "edit" | null;
+type SheetName = "open" | "edit" | "purchase" | "vintage" | "merge" | null;
 
-function Wine({ context, vintageId }: { context: CellarContext; vintageId: string }) {
+function Wine({
+  context,
+  vintageId,
+  merged,
+  corrected,
+}: {
+  context: CellarContext;
+  vintageId: string;
+  merged: number | null;
+  corrected: boolean;
+}) {
   const { runtime, userId, householdId, writes } = context;
+  const queryClient = useQueryClient();
   const styles = useStyles();
   const { colors } = useTheme();
   const tCellar = useTranslations("mobile.cellar");
@@ -91,7 +142,11 @@ function Wine({ context, vintageId }: { context: CellarContext; vintageId: strin
   const refresh = async () => {
     setPulling(true);
     try {
-      await Promise.all([wine.refetch(), insight.refetch()]);
+      // Everything on this page is under the wine's own key: the value, the extras, the ratings, the sources.
+      await queryClient.refetchQueries({
+        queryKey: wineKey(userId, household, vintageId),
+        type: "active",
+      });
     } finally {
       setPulling(false);
     }
@@ -123,9 +178,11 @@ function Wine({ context, vintageId }: { context: CellarContext; vintageId: strin
     <Loaded
       accessToken={accessToken}
       context={context}
+      corrected={corrected}
       detail={wine.data}
       facts={wineFacts(wine.data, insight.data)}
       insight={insight}
+      merged={merged}
       refreshControl={
         <RefreshControl
           onRefresh={() => void refresh()}
@@ -144,6 +201,8 @@ function Loaded({
   detail,
   facts,
   insight,
+  merged,
+  corrected,
   accessToken,
   refreshControl,
   stale,
@@ -153,6 +212,8 @@ function Loaded({
   detail: VintageDetail;
   facts: WineFacts;
   insight: UseQueryResult<VintageInsightView>;
+  merged: number | null;
+  corrected: boolean;
   accessToken: PictureToken | null;
   refreshControl: React.ReactElement<React.ComponentProps<typeof RefreshControl>>;
   stale: unknown;
@@ -166,7 +227,11 @@ function Loaded({
   const tTypes = useTranslations("wineTypes");
   const tOpen = useTranslations("openBottle");
   const tFavorite = useTranslations("favorite");
+  const tExtras = useTranslations("bottleExtras");
+  const tMerge = useTranslations("merge");
+  const tEdit = useTranslations("editWine");
   const tCellar = useTranslations("mobile.cellar");
+  const router = useRouter();
   const tCommon = useTranslations("common");
   const errorMessage = useErrorText();
   const { wine } = detail;
@@ -178,12 +243,47 @@ function Loaded({
 
   const [sheet, setSheet] = useState<SheetName>(null);
   const [rating, setRating] = useState<BottleView | null>(null);
-  const [said, setSaid] = useState<string | null>(null);
+  const [said, setSaid] = useState<string | null>(() =>
+    merged !== null ? tMerge("done", { count: merged }) : corrected ? tEdit("saved") : null,
+  );
+  const navigation = useNavigation();
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  /** The bottles are on another vintage's page now: that one comes in this one's place, unless this one was left. */
+  const moveTo = (to: string, why: { merged: string } | { corrected: "1" }) => {
+    if (mounted.current && navigation.isFocused()) {
+      setSheet(null);
+      router.replace({ pathname: "/wine/[vintageId]", params: { vintageId: to, ...why } });
+    }
+    void writes.refresh().catch(() => undefined);
+  };
+  /** The bottle "About this bottle" is open for. */
+  const [about, setAbout] = useState<BottleView | null>(null);
+  const extras = useQuery({
+    queryKey: wineExtrasKey(context.userId, context.householdId ?? "none", detail.vintageId),
+    queryFn: ({ signal }) => fetchExtras(context.runtime.api, detail.vintageId, signal),
+    enabled: context.householdId !== null,
+  });
+  const extrasOf = (bottleId: string) => extras.data?.items.find((e) => e.bottleId === bottleId);
+  const saved = (message: string) => {
+    setSheet(null);
+    setAbout(null);
+    announce(message, setSaid);
+  };
   const [opened, setOpened] = useState<Opened | null>(null);
   const undo = useWrite<BottleActionResult>();
   const openWrite = useWrite<BottleActionResult | true>();
+  const takeOut = useTakeOut();
+  const takenText = useTakenText();
+  const merging = useMerging(context, detail);
   const showOpen = () => {
     openWrite.reset();
+    takeOut.start(detail.bottles, undo.state);
     setSheet("open");
   };
 
@@ -204,6 +304,36 @@ function Loaded({
     undo.reset();
     // The notice it shows is announced (ui/states.tsx), with "already opened" when it was.
     setOpened(result);
+  };
+  /** Nothing is left of this vintage: its page has nothing more to show, and History has the bottle. */
+  const leaveEmpty = () => {
+    setSheet(null);
+    if (mounted.current && navigation.isFocused()) router.dismissTo("/cellar");
+  };
+  const showing = useRef<SheetName>(null);
+  useEffect(() => {
+    showing.current = sheet;
+  }, [sheet]);
+  const onTaken = (done: TakenOut) => {
+    setOpened(null);
+    undo.reset();
+    // The sheet shows it, with Undo; closed meanwhile, it does when it is opened again, and the page says it now.
+    takeOut.setDone(done);
+    if (showing.current === "open") return;
+    const text = takenText(done.taken);
+    if (done.empties && navigation.isFocused()) {
+      AccessibilityInfo.announceForAccessibility(text); // spoken here: the page that would say it is about to go
+      leaveEmpty();
+    } else announce(text, setSaid);
+  };
+  const closeOpen = () => {
+    const empty = takeOut.done?.empties === true && undo.state.status !== "done";
+    // An Undo that may have gone through: show what the server holds. Once seen and settled, the result is over.
+    if (takeOut.done && unsettled(undo.state)) {
+      if (undo.state.status === "failed") void writes.refresh().catch(() => undefined);
+    } else takeOut.setDone(null);
+    if (empty) leaveEmpty();
+    else setSheet(null);
   };
   const runUndo = async () => {
     if (!opened) return;
@@ -514,18 +644,37 @@ function Loaded({
                       ? t("spot", { row: spot.row, col: spot.col })
                       : t("notPlaced");
                     const price = bottle.priceCents === null ? null : money(bottle.priceCents);
+                    const known = extrasLine(extrasOf(bottle.id), tExtras as never, day);
                     return (
-                      <View
-                        accessibilityLabel={[text, price].filter(Boolean).join(", ")}
-                        accessible
-                        key={bottle.id}
-                        style={styles.bottle}
-                      >
-                        <Text style={styles.fill}>{text}</Text>
-                        {price ? (
-                          <Text tone="ink2" variant="small">
-                            {price}
-                          </Text>
+                      <View key={bottle.id} style={styles.bottle}>
+                        <View
+                          accessibilityLabel={[text, price, known].filter(Boolean).join(", ")}
+                          accessible
+                          style={styles.bottleFacts}
+                        >
+                          <View style={styles.between}>
+                            <Text>{text}</Text>
+                            {price ? (
+                              <Text tone="ink2" variant="small">
+                                {price}
+                              </Text>
+                            ) : null}
+                          </View>
+                          {known ? (
+                            <Text tone="ink2" variant="small">
+                              {known}
+                            </Text>
+                          ) : null}
+                        </View>
+                        {extras.data?.ready ? (
+                          <Button
+                            accessibilityHint={tExtras("editLabel", {
+                              spot: bottle.locationLabel ?? tExtras("unplaced"),
+                            })}
+                            kind="quiet"
+                            label={tExtras("edit")}
+                            onPress={() => setAbout(bottle)}
+                          />
                         ) : null}
                       </View>
                     );
@@ -544,6 +693,32 @@ function Loaded({
                   ],
                 ]}
               />
+              <Button
+                accessibilityHint={tEdit("applyAll", { count: facts.count })}
+                icon="pencil"
+                kind="secondary"
+                label={tEdit("purchaseSection")}
+                onPress={() => setSheet("purchase")}
+              />
+              <Button
+                accessibilityHint={tEdit("yearOne")}
+                icon="pencil"
+                kind="secondary"
+                label={tEdit("yearSection")}
+                onPress={() => setSheet("vintage")}
+              />
+              {extras.error ? (
+                <Notice
+                  action={{
+                    label: tCommon("retry"),
+                    onPress: () => void extras.refetch(),
+                    busy: extras.isFetching,
+                  }}
+                  message={tCellar("extras.failed")}
+                  note={errorMessage(extras.error)}
+                  tone="info"
+                />
+              ) : null}
             </>
           ) : (
             <Text tone="ink2">{t("noneLeftBody")}</Text>
@@ -617,6 +792,13 @@ function Loaded({
           </Section>
         ) : null}
 
+        <LabelsSection
+          accessToken={accessToken}
+          context={context}
+          detail={detail}
+          onSaid={(message) => announce(message, setSaid)}
+        />
+
         {facts.history.length > 0 ? (
           <Section title={t("history")}>
             {facts.history.map((event) => {
@@ -640,26 +822,83 @@ function Loaded({
             })}
           </Section>
         ) : null}
+
+        <RatingsSection
+          context={context}
+          vintageId={detail.vintageId}
+          wineId={wine.id}
+          year={detail.year}
+        />
+        <SourcesSection context={context} detail={detail} insight={insight.data} />
+        <CompleteSection
+          context={context}
+          detail={detail}
+          onMerge={() => {
+            merging.start();
+            setSheet("merge");
+          }}
+          onSaid={(message) => announce(message, setSaid)}
+        />
       </ScrollView>
 
       {sheet === "open" ? (
         <OpenSheet
           detail={detail}
-          onClose={() => setSheet(null)}
+          onClose={closeOpen}
           onOpened={onOpened}
+          onTaken={onTaken}
+          out={takeOut}
+          undo={undo}
           write={openWrite}
           writes={writes}
         />
       ) : null}
       {sheet === "edit" ? (
-        <EditSheet
+        <EditSheet detail={detail} onClose={() => setSheet(null)} onSaved={saved} writes={writes} />
+      ) : null}
+      {sheet === "purchase" ? (
+        <PurchaseSheet
+          currency={
+            context.me.data?.households.find((h) => h.id === context.householdId)?.currency ?? "EUR"
+          }
           detail={detail}
           onClose={() => setSheet(null)}
-          onSaved={(message) => {
-            setSheet(null);
-            announce(message, setSaid);
-          }}
+          onSaved={saved}
           writes={writes}
+        />
+      ) : null}
+      {about ? (
+        <ExtrasSheet
+          bottleId={about.id}
+          existing={extrasOf(about.id)}
+          key={about.id}
+          onClose={() => setAbout(null)}
+          onSaved={saved}
+          title={`${wine.name} ${vintage}`}
+          writes={writes}
+        />
+      ) : null}
+      {sheet === "vintage" ? (
+        <VintageSheet
+          context={context}
+          detail={detail}
+          onClose={() => setSheet(null)}
+          onMoved={(to) => moveTo(to, { corrected: "1" })}
+          onSaid={saved}
+        />
+      ) : null}
+      {sheet === "merge" ? (
+        <MergeSheet
+          context={context}
+          detail={detail}
+          merging={merging}
+          onClose={() => setSheet(null)}
+          onGone={() => {
+            setSheet(null);
+            router.dismissTo("/cellar");
+            void writes.refresh().catch(() => undefined);
+          }}
+          onMerged={(result) => moveTo(result.vintageId, { merged: String(result.moved) })}
         />
       ) : null}
       {rating ? (
@@ -877,6 +1116,7 @@ const useStyles = makeStyles(({ colors }) => ({
     borderBottomWidth: 1,
     borderBottomColor: colors.hairline,
   },
+  bottleFacts: { flex: 1, gap: space.xxs, paddingVertical: space.sm },
   between: {
     flexDirection: "row",
     alignItems: "center",
