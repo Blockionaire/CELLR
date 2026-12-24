@@ -1,7 +1,15 @@
 import { MAX_NOTE_LENGTH } from "@cellr/domain";
 import { describe, expect, it } from "vitest";
 import { detail } from "./fixtures";
-import { stepStars, tapStar, tastingFormOf, tastingInput, wineFormOf, winePatch } from "./forms";
+import {
+  correctedYear,
+  stepStars,
+  tapStar,
+  tastingFormOf,
+  tastingInput,
+  wineFormOf,
+  winePatch,
+} from "./forms";
 
 describe("Edit the wine", () => {
   const wine = detail().wine;
@@ -22,6 +30,16 @@ describe("Edit the wine", () => {
   it("refuses what the domain's schema refuses, with its sentence", () => {
     const result = winePatch(wine, { ...wineFormOf(wine), name: "   " });
     expect(result.ok).toBe(false);
+  });
+});
+
+describe("The vintage of one bottle", () => {
+  it("is a year up to next year, or non-vintage", () => {
+    expect(correctedYear("2019", false, 2026)).toBe(2019);
+    expect(correctedYear("2027", false, 2026)).toBe(2027);
+    expect(correctedYear("", true, 2026)).toBeNull();
+    for (const text of ["", "19", "2028", "1799", "20199", "2O19"])
+      expect(correctedYear(text, false, 2026), text).toBeUndefined();
   });
 });
 

@@ -122,6 +122,11 @@ export interface RequestOptions {
    * when the request starts (`expectedHousehold`). Null: none is named.
    */
   household?: string | null;
+  /**
+   * How long this request may take, when its answer needs longer than most (api/insight.ts, api/export.ts). Left out:
+   * the client's own time (REQUEST_TIMEOUT_MS). Renewing the token keeps the client's own time either way.
+   */
+  timeoutMs?: number;
 }
 
 export interface ApiClient {
@@ -143,6 +148,8 @@ export interface ApiClient {
   delete<T>(path: string, options?: RequestOptions, body?: unknown): Promise<T>;
   /** A multipart body (a photo), as bytes (api/multipart.ts), sent with its type and its length. */
   postMultipart<T>(path: string, body: MultipartBody, options?: RequestOptions): Promise<T>;
+  /** The same, for a photo that replaces the one there was (the profile photo, api/me.ts). */
+  putMultipart<T>(path: string, body: MultipartBody, options?: RequestOptions): Promise<T>;
 }
 
 /** What goes in a request besides the token. */
@@ -157,7 +164,7 @@ export const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
 
 export type Fetch = (input: string, init: RequestInit) => Promise<Response>;
 
-/** How long one request may take before it counts as "not reached". */
+/** How long one request may take before it counts as "not reached", unless it names a time of its own. */
 export const REQUEST_TIMEOUT_MS = 20_000;
 
 /** The header the server's `parseBearer` accepts. Built in one place so that every call is sent the same way. */
@@ -273,14 +280,14 @@ export function createApiClient(options: {
     accessToken: string,
     payload: Payload,
     household: string | null | undefined,
-    outer?: AbortSignal,
+    { signal: outer, timeoutMs: ownMs = timeoutMs }: RequestOptions,
   ): Promise<Answer> => {
     // From the same session state as the token, looked up by the token itself: a token and a person of two
     // different accounts are never sent together. A session that can name its person and does not know this token
     // has moved on (signed out, or someone else signed in): the request is not sent at all, never sent unnamed.
     const person = session.person?.(accessToken) ?? null;
     if (session.person && person === null) throw new SignedOutError();
-    const { signal, done } = deadline(timeoutMs, outer);
+    const { signal, done } = deadline(ownMs, outer);
     const headers: Record<string, string> = {
       accept: "application/json",
       authorization: bearer(accessToken),
@@ -335,7 +342,6 @@ export function createApiClient(options: {
     payload: Payload,
     options: RequestOptions = {},
   ): Promise<T> {
-    const { signal } = options;
     const started = options.generation ?? session.epoch();
     /** Throws when the generation this request started in has ended. */
     const stillOurs = () => {
@@ -347,14 +353,14 @@ export function createApiClient(options: {
     let accessToken = await token(() => session.accessToken());
     stillOurs();
     options.beforeSend?.();
-    let answer = await send(method, path, accessToken, payload, household, signal);
+    let answer = await send(method, path, accessToken, payload, household, options);
     stillOurs(); // an answer (body included) for someone signed out since: not retried, not used
     if (answer.status === 401) {
       const rejected = accessToken;
       accessToken = await token(() => session.renew(rejected));
       stillOurs();
       options.beforeSend?.(); // cancelled while the token was renewed: no second request
-      answer = await send(method, path, accessToken, payload, household, signal);
+      answer = await send(method, path, accessToken, payload, household, options);
       stillOurs();
     }
 
@@ -393,6 +399,18 @@ export function createApiClient(options: {
   }
 
   const asJson = (body: unknown): Payload => ({ kind: "json", text: JSON.stringify(body) });
+  const upload = <T>(
+    method: "POST" | "PUT",
+    path: string,
+    body: MultipartBody,
+    options?: RequestOptions,
+  ): Promise<T> => {
+    if (body.bytes.byteLength > MAX_UPLOAD_BYTES)
+      return Promise.reject(
+        new ApiError("UPLOAD_REJECTED", "That photo is too large. Try a smaller one.", false),
+      );
+    return request(method, path, { kind: "bytes", body }, options);
+  };
   return {
     generation: () => session.epoch(),
     get: (path, options) => request("GET", path, { kind: "none" }, options),
@@ -401,12 +419,7 @@ export function createApiClient(options: {
     put: (path, body, options) => request("PUT", path, asJson(body), options),
     delete: (path, options, body) =>
       request("DELETE", path, body === undefined ? { kind: "none" } : asJson(body), options),
-    postMultipart: (path, body, options) => {
-      if (body.bytes.byteLength > MAX_UPLOAD_BYTES)
-        return Promise.reject(
-          new ApiError("UPLOAD_REJECTED", "That photo is too large. Try a smaller one.", false),
-        );
-      return request("POST", path, { kind: "bytes", body }, options);
-    },
+    postMultipart: (path, body, options) => upload("POST", path, body, options),
+    putMultipart: (path, body, options) => upload("PUT", path, body, options),
   };
 }

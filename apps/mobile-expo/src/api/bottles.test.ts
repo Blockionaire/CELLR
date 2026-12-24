@@ -5,7 +5,7 @@ import {
   type RackUnit,
 } from "@cellr/domain";
 import { describe, expect, it, vi } from "vitest";
-import { addBottle, bottleAt, createWine, freeSpots, moveBottle } from "./bottles";
+import { addBottle, addBottles, bottleAt, createWine, freeSpots, moveBottle } from "./bottles";
 import type { ApiClient } from "./client";
 
 const KEY = "00000000-0000-4000-8000-000000000001";
@@ -95,5 +95,34 @@ describe("free spots", () => {
     ]);
     expect(bottleAt(unit([{ row: 1, col: 2 }]), 1, 2)?.bottleId).toBe("b0");
     expect(bottleAt(unit([]), 1, 1)).toBeNull();
+  });
+});
+
+describe("a scan's add with its details", () => {
+  it("sends how many, where, the price, the date and the scanned photo, in a body the server accepts", async () => {
+    const r = recordingApi();
+    await addBottles(r.api, {
+      wineId: WINE_ID,
+      year: 2019,
+      quantity: 3,
+      locationId: RACK_ID,
+      slot: null,
+      priceCents: 1250,
+      purchasedAt: "2026-12-01",
+      imageId: IMAGE_ID,
+      idempotencyKey: KEY,
+    });
+    const [, body] = r.post.mock.calls[0] as unknown as [string, unknown];
+    expect(body).toEqual({
+      wineId: WINE_ID,
+      year: 2019,
+      quantity: 3,
+      locationId: RACK_ID,
+      priceCents: 1250,
+      purchasedAt: "2026-12-01",
+      imageId: IMAGE_ID,
+      idempotencyKey: KEY,
+    });
+    expect(AddBottlesSchema.safeParse(body).success).toBe(true);
   });
 });

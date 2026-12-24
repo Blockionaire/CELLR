@@ -1,4 +1,4 @@
-import { IMAGE_LIMITS } from "@cellr/domain";
+import { AVATAR_EDGE, IMAGE_LIMITS } from "@cellr/domain";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import * as ImagePicker from "expo-image-picker";
 import type { LocalPhoto } from "../api/scan";
@@ -19,11 +19,22 @@ import type { PhotoFileRegistry } from "../scan/photo-files";
  * so far is deleted before the error goes on; when a wipe started while the copies were being made, they are
  * deleted and nothing is handed over.
  *
+ * `takeSquare` is for a profile photo: iOS's own "move and scale" step crops a square (it runs in the picker, so the
+ * library still needs no permission), and what comes back is cropped to its middle in any case and made one JPEG of at
+ * most AVATAR_EDGE (512) pixels. As for a label, the copy is drawn anew: no location and nothing else of the original's
+ * metadata is in it.
+ *
  * The only file that imports either module (eslint.config.js), so every photo file passes the registry.
  */
 
 const PHOTO_QUALITY = 0.8;
 const THUMB_QUALITY = 0.7;
+const SQUARE_QUALITY = 0.85;
+
+/** The camera of the app: a label photo for the scanner and a wine, or a small square for a profile photo. */
+export interface DeviceCamera extends Camera {
+  takeSquare: Camera["take"];
+}
 
 async function jpegCopy(uri: string, width: number, height: number, edge: number, quality: number) {
   const context = ImageManipulator.manipulate(uri);
@@ -33,37 +44,80 @@ async function jpegCopy(uri: string, width: number, height: number, edge: number
   return image.saveAsync({ format: SaveFormat.JPEG, compress: quality });
 }
 
-export function createCamera(registry: PhotoFileRegistry): Camera {
+async function squareCopy(uri: string, width: number, height: number) {
+  const side = Math.min(width, height);
+  const context = ImageManipulator.manipulate(uri);
+  if (width !== height)
+    context.crop({
+      originX: Math.floor((width - side) / 2),
+      originY: Math.floor((height - side) / 2),
+      width: side,
+      height: side,
+    });
+  if (side > AVATAR_EDGE) context.resize({ width: AVATAR_EDGE, height: AVATAR_EDGE });
+  const image = await context.renderAsync();
+  return image.saveAsync({ format: SaveFormat.JPEG, compress: SQUARE_QUALITY });
+}
+
+/** Opens the camera or the library for one photo; null when the person cancels. */
+async function pick(
+  source: PhotoSource,
+  more: Partial<ImagePicker.ImagePickerOptions> = {},
+): Promise<ImagePicker.ImagePickerAsset | null> {
+  // iOS's own picker runs outside the app and needs no permission to pick one photo.
+  const permission =
+    source === "camera" ? await ImagePicker.requestCameraPermissionsAsync() : { granted: true };
+  // Refused (now or before): said as such, so the screen can lead to Settings instead of seeming to do nothing.
+  if (!permission.granted) throw new PermissionDeniedError(source);
+
+  const options: ImagePicker.ImagePickerOptions = {
+    mediaTypes: ["images"],
+    allowsEditing: false,
+    exif: false,
+    base64: false,
+    quality: 1, // compressed once, below
+    ...more,
+  };
+  const picked =
+    source === "camera"
+      ? await ImagePicker.launchCameraAsync(options)
+      : await ImagePicker.launchImageLibraryAsync(options);
+  return picked.canceled ? null : (picked.assets[0] ?? null);
+}
+
+export function createCamera(registry: PhotoFileRegistry): DeviceCamera {
+  /** The copies of one picked photo: every file registered, the original deleted, and nothing left when it fails. */
+  async function copies(
+    asset: ImagePicker.ImagePickerAsset,
+    make: (keep: (uri: string) => void) => Promise<LocalPhoto>,
+  ): Promise<LocalPhoto | null> {
+    const wipes = registry.wipes();
+    const made: string[] = [];
+    const keep = (uri: string) => {
+      registry.add(uri);
+      made.push(uri);
+    };
+    keep(asset.uri);
+    try {
+      const photo = await make(keep);
+      if (registry.wipes() !== wipes) {
+        // Signed out while the copies were being made: they are nobody's.
+        await registry.forget(made);
+        return null;
+      }
+      await registry.forget([asset.uri]);
+      return photo;
+    } catch (error) {
+      await registry.forget(made);
+      throw error;
+    }
+  }
+
   return {
-    async take(source: PhotoSource): Promise<LocalPhoto | null> {
-      // iOS's own picker runs outside the app and needs no permission to pick one photo.
-      const permission =
-        source === "camera" ? await ImagePicker.requestCameraPermissionsAsync() : { granted: true };
-      // Refused (now or before): said as such, so the screen can lead to Settings instead of seeming to do nothing.
-      if (!permission.granted) throw new PermissionDeniedError(source);
-
-      const options: ImagePicker.ImagePickerOptions = {
-        mediaTypes: ["images"],
-        allowsEditing: false,
-        exif: false,
-        base64: false,
-        quality: 1, // compressed once, below
-      };
-      const picked =
-        source === "camera"
-          ? await ImagePicker.launchCameraAsync(options)
-          : await ImagePicker.launchImageLibraryAsync(options);
-      const asset = picked.canceled ? null : picked.assets[0];
+    async take(source) {
+      const asset = await pick(source);
       if (!asset) return null;
-
-      const wipes = registry.wipes();
-      const made: string[] = [];
-      const keep = (uri: string) => {
-        registry.add(uri);
-        made.push(uri);
-      };
-      keep(asset.uri);
-      try {
+      return copies(asset, async (keep) => {
         const photo = await jpegCopy(
           asset.uri,
           asset.width,
@@ -80,17 +134,20 @@ export function createCamera(registry: PhotoFileRegistry): Camera {
           THUMB_QUALITY,
         );
         keep(thumb.uri);
-        if (registry.wipes() !== wipes) {
-          // Signed out while the copies were being made: they are nobody's.
-          await registry.forget(made);
-          return null;
-        }
-        await registry.forget([asset.uri]);
         return { uri: photo.uri, width: photo.width, height: photo.height, thumbUri: thumb.uri };
-      } catch (error) {
-        await registry.forget(made);
-        throw error;
-      }
+      });
+    },
+    async takeSquare(source) {
+      const asset = await pick(source, {
+        allowsEditing: true,
+        cameraType: ImagePicker.CameraType.front,
+      });
+      if (!asset) return null;
+      return copies(asset, async (keep) => {
+        const photo = await squareCopy(asset.uri, asset.width, asset.height);
+        keep(photo.uri);
+        return { uri: photo.uri, width: photo.width, height: photo.height, thumbUri: null };
+      });
     },
   };
 }

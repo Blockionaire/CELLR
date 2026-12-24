@@ -6,7 +6,7 @@
   "safeAgain": "It may have gone through already. Trying again changes nothing twice.",
   "recommendAgain": "Send the same to {names} again",
   "recommendMaybe": "We don't know whether it reached {names}: no answer came. Sending it again could deliver it twice.",
-  "recommendFrozen": "Until then the text stays as you sent it. To write something else, stop this recommendation and start a new one.",
+  "recommendFrozen": "Until that is clear, the text stays as you sent it. To write something else, stop this recommendation and start a new one.",
   "recommendStop": "Stop this recommendation",
   "recommendOpen": "Your recommendation of this wine is not finished. Open it to see who has it.",
   "recommendSomeone": "someone who is no longer your friend",

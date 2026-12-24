@@ -49,9 +49,15 @@ function checked<T>(result: Parsed<T>): Check<T> {
 export const checkName = (name: string): Check<{ displayName: string }> =>
   checked(UpdateProfileSchema.safeParse({ displayName: name })) as Check<{ displayName: string }>;
 
-/** A household's name, trimmed, with the default currency, as `POST /households` takes it. */
-export const checkHouseholdName = (name: string): Check<{ name: string; currency: string }> =>
-  checked(CreateHouseholdSchema.safeParse({ name }));
+/**
+ * A household's name, trimmed, with its currency (EUR when none is given), as `POST /households` takes it. The
+ * screen offers the iPhone's own currency first (`startingCurrency`).
+ */
+export const checkHouseholdName = (
+  name: string,
+  currency?: string,
+): Check<{ name: string; currency: string }> =>
+  checked(CreateHouseholdSchema.safeParse({ name, currency }));
 
 /** An invite code however it was typed ("ABCD-EF01-2345", spaces), as `POST /households/join` takes it. */
 export const checkCode = (code: string): Check<{ code: string }> =>

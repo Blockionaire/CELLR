@@ -772,6 +772,8 @@ select p.proname, r.rolname from pg_proc p cross join (values ('anon'), ('authen
 ```
 
 Without pg_cron the migration warns and nothing is deleted: schedule `select public.content_reports_purge()` daily.
+So the first query is a real check, not a formality: no row means that no report is ever deleted. The job clears
+`private.content_reports` and `private.recommendation_sends` only, not the community's own queue (`SOCIAL-SAFETY.md` §2).
 
 **Step 2. Merge the pull request** (Vercel deploys it). Then check with two test accounts on staging: block a friend (the
 friendship is gone for both, neither finds the other), unblock, report a person, and see the report on `/admin/reports`.

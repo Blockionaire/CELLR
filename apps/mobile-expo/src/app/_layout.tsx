@@ -120,6 +120,7 @@ function Navigation({ signedIn, needsHousehold, opening }: Guards) {
           <Stack.Protected guard={signedIn && !needsHousehold}>
             <Stack.Screen name="(tabs)" />
             <Stack.Screen name="scan" options={{ presentation: "modal" }} />
+            <Stack.Screen name="scan-batch" options={{ presentation: "modal" }} />
             <Stack.Screen name="add" options={{ ...overTabs, title: t("add.title") }} />
             <Stack.Screen name="wine/[vintageId]" options={{ ...overTabs, title: "" }} />
             <Stack.Screen name="history" options={{ ...overTabs, title: t("cellar.history") }} />

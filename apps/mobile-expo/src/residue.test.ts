@@ -21,6 +21,8 @@ import {
   saveRecommendation,
   sendRequest,
 } from "./api/friends";
+import { fetchWines } from "./api/catalog";
+import { fetchExtras } from "./api/extras";
 import { fetchHome, fetchReminders } from "./api/home";
 import { fetchJournal } from "./api/journal";
 import {
@@ -37,10 +39,14 @@ import {
   recommendationsKey,
   remindersKey,
   sharingKey,
+  wineExtrasKey,
   statsKey,
   tasteKey,
   wineInsightKey,
   wineKey,
+  wineRatingsKey,
+  winesKey,
+  wineSourcesKey,
   wishlistKey,
 } from "./api/keys";
 import { createApiClient, type Fetch } from "./api/client";
@@ -53,6 +59,7 @@ import { dropOtherHouseholds, refreshAfterChange, refreshKinds } from "./api/que
 import { fetchBlocks } from "./api/safety";
 import { createPersonRecovery, type PersonRecovery } from "./auth/person-recovery";
 import type { LocalPhoto } from "./api/scan";
+import { fetchRatings, fetchSources } from "./api/wines";
 import { fetchStats } from "./api/stats";
 import { fetchTasteProfile, saveTastePreferences } from "./api/taste";
 import { fetchWishlist } from "./api/wishlist";
@@ -89,6 +96,7 @@ import { createScanFlow, type Camera } from "./scan/flow";
 import { bindScanToScope, scopeOf } from "./scan/scope";
 import { createPhotoFileRegistry } from "./scan/photo-files";
 import { createInsightAsks } from "./features/cellar/insight-asks";
+import { createBatchStore } from "./scan/batch";
 import { createScanStore } from "./scan/store";
 import { fakeCellr, type FakeCellr } from "./test/fake-cellr";
 import {
@@ -176,6 +184,7 @@ function launch(
     cleaners: wipeCleaners({
       queryClient,
       scans,
+      batches: createBatchStore(),
       photoFiles,
       imageCache,
       unsureWithdrawals,
@@ -290,6 +299,23 @@ function launch(
     await queryClient.fetchQuery({
       queryKey: wineInsightKey(userId, householdId, vintageId),
       queryFn: () => fetchInsight(api, vintageId),
+    });
+    const { wine } = await fetchVintage(api, vintageId);
+    await queryClient.fetchQuery({
+      queryKey: wineExtrasKey(userId, householdId, vintageId),
+      queryFn: () => fetchExtras(api, vintageId),
+    });
+    await queryClient.fetchQuery({
+      queryKey: wineSourcesKey(userId, householdId, vintageId),
+      queryFn: () => fetchSources(api, wine.id),
+    });
+    await queryClient.fetchQuery({
+      queryKey: wineRatingsKey(userId, householdId, vintageId),
+      queryFn: () => fetchRatings(api, wine.id),
+    });
+    await queryClient.fetchQuery({
+      queryKey: winesKey(userId, householdId),
+      queryFn: () => fetchWines(api),
     });
     await queryClient.fetchQuery({
       queryKey: historyKey(userId, householdId),
@@ -726,6 +752,7 @@ describe("places (WP6): nothing of A's places after a sign-out, a household swit
 describe("the cellar and the wine's page (WP4): nothing of A is left", () => {
   const VINTAGE_A = "vintage-wine-a:2019";
   const NOTE = "Notes of A, tasted with friends";
+  const GIVER = "Giver of A's bottle";
 
   const OWN_VALUE = 98_765;
 
@@ -742,12 +769,27 @@ describe("the cellar and the wine's page (WP4): nothing of A is left", () => {
         row: 1,
         col: n,
       });
+    w.a.sources = { catalog: false, catalogSources: [], external: [] };
+    w.a.ratings = {
+      available: true,
+      reviewable: false,
+      source: null,
+      vintages: [],
+      reviews: [],
+      weights: { cellr: 5, externalCap: 50 },
+    };
     const keychain = fakeStorage();
     const app = launch(w.server, keychain);
     await app.session.restore();
     await app.session.adopt(tokens(1));
     await app.openCellar("user-a");
     const writes = app.writes("user-a");
+    await writes.saveExtras("bottle-a2", {
+      acquiredHow: "gift",
+      giftFrom: GIVER,
+      occasionTitle: null,
+      occasionOn: null,
+    });
     await writes.open("bottle-a1");
     await writes.saveTasting("bottle-a1", { score: 8, descriptors: ["fruity"], note: NOTE });
     await writes.setFavorite(WINE_A.id, true);
@@ -755,6 +797,7 @@ describe("the cellar and the wine's page (WP4): nothing of A is left", () => {
     await app.openWine("user-a", w.a.id, VINTAGE_A);
     const held = everything(app);
     expect(held).toContain(NOTE);
+    expect(held).toContain(GIVER);
     expect(held).toContain("bottle-a1");
     expect(held).toContain(String(OWN_VALUE));
     return { ...w, keychain, app };
@@ -769,6 +812,7 @@ describe("the cellar and the wine's page (WP4): nothing of A is left", () => {
     "Rack A",
     "bottle-a",
     "Notes of A",
+    "Giver of A",
     String(OWN_VALUE),
   ];
 
@@ -797,7 +841,7 @@ describe("the cellar and the wine's page (WP4): nothing of A is left", () => {
       .map((q) => q.queryKey[0]);
     expect(kinds).toEqual(["me"]);
     const held = everything(app);
-    for (const trace of [NOTE, "bottle-a1", "Cuvée Alpha", "Rack A", String(OWN_VALUE)])
+    for (const trace of [NOTE, GIVER, "bottle-a1", "Cuvée Alpha", "Rack A", String(OWN_VALUE)])
       expect(held).not.toContain(trace);
     expect(a.id).toBeTruthy(); // only /me, the person's own list of households, still names it
   });

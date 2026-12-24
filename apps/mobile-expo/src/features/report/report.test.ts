@@ -86,7 +86,12 @@ describe("the outcome is always told", () => {
   it("a sheet cannot be closed while a report or a block is on its way", () => {
     expect(button).toContain("locked={sending}");
     expect(button).toContain("onBusy={setSending}");
-    expect(safety).toContain("locked={reporting || block.busy}");
+    expect(safety).toContain("const sending = reporting || block.busy;");
+    expect(safety).toContain("locked={sending}");
+    // Done, under the sheet after a block, waits too: the person can still be reported then.
+    expect(safety).toContain(
+      '<Button disabled={sending} label={t("feedback.done")} onPress={onClose} />',
+    );
     expect(safety).toContain("onBusy={setReporting}");
     const sheet = read("ui", "sheet.tsx");
     expect(sheet).toContain("if (!locked) onClose();");

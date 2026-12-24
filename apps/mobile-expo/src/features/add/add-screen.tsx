@@ -1,10 +1,4 @@
-import {
-  MAX_BOTTLES_PER_ADD,
-  todayLocal,
-  type AddBottlesResult,
-  type WishlistItem,
-  type WishlistView,
-} from "@cellr/domain";
+import { type AddBottlesResult, type WishlistItem, type WishlistView } from "@cellr/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import {
@@ -20,7 +14,6 @@ import { useLocale } from "use-intl";
 import { wishlistKey } from "../../api/keys";
 import { refreshAfterChange } from "../../api/query-cache";
 import { Button } from "../../ui/button";
-import { Stepper } from "../../ui/stepper";
 import { Loading } from "../../ui/loading";
 import { Screen } from "../../ui/screen";
 import { Text } from "../../ui/text";
@@ -32,7 +25,8 @@ import { PlacePicker } from "../places/place-picker";
 import { LoadFailed, useOffline } from "../places/states";
 import { BoughtWish } from "../wishlist/bought";
 import { boughtTheWish, wineOfWish } from "../wishlist/writes";
-import { addErrorText, currencySymbol, type Translate } from "./copy";
+import { addErrorText, type Translate } from "./copy";
+import { CountPriceDate } from "./count-price-date";
 import {
   checkDetails,
   EMPTY_DETAILS,
@@ -41,7 +35,7 @@ import {
   type DetailsText,
 } from "./details";
 import { AddedDone } from "./done";
-import { TextField, YearField } from "./fields";
+import { YearField } from "./fields";
 import { useAddScope, useMounted, useStore, type AddScope } from "./hooks";
 import { createManualAdd, spotTaken, type ManualAddFlow, type Placement } from "./manual";
 import { useWhichWine, WhichWine } from "./which-wine";
@@ -225,10 +219,7 @@ function DetailsStep({
   t: Translate;
 }) {
   const styles = useStyles();
-  const locale = useLocale();
-  const [more, setMore] = useState(details.date !== "");
   const set = (patch: Partial<DetailsText>) => onChange({ ...details, ...patch });
-  const today = todayLocal();
   const yearTyped =
     !details.nv && details.year.length === 4 && parseYear(details.year, false) === undefined;
   return (
@@ -247,51 +238,13 @@ function DetailsStep({
         t={t}
         year={details.year}
       />
-      <Stepper
-        label={t("addBottle.quantityLabel")}
-        max={MAX_BOTTLES_PER_ADD}
-        onChange={(quantity) => set({ quantity })}
-        value={details.quantity}
+      <CountPriceDate
+        currency={currency}
+        details={details}
+        onChange={onChange}
+        problem={problem}
+        t={t}
       />
-      {problem === "quantity" ? (
-        <Text tone="danger" variant="small">
-          {t("mobile.add.fields.quantityError", { max: MAX_BOTTLES_PER_ADD })}
-        </Text>
-      ) : null}
-      <TextField
-        error={problem === "price" ? t("addBottle.priceError") : null}
-        hint={t("addBottle.priceHint")}
-        inputMode="decimal"
-        keyboardType="decimal-pad"
-        label={t("addBottle.priceLabel", { symbol: currencySymbol(currency, locale) })}
-        onChange={(price) => set({ price })}
-        returnKeyType="done"
-        value={details.price}
-      />
-      {more ? (
-        <View style={styles.step}>
-          <TextField
-            autoCorrect={false}
-            error={problem === "date" ? t("mobile.add.fields.dateError", { example: today }) : null}
-            hint={t("mobile.add.fields.dateHint", { example: today })}
-            inputMode="numeric"
-            keyboardType="numbers-and-punctuation"
-            label={t("addBottle.dateLabel")}
-            maxLength={10}
-            onChange={(date) => set({ date })}
-            placeholder={today}
-            returnKeyType="done"
-            value={details.date}
-          />
-          <Button
-            kind="quiet"
-            label={t("mobile.add.fields.today")}
-            onPress={() => set({ date: today })}
-          />
-        </View>
-      ) : (
-        <Button kind="quiet" label={t("addBottle.moreDetails")} onPress={() => setMore(true)} />
-      )}
       <Button label={t("addBottle.continue")} onPress={onContinue} />
     </View>
   );

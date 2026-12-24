@@ -95,6 +95,7 @@ function Safety({
   });
   const { person } = about;
   const name = nameOf(t, person);
+  const sending = reporting || block.busy;
   const blocked = block.state.status === "done";
   const failed = block.state.status === "failed" ? block.state : null;
   // What they wrote may be gone with the block; the person can still be reported.
@@ -109,12 +110,12 @@ function Safety({
 
   return (
     <Sheet
-      locked={reporting || block.busy}
+      locked={sending}
       onClose={onClose}
       open
       title={t("safety.title", { name })}
       {...(blocked || notReady
-        ? { footer: <Button label={t("feedback.done")} onPress={onClose} /> }
+        ? { footer: <Button disabled={sending} label={t("feedback.done")} onPress={onClose} /> }
         : {})}
     >
       {notReady ? (

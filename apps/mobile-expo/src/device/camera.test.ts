@@ -10,10 +10,12 @@ vi.mock("expo-image-picker", () => ({
   requestCameraPermissionsAsync: vi.fn(async () => ({ granted: true })),
   launchCameraAsync: vi.fn(),
   launchImageLibraryAsync: vi.fn(),
+  CameraType: { front: "front", back: "back" },
 }));
 
 /** A stand-in manipulator that knows each file's size, and "writes" a scaled JPEG per save. */
 const resizes: unknown[] = [];
+const crops: unknown[] = [];
 const sizes = new Map<string, { width: number; height: number }>();
 vi.mock("expo-image-manipulator", () => ({
   SaveFormat: { JPEG: "jpeg" },
@@ -25,6 +27,11 @@ vi.mock("expo-image-manipulator", () => ({
           resizes.push(s);
           if (s.width) [width, height] = [s.width, Math.round((height * s.width) / width)];
           else if (s.height) [width, height] = [Math.round((width * s.height) / height), s.height];
+          return context;
+        }),
+        crop: vi.fn((rect: { width: number; height: number }) => {
+          crops.push(rect);
+          ({ width, height } = rect);
           return context;
         }),
         renderAsync: vi.fn(async () => ({
@@ -44,6 +51,7 @@ const ASSET = { uri: "file:///cache/ImagePicker/original.heic", width: 4032, hei
 
 beforeEach(() => {
   resizes.length = 0;
+  crops.length = 0;
   sizes.clear();
   sizes.set(ASSET.uri, { width: ASSET.width, height: ASSET.height });
   vi.mocked(ImagePicker.launchCameraAsync).mockResolvedValue({
@@ -166,5 +174,48 @@ describe("the camera", () => {
 
     expect(await taking).toBeNull();
     expect(registry.pending()).toEqual([]); // the small copy, made after the wipe, too
+  });
+});
+
+describe("a profile photo", () => {
+  it("is cropped by the system, then to its middle, and made one small square JPEG", async () => {
+    const disk = fakeFiles([ASSET.uri]);
+    const registry = createPhotoFileRegistry(disk.fs);
+    const photo = await createCamera(registry).takeSquare("camera");
+
+    expect(ImagePicker.launchCameraAsync).toHaveBeenLastCalledWith(
+      expect.objectContaining({ allowsEditing: true, exif: false, base64: false }),
+    );
+    expect(crops).toEqual([{ originX: 504, originY: 0, width: 3024, height: 3024 }]);
+    expect(photo).toEqual({
+      uri: "file:///cache/ImageManipulator/512-jpeg-0.85.jpg",
+      width: 512,
+      height: 512,
+      thumbUri: null,
+    });
+    expect(registry.pending()).toEqual([photo!.uri]);
+    expect(disk.files.has(ASSET.uri)).toBe(false);
+  });
+
+  it("is never made bigger, needs no permission from the library, and leaves nothing when it fails", async () => {
+    const small = { uri: "file:///cache/ImagePicker/small.jpg", width: 300, height: 300 };
+    sizes.set(small.uri, small);
+    vi.mocked(ImagePicker.launchImageLibraryAsync).mockResolvedValue({
+      canceled: false,
+      assets: [small as ImagePicker.ImagePickerAsset],
+    });
+    vi.mocked(ImagePicker.requestCameraPermissionsAsync).mockClear();
+    const disk = fakeFiles([small.uri]);
+    const registry = createPhotoFileRegistry(disk.fs);
+    expect(await createCamera(registry).takeSquare("library")).toMatchObject({ width: 300 });
+    expect(ImagePicker.requestCameraPermissionsAsync).not.toHaveBeenCalled();
+    expect([crops, resizes]).toEqual([[], []]);
+
+    await registry.wipe();
+    vi.mocked(ImageManipulator.manipulate).mockImplementationOnce(() => {
+      throw new Error("decode failed");
+    });
+    await expect(createCamera(registry).takeSquare("library")).rejects.toThrow("decode failed");
+    expect(registry.pending()).toEqual([]);
   });
 });

@@ -8,7 +8,13 @@ vi.mock("expo-image", () => ({
 }));
 
 const deleted: string[] = [];
-const present = new Set(["file:///cache/p.jpg", "cache/ImagePicker", "cache"]);
+const present = new Set([
+  "file:///cache/p.jpg",
+  "cache/ImagePicker",
+  "cache/ImagePicker/nested",
+  "cache/DataExport",
+  "cache",
+]);
 vi.mock("expo-file-system", () => {
   class Entry {
     readonly uri: string;
@@ -30,6 +36,14 @@ vi.mock("expo-file-system", () => {
     // The cache directory itself: a picker original lying loose (after a kill), a file that is no photo, and
     // expo-image's own folder, whose name ends like a photo's would not matter: it is a folder.
     list() {
+      if (this.uri === "cache/ImagePicker")
+        return [
+          new MockFile("cache/ImagePicker/left.jpg"),
+          new MockDirectory("cache/ImagePicker/nested"),
+        ];
+      if (this.uri === "cache/ImagePicker/nested")
+        return [new MockFile("cache/ImagePicker/nested/deeper.png")];
+      if (this.uri === "cache/DataExport") return [new MockFile("cache/DataExport/mine.json")];
       if (this.uri !== "cache") return [];
       return [
         new MockFile("cache/2F1A-original.jpeg"),
@@ -48,7 +62,7 @@ describe("the device's cleaners", () => {
     expect(Image.clearDiskCache).toHaveBeenCalledTimes(1);
   });
 
-  it("delete a photo file, the two modules' folders, and a photo lying loose in the app's own cache", () => {
+  it("delete a photo file, the modules' and the export's folders, and a photo lying loose in the app's cache", () => {
     photoFileSystem.deleteFile("file:///cache/p.jpg");
     photoFileSystem.deleteFile("file:///cache/gone.jpg");
     photoFileSystem.deleteModuleFolders();
@@ -56,6 +70,17 @@ describe("the device's cleaners", () => {
     expect(deleted).toEqual([
       "file:///cache/p.jpg",
       "cache/ImagePicker",
+      "cache/DataExport",
+      "cache/2F1A-original.jpeg",
+    ]);
+  });
+
+  it("list what a killed launch may have left: the modules' folders (nested too), the export and loose photos", () => {
+    // ImageManipulator is not there: nothing is listed for it, and nothing fails
+    expect(photoFileSystem.listPhotoFiles()).toEqual([
+      "cache/ImagePicker/left.jpg",
+      "cache/ImagePicker/nested/deeper.png",
+      "cache/DataExport/mine.json",
       "cache/2F1A-original.jpeg",
     ]);
   });

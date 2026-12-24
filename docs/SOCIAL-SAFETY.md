@@ -65,7 +65,8 @@ reason and text, and a copy of what the reporter saw: the names, the text, and f
 photo, price or place. The copy is needed because the writer can change or delete the original.
 
 A reported review also goes to the community's own queue (`/admin/reviews`), where three reports hide a review until a
-moderator decides. The older `POST /api/v1/reviews/{id}/report` keeps working and feeds that queue only.
+moderator decides. That queue keeps **a second copy** of the report in `public.community_review_reports`: who reported,
+the reason and the first 300 characters of their text. The older `POST /api/v1/reviews/{id}/report` keeps working and feeds that queue only.
 
 ### Handling
 
@@ -85,7 +86,14 @@ day; Apple expects action within 24 hours.
 
 **Six months after a report was handled, and never longer than twelve months after it was made.** Six months is long
 enough to recognise someone who does it again and to answer a complaint about a decision, and no longer. Twelve
-months is a safety net for a report nobody handled. The daily job `content-reports-purge` deletes them.
+months is a safety net for a report nobody handled. The daily job `content-reports-purge` deletes them from
+`private.content_reports`, provided it is scheduled: where pg_cron is missing or refuses, migration 0086 only warns,
+and nothing is deleted.
+
+**These periods do not cover the second copy of a reported review** (above). No job clears the community's own queue:
+a row there stays, also after a moderator decided, until the review or the reporter's account is deleted. While the
+community is closed no review can be reported, so no such copy is made. Once it opens, these periods, which the privacy
+page promises too, would no longer hold for every report. §4 says what must change before that.
 
 - The reporter deletes their account: the report stays, without their id. It still has to be judged.
 - The reported person deletes their account: the report and the copy are deleted. There is nobody left to act on.
@@ -144,7 +152,15 @@ would refuse it, or cannot read it, the profile starts without a name.
 
 ## 4. Known limits
 
-To decide before the community opens (`docs/sprints/ratings/ACTIVATION.md`):
+**Must be done before the community opens** (condition of C7 in `docs/sprints/ratings/ACTIVATION.md`):
+
+- **The second copy of a reported review gets an end.** A new migration (0086 itself does not change) either no longer
+  hands the reporter's text to the community's queue, or gives both queues the same periods. With a test that expired
+  reports go from both.
+- **The purge really runs.** After 0086 is deployed, check on that database that the job `content-reports-purge` is
+  scheduled and active, and that a run succeeded (`docs/MIGRATIONS.md` §2f has the query).
+
+To decide before the community opens:
 
 - **Counts include a blocked person's review.** The list leaves it out, the number and the scores do not. Someone who
   compares the two can tell that a review is hidden from them.

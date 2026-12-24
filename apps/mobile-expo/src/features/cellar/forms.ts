@@ -1,6 +1,7 @@
 import {
   SaveTastingSchema,
   UpdateWineSchema,
+  VintageYearSchema,
   type Descriptor,
   type SaveTasting,
   type UpdateWine,
@@ -48,6 +49,24 @@ export function winePatch(wine: WineDetail, form: WineForm): WinePatch {
   return parsed.success
     ? { ok: true, patch: parsed.data }
     : { ok: false, message: parsed.error.issues[0]?.message };
+}
+
+// ---- The vintage of one bottle -----------------------------------------------------------------------
+
+/**
+ * The year typed for a bottle, by the web's rule (its edit-sheet.tsx): four digits, one the domain takes, and at most
+ * next year. Null: non-vintage. Undefined: not a year.
+ */
+export function correctedYear(
+  text: string,
+  nonVintage: boolean,
+  thisYear: number,
+): number | null | undefined {
+  if (nonVintage) return null;
+  const trimmed = text.trim();
+  if (!/^\d{4}$/.test(trimmed)) return undefined;
+  const year = Number(trimmed);
+  return VintageYearSchema.safeParse(year).success && year <= thisYear + 1 ? year : undefined;
 }
 
 // ---- How was it? -----------------------------------------------------------------------------------
