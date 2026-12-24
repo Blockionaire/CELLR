@@ -198,9 +198,10 @@ const components = [
       {
         id: "R-SOC-1",
         severity: "medium",
-        title: "The friends area has no blocking, no report queue and no text filter behind it",
+        title:
+          "The app's friends area has no Block, and its Report does not reach the reports queue",
         detail:
-          "Friends see each other's names, tasting notes and recommendation notes, which App Store guideline 1.2 treats as user-generated content. The server offers no way to block a person (someone declined or removed can ask again at once), no report route for a person or what they wrote (the app sends a report as feedback) and no filter on those texts. The area is therefore off in the production build profile (EXPO_PUBLIC_CELLR_FRIENDS); the web has it without that switch. docs/mobile/STORE-SUBMISSION.md, gate 28.",
+          "Friends see each other's names, tasting notes and recommendation notes, which App Store guideline 1.2 treats as user-generated content. The server can block a person, take a report and filter those texts from migration 0086 (R-SAFE-2), and the web uses it. The app does not yet: it has no way to block, and sends a report as feedback. The area is therefore off in the production build profile (EXPO_PUBLIC_CELLR_FRIENDS). docs/mobile/STORE-SUBMISSION.md, gate 28.",
       },
     ],
   },
