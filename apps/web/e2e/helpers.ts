@@ -240,6 +240,9 @@ export async function messagesGone(page: Page) {
 
 /** WCAG 2.1 AA violations on the current page, as readable one-liners (empty = clean). */
 export async function audit(page: Page) {
+  // While a page refreshes, Next.js replaces the <title>; for a moment there is none. Wait for it:
+  // a page that never gets a title still fails here.
+  await expect(page).toHaveTitle(/\S/);
   const results = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
     .analyze();
