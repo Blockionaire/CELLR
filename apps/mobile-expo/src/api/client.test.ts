@@ -10,6 +10,7 @@ import {
   createApiClient,
   MAX_UPLOAD_BYTES,
   PersonChangedError,
+  REQUEST_TIMEOUT_MS,
   retrySeconds,
   type Fetch,
 } from "./client";
@@ -133,6 +134,29 @@ describe("a call to /api/v1", () => {
     );
     const api = createApiClient({ baseUrl: BASE, session: fakeSession(), fetch, timeoutMs: 5 });
     await expect(api.get("/me")).rejects.toMatchObject({ code: "NETWORK" });
+  });
+
+  it("a request may name a time of its own; the others keep the client's", async () => {
+    vi.useFakeTimers();
+    try {
+      const fetch = vi.fn(
+        (_url: string, init: RequestInit) =>
+          new Promise<Response>((_, reject) => {
+            init.signal?.addEventListener("abort", () => reject(new Error("aborted")));
+          }),
+      );
+      const api = createApiClient({ baseUrl: BASE, session: fakeSession(), fetch });
+      const ended: string[] = [];
+      void api.post("/usual", {}).catch(() => ended.push("usual"));
+      void api.post("/long", {}, { timeoutMs: 70_000 }).catch(() => ended.push("long"));
+      await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
+      expect(ended).toEqual(["usual"]);
+      await vi.advanceTimersByTimeAsync(70_000 - REQUEST_TIMEOUT_MS);
+      expect(ended).toEqual(["usual", "long"]);
+      expect(fetch).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("gives up on a body that never comes after the headers did, and aborts the request", async () => {
@@ -382,6 +406,26 @@ describe("a write to /api/v1", () => {
       "content-type": body.contentType,
       "content-length": String(body.bytes.byteLength),
     });
+  });
+
+  it("sends a photo that replaces another as a multipart PUT, by the same rules", async () => {
+    const fetch = vi.fn<Fetch>(async () => jsonResponse(200, {}));
+    const api = createApiClient({ baseUrl: BASE, session: fakeSession(), fetch });
+    const body = encodeMultipart([
+      { name: "photo", filename: "avatar.jpg", type: "image/jpeg", bytes: new Uint8Array(12) },
+    ]);
+    await api.putMultipart("/me/avatar", body);
+    expect(fetch.mock.calls[0]![1]).toMatchObject({ method: "PUT", body: body.bytes });
+    expect(sentHeaders(fetch)).toMatchObject({
+      authorization: "Bearer access-1",
+      "content-type": body.contentType,
+      "content-length": String(body.bytes.byteLength),
+    });
+    const big = { ...body, bytes: new Uint8Array(MAX_UPLOAD_BYTES + 1) };
+    await expect(api.putMultipart("/me/avatar", big)).rejects.toMatchObject({
+      code: "UPLOAD_REJECTED",
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   it("refuses an upload over the server's limit before sending anything", async () => {

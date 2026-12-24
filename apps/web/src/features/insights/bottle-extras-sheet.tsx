@@ -2,23 +2,20 @@
 
 import { useTranslations } from "next-intl";
 import { useState, type FormEvent } from "react";
-import { BottleExtrasSchema, ERROR_MESSAGES, type BottleExtrasView } from "@cellr/domain";
+import {
+  BottleExtrasSchema,
+  ERROR_MESSAGES,
+  extrasDraftOf,
+  extrasInputOf,
+  type BottleExtrasView,
+  type ExtrasDraft,
+} from "@cellr/domain";
 import { checkMessage, errorMessage } from "@/lib/api";
 import { Button } from "@/ui/button";
 import { Sheet } from "@/ui/sheet";
 import { useToast } from "@/ui/toast";
-import { draftToInput, EMPTY_DRAFT, ExtrasFields, type ExtrasDraft } from "./extras-fields";
+import { ExtrasFields } from "./extras-fields";
 import { useSaveExtras } from "./hooks";
-
-const toDraft = (e: BottleExtrasView | undefined): ExtrasDraft =>
-  e
-    ? {
-        acquiredHow: e.acquiredHow ?? "",
-        giftFrom: e.giftFrom ?? "",
-        occasionTitle: e.occasionTitle ?? "",
-        occasionOn: e.occasionOn ?? "",
-      }
-    : EMPTY_DRAFT;
 
 /** What you know about this one bottle: where it came from, and what it is being kept for. */
 export function BottleExtrasSheet({
@@ -41,13 +38,13 @@ export function BottleExtrasSheet({
   const te = useTranslations();
   const toast = useToast();
   const save = useSaveExtras(vintageId);
-  const [draft, setDraft] = useState<ExtrasDraft>(() => toDraft(existing));
+  const [draft, setDraft] = useState<ExtrasDraft>(() => extrasDraftOf(existing));
   const [error, setError] = useState<string | null>(null);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     setError(null);
-    const parsed = BottleExtrasSchema.safeParse(draftToInput(draft));
+    const parsed = BottleExtrasSchema.safeParse(extrasInputOf(draft));
     if (!parsed.success) return setError(checkMessage(parsed.error.issues, te));
     try {
       await save.mutateAsync({ bottleId, extras: parsed.data });

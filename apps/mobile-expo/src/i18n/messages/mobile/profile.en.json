@@ -11,6 +11,11 @@
   "name": {
     "hint": "Change the name your household sees"
   },
+  "photo": {
+    "uncertain": "The photo may have been saved already. Trying again is safe: you have one profile photo.",
+    "kept": "Your photo is still here. Leaving this page drops it.",
+    "discard": "Drop this photo"
+  },
   "language": {
     "note": "{app} speaks this language on this iPhone until you sign out, and your profile keeps it for the web.",
     "notSaved": "The app speaks it now, but your profile didn't get it, so the web may still show the other language."
@@ -39,7 +44,10 @@
     "shareAgain": "Share a new code",
     "deleteBody": "This removes every bottle, rating, note, photo and place in {household}, for everyone in it, at once. It cannot be undone.",
     "deleteUncertain": "It may have been deleted already. Trying again finishes it, or finds it gone.",
-    "deleted": "{household} was deleted."
+    "deleted": "{household} was deleted.",
+    "ownerOnly": "Only an owner of {household} can change its name and currency.",
+    "currencyChange": "Nothing is converted: amounts keep their numbers. Bottle prices already entered keep the currency they were entered in. Your own values, wishlist prices and earlier value estimates will be shown in {currency}.",
+    "currencyNew": "Prices you add are kept in this currency. An owner can change it later in Profile."
   },
   "feedback": {
     "uncertain": "It may have reached us anyway. Sending it again could send it twice."
@@ -77,5 +85,6 @@
     "deletedBody": "Your account and your photos and notes are gone, and nothing of your account is left on this iPhone.",
     "endedTitle": "You've been signed out",
     "endedBody": "Your account was deleted, or its sign-in ended. Nothing of it is left on this iPhone. If you sign in again and your cellar is still there, it was not deleted: you can delete it from Profile."
-  }
+  },
+  "exportHint": "Makes one file and opens the share sheet, where you can save it or send it on"
 }

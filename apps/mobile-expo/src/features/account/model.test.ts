@@ -8,6 +8,7 @@ import {
   checkName,
   deletionPlan,
   emailMatches,
+  householdChanges,
   householdNameMatches,
   leaveBlock,
   legalUrl,
@@ -141,6 +142,26 @@ describe("the checks before anything is sent", () => {
   it("a household's name", () => {
     expect(checkHouseholdName(" Thuis ")).toEqual({ ok: true, value: "Thuis" });
     expect(checkHouseholdName("")).toEqual({
+      ok: false,
+      problem: { kind: "known", key: "householdName" },
+    });
+  });
+  it("what the owner changed about the household: only what differs, nothing when nothing does", () => {
+    const saved = { name: "Thuis", currency: "EUR" };
+    expect(householdChanges(saved, " Thuis ", "EUR")).toEqual({ ok: true, value: null });
+    expect(householdChanges(saved, " Het huis ", "EUR")).toEqual({
+      ok: true,
+      value: { name: "Het huis" },
+    });
+    expect(householdChanges(saved, "Thuis", "SEK")).toEqual({
+      ok: true,
+      value: { currency: "SEK" },
+    });
+    expect(householdChanges(saved, "Huis", "CHF")).toEqual({
+      ok: true,
+      value: { name: "Huis", currency: "CHF" },
+    });
+    expect(householdChanges(saved, "  ", "EUR")).toEqual({
       ok: false,
       problem: { kind: "known", key: "householdName" },
     });
