@@ -131,10 +131,12 @@ export function FriendCheck({
     >
       <PersonAvatar person={friend} />
       <Text style={styles.fill}>{name}</Text>
+      {/* An empty ring is the control itself: a firmer line than the thin symbols, to be seen at 3:1 or more. */}
       <Icon
-        color={checked ? "accentFg" : "ink3"}
+        color={checked ? "accentFg" : "ink2"}
         name={checked ? "checkmark.circle.fill" : "circle"}
         size={24}
+        weight="regular"
       />
     </Pressable>
   );
