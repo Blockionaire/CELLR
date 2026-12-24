@@ -123,8 +123,8 @@ export interface RequestOptions {
    */
   household?: string | null;
   /**
-   * How long this request may take, when its answer needs longer than most (api/insight.ts). Left out: the client's own
-   * time (REQUEST_TIMEOUT_MS). Renewing the token keeps the client's own time either way.
+   * How long this request may take, when its answer needs longer than most (api/insight.ts, api/export.ts). Left out:
+   * the client's own time (REQUEST_TIMEOUT_MS). Renewing the token keeps the client's own time either way.
    */
   timeoutMs?: number;
 }
@@ -148,6 +148,8 @@ export interface ApiClient {
   delete<T>(path: string, options?: RequestOptions, body?: unknown): Promise<T>;
   /** A multipart body (a photo), as bytes (api/multipart.ts), sent with its type and its length. */
   postMultipart<T>(path: string, body: MultipartBody, options?: RequestOptions): Promise<T>;
+  /** The same, for a photo that replaces the one there was (the profile photo, api/me.ts). */
+  putMultipart<T>(path: string, body: MultipartBody, options?: RequestOptions): Promise<T>;
 }
 
 /** What goes in a request besides the token. */
@@ -397,6 +399,18 @@ export function createApiClient(options: {
   }
 
   const asJson = (body: unknown): Payload => ({ kind: "json", text: JSON.stringify(body) });
+  const upload = <T>(
+    method: "POST" | "PUT",
+    path: string,
+    body: MultipartBody,
+    options?: RequestOptions,
+  ): Promise<T> => {
+    if (body.bytes.byteLength > MAX_UPLOAD_BYTES)
+      return Promise.reject(
+        new ApiError("UPLOAD_REJECTED", "That photo is too large. Try a smaller one.", false),
+      );
+    return request(method, path, { kind: "bytes", body }, options);
+  };
   return {
     generation: () => session.epoch(),
     get: (path, options) => request("GET", path, { kind: "none" }, options),
@@ -405,12 +419,7 @@ export function createApiClient(options: {
     put: (path, body, options) => request("PUT", path, asJson(body), options),
     delete: (path, options, body) =>
       request("DELETE", path, body === undefined ? { kind: "none" } : asJson(body), options),
-    postMultipart: (path, body, options) => {
-      if (body.bytes.byteLength > MAX_UPLOAD_BYTES)
-        return Promise.reject(
-          new ApiError("UPLOAD_REJECTED", "That photo is too large. Try a smaller one.", false),
-        );
-      return request("POST", path, { kind: "bytes", body }, options);
-    },
+    postMultipart: (path, body, options) => upload("POST", path, body, options),
+    putMultipart: (path, body, options) => upload("PUT", path, body, options),
   };
 }

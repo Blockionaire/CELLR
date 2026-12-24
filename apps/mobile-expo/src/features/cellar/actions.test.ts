@@ -1,10 +1,17 @@
 import type { CellarView, HistoryView, VintageDetail, WineSummary } from "@cellr/domain";
 import { QueryClient, QueryObserver, type QueryKey } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
-import { fetchCellar, fetchHistory, fetchInsight, fetchVintage } from "../../api/cellar";
+import {
+  fetchCellar,
+  fetchHistory,
+  fetchInsight,
+  fetchVintage,
+  setBottleYear,
+} from "../../api/cellar";
 import { createApiClient, type Fetch } from "../../api/client";
+import { fetchExtras } from "../../api/extras";
 import { withWriteFaults } from "../../api/faults";
-import { cellarKey, historyKey, wineInsightKey, wineKey } from "../../api/keys";
+import { cellarKey, historyKey, wineExtrasKey, wineInsightKey, wineKey } from "../../api/keys";
 import { createSessionManager } from "../../auth/session";
 import { createTokenStore } from "../../auth/token-store";
 import { ENVIRONMENTS } from "../../config/env";
@@ -152,6 +159,50 @@ describe("the cellar's writes", () => {
     expect(puts.map((r) => r.body)).toEqual([{ favorite: true }, { favorite: true }]);
   });
 
+  it("what was paid goes on every bottle in the cellar, and the wine shows it", async () => {
+    const s = await stack();
+    await s.writes.open("bottle-1");
+    expect(
+      await s.writes.updatePurchase(VINTAGE, { priceCents: 1850, purchasedFrom: "Shop" }),
+    ).toEqual({
+      updated: 1,
+    });
+    await settledAll(s.queryClient);
+    expect(s.data.wine().bottles).toMatchObject([{ id: "bottle-2", priceCents: 1850 }]);
+  });
+
+  it("what is known about a bottle replaces what was known, and the page's own answer is fetched again", async () => {
+    const s = await stack();
+    const key = wineExtrasKey("user-a", s.h.id, VINTAGE);
+    const extras = new QueryObserver(s.queryClient, {
+      queryKey: key,
+      queryFn: () => fetchExtras(s.api, VINTAGE),
+    });
+    extras.subscribe(() => {});
+    await settledAll(s.queryClient);
+    const gift = { acquiredHow: "gift", giftFrom: "Someone" } as const;
+    const occasion = { occasionTitle: "New Year", occasionOn: "2026-12-31" };
+    await s.writes.saveExtras("bottle-1", { ...gift, ...occasion });
+    await settledAll(s.queryClient);
+    expect(extras.getCurrentResult().data?.items).toEqual([
+      { bottleId: "bottle-1", ...gift, ...occasion },
+    ]);
+    const none = { acquiredHow: null, giftFrom: null, occasionTitle: null, occasionOn: null };
+    await s.writes.saveExtras("bottle-1", none);
+    await settledAll(s.queryClient);
+    expect(extras.getCurrentResult().data?.items).toEqual([{ bottleId: "bottle-1", ...none }]);
+  });
+
+  it("a label photo taken off is gone from the wine; taking it off again is harmless", async () => {
+    const s = await stack();
+    s.h.photos.set(`${VINTAGE}:front`, "image-1");
+    s.h.photos.set(`${VINTAGE}:back`, "image-2");
+    await s.writes.removePhoto(VINTAGE, "front");
+    await s.writes.removePhoto(VINTAGE, "front");
+    await settledAll(s.queryClient);
+    expect(s.data.wine()).toMatchObject({ image: null, backImage: { id: "image-2" } });
+  });
+
   it("a value of one's own is stored and shown, and null goes back to the estimate; no AI is asked", async () => {
     const s = await stack();
     const queryKey = wineInsightKey("user-a", s.h.id, VINTAGE);
@@ -240,5 +291,47 @@ describe("which bottle is opened", () => {
   it("stays the bottle of an uncertain attempt when the list no longer has it", () => {
     expect(bottleToOpen([second], null, first)).toBe(first);
     expect(bottleToOpen([second], "first", first)).toBe(first);
+  });
+});
+
+describe("correcting the vintage of one bottle", () => {
+  it("moves that bottle only, and names the vintage it is now", async () => {
+    const { server, h, api } = await stack();
+    const run = createWriteRunner<Awaited<ReturnType<typeof setBottleYear>>>();
+    const outcome = await run.run(() => setBottleYear(api, "bottle-1", 2020));
+    expect(outcome.status === "done" && outcome.result.vintageId).toBe("vintage-wine-a:2020");
+    expect(server.requests.at(-1)).toMatchObject({
+      method: "PATCH",
+      path: "/bottles/bottle-1",
+      body: { action: "setYear", year: 2020 },
+    });
+    expect(h.bottles.map((b) => b.year)).toEqual([2020, 2019]);
+    const nonVintage = await setBottleYear(api, "bottle-1", null);
+    expect(nonVintage.vintageId).toBe("vintage-wine-a:null");
+  });
+
+  it("after a lost answer, a second try finds it done and still names the vintage", async () => {
+    const { server, h, api, network } = await stack();
+    const run = createWriteRunner<Awaited<ReturnType<typeof setBottleYear>>>();
+    network.mockImplementationOnce(async (input, init) => {
+      await server.fetch(input, init);
+      throw new TypeError("Network request failed");
+    });
+    const send = () => setBottleYear(api, "bottle-1", 2020);
+    expect(await run.run(send)).toMatchObject({ status: "failed", uncertain: true });
+    const again = await run.run(send);
+    expect(again.status === "done" && again.result.vintageId).toBe("vintage-wine-a:2020");
+    expect(h.bottles.map((b) => b.year)).toEqual([2020, 2019]);
+  });
+
+  it("is refused for a bottle that was opened meanwhile", async () => {
+    const { h, api } = await stack();
+    Object.assign(h.bottles[0]!, { status: "opened", openedAt: "2026-12-22T19:00:00Z" });
+    const run = createWriteRunner<Awaited<ReturnType<typeof setBottleYear>>>();
+    expect(await run.run(() => setBottleYear(api, "bottle-1", 2020))).toMatchObject({
+      status: "failed",
+      uncertain: false,
+      error: { code: "CONFLICT" },
+    });
   });
 });

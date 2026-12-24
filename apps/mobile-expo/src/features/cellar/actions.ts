@@ -1,19 +1,32 @@
 import type {
   BottleActionResult,
+  BottleExtras,
+  BottleExtrasView,
+  ImageSide,
   SaveTasting,
   TastingView,
+  UpdatePurchase,
   UpdateWine,
   VintageInsightView,
   WineDetail,
 } from "@cellr/domain";
 import type { QueryClient } from "@tanstack/react-query";
-import { openBottle, restoreBottle, type Place } from "../../api/cellar";
+import {
+  fetchHistory,
+  openBottle,
+  removeBottle,
+  restoreBottle,
+  type Place,
+} from "../../api/cellar";
 import type { ApiClient } from "../../api/client";
+import { saveExtras, updatePurchase } from "../../api/extras";
 import { saveMyValue } from "../../api/insight";
+import { removePhoto } from "../../api/photos";
 import { refreshAfterChange } from "../../api/query-cache";
 import { deleteTasting, saveTasting } from "../../api/tastings";
 import { setFavorite, updateWine } from "../../api/wines";
 import { knownOf } from "./errors";
+import { takeOut, type OutReason, type TakeOutBottle, type Taken } from "./take-out";
 
 /**
  * THE CELLAR'S WRITES, each followed by `refreshAfterChange` (api/query-cache.ts): the list, the wine, History, Home
@@ -24,13 +37,20 @@ import { knownOf } from "./errors";
  * Which writes may be sent again, and why (the API's own idempotency, nothing invented on the phone):
  * - open says which state it expects (`in_cellar`), so a repeat cannot open a second bottle: after a lost answer it
  *   gets a refusal that `settledOpen` reads as "done already";
+ * - taking a bottle out expects `in_cellar` too, but its refusal can mean two things: after a lost answer History is
+ *   read before anything is sent again (take-out.ts);
  * - restore of a bottle that is back in the cellar already answers it as it is ("a second Undo is harmless");
  * - a tasting note is a `PUT` (it replaces the person's own) or a `DELETE`; a favourite is a `PUT` of the new
- *   value; an edit is a `PATCH` of the new values: sending any of them twice leaves the same result.
+ *   value; an edit is a `PATCH` of the new values: sending any of them twice leaves the same result. So are what was
+ *   paid (`PATCH`), what is known about a bottle (`PUT`) and taking a label photo off (`DELETE`).
+ *
+ * Two writes have rules of their own and are not here: a new label photo (photo.ts) and a merge (merge.ts).
  */
 export interface CellarWrites {
   open(bottleId: string): Promise<BottleActionResult>;
-  /** Undo of an open, or "put back" from History: back in the cellar, in `to` when it is still free. */
+  /** Out of the cellar without being opened. `uncertain`: an earlier try may have gone through, so it looks first. */
+  takeOut(bottle: TakeOutBottle, reason: OutReason, uncertain: boolean): Promise<Taken>;
+  /** Undo of an open or of taking out, or "put back" from History: back in the cellar, in `to` when it is still free. */
   restore(bottleId: string, to?: Place): Promise<BottleActionResult>;
   saveTasting(bottleId: string, tasting: SaveTasting): Promise<TastingView>;
   deleteTasting(bottleId: string): Promise<{ deleted: boolean }>;
@@ -38,6 +58,11 @@ export interface CellarWrites {
   saveMyValue(vintageId: string, cents: number | null): Promise<VintageInsightView>;
   setFavorite(wineId: string, favorite: boolean): Promise<{ wineId: string; favorite: boolean }>;
   updateWine(wineId: string, patch: UpdateWine): Promise<WineDetail>;
+  /** What was paid, for every bottle of this vintage in the cellar. */
+  updatePurchase(vintageId: string, patch: UpdatePurchase): Promise<{ updated: number }>;
+  /** Bought or a gift, and what this bottle is kept for: Home's reminders change with it. */
+  saveExtras(bottleId: string, extras: BottleExtras): Promise<BottleExtrasView>;
+  removePhoto(vintageId: string, side: ImageSide): Promise<void>;
   /** Everything a bottle change makes out of date, fetched again (after a write whose outcome is unknown). */
   refresh(): Promise<void>;
 }
@@ -64,12 +89,24 @@ export function createCellarWrites(deps: {
 
   return {
     open: (bottleId) => changed(() => openBottle(api, bottleId)),
+    takeOut: (bottle, reason, uncertain) =>
+      changed(() =>
+        takeOut(
+          { remove: (id, why) => removeBottle(api, id, why), history: () => fetchHistory(api) },
+          bottle,
+          reason,
+          uncertain,
+        ),
+      ),
     restore: (bottleId, to) => changed(() => restoreBottle(api, bottleId, to)),
     saveTasting: (bottleId, tasting) => changed(() => saveTasting(api, bottleId, tasting)),
     deleteTasting: (bottleId) => changed(() => deleteTasting(api, bottleId)),
     saveMyValue: (vintageId, cents) => changed(() => saveMyValue(api, vintageId, cents)),
     setFavorite: (wineId, favorite) => changed(() => setFavorite(api, wineId, favorite)),
     updateWine: (wineId, patch) => changed(() => updateWine(api, wineId, patch)),
+    updatePurchase: (vintageId, patch) => changed(() => updatePurchase(api, vintageId, patch)),
+    saveExtras: (bottleId, extras) => changed(() => saveExtras(api, bottleId, extras)),
+    removePhoto: (vintageId, side) => changed(() => removePhoto(api, vintageId, side)),
     refresh: async () => {
       await refresh();
     },

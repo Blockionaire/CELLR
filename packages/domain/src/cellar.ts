@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { DrinkPhase } from "./drink-window";
 import type { ImageRef } from "./image";
 import type { BottleArtRef } from "./bottle-library";
-import { countsIn, type Uncounted } from "./money";
+import { countsIn, purchasePriceStart, type Uncounted } from "./money";
 import type { Reservation } from "./insights";
 import type { RatingSummary, TastingView } from "./tasting";
 
@@ -585,6 +585,94 @@ export const UpdatePurchaseSchema = z
   .refine((v) => Object.keys(v).length > 0, "Nothing to update.");
 export type UpdatePurchase = z.infer<typeof UpdatePurchaseSchema>;
 
+/** "What you paid" as a form holds it: words as typed. The shop always starts empty (it is not read back). */
+export interface PurchaseDraft {
+  price: string;
+  /** YYYY-MM-DD, or blank. */
+  date: string;
+  shop: string;
+}
+
+const sameValue = <T>(list: readonly T[]): T | null =>
+  list.length > 0 && list.every((v) => v === list[0]) ? (list[0] ?? null) : null;
+
+type PurchasedBottle = Pick<BottleView, "priceCents" | "purchasedAt"> & {
+  currency?: string | null;
+};
+
+/**
+ * What the bottles share, as the form starts with it, and whether their prices differ (then the price is empty). With
+ * the household's `currency` (the one an edited price is saved in), a price every bottle shares in ANOTHER currency is
+ * not offered either: the field starts empty, `otherCurrency` names that currency, and an empty field keeps the price
+ * (money.ts, `purchasePriceStart`). One currency: exactly as without it.
+ */
+export function purchaseDraftOf(
+  bottles: readonly PurchasedBottle[],
+  currency: string | null = null,
+): {
+  draft: PurchaseDraft;
+  pricesDiffer: boolean;
+  otherCurrency: string | null;
+} {
+  const start = purchasePriceStart(bottles, currency);
+  return {
+    draft: {
+      price: start.cents === null ? "" : (start.cents / 100).toFixed(2),
+      date: sameValue(bottles.map((b) => b.purchasedAt)) ?? "",
+      shop: "",
+    },
+    pricesDiffer: start.keepWhenEmpty && start.otherCurrency === null,
+    otherCurrency: start.otherCurrency,
+  };
+}
+
+/**
+ * Only what the person changed, for `UpdatePurchaseSchema` to check; null when nothing was. A price or date that was
+ * emptied is cleared (null), except a price left empty because the bottles' prices differ, or because they share one
+ * in another currency than the household's: those are kept, with their currency. "price" when what was typed does
+ * not read as money.
+ */
+export function purchaseChanges(
+  bottles: readonly PurchasedBottle[],
+  draft: PurchaseDraft,
+  currency: string | null = null,
+): UpdatePurchase | null | "price" {
+  const { draft: before } = purchaseDraftOf(bottles, currency);
+  const start = purchasePriceStart(bottles, currency);
+  const cents = parseMoneyToCents(draft.price);
+  if (cents === undefined) return "price";
+  const changes: UpdatePurchase = {};
+  if (cents !== start.cents && !(start.keepWhenEmpty && cents === null)) changes.priceCents = cents;
+  if (draft.date !== before.date) changes.purchasedAt = draft.date === "" ? null : draft.date;
+  if (draft.shop.trim() !== "") changes.purchasedFrom = draft.shop;
+  return Object.keys(changes).length > 0 ? changes : null;
+}
+
+/**
+ * The purchase form over the bottles it was opened with: what it starts with, and what a draft changes against THOSE
+ * bottles. The page may fetch them again while the form is open; compared with the new ones, a price nobody touched
+ * would count as changed and put the old price back over another member's new one.
+ */
+export function purchaseForm(
+  bottles: readonly PurchasedBottle[],
+  currency: string | null = null,
+): {
+  draft: PurchaseDraft;
+  pricesDiffer: boolean;
+  otherCurrency: string | null;
+  changes: (draft: PurchaseDraft) => ReturnType<typeof purchaseChanges>;
+} {
+  const opened = bottles.map(({ priceCents, purchasedAt, currency: own }) => ({
+    priceCents,
+    purchasedAt,
+    currency: own ?? null,
+  }));
+  return {
+    ...purchaseDraftOf(opened, currency),
+    changes: (draft) => purchaseChanges(opened, draft, currency),
+  };
+}
+
 /** Starring a wine is personal: it is yours alone, even in a shared household. */
 /** Fold a duplicate wine into the right one: everything kept about it moves over, and it disappears. */
 export const MergeWineSchema = z.object({
@@ -593,6 +681,17 @@ export const MergeWineSchema = z.object({
   year: VintageYearSchema.default(null),
 });
 export type MergeWine = z.infer<typeof MergeWineSchema>;
+
+/** The wines one could be merged into: every other one, by its name or producer, at most 30 at a time. */
+export const mergeCandidates = <T extends { id: string; name: string; producer: string }>(
+  wines: readonly T[],
+  wineId: string,
+  query: string,
+): T[] =>
+  wines
+    .filter((w) => w.id !== wineId)
+    .filter((w) => query.trim() === "" || matchesSearch([w.name, w.producer], query))
+    .slice(0, 30);
 
 export interface MergeWineResult {
   /** How many bottles moved. */

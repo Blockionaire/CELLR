@@ -1,24 +1,17 @@
-import {
-  bottlePrice,
-  formatVintage,
-  type BottleActionResult,
-  type VintageDetail,
-} from "@cellr/domain";
+import { formatVintage, type BottleActionResult, type VintageDetail } from "@cellr/domain";
 import { useState } from "react";
-import { Pressable, View } from "react-native";
-import { useLocale, useTranslations } from "use-intl";
+import { useTranslations } from "use-intl";
 import { Button } from "../../ui/button";
-import { Icon } from "../../ui/icon";
 import { Text } from "../../ui/text";
-import { makeStyles } from "../../ui/theme";
-import { MIN_TOUCH, radii, space } from "../../ui/tokens";
 import type { Place } from "../../api/cellar";
+import { unsettled } from "../../api/write-runner";
 import { bottleToOpen, settledOpen, type CellarWrites } from "./actions";
-import { spotOf } from "./detail";
+import { BottlePicker } from "./bottle-picker";
 import type { Write } from "./hooks";
 import { Sheet } from "../../ui/sheet";
 import { Notice } from "../../ui/states";
 import { useErrorText } from "./parts";
+import { useTakeOutView, type TakeOut, type TakenOut } from "./take-out-sheet";
 
 export interface Opened {
   bottleId: string;
@@ -35,6 +28,9 @@ export interface Opened {
  * reach is chosen already), then "Open it". A failure stays on the sheet with its reason; trying again sends the
  * same bottle, and once an attempt may have gone through the choice is held to that bottle, so nothing is opened
  * twice. Closing after such an attempt fetches the cellar again, so the page shows what really happened.
+ *
+ * Under it, as on the web, "Remove it from the cellar instead", for a mistake, a gift or a broken bottle: the same sheet
+ * then asks why (take-out-sheet.tsx). Not while an open is on its way or may have gone through.
  */
 export function OpenSheet({
   onClose,
@@ -42,6 +38,9 @@ export function OpenSheet({
   writes,
   write,
   onOpened,
+  out,
+  undo,
+  onTaken,
 }: {
   onClose: () => void;
   detail: VintageDetail;
@@ -53,14 +52,28 @@ export function OpenSheet({
    */
   write: Write<BottleActionResult | true>;
   onOpened: (opened: Opened) => void;
+  /** Taking it out instead, and its Undo, held by the page for the same reason. */
+  out: TakeOut;
+  undo: Write<BottleActionResult>;
+  onTaken: (done: TakenOut) => void;
 }) {
-  const styles = useStyles();
   const t = useTranslations("openBottle");
-  const tVintage = useTranslations("vintage");
   const tCellar = useTranslations("mobile.cellar");
-  const locale = useLocale();
   const errorMessage = useErrorText();
   const [chosen, setChosen] = useState<string | null>(null);
+  // Opened again with a result or an unsettled try in the page's hands: on with that half.
+  const [takingOut, setTakingOut] = useState(() => out.done !== null || unsettled(out.write.state));
+  const takeOut = useTakeOutView({
+    detail,
+    chosen,
+    onChoose: setChosen,
+    out,
+    undo,
+    writes,
+    onClose,
+    onBack: () => setTakingOut(false),
+    onTaken,
+  });
 
   // The bottle the last attempt was for. Once that attempt may have gone through, a retry is for this very bottle,
   // also when the list was fetched again meanwhile and no longer has it: never for the next one in the list.
@@ -94,72 +107,47 @@ export function OpenSheet({
     });
   };
 
-  const where = (bottle: (typeof bottles)[number]) => {
-    const spot = spotOf(bottle);
-    return spot
-      ? `${spot.label} · ${tVintage("spot", { row: spot.row, col: spot.col })}`
-      : tVintage("notPlaced");
-  };
+  // One Sheet for both halves: a second one could not slide up while the first is still on its way down.
+  if (takingOut) return <Sheet open {...takeOut} />;
 
   return (
     <Sheet
       footer={
-        <Button
-          busy={busy}
-          disabled={!selected}
-          label={t("submit")}
-          onPress={() => void submit()}
-        />
+        <>
+          <Button
+            busy={busy}
+            disabled={!selected}
+            label={t("submit")}
+            onPress={() => void submit()}
+          />
+          {held || busy ? null : (
+            <>
+              <Button
+                disabled={!selected}
+                kind="quiet"
+                label={t("remove")}
+                onPress={() => setTakingOut(true)}
+              />
+              <Text style={{ textAlign: "center" }} tone="ink2" variant="caption">
+                {t("removeHint")}
+              </Text>
+            </>
+          )}
+        </>
       }
       onClose={close}
       open
       subtitle={`${detail.wine.name} ${formatVintage(detail.year)}`}
       title={t("title")}
     >
-      {bottles.length > 1 ? (
-        <View accessibilityRole="radiogroup" style={styles.list}>
-          <Text tone="ink2" variant="small" weight="medium">
-            {t("which")}
-          </Text>
-          {bottles.map((bottle, i) => {
-            const isSelected = bottle.id === selected?.id;
-            const price = bottlePrice(bottle, detail.currency, locale);
-            return (
-              <Pressable
-                accessibilityHint={locked && !isSelected ? tCellar("open.locked") : undefined}
-                accessibilityLabel={[where(bottle), i === 0 ? t("easiest") : null, price]
-                  .filter(Boolean)
-                  .join(", ")}
-                accessibilityRole="radio"
-                accessibilityState={{ checked: isSelected, disabled: locked && !isSelected }}
-                disabled={locked || busy}
-                key={bottle.id}
-                onPress={() => setChosen(bottle.id)}
-                style={[styles.option, isSelected ? styles.optionOn : null]}
-              >
-                <View style={styles.optionText}>
-                  <Text>{where(bottle)}</Text>
-                  {i === 0 ? (
-                    <Text tone="ink2" variant="caption">
-                      {t("easiest")}
-                    </Text>
-                  ) : null}
-                </View>
-                {price ? (
-                  <Text tone="ink2" variant="small">
-                    {price}
-                  </Text>
-                ) : null}
-                {isSelected ? <Icon name="checkmark.circle.fill" size={20} /> : null}
-              </Pressable>
-            );
-          })}
-        </View>
-      ) : selected ? (
-        <View style={styles.single}>
-          <Text>{where(selected)}</Text>
-        </View>
-      ) : null}
+      <BottlePicker
+        bottles={bottles}
+        busy={busy}
+        locked={locked}
+        lockedHint={tCellar("open.locked")}
+        onChoose={setChosen}
+        selected={selected}
+      />
 
       {write.state.status === "failed" ? (
         <Notice
@@ -170,22 +158,3 @@ export function OpenSheet({
     </Sheet>
   );
 }
-
-const useStyles = makeStyles(({ colors }) => ({
-  list: { gap: space.sm },
-  option: {
-    minHeight: MIN_TOUCH + 12,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: space.md,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.sm,
-    borderRadius: radii.tile,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    backgroundColor: colors.surface,
-  },
-  optionOn: { borderColor: colors.accentFg, backgroundColor: colors.raised },
-  optionText: { flex: 1, gap: space.xxs },
-  single: { padding: space.lg, borderRadius: radii.tile, backgroundColor: colors.raised },
-}));

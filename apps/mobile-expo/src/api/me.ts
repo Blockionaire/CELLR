@@ -1,5 +1,7 @@
 import type { Me, UpdateProfile } from "@cellr/domain";
 import type { ApiClient, RequestOptions } from "./client";
+import { encodeMultipart } from "./multipart";
+import type { LocalPhoto, ReadFile } from "./scan";
 
 /**
  * THE PERSON: their profile (Profile, WP8, and onboarding's name step, WP7) and their account, through the routes the
@@ -20,6 +22,27 @@ export const updateProfile = (
   patch: UpdateProfile,
   options?: RequestOptions,
 ): Promise<Me> => api.patch<Me>("/me", patch, options);
+
+/**
+ * `PUT /api/v1/me/avatar { photo }`, multipart: this small square JPEG is the profile photo now, in the place of any
+ * other. Answers the profile as it is now. Sent again it is the same photo again. As for a label photo, the caller
+ * takes the session generation before the file is read.
+ */
+export async function setAvatar(
+  api: ApiClient,
+  photo: LocalPhoto,
+  read: ReadFile,
+  options: RequestOptions & { generation: number },
+): Promise<Me> {
+  const body = encodeMultipart([
+    { name: "photo", filename: "avatar.jpg", type: "image/jpeg", bytes: await read(photo.uri) },
+  ]);
+  options.beforeSend?.();
+  return api.putMultipart<Me>("/me/avatar", body, options);
+}
+
+/** `DELETE /api/v1/me/avatar`: takes the profile photo off. Answers the profile as it is now; repeatable. */
+export const removeAvatar = (api: ApiClient): Promise<Me> => api.delete<Me>("/me/avatar");
 
 /** `DELETE /api/v1/me { email }` (`DeleteAccountSchema`): deletes the account. Answers nothing. */
 export const deleteAccount = (

@@ -6,14 +6,12 @@ import { useId, useState, type FormEvent } from "react";
 import {
   countryName,
   ERROR_MESSAGES,
-  parseMoneyToCents,
-  purchasePriceStart,
+  purchaseForm,
   todayLocal,
   UpdatePurchaseSchema,
   UpdateWineSchema,
   VintageYearSchema,
   WINE_COUNTRIES,
-  type UpdatePurchase,
   type UpdateWine,
   type VintageDetail,
 } from "@cellr/domain";
@@ -40,9 +38,6 @@ export function EditSheet({ open, onClose, detail }: EditSheetProps) {
   );
 }
 
-const sameValue = <T,>(list: readonly T[]): T | null =>
-  list.length > 0 && list.every((v) => v === list[0]) ? (list[0] ?? null) : null;
-
 function EditForm({ detail, onClose }: { detail: VintageDetail; onClose: () => void }) {
   const t = useTranslations("editWine");
   const te = useTranslations();
@@ -56,9 +51,10 @@ function EditForm({ detail, onClose }: { detail: VintageDetail; onClose: () => v
   const whichId = useId();
 
   const { wine, bottles } = detail;
+  // Against the bottles the form opened with: an untouched price never overwrites another member's new one.
   // A shared price is offered only in the household's currency, the one an edited price is saved in (money.ts).
-  const start = purchasePriceStart(bottles, detail.currency);
-  const sharedDate = sameValue(bottles.map((b) => b.purchasedAt));
+  const [purchase] = useState(() => purchaseForm(bottles, detail.currency));
+  const { draft: paid, pricesDiffer, otherCurrency } = purchase;
   const symbol = (() => {
     try {
       return (
@@ -75,9 +71,9 @@ function EditForm({ detail, onClose }: { detail: VintageDetail; onClose: () => v
   const [region, setRegion] = useState(wine.region ?? "");
   const [country, setCountry] = useState(wine.countryCode ?? "");
   const [appellation, setAppellation] = useState(wine.appellation ?? "");
-  const [price, setPrice] = useState(start.cents === null ? "" : (start.cents / 100).toFixed(2));
-  const [date, setDate] = useState(sharedDate ?? "");
-  const [shop, setShop] = useState("");
+  const [price, setPrice] = useState(paid.price);
+  const [date, setDate] = useState(paid.date);
+  const [shop, setShop] = useState(paid.shop);
   // The vintage of ONE bottle (the others keep theirs): which bottle, and its year or non-vintage.
   const [which, setWhich] = useState(bottles[0]?.id ?? "");
   const [year, setYear] = useState(detail.year === null ? "" : String(detail.year));
@@ -100,13 +96,8 @@ function EditForm({ detail, onClose }: { detail: VintageDetail; onClose: () => v
       winePatch.countryCode = country === "" ? null : country;
     if (appellation.trim() !== (wine.appellation ?? "")) winePatch.appellation = appellation;
 
-    const purchasePatch: UpdatePurchase = {};
-    const cents = parseMoneyToCents(price);
-    if (cents === undefined) return setError(te("addBottle.priceError"));
-    if (cents !== start.cents && !(start.keepWhenEmpty && price.trim() === ""))
-      purchasePatch.priceCents = cents;
-    if (date !== (sharedDate ?? "")) purchasePatch.purchasedAt = date === "" ? null : date;
-    if (shop.trim() !== "") purchasePatch.purchasedFrom = shop;
+    const purchasePatch = purchase.changes({ price, date, shop });
+    if (purchasePatch === "price") return setError(te("addBottle.priceError"));
 
     const nextYear = nonVintage ? null : Number(year.trim());
     const yearOk =
@@ -121,8 +112,7 @@ function EditForm({ detail, onClose }: { detail: VintageDetail; onClose: () => v
       Object.keys(winePatch).length > 0 ? UpdateWineSchema.safeParse(winePatch) : null;
     if (wineParsed && !wineParsed.success)
       return setError(checkMessage(wineParsed.error.issues, te));
-    const purchaseParsed =
-      Object.keys(purchasePatch).length > 0 ? UpdatePurchaseSchema.safeParse(purchasePatch) : null;
+    const purchaseParsed = purchasePatch ? UpdatePurchaseSchema.safeParse(purchasePatch) : null;
     if (purchaseParsed && !purchaseParsed.success)
       return setError(checkMessage(purchaseParsed.error.issues, te));
 
@@ -208,12 +198,12 @@ function EditForm({ detail, onClose }: { detail: VintageDetail; onClose: () => v
             inputMode="decimal"
             autoComplete="off"
             hint={
-              start.otherCurrency !== null
+              otherCurrency !== null
                 ? t("priceOtherCurrency", {
-                    currency: start.otherCurrency,
+                    currency: otherCurrency,
                     household: detail.currency ?? "EUR",
                   })
-                : start.keepWhenEmpty
+                : pricesDiffer
                   ? t("pricesDiffer")
                   : undefined
             }
