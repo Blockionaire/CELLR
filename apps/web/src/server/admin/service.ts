@@ -6,6 +6,7 @@ import {
   budgetUse,
   isUserId,
   summarizeAiCosts,
+  watchWarnings,
   summarizeRecognitionCache,
   summarizeRecognitionPaths,
   summarizeSharedProfiles,
@@ -40,6 +41,7 @@ import { getPageContext } from "@/server/context";
 import {
   getAdminAllowlist,
   getAiBudgetEnv,
+  getAiEnv,
   getCronSecret,
   getHealthEnv,
   getScanGate,
@@ -53,6 +55,7 @@ import {
   readRecognitionCache,
   readRecognitionPaths,
   readSharedProfiles,
+  readSignUpWatch,
   readCatalog,
   readRateLimitUsage,
   readUserDirectory,
@@ -117,7 +120,7 @@ import { architectureView } from "@/server/system/service";
 import { PROBES } from "@/server/health/catalogue";
 import { reasonOf, withTimeout } from "@/server/health/probes";
 import { runManualRound, type RoundResult } from "@/server/health/round";
-import { logWarn } from "@/server/log";
+import { logError, logWarn } from "@/server/log";
 import { readHealth } from "@/server/privileged/health";
 import { assertAdmin, verifyAdmin, type AdminSession } from "./access";
 import { ModerationSchema, moderateReview, reviewQueue } from "@/server/privileged/reviews-admin";
@@ -156,19 +159,45 @@ const startOfUtcMonth = (d: Date) => new Date(Date.UTC(d.getUTCFullYear(), d.get
 export async function adminOverview(session: AdminSession, now = new Date()) {
   assertAdmin(session);
   const end = new Date(now.getTime() + 60_000);
-  const [metrics, today, month, queue] = await Promise.all([
+  const [metrics, today, month, queue, watch] = await Promise.all([
     getPlatformMetrics(now).catch(() => null),
     readAiCosts(session, startOfUtcDay(now), end),
     readAiCosts(session, startOfUtcMonth(now), end),
     readWorkQueue(session),
+    adminWatch(session, now),
   ]);
   return {
     metrics,
+    watch,
     /** What waits for the admin; "missing" until 20261111000034 is applied, null without the service role. */
     queue,
     spendToday: typeof today === "object" && today ? summarizeAiCosts(today) : today,
     spendMonth: typeof month === "object" && month ? summarizeAiCosts(month) : month,
   };
+}
+
+/**
+ * What needs a look now that anyone may sign up (docs/OPEN-SIGNUP.md): the warnings and the numbers behind them.
+ * "missing" until 20270111000092 is applied, null without the service role, "failed" when it could not be read: the
+ * overview goes on without it.
+ */
+async function adminWatch(session: AdminSession, now: Date) {
+  try {
+    const [watch, budget] = await Promise.all([
+      readSignUpWatch(session, now),
+      readBudgetStatus(session, now),
+    ]);
+    if (watch === null || watch === "missing") return watch;
+    const limits = getAiBudgetEnv();
+    const use =
+      typeof budget === "object" && budget
+        ? budgetUse(budget, { daily: limits.dailyUsdMicro, monthly: limits.monthlyUsdMicro })
+        : null;
+    return { numbers: watch, warnings: watchWarnings(watch, use, getAiEnv().apiKey !== null) };
+  } catch (error) {
+    logError("admin_watch_failed", error);
+    return "failed" as const;
+  }
 }
 
 export async function adminUsers(session: AdminSession, page: number) {
@@ -200,7 +229,7 @@ export async function adminAi(session: AdminSession, days: AdminRange, now = new
   const from = new Date(startOfUtcDay(now).getTime() - (days - 1) * day);
   // the period before this one, of the same length: the "before" of a before / after comparison
   const previous = new Date(from.getTime() - days * day);
-  const [range, today, week, month, budget, cache, shared, catalog, paths, pathsBefore] =
+  const [range, today, week, month, budget, cache, shared, catalog, paths, pathsBefore, watch] =
     await Promise.all([
       readAiCosts(session, from, end),
       readAiCosts(session, startOfUtcDay(now), end),
@@ -212,6 +241,7 @@ export async function adminAi(session: AdminSession, days: AdminRange, now = new
       readCatalog(session, from, end),
       readRecognitionPaths(session, from, end),
       readRecognitionPaths(session, previous, from),
+      readSignUpWatch(session, now).catch(() => null),
     ]);
   const sum = (c: typeof range) => (typeof c === "object" && c ? summarizeAiCosts(c) : null);
   const limits = getAiBudgetEnv();
@@ -225,6 +255,11 @@ export async function adminAi(session: AdminSession, days: AdminRange, now = new
       typeof budget === "object" && budget
         ? budgetUse(budget, { daily: limits.dailyUsdMicro, monthly: limits.monthlyUsdMicro })
         : budget,
+    /** What one person may use of the total per UTC day (null: no limit), and the most one did today (null: unknown). */
+    person: {
+      limit: limits.personDailyUsdMicro,
+      most: typeof watch === "object" && watch ? watch.ai_person_day : null,
+    },
     /** Null: not configured, or the cache's database step is not taken yet. */
     cache: typeof cache === "object" && cache ? summarizeRecognitionCache(cache) : null,
     /** Null: not configured, or the label-text step (Sprint S) is not taken yet. */

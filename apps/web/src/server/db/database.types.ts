@@ -72,6 +72,7 @@ export type Database = {
           estimate_usd_micro: number;
           id: string;
           task: string;
+          user_id: string | null;
         };
         ComputedFields: never;
         Insert: {
@@ -79,12 +80,14 @@ export type Database = {
           estimate_usd_micro: number;
           id?: string;
           task: string;
+          user_id?: string | null;
         };
         Update: {
           at?: string;
           estimate_usd_micro?: number;
           id?: string;
           task?: string;
+          user_id?: string | null;
         };
         Relationships: [];
       };
@@ -3512,6 +3515,7 @@ export type Database = {
         Args: { p_from: string; p_now?: string; p_to: string };
         Returns: Json;
       };
+      admin_sign_up_watch: { Args: { p_now?: string }; Returns: Json };
       admin_unpublish_bottle_art: { Args: { p_art: string }; Returns: boolean };
       admin_unpublish_catalog_label: {
         Args: { p_actor: string; p_label: string };
@@ -3625,6 +3629,17 @@ export type Database = {
       ai_budget_hold: {
         Args: { p_daily: number; p_estimate: number; p_monthly: number; p_task: string };
         Returns: string;
+      };
+      ai_budget_hold_for: {
+        Args: {
+          p_daily: number;
+          p_estimate: number;
+          p_monthly: number;
+          p_person_daily: number;
+          p_task: string;
+          p_user: string;
+        };
+        Returns: Json;
       };
       ai_consent_after_restore: {
         Args: Record<PropertyKey, never>;
@@ -4240,6 +4255,14 @@ export type Database = {
           output: Json;
         }[];
       };
+      sign_in_budget: {
+        Args: { p_email: string; p_source: string; p_step: string };
+        Returns: {
+          allowed: boolean;
+          retry_after: number;
+        }[];
+      };
+      sign_in_purge: { Args: Record<PropertyKey, never>; Returns: Json };
       sommelier_purge_expired: { Args: Record<PropertyKey, never>; Returns: number };
       sommelier_record_exchange: {
         Args: {

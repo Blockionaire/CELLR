@@ -118,7 +118,7 @@ export function servicesFor(ctx: RequestContext) {
   const limiter = createRateLimiter(createRateLimitRepository(ctx.userId));
   // The one AI provider of this request, bound to its verified person: no call is made for them without a current
   // consent for its purpose, checked fresh before every attempt (server/ai/consent.ts, migration 0082).
-  const llm = getLlmProvider(aiConsentCheck(ctx.db, ctx.userId));
+  const llm = getLlmProvider(aiConsentCheck(ctx.db, ctx.userId), ctx.userId);
   const writer = verifiedCellarWrites(ctx);
   // the database functions only the server calls, always as this request's verified person (0078)
   const calls = serverCalls(ctx.userId);

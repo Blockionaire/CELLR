@@ -2,15 +2,15 @@ import "server-only";
 import { isOnVercel } from "@/server/env";
 
 /**
- * Who is guessing, for the PIN's per-source budget (migration 0083): the caller's address as the platform saw it, or
+ * Who is asking, for the per-visitor budgets of the PIN (migration 0083) and of sign-in codes (migration 0092): the caller's address as the platform saw it, or
  * null where the server cannot know it.
  *
  * Only on Vercel (`isOnVercel`: `VERCEL` is "1", set by the platform at run time), and only from `x-vercel-forwarded-for`: Vercel's
  * edge sets it to the address of the client that connected to it, and documents that it overwrites the forwarded
  * headers a client sends, to prevent spoofing. `x-forwarded-for` is not used: a proxy in front of Vercel may rewrite it,
  * and `x-real-ip` is not used: that Vercel replaces a client's own value is not documented. Off Vercel (a local server,
- * the end-to-end tests) every such header is whatever the client sent, so none is trusted: null, and only the global
- * budget applies.
+ * the end-to-end tests) every such header is whatever the client sent, so none is trusted: null, and only the budgets
+ * that do not depend on the visitor apply (the PIN's global one, a code's per address).
  *
  * The address is reduced to what one caller cannot vary at will: an IPv4 address whole, an IPv6 address to its /64
  * (one connection usually holds a whole /64). On Vercel without a usable header, every such request shares one
