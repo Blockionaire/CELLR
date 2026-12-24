@@ -19,6 +19,7 @@ import { Glow } from "../../ui/glow";
 import { Icon } from "../../ui/icon";
 import { ListRow } from "../../ui/list-row";
 import { Loading } from "../../ui/loading";
+import { Press } from "../../ui/press";
 import { Reveal } from "../../ui/reveal";
 import { Screen } from "../../ui/screen";
 import { Section } from "../../ui/section";
@@ -438,17 +439,17 @@ function Tonight({
           </View>
         </View>
         <View style={styles.heroActions}>
-          <Pressable
+          <Press
             accessibilityHint={t("mobile.home.tonightHint")}
             accessibilityRole="button"
             onPress={view}
-            style={({ pressed }) => [styles.gold, pressed ? styles.pressedPill : null]}
+            style={styles.gold}
           >
             <Text style={styles.goldLabel} variant="small" weight="semibold">
               {t("home.pickView")}
             </Text>
             <Icon name="chevron.right" size={12} tint={GOLD_INK} weight="semibold" />
-          </Pressable>
+          </Press>
           {picks.length > 1 ? (
             <Pressable
               accessibilityHint={t("home.pickOtherLabel")}
@@ -607,12 +608,12 @@ function ShelfCard({
 }) {
   const styles = useStyles();
   return (
-    <Pressable
+    <Press
       accessibilityHint={t("mobile.home.wineHint")}
       accessibilityLabel={[item.wineName, wineLine(item)].join(", ")}
       accessibilityRole="button"
       onPress={onPress}
-      style={({ pressed }) => [styles.card, pressed ? styles.pressedCard : null]}
+      style={styles.card}
     >
       <View style={styles.cardShadow}>
         <WinePicture
@@ -634,7 +635,7 @@ function ShelfCard({
       <Text tone="ink2" variant="small">
         {formatVintage(item.year)}
       </Text>
-    </Pressable>
+    </Press>
   );
 }
 
@@ -805,7 +806,6 @@ const useStyles = makeStyles(({ colors }) => ({
     backgroundColor: hero.gold,
   },
   goldLabel: { color: GOLD_INK },
-  pressedPill: { transform: [{ scale: 0.97 }] },
   other: { minHeight: MIN_TOUCH, justifyContent: "center" },
   otherLabel: {
     color: hero.ink,
@@ -864,7 +864,6 @@ const useStyles = makeStyles(({ colors }) => ({
 
   // a card on the shelf
   card: { width: 140, gap: 2 },
-  pressedCard: { transform: [{ scale: 0.97 }] },
   cardShadow: {
     borderRadius: 18,
     shadowColor: "rgb(60, 30, 30)",

@@ -10,10 +10,22 @@ type Message = { role: "system" | "user" | "assistant"; content: unknown };
 interface ResponsesResponse {
   output?: Array<{
     type?: string;
-    action?: { sources?: Array<{ url?: string }> };
-    content?: Array<{ type?: string; text?: string; refusal?: string }>;
+    status?: string;
+    /**
+     * A search with what it found (`sources`), or a page the model opened or looked through: its `url` is the address
+     * the model asked for, and nothing in the answer says whether that page loaded.
+     */
+    action?: { type?: string; url?: string | null; sources?: Array<{ url?: string }> };
+    content?: Array<{
+      type?: string;
+      text?: string;
+      refusal?: string;
+      annotations?: Array<{ type?: string; url?: string }>;
+    }>;
   }>;
   model?: string;
+  /** Why the answer stops early ("max_output_tokens"). */
+  incomplete_details?: { reason?: string } | null;
   usage?: {
     input_tokens?: number;
     output_tokens?: number;
@@ -29,6 +41,30 @@ interface ChatResponse {
     completion_tokens?: number;
     prompt_tokens_details?: { cached_tokens?: number };
   };
+}
+
+type OutputItem = NonNullable<ResponsesResponse["output"]>[number];
+
+/** A web call that searched and completed; one that opened a page or looked through it is none. */
+const isSearch = (o: OutputItem) =>
+  o.type === "web_search_call" && o.status === "completed" && o.action?.type === "search";
+
+/**
+ * The pages the provider itself reports: what its completed searches found (`sources`), and the search results it cites
+ * under the answer (`url_citation`). NOT the address of an `open_page` or `find_in_page`: the model chose that one, and
+ * the documentation does not say that such a call "failed" on a 404, a bot wall or a redirect, only that `status` is the
+ * status of the tool call. A page that was opened from a search result is in the list because the search found it.
+ */
+function reportedPages(output: readonly OutputItem[]): string[] {
+  const found = output.flatMap((o) => (isSearch(o) ? (o.action?.sources ?? []) : []));
+  const cited = output.flatMap((o) =>
+    o.type === "message"
+      ? (o.content ?? []).flatMap((c) =>
+          (c.annotations ?? []).filter((a) => a.type === "url_citation"),
+        )
+      : [],
+  );
+  return [...new Set([...found, ...cited].flatMap(({ url }) => (url ? [url] : [])))];
 }
 
 const toBase64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
@@ -207,11 +243,7 @@ export function createOpenAiProvider(
         );
         const items = body.output ?? [];
         usage.webSearchCalls = items.filter((o) => o.type === "web_search_call").length;
-        const consulted = items.flatMap((o) =>
-          o.type === "web_search_call"
-            ? (o.action?.sources ?? []).flatMap((s) => (s.url ? [s.url] : []))
-            : [],
-        );
+        const searched = items.some(isSearch);
         const parts = items.flatMap((o) => (o.type === "message" ? (o.content ?? []) : []));
         if (parts.some((p) => p.type === "refusal")) return fail("refused");
         // Some models can return more than one message item; the answer is the one that fits the schema (each is
@@ -223,13 +255,18 @@ export function createOpenAiProvider(
               ok: true,
               value: request.parse(JSON.parse(part.text ?? "")),
               usage,
-              consulted,
+              ...(searched ? { consulted: reportedPages(items) } : {}),
             });
           } catch {
             // try the next one
           }
         }
-        logWarn("ai_invalid_output", { task: request.task, model });
+        // "max_output_tokens" here: the answer was cut off, and paid for (raise the task's room, not the attempts)
+        logWarn("ai_invalid_output", {
+          task: request.task,
+          model,
+          cut: body.incomplete_details?.reason ?? null,
+        });
         return fail("invalid");
       }
 

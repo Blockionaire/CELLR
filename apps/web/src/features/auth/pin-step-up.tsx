@@ -3,7 +3,7 @@
 import { useMutation } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useState, type FormEvent } from "react";
-import { ERROR_MESSAGES, OtpCodeSchema, type PinStatus } from "@cellr/domain";
+import { ERROR_MESSAGES, isCompleteSignInCode, OtpCodeSchema, type PinStatus } from "@cellr/domain";
 import { api, errorMessage } from "@/lib/api";
 import { Button } from "@/ui/button";
 import { CodeField } from "@/ui/field";
@@ -48,15 +48,16 @@ export function PinStepUp({
 
   async function confirmCode(raw: string, event?: FormEvent) {
     event?.preventDefault();
+    if (confirm.isPending) return;
     const parsed = OtpCodeSchema.safeParse(raw);
-    if (!parsed.success || confirm.isPending) return;
+    if (!parsed.success) return setError(te("errors.known.otpCode"));
     setError(null);
     try {
       await confirm.mutateAsync(parsed.data);
       setCode("");
       onConfirmed();
     } catch (e) {
-      setCode("");
+      // What was typed stays, as at sign-in: if the code is longer than expected, the rest can still follow.
       setError(message(e));
     }
   }
@@ -87,13 +88,12 @@ export function PinStepUp({
           <CodeField
             label={t("stepUpCode")}
             autoFocus
-            placeholder="123456"
             error={error}
             value={code}
             onChange={(e) => {
               const value = e.target.value;
               setCode(value);
-              if (/^\d{6}$/.test(value.replace(/[\s-]+/g, ""))) void confirmCode(value);
+              if (isCompleteSignInCode(value)) void confirmCode(value);
             }}
           />
           <Button type="submit" loading={confirm.isPending}>

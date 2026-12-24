@@ -239,6 +239,7 @@ function Loaded({
   const tExtras = useTranslations("bottleExtras");
   const tMerge = useTranslations("merge");
   const tEdit = useTranslations("editWine");
+  const tInsights = useTranslations("insights");
   const tCellar = useTranslations("mobile.cellar");
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -409,10 +410,11 @@ function Loaded({
             maximumFractionDigits: 0,
           }).format(facts.delta)
         : null;
+    const label = delta ? `${tCellar("worth")} ${delta}` : tCellar("worth");
     cells.push({
       key: "worth",
       value: formatMoney(facts.worthCents, facts.worthCurrency, locale),
-      label: delta ? `${tCellar("worth")} ${delta}` : tCellar("worth"),
+      label: facts.worthSizeUnsure ? `${label}\n${tInsights("valueSizeUnknown")}` : label,
     });
   }
 
@@ -534,7 +536,7 @@ function Loaded({
           <View accessibilityLabel={t("glance")} style={styles.glance}>
             {cells.map((cell) => (
               <View
-                accessibilityLabel={`${cell.label}: ${cell.value.replace("\n", ", ")}`}
+                accessibilityLabel={`${cell.label.replace("\n", ", ")}: ${cell.value.replace("\n", ", ")}`}
                 accessible
                 key={cell.key}
                 style={styles.cell}
