@@ -43,7 +43,7 @@ export function mapDbError(error: DbError): DomainError {
   if (message === "wish_notes_differ")
     return new DomainError(
       "CONFLICT",
-      "Both wines are on your wishlist for the same year, each with a note of its own. Make the two notes the same, or clear one of them, then merge again.",
+      "Both wines are on your wishlist for the same year, and their notes are not the same. Give both wishes the same note, or clear the note on this wine's wish, then merge again.",
     );
   if (message === "already_contributed")
     return new DomainError("CONFLICT", "You already sent photos of this wine. Thank you!");

@@ -1041,7 +1041,7 @@
       "deleteAccountUnfinished": "Deleting your account isn't finished yet: part of it is done. Try again to finish it.",
       "accountDeleting": "Your account is being deleted, so nothing can be added to it right now. Finish deleting it, or try again in 15 minutes.",
       "householdClosing": "That household is being deleted, so it can't be joined.",
-      "wishNotesDiffer": "Both wines are on your wishlist for the same year, each with a note of its own. Make the two notes the same, or clear one of them, then merge again.",
+      "wishNotesDiffer": "Both wines are on your wishlist for the same year, and their notes are not the same. Give both wishes the same note, or clear the note on this wine's wish, then merge again.",
       "saveFailed": "We couldn't save that.",
       "placeExists": "You already have a place with that name.",
       "wineExists": "You already have a wine with that name from this producer.",
@@ -1964,7 +1964,7 @@
   },
   "merge": {
     "title": "Merge with another wine",
-    "body": "Choose the wine this really is. Every bottle of this wine, of all vintages, what you said about them, and its wish and stars move there. If that wine is already on the same wishlist for the same year, that wish stays and this one goes, with its note.",
+    "body": "Choose the wine this really is. Every bottle of this wine, of all vintages, what you said about them, and its wish and stars move there. If that wine is on the same wishlist for the same year too, its wish stays when this wine's wish has no note or the same note; if the notes differ, you're asked to sort them out first.",
     "searchLabel": "Find the right wine",
     "searchPlaceholder": "Producer or wine name",
     "candidates": "Wines to merge with",

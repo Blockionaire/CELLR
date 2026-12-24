@@ -190,6 +190,75 @@ begin
   perform test.rec('wished for no year on both, with different notes: refused',
     test.error_of(format('select public.merge_wines_as_user(%L, %L, %L)', test.uid(1), a, b)) = 'P0001:wish_notes_differ');
 
+  -- ---- what the refusal advises works in both cases it covers -------------------------------------------------------
+  -- "Give both wishes the same note, or clear the note on this wine's wish": the person edits the wishes (as the apps
+  -- do) and merges again. This wine = the extra (a); the other = the one that stays (b).
+  -- 1. both wishes have a note, and they differ
+  perform test.as_user(1);
+  a := test.m_wine(h, 'Extra 4'); b := test.m_wine(h, 'Right 4');
+  insert into public.wishlist_items (household_id, wine_id, year, note) values (h, a, 2014, 'four, mine');
+  perform test.as_user(2);
+  insert into public.wishlist_items (household_id, wine_id, year, note) values (h, b, 2014, 'four, theirs');
+  update public.wishlist_items set note = null where wine_id = b and year = 2014;
+  perform test.as_service();
+  perform test.rec('clearing the OTHER wine''s note does not help: this wine''s words would still go, so still refused',
+    test.error_of(format('select public.merge_wines_as_user(%L, %L, %L)', test.uid(1), a, b)) = 'P0001:wish_notes_differ');
+  perform test.as_user(2);
+  update public.wishlist_items set note = 'four, mine' where wine_id = b and year = 2014;
+  perform test.as_service();
+  perform public.merge_wines_as_user(test.uid(1), a, b);
+  perform test.su();
+  perform test.rec('both notes, different: given the same note, the merge goes through and one wish stays',
+    not exists (select 1 from public.wines where id = a)
+    and (select count(*) from public.wishlist_items where wine_id = b and year = 2014 and note = 'four, mine') = 1);
+  perform test.as_user(1);
+  a := test.m_wine(h, 'Extra 5'); b := test.m_wine(h, 'Right 5');
+  insert into public.wishlist_items (household_id, wine_id, year, note) values (h, a, 2013, 'five, mine');
+  perform test.as_user(2);
+  insert into public.wishlist_items (household_id, wine_id, year, note) values (h, b, 2013, 'five, theirs');
+  perform test.as_service();
+  perform test.rec('(refused first)',
+    test.error_of(format('select public.merge_wines_as_user(%L, %L, %L)', test.uid(1), a, b)) = 'P0001:wish_notes_differ');
+  perform test.as_user(1);
+  update public.wishlist_items set note = null where wine_id = a and year = 2013;
+  perform test.as_service();
+  perform public.merge_wines_as_user(test.uid(1), a, b);
+  perform test.su();
+  perform test.rec('both notes, different: with this wine''s note cleared, the merge goes through and the other note stays',
+    not exists (select 1 from public.wines where id = a)
+    and (select note from public.wishlist_items where wine_id = b and year = 2013) = 'five, theirs');
+  -- 2. the wish that stays has no note
+  perform test.as_user(1);
+  a := test.m_wine(h, 'Extra 6'); b := test.m_wine(h, 'Right 6');
+  insert into public.wishlist_items (household_id, wine_id, year, note) values (h, a, 2012, 'six, mine');
+  insert into public.wishlist_items (household_id, wine_id, year) values (h, b, 2012);
+  perform test.as_service();
+  perform test.rec('(refused first: the other wish has no note)',
+    test.error_of(format('select public.merge_wines_as_user(%L, %L, %L)', test.uid(1), a, b)) = 'P0001:wish_notes_differ');
+  perform test.as_user(1);
+  update public.wishlist_items set note = 'six, mine' where wine_id = b and year = 2012;
+  perform test.as_service();
+  perform public.merge_wines_as_user(test.uid(1), a, b);
+  perform test.su();
+  perform test.rec('no note on the other wish: with the note copied over, the merge goes through and the note stays',
+    not exists (select 1 from public.wines where id = a)
+    and (select note from public.wishlist_items where wine_id = b and year = 2012) = 'six, mine');
+  perform test.as_user(1);
+  a := test.m_wine(h, 'Extra 7'); b := test.m_wine(h, 'Right 7');
+  insert into public.wishlist_items (household_id, wine_id, year, note) values (h, a, 2011, 'seven, mine');
+  insert into public.wishlist_items (household_id, wine_id, year) values (h, b, 2011);
+  perform test.as_service();
+  perform test.rec('(refused first, again)',
+    test.error_of(format('select public.merge_wines_as_user(%L, %L, %L)', test.uid(1), a, b)) = 'P0001:wish_notes_differ');
+  perform test.as_user(1);
+  update public.wishlist_items set note = '' where wine_id = a and year = 2011;
+  perform test.as_service();
+  perform public.merge_wines_as_user(test.uid(1), a, b);
+  perform test.su();
+  perform test.rec('no note on the other wish: with this wine''s note cleared, the merge goes through',
+    not exists (select 1 from public.wines where id = a)
+    and (select count(*) from public.wishlist_items where wine_id = b and year = 2011) = 1);
+
   -- ---- merge_wines kept everything else -------------------------------------------------------------------------
   perform test.su();
   perform test.rec('merge_wines is still for the server only, with a pinned search path',
