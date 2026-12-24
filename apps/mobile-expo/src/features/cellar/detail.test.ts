@@ -1,4 +1,4 @@
-import type { TastingView, VintageInsightView } from "@cellr/domain";
+import { bottlePrice, type TastingView, type VintageInsightView } from "@cellr/domain";
 import { describe, expect, it } from "vitest";
 import { mineFor, spotOf, wineFacts, yearsLeftOf } from "./detail";
 import { DRINK, bottle, detail } from "./fixtures";
@@ -84,6 +84,44 @@ describe("what the wine's page shows", () => {
       delta: 0.25,
     });
     expect(wineFacts(detail(), insight({ myValueCents: 2500 })).delta).toBeNull();
+  });
+
+  it("a SEK bottle in a household that keeps euros: its own price in SEK, no worth against paid across currencies", () => {
+    const sek = bottle({ id: "b-sek", priceCents: 20000, currency: "SEK" });
+    const eur = bottle({ id: "b-eur", priceCents: 2000, currency: "EUR" });
+    // the server's mean counts the euro price only (money.ts) and names the SEK bottle
+    const mixed = detail({
+      bottles: [sek, eur],
+      averagePriceCents: 2000,
+      currency: "EUR",
+      uncounted: [{ currency: "SEK", count: 1 }],
+    });
+    const shown = bottlePrice(sek, mixed.currency, "en")!;
+    expect(shown).toContain("SEK");
+    expect(shown).not.toContain("€");
+    expect(bottlePrice(eur, mixed.currency, "en")).toBe("€20.00");
+
+    const valuedInSek = insight({
+      valuation: {
+        lowCents: 25000,
+        highCents: 35000,
+        currency: "SEK",
+        basis: "",
+        sources: [],
+        valuedAt: "2026-12-01T00:00:00Z",
+      },
+    });
+    expect(wineFacts(mixed, valuedInSek)).toMatchObject({
+      averageCents: 2000,
+      worthCents: 30000,
+      worthCurrency: "SEK",
+      delta: null,
+    });
+    // the household's own value is in its currency, so it is set against what was paid
+    expect(wineFacts(mixed, insight({ myValueCents: 2500 }))).toMatchObject({
+      worthCurrency: "EUR",
+      delta: 0.25,
+    });
   });
 
   it("the latest purchase, the scores and the added and opened days", () => {

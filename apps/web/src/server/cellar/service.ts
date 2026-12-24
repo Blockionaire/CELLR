@@ -1,6 +1,7 @@
 import "server-only";
 import {
   averagePrice,
+  splitByCurrency,
   JOURNAL_LIMIT,
   myRatingSummary,
   summarizeJournal,
@@ -311,8 +312,27 @@ export function buildTonight(
 }
 
 /**
+ * A wine's mean price in the household's `currency`, and the bottles priced in another one, left out of it (named
+ * only when there are any: a household with one currency gets exactly what it always got).
+ */
+export function pricesOf(
+  inCellar: ReadonlyArray<{ priceCents: number | null; currency: string | null }>,
+  currency: string,
+): Pick<VintageDetail, "averagePriceCents" | "currency" | "uncounted"> {
+  const known = inCellar.filter((b) => b.priceCents !== null);
+  const { counted, uncounted } = splitByCurrency(known, currency, (b) => b.currency);
+  return {
+    averagePriceCents: averagePrice(counted),
+    // As before for one currency (the household's once a price is known); amounts on the page are in it.
+    currency: known.length > 0 ? currency : null,
+    ...(uncounted.length > 0 ? { uncounted } : {}),
+  };
+}
+
+/**
  * The numbers and short lists on Home. Value counts only bottles with a recorded price, and says how many,
- * so it never pretends to know more than it does.
+ * so it never pretends to know more than it does. With the household's `currency`, only prices in it are added
+ * (money.ts) and the others are named in `uncounted`; without it, as before.
  */
 export function buildHome(
   rows: InventoryRow[],
@@ -321,16 +341,26 @@ export function buildHome(
   favoriteWineIds: ReadonlySet<string> = new Set(),
   now: Date = new Date(),
   scores: ReadonlyArray<{ vintageId: string; score: number }> = [],
+  currency?: string,
 ): HomeView {
   const cellar = aggregateInventory(rows, favoriteWineIds, scores, now);
-  const priced = rows.filter((r) => r.priceCents !== null);
+  const known = rows.filter((r) => r.priceCents !== null);
+  const { counted: priced, uncounted } =
+    currency === undefined
+      ? { counted: known, uncounted: [] }
+      : splitByCurrency(known, currency, (r) => r.currency);
   return {
     generatedAt: now.toISOString(),
     bottleCount: cellar.bottleCount,
     wineCount: new Set(rows.map((r) => r.wineId)).size,
     valueCents: priced.length > 0 ? priced.reduce((sum, r) => sum + (r.priceCents ?? 0), 0) : null,
     pricedCount: priced.length,
-    currency: priced.find((r) => r.currency)?.currency ?? null,
+    currency:
+      currency !== undefined && priced.length > 0
+        ? currency
+        : (priced.find((r) => r.currency)?.currency ?? null),
+    // Only when something was left out: a household with one currency gets exactly what it always got.
+    ...(uncounted.length > 0 ? { uncounted } : {}),
     capacity: units.reduce((sum, u) => sum + u.capacity, 0),
     used: units.reduce((sum, u) => sum + u.used, 0),
     unplaced: rows.filter((r) => r.locationId === null).length,
@@ -680,7 +710,7 @@ export function createCellarService(
 
     /** Home: the cellar at a glance. */
     async home(): Promise<HomeView> {
-      const { id } = await household();
+      const { id, currency } = await household();
       const [rows, units, opened, favorites, scores, myScores] = await Promise.all([
         inventoryRows(id),
         repo.listStorage(id),
@@ -710,6 +740,7 @@ export function createCellarService(
           new Set(favorites),
           new Date(),
           scores,
+          currency,
         ),
         myRatings: myRatingSummary(myScores),
       };
@@ -877,7 +908,7 @@ export function createCellarService(
       vintageId: string,
       options: { rate?: string | undefined } = {},
     ): Promise<VintageDetail> {
-      const { id: householdId } = await household();
+      const { id: householdId, currency } = await household();
       const [rows, favorites, tastings, backImage] = await Promise.all([
         repo.getVintage(householdId, vintageId),
         repo.listFavoriteWineIds(userId),
@@ -928,8 +959,8 @@ export function createCellarService(
         bottles: inCellar,
         opened,
         tastings: tastings.map((t) => toTastingView(t, userId)),
-        averagePriceCents: averagePrice(inCellar),
-        currency: inCellar.find((b) => b.currency)?.currency ?? null,
+        // The mean counts only prices in the household's currency; each bottle still shows its own (money.ts).
+        ...pricesOf(inCellar, currency),
       };
     },
 

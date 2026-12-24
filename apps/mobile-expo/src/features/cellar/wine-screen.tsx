@@ -1,6 +1,7 @@
 import type { PictureToken } from "./image-source";
 import {
   formatDay,
+  bottlePrice,
   formatMoney,
   formatStars,
   formatVintage,
@@ -239,6 +240,10 @@ function Loaded({
   const profile = insight.data?.ready ? (insight.data.insight?.output ?? null) : null;
   const where = placeLine(wine.region, wine.countryCode, locale);
   const money = (cents: number) => formatMoney(cents, detail.currency, locale);
+  // Prices in another currency are left out of the mean, never added in (the domain's money.ts); said in one line.
+  const uncounted = (detail.uncounted ?? [])
+    .map((u) => tCommon("uncountedPrices", { count: u.count, currency: u.currency }))
+    .join(" ");
   const day = (iso: string) => formatDay(iso, locale);
 
   const [sheet, setSheet] = useState<SheetName>(null);
@@ -381,7 +386,7 @@ function Loaded({
         : null;
     cells.push({
       key: "worth",
-      value: money(facts.worthCents),
+      value: formatMoney(facts.worthCents, facts.worthCurrency, locale),
       label: delta ? `${tCellar("worth")} ${delta}` : tCellar("worth"),
     });
   }
@@ -643,7 +648,8 @@ function Loaded({
                     const text = spot
                       ? t("spot", { row: spot.row, col: spot.col })
                       : t("notPlaced");
-                    const price = bottle.priceCents === null ? null : money(bottle.priceCents);
+                    // Its own price, in the currency it was entered in.
+                    const price = bottlePrice(bottle, detail.currency, locale);
                     const known = extrasLine(extrasOf(bottle.id), tExtras as never, day);
                     return (
                       <View key={bottle.id} style={styles.bottle}>
@@ -693,6 +699,11 @@ function Loaded({
                   ],
                 ]}
               />
+              {uncounted ? (
+                <Text tone="ink2" variant="small">
+                  {uncounted}
+                </Text>
+              ) : null}
               <Button
                 accessibilityHint={tEdit("applyAll", { count: facts.count })}
                 icon="pencil"

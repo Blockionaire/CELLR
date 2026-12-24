@@ -13,7 +13,8 @@
     "loading": "Laden",
     "skipToContent": "Naar de inhoud",
     "oneFewer": "Eén minder",
-    "oneMore": "Eén meer"
+    "oneMore": "Eén meer",
+    "uncountedPrices": "{count, plural, one {# fles met een prijs in {currency} telt niet mee.} other {# flessen met een prijs in {currency} tellen niet mee.}}"
   },
   "nav": {
     "label": "Hoofdmenu",
@@ -914,7 +915,7 @@
     "addHouseholdTitle": "Nog een huishouden",
     "householdNameLabel": "Naam van het huishouden",
     "currencyLabel": "Valuta",
-    "currencyHint": "Gebruikt voor de prijzen van flessen die je vanaf nu toevoegt. Prijzen die al zijn ingevuld houden hun eigen valuta.",
+    "currencyHint": "Bij wijzigen wordt niets omgerekend. Flesprijzen houden de valuta waarin ze zijn ingevoerd, en totalen tellen alleen bedragen in deze valuta. Je eigen waarden en prijzen op je verlanglijst worden erin getoond.",
     "saveHousehold": "Huishouden opslaan",
     "householdSaved": "Huishouden bijgewerkt.",
     "deleteHousehold": "Huishouden verwijderen…",
@@ -1306,6 +1307,7 @@
     "purchaseSection": "Wat je betaalde",
     "applyAll": "Geldt voor alle {count, plural, one {# fles} other {# flessen}} in je kelder.",
     "pricesDiffer": "De prijzen verschillen. Laat dit leeg om ze te houden.",
+    "priceOtherCurrency": "De prijs is in {currency}. Laat dit leeg om hem te houden; een prijs die je hier invult, is in {household}.",
     "priceLabel": "Prijs per fles ({symbol})",
     "dateLabel": "Aankoopdatum",
     "shopLabel": "Gekocht bij",
@@ -2059,6 +2061,7 @@
       "cellar": "{name} deelt de kelder niet met jou."
     },
     "statRatings": "Beoordelingen",
+    "ratingsWord": "{count, plural, one {beoordeling} other {beoordelingen}}",
     "statAverage": "Gemiddeld",
     "statBottles": "Flessen",
     "tasteTitle": "Hun smaak",

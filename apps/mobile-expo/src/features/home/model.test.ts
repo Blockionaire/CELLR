@@ -20,6 +20,7 @@ import {
   type Translate,
 } from "./copy";
 import { homeModel, needsAttention, partOfDay, RECENTLY_ADDED_MAX, TO_OPEN_MAX } from "./model";
+import { uncountedLine } from "../insights/copy";
 
 /** The real catalogue, failing on any missing or broken message, as the phone would show it. */
 function translator(locale: Locale): Translate {
@@ -196,6 +197,18 @@ describe("Home's words, in English and Dutch from the real catalogue", () => {
     expect(figures(nl, view({ bottleCount: 1, wineCount: 1, valueCents: null }), "nl")).toBe(
       "1 fles · 1 wijn",
     );
+  });
+
+  it("says which prices are not in what was paid: never added across currencies", () => {
+    const mixed = view({ uncounted: [{ currency: "SEK", count: 2 }] });
+    expect(figures(en, mixed, "en")).toBe(
+      "12 bottles · 5 wines · €340 paid · 2 bottles priced in SEK are not included.",
+    );
+    expect(uncountedLine(nl, [{ currency: "GBP", count: 1 }])).toBe(
+      "1 fles met een prijs in GBP telt niet mee.",
+    );
+    expect(uncountedLine(en, [])).toBeNull();
+    expect(uncountedLine(en, undefined)).toBeNull();
   });
 
   it("says why tonight's bottle, when a reminder is and when a bottle was opened", () => {

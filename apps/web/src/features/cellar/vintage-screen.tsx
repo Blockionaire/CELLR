@@ -5,8 +5,11 @@ import { useLocale, useTranslations } from "next-intl";
 import { SourcesSection, useWineSources } from "@/features/sources/sources-section";
 import { RatingsPanel } from "@/features/wine-ratings/ratings-panel";
 import { useState, ViewTransition, type ReactNode } from "react";
+import { uncountedLine } from "@/lib/uncounted";
 import {
   currentValueCents,
+  currentValueCurrency,
+  formatMoney,
   formatVintage,
   historyEvents,
   groupBottlesByPlace,
@@ -21,6 +24,7 @@ import {
   type ImageRef,
   type TastingView,
   type VintageDetail,
+  worthAgainstPaid,
 } from "@cellr/domain";
 import { BulkBar } from "./bulk-bottles";
 import { BottleExtrasSheet } from "@/features/insights/bottle-extras-sheet";
@@ -33,7 +37,7 @@ import { Button, buttonStyles } from "@/ui/button";
 import { cn } from "@/ui/cn";
 import { ChevronRightIcon, PlusIcon, StarIcon } from "@/ui/icons";
 import { BarButton, BarIcon, MoveIcon } from "./action-bar";
-import { BottleSpot, useDay, useMoney } from "./bottle-bits";
+import { BottleSpot, useBottlePrice, useDay, useMoney } from "./bottle-bits";
 import { WhereSheet } from "./where-sheet";
 import { DrinkSheet } from "./drink-sheet";
 import { ValueSheet } from "./value-sheet";
@@ -117,6 +121,7 @@ export function VintageScreen({
   const tTypes = useTranslations("wineTypes");
   const tPhoto = useTranslations("photo");
   const tInsights = useTranslations("insights");
+  const tCommon = useTranslations("common");
   const locale = useLocale();
   const { data: detail } = useVintage(initial.vintageId, initial);
   const [sheet, setSheet] = useState<SheetName>(() =>
@@ -147,6 +152,8 @@ export function VintageScreen({
   const insight = useInsight(initial.vintageId);
   const wineSources = useWineSources(initial.wine.id, sourcesPanel);
   const money = useMoney(detail.currency ?? currency);
+  // A bottle's own price keeps the currency it was entered in; the mean and the totals are in the household's.
+  const priceOf = useBottlePrice(detail.currency ?? currency);
   const day = useDay();
 
   const { wine } = detail;
@@ -202,12 +209,14 @@ export function VintageScreen({
   const rateTarget = detail.opened.find((b) => mine(b.id) === null) ?? detail.opened[0] ?? null;
 
   // Real numbers only: what the household owns, where, what it paid, and (when known) what it is worth now.
+  // The worth in the currency it was made in; set against what was paid only in the same one (money.ts).
   const worthCents = insight.data?.ready ? currentValueCents(insight.data) : null;
+  const worthCurrency = insight.data?.ready ? currentValueCurrency(insight.data) : null;
   const averageCents = detail.averagePriceCents;
-  const delta =
-    worthCents !== null && averageCents !== null && averageCents > 0
-      ? (worthCents - averageCents) / averageCents
-      : null;
+  const delta = worthAgainstPaid(
+    { cents: worthCents, currency: worthCurrency },
+    { cents: averageCents, currency: detail.currency ?? currency },
+  );
   const located = whereSummary(detail.bottles);
   // Exactly where: one bottle's own spot, or for several the places and how many spots (never one spot for all).
   const placeValue =
@@ -300,7 +309,7 @@ export function VintageScreen({
           data-testid="worth-trigger"
           className={TILE_BUTTON}
         >
-          <span className={TILE_VALUE}>{money(worthCents)}</span>
+          <span className={TILE_VALUE}>{formatMoney(worthCents, worthCurrency, locale)}</span>
           <span className="sr-only">{tValue("show")}</span>
         </button>
       ),
@@ -621,9 +630,7 @@ export function VintageScreen({
                           </span>
                           <span className="flex items-center gap-3">
                             {b.priceCents !== null && (
-                              <span className="text-small text-ink-2 tnum">
-                                {money(b.priceCents)}
-                              </span>
+                              <span className="text-small text-ink-2 tnum">{priceOf(b)}</span>
                             )}
                             {extras.data?.ready && (
                               <Button
@@ -658,6 +665,12 @@ export function VintageScreen({
                     [t("latestPurchase"), latestPurchase ? day(latestPurchase) : t("notRecorded")],
                   ]}
                 />
+                {/* Prices in another currency are left out of the mean, never added in (money.ts). */}
+                {uncountedLine(detail.uncounted, tCommon) && (
+                  <p data-testid="vintage-uncounted" className="mt-2 text-caption text-ink-3">
+                    {uncountedLine(detail.uncounted, tCommon)}
+                  </p>
+                )}
               </div>
             </>
           ) : (

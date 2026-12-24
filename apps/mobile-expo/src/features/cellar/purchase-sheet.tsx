@@ -42,7 +42,8 @@ export function PurchaseSheet({
   const locale = useLocale();
   const errorMessage = useErrorText();
   const { bottles } = detail;
-  const [form] = useState(() => purchaseForm(bottles));
+  // A shared price is offered only in the household's currency, the one an edited price is saved in (money.ts).
+  const [form] = useState(() => purchaseForm(bottles, detail.currency ?? currency));
   const [draft, setDraft] = useState(form.draft);
   const [problem, setProblem] = useState<{ field: "price" | "date" | null; text: string } | null>(
     null,
@@ -92,7 +93,16 @@ export function PurchaseSheet({
       <Field
         autoComplete="off"
         error={problem?.field === "price" ? problem.text : null}
-        hint={form.pricesDiffer ? t("pricesDiffer") : null}
+        hint={
+          form.otherCurrency !== null
+            ? t("priceOtherCurrency", {
+                currency: form.otherCurrency,
+                household: detail.currency ?? currency,
+              })
+            : form.pricesDiffer
+              ? t("pricesDiffer")
+              : null
+        }
         inputMode="decimal"
         keyboardType="decimal-pad"
         label={t("priceLabel", { symbol: currencySymbol(detail.currency ?? currency, locale) })}
