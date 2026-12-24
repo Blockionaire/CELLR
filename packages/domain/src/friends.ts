@@ -59,6 +59,25 @@ export interface FriendsView {
 export const SendRequestSchema = z.object({ userId: z.uuid() });
 export const RespondSchema = z.object({ accept: z.boolean() });
 
+/**
+ * What to call someone: the name they gave, else their account name, else the friend code they were just found by,
+ * else `someone` (another person's code is never shown otherwise).
+ */
+export const personName = (
+  p: Pick<PersonCard, "displayName" | "handle" | "friendCode">,
+  someone: string,
+): string => p.displayName?.trim() || (p.handle ? `@${p.handle}` : p.friendCode || someone);
+
+/** The colour of someone's monogram, as a hue in degrees: it follows the person (their id), the same everywhere. */
+export function personHue(userId: string): number {
+  let hash = 0;
+  for (const ch of userId) hash = (hash * 31 + ch.charCodeAt(0)) % 360;
+  return hash;
+}
+
+/** "ABCD2345" → "ABCD 2345": easier to read out loud. */
+export const spacedCode = (code: string): string => `${code.slice(0, 4)} ${code.slice(4)}`;
+
 // ---- Sharing ----------------------------------------------------------------------------------------------
 
 export const SHARE_ITEMS = ["ratings", "taste", "cellar"] as const;
@@ -92,6 +111,14 @@ export const SaveSharingSchema = z.object({
   }),
 });
 export type SaveSharing = z.infer<typeof SaveSharingSchema>;
+
+/** Whether two choices share the same: the picked friends count only where "chosen" is on, in any order. */
+export const sameSharing = (a: SharingView, b: SharingView): boolean =>
+  SHARE_ITEMS.every(
+    (i) =>
+      a.modes[i] === b.modes[i] &&
+      (a.modes[i] !== "chosen" || [...a.picks[i]].sort().join() === [...b.picks[i]].sort().join()),
+  );
 
 // ---- What a friend shares -----------------------------------------------------------------------------
 
@@ -187,12 +214,24 @@ export function tasteHeadline(taste: FriendTaste): {
   return { favouriteType, leanings: [...new Set(leanings)] };
 }
 
+/** Whether a friend's wine matches what was typed in the filter: any of its words or its year. */
+export function matchesFriendFilter(q: string, ...parts: Array<string | null | number>): boolean {
+  const needle = q.trim().toLowerCase();
+  return !needle || parts.some((p) => p !== null && String(p).toLowerCase().includes(needle));
+}
+
 // ---- Recommending a wine to friends ------------------------------------------------------------------
+
+/** At most this many friends in one request, and this many recommendations an hour (the database's own limit, 0016). */
+export const RECOMMEND_FRIENDS_MAX = 50;
+export const RECOMMENDATIONS_PER_HOUR = 40;
 
 export const RecommendSchema = z.object({
   vintageId: z.uuid(),
-  friendIds: z.array(z.uuid()).min(1, "Choose a friend.").max(50),
+  friendIds: z.array(z.uuid()).min(1, "Choose a friend.").max(RECOMMEND_FRIENDS_MAX),
   note: z.string().trim().max(500).default(""),
+  /** One per submission: a server that knows it delivers a submission to each friend once, however often it is sent. */
+  key: z.uuid().optional(),
 });
 export type Recommend = z.infer<typeof RecommendSchema>;
 
@@ -217,4 +256,74 @@ export interface RecommendationsView {
   ready: boolean;
   items: Recommendation[];
   unseen: number;
+}
+
+// ---- What is waiting, for Home ---------------------------------------------------------------------------
+
+/**
+ * What friends are waiting on, or have sent, for Home. One list, so nothing hides behind something else:
+ * requests that need an answer come first (actionable), then wines recommended and not seen yet (informational).
+ * A new kind (for instance a request to rate a wine, once that exists) is one more variant here.
+ */
+export type FriendActivityItem =
+  | {
+      kind: "invite";
+      key: string;
+      actionable: true;
+      from: PersonCard;
+      friendshipId: string;
+      since: string;
+    }
+  | {
+      kind: "recommendation";
+      key: string;
+      actionable: false;
+      from: PersonCard;
+      recommendationId: string;
+      wine: string;
+      since: string;
+    };
+
+export interface FriendActivity {
+  items: FriendActivityItem[];
+  /** People waiting for an answer. */
+  requests: number;
+  /** Recommendations not seen yet. */
+  recommendations: number;
+}
+
+export function buildFriendActivity(
+  friends: Pick<FriendsView, "ready" | "incoming"> | undefined,
+  recommendations: Pick<RecommendationsView, "ready" | "items"> | undefined,
+): FriendActivity {
+  const invites: FriendActivityItem[] =
+    friends?.ready === false
+      ? []
+      : (friends?.incoming ?? [])
+          .filter((f) => f.status === "pending" && f.direction === "incoming")
+          .map((f) => ({
+            kind: "invite" as const,
+            key: `invite:${f.friendshipId}`,
+            actionable: true as const,
+            from: f,
+            friendshipId: f.friendshipId,
+            since: f.since,
+          }))
+          .sort((a, b) => b.since.localeCompare(a.since));
+  const recs: FriendActivityItem[] =
+    recommendations?.ready === false
+      ? []
+      : (recommendations?.items ?? [])
+          .filter((r) => r.seenAt === null && r.savedAt === null)
+          .map((r) => ({
+            kind: "recommendation" as const,
+            key: `rec:${r.id}`,
+            actionable: false as const,
+            from: r.from,
+            recommendationId: r.id,
+            wine: [r.producer, r.wine, r.year ?? null].filter(Boolean).join(" "),
+            since: r.createdAt,
+          }))
+          .sort((a, b) => b.since.localeCompare(a.since));
+  return { items: [...invites, ...recs], requests: invites.length, recommendations: recs.length };
 }

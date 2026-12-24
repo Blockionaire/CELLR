@@ -37,7 +37,9 @@ import {
   valuationUserMessage,
 } from "@/server/ai/prompts/valuation";
 import type { ActiveHousehold } from "@/server/cellar/types";
+import type { AiSpendClaims, AiSpendKey } from "@/server/privileged/ai-spend-claims";
 import type { InsightsRepository } from "./types";
+import { createWaitingRoom } from "./waiters";
 
 export interface InsightsDeps {
   repo: InsightsRepository;
@@ -78,9 +80,14 @@ export interface InsightsDeps {
     generatedAt: string;
   }) => Promise<boolean>;
   /**
-   * Says a shareable vintage is being researched in this language now; false when another request said so moments
-   * ago (its profile is then waited for instead of paying for the same research). Missing or failing = research as
-   * before.
+   * The claim that is taken before anything is paid for, whatever the wine: one request per household, vintage and
+   * kind (migration 0087). Without an answer from it nothing is spent.
+   */
+  spendClaims: AiSpendClaims;
+  /**
+   * Says a shareable vintage is being researched in this language now; not `mine` when another household's request
+   * said so moments ago (its profile is then waited for instead of paying for the same research). Failing = nothing
+   * is spent.
    */
   claimShared?: (
     vintageId: string,
@@ -96,14 +103,22 @@ export interface InsightsDeps {
 }
 
 /**
- * How long a request waits for another request's research of the same vintage before it researches itself: as long
- * as one research call may take (its timeout), checked every two seconds. A request stops waiting at once when the
- * profile is there or when the other request gave its claim back; it never waits for ever.
+ * How long a request waits for the answer another request is paying for, checked every two seconds. Each check also asks
+ * the database twice, so this many seconds of sleep are about 50 in all: the person hears "being looked up" before a
+ * phone that gives up after 60 s would have cut it off. It stops waiting at once when the answer is there or when the
+ * other request gave its claim back; it never waits for ever, and it never pays because its wait ran out. Only a few
+ * requests wait for one answer at a time (./waiters.ts).
  */
-export const SHARED_WAIT = { everyMs: 2_000, forMs: 60_000 } as const;
+export const CLAIM_WAIT = { everyMs: 2_000, forMs: 44_000 } as const;
 
 /** How long one call to the model may take. With web search it is one attempt; without, there may be one repair. */
 export const PAID_CALL_MS = { research: 60_000, plain: 40_000, valuation: 60_000 } as const;
+
+/**
+ * What is kept free at the end of a claim, for writing the answer down. No paid call is started that could still be
+ * running then, so a claim never expires (and changes hands) while its holder is paying.
+ */
+export const CLAIM_RESERVE_MS = 30_000;
 
 const STATUS: Record<
   AiErrorKind,
@@ -121,6 +136,27 @@ const STATUS: Record<
 
 /** The person has not agreed to send this wine's facts to the AI (server/ai/consent.ts): nothing is sent or spent. */
 const consentRequired = () => new DomainError("CONSENT_REQUIRED");
+
+/**
+ * Someone else's request is still paying for this very answer. The person can look again; nothing was spent. Not a
+ * CONFLICT: the clients read that one as "looked up already". The app knows this by its sentence (`errors.known.beingAsked`)
+ * and goes on reading the stored answer (apps/mobile-expo/src/features/cellar/insight-ask.ts).
+ */
+const BEING_ASKED = "This is already being looked up. Look again in a minute.";
+const beingAsked = () => new DomainError("AI_UNAVAILABLE", BEING_ASKED, { retryable: true });
+const aiAway = () => new DomainError("AI_UNAVAILABLE", undefined, { retryable: true });
+/** A claim that cannot be asked: nothing is spent. What the claim itself says about it (not yours, not ready) stays. */
+const claimRefused = (error: unknown): never => {
+  throw error instanceof DomainError ? error : aiAway();
+};
+
+/** The lookup was made and paid for, and found nothing that may be shown. Nothing is stored. */
+const NO_PRICE = "No price with a trustworthy source was found.";
+const isNoPrice = (error: unknown): error is DomainError =>
+  error instanceof DomainError && error.message === NO_PRICE;
+
+/** One for every service of this process: each request builds a service of its own. */
+const waitingRoom = createWaitingRoom();
 
 const NOT_READY =
   "This needs one more database step before it works. Everything else is fine. See docs/SETUP.md, “Updating the database”.";
@@ -167,6 +203,66 @@ export function createInsightsService(deps: InsightsDeps) {
       currency,
       ...history,
     } satisfies VintageInsightView;
+  }
+
+  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+
+  /**
+   * THE ONLY WAY TO PAY for a profile or a valuation. Takes the claim, then asks `arrived` (what is stored is read
+   * again: another request may have written it since the first look), and only then runs `pay`, which gets the time it
+   * has left. The claim is given back whatever happens.
+   *
+   * A request that does not get the claim never pays, also not when the other one fails: it waits for that one's
+   * answer and then either has it, or says so and leaves asking again to the person. So a burst of requests costs one
+   * call, whatever comes of that call. A claim that cannot be asked means the same: nothing is spent.
+   *
+   * Only a few wait; the next one hears at once that it is being looked up. The wait ends as soon as it has no more
+   * use: the answer is there, the other request ended, the wine or the membership is gone, or the claim can no longer
+   * be asked about (then the answer may still come, and the person can look again).
+   */
+  async function payOnce(
+    key: AiSpendKey,
+    arrived: () => Promise<boolean>,
+    pay: (leftMs: () => number) => Promise<void>,
+  ): Promise<void> {
+    // From before the claim was asked, so the time it is counted to have left is never more than it really has.
+    const asked = now().getTime();
+    const claim = await deps.spendClaims.claim(key).catch(claimRefused);
+    if (claim.token === null) {
+      const waiter = waitingRoom.enter(key);
+      if (!waiter) throw beingAsked();
+      try {
+        for (let waited = 0; waited < CLAIM_WAIT.forMs; waited += CLAIM_WAIT.everyMs) {
+          await sleep(CLAIM_WAIT.everyMs);
+          if (waiter.outcome) throw waiter.outcome;
+          // In this order: an answer is written before its claim is given back, so once the claim is gone the answer
+          // is there to be read, or is not coming.
+          const running = await deps.spendClaims.running(key).catch((error: unknown) => {
+            // The wine or the membership is gone, or the database step is not taken: that is the answer.
+            if (error instanceof DomainError && !error.retryable) throw error;
+            return "unknown" as const;
+          });
+          if (await arrived()) return;
+          if (running === "unknown") throw beingAsked();
+          // It may have ended between the look at `outcome` and the question.
+          if (!running) throw waiter.outcome ?? aiAway();
+        }
+        throw beingAsked();
+      } finally {
+        waiter.leave();
+      }
+    }
+    const until = asked + claim.seconds * 1_000 - CLAIM_RESERVE_MS;
+    try {
+      if (await arrived()) return;
+      await pay(() => until - now().getTime());
+    } catch (error) {
+      // Paid for, with nothing to store: only from here can whoever waits know it. Before the claim is given back.
+      if (isNoPrice(error)) waitingRoom.tell(key, error);
+      throw error;
+    } finally {
+      await deps.spendClaims.release(key, claim.token).catch(() => {});
+    }
   }
 
   return {
@@ -238,23 +334,33 @@ export function createInsightsService(deps: InsightsDeps) {
       // language, that still meets the bar. A failed or missing lookup only means "not shared": research as before.
       const language = profileLanguage(await deps.locale());
       const wine = { year: detail.year, countryCode: detail.wine.countryCode };
-      const shared = await deps.repo.getShared(vintageId, language).catch(() => null);
-      const sharedProfile = shared?.profile ? reusableInsight(shared.profile.output, wine) : null;
-      if (shared?.profile && sharedProfile) {
-        const output =
-          stored && upgrade === "fill"
-            ? mergeInsight(stored, sharedProfile)
-            : { ...sharedProfile, value: stored?.value ?? null };
+      /**
+       * Keeps the shared profile for this household, if there is a good one. `eligible`: whether this vintage's
+       * profile can be shared at all; null when that could not be read just now.
+       */
+      const takeShared = async (): Promise<{ taken: boolean; eligible: boolean | null }> => {
+        const shared = await deps.repo
+          .getShared(vintageId, language)
+          .catch(() => "failed" as const);
+        if (shared === "failed") return { taken: false, eligible: null };
+        const profile = shared?.profile ? reusableInsight(shared.profile.output, wine) : null;
+        if (!shared?.profile || !profile)
+          return { taken: false, eligible: shared?.eligible === true };
         const saved = await deps.repo.saveInsight(id, vintageId, {
-          output,
+          output:
+            stored && upgrade === "fill"
+              ? mergeInsight(stored, profile)
+              : { ...profile, value: stored?.value ?? null },
           model: shared.profile.model,
           generatedAt: shared.profile.generatedAt,
           cacheResult: "hit",
         });
         if (!saved) throw new DomainError("INTERNAL", NOT_READY);
-        return view(id, currency, vintageId);
-      }
-      const shareable = shared?.eligible === true;
+        return { taken: true, eligible: true };
+      };
+      const shared = await takeShared();
+      if (shared.taken) return view(id, currency, vintageId);
+      const shareable = shared.eligible === true;
 
       if (!deps.llm)
         throw new DomainError("AI_UNAVAILABLE", "Wine profiles aren't switched on yet.", {
@@ -263,57 +369,59 @@ export function createInsightsService(deps: InsightsDeps) {
       // Before a claim is taken or anything spent: what already exists (above) needs no consent, a new profile does.
       if (deps.llm.mayUse && !(await deps.llm.mayUse("wine_insight"))) throw consentRequired();
 
-      // Two households asking for the same uncached vintage at the same moment: the first researches, the others
-      // wait for that profile instead of paying for the same research. Only for a wine whose profile can be shared.
-      // A waiting request goes ahead as soon as the claim is given back (the first one failed, or was refused by
-      // its rate limit) or, at the latest, after one research timeout; then it is the one that researches, and the
-      // rest keep waiting for it. Whatever happens next, a claim this request took is given back (see `finally`).
-      // The token is the proof of holding the claim: only a request with a token gives a claim back. A request that
-      // goes ahead WITHOUT one (the claim could not be asked, or its wait ran out) never touches another's claim.
-      let token: string | null = null;
-      if (shareable && deps.claimShared) {
-        // A claim that cannot be asked is never a reason not to research: go ahead, holding nothing.
-        const claim = () =>
-          deps.claimShared!(vintageId, language).catch(() => ({ mine: true, token: null }));
-        let answer = await claim();
-        const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
-        for (
-          let waited = 0;
-          !answer.mine && waited < SHARED_WAIT.forMs;
-          waited += SHARED_WAIT.everyMs
-        ) {
-          await sleep(SHARED_WAIT.everyMs);
-          const again = await deps.repo.getShared(vintageId, language).catch(() => null);
-          const ready = again?.profile ? reusableInsight(again.profile.output, wine) : null;
-          if (again?.profile && ready) {
-            const saved = await deps.repo.saveInsight(id, vintageId, {
-              output:
-                stored && upgrade === "fill"
-                  ? mergeInsight(stored, ready)
-                  : { ...ready, value: stored?.value ?? null },
-              model: again.profile.model,
-              generatedAt: again.profile.generatedAt,
-              cacheResult: "hit",
-            });
-            if (!saved) throw new DomainError("INTERNAL", NOT_READY);
-            return view(id, currency, vintageId);
+      // One request per household pays for this wine's profile (`payOnce`). The household keeps one profile per
+      // vintage, so another language is no other purchase.
+      await payOnce(
+        { householdId: id, vintageId, kind: "profile" },
+        // Written since the first look: a profile that is current now, or simply another one than was there.
+        async () => {
+          const found = await deps.repo.getInsight(id, vintageId);
+          if (found === null) throw new DomainError("INTERNAL", NOT_READY); // nowhere to keep it: do not pay
+          const fresh = found.row;
+          if (!fresh?.output) return false;
+          return (
+            profileUpgrade(fresh.output, fresh.generatedAt, now()) === "none" ||
+            fresh.generatedAt !== row?.generatedAt
+          );
+        },
+        async (leftMs) => {
+          // Not known whether it can be shared: the claim is asked all the same (the database then says so itself).
+          if (shared.eligible === false || !deps.claimShared) return research(leftMs);
+          // And one household at a time for a wine whose profile can be shared: the first researches, the others wait
+          // for that profile instead of paying for the same research. A waiting household takes the claim as soon as it
+          // is given back (the first one failed, or was refused by its rate limit); then it is the one that
+          // researches, and the rest keep waiting for it. A household whose wait runs out pays nothing. The token is
+          // the proof of holding the claim: only a request with a token gives a claim back.
+          const claim = () => deps.claimShared!(vintageId, language).catch(claimRefused);
+          let answer = await claim();
+          for (let waited = 0; !answer.mine; waited += CLAIM_WAIT.everyMs) {
+            if (waited >= CLAIM_WAIT.forMs) throw beingAsked();
+            await sleep(CLAIM_WAIT.everyMs);
+            if ((await takeShared()).taken) return;
+            answer = await claim();
           }
-          answer = await claim();
-        }
-        token = answer.mine ? answer.token : null;
-      }
-      try {
-        return await research();
-      } finally {
-        if (token !== null && deps.releaseShared)
-          await deps.releaseShared(vintageId, language, token).catch(() => {});
-      }
+          const token = answer.token;
+          try {
+            // Looked at again with the claim in hand: the last holder may have published between the look and the claim.
+            if ((await takeShared()).taken) return;
+            await research(leftMs);
+          } finally {
+            if (token !== null && deps.releaseShared)
+              await deps.releaseShared(vintageId, language, token).catch(() => {});
+          }
+        },
+      );
+      return view(id, currency, vintageId);
 
-      async function research(): Promise<VintageInsightView> {
+      async function research(leftMs: () => number): Promise<void> {
+        if (leftMs() < PAID_CALL_MS.research) throw beingAsked();
         await deps.spend();
 
-        const ask = (research: boolean) =>
-          deps.llm!.generateObject({
+        const ask = (research: boolean) => {
+          const timeoutMs = research ? PAID_CALL_MS.research : PAID_CALL_MS.plain;
+          // never a paid call that could outlive the claim it is made under
+          if (leftMs() < timeoutMs) throw aiAway();
+          return deps.llm!.generateObject({
             task: "wine_insight",
             model: "chat",
             system: INSIGHT_SYSTEM,
@@ -336,11 +444,13 @@ export function createInsightsService(deps: InsightsDeps) {
             jsonSchema: INSIGHT_SCHEMA,
             parse: parseInsight,
             maxOutputTokens: 1200,
-            timeoutMs: research ? PAID_CALL_MS.research : PAID_CALL_MS.plain,
+            timeoutMs,
+            timeLeftMs: leftMs,
             temperature: 0.2,
             // One bounded research call per profile: it must search (at most twice) before it answers.
             ...(research ? { webSearch: true, maxSearches: 2, requireSearch: true } : {}),
           });
+        };
         const record = async (r: Awaited<ReturnType<typeof ask>>) => {
           if (sentNothing(r)) return;
           await deps
@@ -422,7 +532,6 @@ export function createInsightsService(deps: InsightsDeps) {
           };
           if (Object.keys(patch).length > 0) await deps.fillWine(w.id, patch).catch(() => {});
         }
-        return view(id, currency, vintageId);
       }
     },
 
@@ -438,54 +547,76 @@ export function createInsightsService(deps: InsightsDeps) {
           retryable: false,
         });
       if (deps.llm.mayUse && !(await deps.llm.mayUse("wine_valuation"))) throw consentRequired();
-      const history = await deps.repo.listValuations(id, vintageId);
-      if (history === null) throw new DomainError("INTERNAL", NOT_READY);
-      const next = nextValuationAt(history.at(-1)?.valuedAt ?? null, now());
-      // No sentence of its own: the clients read the wine again, which says from which day it can be (nextValuationAt).
-      if (next) throw new DomainError("CONFLICT");
-      await (deps.spendValuation ?? deps.spend)();
-
+      const llm = deps.llm;
+      /** Until when the last looked-up value stands (null: a new one may be looked up), read afresh. */
+      const standsUntil = async () => {
+        const history = await deps.repo.listValuations(id, vintageId);
+        if (history === null) throw new DomainError("INTERNAL", NOT_READY);
+        return nextValuationAt(history.at(-1)?.valuedAt ?? null, now());
+      };
+      // Only for a value that IS stored, never for one that is still being looked up (`beingAsked`). No sentence of its
+      // own: the clients read the wine again, which says from which day it can be (nextValuationAt).
+      if (await standsUntil()) throw new DomainError("CONFLICT");
       const locale = await deps.locale();
-      const result = await deps.llm.generateObject({
-        task: "wine_valuation",
-        model: "chat",
-        system: VALUATION_SYSTEM,
-        user: valuationUserMessage({
-          producer: detail.wine.producer,
-          wine: detail.wine.name,
-          year: detail.year,
-          region: detail.wine.region,
-          country: detail.wine.countryCode,
-          currency,
-          language: locale === "nl" ? "Dutch" : "English",
-        }),
-        schemaName: "wine_valuation",
-        jsonSchema: VALUATION_SCHEMA,
-        parse: parseValuation,
-        maxOutputTokens: 700,
-        timeoutMs: PAID_CALL_MS.valuation,
-        temperature: 0,
-        webSearch: true,
-        maxSearches: 4,
-      });
-      if (!sentNothing(result))
-        await deps
-          .recordUsage({
-            householdId: id,
-            task: "wine_valuation",
-            status: result.ok ? "ok" : STATUS[result.kind],
-            usage: result.usage,
-          })
-          .catch(() => {});
-      if (!result.ok && result.kind === "consent") throw consentRequired();
-      if (!result.ok) throw new DomainError("AI_UNAVAILABLE", undefined, { retryable: true });
-      const valuation = checkValuation(result.value, currency, result.consulted ?? [], detail.year);
-      if (!valuation)
-        throw new DomainError("NOT_FOUND", "No price with a trustworthy source was found.");
-      // as with a profile: a lookup that cannot be kept (its database step missing) is said so, not shown as kept
-      if (!(await deps.repo.addValuation(id, vintageId, valuation, result.usage.model)))
-        throw new DomainError("INTERNAL", NOT_READY);
+      // One request per household pays for it; whoever asked at the same moment gets the value it found.
+      await payOnce(
+        { householdId: id, vintageId, kind: "value" },
+        async () => (await standsUntil()) !== null,
+        lookUp,
+      );
       return view(id, currency, vintageId);
+
+      async function lookUp(leftMs: () => number): Promise<void> {
+        if (leftMs() < PAID_CALL_MS.valuation) throw beingAsked();
+        await (deps.spendValuation ?? deps.spend)();
+        // the allowance took time too: never a paid call that could outlive its claim
+        if (leftMs() < PAID_CALL_MS.valuation) throw aiAway();
+
+        const result = await llm.generateObject({
+          task: "wine_valuation",
+          model: "chat",
+          system: VALUATION_SYSTEM,
+          user: valuationUserMessage({
+            producer: detail.wine.producer,
+            wine: detail.wine.name,
+            year: detail.year,
+            region: detail.wine.region,
+            country: detail.wine.countryCode,
+            currency,
+            language: locale === "nl" ? "Dutch" : "English",
+          }),
+          schemaName: "wine_valuation",
+          jsonSchema: VALUATION_SCHEMA,
+          parse: parseValuation,
+          maxOutputTokens: 700,
+          timeoutMs: PAID_CALL_MS.valuation,
+          timeLeftMs: leftMs,
+          temperature: 0,
+          webSearch: true,
+          maxSearches: 4,
+        });
+        if (!sentNothing(result))
+          await deps
+            .recordUsage({
+              householdId: id,
+              task: "wine_valuation",
+              status: result.ok ? "ok" : STATUS[result.kind],
+              usage: result.usage,
+            })
+            .catch(() => {});
+        if (!result.ok && result.kind === "consent") throw consentRequired();
+        if (!result.ok) throw new DomainError("AI_UNAVAILABLE", undefined, { retryable: true });
+        const valuation = checkValuation(
+          result.value,
+          currency,
+          result.consulted ?? [],
+          detail.year,
+        );
+        if (!valuation) throw new DomainError("NOT_FOUND", NO_PRICE);
+        // as with a profile: a lookup that cannot be kept (its database step missing) is said so, not shown as kept
+        if (!(await deps.repo.addValuation(id, vintageId, valuation, result.usage.model)))
+          throw new DomainError("INTERNAL", NOT_READY);
+      }
     },
 
     /** Your own idea of what a bottle is worth now (null clears it). */

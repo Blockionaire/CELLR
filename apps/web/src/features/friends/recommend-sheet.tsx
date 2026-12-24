@@ -31,6 +31,10 @@ export function SendIcon({ size = 22 }: { size?: number }) {
   );
 }
 
+/** Older Safari has no randomUUID: then it is sent without a key, as before. */
+const newKey = () =>
+  typeof crypto.randomUUID === "function" ? { key: crypto.randomUUID() } : undefined;
+
 /**
  * The round "recommend to a friend" button on a wine's page, with its sheet. Shown only once there is a friend
  * to recommend it to.
@@ -52,6 +56,8 @@ export function RecommendButton({
   const [open, setOpen] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
   const [note, setNote] = useState("");
+  // One key for as long as the sheet is open: pressed again after a failure, whoever already has it gets no second one.
+  const [key, setKey] = useState(newKey);
 
   if (!friends?.ready || friends.friends.length === 0) return null;
 
@@ -59,6 +65,7 @@ export function RecommendButton({
     setOpen(false);
     setPicked([]);
     setNote("");
+    setKey(newKey);
   };
   const toggle = (id: string) =>
     setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
@@ -110,7 +117,7 @@ export function RecommendButton({
             disabled={picked.length === 0}
             loading={send.isPending}
             onClick={() =>
-              send.mutate({ vintageId, friendIds: picked, note }, { onSuccess: close })
+              send.mutate({ vintageId, friendIds: picked, note, ...key }, { onSuccess: close })
             }
           >
             {picked.length === 0

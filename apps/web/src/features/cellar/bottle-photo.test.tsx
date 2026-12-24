@@ -47,7 +47,7 @@ describe("withdrawing, on the wine's page", () => {
     expect(html).toContain("Your bottle photos of this wine are deleted");
     expect(html).toContain("The 10 points you earned for them go back too.");
     expect(html).toContain(
-      "A bottle picture CELLR has already published is a separate thing and stays.",
+      "A bottle picture CELLR has already published is a separate thing and stays, until you delete your account: then a picture made from your photos is taken down too.",
     );
     expect(html).toContain("Withdraw and delete");
     expect(html).toContain("Keep my photos");

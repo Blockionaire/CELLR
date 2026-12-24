@@ -18,6 +18,7 @@ export function Sheet({
   title,
   subtitle,
   onClose,
+  locked = false,
   children,
   footer,
 }: {
@@ -25,6 +26,8 @@ export function Sheet({
   title: string;
   subtitle?: string;
   onClose: () => void;
+  /** Something was sent and its outcome is told here: closing waits for it (the button, the swipe and the gesture). */
+  locked?: boolean;
   children: ReactNode;
   /** Pinned under the scrolling content: the sheet's main button. */
   footer?: ReactNode;
@@ -32,10 +35,13 @@ export function Sheet({
   const styles = useStyles();
   const reduced = useReducedMotion();
   const t = useTranslations("common");
+  const close = () => {
+    if (!locked) onClose();
+  };
   return (
     <Modal
       animationType={reduced ? "none" : "slide"}
-      onRequestClose={onClose}
+      onRequestClose={close}
       presentationStyle="pageSheet"
       visible={open}
     >
@@ -54,9 +60,11 @@ export function Sheet({
             <Pressable
               accessibilityLabel={t("close")}
               accessibilityRole="button"
+              accessibilityState={{ disabled: locked }}
+              disabled={locked}
               hitSlop={8}
-              onPress={onClose}
-              style={({ pressed }) => [styles.close, pressed ? styles.pressed : null]}
+              onPress={close}
+              style={({ pressed }) => [styles.close, pressed || locked ? styles.pressed : null]}
             >
               <Icon color="ink2" name="xmark" size={16} weight="semibold" />
             </Pressable>

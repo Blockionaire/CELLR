@@ -11,6 +11,7 @@ import { useLargeTitle, useStackHeader } from "../../../ui/header";
 export default function PlacesLayout() {
   const shell = useTranslations("mobile.shell");
   const t = useTranslations("mobile.places");
+  const racks = useTranslations("racks");
   const large = useLargeTitle();
   const header = useStackHeader();
   const scope = usePlacesScope();
@@ -19,7 +20,7 @@ export default function PlacesLayout() {
       <Stack.Screen name="index" options={{ ...large, title: shell("places") }} />
       <Stack.Screen name="[id]" options={{ title: "" }} />
       <Stack.Screen name="new" options={{ title: t("new.title") }} />
-      <Stack.Screen name="edit" options={{ title: t("edit.title") }} />
+      <Stack.Screen name="edit" options={{ title: racks("manageTitle") }} />
       <Stack.Screen name="move" options={{ title: t("move.title") }} />
     </Stack>
   );

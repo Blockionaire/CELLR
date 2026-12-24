@@ -6,6 +6,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 import {
   formatVintage,
+  matchesFriendFilter,
   placeLine,
   tasteHeadline,
   type FriendCellarWine,
@@ -13,6 +14,7 @@ import {
   type FriendRating,
   type FriendTaste,
   type FriendView,
+  type PersonCard,
   type ShareItem,
 } from "@cellr/domain";
 import { ConfirmSheet } from "@/features/account/confirm-sheet";
@@ -27,6 +29,7 @@ import { Segmented } from "@/ui/segmented";
 import { Stars } from "@/ui/stars";
 import { useFriend, useRemoveFriend } from "./hooks";
 import { Card, personName, PersonAvatar } from "./person";
+import { SafetyButton } from "./safety";
 
 const SCALES = ["body", "tannin", "sweetness", "acidity"] as const;
 const TAB_LABEL = { taste: "tabTaste", ratings: "tabRatings", cellar: "tabCellar" } as const;
@@ -93,16 +96,21 @@ export function FriendScreen({ initial }: { initial: FriendView }) {
         ) : tab === "taste" ? (
           <TasteTab taste={data.taste} />
         ) : tab === "ratings" ? (
-          <RatingsTab ratings={data.ratings ?? []} />
+          <RatingsTab ratings={data.ratings ?? []} person={data.person} />
         ) : (
           <CellarTab wines={data.cellar?.wines ?? []} racks={data.cellar?.racks ?? []} />
         )}
       </div>
 
-      <div className="mt-4 flex justify-center">
+      <div className="mt-4 flex flex-wrap justify-center gap-2">
         <Button variant="ghost" size="sm" onClick={() => setConfirming(true)}>
           {t("unfriend")}
         </Button>
+        <SafetyButton
+          person={data.person}
+          report={{ kind: "person", id: data.person.userId }}
+          onBlocked={() => router.push("/friends")}
+        />
       </div>
       <ConfirmSheet
         open={confirming}
@@ -304,17 +312,14 @@ function TasteTab({ taste }: { taste: FriendTaste | null }) {
   );
 }
 
-const matches = (q: string, ...parts: Array<string | null | number>) => {
-  const needle = q.trim().toLowerCase();
-  return !needle || parts.some((p) => p !== null && String(p).toLowerCase().includes(needle));
-};
-
-function RatingsTab({ ratings }: { ratings: FriendRating[] }) {
+function RatingsTab({ ratings, person }: { ratings: FriendRating[]; person: PersonCard }) {
   const t = useTranslations("friends");
+  const router = useRouter();
   const locale = useLocale();
   const [q, setQ] = useState("");
   const shown = useMemo(
-    () => ratings.filter((r) => matches(q, r.producer, r.wine, r.year, r.region, r.note)),
+    () =>
+      ratings.filter((r) => matchesFriendFilter(q, r.producer, r.wine, r.year, r.region, r.note)),
     [ratings, q],
   );
   if (ratings.length === 0) return <NotShared text={t("ratingsEmpty")} />;
@@ -379,9 +384,18 @@ function RatingsTab({ ratings }: { ratings: FriendRating[] }) {
                 </ul>
               )}
               {r.note && (
-                <p className="mt-3 whitespace-pre-wrap rounded-[16px] bg-raised px-4 py-3 text-body text-ink">
-                  {r.note}
-                </p>
+                <>
+                  <p className="mt-3 whitespace-pre-wrap rounded-[16px] bg-raised px-4 py-3 text-body text-ink">
+                    {r.note}
+                  </p>
+                  <div className="mt-1 flex justify-end">
+                    <SafetyButton
+                      person={person}
+                      report={{ kind: "note", id: r.id }}
+                      onBlocked={() => router.push("/friends")}
+                    />
+                  </div>
+                </>
               )}
             </li>
           );
@@ -398,7 +412,7 @@ function CellarTab({ wines, racks }: { wines: FriendCellarWine[]; racks: FriendR
   const [view, setView] = useState<"list" | "racks">("list");
   const [q, setQ] = useState("");
   const shown = useMemo(
-    () => wines.filter((w) => matches(q, w.producer, w.wine, w.year, w.region)),
+    () => wines.filter((w) => matchesFriendFilter(q, w.producer, w.wine, w.year, w.region)),
     [wines, q],
   );
   const placed = racks.filter((r) => r.rows > 0 && r.cols > 0);

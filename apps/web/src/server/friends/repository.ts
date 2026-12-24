@@ -34,10 +34,10 @@ export const codeTyped = (query: string) =>
     .replace(/[^a-z0-9]/g, "")
     .toUpperCase();
 
-/** Reads as the person; a friend request is sent by the server as them (0078). */
+/** Reads as the person; a friend request (0078) and a recommendation with a key (0086) are sent by the server as them. */
 export function createFriendsRepository(
   db: Db,
-  calls: Pick<ServerCalls, "sendFriendRequest">,
+  calls: Pick<ServerCalls, "sendFriendRequest" | "recommendWineOnce">,
 ): FriendsRepository {
   return {
     // A person's own friend code is theirs alone (0078): read through my_profile, never from the table.
@@ -219,14 +219,24 @@ export function createFriendsRepository(
       return (data as FriendRack[] | null) ?? null;
     },
 
-    async recommend(friendId, vintageId, note) {
+    async recommend(friendId, vintageId, note, key) {
+      if (key) {
+        const once = await calls.recommendWineOnce({
+          p_friend: friendId,
+          p_vintage: vintageId,
+          p_note: note,
+          p_key: key,
+        });
+        if (!once.error) return once.data as { id: string; repeated: boolean };
+        if (!notReady(once.error)) throw mapDbError(once.error);
+      }
       const { data, error } = await db.rpc("recommend_wine", {
         p_friend: friendId,
         p_vintage: vintageId,
         p_note: note,
       });
       if (error) throw mapDbError(error);
-      return data;
+      return { id: data, repeated: false };
     },
 
     async recommendations() {

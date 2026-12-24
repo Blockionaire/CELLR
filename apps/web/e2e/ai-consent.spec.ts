@@ -150,9 +150,31 @@ test.describe("AI consent", () => {
       mimeType: "image/jpeg",
       buffer: await makeJpeg(page, { ...size, words: "Consent" }),
     });
+    // Each step is waited for by its own sign, not all of them within one expectation's 5 s: from the tap to the button
+    // are four rounds of requests, one after the other (the add, the lists read again, the stored profile, then asking
+    // for one, in which the AI is asked twice). On a slow runner those together took 5 s.
+    const PROFILE = /\/api\/v1\/cellar\/([0-9a-f-]{36})\/insight$/;
+    const asks: string[] = [];
+    page.on("request", (r) => {
+      if (r.method() === "POST" && PROFILE.test(r.url())) asks.push(r.url());
+    });
+    const answered = page.waitForResponse(
+      (r) => r.request().method() === "POST" && PROFILE.test(r.url()),
+    );
     await page.getByRole("button", { name: /^Add 1 bottle/ }).click();
+    await expect(page.getByRole("heading", { name: "Added to your cellar." })).toBeVisible();
+    const refused = await answered;
+    expect(refused.status()).toBe(503);
+    // the claim is given back before the answer, so asking again does not have to wait for it
+    expect(
+      await sql("select kind from private.ai_spend_claims where vintage_id = $1", [
+        PROFILE.exec(refused.url())![1],
+      ]),
+    ).toEqual([]);
     const added = page.getByTestId("added-profile");
     await expect(added.getByTestId("added-profile-ask")).toBeVisible();
+    // one request asked for it: a second one would have waited for the first one's claim
+    expect(asks).toHaveLength(1);
 
     await withdrawBehind(email, "wine");
     await added.getByTestId("added-profile-ask").click();

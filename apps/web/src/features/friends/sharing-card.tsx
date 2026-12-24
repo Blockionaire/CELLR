@@ -5,6 +5,7 @@ import { useState } from "react";
 import {
   DEFAULT_SHARING,
   SHARE_ITEMS,
+  sameSharing,
   type FriendEntry,
   type ShareItem,
   type ShareMode,
@@ -21,13 +22,6 @@ const EMPTY: SharingView = {
   picks: { ratings: [], taste: [], cellar: [] },
 };
 
-const same = (a: SharingView, b: SharingView) =>
-  SHARE_ITEMS.every(
-    (i) =>
-      a.modes[i] === b.modes[i] &&
-      (a.modes[i] !== "chosen" || [...a.picks[i]].sort().join() === [...b.picks[i]].sort().join()),
-  );
-
 /** For each of ratings, taste profile and cellar: all my friends, nobody, or the friends I tick. */
 export function SharingCard({
   initial,
@@ -43,7 +37,7 @@ export function SharingCard({
   const save = useSaveSharing();
   const [draft, setDraft] = useState<SharingView | null>(null);
   const view = draft ?? saved;
-  const dirty = draft !== null && !same(draft, saved);
+  const dirty = draft !== null && !sameSharing(draft, saved);
 
   const setMode = (item: ShareItem, mode: ShareMode) =>
     setDraft({ ...view, modes: { ...view.modes, [item]: mode } });
