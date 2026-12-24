@@ -1,12 +1,21 @@
 import { useState, type ReactElement, type ReactNode } from "react";
-import { Animated, View, type RefreshControlProps } from "react-native";
+import {
+  Animated,
+  View,
+  type HostInstance,
+  type RefreshControlProps,
+  type ScrollViewInstance,
+} from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { useStage } from "../../ui/bottle";
 import { Screen } from "../../ui/screen";
 import { makeStyles } from "../../ui/theme";
-import { useLifted, type RackDrag } from "./drag";
+import { useDragView, useLifted, type RackDrag } from "./drag";
 import { SPOT } from "./drag-model";
 import { FlatBottle } from "./spot-map";
+
+const setLayer = (drag: RackDrag, view: HostInstance | null) => drag.setLayer(view);
+const setPage = (drag: RackDrag, view: ScrollViewInstance | null) => drag.setPage(view);
 
 /**
  * A page a bottle is dragged on: the usual screen, with the root the gesture handler needs, the scrolling a drag drives
@@ -26,16 +35,18 @@ export function DragPage({
 }) {
   const styles = useStyles();
   const held = useLifted(drag)?.held ?? false;
+  const layer = useDragView(drag, setLayer);
+  const page = useDragView(drag, setPage);
   return (
     <GestureHandlerRootView style={styles.fill}>
-      <View collapsable={false} ref={drag.setLayer} style={styles.fill}>
+      <View collapsable={false} ref={layer} style={styles.fill}>
         <Screen
           edges={[]}
           refreshControl={refreshControl}
           scroller={{
-            ref: drag.setPage,
+            ref: page,
             onScroll: (e) => drag.pageScrolled(e.nativeEvent.contentOffset.y),
-            onContentSizeChange: drag.pageSized,
+            onContentSizeChange: (width, height) => drag.pageSized(width, height),
             scrollEnabled: !held,
             scrollEventThrottle: 1,
           }}

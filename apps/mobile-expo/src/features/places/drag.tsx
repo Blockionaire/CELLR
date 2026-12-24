@@ -1,6 +1,6 @@
 import type { PlacedBottle, RackUnit, RackView } from "@cellr/domain";
 import * as Haptics from "expo-haptics";
-import { useMemo, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useMemo, useSyncExternalStore, type ReactNode } from "react";
 import {
   Animated,
   ScrollView,
@@ -445,6 +445,24 @@ const nothingLifted = () => null;
 export const useLifted = (drag: RackDrag | undefined): Lifted | null =>
   useSyncExternalStore(drag?.subscribe ?? noDrag, drag?.shown ?? nothingLifted);
 
+/**
+ * A stable `ref` for one of the drag's views: attached once, not again with every render (a rack attached again counts
+ * as drawn afresh, at its left edge).
+ */
+export const useDragView = <V,>(
+  drag: RackDrag | undefined,
+  set: (drag: RackDrag, view: V | null) => void,
+): ((view: V | null) => void) =>
+  useCallback(
+    (view: V | null) => {
+      if (drag) set(drag, view);
+    },
+    [drag, set],
+  );
+const setGrid = (drag: RackDrag, view: HostInstance | null) => drag.setGrid(view);
+const setRackFrame = (drag: RackDrag, view: HostInstance | null) => drag.setRackFrame(view);
+const setRack = (drag: RackDrag, view: ScrollViewInstance | null) => drag.setRack(view);
+
 /** The sideways scroll of a wide place. Still while a bottle is held; the drag scrolls it at its edges. */
 export function RackScroll({
   children,
@@ -458,6 +476,8 @@ export function RackScroll({
   label: string;
 }) {
   const held = useLifted(drag)?.held ?? false;
+  const frame = useDragView(drag, setRackFrame);
+  const rack = useDragView(drag, setRack);
   if (!drag)
     return (
       <ScrollView
@@ -470,14 +490,14 @@ export function RackScroll({
       </ScrollView>
     );
   return (
-    <View collapsable={false} ref={drag.setRackFrame}>
+    <View collapsable={false} ref={frame}>
       <ScrollView
         accessibilityLabel={label}
         contentContainerStyle={contentStyle}
         horizontal
-        onContentSizeChange={drag.rackSized}
+        onContentSizeChange={(width) => drag.rackSized(width)}
         onScroll={(e) => drag.rackScrolled(e.nativeEvent.contentOffset.x)}
-        ref={drag.setRack}
+        ref={rack}
         scrollEnabled={!held}
         scrollEventThrottle={1}
         showsHorizontalScrollIndicator
@@ -515,6 +535,7 @@ function HeldGrid({
   drag: RackDrag;
   unit: RackUnit;
 }) {
+  const grid = useDragView(drag, setGrid);
   const hold = usePanGesture({
     runOnJS: true,
     maxPointers: 1,
@@ -527,7 +548,7 @@ function HeldGrid({
   });
   return (
     <GestureDetector gesture={hold}>
-      <View collapsable={false} ref={drag.setGrid}>
+      <View collapsable={false} ref={grid}>
         {children}
         <DragMarks drag={drag} unit={unit} />
       </View>
