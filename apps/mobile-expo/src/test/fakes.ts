@@ -4,6 +4,7 @@ import type { SecureStorage } from "../auth/token-store";
 import type { TokenSet } from "../auth/tokens";
 import { createPhotoFileRegistry, type PhotoFileSystem } from "../scan/photo-files";
 import { createInsightAsks } from "../features/cellar/insight-asks";
+import { createBatchStore } from "../scan/batch";
 import { createScanStore } from "../scan/store";
 import type { WipeParts } from "../wipe";
 
@@ -84,7 +85,7 @@ export const contentOf = (uri: string) => new TextEncoder().encode(`jpeg bytes o
 /** A device's files, in memory: the photo files the camera wrote, and the two module folders. */
 export function fakeFiles(initial: string[] = []) {
   const files = new Set(initial);
-  const failing: { delete?: boolean; read?: boolean } = {};
+  const failing: { delete?: boolean; read?: boolean; list?: boolean } = {};
   const fs: PhotoFileSystem = {
     async readFile(uri) {
       if (failing.read || !files.has(uri)) throw new Error(`cannot read ${uri}`);
@@ -99,6 +100,10 @@ export function fakeFiles(initial: string[] = []) {
       for (const uri of [...files])
         if (uri.includes("/ImagePicker/") || uri.includes("/ImageManipulator/")) files.delete(uri);
     },
+    listPhotoFiles() {
+      if (failing.list) throw new Error("folder list failed");
+      return [...files].filter((uri) => /\.(jpe?g|png|heic|heif)$/i.test(uri));
+    },
   };
   return { files, failing, fs };
 }
@@ -112,6 +117,7 @@ export function fakeWipeParts(queryClient: QueryClient) {
   const parts: WipeParts = {
     queryClient,
     scans: createScanStore(),
+    batches: createBatchStore(),
     photoFiles,
     imageCache,
     unsureWithdrawals,

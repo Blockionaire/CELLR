@@ -1,4 +1,4 @@
-import type { ScanResult } from "@cellr/domain";
+import type { ImageSide, ScanResult } from "@cellr/domain";
 import type { ApiClient } from "./client";
 import { encodeMultipart, type MultipartBody, type MultipartPart } from "./multipart";
 
@@ -8,8 +8,9 @@ import { encodeMultipart, type MultipartBody, type MultipartPart } from "./multi
  * wines and the catalogue against it (ScanResult, @cellr/domain). The photo is always kept, also when the reading
  * fails.
  *
- * No scan session (`sessionId`) is started: one photo, one answer, as the web's single scan does. Only the photo
- * crosses: the server cleans its metadata, checks that it is a JPEG and sizes it (IMAGE_LIMITS).
+ * A single scan starts no scan session: one photo, one answer, as the web's single scan does. A photo of a batch
+ * (scan/batch.ts) carries its batch (`sessionId`, POST /scan-sessions) and its own id in it (`sessionItem`, the uuid
+ * the client made for the photo), as the web's batch does. Only the photo crosses: the server cleans its metadata, checks that it is a JPEG and sizes it (IMAGE_LIMITS).
  *
  * The body is built as bytes from the files' contents (api/multipart.ts), not as a FormData of `{ uri }` parts: the
  * `fetch` Expo SDK 58 installs refuses those.
@@ -28,10 +29,19 @@ export interface LocalPhoto {
 /** Reads a file's bytes (scan/photo-files.ts, through the device's file system). */
 export type ReadFile = (uri: string) => Promise<Uint8Array>;
 
-export async function scanBody(
+/** Which batch a photo belongs to, and its own id in it (both uuids). */
+export interface ScanSessionRef {
+  sessionId: string;
+  sessionItem: string;
+}
+
+/** The multipart body of one label photo: for `POST /scans`, and for `POST /images` (api/photos.ts). */
+export async function photoBody(
   photo: LocalPhoto,
   read: ReadFile,
+  side: ImageSide,
   random?: () => number,
+  session?: ScanSessionRef | null,
 ): Promise<MultipartBody> {
   const parts: MultipartPart[] = [
     { name: "photo", filename: "label.jpg", type: "image/jpeg", bytes: await read(photo.uri) },
@@ -43,9 +53,22 @@ export async function scanBody(
       type: "image/jpeg",
       bytes: await read(photo.thumbUri),
     });
-  parts.push({ name: "side", value: "front" });
+  parts.push({ name: "side", value: side });
+  if (session) {
+    parts.push({ name: "sessionId", value: session.sessionId });
+    parts.push({ name: "sessionItem", value: session.sessionItem });
+  }
+
   return encodeMultipart(parts, random);
 }
+
+/** A scan is always of the front label. */
+export const scanBody = (
+  photo: LocalPhoto,
+  read: ReadFile,
+  random?: () => number,
+  session?: ScanSessionRef | null,
+): Promise<MultipartBody> => photoBody(photo, read, "front", random, session);
 
 /**
  * Reads the files and uploads them. The session generation is taken BEFORE the first file is read, and the request
@@ -57,10 +80,15 @@ export async function scanLabel(
   api: ApiClient,
   photo: LocalPhoto,
   read: ReadFile,
-  options: { signal?: AbortSignal; beforeSend?: () => void; household?: string | null } = {},
+  options: {
+    signal?: AbortSignal;
+    beforeSend?: () => void;
+    household?: string | null;
+    session?: ScanSessionRef | null;
+  } = {},
 ): Promise<ScanResult> {
   const generation = api.generation();
-  const body = await scanBody(photo, read);
+  const body = await scanBody(photo, read, undefined, options.session);
   options.beforeSend?.();
   return api.postMultipart<ScanResult>("/scans", body, {
     generation,

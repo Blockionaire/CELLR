@@ -61,6 +61,10 @@ describe("what is checked before anything is sent", () => {
     expect(check).toEqual({ ok: true, value: { name: "Thuis", currency: "EUR" } });
     expect(CreateHouseholdSchema.safeParse(check.ok && check.value).success).toBe(true);
     expect(checkHouseholdName("")).toEqual({ ok: false, key: "householdName" });
+    expect(checkHouseholdName("Hemma", "SEK")).toEqual({
+      ok: true,
+      value: { name: "Hemma", currency: "SEK" },
+    });
   });
 
   it("an invite code however it was typed; a short one in the domain's words", () => {

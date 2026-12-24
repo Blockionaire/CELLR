@@ -1,6 +1,6 @@
 import type { VintageInsightView } from "@cellr/domain";
 import { fetchInsight } from "../../api/cellar";
-import { ApiError, type ApiClient } from "../../api/client";
+import { ApiError, householdChanged, type ApiClient } from "../../api/client";
 import { askProfile, askValue } from "../../api/insight";
 import { createWrite, mayHaveHappened, sessionGone } from "../../api/write-runner";
 import { SignedOutError } from "../../auth/tokens";
@@ -16,9 +16,10 @@ import type { AskLinks } from "./insight-asks";
  * - The app's one consent gate (scan/consent-gate.ts, the purpose `wine`) is asked right before, every time, with the
  *   consent as it is now. "needed", or the server's own CONSENT_REQUIRED: `consent`, and the page asks the person.
  *   A withdrawal tapped after the gate said yes stops it too, right before every send (as scan/flow.ts does).
- * - An AI call can take longer than the app waits for one answer (REQUEST_TIMEOUT_MS). The server goes on and keeps
- *   what it writes, so after an answer that did not come the STORED one is read (`GET`, never an AI call) for a while
- *   (`waiting`) before the person is offered to ask again.
+ * - The app waits for the server's own answer for as long as one AI call takes (PAID_ASK_TIMEOUT_MS, api/insight.ts);
+ *   when it takes long the page says that it may be left (`waiting`). An ask can still take longer, or be cut off. The
+ *   server goes on and keeps what it writes, so after an answer that did not come the STORED one is read (`GET`, never
+ *   an AI call) for a while, still `waiting`, before the person is offered to ask again.
  * - When no answer came in the end, or none could be read, it is UNCLEAR whether it worked. A tap then first reads the
  *   stored answer once more: when it is there it is shown, and when it cannot be read nothing is sent either.
  * - It belongs to the session, person and household it began in; when one of them changed nothing is sent, kept or
@@ -32,7 +33,7 @@ export type AskState =
   | { step: "idle" }
   /** The consent is read, or the ask is on its way. */
   | { step: "asking" }
-  /** No answer came in time: reading whether the server kept one. */
+  /** It takes long: the server is still on it, or no answer came and the app reads whether the server kept one. */
   | { step: "waiting" }
   /** The person has not allowed this (any more): nothing was sent. */
   | { step: "consent" }
@@ -53,9 +54,13 @@ export interface InsightAsk {
 /**
  * How long, and how often, the stored answer is read after an ask without an answer: as long as the server may still
  * be working on it (server/insights/service.ts: a profile waits up to 60 s for another household's research, then
- * researches for up to 60 s and may write one without search in 40 s; a value takes up to 60 s).
+ * researches for up to 60 s and may write one without search in 40 s, twice when it must be repaired; a value takes up
+ * to 60 s). After an answer that did not come in time, PAID_ASK_TIMEOUT_MS of that has passed already.
  */
 export const ASK_WAIT = { everyMs: 6_000, forMs: { profile: 150_000, value: 60_000 } } as const;
+
+/** An ask that has no answer after this long shows `waiting`: that it takes a while, and that the page may be left. */
+export const ASK_SLOW_MS = 15_000;
 
 /** Changes when a new answer of this kind was stored. */
 export const markOf = (kind: AskKind, view: VintageInsightView | undefined): string | null =>
@@ -79,6 +84,16 @@ export function askProblem(kind: AskKind, error: unknown): "noPrice" | "lookedUp
 }
 
 type Failed = Extract<AskState, { step: "failed" }>;
+
+/**
+ * Whether the notice of a failed ask offers to ask again. Not when it may have worked (looking again is free, asking
+ * again may not be); not for "no trustworthy price", which was paid for and would most likely be the same answer, nor
+ * for a price that was looked up already; and not when the active household changed: the person first looks where they
+ * are.
+ */
+export const offersAgain = (kind: AskKind, { error, uncertain }: Failed): boolean =>
+  !uncertain && askProblem(kind, error) === null && !householdChanged(error);
+
 const IDLE: AskState = { step: "idle" };
 
 /** A withdrawal was tapped after the gate said yes: nothing was sent. */
@@ -99,12 +114,20 @@ export function createInsightAsk(options: {
   /** Every other answer it makes out of date: the profile sets the drinking window (refreshAfterChange). */
   refresh: () => Promise<void>;
   sleep?: (ms: number) => Promise<void>;
+  /** Runs `work` after `ms`, unless the returned function is called first (injectable, as `sleep`). */
+  later?: (work: () => void, ms: number) => () => void;
   /** Its place among the asks under way (insight-asks.ts). */
   links: AskLinks;
 }): InsightAsk {
   const { kind, api, gate, userId, vintageId, shown, keep, refresh, links } = options;
   const stillHere = () => links.current() && options.stillHere();
   const sleep = options.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const later =
+    options.later ??
+    ((work: () => void, ms: number) => {
+      const timer = setTimeout(work, ms);
+      return () => clearTimeout(timer);
+    });
   const send = kind === "profile" ? askProfile : askValue;
   let state: AskState = IDLE;
   /** The ask of before that may have worked, until an answer is there. */
@@ -199,6 +222,9 @@ export function createInsightAsk(options: {
     if (consent === "needed") return set({ step: "consent" });
 
     let failure: unknown = null;
+    const inTime = later(() => {
+      if (mine() && state.step === "asking") set({ step: "waiting" });
+    }, ASK_SLOW_MS);
     const outcome = await write.run(() =>
       send(api, vintageId, {
         generation,
@@ -211,6 +237,7 @@ export function createInsightAsk(options: {
         throw error;
       }),
     );
+    inTime();
     if (outcome.status === "dropped") return away(failure);
     if (outcome.status === "done") return finish(outcome.result);
 
@@ -226,6 +253,13 @@ export function createInsightAsk(options: {
       const view = await stored(cutOff ? ASK_WAIT.forMs[kind] : 0);
       if (view) return finish(view);
       if (!mine()) return away(error);
+    }
+    // A definite answer of the AI, also after an ask that ended unclear: that one stored nothing either, or this one
+    // would have been refused as looked up already. Nothing is left to wait for.
+    if (askProblem(kind, error) === "noPrice") {
+      unclear = null;
+      write.reset();
+      return set({ step: "failed", error, uncertain: false, before });
     }
     // Looked up less than a month ago, by a first try or by someone else: that value, and from when it can be again.
     if (askProblem(kind, error) === "lookedUp") {

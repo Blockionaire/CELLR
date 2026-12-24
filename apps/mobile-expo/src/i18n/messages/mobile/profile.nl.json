@@ -11,6 +11,11 @@
   "name": {
     "hint": "Wijzig de naam die je huishouden ziet"
   },
+  "photo": {
+    "uncertain": "Misschien is de foto al opgeslagen. Opnieuw proberen is veilig: je hebt één profielfoto.",
+    "kept": "Je foto is er nog. Als je deze pagina verlaat, vervalt hij.",
+    "discard": "Deze foto weggooien"
+  },
   "language": {
     "note": "{app} spreekt deze taal op deze iPhone tot je uitlogt, en je profiel bewaart hem voor het web.",
     "notSaved": "De app spreekt hem nu, maar je profiel heeft hem niet gekregen, dus het web toont misschien nog de andere taal."
@@ -39,7 +44,10 @@
     "shareAgain": "Een nieuwe code delen",
     "deleteBody": "Dit verwijdert meteen elke fles, beoordeling, notitie, foto en plek in {household}, voor iedereen die erin zit. Het kan niet ongedaan worden gemaakt.",
     "deleteUncertain": "Misschien is het al verwijderd. Opnieuw proberen maakt het af, of ziet dat het al weg is.",
-    "deleted": "{household} is verwijderd."
+    "deleted": "{household} is verwijderd.",
+    "ownerOnly": "Alleen een eigenaar van {household} kan de naam en de valuta wijzigen.",
+    "currencyChange": "Er wordt niets omgerekend: bedragen houden hun getal. Al ingevoerde flesprijzen houden de valuta waarin ze zijn ingevoerd. Je eigen waarden, prijzen op je verlanglijst en eerdere waardeschattingen worden in {currency} getoond.",
+    "currencyNew": "Prijzen die je toevoegt, worden in deze valuta bewaard. Een eigenaar kan dit later wijzigen in Profiel."
   },
   "feedback": {
     "uncertain": "Misschien is het toch bij ons aangekomen. Opnieuw versturen kan het dubbel versturen."
@@ -77,5 +85,6 @@
     "deletedBody": "Alles wat alleen van jou was is weg, en op deze iPhone is niets van je account achtergebleven.",
     "endedTitle": "Je bent uitgelogd",
     "endedBody": "Je account is verwijderd, of de inlog is beëindigd. Op deze iPhone is er niets van achtergebleven. Log je opnieuw in en staat je kelder er nog, dan is het niet verwijderd: je kunt het verwijderen via Profiel."
-  }
+  },
+  "exportHint": "Maakt één bestand en opent het deelmenu, waar je het kunt bewaren of doorsturen"
 }
