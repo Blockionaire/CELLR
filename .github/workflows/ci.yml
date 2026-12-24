@@ -229,6 +229,9 @@ jobs:
       # one row; only the holder gives it back; an expired claim is taken over by one.
       - name: Paid AI calls under concurrency · one holder (0087)
         run: bash scripts/db-ai-spend-claim-concurrency.sh
+      # Social safety (0086): a block and a friend request or recommendation at once leave nothing between the two.
+      - name: Blocking a person under concurrency (0086)
+        run: bash scripts/db-block-concurrency.sh
       - name: Upgrade rehearsal · existing places and bottles are not touched
         run: bash scripts/db-smart-cellar-upgrade.sh
       # The review cellars of the staging project (docs/review-environment/REVIEW-DATASET.md): the real seed against

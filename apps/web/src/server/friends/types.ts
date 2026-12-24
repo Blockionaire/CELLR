@@ -29,8 +29,16 @@ export interface FriendsRepository {
   taste(friendId: string): Promise<FriendTaste | null>;
   cellar(friendId: string): Promise<FriendCellarWine[]>;
   racks(friendId: string): Promise<FriendRack[] | null>;
-  /** The new recommendation's id. */
-  recommend(friendId: string, vintageId: string, note: string): Promise<string>;
+  /**
+   * The recommendation's id. With a key it is delivered once: the same key and friend again answers `repeated`, and
+   * sends nothing. Before migration 0086 the key is ignored.
+   */
+  recommend(
+    friendId: string,
+    vintageId: string,
+    note: string,
+    key?: string,
+  ): Promise<{ id: string; repeated: boolean }>;
   /** null = the database step for recommendations has not been taken yet. */
   recommendations(): Promise<Recommendation[] | null>;
   markSeen(ids: string[]): Promise<void>;

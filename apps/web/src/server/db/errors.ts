@@ -39,6 +39,9 @@ export function mapDbError(error: DbError): DomainError {
     return new DomainError("CONFLICT", "That household is being deleted, so it can't be joined.");
   if (message === "already_contributed")
     return new DomainError("CONFLICT", "You already sent photos of this wine. Thank you!");
+  // The filter for names and notes others see (0086).
+  if (message === "objectionable_name" || message === "objectionable_text")
+    return new DomainError("VALIDATION", "Some of these words can offend people. Choose others.");
   if (message === "slot_out_of_bounds")
     return new DomainError("VALIDATION", "That spot doesn't exist in this rack.");
   if (message === "location_in_use") {

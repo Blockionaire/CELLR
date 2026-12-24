@@ -482,7 +482,8 @@
       "exportVersionUnavailable": "Die exportversie is niet beschikbaar.",
       "pushDeviceLimit": "Meldingen staan al aan op tien apparaten. Zet ze eerst op een daarvan uit.",
       "bottlePhotoRoles": "Flesfoto’s hebben één foto van de voorkant nodig, en hooguit één van de achterkant en één extra.",
-      "addedAndGone": "Deze flessen waren al toegevoegd en staan niet meer in de kelder."
+      "addedAndGone": "Deze flessen waren al toegevoegd en staan niet meer in de kelder.",
+      "offensiveWords": "Hier staan woorden in die mensen kunnen kwetsen. Kies andere."
     },
     "limit": {
       "until": "Je hebt het maximum van {max} {what} per uur bereikt. Om {time} kun je verder. Wat je al deed, blijft bewaard.",

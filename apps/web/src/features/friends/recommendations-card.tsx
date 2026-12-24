@@ -10,6 +10,7 @@ import { Button } from "@/ui/button";
 import { CheckIcon } from "@/ui/icons";
 import { useRecommendationAction, useRecommendations } from "./hooks";
 import { Card, personName, PersonAvatar } from "./person";
+import { SafetyButton } from "./safety";
 
 const DAY = 86_400_000;
 
@@ -105,6 +106,7 @@ export function RecommendationsCard({ initial }: { initial: RecommendationsView 
                   >
                     {t("dismiss")}
                   </Button>
+                  <SafetyButton person={r.from} report={{ kind: "recommendation", id: r.id }} />
                 </div>
               </li>
             );

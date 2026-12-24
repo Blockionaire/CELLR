@@ -45,7 +45,10 @@ export function useSharing(initialData: SharingView | null) {
 }
 
 /** Mutations here all say what went wrong the same way, and refresh the friends list after. */
-function useFriendsMutation<I, O>(fn: (input: I) => Promise<O>, done?: (out: O, input: I) => void) {
+export function useFriendsMutation<I, O>(
+  fn: (input: I) => Promise<O>,
+  done?: (out: O, input: I) => void,
+) {
   const queryClient = useQueryClient();
   const toast = useToast();
   const te = useTranslations();

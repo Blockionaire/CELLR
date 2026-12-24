@@ -29,6 +29,8 @@ import { createExportRepository } from "@/server/export/repository";
 import { createExportService } from "@/server/export/service";
 import { createFriendsRepository } from "@/server/friends/repository";
 import { createFriendsService } from "@/server/friends/service";
+import { createSafetyRepository } from "@/server/safety/repository";
+import { createSafetyService } from "@/server/safety/service";
 import { getTranslations } from "next-intl/server";
 import { sendFriendNotice } from "@/server/privileged/friend-notices";
 import { createAvatarRepository, createAvatarService } from "@/server/households/avatar";
@@ -447,6 +449,8 @@ export function servicesFor(ctx: RequestContext) {
         });
       },
     }),
+    // blocking and reporting people (0086)
+    safety: createSafetyService(createSafetyRepository(calls)),
     push: createPushService({
       repo: createPushRepository(ctx.db, ctx.userId),
       env: getPushEnv(),

@@ -3449,6 +3449,10 @@ export type Database = {
         Returns: Json;
       };
       admin_community_review_queue: { Args: { p_limit?: number }; Returns: Json };
+      admin_content_reports: {
+        Args: { p_limit: number; p_offset: number; p_status: string };
+        Returns: Json;
+      };
       admin_household_label_path: { Args: { p_image: string; p_wine: string }; Returns: string };
       admin_moderate_community_review: {
         Args: {
@@ -3498,6 +3502,10 @@ export type Database = {
           p_note: string;
           p_status: string;
         };
+        Returns: boolean;
+      };
+      admin_set_content_report: {
+        Args: { p_admin: string; p_note?: string; p_report: string; p_status: string };
         Returns: boolean;
       };
       admin_shared_profiles: {
@@ -3636,6 +3644,16 @@ export type Database = {
       attach_back_label_if_empty: {
         Args: { p_image_id: string; p_vintage_id: string };
         Returns: string;
+      };
+      block_person: { Args: { p_actor: string; p_user: string }; Returns: string };
+      blocked_people: {
+        Args: { p_actor: string };
+        Returns: {
+          blocked_at: string;
+          display_name: string;
+          handle: string;
+          user_id: string;
+        }[];
       };
       bottle_add_lookup: { Args: { p_household: string; p_key: string }; Returns: Json };
       bottle_adds_known: { Args: { p_household: string; p_keys: string[] }; Returns: Json };
@@ -3894,6 +3912,7 @@ export type Database = {
         Args: { p_bucket: string; p_scan_limit?: number; p_user: string };
         Returns: boolean;
       };
+      content_reports_purge: { Args: Record<PropertyKey, never>; Returns: number };
       create_household: { Args: { p_currency?: string; p_name: string }; Returns: string };
       create_invite: {
         Args: { p_household: string; p_max_uses?: number; p_ttl_hours?: number };
@@ -4107,6 +4126,16 @@ export type Database = {
         Args: { p_friend: string; p_note?: string; p_vintage: string };
         Returns: string;
       };
+      recommend_wine_once: {
+        Args: {
+          p_actor: string;
+          p_friend: string;
+          p_key: string;
+          p_note: string;
+          p_vintage: string;
+        };
+        Returns: Json;
+      };
       record_wine_origin: {
         Args: { p_household_id: string; p_record_id: string; p_wine_id: string };
         Returns: string;
@@ -4246,6 +4275,16 @@ export type Database = {
         Args: { p_actor: string; p_consent: boolean; p_photos: Json; p_vintage_id: string };
         Returns: Json;
       };
+      submit_content_report: {
+        Args: {
+          p_actor: string;
+          p_detail?: string;
+          p_kind: string;
+          p_reason: string;
+          p_ref: string;
+        };
+        Returns: string;
+      };
       swap_bottles: {
         Args: {
           p_a: string;
@@ -4276,6 +4315,7 @@ export type Database = {
         };
         Returns: string;
       };
+      unblock_person: { Args: { p_actor: string; p_user: string }; Returns: boolean };
       unlink_wine_origin: {
         Args: { p_household_id: string; p_origin_id: number };
         Returns: string;
