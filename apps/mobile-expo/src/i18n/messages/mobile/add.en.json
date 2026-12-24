@@ -1,6 +1,10 @@
 {
   "title": "Add a bottle",
   "byHand": "Add it by hand",
+  "wineGone": {
+    "title": "This wine isn't at hand any more",
+    "body": "Your household may have changed. Nothing was added. Go back and open the wine again."
+  },
   "byHandHint": "Search the catalogue, or type the wine in yourself.",
   "camera": {
     "denied": "{app} may not use the camera. Allow it in Settings, or choose a photo instead.",

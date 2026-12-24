@@ -129,3 +129,27 @@ describe("the Profile screens' words", () => {
     }
   });
 });
+
+describe("what the public pages say about the iPhone app", () => {
+  // apps/web/messages, namespace `legal`: the pages Profile opens. Not in the app's own copy of the web's messages.
+  const legal = (locale: Locale) =>
+    (
+      JSON.parse(
+        readFileSync(join(__dirname, "../../../../web/messages", `${locale}.json`), "utf8"),
+      ) as { legal: Record<"privacy" | "support", Record<string, { body: string }>> }
+    ).legal;
+
+  it("names the rows of Profile as the app shows them, in both languages", () => {
+    for (const [locale, t] of [
+      ["en", en],
+      ["nl", nl],
+    ] as const) {
+      const { privacy, support } = legal(locale);
+      expect(support.iphone!.body).toContain(`“${t("mobile.profile.deleteAccount.row")}”`);
+      for (const text of [privacy.iphone!.body, support.iphone!.body]) {
+        expect(text).toContain(`“${t("mobile.profile.labelReading")}”`);
+        expect(text).toContain(`“${t("profile.exportLink")}”`);
+      }
+    }
+  });
+});

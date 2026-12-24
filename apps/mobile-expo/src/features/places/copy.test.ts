@@ -80,6 +80,13 @@ describe("what a failure says", () => {
       false,
     );
     expect(errorText(nl, full)).toBe("Er liggen nog flessen in. Haal ze er eerst uit.");
+    const part = new ApiError(
+      "CONFLICT",
+      "There are still bottles in the part you're removing. Move them first.",
+      false,
+    );
+    expect(errorText(nl, part)).not.toBe(part.serverMessage);
+    expect(errorText(en, part)).toBe(part.serverMessage);
     const taken = new ApiError("CONFLICT", "That spot was just taken. Pick another.", false);
     expect(errorText(nl, taken)).toBe("Die plek is net bezet. Kies een andere.");
   });
@@ -121,7 +128,8 @@ describe("the places' own words", () => {
       for (const key of [
         "mobile.places.loading",
         "mobile.places.failed",
-        "mobile.places.manage",
+        "racks.manageTitle",
+        "mobile.places.edit.wontFitHint",
         "mobile.places.view.map",
         "mobile.places.view.list",
         "mobile.places.picker.hint",
@@ -135,6 +143,11 @@ describe("the places' own words", () => {
       ])
         expect(t(key)).not.toBe(key);
       expect(t("mobile.places.move.uncertain")).toContain("CELLR");
+      expect(t("mobile.places.edit.uncertain")).toContain("CELLR");
+      expect(t("mobile.places.edit.wontFitTitle", { count: 1 })).toMatch(/^1 (bottle|fles) /);
+      expect(t("mobile.places.edit.wontFitTitle", { count: 3 })).toMatch(/^3 (bottles|flessen) /);
+      expect(t("mobile.places.edit.wontFitBody", { count: 1 })).toMatch(/moved by itself|vanzelf/);
+      expect(t("mobile.places.edit.wontFitMore", { count: 4 })).toContain("4");
       expect(t("mobile.places.place.size", { rows: 1, cols: 8 })).toMatch(/1 .+ 8 /);
       expect(t("mobile.places.list.free", { spots: "1–4, 6" })).toContain("1–4, 6");
     }

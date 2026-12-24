@@ -54,7 +54,7 @@ import { createUnsureWithdrawals, unsureKey, wineConsentOf } from "./api/consent
 import { deleteHousehold, fetchHousehold, setActiveHousehold } from "./api/households";
 import { deleteAccount } from "./api/me";
 import { withWriteFaults } from "./api/faults";
-import { createPlace, deletePlace, moveBottleTo, renamePlace } from "./api/places";
+import { createPlace, deletePlace, moveBottleTo, updatePlace } from "./api/places";
 import { dropOtherHouseholds, refreshAfterChange, refreshKinds } from "./api/query-cache";
 import { fetchBlocks } from "./api/safety";
 import { createPersonRecovery, type PersonRecovery } from "./auth/person-recovery";
@@ -630,9 +630,10 @@ describe("places (WP6): nothing of A's places after a sign-out, a household swit
     );
     expect(made.status).toBe("done");
     const placeId = made.status === "done" ? made.value.id : "";
-    expect((await writes.run(() => renamePlace(app.api, placeId, "Kelder A2"))).status).toBe(
-      "done",
+    const changed = await writes.run(() =>
+      updatePlace(app.api, placeId, { label: "Kelder A2", kind: "rack", cols: 5 }),
     );
+    expect(changed.status).toBe("done");
     await app.scan.start("user-a", "camera");
     await app.scan.save();
     const bottleId = w.a.bottles[0]!.id;
@@ -652,6 +653,9 @@ describe("places (WP6): nothing of A's places after a sign-out, a household swit
     });
     expect(racks?.units.find((u) => u.id === placeId)).toMatchObject({
       label: "Kelder A2",
+      kind: "rack",
+      rows: 4,
+      cols: 5,
       used: 1,
     });
     return { ...w, app, keychain, placeId, writes };
