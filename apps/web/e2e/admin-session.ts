@@ -31,7 +31,7 @@ export async function signInHere(page: Page, attempts = 3) {
       await page.getByLabel("Email").fill(ADMIN_EMAIL);
       await page.getByRole("button", { name: "Send me a code" }).click();
       await expect(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
-      await page.getByLabel("6-digit code").fill(await codeFor(ADMIN_EMAIL));
+      await page.getByLabel("Sign-in code").fill(await codeFor(ADMIN_EMAIL));
       await page.waitForFunction(
         () =>
           !location.pathname.startsWith("/sign-in") ||

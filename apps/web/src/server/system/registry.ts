@@ -1283,7 +1283,7 @@ const components = [
     status: "implemented",
     summary: "Pure TypeScript: contracts, Tonight, pairing, taste",
     responsibility:
-      "Framework-free business rules and contracts shared by server and (later) a native client: Tonight ranking, pairing, taste profile, matching, storage layout, feature switches, and the display helpers both clients share so they say the same thing for the same data (known-messages.ts: a server sentence to its message key; local-date.ts; format.ts: money and calendar days; countries.ts: country names; maturity.ts: the tone of a drinking phase; money.ts: amounts are never added or compared across currencies, so totals count only amounts in the household's currency and name the bottles left out, each bottle's price and each value keep their own currency, and the purchase form never offers a price in another one). Locale-dependent wording uses Intl; a runtime without Intl.DisplayNames shows the country code.",
+      "Framework-free business rules and contracts shared by server and (later) a native client: Tonight ranking, pairing, taste profile, matching, storage layout, feature switches, and the display helpers both clients share so they say the same thing for the same data (known-messages.ts: a server sentence to its message key; local-date.ts; format.ts: money and calendar days; countries.ts: country names; maturity.ts: the tone of a drinking phase; money.ts: amounts are never added or compared across currencies, so totals count only amounts in the household's currency and name the bottles left out, each bottle's price and each value keep their own currency, and the purchase form never offers a price in another one; auth.ts: how long a sign-in code may be, 6 to 8 digits since 1.64.7, the one place for the server, the web and the app). Locale-dependent wording uses Intl; a runtime without Intl.DisplayNames shows the country code.",
     inputs: ["Plain data"],
     outputs: ["Decisions, schemas"],
     sources: [D],
@@ -2171,7 +2171,7 @@ const edges: SystemEdge[] = [
     "domain-rules",
     "request",
     "the API's response types, error sentences and the sentences it translates, input schemas, image limits and the storage templates; since 1.34.0 the cellar's filters, sorts, place and score summaries, display helpers and the tasting, favourite and wine-edit schemas; since 1.35.0 the onboarding checks and the reminder wording; since 1.36.0 the scan's provenance and the kind from the grape, the catalogue search's query rules, money and the add's limits; since 1.45.0 the wish and taste-preference schemas, the journal's and the ratings' summaries and what the taste gauges and Insights' charts draw; since 1.47.0 the friends' names, codes, filter, sharing comparison and what waits, shared with the web",
-    expo("app/sign-in.tsx", 'import { EmailSchema, OtpCodeSchema } from "@cellr/domain"'),
+    expo("app/sign-in.tsx", "OtpCodeSchema.safeParse(code)"),
     expo("ui/copy.ts", "ERROR_MESSAGES.INTERNAL"),
     expo("features/add/copy.ts", "formatVintage(saved.year)"),
     expo("scan/review.ts", "suggestedType(facts)"),
@@ -4148,7 +4148,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.64.6",
+  version: "1.64.7",
   reviewedOn: "2026-12-24",
   repository: "Blockionaire/CELLR",
   components,

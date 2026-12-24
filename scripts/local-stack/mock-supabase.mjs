@@ -234,7 +234,7 @@ export async function startMockSupabase({
       // any other address, and only when the demo start script asks for it (this fixture binds to localhost anyway).
       const fixed =
         process.env.DEMO_FIXED_OTP &&
-        /^\d{6}$/.test(process.env.DEMO_FIXED_OTP) &&
+        /^\d{6,8}$/.test(process.env.DEMO_FIXED_OTP) &&
         email.endsWith("@demo.cellr.test")
           ? process.env.DEMO_FIXED_OTP
           : null;
