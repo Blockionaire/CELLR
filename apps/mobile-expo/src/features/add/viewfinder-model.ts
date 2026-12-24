@@ -47,19 +47,49 @@ export const inFront = (at: {
   shooting: boolean;
 }): boolean => at.focused && (at.shooting || (at.active && !at.paused));
 
-/** Runs one piece of work at a time: started again meanwhile, it does nothing. A double tap is one tap. */
-export function createOnce(): (work: () => Promise<void>) => Promise<void> {
+/**
+ * Runs one piece of work at a time: started again meanwhile, it does nothing. A double tap is one tap. `forGood`: nor
+ * does it after work that succeeded, for leaving a screen, which is still there to be tapped while it slides away.
+ */
+export function createOnce(forGood = false): (work: () => Promise<void>) => Promise<void> {
   let busy = false;
   return async (work) => {
     if (busy) return;
     busy = true;
+    let done = false;
     try {
       await work();
+      done = true;
     } finally {
-      busy = false;
+      busy = done && forGood;
     }
   };
 }
+
+/** Where the frame begins, and what it leaves free at the foot (`lifted`: under photos in the tray): the web's parts. */
+const PART = { top: 0.16, foot: 0.28, lifted: 0.38 } as const;
+type FrameRoom = Record<keyof typeof PART, number>;
+
+/** The frame in a viewfinder this high; `least` is what stands above and below it, which it never runs into. */
+export const framePlan = (height: number, least: FrameRoom): FrameRoom => ({
+  top: Math.max(height * PART.top, least.top),
+  foot: Math.max(height * PART.foot, least.foot),
+  lifted: Math.max(height * PART.lifted, least.lifted),
+});
+
+/** How high the viewfinder must be for words this high to stand inside its frame (`framePlan`), clear of the foot. */
+export function heightFor(words: number, least: FrameRoom, tray: boolean): number {
+  const foot = tray ? "lifted" : "foot";
+  return Math.ceil(
+    Math.max(
+      words + least.top + least[foot],
+      (words + least[foot]) / (1 - PART.top),
+      (words + least.top) / (1 - PART[foot]),
+      words / (1 - PART.top - PART[foot]),
+    ),
+  );
+}
+
 export const SHOT_MS = 10_000;
 
 export type FinderPhase =
@@ -94,8 +124,9 @@ export interface Finder {
    */
   here(now: boolean): void;
   /**
-   * The app left the foreground. A camera kept for the photo inside it may have been paused by iOS meanwhile: once that
-   * photo is out (or given up), a new view starts.
+   * The app left the foreground: said in iOS's own event, as coming back at once may never be drawn (`here`). The
+   * camera is stopped then, so its view is done for, and the next one starts. One kept for the photo inside it goes
+   * once that photo is out (or given up).
    */
   interrupted(): void;
   /** What the camera view of this attempt says. An earlier one's word counts for nothing. */
@@ -202,6 +233,7 @@ export function createFinder(deps: {
     },
     interrupted() {
       if (state.shooting) pausedUnderPhoto = true;
+      else if (isOpen && (state.phase === "starting" || state.phase === "live")) start();
     },
     ready(attempt) {
       if (attempt !== state.attempt || state.phase !== "starting") return;

@@ -11,6 +11,7 @@ const read = (...path: string[]) => readFileSync(join(__dirname, ...path), "utf8
 const finder = read("viewfinder.tsx");
 const reading = read("reading.tsx");
 const screen = read("scanner-screen.tsx");
+const list = read("batch-screen.tsx");
 const live = read("..", "..", "device", "live-camera.tsx");
 
 describe("the live camera", () => {
@@ -22,6 +23,8 @@ describe("the live camera", () => {
     expect(live).not.toMatch(/\bactive=/);
     expect(finder).toContain('const live = running && state.phase === "live";');
     expect(finder).toContain("useEffect(() => finder.here(running), [finder, running]);");
+    // in iOS's own event: away and back in one go is never drawn
+    expect(finder).toContain("useAppActive(finder.interrupted)");
     expect(finder).toContain("return finder.close;");
     expect(finder).toContain("torch={state.light}");
     expect(screen).toContain("paused={away || about || looked !== null}");
@@ -38,12 +41,41 @@ describe("the live camera", () => {
     expect(live).toMatch(/\bmute\b/);
   });
 
-  it("is not taken away from a photo inside it: by leaving, by the list, or by a question of the batch", () => {
-    for (const way of ["done", "byHand", "review"])
-      expect(screen.split(`const ${way} = async`)[1]?.split("};")[0], way).toContain(
+  it("is not taken away from a photo inside it: by leaving, a swipe, the list, or a question of the batch", () => {
+    for (const way of ["leave", "review"])
+      expect(screen.split(`const ${way} = `)[1]?.split("\n  const ")[0], way).toContain(
         "await finder.settled();",
       );
+    expect(screen).toContain('const done = () =>\n    leave("close"');
+    expect(screen).toContain('const byHand = () => leave("byHand"');
     expect(screen).toContain("(list || (asks && !shooting))");
+    expect(screen).toContain("<Stack.Screen options={{ gestureEnabled: !shooting }} />");
+  });
+
+  it("shows which button waits for the photo, and leaves once", () => {
+    for (const way of ["close", "byHand"]) expect(screen).toContain(`busy={waiting === "${way}"}`);
+    expect(screen).toContain('reviewing: waiting === "review"');
+    expect(screen).toContain("useState(() => createOnce(true))");
+    // no way back that goes round it
+    const backs = screen.split("router.back()").length - 1;
+    expect(backs).toBe(2);
+    expect(screen).toContain('leave("close", () => router.back())');
+  });
+
+  it("offers no way back to it from the list while the list asks something", () => {
+    expect(list).toContain("disabled={full || batch.saving || asksFirst(batch)}");
+    expect(screen).toContain("const asks = asksFirst(batch);");
+  });
+
+  it("tells of a photo once there is one", () => {
+    expect(finder).toContain('if (file && !bulk && mounted()) say(t("mobile.add.camera.taken"));');
+    expect(finder).toContain("const landed = bulk.photos.length;");
+  });
+
+  it("cuts off no word: Review becomes a symbol, and what stands in the frame makes room for itself", () => {
+    expect(finder).toContain("const fits = word > 0 && word + 2 * PILL <= room;");
+    expect(finder).toContain('<Icon name="checklist"');
+    expect(finder).toContain("Math.max(LEAST, heightFor(said, CLEAR, tray))");
   });
 
   it("takes one photo for a double tap", () => {

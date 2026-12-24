@@ -44,6 +44,7 @@ import {
 } from "../../scan/batch-places";
 import { PermissionDeniedError } from "../../scan/flow";
 import type { WineChoice } from "../../scan/store";
+import { say } from "../../ui/announce";
 import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";
 import { Choice, ChoiceGroup } from "../../ui/choice";
@@ -158,7 +159,8 @@ export function BatchList({
         <Text tone="ink2">{t("mobile.batch.counter", { count: active, limit: batch.limit })}</Text>
         <View style={styles.actions}>
           <Button
-            disabled={full || batch.saving}
+            // not before the question above is answered: until then the viewfinder gives way to this list
+            disabled={full || batch.saving || asksFirst(batch)}
             icon="camera"
             kind="secondary"
             label={t("scan.bulk.addMore")}
@@ -300,6 +302,10 @@ export function AddNotice({
     </Card>
   );
 }
+
+/** What needs an answer before any photo goes on is asked on the list, which then stands in for the viewfinder. */
+export const asksFirst = (batch: Batch | null): boolean =>
+  batch?.stop?.reason === "consent" || batch?.stop?.reason === "refused";
 
 /** Why the batch sends no more photos, in words. */
 export const stopText = (t: Translate, stop: BatchStop, locale: string): string =>
@@ -1099,10 +1105,6 @@ function PutAllIn({
     </View>
   );
 }
-
-/** Says `text` to VoiceOver after what it is saying now (queued: a tap's own feedback is never cut off). */
-const say = (text: string) =>
-  AccessibilityInfo.announceForAccessibilityWithOptions(text, { queue: true });
 
 /** Says `text` to VoiceOver once each time it changes; nothing while it stays the same or is null. */
 function useAnnounce(text: string | null) {

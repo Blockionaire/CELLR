@@ -1,6 +1,10 @@
 import { useEffect, useRef } from "react";
 import { AccessibilityInfo } from "react-native";
 
+/** Says `text` to VoiceOver after what it is saying now (queued: a tap's own feedback is never cut off). */
+export const say = (text: string) =>
+  AccessibilityInfo.announceForAccessibilityWithOptions(text, { queue: true });
+
 /**
  * Says a message to VoiceOver when it appears or changes, once. `accessibilityLiveRegion` is Android-only in React
  * Native: on iOS a line that appears is not read unless it is announced, so every error, notice and outcome the

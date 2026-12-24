@@ -16,7 +16,7 @@ import {
 } from "react-native";
 import { LiveCamera, type LiveCameraRef } from "../../device/live-camera";
 import type { Viewfinder as PhotoFinder } from "../../scan/flow";
-import { useAnnounce } from "../../ui/announce";
+import { say, useAnnounce } from "../../ui/announce";
 import { Icon } from "../../ui/icon";
 import { useReducedMotion } from "../../ui/motion";
 import { Press } from "../../ui/press";
@@ -24,9 +24,17 @@ import { Text } from "../../ui/text";
 import { hero, MIN_TOUCH, radii, space } from "../../ui/tokens";
 import { useAppActive } from "../../ui/use-app-active";
 import type { Translate } from "./copy";
+import { useMounted } from "./hooks";
 import { ReadingLine } from "./reading";
 import type { TrayDot } from "./tray";
-import { inFront, previewFrame, showsCamera, type Finder } from "./viewfinder-model";
+import {
+  framePlan,
+  heightFor,
+  inFront,
+  previewFrame,
+  showsCamera,
+  type Finder,
+} from "./viewfinder-model";
 
 /**
  * THE SCANNER'S VIEWFINDER, the web's (apps/web/src/features/scan/capture.tsx) with the iPhone's own camera behind it:
@@ -57,6 +65,17 @@ const TRAY = THUMB + space.sm;
 const FLIGHT = 88;
 /** The room above the row for that flight, as a scroll view cuts off what leaves it. Only touches of the frame. */
 const ROOM = 128;
+/** The lowest it gets; the page scrolls then. */
+const LEAST = 380;
+/**
+ * What the frame keeps clear of, on the smallest iPhone too: the hint above it, the shutter's row below it, and that
+ * row with the tray on it.
+ */
+const CLEAR = {
+  top: MIN_TOUCH + space.xl + space.sm,
+  foot: SHUTTER + space.xl + space.lg,
+  lifted: SHUTTER + space.xl + space.lg + TRAY + space.md,
+} as const;
 /** A viewfinder lower than this has no room for the hint and the tray both: with photos in the tray the hint goes. */
 const LOW = 430;
 
@@ -66,6 +85,8 @@ export interface BulkTray {
   coming: number;
   limit: number;
   onReview: () => void;
+  /** Review was tapped, and waits for the photo inside the camera. */
+  reviewing: boolean;
   onOpen: (key: string) => void;
   /** How Bulk Scan works. */
   onAbout: () => void;
@@ -99,7 +120,9 @@ export function Viewfinder({
 }) {
   const reduced = useReducedMotion();
   const focused = useIsFocused();
-  const active = useAppActive();
+  // told in the event itself: away and back at once is never drawn, and leaves a camera that is not running
+  const active = useAppActive(finder.interrupted);
+  const mounted = useMounted();
   const state = useSyncExternalStore(finder.subscribe, finder.get);
   const camera = useRef<LiveCameraRef>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
@@ -120,9 +143,6 @@ export function Viewfinder({
     return finder.close;
   }, [finder]);
   useEffect(() => finder.here(running), [finder, running]);
-  useEffect(() => {
-    if (!active) finder.interrupted();
-  }, [active, finder]);
 
   const press = () => {
     // asked of the finder too: the second tap of a double tap can come before this is drawn again
@@ -139,8 +159,14 @@ export function Viewfinder({
       }).start();
     }
     onShoot({
-      shoot: () =>
-        finder.shoot(() => camera.current?.shoot() ?? Promise.reject(new Error("No camera."))),
+      shoot: async () => {
+        const file = await finder.shoot(
+          () => camera.current?.shoot() ?? Promise.reject(new Error("No camera.")),
+        );
+        // said once there is one; in Bulk Scan the tray's counter says it
+        if (file && !bulk && mounted()) say(t("mobile.add.camera.taken"));
+        return file;
+      },
     });
   };
 
@@ -152,13 +178,13 @@ export function Viewfinder({
         : state.phase === "failed"
           ? t("scan.camera.error")
           : null;
-  useAnnounce(state.phase === "refused" || state.phase === "failed" ? words : null);
-  // in Bulk Scan the tray's counter says it
-  useAnnounce(state.shooting && !bulk ? t("mobile.add.camera.taken") : null);
-  // The frame begins under the hint, the web's 16 %, and ends above what stands at the foot, on the smallest iPhone too; the web's 28 % and, over a tray, 38 %.
-  const foot = Math.max(height * 0.28, SHUTTER + space.xl + space.lg);
-  const top = Math.max(height * 0.16, MIN_TOUCH + space.xl + space.sm);
-  const lifted = Math.max(height * 0.38, SHUTTER + space.xl + space.lg + TRAY + space.md);
+  /** No picture to come: its words, and the button under them, stand inside the frame. */
+  const stuck = state.phase === "refused" || state.phase === "failed";
+  useAnnounce(stuck ? words : null);
+  const { top, foot, lifted } = framePlan(height, CLEAR);
+  /** How high those words and their button are: the viewfinder grows with them, so they never reach the tray. */
+  const [said, setSaid] = useState(0);
+  const least = stuck ? Math.max(LEAST, heightFor(said, CLEAR, tray)) : LEAST;
 
   return (
     <View
@@ -166,7 +192,7 @@ export function Viewfinder({
         setSize({ width: layout.width, height: layout.height })
       }
       onMagicTap={press}
-      style={styles.finder}
+      style={[styles.finder, { minHeight: least }]}
     >
       <LinearGradient colors={[hero.from, hero.to]} style={StyleSheet.absoluteFill} />
       {showsCamera(state, running) && height > 0 ? (
@@ -199,7 +225,11 @@ export function Viewfinder({
           <View style={styles.side} />
         )}
         <Text maxFontSizeMultiplier={MAX_SCALE} style={[styles.words, styles.hint]} variant="small">
-          {bulk ? (tray && height < LOW ? null : t("scan.bulk.captureHint")) : t("scan.tips")}
+          {stuck || (tray && height < LOW)
+            ? null
+            : bulk
+              ? t("scan.bulk.captureHint")
+              : t("scan.tips")}
         </Text>
         {live ? (
           <Round
@@ -218,8 +248,12 @@ export function Viewfinder({
           pointerEvents="box-none"
           style={[styles.status, { top, bottom: tray ? lifted : foot }]}
         >
-          {state.phase === "refused" || state.phase === "failed" ? (
-            <>
+          {stuck ? (
+            <View
+              onLayout={({ nativeEvent: { layout } }: LayoutChangeEvent) => setSaid(layout.height)}
+              pointerEvents="box-none"
+              style={styles.stuck}
+            >
               <Text maxFontSizeMultiplier={MAX_SCALE} style={styles.words} variant="small">
                 {words}
               </Text>
@@ -231,7 +265,7 @@ export function Viewfinder({
                 }
                 onPress={state.phase === "refused" ? onSettings : finder.retry}
               />
-            </>
+            </View>
           ) : (
             <Text maxFontSizeMultiplier={MAX_SCALE} style={styles.words}>
               {words}
@@ -270,26 +304,8 @@ export function Viewfinder({
           >
             <View style={[styles.disc, busy ? styles.discBusy : null]} />
           </Press>
-          <View style={[styles.column, styles.end]}>
-            {bulk && tray ? (
-              <Press
-                accessibilityLabel={t("scan.bulk.reviewCount", { count })}
-                accessibilityRole="button"
-                onPress={bulk.onReview}
-                scale={0.95}
-                style={styles.review}
-              >
-                <Text
-                  maxFontSizeMultiplier={1.2}
-                  numberOfLines={1}
-                  style={styles.reviewText}
-                  variant="small"
-                  weight="semibold"
-                >
-                  {t("scan.bulk.review")}
-                </Text>
-              </Press>
-            ) : null}
+          <View style={styles.column}>
+            {bulk && tray ? <Review bulk={bulk} count={count} t={t} /> : null}
           </View>
         </View>
       </View>
@@ -402,6 +418,61 @@ function Round({
   );
 }
 
+/**
+ * On to the photos taken. The word when all of it fits beside the shutter at the person's text size, else a symbol:
+ * never a word cut short. VoiceOver hears the same name for both.
+ */
+function Review({ bulk, count, t }: { bulk: BulkTray; count: number; t: Translate }) {
+  const [room, setRoom] = useState(0);
+  const [word, setWord] = useState(0);
+  const fits = word > 0 && word + 2 * PILL <= room;
+  const words = (onLayout?: (event: LayoutChangeEvent) => void) => (
+    <Text
+      maxFontSizeMultiplier={MAX_SCALE}
+      numberOfLines={1}
+      onLayout={onLayout}
+      style={styles.reviewText}
+      variant="small"
+      weight="semibold"
+    >
+      {t("scan.bulk.review")}
+    </Text>
+  );
+  return (
+    <View
+      onLayout={({ nativeEvent: { layout } }: LayoutChangeEvent) => setRoom(layout.width)}
+      style={styles.reviewRoom}
+    >
+      {/* The word at its full width, unseen: what the button beside it goes by. */}
+      <View
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+        pointerEvents="none"
+        style={styles.measure}
+      >
+        {words(({ nativeEvent: { layout } }) => setWord(Math.ceil(layout.width)))}
+      </View>
+      <Press
+        accessibilityLabel={t("scan.bulk.reviewCount", { count })}
+        accessibilityRole="button"
+        accessibilityState={{ disabled: bulk.reviewing, busy: bulk.reviewing }}
+        disabled={bulk.reviewing}
+        onPress={bulk.onReview}
+        scale={0.95}
+        style={[styles.review, fits ? { width: word + 2 * PILL } : null]}
+      >
+        {bulk.reviewing ? (
+          <ActivityIndicator color={hero.from} size="small" />
+        ) : fits ? (
+          words()
+        ) : (
+          <Icon name="checklist" size={22} tint={hero.from} />
+        )}
+      </Press>
+    </View>
+  );
+}
+
 /** The one thing to tap inside the frame when there is no picture: gold on the deep wine. */
 function Gold({ label, onPress }: { label: string; onPress: () => void }) {
   return (
@@ -421,7 +492,7 @@ function Gold({ label, onPress }: { label: string; onPress: () => void }) {
 
 /**
  * The photos of the batch so far over the viewfinder's foot, the newest at the end and always in view, each with how
- * far it is; a tap opens it, to look at it, take it out or take it again. Small copies only: the full photos stay files.
+ * far it is; a tap opens it, to look at it or take it out. Small copies only: the full photos stay files.
  */
 function Tray({
   bulk,
@@ -440,7 +511,9 @@ function Tray({
   const row = useRef<ScrollViewInstance>(null);
   const counter = t("scan.bulk.counter", { count, limit: bulk.limit });
   const room = live ? ROOM : 0;
-  useAnnounce(counter);
+  // only photos that are in the batch: the empty place of one still being taken is not told
+  const landed = bulk.photos.length;
+  useAnnounce(landed > 0 ? t("scan.bulk.counter", { count: landed, limit: bulk.limit }) : null);
   return (
     <View style={styles.tray}>
       <View accessibilityLabel={counter} accessible style={styles.count}>
@@ -578,12 +651,13 @@ function Dot({ dot }: { dot: TrayDot }) {
 /** The ink on gold, the web's (capture.tsx, `cameraAction`). */
 const ON_GOLD = "#1a1012";
 const CORNER = 36;
+/** Beside the word of the Review button. */
+const PILL = space.md + space.xxs;
 const LINE = 3;
 
 const styles = StyleSheet.create({
   finder: {
     flex: 1,
-    minHeight: 380,
     borderRadius: radii.sheet,
     borderCurve: "continuous",
     overflow: "hidden",
@@ -638,6 +712,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: space.lg,
   },
+  stuck: { alignItems: "center", gap: space.lg },
   flash: { ...StyleSheet.absoluteFill, backgroundColor: "#ffffff" },
   foot: {
     position: "absolute",
@@ -649,7 +724,6 @@ const styles = StyleSheet.create({
   },
   row: { flexDirection: "row", alignItems: "center", paddingHorizontal: space.lg },
   column: { flex: 1, alignItems: "flex-start" },
-  end: { alignItems: "flex-end" },
   round: {
     width: MIN_TOUCH,
     height: MIN_TOUCH,
@@ -672,12 +746,14 @@ const styles = StyleSheet.create({
   },
   disc: { width: 62, height: 62, borderRadius: 31, backgroundColor: hero.ink },
   discBusy: { opacity: 0.6 },
+  reviewRoom: { alignSelf: "stretch", alignItems: "flex-end" },
+  // wider than any word at any size, so that nothing holds it
+  measure: { position: "absolute", right: 0, width: 600, alignItems: "flex-end", opacity: 0 },
   review: {
+    width: 48,
     minHeight: 48,
-    maxWidth: "100%",
-    marginLeft: space.xs,
+    alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: space.md + space.xxs,
     borderRadius: radii.pill,
     backgroundColor: hero.ink,
   },

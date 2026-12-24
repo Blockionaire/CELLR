@@ -1,7 +1,7 @@
 import type { RackView } from "@cellr/domain";
 import { useQuery } from "@tanstack/react-query";
 import { Image } from "expo-image";
-import { useRouter } from "expo-router";
+import { Stack, useRouter } from "expo-router";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Alert, Linking, ScrollView, StyleSheet, Switch, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -32,7 +32,7 @@ import { whereLabel } from "../places/copy";
 import { useRacks, useText } from "../places/hooks";
 import { PlacePicker } from "../places/place-picker";
 import { LoadFailed, useOffline } from "../places/states";
-import { AddNotice, BatchAbout, BatchList, stopText } from "./batch-screen";
+import { AddNotice, asksFirst, BatchAbout, BatchList, stopText } from "./batch-screen";
 import { addErrorText, cameraDenied, leaveLabel, startNotice, type Translate } from "./copy";
 import { CountPriceDate } from "./count-price-date";
 import { checkDetails, EMPTY_DETAILS, type DetailsProblem, type DetailsText } from "./details";
@@ -74,7 +74,11 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
   const [finder] = useState(() => createFinder({ camera: runtime.camera }));
   const shooting = useSyncExternalStore(finder.subscribe, () => finder.get().shooting);
   /** One single scan, or one visit to iOS's library or camera, at a time: a double tap starts one. */
-  const [once] = useState(createOnce);
+  const [once] = useState(() => createOnce());
+  /** One way out of the scanner, once: the screen can still be tapped while it waits for a photo or slides away. */
+  const [leaveOnce] = useState(() => createOnce(true));
+  /** The button that waits for the photo inside the camera: it shows so, and nothing else can be started. */
+  const [waiting, setWaiting] = useState<"close" | "byHand" | "review" | null>(null);
   const [mode, setMode] = useState(first);
   const [notice, setNotice] = useState<StartResult | null>(null);
   const [added, setAdded] = useState<AddResult | null>(null);
@@ -150,24 +154,36 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
     setNotice(null);
     void runtime.scan.discard();
   };
+  /** Leaves the scanner. A photo being taken for a batch is waited for, so that it is in it. */
+  const leave = (by: "close" | "byHand", go: () => Promise<void> | void) =>
+    leaveOnce(async () => {
+      setWaiting(by);
+      try {
+        if (mode === "bulk") await finder.settled();
+        if (mounted()) await go();
+      } catch (error) {
+        if (mounted()) setWaiting(null);
+        throw error;
+      }
+    });
   // Leaving keeps a scan whose save may have gone through (scan/flow.ts, `leave`): coming back and trying again
-  // then cannot add a second bottle. A photo being taken for a batch is waited for, so that it is in it.
-  const done = async () => {
-    if (mode === "bulk") await finder.settled();
-    await runtime.scan.leave();
-    router.back();
-  };
+  // then cannot add a second bottle.
+  const done = () =>
+    leave("close", async () => {
+      await runtime.scan.leave();
+      router.back();
+    });
   const toCellar = async () => {
     await runtime.scan.leave();
     router.dismissTo("/cellar");
   };
-  const byHand = async () => {
-    if (mode === "bulk") await finder.settled();
-    if (mounted()) router.replace("/add");
-  };
+  const byHand = () => leave("byHand", () => router.replace("/add"));
   const review = async () => {
+    setWaiting("review");
     await finder.settled();
-    if (mounted()) setList(true);
+    if (!mounted()) return;
+    setWaiting(null);
+    setList(true);
   };
   const ending = (then: () => void) => {
     if (!batch) return then();
@@ -194,7 +210,7 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
   const limit = batch?.limit ?? access.data?.batchLimit ?? 0;
   const full = mode === "bulk" && limit > 0 && open.length + coming >= limit;
   // What needs an answer before any photo goes on is asked on the list; answered, the viewfinder is there again.
-  const asks = batch?.stop?.reason === "consent" || batch?.stop?.reason === "refused";
+  const asks = asksFirst(batch);
   const bulk = mode === "bulk";
   const looked = looking ? (open.find((i) => i.key === looking) ?? null) : null;
 
@@ -230,6 +246,8 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
         {listed ? t("mobile.batch.title") : t("scan.title")}
       </Text>
       <Button
+        busy={waiting === "close"}
+        disabled={waiting !== null}
         kind="quiet"
         // Closing the screen keeps the batch (it is the runtime's): "End batch" on its list ends it.
         label={bulk ? t("common.close") : leaveLabel(t, draft)}
@@ -240,6 +258,8 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
 
   return (
     <SafeAreaView edges={["top", "bottom"]} style={styles.screen}>
+      {/* Swiped away, the screen takes the camera with it: not while a photo is inside. */}
+      <Stack.Screen options={{ gestureEnabled: !shooting }} />
       {header}
       <ScrollView
         contentContainerStyle={capturing ? styles.capture : styles.content}
@@ -257,7 +277,7 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
             full={full}
             onAdd={() => setList(false)}
             onCellar={() => ending(() => router.dismissTo("/cellar"))}
-            onEnd={() => ending(() => router.back())}
+            onEnd={() => ending(() => void leave("close", () => router.back()))}
             onLibrary={() => void take("library")}
             // a look only: the batch stays (closing this screen keeps it), and Bulk goes on with it
             onLook={() => router.dismissTo("/cellar")}
@@ -278,7 +298,7 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
           <>
             <View style={styles.modes}>
               <Segmented<ScanMode>
-                disabled={preparing || coming > 0}
+                disabled={preparing || coming > 0 || waiting !== null}
                 label={t("scan.modes.label")}
                 onChange={(next) => {
                   setNotice(null);
@@ -330,10 +350,11 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
                         onAbout: () => setAbout(true),
                         onOpen: setLooking,
                         onReview: () => void review(),
+                        reviewing: waiting === "review",
                       }
                     : null
                 }
-                disabled={full || batch?.saving === true}
+                disabled={full || batch?.saving === true || waiting !== null}
                 finder={finder}
                 onLibrary={() => void take("library")}
                 onSettings={() => void Linking.openSettings()}
@@ -359,6 +380,8 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
             </Text>
             <Button
               accessibilityHint={t("mobile.add.byHandHint")}
+              busy={waiting === "byHand"}
+              disabled={waiting !== null}
               kind="quiet"
               label={t("mobile.add.byHand")}
               onPress={() => void byHand()}

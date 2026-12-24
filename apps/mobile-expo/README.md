@@ -441,7 +441,7 @@ TypeScript next to them and in `src/scan/`. The words are the web's (`scan`, `ad
 `device/live-camera.tsx` is the only file that may import `expo-camera` (a lint rule).
 
 - **One screen, two modes.** Single and Bulk share the viewfinder: the frame, the shutter with a haptic, the light, the
-  library. Bulk adds the tray: every photo with its state; a tap shows it large, with **Leave out**. Photos follow each
+  library. Bulk adds the tray: every photo with its state; a tap shows it large, with **Remove photo**. Photos follow each
   other without waiting for the readings.
 - **Permission.** Asked when the scanner opens, never before. Refused: the screen says so, with a button to Settings;
   choosing a photo and adding by hand stay. Back from Settings the camera starts by itself.
@@ -451,8 +451,11 @@ TypeScript next to them and in `src/scan/`. The words are the web's (`scan`, `ad
   camera for a photo before it runs. Back in front a new view starts, and the shutter waits until that one is ready.
 - **No photo is lost.** One press, one photo, also for a double tap. A photo still inside the camera is waited for before
   the list, "Add it by hand" or closing Bulk takes the viewfinder away, and a tray photo opened or the control centre
-  leaves the camera on until it is out. Two ways do lose it: swiping the scanner away in that moment, and iOS stopping
-  the camera under it. A single scan that is left is never sent.
+  leaves the camera on until it is out. The button that waits shows so, and the scanner cannot be swiped away in that
+  moment. One way does lose it: iOS stopping the camera under it. A single scan that is left is never sent.
+- **Open: iOS stops the camera while the app stays active** (a video call in picture-in-picture, an overheated phone).
+  `expo-camera` does not tell JavaScript, so the shutter stays on. The photo then fails and the camera starts afresh, or,
+  if iOS refuses it the hard way, the app ends. Only native code can close this: `docs/mobile/V1-GAPS.md`.
 - **When it fails.** Not started within 8 seconds, a photo that does not come within 10, or an error: the viewfinder says
   so, offers to try again, and the shutter opens iOS's camera.
 - **No sound, no barcodes.** The plugin's defaults write a microphone text and build a barcode reader; both are off
@@ -1585,14 +1588,18 @@ Not run yet; only an iPhone can show these. Once in Expo Go, and again on the fi
    open.
 3. **A photo.** The shutter answers with a haptic, and the photo shows what the viewfinder showed and a little more round it. Try a label close by, in
    poor light, with the light on, and with the phone on its side: sharp, upright and read as well as with iOS's camera.
-   Tap the shutter twice quickly: one photo. In Bulk, press it and at once **Review**, or a photo of the tray: the new
-   photo is in the tray too.
+   Tap the shutter twice quickly: one photo. In Bulk, press it and at once **Review**, or a photo of the tray, or
+   **Close** twice, or swipe the scanner down: the new photo is in the batch too, and only the scanner closes.
 4. **Twenty in a row.** Bulk, twenty photos as fast as the shutter allows, on the oldest iPhone at hand: no crash, no
    photo lost, the readings follow one at a time, and the twenty-first is refused in words.
-5. **The way out.** Refuse the camera, then restore it from Settings. If the viewfinder ever says that the camera
+5. **The camera taken away.** Start a video call in another app, leave it in picture-in-picture, open the scanner and
+   press the shutter; then the same with the scanner opened first. Note what happens: a photo, words that it failed, or
+   the app closing. Do it also on a phone that is hot from use, if one is at hand.
+6. **The way out.** Refuse the camera, then restore it from Settings. If the viewfinder ever says that the camera
    stopped, the shutter opens iOS's camera.
-6. **For everyone.** VoiceOver: every button has a name and the photo's arrival is said. The largest text size, Reduce
-   Motion, dark, and the smallest iPhone: nothing overlaps and every button can be reached.
+7. **For everyone.** VoiceOver: every button has a name, and a photo is told once it is there, not at the press. The
+   largest text size, Display Zoom, Dutch, Reduce Motion, dark, and the smallest iPhone: nothing overlaps, also with
+   the camera refused and photos in the tray, **Review** is a whole word or a symbol, and every button can be reached.
 
 ### Device test: Several bottles in a row
 

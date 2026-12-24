@@ -3,6 +3,8 @@ import type { TakenFile } from "../../scan/flow";
 import {
   createFinder,
   createOnce,
+  framePlan,
+  heightFor,
   inFront,
   previewFrame,
   SHOT_MS,
@@ -256,11 +258,40 @@ describe("a photo while something comes over the viewfinder", () => {
     shot.resolve(FILE);
     expect(await taking).toEqual(FILE);
     expect(finder.get()).toMatchObject({ phase: "starting", attempt: 2, shooting: false });
-    // without a photo in it there is nothing to remember: `here` has the camera go
+    // the photo's own view was that one: the next is not started again
     finder.ready(2);
-    finder.interrupted();
     expect(await finder.shoot(async () => FILE)).toEqual(FILE);
     expect(finder.get().attempt).toBe(2);
+  });
+
+  it("away and back before anything is drawn: a new view all the same, and no photo before it is ready", async () => {
+    const { finder, live, pass } = setup();
+    await live();
+    finder.interrupted(); // `here` is never told
+    expect(finder.get()).toMatchObject({ phase: "starting", attempt: 2, light: false });
+    const take = vi.fn(async () => FILE);
+    expect(await finder.shoot(take)).toBeNull();
+    finder.ready(1); // the old view's word
+    expect(await finder.shoot(take)).toBeNull();
+    expect(take).not.toHaveBeenCalled();
+    finder.ready(2);
+    expect(await finder.shoot(take)).toEqual(FILE);
+    // and one that never comes has failed, as any other
+    finder.interrupted();
+    pass(START_MS);
+    expect(finder.get().phase).toBe("failed");
+  });
+
+  it("asks nothing and starts nothing when the app leaves for the question itself, or for Settings", async () => {
+    const { finder, camera } = setup(false);
+    finder.here(true);
+    const opening = finder.open();
+    finder.interrupted();
+    expect(finder.get()).toMatchObject({ phase: "asking", attempt: 0 });
+    await opening;
+    finder.interrupted();
+    expect(finder.get()).toMatchObject({ phase: "refused", attempt: 0 });
+    expect(camera.allowed).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -281,7 +312,41 @@ describe("the live picture", () => {
   });
 });
 
+describe("the frame", () => {
+  const least = { top: 76, foot: 116, lifted: 184 };
+
+  it("takes the web's parts of a high viewfinder, and keeps clear of the buttons in a low one", () => {
+    const high = framePlan(1000, least);
+    expect(high.top).toBeCloseTo(160);
+    expect(high.foot).toBeCloseTo(280);
+    expect(high.lifted).toBeCloseTo(380);
+    expect(framePlan(380, least)).toEqual({ ...least });
+  });
+
+  it("is given the height its words need, with and without a tray, and no more", () => {
+    for (const words of [40, 180, 320, 700])
+      for (const tray of [false, true]) {
+        const room = (height: number) => {
+          const at = framePlan(height, least);
+          return height - at.top - (tray ? at.lifted : at.foot);
+        };
+        const height = heightFor(words, least, tray);
+        expect(room(height)).toBeGreaterThanOrEqual(words - 0.001);
+        expect(room(height - 2)).toBeLessThan(words);
+      }
+  });
+});
+
 describe("one at a time", () => {
+  it("for good: work that succeeded is not done again, work that failed may be", async () => {
+    const leave = createOnce(true);
+    await expect(leave(() => Promise.reject(new Error("no")))).rejects.toThrow("no");
+    const back = vi.fn(async () => undefined);
+    await Promise.all([leave(back), leave(back)]);
+    await leave(back);
+    expect(back).toHaveBeenCalledTimes(1);
+  });
+
   it("a second start does nothing until the first is over, also when that failed", async () => {
     const once = createOnce();
     const first = deferred<void>();
