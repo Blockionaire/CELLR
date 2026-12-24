@@ -34,7 +34,7 @@ because code comments point to them.
 | **Correct a wine or a bottle's vintage, merge doubles**                                        | done  | #312                                                                                                                                                                                                                    | —             |
 | **Label photos** on the wine's page, front and back                                            | done  | Open: marking where the label is, which only serves the web's 3D bottle                                                                                                                                                 | no            |
 | **Open a bottle, take one out, undo, history**                                                 | done  | #312, #326                                                                                                                                                                                                              | —             |
-| **Tasting notes and stars** (`app/features/cellar/tasting-sheet.tsx`)                          | done  | Stars in tenths, by sliding, as on the web (#349)                                                                                                                                                                       | —             |
+| **Tasting notes and stars** (`app/features/cellar/tasting-sheet.tsx`)                          | done  | Stars in tenths, by sliding, as on the web (#349); a bottle above them that fills with the rating (#366)                                                                                                                | —             |
 | **The AI's wine profile and value**, on a tap and with consent                                 | done  | Two people asking together pay once (migration 0087, #343). Open: a profile by itself after an add or for a whole batch, as the web does (16); the app waits for a tap on the wine's page                               | no            |
 | **Own value, sources, ratings from outside**                                                   | done  | Open: what other people wrote about a wine (behind a server flag on the web too)                                                                                                                                        | no            |
 | **Scan one label**: read, review, count, price, date, place (`app/features/add`)               | done  | Open: searching one's own wines when the suggestions are wrong (5), saving to the wishlist instead (10), a back label during the scan (on the wine's page it works)                                                     | no            |
@@ -69,8 +69,7 @@ Everything else is a **no** above and can follow version 1: search one's own win
 wine's page (6, S), several bottles at once (8, M), "Where is it?" (9, S), scan to wishlist and shortcuts from the cellar
 (10, S), profiles after an add or a batch (16, M), a batch that survives closing the app (17, L).
 
-Wishes that are not web gaps: a rating shown as a bottle that fills, built in #366 (open), and short introduction
-screens in the app, not built.
+Wishes that are not web gaps: short introduction screens in the app, not built.
 
 Done since the first version of this list: 1 (take a bottle out, #312 and #326), 2 (several bottles from one scan, #322),
 3 (rename the household and its currency, #325), 4 (correct a vintage, #312), 7 (swap two bottles, #363),
@@ -88,11 +87,11 @@ onboarding, adding a bottle, several bottles in a row, Profile and account, wish
 bringing the old app's cellar over, and AI consent. The one for Friends waits with Friends. The repository records no
 full run of any of them.
 
-| What                                                                                                                         | Why tests cannot show it                                                |
-| ---------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| The ten scripts, in Expo Go or on the first build                                                                            | Camera, VoiceOver, large type, lost connections and two members at once |
-| The vibration of the stars and other touches (#349), the thin symbols and floating buttons (#359), dragging a bottle (#363)  | They are felt and seen, not computed                                    |
-| A signed build: cold start, a reinstall that is signed out, the icon in its three states, permission texts in both languages | Expo Go is another app with its own icon and permissions                |
+| What                                                                                                                                                                      | Why tests cannot show it                                                |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| The ten scripts, in Expo Go or on the first build                                                                                                                         | Camera, VoiceOver, large type, lost connections and two members at once |
+| The vibration of the stars and other touches (#349), the thin symbols and floating buttons (#359), dragging a bottle (#363), the bottle that fills with the rating (#366) | They are felt and seen, not computed                                    |
+| A signed build: cold start, a reinstall that is signed out, the icon in its three states, permission texts in both languages                                              | Expo Go is another app with its own icon and permissions                |
 
 ## What only the owner can do
 
@@ -108,16 +107,17 @@ full run of any of them.
 
 ## Open pull requests that touch this list
 
-| Pull request        | What it brings                                                     | Waits for                       |
-| ------------------- | ------------------------------------------------------------------ | ------------------------------- |
-| #357, #364 (drafts) | One backup comes over once; the wishlist and own values too        | Review, migration 0091          |
-| #366                | Rating with a bottle that fills above the stars                    | Review                          |
-| #347 (draft)        | Reports about deleted people go; a profile photo during a deletion | Migrations 0088, 0089           |
-| #361 (draft)        | Protections for an open sign-up                                    | Review, migration 0092          |
-| #352, #353 (drafts) | A better price look-up                                             | Review; migration 0090 for #353 |
-| #335                | The design pass, prepared (documents only)                         | Review                          |
+| Pull request        | What it brings                                                                            | Waits for                          |
+| ------------------- | ----------------------------------------------------------------------------------------- | ---------------------------------- |
+| #357, #364 (drafts) | One backup comes over once; the wishlist and own values too                               | Review, migration 0091             |
+| #368                | Cards and buttons that spring when pressed, rolling figures, bottles settling in the rack | Review, and a conflict with `main` |
+| #369 (draft)        | The app made ready for the first TestFlight build, up to the owner's own steps            | Review                             |
+| #347 (draft)        | Reports about deleted people go; a profile photo during a deletion                        | Migrations 0088, 0089              |
+| #361 (draft)        | Protections for an open sign-up                                                           | Review, migration 0092             |
+| #352, #353 (drafts) | A better price look-up                                                                    | Review; migration 0090 for #353    |
+| #335                | The design pass, prepared (documents only)                                                | Review                             |
 
-None of them is needed for the first TestFlight build. #361 belongs before the day sign-up opens.
+Only #369 is needed for the first TestFlight build. #361 belongs before the day sign-up opens.
 
 ## Known limits that are not web gaps
 
