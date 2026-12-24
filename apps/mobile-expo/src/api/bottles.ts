@@ -66,12 +66,15 @@ export interface NewBottles {
   priceCents: number | null;
   /** A calendar day (YYYY-MM-DD), or null. */
   purchasedAt: string | null;
+  /** The scanned photo the server kept, which the bottles wear (a scan's add); absent for an add by hand. */
+  imageId?: string | null;
   /** Made once per add and sent again, unchanged, with every retry of it (contract §3.3). */
   idempotencyKey: string;
 }
 
 /**
- * `POST /api/v1/bottles` for an add by hand: `quantity` bottles, in one place (the first on `slot`) or none. Once per
+ * `POST /api/v1/bottles` for an add by hand, or a scan's add with its details (scan/flow.ts, scan/batch.ts):
+ * `quantity` bottles, in one place (the first on `slot`, or the place's next free spots) or none. Once per
  * `idempotencyKey`, as `addBottle`. A spot taken meanwhile is a 409 and adds nothing (never another spot instead).
  */
 export const addBottles = (
@@ -89,6 +92,7 @@ export const addBottles = (
       ...(input.locationId !== null && input.slot ? { slot: input.slot } : {}),
       priceCents: input.priceCents,
       purchasedAt: input.purchasedAt,
+      ...(input.imageId ? { imageId: input.imageId } : {}),
       idempotencyKey: input.idempotencyKey,
     },
     options,

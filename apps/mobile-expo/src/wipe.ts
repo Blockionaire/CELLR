@@ -3,6 +3,7 @@ import type { UnsureWithdrawals } from "./api/consent";
 import { createQueryCacheCleaner } from "./api/query-cache";
 import type { Cleaner } from "./auth/session";
 import type { InsightAsks } from "./features/cellar/insight-asks";
+import type { BatchStore } from "./scan/batch";
 import type { PhotoFileRegistry } from "./scan/photo-files";
 import type { ScanStore } from "./scan/store";
 
@@ -13,7 +14,8 @@ import type { ScanStore } from "./scan/store";
  * and the sign-out and residue tests use it too, so they cannot drift apart.
  *
  * In this order, and each one runs even when an earlier one failed (session.ts):
- * 1. the scan in progress: the pending add with its idempotency key, what the label said, the saved bottle;
+ * 1. the scan in progress: the pending add with its idempotency key, what the label said, the saved bottle; and the
+ *    batch scan in progress (scan/batch.ts): its photos, their keys, answers and results;
  * 2. the photo files on disk;
  * 3. the image view's memory and disk caches;
  * 4. the cache of API answers;
@@ -36,6 +38,7 @@ export interface ImageCache {
 export interface WipeParts {
   queryClient: QueryClient;
   scans: ScanStore;
+  batches: Pick<BatchStore, "clear">;
   photoFiles: Pick<PhotoFileRegistry, "wipe">;
   imageCache: ImageCache;
   unsureWithdrawals: Pick<UnsureWithdrawals, "clear">;
@@ -45,6 +48,7 @@ export interface WipeParts {
 export function wipeCleaners(parts: WipeParts): Cleaner[] {
   return [
     () => parts.scans.clear(),
+    () => parts.batches.clear(),
     () => parts.photoFiles.wipe(),
     () => parts.imageCache.clear(),
     createQueryCacheCleaner(parts.queryClient),

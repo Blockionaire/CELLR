@@ -1,0 +1,1104 @@
+import {
+  MAX_BOTTLES_PER_ADD,
+  normalizeText,
+  SCAN_BATCH_LIMIT,
+  VintageYearSchema,
+  type AddBottlesResult,
+  type DraftFields,
+  type ScanResult,
+  type ScanSessionSummary,
+} from "@cellr/domain";
+import { addBottles, createWine } from "../api/bottles";
+import { ApiError, PersonChangedError, type ApiClient, type RequestOptions } from "../api/client";
+import { scanLabel, type LocalPhoto } from "../api/scan";
+import { completeScanSession, fetchSessionItems, startScanSession } from "../api/scan-sessions";
+import type { AiConsentGate } from "./consent-gate";
+import {
+  defaultChoice,
+  readMayHaveReached,
+  yearOf,
+  type Camera,
+  type PhotoFiles,
+  type PhotoSource,
+} from "./flow";
+import { EMPTY_FIELDS, newWineOf, reviewOf } from "./review";
+import type { WineChoice } from "./store";
+
+/**
+ * SCANNING SEVERAL BOTTLES IN A ROW (the web's batch scan, apps/web/src/features/scan/queue.ts, on the same routes):
+ * photos are taken one after another and read in the background, one at a time, while the person goes on. Then
+ * everything is checked, corrected or left out, a place is chosen once for all (or none), and it is all saved at once.
+ * Plain TypeScript over the API calls, like the single scan (scan/flow.ts), so every rule is unit-tested
+ * (batch.test.ts):
+ *
+ * READING (paid: each reading of a photo may be a model call)
+ * - Only a photo the person took or picked is read, once, by itself; anything more is an explicit tap (`readAgain`,
+ *   `resume`). One photo at a time, so a phone holds one upload in memory, never twenty.
+ * - The AI consent gate is asked before EVERY photo (scan/consent-gate.ts), with the same withdrawal stop as the
+ *   single scan: a withdrawal tapped while a photo is prepared stops it right before it would leave.
+ * - The photos are sent in one batch of the server's (`POST /scan-sessions`, started with the first photo), each
+ *   with its own uuid (`sessionItem`). The server refuses a household that may not scan a batch (FORBIDDEN): the
+ *   batch then stops and says so. A batch that ended meanwhile (NOT_FOUND) is replaced once, for the same photo.
+ * - An answer lost on the way (no answer, a server error) is never paid for twice: the photo is not read again.
+ *   Its answer is asked from the server's batch it was sent in (`check`, `GET /scan-sessions/:id/items`, free), also
+ *   when a new batch was started since. The server never having seen the photo is the one case where it may be read
+ *   again, and then only by a tap, and only once a second look, a while after the answer was lost, still does not
+ *   find it (a first look may come before the server noted the photo). The batch stops at a lost answer, so a
+ *   connection that drops cannot put every photo in that state.
+ * - The household's hourly scan allowance or the platform's AI budget (an unread answer, reason limit or budget,
+ *   which the server gives back without counting it), or a 429 that may pass (`retryable`, with or without a time),
+ *   stops the batch: the photos still waiting are kept, and go on
+ *   when the person taps (`resume`). So does a missing consent.
+ * - A full photo is deleted as soon as it cannot be read again; the small copy stays for the list.
+ *
+ * SAVING (`save`)
+ * - Every photo is one add with one idempotency key, made with the photo and never changed (the same uuid as its
+ *   `sessionItem`). Once a save of it may have gone through, it is sent again exactly as it was (`sent`: its wine,
+ *   year, count, price, date and place), whatever happened to the photo it followed. Each add: how many bottles of it (1 unless the person says more, up to MAX_BOTTLES_PER_ADD), their price and
+ *   purchase date, as add by hand has them (features/add/manual.ts). A retry sends the same key, so a lost answer
+ *   never adds bottles twice (`POST /bottles`, add_bottles_once). A new wine is created first, once, and reused.
+ * - The same wine twice becomes a count when the person says so (`merge`): the photo then follows the other photo's
+ *   wine and year, and is still its own add with its own key and its own photo. The batch never merges by itself.
+ * - One place for all (`setPlace`), or none: the bottles take that place's next free spots, or stay without a spot
+ *   when the place is full (the answer says how many). The place is fixed once saving began.
+ * - The result is honest per photo: saved, not saved (the server refused it: nothing was added), or "may have been
+ *   saved" (no answer: the photo is frozen, and only a retry with its key, or the cellar, can tell).
+ *
+ * WHOSE IT IS
+ * - A batch belongs to one person and one household: a switch of either, a sign-out or a session that ends drops it,
+ *   its photo files included (`scopeChanged`, the wipe list), also while a step of it is on its way.
+ * - It lives in memory only. Closing the app ends it: the bottles already saved stay in the cellar, everything else is
+ *   gone (the screen says so). Keeping it would mean a queue of photos and keys on disk to wipe as well.
+ */
+
+/** Where a photo is in its reading. */
+export type ReadState =
+  /** Taken, waiting for its turn. */
+  | "waiting"
+  | "reading"
+  /** Answered: `result` holds what the label says (possibly unread, e.g. not a label). */
+  | "read"
+  /** Not read, and certainly not paid for: `readError` says why. */
+  | "failed"
+  /** Not sent: no consent to send label photos to the AI. */
+  | "consent"
+  /** Not read: the hourly allowance or the AI budget stopped the batch. */
+  | "paused"
+  /** Sent, but the answer was lost: it is asked from the batch, never read again. */
+  | "lost";
+
+export interface BatchItem {
+  /** A uuid: the photo's `sessionItem` and its bottle's idempotency key, for life. */
+  key: string;
+  /** "Photo 3": its place in the batch, for the person. */
+  n: number;
+  /** The upload copy, while the photo may still be read; null once it was deleted. */
+  photo: LocalPhoto | null;
+  /** The server's batch this photo was last sent in: a lost answer is asked there. Null: not sent in one. */
+  sentIn: string | null;
+  /** When its answer was lost (the clock's ms), for the second look (`check`). */
+  lostAt: number | null;
+  /** The small copy, for the list. */
+  thumbUri: string | null;
+  read: ReadState;
+  result: ScanResult | null;
+  readError: unknown;
+  /** The wine this bottle is. Null: not chosen (yet). */
+  choice: WineChoice | null;
+  /** The new wine's fields, editable (scan/review.ts). */
+  fields: DraftFields;
+  editingNew: boolean;
+  year: number | null;
+  /**
+   * The vintage is decided: a year, or non-vintage, as the label says it or the person set it. A missing year is never
+   * guessed: such a photo is not saved until the person gives one (or says NV), as in the single scan.
+   */
+  vintageSet: boolean;
+  /** How many bottles this photo stands for by itself: 1 to MAX_BOTTLES_PER_ADD. */
+  quantity: number;
+  /** Per bottle, in the household's currency; null when not given. */
+  priceCents: number | null;
+  /** A calendar day (YYYY-MM-DD), or null. */
+  purchasedAt: string | null;
+  /**
+   * The count, price or date is being typed and does not read yet (features/add/details.ts): the photo is not saved
+   * until it does, so nothing is saved with values the person is still changing.
+   */
+  detailsHeld: boolean;
+  /** The key of the earlier photo whose wine and year this one follows ("the same wine twice"). */
+  mergedInto: string | null;
+  /** Left out by the person: not saved. */
+  dropped: boolean;
+  /** The wine's id once known (a new wine is created on the first attempt and reused). */
+  wineId: string | null;
+  saving: boolean;
+  saved: AddBottlesResult | null;
+  saveAttempts: number;
+  /** A save of it was sent and its answer lost: it may be in the cellar. Frozen until a retry tells. */
+  mayHaveSaved: boolean;
+  /** What the last save of it sent: sent again unchanged while that save may have gone through. */
+  sent: SentAdd | null;
+  saveError: unknown;
+}
+
+/** The add a save of a photo sent (with its key and its photo's image). */
+export interface SentAdd {
+  wineId: string;
+  year: number | null;
+  quantity: number;
+  priceCents: number | null;
+  purchasedAt: string | null;
+  locationId: string | null;
+}
+
+/** Why the batch sends no more photos until the person taps. */
+export type BatchStop =
+  | { reason: "limit" | "budget"; until: number | null }
+  | { reason: "consent" }
+  /** This household may not scan a batch (the server refused the batch). */
+  | { reason: "refused" }
+  /** The batch could not be started, or an answer was lost: the connection, probably. */
+  | { reason: "unreached" };
+
+export interface Batch {
+  id: number;
+  userId: string;
+  /** The household active when it began: its bottles go there or nowhere. Null only without a household to bind. */
+  householdId: string | null;
+  /** The server's batch: undefined while not started, null when this server keeps no batches. */
+  sessionId: string | null | undefined;
+  items: BatchItem[];
+  /** The last photo number given out. */
+  counter: number;
+  /** At most this many photos (not left out) at a time. */
+  limit: number;
+  /** One place for all its bottles, or null: not placed yet. */
+  place: { locationId: string; label: string } | null;
+  stop: BatchStop | null;
+  saving: boolean;
+}
+
+// ---- What the screen shows -------------------------------------------------------------------------------------
+
+export type ItemState =
+  | "waiting"
+  | "reading"
+  | "found"
+  | "check"
+  | "failed"
+  | "consent"
+  | "paused"
+  | "lost"
+  | "counted"
+  | "saving"
+  | "saved"
+  | "unsure"
+  | "notSaved"
+  | "dropped";
+
+const target = (batch: Batch, item: BatchItem): BatchItem | null =>
+  item.mergedInto ? (batch.items.find((i) => i.key === item.mergedInto) ?? null) : null;
+
+/** The wine and year this photo's bottle is saved as: its own, or those of the photo it follows. */
+export function effective(
+  batch: Batch,
+  item: BatchItem,
+): { choice: WineChoice | null; year: number | null; vintageSet: boolean; wineId: string | null } {
+  const into = target(batch, item);
+  const from = into ?? item;
+  return {
+    choice: from.choice,
+    year: from.year,
+    vintageSet: from.vintageSet,
+    wineId: item.wineId ?? into?.wineId ?? null,
+  };
+}
+
+/** A reading that needs no decision: a wine chosen, nothing hard to read, a vintage decided. */
+function confident(item: BatchItem): boolean {
+  const r = item.result;
+  if (!r || !item.choice || r.outcome === "unread" || r.outcome === "choose") return false;
+  if (r.facts && Object.values(r.facts.confidence).includes("low")) return false;
+  return item.vintageSet;
+}
+
+export function stateOf(batch: Batch, item: BatchItem): ItemState {
+  if (item.saved) return "saved";
+  if (item.saving) return "saving";
+  if (item.mayHaveSaved) return "unsure";
+  if (item.dropped) return "dropped";
+  if (item.saveAttempts > 0 && item.saveError) return "notSaved";
+  if (item.read !== "read") return item.read;
+  if (item.mergedInto && target(batch, item)) return "counted";
+  return confident(item) ? "found" : "check";
+}
+
+/** Bottles of this photo's wine in the batch: its own and those of the photos that follow it. */
+export const countOf = (batch: Batch, item: BatchItem): number =>
+  batch.items
+    .filter((i) => i.mergedInto === item.key && !i.dropped)
+    .reduce((sum, i) => sum + i.quantity, item.quantity);
+
+/** Which wine and vintage a photo is, as far as the person's choice says: for "the same wine twice". */
+export function wineKeyOf(item: Pick<BatchItem, "choice" | "year">): string | null {
+  const c = item.choice;
+  if (!c) return null;
+  const wine =
+    c.kind === "existing"
+      ? `wine:${c.wine.id}`
+      : `new:${normalizeText(`${c.wine.producer} ${c.wine.name}`)}|${c.wine.type}`;
+  return `${wine}|${item.year ?? "nv"}`;
+}
+
+/** An earlier photo of the same wine and year, which this one can be counted with. */
+export function sameWineAs(batch: Batch, item: BatchItem): BatchItem | null {
+  if (item.mergedInto || item.dropped || item.read !== "read") return null;
+  const key = wineKeyOf(item);
+  if (!key) return null;
+  return (
+    batch.items.find(
+      (i) =>
+        i.n < item.n && !i.dropped && !i.mergedInto && i.read === "read" && wineKeyOf(i) === key,
+    ) ?? null
+  );
+}
+
+/** The person may change this photo's wine, year or count: read, not left out, and no save of it on its way. */
+export const editable = (item: BatchItem): boolean =>
+  item.read === "read" &&
+  item.result !== null &&
+  !item.dropped &&
+  !item.saving &&
+  item.saved === null &&
+  !item.mayHaveSaved;
+
+/** Refusals that reading the same photo again cannot change. */
+function final(error: unknown): boolean {
+  if (!(error instanceof ApiError)) return false;
+  if (error.code === "CONFLICT" || error.code === "VALIDATION") return true;
+  // this photo was read too often in this batch (a plain 429); a limit that may pass pauses the batch instead
+  return error.code === "RATE_LIMITED" && !pauses(error);
+}
+
+/** A 429 that passes with time (the allowance, a busy database): the batch waits, the photo is kept. */
+const pauses = (error: ApiError): boolean =>
+  error.code === "RATE_LIMITED" && (error.retryable || error.retryAfterSeconds !== null);
+
+/** A reading the person may ask for again (it may be paid): never after a lost answer. */
+export function canReadAgain(item: BatchItem): boolean {
+  if (item.dropped || item.photo === null || item.saved || item.saving || item.mayHaveSaved)
+    return false;
+  if (item.read === "failed") return !final(item.readError);
+  return (
+    item.read === "read" && item.result?.outcome === "unread" && item.result.reason === "ai-down"
+  );
+}
+
+/** The full photo is still needed: it has no answer yet, or its answer can be asked again. */
+const keepsPhoto = (item: BatchItem): boolean =>
+  item.read === "waiting" ||
+  item.read === "reading" ||
+  item.read === "consent" ||
+  item.read === "paused" ||
+  item.read === "lost" ||
+  canReadAgain(item);
+
+/** A photo that `save` adds: read, a wine chosen (its own or the one it follows), and not saved yet. */
+export function savable(batch: Batch, item: BatchItem): boolean {
+  if (item.saved || item.saving) return false;
+  // may be in the cellar: sent again as it was, whatever became of the photo it followed
+  if (item.mayHaveSaved && item.sent) return true;
+  if (item.dropped || item.detailsHeld || item.read !== "read" || !item.result) return false;
+  const into = target(batch, item);
+  if (item.mergedInto && (!into || into.dropped)) return false;
+  const wine = effective(batch, item);
+  return wine.choice !== null && wine.vintageSet;
+}
+
+export interface BatchSummary {
+  /** Bottles saved. */
+  saved: number;
+  /** Photos saved. */
+  photos: number;
+  /** Different wines among them. */
+  wines: number;
+  placed: number;
+  unplaced: number;
+  /** Sent, answer lost: they may be in the cellar. */
+  unsure: number;
+  /** Refused by the server: not added. */
+  notSaved: number;
+  /** Photos not left out and never saved: unread, not chosen, waiting. */
+  notAdded: number;
+  dropped: number;
+}
+
+export function summaryOf(batch: Batch): BatchSummary {
+  const saved = batch.items.filter((i) => i.saved);
+  return {
+    saved: saved.reduce((sum, i) => sum + i.saved!.bottleIds.length, 0),
+    photos: saved.length,
+    wines: new Set(saved.map((i) => i.saved!.wine.id)).size,
+    placed: saved.reduce((sum, i) => sum + i.saved!.placed, 0),
+    unplaced: saved.reduce((sum, i) => sum + i.saved!.unplaced, 0),
+    unsure: batch.items.filter((i) => !i.saved && i.mayHaveSaved).length,
+    notSaved: batch.items.filter(
+      (i) => !i.saved && !i.mayHaveSaved && !i.dropped && i.saveAttempts > 0 && i.saveError,
+    ).length,
+    notAdded: batch.items.filter(
+      (i) => !i.saved && !i.mayHaveSaved && !i.dropped && !(i.saveAttempts > 0 && i.saveError),
+    ).length,
+    dropped: batch.items.filter((i) => i.dropped && !i.saved && !i.mayHaveSaved).length,
+  };
+}
+
+/** The counts the server keeps for a finished batch (ScanSessionSummarySchema: counts only). */
+export function sessionSummaryOf(batch: Batch): ScanSessionSummary {
+  const s = summaryOf(batch);
+  const unreadable = batch.items.filter(
+    (i) => !i.dropped && (i.read === "failed" || i.read === "lost"),
+  ).length;
+  return {
+    winesAdded: s.wines,
+    bottlesAdded: s.saved,
+    skipped: s.dropped,
+    failed: unreadable + s.notSaved,
+    photosContributed: 0,
+  };
+}
+
+// ---- The store ---------------------------------------------------------------------------------------------------
+
+export interface BatchStore {
+  get(): Batch | null;
+  subscribe(listener: () => void): () => void;
+  set(batch: Batch | null): void;
+  /** Changes the batch `id`, if it is still the current one. Answers whether it was. */
+  update(id: number, change: (batch: Batch) => Batch): boolean;
+  /** Forgets the batch (the wipe list: photo files are the registry's). */
+  clear(): void;
+}
+
+export function createBatchStore(): BatchStore {
+  let current: Batch | null = null;
+  const listeners = new Set<() => void>();
+  const publish = (batch: Batch | null) => {
+    current = batch;
+    for (const listener of [...listeners]) listener();
+  };
+  return {
+    get: () => current,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    set: publish,
+    update(id, change) {
+      if (!current || current.id !== id) return false;
+      publish(change(current));
+      return true;
+    },
+    clear() {
+      if (current) publish(null);
+    },
+  };
+}
+
+// ---- The flow ----------------------------------------------------------------------------------------------------
+
+export type AddResult =
+  | { status: "added" }
+  | { status: "cancelled" }
+  /** The batch holds its most photos (not left out). */
+  | { status: "full" }
+  | { status: "failed"; error: unknown };
+
+export interface BatchFlow {
+  /** The batch of this person in the active household: the one there is, or a new, empty one. */
+  begin(userId: string): Batch | null;
+  /** Takes or picks a photo, adds it, and reads it when its turn comes. */
+  add(source: PhotoSource): Promise<AddResult>;
+  /** Reads a photo again after a certain failure (`canReadAgain`): an explicit tap, as it may be paid. */
+  readAgain(key: string): void;
+  /** Asks the batch for a lost answer (free). */
+  check(key: string): Promise<void>;
+  /** Goes on after a stop (allowance, consent, connection): the photos kept are read again, lost answers asked. */
+  resume(): void;
+  choose(key: string, choice: WineChoice): void;
+  editNew(key: string, fields: DraftFields): void;
+  setYear(key: string, year: number | null): void;
+  /** How many bottles of this photo, their price and purchase date (features/add/details.ts checks them first). */
+  setDetails(
+    key: string,
+    details: { quantity: number; priceCents: number | null; purchasedAt: string | null },
+  ): void;
+  /**
+   * The count, price or date on screen does not read (yet): `held` keeps the photo out of `save` until `setDetails`
+   * gives values that do, or the editor closes (`held` false: the last values that read stay).
+   */
+  holdDetails(key: string, held: boolean): void;
+  /** Counts this photo with the earlier photo of the same wine (`sameWineAs`). */
+  merge(key: string): void;
+  unmerge(key: string): void;
+  /** Leaves a photo out (its files are deleted). Not a photo whose save may have gone through. */
+  drop(key: string): Promise<void>;
+  /** One place for all, or null. Not once saving began. */
+  setPlace(place: { locationId: string; label: string } | null): void;
+  /** Saves every photo that can be (`savable`), one after another; a retry sends the same keys. */
+  save(): Promise<void>;
+  /** Ends the batch: tells the server what it came to (best effort), forgets it and deletes its files. */
+  end(): Promise<void>;
+  /** As the single scan's (scan/flow.ts): a batch of anyone or any household else is dropped, files included. */
+  scopeChanged(userId: string | null, householdId: string | null | undefined): Promise<boolean>;
+}
+
+/** A withdrawal was tapped after the gate let the photo through: it is not sent. */
+class WithdrawnMeanwhileError extends Error {
+  constructor() {
+    super("The consent was withdrawn meanwhile.");
+    this.name = "WithdrawnMeanwhileError";
+  }
+}
+
+/** The batch a step worked for is gone (ended, dropped, wiped): the step stops. */
+class BatchGoneError extends Error {
+  constructor() {
+    super("The batch was ended.");
+    this.name = "BatchGoneError";
+  }
+}
+
+/** The server refused to start a batch for this household. */
+class BatchRefusedError extends Error {
+  constructor() {
+    super("This household may not scan a batch.");
+    this.name = "BatchRefusedError";
+  }
+}
+
+/** The server's batch could not be started: nothing was sent. */
+class BatchUnreachedError extends Error {
+  readonly reason: unknown;
+  constructor(reason: unknown) {
+    super("The batch could not be started.");
+    this.name = "BatchUnreachedError";
+    this.reason = reason;
+  }
+}
+
+/**
+ * How long after a lost answer the server's batch must still not know a photo before it counts as never received: a
+ * look sooner may come before the server noted it.
+ */
+export const SETTLE_MS = 15_000;
+
+/** A save whose answer was not a refusal (no answer, a server error): it may have gone through. */
+const saveMayHaveReached = (error: unknown): boolean =>
+  !(error instanceof ApiError && error.status !== null && error.status < 500);
+
+const urisOf = (item: BatchItem): string[] =>
+  [item.photo?.uri, item.photo?.thumbUri, item.thumbUri].filter(
+    (u, i, all): u is string => typeof u === "string" && all.indexOf(u) === i,
+  );
+
+export function createBatchFlow(deps: {
+  api: ApiClient;
+  store: BatchStore;
+  camera: Camera;
+  files: PhotoFiles & { forget(photo: LocalPhoto | readonly string[]): Promise<void> };
+  /** A new UUID: a photo's key. */
+  newKey: () => string;
+  currentUser: () => string | null;
+  /** The household active now (`GET /me`), undefined while not known. */
+  currentHousehold?: () => string | null | undefined;
+  /** Asked before every photo is sent to be read. Without it, photos are always sent. */
+  consent?: AiConsentGate;
+  /** Told when bottles were saved, within the session that saved them. */
+  changed?: (userId: string) => void;
+  /** The clock (ms), for when the allowance lets the batch go on. */
+  now?: () => number;
+  /** Runs `run` in `ms` (the second look at a lost answer). */
+  later?: (run: () => void, ms: number) => void;
+}): BatchFlow {
+  const { api, store, camera, files, newKey, currentUser } = deps;
+  const now = deps.now ?? (() => Date.now());
+  const later = deps.later ?? ((run: () => void, ms: number) => void setTimeout(run, ms));
+  let nextId = 1;
+  /** Moved on whenever a batch ends: a photo still being taken for it is thrown away. */
+  let epoch = 0;
+  let pumping = false;
+  /** Photos with a look at their lost answer planned: one at a time per photo, however often "Ask again" is tapped. */
+  const looks = new Set<string>();
+  /** A free look at a lost answer (`check`) in `ms`; never a reading. */
+  const lookLater = (key: string, ms: number) => {
+    if (looks.has(key)) return;
+    looks.add(key);
+    later(() => {
+      looks.delete(key);
+      void check(key);
+    }, ms);
+  };
+  /** A batch start on its way, shared by the photos that wait for it. */
+  let starting: { batch: number; promise: Promise<string | null> } | null = null;
+
+  const foreign = (batch: Batch) => {
+    if (!deps.currentHousehold) return false;
+    const active = deps.currentHousehold();
+    return active !== undefined && active !== batch.householdId;
+  };
+
+  async function dropBatch(batch: Batch) {
+    // the batch as it is now, not as a step saw it: photos taken since are its too, and their files go with it
+    const current = store.get();
+    if (current?.id !== batch.id) return;
+    epoch += 1;
+    store.set(null);
+    for (const item of current.items) await files.forget(urisOf(item));
+  }
+
+  /** After every wait: a batch ended or dropped meanwhile does nothing more, nor one of another household. */
+  const ensure = (batch: Batch) => {
+    const current = store.get();
+    if (current?.id === batch.id && foreign(current)) void dropBatch(current);
+    if (store.get()?.id !== batch.id) throw new BatchGoneError();
+  };
+  /**
+   * Every request of a batch: stopped before it leaves when the batch is gone, and naming the household the batch
+   * began in (api/household-header.ts), so that the server refuses it rather than saving it in another one.
+   */
+  const meantFor = (batch: Batch) => (batch.householdId ? { household: batch.householdId } : {});
+  const requestFor = (batch: Batch): RequestOptions => ({
+    beforeSend: () => ensure(batch),
+    ...meantFor(batch),
+  });
+
+  const itemOf = (batch: Batch, key: string): BatchItem | null =>
+    store.get()?.id === batch.id ? (store.get()!.items.find((i) => i.key === key) ?? null) : null;
+  const patch = (batch: Batch, key: string, change: Partial<BatchItem>) =>
+    store.update(batch.id, (b) => ({
+      ...b,
+      items: b.items.map((i) => (i.key === key ? { ...i, ...change } : i)),
+    }));
+  const patchBatch = (batch: Batch, change: Partial<Batch>) =>
+    store.update(batch.id, (b) => ({ ...b, ...change }));
+
+  /** Deletes the full photo of an item that cannot be read again; the small copy stays for the list. */
+  async function releasePhoto(batch: Batch, key: string) {
+    const item = itemOf(batch, key);
+    if (!item?.photo || keepsPhoto(item)) return;
+    const uri = item.photo.uri;
+    patch(batch, key, { photo: null });
+    await files.forget([uri]);
+  }
+
+  /** The answer of a photo, applied to it (also one asked back from the batch). */
+  function apply(batch: Batch, key: string, result: ScanResult) {
+    if (result.outcome === "unread" && result.reason === "consent") {
+      patch(batch, key, { read: "consent", readError: null });
+      patchBatch(batch, { stop: { reason: "consent" } });
+      return;
+    }
+    if (result.outcome === "unread" && (result.reason === "limit" || result.reason === "budget")) {
+      const wait = result.limit?.retryAfterSeconds ?? null;
+      patch(batch, key, { read: "paused", readError: null });
+      patchBatch(batch, {
+        stop: { reason: result.reason, until: wait === null ? null : now() + wait * 1000 },
+      });
+      return;
+    }
+    const review = reviewOf(result);
+    patch(batch, key, {
+      read: "read",
+      result,
+      readError: null,
+      choice: defaultChoice(result),
+      fields: review.start,
+      editingNew: review.startsNew,
+      year: yearOf(result.facts),
+      vintageSet: yearOf(result.facts) !== null || result.facts?.nonVintage === true,
+    });
+    void releasePhoto(batch, key);
+  }
+
+  /** The server's batch, started with the first photo that is sent. */
+  function ensureSession(batch: Batch): Promise<string | null> {
+    const current = store.get();
+    if (current?.id === batch.id && current.sessionId !== undefined)
+      return Promise.resolve(current.sessionId);
+    if (starting?.batch === batch.id) return starting.promise;
+    const promise = (async () => {
+      try {
+        const started = await startScanSession(api, requestFor(batch));
+        ensure(batch);
+        const id = started.session?.id ?? null;
+        patchBatch(batch, {
+          sessionId: id,
+          ...(started.session ? { limit: Math.min(started.session.limit, SCAN_BATCH_LIMIT) } : {}),
+        });
+        return id;
+      } catch (error) {
+        if (error instanceof BatchGoneError || error instanceof PersonChangedError) throw error;
+        if (error instanceof ApiError && error.code === "FORBIDDEN") throw new BatchRefusedError();
+        throw new BatchUnreachedError(error);
+      } finally {
+        starting = null;
+      }
+    })();
+    starting = { batch: batch.id, promise };
+    return promise;
+  }
+
+  async function readItem(batch: Batch, key: string) {
+    patch(batch, key, { read: "reading", readError: null });
+    const userId = batch.userId;
+    const consent = deps.consent;
+    const since = consent?.withdrawals?.(userId);
+    try {
+      if (consent) {
+        const answer = await consent.beforeSendingPhoto(userId);
+        ensure(batch);
+        if (answer !== "granted") {
+          patch(batch, key, { read: "consent" });
+          patchBatch(batch, { stop: { reason: "consent" } });
+          return;
+        }
+      }
+      const sessionId = await ensureSession(batch);
+      const photo = itemOf(batch, key)?.photo;
+      if (!photo) throw new BatchGoneError();
+      const send = (id: string | null) => {
+        // where its answer is asked if it is lost (also after the batch was replaced)
+        patch(batch, key, { sentIn: id });
+        return scanLabel(api, photo, (uri) => files.read(uri), {
+          session: id ? { sessionId: id, sessionItem: key } : null,
+          ...meantFor(batch),
+          beforeSend: () => {
+            ensure(batch);
+            if (itemOf(batch, key)?.dropped !== false) throw new BatchGoneError();
+            if (since !== undefined && consent?.withdrawals?.(userId) !== since)
+              throw new WithdrawnMeanwhileError();
+          },
+        });
+      };
+      let result: ScanResult;
+      try {
+        result = await send(sessionId);
+      } catch (error) {
+        // The batch ended meanwhile (expired, replaced): nothing was read. A new one, and this photo once more.
+        if (!sessionId || !(error instanceof ApiError) || error.code !== "NOT_FOUND") throw error;
+        patchBatch(batch, { sessionId: undefined });
+        result = await send(await ensureSession(batch));
+      }
+      ensure(batch);
+      apply(batch, key, result);
+    } catch (error) {
+      if (error instanceof BatchGoneError) return;
+      if (error instanceof PersonChangedError) return dropBatch(batch);
+      if (store.get()?.id !== batch.id) return;
+      if (error instanceof WithdrawnMeanwhileError) {
+        patch(batch, key, { read: "consent" });
+        patchBatch(batch, { stop: { reason: "consent" } });
+      } else if (error instanceof BatchRefusedError) {
+        patch(batch, key, { read: "waiting" });
+        patchBatch(batch, { stop: { reason: "refused" } });
+      } else if (error instanceof BatchUnreachedError) {
+        patch(batch, key, { read: "waiting", readError: error.reason });
+        patchBatch(batch, { stop: { reason: "unreached" } });
+      } else if (readMayHaveReached(error)) {
+        // Sent, perhaps read and paid for: never read again. Its answer is asked from the batch instead, and the
+        // batch waits for the person (a connection that dropped would otherwise reach every photo the same way).
+        patch(batch, key, { read: "lost", readError: error, lostAt: now() });
+        patchBatch(batch, { stop: { reason: "unreached" } });
+        void check(key);
+      } else if (error instanceof ApiError && pauses(error)) {
+        // the photo waits with the others; a 429 without a time goes on when the person taps
+        const wait = error.retryAfterSeconds;
+        patch(batch, key, { read: "paused", readError: error });
+        patchBatch(batch, {
+          stop: { reason: "limit", until: wait === null ? null : now() + wait * 1000 },
+        });
+      } else {
+        patch(batch, key, { read: "failed", readError: error });
+        void releasePhoto(batch, key);
+      }
+    }
+  }
+
+  /** Reads the waiting photos, one at a time, until none waits or the batch stops. */
+  async function pump() {
+    if (pumping) return;
+    pumping = true;
+    try {
+      for (;;) {
+        const batch = store.get();
+        if (!batch || batch.stop) return;
+        if (foreign(batch)) return void (await dropBatch(batch));
+        const next = batch.items.find((i) => !i.dropped && i.read === "waiting");
+        if (!next) return;
+        await readItem(batch, next.key);
+      }
+    } finally {
+      pumping = false;
+    }
+  }
+
+  async function check(key: string) {
+    const batch = store.get();
+    const item = batch?.items.find((i) => i.key === key);
+    // asked in the batch it was sent in: a batch started since does not know it
+    if (!batch || !item || item.read !== "lost" || !item.sentIn) return;
+    try {
+      const answer = await fetchSessionItems(api, item.sentIn, requestFor(batch));
+      ensure(batch);
+      const latest = itemOf(batch, key);
+      if (latest?.read !== "lost") return;
+      const known = answer.items.find((i) => i.item === key);
+      if (known?.result) return apply(batch, key, known.result);
+      if (!known && answer.pending === 0) {
+        // The server does not know the photo, and nothing is on its way. A look right after the loss may come before
+        // the server noted it: only a look a while later counts, and one is made by itself.
+        const waited = now() - (latest.lostAt ?? now());
+        if (waited < SETTLE_MS) return lookLater(key, SETTLE_MS - waited);
+        // It was not read: it may be read again, by a tap (`readAgain`).
+        patch(batch, key, { read: "failed", readError: latest.readError ?? null });
+        return;
+      }
+      // Its answer may still come (the server has readings on their way): looked at again by itself, for free.
+      if (answer.pending > 0) return lookLater(key, SETTLE_MS);
+      // Otherwise it was read and its answer not kept: it stays lost. So does a photo whose batch the server no longer
+      // answers for (an error below): never read twice.
+    } catch (error) {
+      if (error instanceof PersonChangedError) return dropBatch(batch);
+      // Unreachable, or the batch is gone: the answer cannot be asked now; the item stays as it is.
+    }
+  }
+
+  /** Changes an item the person may change (`editable`). */
+  const edit = (key: string, change: (item: BatchItem) => Partial<BatchItem> | null) => {
+    const batch = store.get();
+    const item = batch?.items.find((i) => i.key === key);
+    if (!batch || !item || !editable(item)) return;
+    const next = change(item);
+    if (next) patch(batch, key, { ...next, wineId: null, saveError: null });
+  };
+
+  return {
+    begin(userId) {
+      const current = store.get();
+      const householdId = deps.currentHousehold ? deps.currentHousehold() : null;
+      if (householdId === undefined || currentUser() !== userId) return null;
+      if (current && current.userId === userId && current.householdId === householdId)
+        return current;
+      if (current) void dropBatch(current);
+      const batch: Batch = {
+        id: nextId++,
+        userId,
+        householdId,
+        sessionId: undefined,
+        items: [],
+        counter: 0,
+        limit: SCAN_BATCH_LIMIT,
+        place: null,
+        stop: null,
+        saving: false,
+      };
+      store.set(batch);
+      return batch;
+    },
+
+    async add(source) {
+      const batch = store.get();
+      if (!batch || batch.saving) return { status: "cancelled" };
+      const active = (b: Batch) => b.items.filter((i) => !i.dropped).length;
+      if (active(batch) >= batch.limit) return { status: "full" };
+      const started = epoch;
+      let photo: LocalPhoto | null;
+      try {
+        photo = await camera.take(source);
+      } catch (error) {
+        return { status: "failed", error };
+      }
+      if (!photo) return { status: "cancelled" };
+      const latest = store.get();
+      if (
+        started !== epoch ||
+        latest?.id !== batch.id ||
+        currentUser() !== batch.userId ||
+        foreign(latest)
+      ) {
+        // ended, dropped, signed out or another household meanwhile: this photo is nobody's, and nothing is sent
+        await files.forget(photo);
+        return { status: "cancelled" };
+      }
+      if (active(latest) >= latest.limit || latest.saving) {
+        await files.forget(photo);
+        return { status: latest.saving ? "cancelled" : "full" };
+      }
+      const item: BatchItem = {
+        key: newKey(),
+        n: latest.counter + 1,
+        photo,
+        sentIn: null,
+        lostAt: null,
+        thumbUri: photo.thumbUri,
+        read: "waiting",
+        result: null,
+        readError: null,
+        choice: null,
+        fields: EMPTY_FIELDS,
+        editingNew: false,
+        year: null,
+        vintageSet: false,
+        quantity: 1,
+        priceCents: null,
+        purchasedAt: null,
+        detailsHeld: false,
+        mergedInto: null,
+        dropped: false,
+        wineId: null,
+        saving: false,
+        saved: null,
+        saveAttempts: 0,
+        mayHaveSaved: false,
+        sent: null,
+        saveError: null,
+      };
+      store.update(latest.id, (b) => ({ ...b, counter: item.n, items: [...b.items, item] }));
+      void pump();
+      return { status: "added" };
+    },
+
+    readAgain(key) {
+      const batch = store.get();
+      const item = batch?.items.find((i) => i.key === key);
+      if (!batch || !item || !canReadAgain(item)) return;
+      patch(batch, key, {
+        read: "waiting",
+        result: null,
+        readError: null,
+        choice: null,
+        vintageSet: false,
+        mergedInto: null,
+        // a new reading starts the review afresh: nothing of the old one holds it
+        detailsHeld: false,
+      });
+      // photos that followed this one's wine stand on their own again
+      store.update(batch.id, (b) => ({
+        ...b,
+        items: b.items.map((i) => (i.mergedInto === key ? { ...i, mergedInto: null } : i)),
+      }));
+      void pump();
+    },
+
+    check,
+
+    resume() {
+      const batch = store.get();
+      if (!batch) return;
+      store.update(batch.id, (b) => ({
+        ...b,
+        stop: null,
+        items: b.items.map((i) =>
+          i.read === "paused" || i.read === "consent" ? { ...i, read: "waiting" } : i,
+        ),
+      }));
+      for (const item of batch.items) if (item.read === "lost") void check(item.key);
+      void pump();
+    },
+
+    choose(key, choice) {
+      edit(key, () => ({ choice, editingNew: choice.kind === "new" }));
+    },
+
+    editNew(key, fields) {
+      edit(key, () => {
+        const wine = newWineOf(fields);
+        return { fields, editingNew: true, choice: wine ? { kind: "new", wine } : null };
+      });
+    },
+
+    setYear(key, year) {
+      edit(key, () => {
+        const parsed = VintageYearSchema.safeParse(year);
+        return parsed.success ? { year: parsed.data, vintageSet: true } : null;
+      });
+    },
+
+    setDetails(key, details) {
+      edit(key, () =>
+        Number.isInteger(details.quantity) &&
+        details.quantity >= 1 &&
+        details.quantity <= MAX_BOTTLES_PER_ADD
+          ? {
+              quantity: details.quantity,
+              priceCents: details.priceCents,
+              purchasedAt: details.purchasedAt,
+              detailsHeld: false,
+            }
+          : null,
+      );
+    },
+
+    holdDetails(key, held) {
+      const batch = store.get();
+      const item = batch?.items.find((i) => i.key === key);
+      if (!batch || !item || !editable(item) || item.detailsHeld === held) return;
+      patch(batch, key, { detailsHeld: held });
+    },
+
+    merge(key) {
+      const batch = store.get();
+      const item = batch?.items.find((i) => i.key === key);
+      if (!batch || !item || !editable(item) || item.mergedInto) return;
+      const into = sameWineAs(batch, item);
+      if (!into) return;
+      // what followed this photo follows the earlier one now: a count is never a chain
+      store.update(batch.id, (b) => ({
+        ...b,
+        items: b.items.map((i) =>
+          i.key === key || i.mergedInto === key ? { ...i, mergedInto: into.key, wineId: null } : i,
+        ),
+      }));
+    },
+
+    unmerge(key) {
+      const batch = store.get();
+      const item = batch?.items.find((i) => i.key === key);
+      if (!batch || !item?.mergedInto || !editable(item)) return;
+      patch(batch, key, { mergedInto: null, wineId: null });
+    },
+
+    async drop(key) {
+      const batch = store.get();
+      const item = batch?.items.find((i) => i.key === key);
+      if (!batch || !item || item.dropped || item.saved || item.saving || item.mayHaveSaved) return;
+      store.update(batch.id, (b) => ({
+        ...b,
+        items: b.items.map((i) =>
+          i.key === key
+            ? { ...i, dropped: true, photo: null }
+            : i.mergedInto === key
+              ? { ...i, mergedInto: null }
+              : i,
+        ),
+      }));
+      await files.forget(urisOf(item));
+    },
+
+    setPlace(place) {
+      const batch = store.get();
+      if (!batch || batch.saving || batch.items.some((i) => i.saveAttempts > 0)) return;
+      patchBatch(batch, { place });
+    },
+
+    async save() {
+      const batch = store.get();
+      if (!batch || batch.saving) return;
+      if (foreign(batch)) return dropBatch(batch);
+      patchBatch(batch, { saving: true });
+      const generation = api.generation();
+      let saved = 0;
+      try {
+        // in photo order: a photo followed by others is saved before them, and its wine is then known to them
+        for (const { key } of batch.items) {
+          const current = store.get();
+          if (current?.id !== batch.id) break;
+          const item = current.items.find((i) => i.key === key);
+          if (!item || !savable(current, item)) continue;
+          // a save that may have gone through is sent again exactly as it was
+          const frozen = item.mayHaveSaved ? item.sent : null;
+          const { choice, year, wineId: known } = effective(current, item);
+          patch(batch, key, { saving: true, saveAttempts: item.saveAttempts + 1, saveError: null });
+          let sent = false;
+          try {
+            let body: SentAdd;
+            if (frozen) body = frozen;
+            else {
+              const wineId =
+                known ??
+                (choice!.kind === "existing"
+                  ? choice!.wine.id
+                  : (await createWine(api, choice!.wine, requestFor(batch))).id);
+              ensure(batch);
+              body = {
+                wineId,
+                year,
+                quantity: item.quantity,
+                priceCents: item.priceCents,
+                purchasedAt: item.purchasedAt,
+                locationId: current.place?.locationId ?? null,
+              };
+            }
+            const wineId = body.wineId;
+            patch(batch, key, { wineId, sent: body });
+            sent = true;
+            const result = await addBottles(
+              api,
+              {
+                ...body,
+                slot: null,
+                imageId: item.result!.image.id,
+                idempotencyKey: item.key,
+              },
+              requestFor(batch),
+            );
+            ensure(batch);
+            patch(batch, key, { saving: false, saved: result, mayHaveSaved: false });
+            // the photos that follow this one use its wine without creating it again
+            store.update(batch.id, (b) => ({
+              ...b,
+              items: b.items.map((i) =>
+                i.mergedInto === key && i.wineId === null ? { ...i, wineId } : i,
+              ),
+            }));
+            saved += 1;
+          } catch (error) {
+            if (error instanceof BatchGoneError) break;
+            if (error instanceof PersonChangedError) {
+              await dropBatch(batch);
+              break;
+            }
+            patch(batch, key, {
+              saving: false,
+              saveError: error,
+              mayHaveSaved: item.mayHaveSaved || (sent && saveMayHaveReached(error)),
+            });
+          }
+        }
+      } finally {
+        patchBatch(batch, { saving: false });
+        if (saved > 0 && api.generation() === generation) deps.changed?.(batch.userId);
+      }
+    },
+
+    async end() {
+      const batch = store.get();
+      if (!batch || batch.saving) return;
+      epoch += 1;
+      store.set(null);
+      for (const item of batch.items) await files.forget(urisOf(item));
+      if (batch.sessionId && batch.items.length > 0) {
+        try {
+          await completeScanSession(api, batch.sessionId, sessionSummaryOf(batch), meantFor(batch));
+        } catch {
+          // best effort: a batch that is not closed expires by itself; nothing of the person's depends on it
+        }
+      }
+    },
+
+    async scopeChanged(userId, householdId) {
+      const batch = store.get();
+      if (!batch) return false;
+      const otherPerson = batch.userId !== userId;
+      const otherHousehold =
+        householdId !== undefined &&
+        deps.currentHousehold !== undefined &&
+        batch.householdId !== householdId;
+      if (!otherPerson && !otherHousehold) return false;
+      await dropBatch(batch);
+      return true;
+    },
+  };
+}

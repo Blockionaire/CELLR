@@ -16,6 +16,7 @@ import { imageCache } from "./device/image-cache";
 import { cleanedMarkerFile, installMarkerFile } from "./device/install-marker-file";
 import { photoFileSystem } from "./device/photo-file-system";
 import { keychainStorage } from "./device/secure-storage";
+import { createBatchFlow, createBatchStore, type BatchFlow, type BatchStore } from "./scan/batch";
 import {
   createAiConsentGate,
   meReader,
@@ -39,6 +40,9 @@ export interface Runtime {
   api: ApiClient;
   scans: ScanStore;
   scan: ScanFlow;
+  /** The batch scan in progress (scan/batch.ts): several bottles in a row. */
+  batches: BatchStore;
+  batch: BatchFlow;
   /** Withdrawals of AI consent that got no answer, per person (api/consent.ts): until settled, no photo goes. */
   unsureWithdrawals: UnsureWithdrawals;
   /** The one gate before anything of a wine goes to the AI: a label photo, a wine profile, a value (WP3). */
@@ -66,6 +70,7 @@ export function createRuntime(config: AppConfig): Runtime {
     binding: config.binding,
   });
   const scans = createScanStore();
+  const batches = createBatchStore();
   const insightAsks = createInsightAsks();
   // AI consent withdrawals that got no answer, kept in the Keychain across a restart and wiped with everything else.
   const unsureWithdrawals = createUnsureWithdrawals({
@@ -83,6 +88,7 @@ export function createRuntime(config: AppConfig): Runtime {
     cleaners: wipeCleaners({
       queryClient,
       scans,
+      batches,
       photoFiles,
       imageCache,
       unsureWithdrawals,
@@ -109,7 +115,8 @@ export function createRuntime(config: AppConfig): Runtime {
     onHouseholdChanged: () => void recoverPerson.household(),
   });
   const endServerSession = createServerSignOut({ baseUrl: config.apiBaseUrl });
-  // A current AI consent, read afresh every time (WP3).
+  // The one gate before anything of a wine goes to the AI, read afresh every time (WP3). The single scan and the
+  // batch scan share it, so a withdrawal stops both.
   const consentGate = createAiConsentGate({
     readMe: meReader({
       api,
@@ -119,48 +126,66 @@ export function createRuntime(config: AppConfig): Runtime {
     unsure: unsureWithdrawals,
     production,
   });
+  const camera = createCamera(photoFiles);
+  const currentUser = () => session.getSnapshot().userId;
+  // A scan belongs to the household active when it began (scan/scope.ts): never saved in another one.
+  const currentHousehold = () => scopeOf(session.getSnapshot().userId, queryClient).householdId;
+  // A saved or placed bottle changes the cellar and the places, also when it lands after the scanner was left.
+  const changed = (userId: string) => void refreshAfterChange(queryClient, userId);
   const scan = createScanFlow({
     api,
     store: scans,
-    camera: createCamera(photoFiles),
+    camera,
     files: photoFiles,
     newKey: randomUUID,
-    currentUser: () => session.getSnapshot().userId,
-    // A scan belongs to the household active when it began (scan/scope.ts): never saved in another one.
-    currentHousehold: () => scopeOf(session.getSnapshot().userId, queryClient).householdId,
+    currentUser,
+    currentHousehold,
     consent: consentGate,
-    // A saved or placed bottle changes the cellar and the places, also when it lands after the scanner was left.
-    changed: (userId) => void refreshAfterChange(queryClient, userId),
+    changed,
+  });
+  const batch = createBatchFlow({
+    api,
+    store: batches,
+    camera,
+    files: photoFiles,
+    newKey: randomUUID,
+    currentUser,
+    currentHousehold,
+    consent: consentGate,
+    changed,
   });
   recoverPerson = createPersonRecovery({
     api,
     session,
     client: queryClient,
-    dropScan: (userId) => {
+    dropScan: async (userId) => {
       insightAsks.clear();
-      return scans.get()?.userId === userId ? scan.discard() : undefined;
+      if (scans.get()?.userId === userId) await scan.discard();
+      if (batches.get()?.userId === userId) await batch.end();
     },
   });
   // The first GET /me that says consent is not current settles a withdrawal that got no answer, also one kept in the
   // Keychain from the launch before (scan/consent-gate.ts).
   settleFromAnswers({ client: queryClient, unsure: unsureWithdrawals, production });
-  // Another person or household: the scan of the one before is dropped, also while a step of it is on its way.
-  bindScanToScope({
-    flow: scan,
-    scope: () => scopeOf(session.getSnapshot().userId, queryClient),
-    subscribe: (listener) => {
-      const offSession = session.subscribe(listener);
-      const offAnswers = queryClient.getQueryCache().subscribe(listener);
-      return () => {
-        offSession();
-        offAnswers();
-      };
-    },
-  });
+  // Another person or household: the scan and the batch of the one before are dropped, also while a step of either
+  // is on its way.
+  for (const flow of [scan, batch])
+    bindScanToScope({
+      flow,
+      scope: () => scopeOf(session.getSnapshot().userId, queryClient),
+      subscribe: (listener) => {
+        const offSession = session.subscribe(listener);
+        const offAnswers = queryClient.getQueryCache().subscribe(listener);
+        return () => {
+          offSession();
+          offAnswers();
+        };
+      },
+    });
   // The photo files a killed launch left behind go now, before the first screen, in the background: the list is
   // taken at once (nothing of this launch has a photo yet), what cannot go stays for the next start, and every file
   // a keeper names is left (scan/photo-files.ts; a registry user that keeps files across a restart calls `keep`
-  // above this line).
+  // above this line). The batch scan keeps none: it lives in memory only.
   void photoFiles.sweep();
   return {
     config,
@@ -169,6 +194,8 @@ export function createRuntime(config: AppConfig): Runtime {
     api,
     scans,
     scan,
+    batches,
+    batch,
     unsureWithdrawals,
     consentGate,
     insightAsks,

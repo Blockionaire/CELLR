@@ -26,6 +26,7 @@ export const HOUSEHOLD_KINDS = [
   "history",
   "catalog",
   "racks",
+  "scanAccess",
   "storage",
   "members",
   "invites",
@@ -94,6 +95,9 @@ export const catalogKey = (userId: string, householdId: string, query: string) =
 /** `GET /racks`: the places and what sits in each spot (api/bottles.ts, fetchRacks). */
 export const racksKey = (userId: string, householdId: string) =>
   ["racks", userId, householdId] as const;
+/** `GET /scan-sessions/access`: whether this household may scan several bottles in a row. */
+export const scanAccessKey = (userId: string, householdId: string) =>
+  ["scanAccess", userId, householdId] as const;
 /** `GET /storage`: the places as places (WP6). */
 export const storageKey = (userId: string, householdId: string) =>
   ["storage", userId, householdId] as const;
