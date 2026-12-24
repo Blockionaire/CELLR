@@ -1,11 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import {
-  robotCheckMessage,
-  RobotCheckProvider,
-  useRobotCheck,
-  type RobotCheck,
-} from "./robot-check";
+import { robotCheckMessage, useRobotCheck, type RobotCheck } from "./robot-check";
+import { RobotCheckProvider } from "./robot-check-on";
 
 /** The hook as a form gets it. */
 function inForm(on: boolean): { robot: RobotCheck; html: string } {

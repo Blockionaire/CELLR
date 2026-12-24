@@ -155,7 +155,7 @@ describe("auth service", () => {
       const d = deps(true);
       await createAuthService(g, d).sendPinStepUpCode(caller);
       expect(d.spendPinStepUp).toHaveBeenCalledWith("u1", "code");
-      expect(g.sendStepUpCode).toHaveBeenCalledWith("a@b.co");
+      expect(g.sendStepUpCode).toHaveBeenCalledWith("a@b.co", undefined);
     });
     it("sends nothing when the budget is spent, or the session names no email", async () => {
       const g = gateway();
