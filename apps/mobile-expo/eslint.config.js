@@ -52,11 +52,17 @@ const LIVE_CAMERA = {
   message:
     "Only src/device/live-camera.tsx shows the live camera: pictures only, never sound, its files handed to src/device/camera.ts.",
 };
+const WEB_VIEW = {
+  group: ["react-native-webview", "react-native-webview/*"],
+  message:
+    "Only src/ui/robot-check-view.tsx shows a web page inside the app: CELLR's own robot check, and no other page.",
+};
 const OWN_FILES = [
   "src/auth/supabase-gateway.ts",
   "src/device/secure-storage.ts",
   "src/device/camera.ts",
   "src/device/live-camera.tsx",
+  "src/ui/robot-check-view.tsx",
 ];
 
 module.exports = defineConfig([
@@ -68,6 +74,15 @@ module.exports = defineConfig([
     rules: {
       "no-restricted-imports": [
         "error",
+        { patterns: [...NEVER, SUPABASE, KEYCHAIN, CAMERA, LIVE_CAMERA, WEB_VIEW] },
+      ],
+    },
+  },
+  {
+    files: ["src/ui/robot-check-view.tsx"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
         { patterns: [...NEVER, SUPABASE, KEYCHAIN, CAMERA, LIVE_CAMERA] },
       ],
     },
@@ -75,25 +90,37 @@ module.exports = defineConfig([
   {
     files: ["src/auth/supabase-gateway.ts"],
     rules: {
-      "no-restricted-imports": ["error", { patterns: [...NEVER, KEYCHAIN, CAMERA, LIVE_CAMERA] }],
+      "no-restricted-imports": [
+        "error",
+        { patterns: [...NEVER, KEYCHAIN, CAMERA, LIVE_CAMERA, WEB_VIEW] },
+      ],
     },
   },
   {
     files: ["src/device/secure-storage.ts"],
     rules: {
-      "no-restricted-imports": ["error", { patterns: [...NEVER, SUPABASE, CAMERA, LIVE_CAMERA] }],
+      "no-restricted-imports": [
+        "error",
+        { patterns: [...NEVER, SUPABASE, CAMERA, LIVE_CAMERA, WEB_VIEW] },
+      ],
     },
   },
   {
     files: ["src/device/camera.ts"],
     rules: {
-      "no-restricted-imports": ["error", { patterns: [...NEVER, SUPABASE, KEYCHAIN, LIVE_CAMERA] }],
+      "no-restricted-imports": [
+        "error",
+        { patterns: [...NEVER, SUPABASE, KEYCHAIN, LIVE_CAMERA, WEB_VIEW] },
+      ],
     },
   },
   {
     files: ["src/device/live-camera.tsx"],
     rules: {
-      "no-restricted-imports": ["error", { patterns: [...NEVER, SUPABASE, KEYCHAIN, CAMERA] }],
+      "no-restricted-imports": [
+        "error",
+        { patterns: [...NEVER, SUPABASE, KEYCHAIN, CAMERA, WEB_VIEW] },
+      ],
     },
   },
   {
