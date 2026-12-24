@@ -115,3 +115,54 @@ project only, never into production (§5, §7).
 **State on 2026-11-18:** the first production Storage backup has **not** been run. It is planned for **Saturday
 21 November 2026**. Until it has run and verified, the photos have no backup at all. The releases of 0037–0046 went out
 before it; migrations do not touch Storage files.
+
+## 9. A request to remove an older bottle note (by hand, before an account deletion)
+
+Deleting an account removes the notes a person alone wrote since migration 0085 recorded who writes a note
+(`bottles.notes_by`, `wishlist_items.note_by`). Notes written before it have no author and stay
+(`docs/MIGRATIONS.md` §2f). A wish's note can be removed by anyone in the app or on the web; a bottle's note cannot.
+So the deletion screens and the privacy policy tell people to ask us through "Share feedback" (or the contact
+address in the privacy policy) **before** they delete their account. Feedback is deleted with the account, so handle
+such a request while the account still exists. It is manual work for the owner, in the production project's SQL
+editor. No term is promised.
+
+**The rule: only that person's own words, never another's.** When in doubt, the note stays, and you tell them so.
+
+1. **Who asks.** Find the message in `/admin/feedback`. That page does not show who sent it; look it up by its text
+   and time: `select id, user_id, created_at from public.beta_feedback where message like '%<a few words of it>%';`.
+   A request by e-mail: find the account by that address
+   (`select id from auth.users where lower(email) = lower('<address>');`) and ask the person to confirm from that
+   address.
+2. **Which notes.** Ask the person to name each bottle (wine, vintage, household) and say that the note is their own
+   words alone. Find it, read-only:
+   `select b.id, b.household_id, b.notes, b.notes_by from public.bottles b join public.household_members m on m.household_id = b.household_id and m.user_id = '<user id>' join public.wine_vintages v on v.id = b.vintage_id join public.wines w on w.id = v.wine_id where w.name ilike '%<wine>%' and b.notes is not null;`.
+   Remove a note only if all of these hold:
+   - it is on a bottle of a household the person is in now (the join above);
+   - `notes_by` is null (a note with an author is the deletion's own work, or someone else's);
+   - the person confirmed in writing that it is their own words alone;
+   - if anyone else is in that household now, it holds none of their words: ask the person to check it with them. If
+     you cannot be sure, leave it.
+3. **Remove the text only**, one bottle at a time, keeping when the bottle last changed. Paste the note exactly as the
+   person confirmed it: someone may have added to it since, and a note whose writer is unknown keeps no trace of that
+   (`notes_by` stays null). The person must also still be in the household at this moment:
+
+   ```sql
+   begin;
+   select set_config('cellr.keep_updated_at', 'on', true);
+   update public.bottles b set notes = null
+    where b.id = '<bottle id>' and b.household_id = '<household id>' and b.notes_by is null
+      and b.notes = $note$<the exact text the person confirmed>$note$
+      and exists (select 1 from public.household_members m
+                   where m.household_id = b.household_id and m.user_id = '<user id>');
+   -- exactly 1 row; anything else: rollback;
+   commit;
+   ```
+
+   If the note itself contains `$note$`, use another word between the dollar signs, on both sides.
+
+   0 rows: the note, its author or the membership changed since. Never loosen the conditions: look at the note again
+   (step 2) and ask the person to confirm it anew.
+
+4. **Tell them it is done**, by e-mail to the account's address, so that they can then delete their account.
+5. **Keep nothing.** No note text, id or address in a GitHub issue, the repository or any other note: the repository is
+   public. Write nothing down beyond "an older note removed on request" with the date.

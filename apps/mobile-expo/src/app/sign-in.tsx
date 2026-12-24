@@ -1,9 +1,10 @@
 import { EmailSchema, OtpCodeSchema } from "@cellr/domain";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { ActivityIndicator, KeyboardAvoidingView, ScrollView, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useTranslations } from "use-intl";
 import { createPinSignIn } from "../auth/pin-sign-in";
+import { createResendWait, requestCode } from "../auth/resend";
 import {
   adoptFor,
   createSignInAttempts,
@@ -16,6 +17,7 @@ import { PinPad } from "../features/security/pin-pad";
 import { getRuntime, type Runtime } from "../runtime";
 import { Button } from "../ui/button";
 import { PrivacyCover } from "../ui/privacy-cover";
+import { useAnnounce } from "../ui/announce";
 import { signInMessage, type SignInMessageKey } from "../ui/copy";
 import { Text } from "../ui/text";
 import { makeStyles, useTheme } from "../ui/theme";
@@ -29,6 +31,9 @@ import { useSession, useWipeIncomplete } from "../ui/use-session";
  * (§3.1.1). The address, the code and the PIN are checked with the web's own schemas first. Either way the session
  * that comes back goes to the session manager's `adopt`, which writes it to the Keychain before the app uses it; the
  * guard in the root layout then opens the app.
+ *
+ * A code that does not come can be sent again, after the web's own wait (auth/resend.ts); Supabase Auth's limits decide
+ * whether it is, and what is said is the same for every address.
  *
  * Every step is one attempt (auth/sign-in-attempts.ts): another address, a newer step, the screen going away or the
  * session changing hands meanwhile overtakes it, and an overtaken answer is never adopted nor shown. The PIN is typed
@@ -73,6 +78,10 @@ function SignIn({ runtime }: { runtime: Runtime }) {
   );
   const attempts = useMemo(() => createSignInAttempts(runtime.session), [runtime.session]);
   useEffect(() => () => attempts.cancel(), [attempts]); // the screen gone: nothing it started is adopted
+  const [wait] = useState(() => createResendWait());
+  const secondsLeft = useSyncExternalStore(wait.subscribe, wait.left);
+  const [resent, setResent] = useState(false);
+  useAnnounce(resent ? t("signIn.resent") : null);
   const [step, setStep] = useState<Step>("email");
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
@@ -97,6 +106,7 @@ function SignIn({ runtime }: { runtime: Runtime }) {
   /** One attempt: what it shows (an error, busy) is only shown while it is still this screen's latest. */
   const run = (work: (attempt: SignInAttempt) => Promise<void>) => {
     setError(null);
+    setResent(false);
     return runAttempt(attempts, work, {
       busy: setBusy,
       failed: (failure) => setError(signInMessage(failure)),
@@ -119,10 +129,21 @@ function SignIn({ runtime }: { runtime: Runtime }) {
     if (!address) return;
     setPin("");
     void run(async (attempt) => {
-      await runtime.auth.sendCode(address);
-      if (!attempt.current()) return; // overtaken: this screen has moved on
+      const sent = await requestCode(attempt, wait, () => runtime.auth.sendCode(address));
+      if (!sent) return; // overtaken: this screen has moved on
       setCode("");
       setStep("code");
+    });
+  };
+
+  /** Another code for the same address: the one before may no longer work, so what was typed of it goes. */
+  const resend = () => {
+    const address = email;
+    void run(async (attempt) => {
+      const sent = await requestCode(attempt, wait, () => runtime.auth.sendCode(address));
+      if (!sent) return;
+      setCode("");
+      setResent(true);
     });
   };
 
@@ -158,8 +179,10 @@ function SignIn({ runtime }: { runtime: Runtime }) {
 
   const otherAddress = () => {
     attempts.cancel(); // whatever was under way for the old address is never adopted
+    wait.clear();
     setBusy(false);
     setError(null);
+    setResent(false);
     setPin("");
     setStep("email");
   };
@@ -231,6 +254,21 @@ function SignIn({ runtime }: { runtime: Runtime }) {
                 value={code}
               />
               <Button busy={busy} label={t("signIn.verify")} onPress={verify} />
+              {resent ? (
+                <Text tone="ink2" variant="small">
+                  {t("signIn.resent")}
+                </Text>
+              ) : null}
+              <Button
+                disabled={busy || secondsLeft > 0}
+                kind="quiet"
+                label={
+                  secondsLeft > 0
+                    ? t("signIn.resendIn", { seconds: secondsLeft })
+                    : t("signIn.resend")
+                }
+                onPress={resend}
+              />
               <Button
                 disabled={busy}
                 kind="quiet"

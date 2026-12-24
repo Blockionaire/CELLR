@@ -1,4 +1,9 @@
-import type { BottleActionResult, CreateStorage, StorageUnitView } from "@cellr/domain";
+import type {
+  BottleActionResult,
+  CreateStorage,
+  StorageUnitView,
+  UpdateStorage,
+} from "@cellr/domain";
 import type { Spot } from "./bottles";
 import type { ApiClient, RequestOptions } from "./client";
 
@@ -12,7 +17,8 @@ import type { ApiClient, RequestOptions } from "./client";
  * None of these writes carries a key, and none is resent by this client: the person retries (README, "Places").
  * - `POST /storage` makes a place. Names are unique in a household, so a retry after a lost answer is refused
  *   ("You already have a place with that name.") rather than making a second one.
- * - `PATCH /storage/:id { label }` renames it: the same rename twice is the same place.
+ * - `PATCH /storage/:id` renames it, changes its kind or its size: the same change twice is the same place. A size
+ *   that would leave a bottle without its spot is refused (409); no bottle is ever moved or taken out by it.
  * - `DELETE /storage/:id` deletes an empty place, owner only. A place that still holds bottles is refused (409).
  * - `PATCH /bottles/:id { action: "move" }` puts a bottle on a spot, or takes it off its spot; the same move twice
  *   is answered as it is.
@@ -27,14 +33,17 @@ export const createPlace = (
   options?: RequestOptions,
 ): Promise<StorageUnitView> => api.post<StorageUnitView>("/storage", place, options);
 
-/** `PATCH /api/v1/storage/:id { label }`: a new name, nothing else (no `If-Match`: that is the Rack Builder's). */
-export const renamePlace = (
+/**
+ * `PATCH /api/v1/storage/:id` (`UpdateStorageSchema`): only what changes, as the web's "Manage place" sends it (no
+ * `If-Match`: that is the Rack Builder's).
+ */
+export const updatePlace = (
   api: ApiClient,
   placeId: string,
-  label: string,
+  patch: UpdateStorage,
   options?: RequestOptions,
 ): Promise<StorageUnitView> =>
-  api.patch<StorageUnitView>(`/storage/${encodeURIComponent(placeId)}`, { label }, options);
+  api.patch<StorageUnitView>(`/storage/${encodeURIComponent(placeId)}`, patch, options);
 
 /** `DELETE /api/v1/storage/:id`: an empty place, by the household's owner. Answers nothing. */
 export const deletePlace = (

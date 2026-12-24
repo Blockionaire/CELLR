@@ -14,7 +14,8 @@ type Result<T> = Promise<T | "missing" | null>;
 
 const missing = (e: { code?: string }) => e.code === "PGRST202" || e.code === "42883";
 
-async function rpc<T>(
+/** One admin function of the database, for a verified admin only (also reports-admin.ts). */
+export async function adminRpc<T>(
   session: AdminSession,
   fn: string,
   args: Record<string, unknown>,
@@ -50,7 +51,7 @@ export const ReviewQueueItemSchema = z.object({
 export type ReviewQueueItem = z.infer<typeof ReviewQueueItemSchema>;
 
 export const reviewQueue = (session: AdminSession) =>
-  rpc(session, "admin_community_review_queue", { p_limit: 100 }, (d) =>
+  adminRpc(session, "admin_community_review_queue", { p_limit: 100 }, (d) =>
     z.array(ReviewQueueItemSchema).parse(d ?? []),
   );
 
@@ -61,7 +62,7 @@ export const ModerationSchema = z.object({
 });
 
 export const moderateReview = (session: AdminSession, input: z.infer<typeof ModerationSchema>) =>
-  rpc(
+  adminRpc(
     session,
     "admin_moderate_community_review",
     {

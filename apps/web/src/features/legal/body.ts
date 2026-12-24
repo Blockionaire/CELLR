@@ -30,13 +30,14 @@ export const LEGAL_DOCS = {
     "recipients",
     "sees",
     "device",
+    "iphone",
     "retention",
     "deletion",
     "rights",
     "changes",
   ],
   terms: ["what", "account", "content", "ai", "drinking", "service", "ending", "changes"],
-  support: ["contact", "signIn", "delete", "export", "privacy"],
+  support: ["contact", "signIn", "delete", "export", "iphone", "privacy"],
 } as const;
 export type LegalDoc = keyof typeof LEGAL_DOCS;
 
@@ -47,4 +48,4 @@ export const LEGAL_PATHS: Record<LegalDoc, string> = {
 };
 
 /** The date the texts were last changed: bump it with every change to a `legal.*` text. */
-export const LEGAL_TEXT_DATE = "2026-12-23";
+export const LEGAL_TEXT_DATE = "2026-12-24";

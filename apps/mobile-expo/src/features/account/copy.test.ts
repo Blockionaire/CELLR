@@ -70,7 +70,7 @@ describe("what the delete screen says", () => {
   it("once the device is wiped: deleted, or signed out because the sign-in ended", () => {
     expect(deletionOutcome(en, { step: "deleted", wipeIncomplete: false })).toEqual({
       title: "Your account has been deleted",
-      body: "Everything that was only yours is gone, and nothing of your account is left on this iPhone.",
+      body: "Your account and what the deletion screen listed have been deleted, and nothing of your account is left on this iPhone.",
     });
     expect(deletionOutcome(nl, { step: "ended", wipeIncomplete: false })?.title).toBe(
       "Je bent uitgelogd",
@@ -126,6 +126,30 @@ describe("the Profile screens' words", () => {
         t(`feedback.place.${p}`);
       for (const doc of ["privacy", "terms", "support"]) t(`mobile.profile.legal.${doc}`);
       for (const key of ["displayName", "householdName", "inviteCode"]) t(`errors.known.${key}`);
+    }
+  });
+});
+
+describe("what the public pages say about the iPhone app", () => {
+  // apps/web/messages, namespace `legal`: the pages Profile opens. Not in the app's own copy of the web's messages.
+  const legal = (locale: Locale) =>
+    (
+      JSON.parse(
+        readFileSync(join(__dirname, "../../../../web/messages", `${locale}.json`), "utf8"),
+      ) as { legal: Record<"privacy" | "support", Record<string, { body: string }>> }
+    ).legal;
+
+  it("names the rows of Profile as the app shows them, in both languages", () => {
+    for (const [locale, t] of [
+      ["en", en],
+      ["nl", nl],
+    ] as const) {
+      const { privacy, support } = legal(locale);
+      expect(support.iphone!.body).toContain(`“${t("mobile.profile.deleteAccount.row")}”`);
+      for (const text of [privacy.iphone!.body, support.iphone!.body]) {
+        expect(text).toContain(`“${t("mobile.profile.labelReading")}”`);
+        expect(text).toContain(`“${t("profile.exportLink")}”`);
+      }
     }
   });
 });

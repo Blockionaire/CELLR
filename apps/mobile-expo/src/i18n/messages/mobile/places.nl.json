@@ -6,7 +6,6 @@
   "unplacedHint": "Tik op een fles om hem een plek te geven.",
   "unplacedRowHint": "Kies er een vrije plek voor",
   "backToPlaces": "Terug naar je plekken",
-  "manage": "Hernoemen of verwijderen",
   "tryAgain": "Probeer opnieuw",
   "created": "“{name}” staat klaar.",
   "createUncertain": "We hoorden niets terug van {app}, dus de plek is misschien al gemaakt. Opnieuw proberen kan geen tweede maken: als hij gemaakt is, gaat hij open.",
@@ -39,8 +38,11 @@
     "title": "Nieuwe plek"
   },
   "edit": {
-    "title": "Hernoemen of verwijderen",
-    "renameUncertain": "We hoorden niets terug van {app}. De nieuwe naam is misschien al opgeslagen; nog eens opslaan kan geen kwaad.",
+    "uncertain": "We hoorden niets terug van {app}. De wijziging is misschien al opgeslagen; nog eens opslaan kan geen kwaad.",
+    "wontFitTitle": "{count, plural, one {# fles past er dan niet meer in} other {# flessen passen er dan niet meer in}}",
+    "wontFitBody": "Er wordt niets vanzelf verplaatst. Geef {count, plural, one {de fles} other {de flessen}} eerst een andere plek: tik op een fles om hem te verplaatsen.",
+    "wontFitHint": "Opent de fles, om een andere plek te kiezen",
+    "wontFitMore": "En nog {count}.",
     "deleteNote": "Alleen een lege plek kan worden verwijderd, en alleen door de eigenaar van het huishouden.",
     "deleteTitle": "“{name}” verwijderen?",
     "deleteBody": "De plek verdwijnt voorgoed. Er liggen geen flessen in, dus die blijven onaangeroerd.",

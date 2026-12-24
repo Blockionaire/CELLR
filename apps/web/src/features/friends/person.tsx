@@ -1,17 +1,12 @@
 import type { ReactNode } from "react";
 import { useTranslations } from "next-intl";
-import type { PersonCard } from "@cellr/domain";
+import { personHue, personName, type PersonCard } from "@cellr/domain";
 import { cn } from "@/ui/cn";
 import { CheckIcon } from "@/ui/icons";
 
 type Named = Pick<PersonCard, "displayName" | "handle" | "friendCode">;
 
-/**
- * What to call someone: the name they gave, else their account name, else the friend code they were just found by,
- * else `someone` (another person's code is never shown otherwise).
- */
-export const personName = (p: Named, someone: string) =>
-  p.displayName?.trim() || (p.handle ? `@${p.handle}` : p.friendCode || someone);
+export { personName };
 
 /** `personName`, with "someone" in the person's language. */
 export function usePersonName() {
@@ -30,8 +25,7 @@ export function PersonAvatar({
   const name = personName(person, "").replace(/^@/, "");
   const initial = Array.from(name.trim())[0]?.toUpperCase() ?? "?";
   // The colour follows the person (their id), the same in every list.
-  let hash = 0;
-  for (const ch of person.userId) hash = (hash * 31 + ch.charCodeAt(0)) % 360;
+  const hash = personHue(person.userId);
   return (
     <span
       aria-hidden="true"

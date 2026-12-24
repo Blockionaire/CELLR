@@ -4,8 +4,10 @@ import { createFeedbackService } from "@/server/feedback/service";
 import { getLlmProvider } from "@/server/ai";
 import { createAnalyticsRepository } from "@/server/analytics/repository";
 import { createAnalyticsService } from "@/server/analytics/service";
+import { removeAccountContent } from "@/server/account/content";
 import { createAccountService } from "@/server/account/service";
 import { canDeleteAccounts, deleteAuthUser } from "@/server/privileged/account";
+import { createAccountContentStore } from "@/server/privileged/account-content";
 import { pinStatus, removePin, setPin } from "@/server/privileged/pin";
 import { createAuthGateway } from "@/server/auth/gateway";
 import { createAuthService } from "@/server/auth/service";
@@ -27,6 +29,8 @@ import { createExportRepository } from "@/server/export/repository";
 import { createExportService } from "@/server/export/service";
 import { createFriendsRepository } from "@/server/friends/repository";
 import { createFriendsService } from "@/server/friends/service";
+import { createSafetyRepository } from "@/server/safety/repository";
+import { createSafetyService } from "@/server/safety/service";
 import { getTranslations } from "next-intl/server";
 import { sendFriendNotice } from "@/server/privileged/friend-notices";
 import { createAvatarRepository, createAvatarService } from "@/server/households/avatar";
@@ -91,12 +95,20 @@ import { createPushRepository } from "@/server/push/repository";
 import { createPushService } from "@/server/push/service";
 import { verifiedCellarWrites } from "@/server/privileged/cellar-writes";
 import { aiConsentWrites, profileWrites, serverCalls } from "@/server/privileged/server-calls";
+import { aiSpendClaims } from "@/server/privileged/ai-spend-claims";
 import { createSmartCellarRepository } from "@/server/smart-cellar/repository";
 import { createSmartCellarService, toUnitView } from "@/server/smart-cellar/service";
 import { createTasteRepository } from "@/server/taste/repository";
 import { createTasteService } from "@/server/taste/service";
 import { createWishlistRepository } from "@/server/wishlist/repository";
 import { createWishlistService } from "@/server/wishlist/service";
+
+/**
+ * How long one account deletion request spends taking the person's content out (server/account/content.ts) before it
+ * answers "not finished yet, try again": well inside the iPhone app's 20-second wait and the route's maxDuration,
+ * with room for the steps after it (the last check and deleting the sign-in).
+ */
+export const ACCOUNT_CONTENT_BUDGET_MS = 10_000;
 
 /**
  * Composition root. Routes and Server Components get services from here, never repositories.
@@ -170,6 +182,8 @@ export function servicesFor(ctx: RequestContext) {
     spend: () => limiter.enforce(LIMITS.insights),
     spendValuation: () => limiter.enforce(LIMITS.valuations),
     publishShared: publishSharedProfile,
+    // one paid call at a time per household, vintage and kind (0087): without this claim nothing is spent
+    spendClaims: aiSpendClaims(ctx.userId),
     claimShared: claimSharedProfileResearch,
     releaseShared: releaseSharedProfileResearch,
     recordUsage: ({ householdId, task, status, usage }) =>
@@ -350,14 +364,20 @@ export function servicesFor(ctx: RequestContext) {
       email: ctx.email,
       me: () => households.me(),
       household: (id) => households.getHousehold(id),
-      purgePhotos: (id) => images.purge(id),
+      // by my id, with the service role (migration 0085); within the app's 20-second wait, with room for the rest
+      removeContent: async () => {
+        const store = createAccountContentStore();
+        if (!store) return "unfinished";
+        return removeAccountContent(store, ctx.userId, { budgetMs: ACCOUNT_CONTENT_BUDGET_MS });
+      },
+      contentLeft: async () =>
+        (await createAccountContentStore()?.ready(ctx.userId)) ?? { ready: false, stuck: [] },
       purgeAvatar: () => avatars.purge(),
       purgeBottlePhotos: async () => {
         await purgeBottlePhotos(ctx.userId);
         // the 2D pictures of households that went with the account
         await purgeBottleArtFiles().catch(() => {});
       },
-      deleteHousehold: (id) => households.deleteHousehold(id),
       leaveHousehold: (id) => households.removeMember(id, ctx.userId),
       canDelete: canDeleteAccounts,
       deleteUser: deleteAuthUser,
@@ -429,6 +449,8 @@ export function servicesFor(ctx: RequestContext) {
         });
       },
     }),
+    // blocking and reporting people (0086)
+    safety: createSafetyService(createSafetyRepository(calls)),
     push: createPushService({
       repo: createPushRepository(ctx.db, ctx.userId),
       env: getPushEnv(),

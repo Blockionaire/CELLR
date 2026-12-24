@@ -1,4 +1,5 @@
 import "server-only";
+import { DomainError } from "@cellr/domain";
 
 /**
  * What a failed database call means, for the admin's privileged reads. Two cases look alike in a Postgres error code
@@ -19,6 +20,24 @@ export function isMissingStep(error: DbError, called?: string): boolean {
     return new RegExp(`function (public\\.)?${called}\\(`).test(error.message ?? "");
   return false;
 }
+
+/**
+ * A function is not there, the called one or one it uses: a migration was not applied. For a call that must not go on
+ * without its answer, whichever of the two it is.
+ */
+export const isMissingFunction = (error: DbError): boolean =>
+  error.code === "PGRST202" || error.code === "42883";
+
+/**
+ * What a person reads then (`errors.known.notReady`). Asking again does not help until the step is taken, so it is not
+ * retryable, and AI_UNAVAILABLE rather than INTERNAL: it is certain that nothing was done.
+ */
+export const aiNeedsDatabaseStep = (): DomainError =>
+  new DomainError(
+    "AI_UNAVAILABLE",
+    "This needs one more database step before it works. Everything else is fine. See docs/SETUP.md, “Updating the database”.",
+    { retryable: false },
+  );
 
 /** The database object a function needed and did not find (another migration's), or null if that is not the error. */
 export function missingDependency(error: DbError, called?: string): string | null {

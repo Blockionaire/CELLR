@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 import { FriendsScreen } from "@/features/friends/friends-screen";
+import { ClientMessages } from "@/i18n/client-messages-provider";
 import { getPageContext } from "@/server/context";
 import { servicesFor } from "@/server/services";
 
@@ -17,10 +18,12 @@ export default async function FriendsPage() {
     ? await Promise.all([friends.sharing().catch(() => null), friends.recommendations()])
     : [null, { ready: false, items: [], unseen: 0 }];
   return (
-    <FriendsScreen
-      initial={overview}
-      initialSharing={sharing}
-      initialRecommendations={recommendations}
-    />
+    <ClientMessages namespaces={["safety"]}>
+      <FriendsScreen
+        initial={overview}
+        initialSharing={sharing}
+        initialRecommendations={recommendations}
+      />
+    </ClientMessages>
   );
 }

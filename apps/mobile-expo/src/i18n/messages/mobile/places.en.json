@@ -6,7 +6,6 @@
   "unplacedHint": "Tap a bottle to give it a place.",
   "unplacedRowHint": "Choose a free spot for it",
   "backToPlaces": "Back to your places",
-  "manage": "Rename or delete",
   "tryAgain": "Try again",
   "created": "“{name}” is ready.",
   "createUncertain": "We couldn't hear back from {app}, so the place may have been made. Trying again can't make a second one: if it was made, it opens.",
@@ -39,8 +38,11 @@
     "title": "New place"
   },
   "edit": {
-    "title": "Rename or delete",
-    "renameUncertain": "We couldn't hear back from {app}. The new name may be saved already; saving it again is harmless.",
+    "uncertain": "We couldn't hear back from {app}. The change may be saved already; saving it again is harmless.",
+    "wontFitTitle": "{count, plural, one {# bottle won't fit any more} other {# bottles won't fit any more}}",
+    "wontFitBody": "Nothing is moved by itself. Give {count, plural, one {it} other {them}} another spot first: tap a bottle to move it.",
+    "wontFitHint": "Opens the bottle, to choose another spot",
+    "wontFitMore": "And {count} more.",
     "deleteNote": "Only an empty place can be deleted, and only by the household's owner.",
     "deleteTitle": "Delete “{name}”?",
     "deleteBody": "The place goes for good. Its bottles are not touched: it has none.",
