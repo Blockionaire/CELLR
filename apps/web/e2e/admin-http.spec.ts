@@ -91,6 +91,7 @@ test("a signed-in person who is not an admin gets a real 404 and nothing of the 
     "/admin/users",
     `/admin/catalog/corrections/${wineId}`,
     "/admin/feedback?category=bug",
+    "/admin/reports",
   ]) {
     expect(await statuses(page, url), url).toEqual({ load: 404, fetch: 404, rsc: 404 });
     await page.goto(url);

@@ -67,7 +67,10 @@ const jwt = () =>
     b64("signature"),
   ].join(".");
 
+// The clock stands still (the timers do not): the faked answer and what a test expects of it both take the hour from
+// now, and a second that passed in between made them differ.
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-23T12:00:00.900Z") });
   store.jar.clear();
   store.writes.length = 0;
   newRequest();
@@ -86,7 +89,10 @@ beforeEach(() => {
     }),
   );
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
 
 describe("createCookieClient", () => {
   it("notes a session write for this request only, so its answer is sent private, no-store", async () => {

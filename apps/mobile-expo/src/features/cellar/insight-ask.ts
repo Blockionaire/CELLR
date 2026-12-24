@@ -20,6 +20,9 @@ import type { AskLinks } from "./insight-asks";
  *   when it takes long the page says that it may be left (`waiting`). An ask can still take longer, or be cut off. The
  *   server goes on and keeps what it writes, so after an answer that did not come the STORED one is read (`GET`, never
  *   an AI call) for a while, still `waiting`, before the person is offered to ask again.
+ * - The server lets one request at a time pay for an answer (migration 0087). "Already being looked up"
+ *   (`stillRunning`) is therefore no refusal like the others: nothing was paid for this tap, and the answer is on its
+ *   way for someone else in the household. It is waited for in the same way, and it stays unclear until it is there.
  * - When no answer came in the end, or none could be read, it is UNCLEAR whether it worked. A tap then first reads the
  *   stored answer once more: when it is there it is shown, and when it cannot be read nothing is sent either.
  * - It belongs to the session, person and household it began in; when one of them changed nothing is sent, kept or
@@ -53,7 +56,7 @@ export interface InsightAsk {
 
 /**
  * How long, and how often, the stored answer is read after an ask without an answer: as long as the server may still
- * be working on it (server/insights/service.ts: a profile waits up to 60 s for another household's research, then
+ * be working on it (server/insights/service.ts: a profile waits up to 50 s for another household's research, then
  * researches for up to 60 s and may write one without search in 40 s, twice when it must be repaired; a value takes up
  * to 60 s). After an answer that did not come in time, PAID_ASK_TIMEOUT_MS of that has passed already.
  */
@@ -82,6 +85,11 @@ export function askProblem(kind: AskKind, error: unknown): "noPrice" | "lookedUp
   if (knownOf(error) === "noPrice") return "noPrice";
   return error instanceof ApiError && error.code === "CONFLICT" ? "lookedUp" : null;
 }
+
+/** Another request is paying for this very answer now (server/insights/service.ts, `beingAsked`): it may still come. */
+const stillRunning = (error: unknown): boolean => knownOf(error) === "beingAsked";
+/** After this failure an answer may be stored all the same, by this ask or by the one that is running. */
+const mayArrive = (error: unknown): boolean => mayHaveHappened(error) || stillRunning(error);
 
 type Failed = Extract<AskState, { step: "failed" }>;
 
@@ -170,7 +178,7 @@ export function createInsightAsk(options: {
      * that a tap after switching back does not pay for it twice.
      */
     function away(error: unknown): AskState {
-      const mayBe = error === null || mayHaveHappened(error);
+      const mayBe = error === null || mayArrive(error);
       if (!mayBe || api.generation() !== generation || !links.current()) return back();
       return fail({
         step: "failed",
@@ -247,10 +255,10 @@ export function createInsightAsk(options: {
     if (code === "PERSON_CHANGED") return set(IDLE);
     if (code === "CONSENT_REQUIRED" || error instanceof WithdrawnMeanwhileError)
       return set({ step: "consent" });
-    if (mayHaveHappened(error)) {
-      const cutOff = code === "NETWORK";
-      if (cutOff) set({ step: "waiting" });
-      const view = await stored(cutOff ? ASK_WAIT.forMs[kind] : 0);
+    if (mayArrive(error)) {
+      const running = code === "NETWORK" || stillRunning(error);
+      if (running) set({ step: "waiting" });
+      const view = await stored(running ? ASK_WAIT.forMs[kind] : 0);
       if (view) return finish(view);
       if (!mine()) return away(error);
     }
@@ -267,7 +275,7 @@ export function createInsightAsk(options: {
       if (view) return finish(view);
       if (!mine()) return back();
     }
-    return fail({ step: "failed", error, uncertain, before });
+    return fail({ step: "failed", error, uncertain: uncertain || stillRunning(error), before });
   }
 
   return {

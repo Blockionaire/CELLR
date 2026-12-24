@@ -10,7 +10,7 @@ interface DbError {
  * Translates Postgres / PostgREST errors into domain errors (and therefore human copy).
  * Codes we raise ourselves: 54000 rate_limited · P0001 last_owner, not_found · 23514 slot_out_of_bounds / location_in_use,
  * and since migrations 0043-0045 (Smart Cellar 3D): 23514 slot_index_ambiguous / layout_semantics_change /
- * zones_not_a_split / depth_not_enabled, and 55P03 zone_place_busy.
+ * zones_not_a_split / depth_not_enabled, and 55P03 zone_place_busy; since 0085 P0001 account_deleting / household_closing.
  */
 export function mapDbError(error: DbError): DomainError {
   const code = error.code ?? "";
@@ -26,8 +26,22 @@ export function mapDbError(error: DbError): DomainError {
     );
   }
   if (message === "not_found") return new DomainError("NOT_FOUND");
+  // The person's account deletion is under way (0085): nothing new of theirs is taken until it finishes, or until it
+  // has been given up for 15 minutes. Certain and plain, not a server error.
+  if (message === "account_deleting")
+    return new DomainError(
+      "CONFLICT",
+      "Your account is being deleted, so nothing can be added to it right now. Finish deleting it, or try again in 15 minutes.",
+    );
+  // A household claimed by its only member's account deletion (0085); join_household itself answers as for an
+  // unknown code, so this is the backstop for any other way in.
+  if (message === "household_closing")
+    return new DomainError("CONFLICT", "That household is being deleted, so it can't be joined.");
   if (message === "already_contributed")
     return new DomainError("CONFLICT", "You already sent photos of this wine. Thank you!");
+  // The filter for names and notes others see (0086).
+  if (message === "objectionable_name" || message === "objectionable_text")
+    return new DomainError("VALIDATION", "Some of these words can offend people. Choose others.");
   if (message === "slot_out_of_bounds")
     return new DomainError("VALIDATION", "That spot doesn't exist in this rack.");
   if (message === "location_in_use") {

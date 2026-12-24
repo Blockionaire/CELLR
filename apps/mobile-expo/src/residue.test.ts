@@ -13,19 +13,32 @@ import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import { fetchRacks } from "./api/bottles";
 import { fetchCellar, fetchHistory, fetchInsight, fetchMe, fetchVintage } from "./api/cellar";
+import {
+  fetchFriend,
+  fetchFriends,
+  fetchRecommendations,
+  fetchSharing,
+  saveRecommendation,
+  sendRequest,
+} from "./api/friends";
 import { fetchWines } from "./api/catalog";
 import { fetchExtras } from "./api/extras";
 import { fetchHome, fetchReminders } from "./api/home";
 import { fetchJournal } from "./api/journal";
 import {
   cellarKey,
+  blocksKey,
+  friendKey,
+  friendsKey,
   historyKey,
   homeKey,
   journalKey,
   meKey,
   pinKey,
   racksKey,
+  recommendationsKey,
   remindersKey,
+  sharingKey,
   wineExtrasKey,
   statsKey,
   tasteKey,
@@ -43,6 +56,7 @@ import { deleteAccount } from "./api/me";
 import { withWriteFaults } from "./api/faults";
 import { createPlace, deletePlace, moveBottleTo, renamePlace } from "./api/places";
 import { dropOtherHouseholds, refreshAfterChange, refreshKinds } from "./api/query-cache";
+import { fetchBlocks } from "./api/safety";
 import { createPersonRecovery, type PersonRecovery } from "./auth/person-recovery";
 import type { LocalPhoto } from "./api/scan";
 import { fetchRatings, fetchSources } from "./api/wines";
@@ -61,6 +75,16 @@ import { deletionMessage } from "./features/account/copy";
 import { createAccountDeletion } from "./features/account/delete-account";
 import { deletionPlan } from "./features/account/model";
 import { createCellarWrites } from "./features/cellar/actions";
+import {
+  AFTER_REMOVAL,
+  blockAndEvict,
+  refreshAfterSave,
+  refreshFriends,
+  removeAndEvict,
+} from "./features/friends/cache";
+import { createRecommendings, recommendKey } from "./features/friends/recommend-store";
+import { createFriendWriter } from "./features/friends/writes";
+import { reportAndRemember, reportedIn } from "./features/report/report";
 import { createHouseholdChooser } from "./features/onboarding/household";
 import { createWriteRunner } from "./features/places/writes";
 import { createManualAdd } from "./features/add/manual";
@@ -146,6 +170,7 @@ function launch(
   });
   const scans = createScanStore();
   const insightAsks = createInsightAsks();
+  const recommendings = createRecommendings(() => "recommendation-key");
   const photoFiles = createPhotoFileRegistry(disk.fs);
   const imageCache = { cleared: 0, clear: async () => void (imageCache.cleared += 1) };
   // As runtime.ts keeps them: in the Keychain, across a restart, wiped with everything else.
@@ -164,6 +189,7 @@ function launch(
       imageCache,
       unsureWithdrawals,
       insightAsks,
+      recommendings,
     }),
   });
   const network = vi.fn<Fetch>((input, init) => server.fetch(input, init));
@@ -320,6 +346,7 @@ function launch(
     writes,
     consentScreen,
     unsureWithdrawals,
+    recommendings,
     scans,
     scan,
     photoFiles,
@@ -2002,5 +2029,210 @@ describe("PIN sign-in (WP1): a session like any other, and nothing of A or of a 
       [`${BASE}/api/v1/auth/pin`, "POST", null, "native"],
       [`${BASE}/api/v1/auth/pin`, "POST", null, "native"],
     ]);
+  });
+});
+
+describe("friends: what friends share is the person's own, and goes with them", () => {
+  const FRIEND = "friend-of-a";
+
+  /** A has one friend, who rated a wine and recommended one; B has nobody. All of A's answers are cached. */
+  async function aWithAFriend() {
+    const w = world();
+    const { friends } = w.server;
+    friends.person("user-a", "ann", "AAAA2345");
+    friends.person("user-b", "bea", "BBBB2345");
+    friends.person(FRIEND, "fay", "FFFF2345", "Fay Fictief");
+    friends.befriend(FRIEND, "user-a");
+    friends.rated(FRIEND, [
+      {
+        id: "rating-1",
+        producer: "Weingut Freund",
+        wine: "Shared Riesling",
+        year: 2021,
+        type: "white",
+        region: null,
+        countryCode: "DE",
+        stars: 4.5,
+        words: [],
+        note: "Fay's own note",
+        tastedAt: "2026-12-01T20:00:00Z",
+      },
+    ]);
+    const recommendationId = friends.recommend(FRIEND, "user-a", "Try this");
+    const app = launch(w.server, fakeStorage());
+    await app.session.restore();
+    await app.session.adopt(tokens(1));
+    const open = async (userId: string) => {
+      const { queryClient: client, api } = app;
+      const all = { staleTime: 0 };
+      await client.fetchQuery({
+        ...all,
+        queryKey: friendsKey(userId),
+        queryFn: () => fetchFriends(api),
+      });
+      await client.fetchQuery({
+        ...all,
+        queryKey: sharingKey(userId),
+        queryFn: () => fetchSharing(api),
+      });
+      await client.fetchQuery({
+        ...all,
+        queryKey: recommendationsKey(userId),
+        queryFn: () => fetchRecommendations(api),
+      });
+    };
+    await open("user-a");
+    await app.queryClient.fetchQuery({
+      queryKey: friendKey("user-a", FRIEND),
+      queryFn: () => fetchFriend(app.api, FRIEND),
+    });
+    return { ...w, friends, app, open, recommendationId };
+  }
+  const TRACES = ["Fay", "fay", "Shared Riesling", "Cuvée Tip", "Try this", "AAAA2345"];
+
+  it("a sign-out leaves nothing of them, and B sees only their own", async () => {
+    const { app, open } = await aWithAFriend();
+    for (const trace of TRACES) expect(everything(app)).toContain(trace);
+    await app.signOut();
+    expect(app.queryClient.getQueryCache().getAll()).toEqual([]);
+
+    await app.session.adopt(tokens(9, { accessToken: "access-b", userId: "user-b" }));
+    await open("user-b");
+    const held = everything(app);
+    for (const trace of TRACES) expect(held).not.toContain(trace);
+    expect(held).toContain("BBBB2345");
+  });
+
+  it("a sign-out forgets whom A blocked and what A reported, and a late answer brings neither back", async () => {
+    const { app, server } = await aWithAFriend();
+    const { api, queryClient: client } = app;
+    const words = { reason: "offensive", detail: "" } as const;
+    const fay = { userId: FRIEND, handle: "fay", displayName: "Fay Fictief", friendCode: null };
+    await reportAndRemember(api, client, "user-a", { kind: "person", id: FRIEND }, words);
+    await blockAndEvict(api, client, "user-a", fay);
+    expect(client.getQueryData(blocksKey("user-a"))).toMatchObject({ people: [fay] });
+    expect(reportedIn(client, "user-a")).toHaveLength(1);
+
+    const late = deferred<void>();
+    app.network.mockImplementationOnce(async (input, init) => {
+      const response = await server.fetch(input, init);
+      await late.promise;
+      return response;
+    });
+    const again = blockAndEvict(api, client, "user-a", fay).catch((e: unknown) => e);
+    await settle();
+    await app.signOut();
+    await app.session.adopt(tokens(9, { accessToken: "access-b", userId: "user-b" }));
+    late.resolve();
+    expect(await again).toBeInstanceOf(Error);
+    expect(client.getQueryCache().getAll()).toEqual([]);
+    expect(await fetchBlocks(api)).toEqual({ ready: true, people: [] }); // B's own
+  });
+
+  it("a sign-out forgets a recommendation that is not finished, also one on its way", async () => {
+    const { app, server } = await aWithAFriend();
+    const { recommendings } = app;
+    const ids = { userId: "user-a", householdId: "house" };
+    const unclear = recommendKey({ ...ids, vintageId: "vintage-1" });
+    const underWay = recommendKey({ ...ids, vintageId: "vintage-2" });
+    const send = (key: string, vintageId: string) => {
+      recommendings.edit(key, { picked: [FRIEND], note: "A's words" });
+      return recommendings.send(key, {
+        api: app.api,
+        householdId: "house",
+        vintageId,
+        stillHere: () => true,
+        to: [FRIEND],
+      });
+    };
+    app.network.mockRejectedValueOnce(new TypeError("Network request failed"));
+    await send(unclear, "vintage-1");
+    expect(recommendings.state(unclear)).toMatchObject({ note: "A's words" });
+    const late = deferred<void>();
+    app.network.mockImplementationOnce(async (input, init) => {
+      const response = await server.fetch(input, init);
+      await late.promise;
+      return response;
+    });
+    const sending = send(underWay, "vintage-2");
+    await settle();
+    await app.signOut();
+    late.resolve();
+    await sending;
+    for (const key of [unclear, underWay])
+      expect(recommendings.state(key)).toMatchObject({
+        submission: { key: "", delivered: [], unsure: [] },
+        picked: [],
+        note: "",
+        write: { status: "idle" },
+      });
+  });
+
+  it("another household keeps them: they belong to the person", async () => {
+    const { app, server } = await aWithAFriend();
+    const second = server.household("Household A, the second", []);
+    dropOtherHouseholds(app.queryClient, "user-a", second.id);
+    expect(app.queryClient.getQueryData(friendsKey("user-a"))).toBeDefined();
+    expect(app.queryClient.getQueryData(friendKey("user-a", FRIEND))).toBeDefined();
+  });
+
+  it("removing a friend forgets what they shared and asks for the lists again", async () => {
+    const { app } = await aWithAFriend();
+    const write = createFriendWriter<{ ok: true }>({
+      refresh: () => refreshFriends(app.queryClient, "user-a", AFTER_REMOVAL),
+      current: () => true,
+    });
+    const outcome = await write.run(FRIEND, () =>
+      removeAndEvict(app.api, app.queryClient, "user-a", FRIEND),
+    );
+    expect(outcome.status).toBe("done");
+    expect(everything(app)).not.toContain("Shared Riesling");
+    expect(everything(app)).not.toContain("Cuvée Tip");
+    expect(app.queryClient.getQueryState(friendKey("user-a", FRIEND))).toBeUndefined();
+    for (const key of [friendsKey, sharingKey, recommendationsKey])
+      expect(app.queryClient.getQueryState(key("user-a"))?.isInvalidated).toBe(true);
+    // read again, nothing of theirs is left
+    await expect(fetchFriend(app.api, FRIEND)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect((await fetchRecommendations(app.api)).items).toEqual([]);
+  });
+
+  it("a wine saved to the wishlist marks the recommendations and a cached wishlist as old", async () => {
+    const { app, friends, recommendationId } = await aWithAFriend();
+    app.queryClient.setQueryData(["wishlist", "user-a", "house"], []);
+    app.queryClient.setQueryData(["wishlist", "user-b", "house"], []);
+    await saveRecommendation(app.api, recommendationId);
+    await refreshAfterSave(app.queryClient, "user-a");
+    expect(friends.recommendationsTo("user-a")[0]?.savedAt).not.toBeNull();
+    const old = (key: readonly unknown[]) => app.queryClient.getQueryState(key)?.isInvalidated;
+    expect(old(recommendationsKey("user-a"))).toBe(true);
+    expect(old(["wishlist", "user-a", "house"])).toBe(true);
+    expect(old(["wishlist", "user-b", "house"])).toBe(false);
+  });
+
+  it("a request A sent whose answer comes after B signed in shows nothing, and refreshes nothing of B's", async () => {
+    const { app, open, server } = await aWithAFriend();
+    const late = deferred<void>();
+    app.network.mockImplementationOnce(async (input, init) => {
+      const response = await server.fetch(input, init);
+      await late.promise;
+      return response;
+    });
+    const refresh = vi.fn(() => refreshFriends(app.queryClient, "user-a"));
+    const write = createFriendWriter({
+      refresh,
+      current: () => app.session.getSnapshot().userId === "user-a",
+    });
+    const asking = write.run("user-b", () => sendRequest(app.api, "user-b"));
+    await settle();
+    await app.signOut();
+    await app.session.adopt(tokens(9, { accessToken: "access-b", userId: "user-b" }));
+    await open("user-b");
+    late.resolve();
+    expect(await asking).toEqual({ status: "dropped" });
+    expect(refresh).not.toHaveBeenCalled();
+    // A's request did reach the server, and B sees it as what it is: a request, by account name.
+    expect((await fetchFriends(app.api)).incoming.map((r) => r.handle)).toEqual(["ann"]);
+    for (const trace of ["Fay", "Shared Riesling", "AAAA2345"])
+      expect(everything(app)).not.toContain(trace);
   });
 });

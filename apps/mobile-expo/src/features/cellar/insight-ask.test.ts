@@ -660,6 +660,67 @@ describe("a tap after an ask that ended unclear", () => {
   });
 });
 
+describe("another request is already paying for this answer (server claim, migration 0087)", () => {
+  const RUNNING = "This is already being looked up. Look again in a minute.";
+  /** The server refuses this tap, because someone else in the household asked a moment ago. */
+  async function refused(kind: AskKind) {
+    const s = await stack(kind);
+    let taps = 0;
+    s.line.cut = (method) => {
+      if (method !== "POST") return null;
+      taps += 1;
+      return jsonResponse(503, {
+        error: { code: "AI_UNAVAILABLE", message: RUNNING, retryable: true },
+      });
+    };
+    return { ...s, taps: () => taps };
+  }
+  const answers = { profile: PROFILE, value: VALUE };
+
+  it.each(["profile", "value"] as const)(
+    "a %s: the answer of the other request is waited for and shown, and nothing is sent again",
+    async (kind) => {
+      const s = await refused(kind);
+      s.sleep.mockImplementation(async () => {
+        if (s.sleep.mock.calls.length === 3) s.h.insights.set(VINTAGE, answers[kind]);
+      });
+      expect(await s.ask.ask()).toEqual({ step: "done" });
+      expect(s.steps).toEqual(["asking", "waiting", "done"]);
+      expect(s.taps()).toBe(1);
+      expect(markOf(kind, s.shown())).toBe("2026-12-20T10:00:00Z");
+      expect(s.server.aiCalls).toEqual([]);
+    },
+  );
+
+  it.each(["profile", "value"] as const)(
+    "a %s that does not come in time: said as still being looked up, never as looked up already",
+    async (kind) => {
+      const s = await refused(kind);
+      const state = await s.ask.ask();
+      // uncertain: the page offers no "try again" next to it (ai-ask.tsx)
+      expect(state).toMatchObject({ step: "failed", uncertain: true, before: null });
+      const { error } = state as { error: unknown };
+      expect(askProblem(kind, error)).toBeNull();
+      expect(errorText(error)).toEqual({ key: "known.beingAsked" });
+      expect(s.sleep.mock.calls.length * ASK_WAIT.everyMs).toBe(ASK_WAIT.forMs[kind]);
+    },
+  );
+
+  it.each(["profile", "value"] as const)(
+    "a %s: the next tap reads the stored answer first, and sends nothing when it is there",
+    async (kind) => {
+      const s = await refused(kind);
+      await s.ask.ask();
+      s.ask.leave();
+      const page = s.open();
+      s.h.insights.set(VINTAGE, answers[kind]);
+      expect(await page.ask()).toEqual({ step: "done" });
+      expect(s.taps()).toBe(1);
+      expect(s.server.aiCalls).toEqual([]);
+    },
+  );
+});
+
 describe("what the page says in its own words", () => {
   const refusal = (code: "NOT_FOUND" | "CONFLICT", message: string) =>
     new ApiError(code, message, false);

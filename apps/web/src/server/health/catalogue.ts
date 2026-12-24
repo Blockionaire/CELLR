@@ -25,6 +25,7 @@ export const EXPECTED_BUCKETS = [
 /** pg_cron jobs the migrations schedule, and what each is for. */
 export const EXPECTED_CRON_JOBS = [
   { name: "catalog-scan-reads-purge", purpose: "Deletes old scan reads (catalogue learning)" },
+  { name: "content-reports-purge", purpose: "Deletes old reports of people and their words" },
   { name: "health-samples-purge", purpose: "Keeps 14 days of health history" },
   {
     name: "pin-attempts-purge",
