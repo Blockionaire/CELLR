@@ -116,18 +116,45 @@ interface Built {
   dispose: () => void;
 }
 
+/**
+ * How dark the inside of a board is at its back, against its front edge (1): the light that falls into a spot from
+ * the front dies away towards the back, as the website's rack has it from its shading. Laid on the frame and the
+ * shelves as vertex colours, so it costs nothing per frame.
+ */
+const DEEP = 0.28;
+
+/** A unit box, darker towards its back (-z): what the frame and the shelves are made of. */
+function shadedBox(): THREE.BoxGeometry {
+  const box = new THREE.BoxGeometry(1, 1, 1);
+  const position = box.attributes.position!;
+  const colours = new Float32Array(position.count * 3);
+  for (let i = 0; i < position.count; i += 1) {
+    const front = position.getZ(i) + 0.5; // 0 at the back, 1 at the front
+    const f = DEEP + (1 - DEEP) * Math.pow(front, 0.75);
+    colours.set([f, f, f], i * 3);
+  }
+  box.setAttribute("color", new THREE.BufferAttribute(colours, 3));
+  return box;
+}
+
+/** The boards that are shaded in depth: the others (the back, the lip, the light strip) are lit evenly. */
+const SHADED: ReadonlySet<BoardMaterial> = new Set(["frame", "shelf"]);
+
 function boardMaterial(scene: RackScene, material: BoardMaterial): THREE.Material {
   const look = STORAGE_LOOK[scene.kind];
   switch (material) {
     case "frame":
+      // a step deeper than the tone itself: under the warm lights a walnut otherwise reads orange, not dark wood
       return new THREE.MeshStandardMaterial({
-        color: look.frame.tone,
+        color: new THREE.Color(look.frame.tone).multiplyScalar(0.78),
+        vertexColors: true,
         ...SURFACE[look.frame.material],
       });
     case "shelf":
       // the inside a step darker than the frame, as the light falls into it (the website's palette.ts, shade)
       return new THREE.MeshStandardMaterial({
         color: new THREE.Color(look.shelf.tone).multiplyScalar(0.58),
+        vertexColors: true,
         ...SURFACE[look.shelf.material],
       });
     case "back":
@@ -150,14 +177,15 @@ function build(scene: RackScene): Built {
 
   // the furniture: one instanced box per kind of board
   const box = new THREE.BoxGeometry(1, 1, 1);
-  geometries.push(box);
+  const shaded = shadedBox();
+  geometries.push(box, shaded);
   const byMaterial = new Map<BoardMaterial, Board[]>();
   for (const b of scene.boards)
     byMaterial.set(b.material, [...(byMaterial.get(b.material) ?? []), b]);
   for (const [material, boards] of byMaterial) {
     const mat = boardMaterial(scene, material);
     materials.push(mat);
-    const mesh = new THREE.InstancedMesh(box, mat, boards.length);
+    const mesh = new THREE.InstancedMesh(SHADED.has(material) ? shaded : box, mat, boards.length);
     boards.forEach((b, i) => {
       m.compose(v.set(...b.at), q, s.set(...b.size));
       mesh.setMatrixAt(i, m);
@@ -397,7 +425,7 @@ export function createRackRenderer(
     400,
   );
   const hemi = new THREE.HemisphereLight("#fff3e2", "#2b1d16", SKY[scheme]);
-  const key = new THREE.DirectionalLight("#fff0da", 1.5);
+  const key = new THREE.DirectionalLight("#fff5ea", 1.5);
   key.position.set(-7, 10, 12);
   const rim = new THREE.DirectionalLight("#dfe8ff", 0.9);
   rim.position.set(8, 3, -6);
@@ -518,7 +546,7 @@ export function createRackRenderer(
   const lightInside = (scene: RackScene) => {
     const size = Math.max(scene.cols, scene.rows) * rack3d.SLOT;
     inside.position.set(0, (scene.rows * rack3d.SLOT) / 2 - 0.35, rack3d.RACK_DEPTH / 2 + 0.4);
-    inside.intensity = 0.6 * (6 + size * 1.5);
+    inside.intensity = 0.5 * (6 + size * 1.5);
     inside.distance = Math.max(6, size * 1.4);
   };
   lightInside(first);

@@ -1,9 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { BOTTLE_LENGTH, LABEL_ASPECT, SHAPES, coverCrop, labelBand, labelWrap } from "./rack-3d";
+import {
+  BOTTLE_LENGTH,
+  LABEL_ASPECT,
+  SHAPES,
+  capsulePoints,
+  coverCrop,
+  labelBand,
+  labelWrap,
+  lathePoints,
+  radiusAt,
+  shapeOf,
+} from "./rack-3d";
 
 describe("the label on a bottle on display", () => {
   it("sits on the body, a little off the glass", () => {
-    for (const shape of ["bordeaux", "burgundy", "champagne"] as const) {
+    for (const shape of ["bordeaux", "burgundy", "champagne", "port"] as const) {
       const band = labelBand(shape);
       expect(band.from).toBeCloseTo(0.16 * BOTTLE_LENGTH);
       expect(band.to).toBeGreaterThan(band.from);
@@ -54,5 +65,32 @@ describe("the middle of a picture in a frame of another shape", () => {
     // the label's foot (v = 0) shows the crop's foot, its top (v = 1) the crop's top, in the unflipped picture
     expect(offset[1]).toBeCloseTo(0.75);
     expect(offset[1] + repeat[1]).toBeCloseTo(0.25);
+  });
+});
+
+describe("a bottle per kind of wine", () => {
+  it("gives sparkling a Champagne bottle, fortified a Port bottle, red a Bordeaux, the rest a Burgundy", () => {
+    expect(shapeOf("sparkling")).toBe("champagne");
+    expect(shapeOf("fortified")).toBe("port");
+    expect(shapeOf("red")).toBe("bordeaux");
+    for (const type of ["white", "rose", "orange", "dessert"] as const)
+      expect(shapeOf(type)).toBe("burgundy");
+  });
+
+  it("draws a Port bottle with a bulge in its neck and a bar-top stopper", () => {
+    const pts = lathePoints("port");
+    expect(pts[0]).toEqual([0, 0]);
+    expect(pts.at(-1)).toEqual([0, BOTTLE_LENGTH]);
+    for (let i = 1; i < pts.length; i++) expect(pts[i]![1]).toBeGreaterThanOrEqual(pts[i - 1]![1]);
+    const neck = SHAPES.port.neckRadius;
+    // wider in the bulge than just below and above it
+    expect(radiusAt("port", 0.84 * BOTTLE_LENGTH)).toBeGreaterThan(neck * 1.15);
+    expect(radiusAt("port", 0.9 * BOTTLE_LENGTH)).toBeCloseTo(neck);
+    // the stopper's head is wider than any other bottle's ring
+    expect(SHAPES.port.lip).toBeGreaterThan(SHAPES.champagne.lip);
+    // the body stays the widest part, and the capsule outside the glass
+    expect(Math.max(...pts.map(([r]) => r))).toBeCloseTo(SHAPES.port.radius, 5);
+    for (const [r, y] of capsulePoints("port").slice(0, -1))
+      expect(r).toBeGreaterThan(radiusAt("port", y));
   });
 });
