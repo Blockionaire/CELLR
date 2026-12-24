@@ -15,7 +15,8 @@ import { useErrorText, wordError } from "./parts";
 /**
  * EDIT THE WINE: its name, region, country and appellation, as the web's sheet has them (`PATCH /wines/:id`, for a
  * wine the household added itself; the page offers it only for those). Only what changed is sent, checked with the
- * domain's schema first. The purchase and a bottle's year are the web's for now (README, "WP4").
+ * domain's schema first. What was paid has a sheet of its own (purchase-sheet.tsx); one bottle's year too
+ * (vintage-sheet.tsx).
  */
 export function EditSheet({
   detail,
@@ -35,7 +36,8 @@ export function EditSheet({
   const tCellar = useTranslations("mobile.cellar");
   const locale = useLocale();
   const errorMessage = useErrorText();
-  const wine: WineDetail = detail.wine;
+  // The wine as the form opened with it: what another member changes meanwhile is not put back by an untouched field.
+  const [wine] = useState<WineDetail>(detail.wine);
   const [form, setForm] = useState<WineForm>(() => wineFormOf(wine));
   const [problem, setProblem] = useState<string | null>(null);
   const save = useWrite<WineDetail>();

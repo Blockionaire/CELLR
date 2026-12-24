@@ -14,6 +14,9 @@ import type { PhotoFiles } from "./flow";
  * photo and its deletion, the sweep is the only line, so it also deletes photos lying loose in the cache directory
  * (device/photo-file-system.ts). A launch whose last wipe did not finish runs it again (auth/cleanup-record.ts).
  *
+ * The one file "Download my data" makes (features/account/export.ts) is registered here too, and its folder is
+ * swept with the others, on a wipe and at every start.
+ *
  * AND AT EVERY START (`sweep`, called by runtime.ts once everything is wired, before the first screen): the photo
  * files a killed app left behind are deleted. The list is taken at once, before anything of this launch can take a
  * photo, so a file of this launch is never on it; each file is deleted on its own turn, so the start is never slowed

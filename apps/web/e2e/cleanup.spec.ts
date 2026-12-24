@@ -262,7 +262,7 @@ test.describe("the same wine twice", () => {
     await sheet.getByLabel("Find the right wine").fill("Duplicata");
     await sheet.getByRole("button", { name: /Cuvée Duplicata/ }).click();
     await expect(sheet).toContainText(
-      "The 2 bottles of Domaine Double Cuvée Dupliqué move to Domaine Double Cuvée Duplicata",
+      "Every bottle of Domaine Double Cuvée Dupliqué, of all vintages, moves to Domaine Double Cuvée Duplicata",
     );
     await expect(sheet).toContainText("This can't be undone.");
     await page.screenshot({ path: shot(`merge-${project()}`) });

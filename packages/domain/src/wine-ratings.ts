@@ -153,6 +153,23 @@ export function mergeWineRatings(
 export type VintageFilter = "all" | number | "nv";
 export type ReviewFilter = "all" | "with_text" | "mine";
 
+/** The vintage a wine's page starts its ratings with: its own year, or NV. */
+export const vintageFilterOf = (year: number | null): VintageFilter =>
+  year === null ? "nv" : year;
+
+/**
+ * The vintages a ratings block offers to choose from: all of them together, then each one with ratings (newest
+ * first, NV last), and the one the page is about even when it has none yet.
+ */
+export function ratingVintages(
+  data: Pick<WineRatingsData, "vintages">,
+  current: VintageFilter,
+): VintageFilter[] {
+  const years: VintageFilter[] = ["all", ...data.vintages.map((v) => vintageFilterOf(v.year))];
+  if (!years.includes(current)) years.splice(1, 0, current);
+  return years;
+}
+
 export interface RatingsSelection {
   score: RatingScore;
   /** External half-star distribution, CELLR half-star distribution, for the selection. */

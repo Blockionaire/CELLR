@@ -75,6 +75,13 @@ export function mayHaveHappened(error: unknown): boolean {
   return error instanceof ApiError && (error.code === "NETWORK" || error.code === "INTERNAL");
 }
 
+/**
+ * Whether a write's outcome is still open: on its way, or tried and possibly done. A sheet that is closed and opened
+ * again goes on with such a write instead of starting afresh.
+ */
+export const unsettled = (state: WriteState<unknown>): boolean =>
+  state.status === "pending" || (state.status === "failed" && state.uncertain);
+
 /** The session ended or changed hands while the write was on its way (api/client.ts, auth/tokens.ts). */
 export const sessionGone = (error: unknown): boolean =>
   error instanceof SignedOutError || error instanceof SessionEndedError;
