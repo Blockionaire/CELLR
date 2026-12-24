@@ -5,13 +5,24 @@ import {
   VintageYearSchema,
   type AddBottlesResult,
   type DraftFields,
+  type RackUnit,
   type ScanResult,
   type ScanSessionSummary,
+  type Slot,
 } from "@cellr/domain";
-import { addBottles, createWine } from "../api/bottles";
+import { addBottles, createWine, type Spot } from "../api/bottles";
 import { ApiError, PersonChangedError, type ApiClient, type RequestOptions } from "../api/client";
 import { scanLabel, type LocalPhoto } from "../api/scan";
+import { moveBottleTo, NO_PLACE } from "../api/places";
 import { completeScanSession, fetchSessionItems, startScanSession } from "../api/scan-sessions";
+import {
+  AUTO_PLACE,
+  planPlaces,
+  savePlaceOf,
+  sendOrder,
+  type PlaceChoice,
+  type PlanItem,
+} from "./batch-places";
 import type { AiConsentGate } from "./consent-gate";
 import {
   defaultChoice,
@@ -27,7 +38,8 @@ import type { WineChoice } from "./store";
 /**
  * SCANNING SEVERAL BOTTLES IN A ROW (the web's batch scan, apps/web/src/features/scan/queue.ts, on the same routes):
  * photos are taken one after another and read in the background, one at a time, while the person goes on. Then
- * everything is checked, corrected or left out, a place is chosen once for all (or none), and it is all saved at once.
+ * everything is checked and confirmed, corrected or left out, every photo gets its own place (the app proposes one), and
+ * it is all saved at once.
  * Plain TypeScript over the API calls, like the single scan (scan/flow.ts), so every rule is unit-tested
  * (batch.test.ts):
  *
@@ -59,8 +71,14 @@ import type { WineChoice } from "./store";
  *   never adds bottles twice (`POST /bottles`, add_bottles_once). A new wine is created first, once, and reused.
  * - The same wine twice becomes a count when the person says so (`merge`): the photo then follows the other photo's
  *   wine and year, and is still its own add with its own key and its own photo. The batch never merges by itself.
- * - One place for all (`setPlace`), or none: the bottles take that place's next free spots, or stay without a spot
- *   when the place is full (the answer says how many). The place is fixed once saving began.
+ * - Only photos that are READY are added (`ready`): read, a wine and a vintage, and either read with confidence or
+ *   confirmed by the person (`confirm`). The others wait in the list, saying what they need.
+ * - Every photo has its own place (`setPlaceFor`; `setPlaceForAll` is the shortcut): the app proposes one, the
+ *   person may choose a place, an exact spot or none (scan/batch-places.ts plans them, never one spot twice). Its
+ *   first bottle is sent with its spot; a spot taken meanwhile (409) adds nothing, and another can be chosen. A place
+ *   can still be changed for every photo not added yet, also after others were added.
+ * - A bottle that got no spot (the place was full, or none was chosen) can be placed afterwards (`placeBottle`,
+ *   `PATCH /bottles/:id`, as Places moves a bottle).
  * - The result is honest per photo: saved, not saved (the server refused it: nothing was added), or "may have been
  *   saved" (no answer: the photo is frozen, and only a retry with its key, or the cellar, can tell).
  *
@@ -125,6 +143,12 @@ export interface BatchItem {
    * until it does, so nothing is saved with values the person is still changing.
    */
   detailsHeld: boolean;
+  /** Where its bottles go: the app's proposal (auto), a place, a spot, or none (scan/batch-places.ts). */
+  place: PlaceChoice;
+  /** The person looked at it and said it is right ("Confirm"): it is added even when the reading was unsure. */
+  confirmed: boolean;
+  /** Its bottles placed after the add (`placeBottle`), by bottle id. */
+  moves: Record<string, BottleMove>;
   /** The key of the earlier photo whose wine and year this one follows ("the same wine twice"). */
   mergedInto: string | null;
   /** Left out by the person: not saved. */
@@ -149,7 +173,15 @@ export interface SentAdd {
   priceCents: number | null;
   purchasedAt: string | null;
   locationId: string | null;
+  /** The first bottle's spot, when one was planned. */
+  slot: Slot | null;
 }
+
+/** A bottle placed after its add: on its way, placed (on `spot`, or none), or failed (`error`). */
+export type BottleMove =
+  | { status: "moving"; spot: Spot | null }
+  | { status: "placed"; spot: Spot | null }
+  | { status: "failed"; spot: Spot | null; error: unknown };
 
 /** Why the batch sends no more photos until the person taps. */
 export type BatchStop =
@@ -172,8 +204,6 @@ export interface Batch {
   counter: number;
   /** At most this many photos (not left out) at a time. */
   limit: number;
-  /** One place for all its bottles, or null: not placed yet. */
-  place: { locationId: string; label: string } | null;
   stop: BatchStop | null;
   saving: boolean;
 }
@@ -222,6 +252,50 @@ function confident(item: BatchItem): boolean {
   return item.vintageSet;
 }
 
+/** Nothing left to check: read with confidence, or confirmed by the person (a counted photo: also its first). */
+function looked(batch: Batch, item: BatchItem): boolean {
+  if (item.confirmed || confident(item)) return true;
+  const into = target(batch, item);
+  return into !== null && (into.confirmed || confident(into));
+}
+
+/**
+ * A photo the main button adds now: it can be added (`savable`) and nothing is left to check (`looked`). A photo
+ * that may already be in the cellar is always sent again, exactly as it was.
+ */
+export function ready(batch: Batch, item: BatchItem): boolean {
+  if (item.saved || item.saving) return false;
+  if (item.mayHaveSaved && item.sent) return true;
+  return savable(batch, item) && looked(batch, item);
+}
+
+/** Its place may still be changed: not added, not on its way, not perhaps added, not left out. */
+export const placeChangeable = (item: BatchItem): boolean =>
+  !item.dropped && !item.saved && !item.saving && !item.mayHaveSaved;
+
+/** What the place plan needs of every photo of the batch (scan/batch-places.ts). */
+export function planItemsOf(batch: Batch): PlanItem[] {
+  return batch.items
+    .filter((i) => !i.dropped || i.saved || i.mayHaveSaved)
+    .map((i) => {
+      const fixed = i.saved !== null || i.mayHaveSaved || i.saving;
+      // a photo added (or perhaps added) holds the spot it was sent with, until the places are read again
+      const place: PlaceChoice = fixed
+        ? i.sent?.locationId && i.sent.slot
+          ? { kind: "spot", locationId: i.sent.locationId, label: "", ...i.sent.slot }
+          : { kind: "none" }
+        : i.place;
+      return {
+        key: i.key,
+        n: i.n,
+        quantity: fixed && i.sent ? i.sent.quantity : i.quantity,
+        wine: wineKeyOf(effective(batch, i)),
+        place,
+        fixed,
+      };
+    });
+}
+
 export function stateOf(batch: Batch, item: BatchItem): ItemState {
   if (item.saved) return "saved";
   if (item.saving) return "saving";
@@ -230,7 +304,7 @@ export function stateOf(batch: Batch, item: BatchItem): ItemState {
   if (item.saveAttempts > 0 && item.saveError) return "notSaved";
   if (item.read !== "read") return item.read;
   if (item.mergedInto && target(batch, item)) return "counted";
-  return confident(item) ? "found" : "check";
+  return looked(batch, item) && savable(batch, item) ? "found" : "check";
 }
 
 /** Bottles of this photo's wine in the batch: its own and those of the photos that follow it. */
@@ -333,14 +407,18 @@ export interface BatchSummary {
   dropped: number;
 }
 
+/** Bottles of a photo given a spot after the add. */
+const placedLater = (item: BatchItem): number =>
+  Object.values(item.moves).filter((m) => m.status === "placed" && m.spot !== null).length;
+
 export function summaryOf(batch: Batch): BatchSummary {
   const saved = batch.items.filter((i) => i.saved);
   return {
     saved: saved.reduce((sum, i) => sum + i.saved!.bottleIds.length, 0),
     photos: saved.length,
     wines: new Set(saved.map((i) => i.saved!.wine.id)).size,
-    placed: saved.reduce((sum, i) => sum + i.saved!.placed, 0),
-    unplaced: saved.reduce((sum, i) => sum + i.saved!.unplaced, 0),
+    placed: saved.reduce((sum, i) => sum + i.saved!.placed + placedLater(i), 0),
+    unplaced: saved.reduce((sum, i) => sum + Math.max(0, i.saved!.unplaced - placedLater(i)), 0),
     unsure: batch.items.filter((i) => !i.saved && i.mayHaveSaved).length,
     notSaved: batch.items.filter(
       (i) => !i.saved && !i.mayHaveSaved && !i.dropped && i.saveAttempts > 0 && i.saveError,
@@ -444,10 +522,19 @@ export interface BatchFlow {
   unmerge(key: string): void;
   /** Leaves a photo out (its files are deleted). Not a photo whose save may have gone through. */
   drop(key: string): Promise<void>;
-  /** One place for all, or null. Not once saving began. */
-  setPlace(place: { locationId: string; label: string } | null): void;
-  /** Saves every photo that can be (`savable`), one after another; a retry sends the same keys. */
-  save(): Promise<void>;
+  /** Where this photo's bottles go (`placeChangeable`). */
+  setPlaceFor(key: string, place: PlaceChoice): void;
+  /** The shortcut "Put all in…": this choice for every photo whose place may still change. */
+  setPlaceForAll(place: PlaceChoice): void;
+  /** The person checked this photo and says it is right: it is ready to be added. */
+  confirm(key: string): void;
+  /**
+   * Adds every photo that is ready (`ready`), one after another, each on the place planned for it over `units`
+   * (`GET /racks` as the screen has it; scan/batch-places.ts). A retry sends the same keys.
+   */
+  save(units?: readonly RackUnit[]): Promise<void>;
+  /** Gives a bottle of an added photo a spot, or none, afterwards (`PATCH /bottles/:id`). */
+  placeBottle(key: string, bottleId: string, to: Spot | null): Promise<void>;
   /** Ends the batch: tells the server what it came to (best effort), forgets it and deletes its files. */
   end(): Promise<void>;
   /** As the single scan's (scan/flow.ts): a batch of anyone or any household else is dropped, files included. */
@@ -800,7 +887,6 @@ export function createBatchFlow(deps: {
         items: [],
         counter: 0,
         limit: SCAN_BATCH_LIMIT,
-        place: null,
         stop: null,
         saving: false,
       };
@@ -855,6 +941,9 @@ export function createBatchFlow(deps: {
         priceCents: null,
         purchasedAt: null,
         detailsHeld: false,
+        place: AUTO_PLACE,
+        confirmed: false,
+        moves: {},
         mergedInto: null,
         dropped: false,
         wineId: null,
@@ -881,8 +970,9 @@ export function createBatchFlow(deps: {
         choice: null,
         vintageSet: false,
         mergedInto: null,
-        // a new reading starts the review afresh: nothing of the old one holds it
+        // a new reading starts the review afresh: nothing of the old one holds it, nor confirms it
         detailsHeld: false,
+        confirmed: false,
       });
       // photos that followed this one's wine stand on their own again
       store.update(batch.id, (b) => ({
@@ -987,29 +1077,81 @@ export function createBatchFlow(deps: {
       await files.forget(urisOf(item));
     },
 
-    setPlace(place) {
+    setPlaceFor(key, place) {
       const batch = store.get();
-      if (!batch || batch.saving || batch.items.some((i) => i.saveAttempts > 0)) return;
-      patchBatch(batch, { place });
+      const item = batch?.items.find((i) => i.key === key);
+      if (!batch || !item || !placeChangeable(item)) return;
+      patch(batch, key, { place });
     },
 
-    async save() {
+    setPlaceForAll(place) {
+      const batch = store.get();
+      if (!batch) return;
+      store.update(batch.id, (b) => ({
+        ...b,
+        items: b.items.map((i) => (placeChangeable(i) ? { ...i, place } : i)),
+      }));
+    },
+
+    confirm(key) {
+      const batch = store.get();
+      const item = batch?.items.find((i) => i.key === key);
+      if (!batch || !item || !editable(item) || !savable(batch, item) || item.detailsHeld) return;
+      patch(batch, key, { confirmed: true });
+    },
+
+    async placeBottle(key, bottleId, to) {
+      const batch = store.get();
+      const item = batch?.items.find((i) => i.key === key);
+      if (!batch || !item?.saved?.bottleIds.includes(bottleId)) return;
+      if (item.moves[bottleId]?.status === "moving") return;
+      const setMove = (move: BottleMove) =>
+        store.update(batch.id, (b) => ({
+          ...b,
+          items: b.items.map((i) =>
+            i.key === key ? { ...i, moves: { ...i.moves, [bottleId]: move } } : i,
+          ),
+        }));
+      setMove({ status: "moving", spot: to });
+      const generation = api.generation();
+      try {
+        // the same move again is harmless, so a lost answer is simply tried again by the person
+        await moveBottleTo(api, bottleId, to ?? NO_PLACE, requestFor(batch));
+        ensure(batch);
+        setMove({ status: "placed", spot: to });
+        if (api.generation() === generation) deps.changed?.(batch.userId);
+      } catch (error) {
+        if (error instanceof BatchGoneError) return;
+        if (error instanceof PersonChangedError) return dropBatch(batch);
+        setMove({ status: "failed", spot: to, error });
+      }
+    },
+
+    async save(units = []) {
       const batch = store.get();
       if (!batch || batch.saving) return;
       if (foreign(batch)) return dropBatch(batch);
       patchBatch(batch, { saving: true });
       const generation = api.generation();
       let saved = 0;
+      // The places, planned once, over every photo still to be added: what the screen showed is what is sent.
+      const plan = planPlaces(planItemsOf(batch), units);
       try {
-        // in photo order: a photo followed by others is saved before them, and its wine is then known to them
-        for (const { key } of batch.items) {
+        // exact spots first (scan/batch-places.ts), then photo order; a photo's wine is created once, also for the
+        // photos that follow it
+        for (const { key } of sendOrder(batch.items)) {
           const current = store.get();
           if (current?.id !== batch.id) break;
           const item = current.items.find((i) => i.key === key);
-          if (!item || !savable(current, item)) continue;
+          if (!item || !ready(current, item)) continue;
           // a save that may have gone through is sent again exactly as it was
           const frozen = item.mayHaveSaved ? item.sent : null;
+          const planned = plan.get(key);
+          const where = planned ? savePlaceOf(planned) : { locationId: null, slot: null };
+          // a spot that clashes, or a place that is gone: this photo waits until another is chosen
+          if (!frozen && where === "hold") continue;
           const { choice, year, wineId: known } = effective(current, item);
+          const into = target(current, item);
           patch(batch, key, { saving: true, saveAttempts: item.saveAttempts + 1, saveError: null });
           let sent = false;
           try {
@@ -1022,13 +1164,17 @@ export function createBatchFlow(deps: {
                   ? choice!.wine.id
                   : (await createWine(api, choice!.wine, requestFor(batch))).id);
               ensure(batch);
+              // the photo this one follows uses the wine just created, rather than creating it again
+              if (into && !into.wineId) patch(batch, into.key, { wineId });
+              const place = where as Exclude<typeof where, "hold">;
               body = {
                 wineId,
                 year,
                 quantity: item.quantity,
                 priceCents: item.priceCents,
                 purchasedAt: item.purchasedAt,
-                locationId: current.place?.locationId ?? null,
+                locationId: place.locationId,
+                slot: place.locationId ? place.slot : null,
               };
             }
             const wineId = body.wineId;
@@ -1038,7 +1184,6 @@ export function createBatchFlow(deps: {
               api,
               {
                 ...body,
-                slot: null,
                 imageId: item.result!.image.id,
                 idempotencyKey: item.key,
               },

@@ -2,6 +2,7 @@ import {
   AddBottlesSchema,
   ScanSessionSummarySchema,
   type AddBottlesResult,
+  type RackUnit,
   type ScanResult,
   type WineSummary,
 } from "@cellr/domain";
@@ -19,6 +20,7 @@ import {
   createBatchStore,
   sameWineAs,
   savable,
+  ready,
   sessionSummaryOf,
   SETTLE_MS,
   stateOf,
@@ -38,6 +40,35 @@ const flush = async () => {
   for (let i = 0; i < 10; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
 };
 const key = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+
+/** A place of the household (`GET /racks`): 2 shelves of 3, with bottles on `taken`. */
+const rack = (
+  taken: { row: number; col: number }[] = [],
+  id = RACK,
+  label = "Small rack",
+): RackUnit => ({
+  id,
+  label,
+  kind: "rack",
+  rows: 2,
+  cols: 3,
+  capacity: 6,
+  used: taken.length,
+  free: 6 - taken.length,
+  bottles: taken.map((s, i) => ({
+    bottleId: `${id}-bottle-${i}`,
+    vintageId: "v",
+    producer: "Other",
+    wineName: "Wine",
+    type: "red",
+    year: 2010,
+    region: null,
+    countryCode: null,
+    row: s.row,
+    col: s.col,
+    image: null,
+  })),
+});
 
 const WINE: WineSummary = {
   id: "11111111-1111-4111-8111-111111111111",
@@ -135,6 +166,7 @@ function fakeApi() {
     wine: async (_body: unknown): Promise<unknown> => ({ ...WINE, id: "wine-new" }),
     bottles: async (body: unknown): Promise<unknown> => added(body as never),
     complete: async (_body: unknown): Promise<unknown> => ({ status: "completed" }),
+    move: async (_id: string, _body: unknown): Promise<unknown> => ({ ok: true }),
   };
   let generation = 1;
   /** The household each request named (api/household-header.ts), in order. */
@@ -148,6 +180,8 @@ function fakeApi() {
     if (method === "POST" && path.endsWith("/complete")) return handlers.complete(body);
     if (method === "POST" && path === "/wines") return handlers.wine(body);
     if (method === "POST" && path === "/bottles") return handlers.bottles(body);
+    if (method === "PATCH" && path.startsWith("/bottles/"))
+      return handlers.move(decodeURIComponent(path.split("/")[2]!), body);
     throw new Error(`unexpected ${method} ${path}`);
   };
   const api = {
@@ -155,6 +189,9 @@ function fakeApi() {
     get: vi.fn((path: string, options?: RequestOptions) => run("GET", path, undefined, options)),
     post: vi.fn((path: string, body: unknown, options?: RequestOptions) =>
       run("POST", path, body, options),
+    ),
+    patch: vi.fn((path: string, body: unknown, options?: RequestOptions) =>
+      run("PATCH", path, body, options),
     ),
     postMultipart: vi.fn(async (path: string, body: MultipartBody, options?: RequestOptions) => {
       options?.beforeSend?.();
@@ -915,7 +952,7 @@ describe("saving everything once", () => {
     expect(stateOf(ctx.batch(), ctx.item(2))).toBe("saved");
   });
 
-  it("adds every photo once, with its own key, details, photo and the one place for all", async () => {
+  it("adds every photo once, with its own key, details, photo and its own planned spot, put all in one place", async () => {
     const ctx = setup();
     await ctx.shoot(2);
     ctx.flow.setDetails(ctx.item(2).key, {
@@ -923,8 +960,8 @@ describe("saving everything once", () => {
       priceCents: 1250,
       purchasedAt: "2026-12-01",
     });
-    ctx.flow.setPlace({ locationId: RACK, label: "Small rack" });
-    await ctx.flow.save();
+    ctx.flow.setPlaceForAll({ kind: "unit", locationId: RACK, label: "Small rack" });
+    await ctx.flow.save([rack()]);
     const adds = ctx.adds();
     expect(adds).toEqual([
       {
@@ -932,6 +969,7 @@ describe("saving everything once", () => {
         year: 2019,
         quantity: 1,
         locationId: RACK,
+        slot: { row: 1, col: 1 },
         priceCents: null,
         purchasedAt: null,
         imageId: IMAGE,
@@ -942,6 +980,8 @@ describe("saving everything once", () => {
         year: 2019,
         quantity: 3,
         locationId: RACK,
+        // the same wine next to the first; its other two on the next free spots
+        slot: { row: 1, col: 2 },
         priceCents: 1250,
         purchasedAt: "2026-12-01",
         imageId: IMAGE,
@@ -952,7 +992,7 @@ describe("saving everything once", () => {
     expect(summaryOf(ctx.batch())).toMatchObject({ saved: 4, photos: 2, wines: 1, placed: 4 });
     expect(ctx.changed).toHaveBeenCalledWith("user-a");
     // saving again adds nothing more
-    await ctx.flow.save();
+    await ctx.flow.save([rack()]);
     expect(ctx.adds()).toHaveLength(2);
   });
 
@@ -985,9 +1025,8 @@ describe("saving everything once", () => {
     // frozen: not changed, not left out, its place not changed
     ctx.flow.setYear(ctx.item(1).key, 2015);
     await ctx.flow.drop(ctx.item(1).key);
-    ctx.flow.setPlace({ locationId: RACK, label: "Small rack" });
-    expect(ctx.item(1)).toMatchObject({ year: 2019, dropped: false });
-    expect(ctx.batch().place).toBeNull();
+    ctx.flow.setPlaceFor(ctx.item(1).key, { kind: "unit", locationId: RACK, label: "Small rack" });
+    expect(ctx.item(1)).toMatchObject({ year: 2019, dropped: false, place: { kind: "auto" } });
     await ctx.flow.save();
     expect(ctx.adds().map((a) => a.idempotencyKey)).toEqual([key(1), key(2), key(1)]);
     expect(stateOf(ctx.batch(), ctx.item(1))).toBe("saved");
@@ -1046,6 +1085,171 @@ describe("saving everything once", () => {
   });
 });
 
+describe("confirming a photo, and a place for every bottle (the owner's test, 24 December)", () => {
+  /** A reading the server is not sure of: two wines it could be, none chosen. */
+  const unsure = (): ScanResult =>
+    ({
+      ...found(),
+      outcome: "choose",
+      matches: [
+        { wine: WINE, score: 0.6 },
+        { wine: { ...WINE, id: "22222222-2222-4222-8222-222222222222" }, score: 0.55 },
+      ],
+    }) as unknown as ScanResult;
+  const RACK_B = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+
+  it("the cause: photos that still need a look are not added, and keep getting a place of their own after the first add", async () => {
+    const ctx = setup();
+    let n = 0;
+    ctx.handlers.scan = async () => (++n === 1 ? found() : unsure());
+    await ctx.shoot(3);
+    expect(ctx.batch().items.map((i) => stateOf(ctx.batch(), i))).toEqual([
+      "found",
+      "check",
+      "check",
+    ]);
+    expect(ctx.batch().items.map((i) => ready(ctx.batch(), i))).toEqual([true, false, false]);
+    await ctx.flow.save([rack()]);
+    expect(ctx.adds().map((a) => [a.idempotencyKey, a.locationId, a.slot])).toEqual([
+      [key(1), RACK, { row: 1, col: 1 }],
+    ]);
+    // the other two: a wine chosen, confirmed, and each its own place, also now that adding began
+    for (const k of [key(2), key(3)]) {
+      ctx.flow.choose(k, { kind: "existing", wine: WINE });
+      ctx.flow.confirm(k);
+    }
+    ctx.flow.setPlaceFor(key(2), { kind: "unit", locationId: RACK_B, label: "Other rack" });
+    expect(ctx.item(2).place).toMatchObject({ locationId: RACK_B });
+    await ctx.flow.save([rack([{ row: 1, col: 1 }]), rack([], RACK_B, "Other rack")]);
+    expect(
+      ctx
+        .adds()
+        .slice(1)
+        .map((a) => [a.idempotencyKey, a.locationId, a.slot]),
+    ).toEqual([
+      [key(2), RACK_B, { row: 1, col: 1 }],
+      // proposed: the same wine goes next to the last bottle of it (photo 2), where there is room
+      [key(3), RACK_B, { row: 1, col: 2 }],
+    ]);
+    expect(summaryOf(ctx.batch())).toMatchObject({ saved: 3, placed: 3, unplaced: 0, notAdded: 0 });
+  });
+
+  it("a photo that needs a look is ready only once the person confirms it, and not with details half typed", async () => {
+    const ctx = setup();
+    ctx.handlers.scan = async () => unsure();
+    await ctx.shoot(1);
+    ctx.flow.confirm(key(1)); // nothing to confirm yet: no wine chosen
+    expect(ctx.item(1).confirmed).toBe(false);
+    ctx.flow.choose(key(1), { kind: "existing", wine: WINE });
+    expect(ready(ctx.batch(), ctx.item(1))).toBe(false);
+    ctx.flow.holdDetails(key(1), true);
+    ctx.flow.confirm(key(1));
+    expect(ctx.item(1).confirmed).toBe(false);
+    ctx.flow.holdDetails(key(1), false);
+    ctx.flow.confirm(key(1));
+    expect(stateOf(ctx.batch(), ctx.item(1))).toBe("found");
+    expect(ready(ctx.batch(), ctx.item(1))).toBe(true);
+    await ctx.flow.save();
+    expect(ctx.adds()).toHaveLength(1);
+  });
+
+  it("a spot taken meanwhile (409) adds nothing; the same key goes to the next proposal", async () => {
+    const ctx = setup();
+    await ctx.shoot(1);
+    let first = true;
+    ctx.handlers.bottles = async (body) => {
+      if (first) {
+        first = false;
+        throw new ApiError("CONFLICT", "That spot was just taken.", false, null, 409);
+      }
+      return added(body as never);
+    };
+    await ctx.flow.save([rack()]);
+    expect(stateOf(ctx.batch(), ctx.item(1))).toBe("notSaved");
+    expect(ctx.item(1).mayHaveSaved).toBe(false);
+    expect(ready(ctx.batch(), ctx.item(1))).toBe(true);
+    // the places read again: (1,1) is somebody else's now
+    await ctx.flow.save([rack([{ row: 1, col: 1 }])]);
+    expect(ctx.adds().map((a) => [a.idempotencyKey, a.slot])).toEqual([
+      [key(1), { row: 1, col: 1 }],
+      [key(1), { row: 1, col: 2 }],
+    ]);
+    expect(stateOf(ctx.batch(), ctx.item(1))).toBe("saved");
+  });
+
+  it("a spot clashing with another photo's holds that photo until another is chosen", async () => {
+    const ctx = setup();
+    await ctx.shoot(2);
+    const spot = { kind: "spot", locationId: RACK, label: "Small rack", row: 2, col: 2 } as const;
+    ctx.flow.setPlaceFor(key(1), spot);
+    ctx.flow.setPlaceFor(key(2), spot);
+    await ctx.flow.save([rack()]);
+    expect(ctx.adds().map((a) => a.idempotencyKey)).toEqual([key(1)]);
+    ctx.flow.setPlaceFor(key(2), { kind: "none" });
+    await ctx.flow.save([rack([{ row: 2, col: 2 }])]);
+    expect(ctx.adds().at(-1)).toMatchObject({ idempotencyKey: key(2), locationId: null });
+  });
+
+  it("a bottle that got no spot (the place was full) can be placed afterwards, for its household", async () => {
+    const ctx = setup();
+    await ctx.shoot(1);
+    ctx.flow.setDetails(key(1), { quantity: 2, priceCents: null, purchasedAt: null });
+    ctx.handlers.bottles = async (body) => ({
+      ...added(body as never),
+      placed: 1,
+      unplaced: 1,
+    });
+    ctx.flow.setPlaceFor(key(1), { kind: "unit", locationId: RACK, label: "Small rack" });
+    await ctx.flow.save([rack()]);
+    expect(summaryOf(ctx.batch())).toMatchObject({ saved: 2, placed: 1, unplaced: 1 });
+    const bottle = ctx.item(1).saved!.bottleIds[1]!;
+    await ctx.flow.placeBottle(key(1), bottle, { locationId: RACK_B, row: 1, col: 1 });
+    const move = ctx.calls.at(-1)!;
+    expect(move).toMatchObject({
+      method: "PATCH",
+      path: `/bottles/${bottle}`,
+      body: { action: "move", to: { locationId: RACK_B, row: 1, col: 1 } },
+    });
+    expect(ctx.households.at(-1)).toBe(HOME);
+    expect(ctx.item(1).moves[bottle]).toMatchObject({ status: "placed" });
+    expect(summaryOf(ctx.batch())).toMatchObject({ placed: 2, unplaced: 0 });
+    expect(ctx.changed).toHaveBeenCalled();
+  });
+
+  it("a failed placement says so and can be tried again", async () => {
+    const ctx = setup();
+    await ctx.shoot(1);
+    await ctx.flow.save();
+    const bottle = ctx.item(1).saved!.bottleIds[0]!;
+    ctx.handlers.move = async () => {
+      throw new ApiError("CONFLICT", "That spot was just taken.", false, null, 409);
+    };
+    await ctx.flow.placeBottle(key(1), bottle, { locationId: RACK, row: 1, col: 1 });
+    expect(ctx.item(1).moves[bottle]).toMatchObject({ status: "failed" });
+    ctx.handlers.move = async () => ({ ok: true });
+    await ctx.flow.placeBottle(key(1), bottle, { locationId: RACK, row: 1, col: 2 });
+    expect(ctx.item(1).moves[bottle]).toMatchObject({ status: "placed", spot: { col: 2 } });
+  });
+
+  it("a photo that follows another and is sent before it (an exact spot) creates the new wine once", async () => {
+    const ctx = setup();
+    ctx.handlers.scan = async () => unknownWine();
+    await ctx.shoot(2);
+    ctx.flow.merge(key(2));
+    ctx.flow.setPlaceFor(key(2), {
+      kind: "spot",
+      locationId: RACK,
+      label: "Small rack",
+      row: 2,
+      col: 3,
+    });
+    await ctx.flow.save([rack()]);
+    expect(ctx.adds().map((a) => a.idempotencyKey)).toEqual([key(2), key(1)]);
+    expect(ctx.calls.filter((c) => c.path === "/wines")).toHaveLength(1);
+    expect(ctx.adds().map((a) => a.wineId)).toEqual(["wine-new", "wine-new"]);
+  });
+});
+
 describe("a missing year is never guessed", () => {
   it("does not save a photo whose vintage is not decided until the person gives one, or says NV", async () => {
     const ctx = setup();
@@ -1098,7 +1302,6 @@ describe("the wipe list", () => {
       items: [],
       counter: 0,
       limit: 20,
-      place: null,
       stop: null,
       saving: false,
     });

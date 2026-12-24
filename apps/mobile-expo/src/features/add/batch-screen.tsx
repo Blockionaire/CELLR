@@ -1,8 +1,8 @@
-import type { ScanAccess } from "@cellr/domain";
+import type { RackUnit, RackView, ScanAccess } from "@cellr/domain";
 import { useQuery } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Alert, Linking, ScrollView, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocale } from "use-intl";
@@ -13,6 +13,9 @@ import {
   countOf,
   editable,
   effective,
+  placeChangeable,
+  planItemsOf,
+  ready,
   sameWineAs,
   savable,
   stateOf,
@@ -21,6 +24,15 @@ import {
   type Batch,
   type BatchItem,
 } from "../../scan/batch";
+import {
+  AUTO_PLACE,
+  planPlaces,
+  savePlaceOf,
+  unitsForPicking,
+  type PlaceChoice,
+  type PlannedPlace,
+  type PlanItem,
+} from "../../scan/batch-places";
 import { PermissionDeniedError, type PhotoSource } from "../../scan/flow";
 import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";
@@ -29,9 +41,12 @@ import { Loading } from "../../ui/loading";
 import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { radii, space, spacing } from "../../ui/tokens";
+import { whereLabel } from "../places/copy";
 import { useRacks, useText } from "../places/hooks";
+import { findBottle } from "../places/model";
+import { PlacePicker } from "../places/place-picker";
 import { LoadFailed, useOffline } from "../places/states";
-import { addErrorText, clockTime, unreadText, type Translate } from "./copy";
+import { addErrorText, clockTime, savedLines, unreadText, type Translate } from "./copy";
 import { CountPriceDate } from "./count-price-date";
 import { checkDetails, type DetailsProblem, type DetailsText } from "./details";
 import { useAddScope, useMounted, type AddScope } from "./hooks";
@@ -41,8 +56,9 @@ import { ScanReview } from "./scan-review";
 /**
  * SEVERAL BOTTLES IN A ROW (scan/batch.ts has every rule; this screen shows the batch and passes taps on): photos
  * taken one after another and read in turn, a list with each photo's state, a photo checked and corrected, counted
- * with another of the same wine or left out, one place for all, everything added at once, and a summary with a way
- * to the cellar. The batch lives outside the screen (runtime.ts), so the screen can be closed and opened again; it
+ * with another of the same wine or left out, confirmed, a place for every bottle (proposed by the app, changed with
+ * a tap; "Put all in…" as the shortcut), everything ready added with one button, and a summary that names every
+ * bottle without a place and places it, with a way to the cellar. The batch lives outside the screen (runtime.ts), so the screen can be closed and opened again; it
  * ends with "End batch", a switch of person or household, a sign-out, or closing the app (the screen says so). Only
  * reachable while signed in with a household (the layout's guard), and keyed by person and household.
  */
@@ -159,6 +175,20 @@ function Workspace({
   const [notice, setNotice] = useState<AddResult | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const items = batch?.items.filter((i) => !i.dropped || i.saved || i.mayHaveSaved) ?? [];
+  // Where every bottle goes: planned over the places as they are (scan/batch-places.ts), the same plan `save` sends.
+  const racks = useRacks(scope);
+  const units = useMemo(() => racks.data?.units ?? [], [racks.data]);
+  const planItems = useMemo(() => (batch ? planItemsOf(batch) : []), [batch]);
+  const plan = useMemo(() => planPlaces(planItems, units), [planItems, units]);
+  /** After a photo is confirmed: the next one that needs a look opens, so the way through is plain. */
+  const nextLook = (after: string) => {
+    if (!batch) return setOpen(null);
+    const from = batch.items.findIndex((i) => i.key === after);
+    const next = [...batch.items.slice(from + 1), ...batch.items.slice(0, from)].find(
+      (i) => stateOf(batch, i) === "check",
+    );
+    setOpen(next?.key ?? null);
+  };
   const active = batch?.items.filter((i) => !i.dropped).length ?? 0;
   const limit = batch?.limit ?? access.batchLimit;
   const full = active >= limit;
@@ -215,23 +245,56 @@ function Workspace({
         {notice ? <AddNotice limit={limit} result={notice} t={t} /> : null}
       </View>
 
+      {batch && items.length > 0 ? <Progress batch={batch} t={t} /> : null}
+
       {batch
         ? items.map((item) => (
             <Row
               batch={batch}
               item={item}
               key={item.key}
+              onConfirmed={() => nextLook(item.key)}
               onToggle={() => setOpen(open === item.key ? null : item.key)}
               open={open === item.key}
+              planItems={planItems}
+              // no plan shown before the places are read: "you have no places" would not be true
+              planned={racks.data ? (plan.get(item.key) ?? null) : null}
+              plan={plan}
               scope={scope}
               t={t}
+              units={units}
             />
           ))
         : null}
 
-      {batch && items.length > 0 ? <PlaceForAll batch={batch} scope={scope} t={t} /> : null}
-      {batch && items.length > 0 ? <SaveAll batch={batch} scope={scope} t={t} /> : null}
-      {batch && done ? <Summary batch={batch} onCellar={onCellar} t={t} /> : null}
+      {batch && items.some(placeChangeable) ? (
+        <PutAllIn batch={batch} scope={scope} t={t} units={units} />
+      ) : null}
+      {batch && items.length > 0 ? (
+        <SaveAll
+          batch={batch}
+          plan={plan}
+          racks={racks.data}
+          racksError={racks.error}
+          onRetryRacks={() => void racks.refetch()}
+          onSave={async () => {
+            await flow.save(units);
+            // a spot taken meanwhile, a place that filled: the plan is made again over the places as they are now
+            void racks.refetch();
+          }}
+          t={t}
+        />
+      ) : null}
+      {batch && done ? (
+        <Summary
+          batch={batch}
+          onCellar={onCellar}
+          onRefresh={() => void racks.refetch()}
+          racks={racks.data}
+          scope={scope}
+          t={t}
+        />
+      ) : null}
       {batch && batch.items.length > 0 ? (
         <Button
           disabled={batch.saving}
@@ -314,6 +377,11 @@ function Row({
   scope,
   open,
   onToggle,
+  onConfirmed,
+  planned,
+  plan,
+  planItems,
+  units,
   t,
 }: {
   batch: Batch;
@@ -321,6 +389,11 @@ function Row({
   scope: AddScope;
   open: boolean;
   onToggle: () => void;
+  onConfirmed: () => void;
+  planned: PlannedPlace | null;
+  plan: ReadonlyMap<string, PlannedPlace>;
+  planItems: readonly PlanItem[];
+  units: readonly RackUnit[];
   t: Translate;
 }) {
   const styles = useStyles();
@@ -384,12 +457,29 @@ function Row({
               {note}
             </Text>
           ) : null}
+          {item.saved ? (
+            <Text tone="ink2" variant="small">
+              {t("mobile.batch.place.added", { where: savedLines(t, item.saved).where })}
+            </Text>
+          ) : null}
         </View>
       </View>
+      {placeChangeable(item) && planned ? (
+        <PlaceLine
+          batch={batch}
+          item={item}
+          plan={plan}
+          planItems={planItems}
+          planned={planned}
+          scope={scope}
+          t={t}
+          units={units}
+        />
+      ) : null}
       <View style={styles.actions}>
         {changeable ? (
           <Button
-            kind="secondary"
+            kind={state === "check" && !open ? "primary" : "secondary"}
             label={open ? t("mobile.batch.actions.closeEditor") : t("mobile.batch.actions.check")}
             onPress={onToggle}
           />
@@ -437,7 +527,7 @@ function Row({
         ) : null}
       </View>
       {open && changeable && item.result ? (
-        <Editor batch={batch} item={item} scope={scope} t={t} />
+        <Editor batch={batch} item={item} onConfirmed={onConfirmed} scope={scope} t={t} />
       ) : null}
     </Card>
   );
@@ -450,11 +540,13 @@ function Editor({
   batch,
   item,
   scope,
+  onConfirmed,
   t,
 }: {
   batch: Batch;
   item: BatchItem;
   scope: AddScope;
+  onConfirmed: () => void;
   t: Translate;
 }) {
   const styles = useStyles();
@@ -503,8 +595,35 @@ function Editor({
       />
     </View>
   );
+  // The one plain way to say "this one is right": it is then ready, and the next photo that needs a look opens.
+  const canConfirm = savable(batch, item) && detailsOk && vintageOk && !batch.saving;
+  const confirm = (
+    <View style={styles.section}>
+      <Button
+        accessibilityHint={t("mobile.batch.actions.confirmHint")}
+        disabled={!canConfirm}
+        icon="checkmark"
+        label={t("mobile.batch.actions.confirm")}
+        onPress={() => {
+          flow.confirm(item.key);
+          onConfirmed();
+        }}
+      />
+      {!savable(batch, item) ? (
+        <Text tone="ink2" variant="small">
+          {t("mobile.batch.actions.confirmNeeds")}
+        </Text>
+      ) : null}
+    </View>
+  );
   // A photo counted with another follows that one's wine and year: only its own bottles are its to change.
-  if (item.mergedInto) return fields;
+  if (item.mergedInto)
+    return (
+      <>
+        {fields}
+        {confirm}
+      </>
+    );
   return (
     <ScanReview
       draft={{
@@ -524,6 +643,7 @@ function Editor({
         <>
           <Follow onChange={setVintageOk} value={vintageReady} />
           {fields}
+          {confirm}
         </>
       )}
       result={item.result!}
@@ -538,90 +658,365 @@ function Follow({ value, onChange }: { value: boolean; onChange: (value: boolean
   return null;
 }
 
-/** One place for all bottles of the batch, or none; fixed once adding began. */
-function PlaceForAll({ batch, scope, t }: { batch: Batch; scope: AddScope; t: Translate }) {
+/** Where a photo's bottles go, in words: the plan's proposal, the person's choice, or why it cannot be sent yet. */
+function placeText(
+  t: Translate,
+  planned: PlannedPlace,
+  quantity: number,
+): { text: string; problem: boolean } {
+  switch (planned.kind) {
+    case "none":
+      return planned.reason === "chosen"
+        ? { text: t("mobile.batch.place.none"), problem: false }
+        : planned.reason === "noRoom"
+          ? { text: t("mobile.batch.place.noRoom", { count: quantity }), problem: true }
+          : { text: t("mobile.batch.place.noPlaces"), problem: false };
+    case "placed": {
+      const first = planned.slots[0];
+      const parts: string[] = [];
+      if (first) {
+        const where = whereLabel(t, { unit: planned.label, ...first });
+        parts.push(
+          planned.proposed
+            ? t("mobile.batch.place.proposed", { where })
+            : t("mobile.batch.place.chosen", { where }),
+        );
+        if (planned.slots.length > 1)
+          parts.push(t("mobile.batch.place.more", { count: planned.slots.length - 1 }));
+      }
+      if (planned.unplaced > 0)
+        parts.push(
+          t("mobile.batch.place.partial", { place: planned.label, count: planned.unplaced }),
+        );
+      return { text: parts.join(" "), problem: planned.unplaced > 0 };
+    }
+    case "clash": {
+      const where = whereLabel(t, { unit: planned.label, row: planned.row, col: planned.col });
+      return {
+        text:
+          planned.by === null
+            ? t("mobile.batch.place.clashCellar", { where })
+            : t("mobile.batch.place.clashPhoto", { where, n: planned.by }),
+        problem: true,
+      };
+    }
+    case "gone":
+      return { text: t("mobile.batch.place.gone", { place: planned.label }), problem: true };
+  }
+}
+
+/** The bottle card's place: what is planned for it, and a tap to choose another place, a spot, or none. */
+function PlaceLine({
+  batch,
+  item,
+  planned,
+  plan,
+  planItems,
+  units,
+  scope,
+  t,
+}: {
+  batch: Batch;
+  item: BatchItem;
+  planned: PlannedPlace;
+  plan: ReadonlyMap<string, PlannedPlace>;
+  planItems: readonly PlanItem[];
+  units: readonly RackUnit[];
+  scope: AddScope;
+  t: Translate;
+}) {
   const styles = useStyles();
-  const racks = useRacks(scope);
   const flow = scope.runtime.batch;
-  const fixed = batch.saving || batch.items.some((i) => i.saveAttempts > 0);
-  const units = racks.data?.units ?? [];
+  const [open, setOpen] = useState(false);
+  const { text, problem } = placeText(t, planned, countOf(batch, item));
+  const choose = (place: PlaceChoice) => {
+    flow.setPlaceFor(item.key, place);
+    setOpen(false);
+  };
+  const place = item.place;
+  return (
+    <View style={styles.place}>
+      <View accessible>
+        <Text tone="ink2" variant="small" weight="medium">
+          {t("mobile.batch.place.label")}
+        </Text>
+        <Text accessibilityLiveRegion="polite" tone={problem ? "danger" : "ink"} variant="small">
+          {text}
+        </Text>
+      </View>
+      <Button
+        accessibilityHint={t("mobile.batch.place.changeHint")}
+        disabled={batch.saving}
+        kind={problem ? "primary" : "secondary"}
+        label={open ? t("mobile.batch.place.close") : t("mobile.batch.place.change")}
+        onPress={() => setOpen(!open)}
+      />
+      {open ? (
+        <View style={styles.section}>
+          <Choice
+            disabled={batch.saving}
+            label={t("mobile.batch.place.auto")}
+            onPress={() => choose(AUTO_PLACE)}
+            selected={place.kind === "auto"}
+          />
+          <Choice
+            disabled={batch.saving}
+            label={t("mobile.batch.place.none")}
+            onPress={() => choose({ kind: "none" })}
+            selected={place.kind === "none"}
+          />
+          {units.map((unit) => (
+            <Choice
+              detail={t("mobile.batch.place.unitDetail", { count: unit.free })}
+              disabled={batch.saving}
+              key={unit.id}
+              label={t("mobile.batch.place.unit", { place: unit.label })}
+              onPress={() => choose({ kind: "unit", locationId: unit.id, label: unit.label })}
+              selected={place.kind === "unit" && place.locationId === unit.id}
+            />
+          ))}
+          {units.length > 0 ? (
+            <>
+              <Text weight="medium">{t("mobile.batch.place.spotsTitle")}</Text>
+              {/* the spots planned for the other photos read as taken ("Photo 2"), so no spot is picked twice */}
+              <PlacePicker
+                disabled={batch.saving}
+                onPick={(spot, label) =>
+                  choose({
+                    kind: "spot",
+                    locationId: spot.locationId,
+                    label,
+                    row: spot.row,
+                    col: spot.col,
+                  })
+                }
+                units={unitsForPicking(units, plan, planItems, item.key, (n) =>
+                  t("mobile.batch.place.plannedFor", { n }),
+                )}
+              />
+            </>
+          ) : null}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+/** "Put all in…": the shortcut, one choice for every bottle whose place may still change. */
+function PutAllIn({
+  batch,
+  scope,
+  units,
+  t,
+}: {
+  batch: Batch;
+  scope: AddScope;
+  units: readonly RackUnit[];
+  t: Translate;
+}) {
+  const styles = useStyles();
+  const flow = scope.runtime.batch;
+  const open = batch.items.filter(placeChangeable);
+  const all = (test: (place: PlaceChoice) => boolean) =>
+    open.length > 0 && open.every((i) => test(i.place));
   return (
     <View style={styles.section}>
       <Text accessibilityRole="header" variant="title">
-        {t("mobile.batch.placeTitle")}
+        {t("mobile.batch.putAll.title")}
       </Text>
       <Text tone="ink2" variant="small">
-        {fixed ? t("mobile.batch.placeFixed") : t("mobile.batch.placeBody")}
+        {t("mobile.batch.putAll.body")}
       </Text>
-      {racks.data === undefined ? (
-        racks.error ? (
-          <LoadFailed error={racks.error} onRetry={() => void racks.refetch()} t={t} />
-        ) : (
-          <Loading label={t("mobile.add.where.loading")} />
-        )
-      ) : null}
       <Choice
-        disabled={fixed}
-        label={t("addBottle.notPlaced")}
-        onPress={() => flow.setPlace(null)}
-        selected={batch.place === null}
+        disabled={batch.saving}
+        label={t("mobile.batch.putAll.auto")}
+        onPress={() => flow.setPlaceForAll(AUTO_PLACE)}
+        selected={all((p) => p.kind === "auto")}
+      />
+      <Choice
+        disabled={batch.saving}
+        label={t("mobile.batch.putAll.none")}
+        onPress={() => flow.setPlaceForAll({ kind: "none" })}
+        selected={all((p) => p.kind === "none")}
       />
       {units.map((unit) => (
         <Choice
           detail={t("mobile.batch.placeFree", { count: unit.free })}
-          disabled={fixed}
+          disabled={batch.saving}
           key={unit.id}
           label={unit.label}
-          onPress={() => flow.setPlace({ locationId: unit.id, label: unit.label })}
-          selected={batch.place?.locationId === unit.id}
+          onPress={() =>
+            flow.setPlaceForAll({ kind: "unit", locationId: unit.id, label: unit.label })
+          }
+          selected={all((p) => p.kind === "unit" && p.locationId === unit.id)}
         />
       ))}
     </View>
   );
 }
 
-/** "Add N bottles": every photo that can be added, at once; again for those that failed, with the same keys. */
-function SaveAll({ batch, scope, t }: { batch: Batch; scope: AddScope; t: Translate }) {
+/** Which photos are ready, which need a look, which are still read or added, and the one next step. */
+function Progress({ batch, t }: { batch: Batch; t: Translate }) {
   const styles = useStyles();
-  const flow = scope.runtime.batch;
-  const ready = batch.items.filter((i) => savable(batch, i));
-  const bottles = ready.reduce((sum, i) => sum + i.quantity, 0);
-  const reading = batch.items.some((i) => !i.dropped && i.read === "reading");
-  const again = ready.some((i) => i.saveAttempts > 0);
-  const held = batch.items.find((i) => i.detailsHeld && !i.dropped);
-  if (ready.length === 0 && !batch.saving && !held) return null;
+  const shown = batch.items.filter((i) => !i.dropped);
+  const states = shown.map((i) => ({ item: i, state: stateOf(batch, i) }));
+  const readyCount = shown.filter((i) => ready(batch, i)).length;
+  const look = states.filter((s) => s.state === "check");
+  const reading = states.filter((s) => s.state === "waiting" || s.state === "reading").length;
+  const added = states.filter((s) => s.state === "saved").length;
+  const next =
+    look.length > 0
+      ? t("mobile.batch.progress.nextLook", { n: look[0]!.item.n })
+      : reading > 0
+        ? t("mobile.batch.progress.nextWait")
+        : readyCount > 0
+          ? t("mobile.batch.progress.nextAdd")
+          : shown.length === 0
+            ? t("mobile.batch.progress.nextNone")
+            : null;
+  const lines = [
+    readyCount > 0 ? t("mobile.batch.progress.ready", { count: readyCount }) : null,
+    look.length > 0 ? t("mobile.batch.progress.look", { count: look.length }) : null,
+    reading > 0 ? t("mobile.batch.progress.reading", { count: reading }) : null,
+    added > 0 ? t("mobile.batch.progress.added", { count: added }) : null,
+  ].filter((line): line is string => line !== null);
   return (
-    <View style={styles.section}>
-      <Button
-        busy={batch.saving}
-        disabled={batch.saving || reading || held !== undefined || bottles === 0}
-        label={again ? t("mobile.batch.saveAgain") : t("mobile.batch.save", { count: bottles })}
-        onPress={() => void flow.save()}
-      />
-      <Text tone="ink2" variant="small">
-        {held
-          ? t("mobile.batch.heldNote", { n: held.n })
-          : reading
-            ? t("mobile.batch.waitReading")
-            : t("mobile.batch.saveNote")}
-      </Text>
+    <View accessible accessibilityLiveRegion="polite" style={styles.section}>
+      {lines.map((line) => (
+        <Text key={line} tone="ink2">
+          {line}
+        </Text>
+      ))}
+      {next ? <Text weight="medium">{next}</Text> : null}
     </View>
   );
 }
 
-/** What the batch came to, honestly: added, placed, without a place, perhaps added, not added; and the cellar. */
-function Summary({ batch, onCellar, t }: { batch: Batch; onCellar: () => void; t: Translate }) {
+/**
+ * The one main button: "Add N bottles", every photo that is ready, each on its own planned place; again for those
+ * that failed, with the same keys. What is left out of it, and why, is said under it.
+ */
+function SaveAll({
+  batch,
+  plan,
+  racks,
+  racksError,
+  onRetryRacks,
+  onSave,
+  t,
+}: {
+  batch: Batch;
+  plan: ReadonlyMap<string, PlannedPlace>;
+  racks: RackView | undefined;
+  racksError: unknown;
+  onRetryRacks: () => void;
+  onSave: () => Promise<void>;
+  t: Translate;
+}) {
+  const styles = useStyles();
+  const candidates = batch.items.filter((i) => ready(batch, i));
+  const waiting = (i: BatchItem) => {
+    if (i.mayHaveSaved && i.sent) return false;
+    const planned = plan.get(i.key);
+    return planned !== undefined && savePlaceOf(planned) === "hold";
+  };
+  const sendable = candidates.filter((i) => !waiting(i));
+  const heldPlace = candidates.length - sendable.length;
+  const bottles = sendable.reduce(
+    (sum, i) => sum + (i.mayHaveSaved && i.sent ? i.sent.quantity : i.quantity),
+    0,
+  );
+  const reading = batch.items.some(
+    (i) => !i.dropped && (i.read === "reading" || i.read === "waiting"),
+  );
+  const look = batch.items.filter((i) => !i.dropped && stateOf(batch, i) === "check").length;
+  const again = sendable.some((i) => i.saveAttempts > 0);
+  const held = batch.items.find((i) => i.detailsHeld && !i.dropped);
+  const loaded = racks !== undefined;
+  if (candidates.length === 0 && look === 0 && !batch.saving && !held && !reading) return null;
+  const notes = [
+    held ? t("mobile.batch.heldNote", { n: held.n }) : null,
+    reading ? t("mobile.batch.waitReading") : null,
+    look > 0 ? t("mobile.batch.saveLook", { count: look }) : null,
+    heldPlace > 0 ? t("mobile.batch.saveHeldPlace", { count: heldPlace }) : null,
+    sendable.length === 0 && !batch.saving ? t("mobile.batch.saveNothing") : null,
+  ].filter((line): line is string => line !== null);
+  return (
+    <View style={styles.section}>
+      {!loaded ? (
+        racksError ? (
+          <>
+            <Text tone="danger">{t("mobile.batch.placesFailed")}</Text>
+            <LoadFailed error={racksError} onRetry={onRetryRacks} t={t} />
+          </>
+        ) : (
+          <Loading label={t("mobile.batch.placesLoading")} />
+        )
+      ) : null}
+      <Button
+        busy={batch.saving}
+        disabled={batch.saving || held !== undefined || bottles === 0 || !loaded}
+        label={
+          again
+            ? t("mobile.batch.saveAgain", { count: bottles })
+            : t("mobile.batch.save", { count: bottles })
+        }
+        onPress={() => void onSave()}
+      />
+      {notes.length > 0 ? (
+        <View accessible accessibilityLiveRegion="polite">
+          {notes.map((line) => (
+            <Text key={line} tone="ink2" variant="small">
+              {line}
+            </Text>
+          ))}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+/**
+ * What the batch came to, honestly: added, placed, without a place, perhaps added, not added; every bottle that got
+ * no place by name, with a way to place it now; and the cellar.
+ */
+function Summary({
+  batch,
+  racks,
+  scope,
+  onCellar,
+  onRefresh,
+  t,
+}: {
+  batch: Batch;
+  racks: RackView | undefined;
+  scope: AddScope;
+  onCellar: () => void;
+  /** Reads the places again: before a spot is picked, and after a placement (one taken meanwhile shows as taken). */
+  onRefresh: () => void;
+  t: Translate;
+}) {
+  const styles = useStyles();
   const s = summaryOf(batch);
   const lines = [
     t("mobile.batch.summary.saved", { count: s.saved, wines: s.wines }),
-    s.placed > 0 && batch.place
-      ? t("mobile.batch.summary.placed", { count: s.placed, place: batch.place.label })
-      : null,
+    s.placed > 0 ? t("mobile.batch.summary.placed", { count: s.placed }) : null,
     s.unplaced > 0 ? t("mobile.batch.summary.unplaced", { count: s.unplaced }) : null,
     s.unsure > 0 ? t("mobile.batch.summary.unsure", { count: s.unsure }) : null,
     s.notSaved > 0 ? t("mobile.batch.summary.notSaved", { count: s.notSaved }) : null,
     s.notAdded > 0 ? t("mobile.batch.summary.notAdded", { count: s.notAdded }) : null,
   ].filter((line): line is string => line !== null);
+  // every added bottle without a spot: one the server left without one (a place full, a spot taken meanwhile), one
+  // added without a place, or one being placed now; read from the places as they are, and from this batch's moves
+  const unplaced = batch.items.flatMap((item) =>
+    (item.saved?.bottleIds ?? [])
+      .filter(
+        (id) =>
+          item.moves[id] !== undefined ||
+          (racks !== undefined && findBottle(racks, id).kind === "unplaced"),
+      )
+      .map((id) => ({ item, id })),
+  );
   return (
     <Card>
       <View accessible accessibilityLiveRegion="polite">
@@ -630,8 +1025,112 @@ function Summary({ batch, onCellar, t }: { batch: Batch; onCellar: () => void; t
           <Text key={line}>{line}</Text>
         ))}
       </View>
+      {unplaced.length > 0 && racks ? (
+        <View style={styles.section}>
+          <Text accessibilityRole="header" weight="medium">
+            {t("mobile.batch.summary.unplacedTitle")}
+          </Text>
+          <Text tone="ink2" variant="small">
+            {t("mobile.batch.summary.unplacedBody")}
+          </Text>
+          {unplaced.map(({ item, id }) => (
+            <Unplaced
+              bottleId={id}
+              item={item}
+              key={id}
+              onRefresh={onRefresh}
+              racks={racks}
+              scope={scope}
+              t={t}
+            />
+          ))}
+        </View>
+      ) : null}
       <Button disabled={batch.saving} label={t("mobile.batch.openCellar")} onPress={onCellar} />
     </Card>
+  );
+}
+
+/** One added bottle without a place: named, and placed with a tap on a free spot (`PATCH /bottles/:id`). */
+function Unplaced({
+  item,
+  bottleId,
+  racks,
+  scope,
+  onRefresh,
+  t,
+}: {
+  item: BatchItem;
+  bottleId: string;
+  racks: RackView;
+  scope: AddScope;
+  onRefresh: () => void;
+  t: Translate;
+}) {
+  const styles = useStyles();
+  const locale = useLocale();
+  const offline = useOffline();
+  const flow = scope.runtime.batch;
+  const [open, setOpen] = useState(false);
+  const move = item.moves[bottleId];
+  const wine = item.saved
+    ? `${item.saved.wine.producer} · ${item.saved.wine.name}`
+    : t("mobile.batch.noWine");
+  const unitOf = (spot: { locationId: string; row: number; col: number }) =>
+    racks.units.find((u) => u.id === spot.locationId)?.label ?? "";
+  const status =
+    move?.status === "moving"
+      ? t("mobile.batch.summary.placing")
+      : move?.status === "placed"
+        ? t("mobile.batch.summary.placedOn", {
+            where: whereLabel(t, move.spot ? { unit: unitOf(move.spot), ...move.spot } : null),
+          })
+        : move?.status === "failed"
+          ? t("mobile.batch.summary.placeFailed", {
+              reason: addErrorText(t, move.error, { offline, locale }) ?? "",
+            })
+          : null;
+  const placed = move?.status === "placed" && move.spot !== null;
+  return (
+    <View style={styles.place}>
+      <View accessible>
+        <Text weight="medium">{t("mobile.batch.summary.bottle", { n: item.n, wine })}</Text>
+        {status ? (
+          <Text
+            accessibilityLiveRegion="polite"
+            tone={move?.status === "failed" ? "danger" : "ink2"}
+            variant="small"
+          >
+            {status}
+          </Text>
+        ) : null}
+      </View>
+      {!placed ? (
+        <Button
+          accessibilityHint={t("mobile.batch.summary.choosePlaceHint")}
+          busy={move?.status === "moving"}
+          disabled={move?.status === "moving"}
+          kind={open ? "quiet" : "secondary"}
+          label={open ? t("mobile.batch.summary.cancel") : t("mobile.batch.summary.choosePlace")}
+          onPress={() => {
+            // the places as they are now: a spot freed or taken since the add shows as it is
+            if (!open) onRefresh();
+            setOpen(!open);
+          }}
+        />
+      ) : null}
+      {open && !placed ? (
+        <PlacePicker
+          currentBottleId={bottleId}
+          disabled={move?.status === "moving"}
+          onPick={(spot) => {
+            setOpen(false);
+            void flow.placeBottle(item.key, bottleId, spot).then(onRefresh);
+          }}
+          units={racks.units}
+        />
+      ) : null}
+    </View>
   );
 }
 
@@ -654,4 +1153,10 @@ const useStyles = makeStyles(({ colors }) => ({
   rowText: { flex: 1, gap: space.xxs },
   thumb: { width: 64, height: 64, borderRadius: radii.control, backgroundColor: colors.surface },
   actions: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
+  place: {
+    gap: space.sm,
+    paddingTop: space.sm,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.hairline,
+  },
 }));
