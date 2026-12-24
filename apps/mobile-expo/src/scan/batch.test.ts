@@ -1325,6 +1325,24 @@ describe("confirming a photo, and a place for every bottle (the owner's test, 24
     }
   });
 
+  it("the hosting platform's own error on a save, whatever its status, is no refusal: it may have been added", async () => {
+    for (const status of [404, 413, 429, 502, 504]) {
+      const ctx = setup();
+      await ctx.shoot(1);
+      ctx.handlers.bottles = async () => {
+        throw new ApiError("INTERNAL", "", status >= 500, null, status); // as the client words it
+      };
+      await ctx.flow.save([rack()]);
+      expect(ctx.item(1).mayHaveSaved, String(status)).toBe(true);
+      await ctx.flow.save([rack()]); // the same answer again
+      expect(stateOf(ctx.batch(), ctx.item(1)), String(status)).toBe("unsure");
+      ctx.handlers.bottles = async (body) => added(body as never);
+      await ctx.flow.save([rack()]);
+      expect(ctx.adds().map((a) => a.idempotencyKey)).toEqual([key(1), key(1), key(1)]);
+      expect(stateOf(ctx.batch(), ctx.item(1))).toBe("saved");
+    }
+  });
+
   it("a photo perhaps added and then refused for good (404, 422, a 409 but spot taken) says so, waits, and is put aside alone", async () => {
     const refusals = [
       new ApiError("NOT_FOUND", "Not found.", false, null, 404),

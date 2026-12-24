@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { VALUATION_LIMITS } from "@/server/ai/prompts/valuation";
+import { VALUATION_LIMITS, VALUATION_SYSTEM } from "@/server/ai/prompts/valuation";
 import type { AiResult, AiUsage, LlmProvider } from "@/server/ai/types";
 import { getAiEnv } from "@/server/env";
 import { ask, reservationFor, type Saved } from "./ask";
@@ -93,6 +93,7 @@ describe("nothing is sent without the owner", () => {
     expect(permission(good)).toEqual({ ok: true, phase: "old", maxMicro: 2_000_000, key: "k" });
     for (const bad of [
       { phase: undefined },
+      { phase: "new" }, // there is none to ask now
       { ownerApproved: false },
       { maxUsd: undefined },
       { maxUsd: "0" },
@@ -189,8 +190,8 @@ describe("the $2.00", () => {
     takeLock(lock)();
   });
 
-  it("leaves room for all 30 with the new prompt, which goes first", () => {
-    const all = WINES.reduce((sum, w) => sum + reservationFor(env, "new", w), 0);
+  it("leaves room for all 30", () => {
+    const all = WINES.reduce((sum, w) => sum + reservationFor(env, "old", w), 0);
     expect(all).toBeLessThan(APPROVED_USD_MICRO);
   });
 
@@ -216,17 +217,13 @@ describe("the wines and the checks", () => {
       ]);
   });
 
-  it("the old prompt is asked as it was, the new one as the app asks now", () => {
-    const [before, after] = [requestFor("old", WINES[0]!), requestFor("new", WINES[0]!)];
-    expect(before.user).not.toContain("market");
-    expect(before.system).toHaveLength(1_496);
-    expect(before).toMatchObject({ maxSearches: 4, maxOutputTokens: 700, timeoutMs: 60_000 });
-    expect(after.user).toContain("Person's market: Netherlands and Belgium");
-    // the app's own limits
-    expect(after).toMatchObject(VALUATION_LIMITS);
-    expect(reservationFor(env, "new", WINES[0]!)).toBeLessThan(
-      reservationFor(env, "old", WINES[0]!),
-    );
+  it("asks the app's own question, with its limits; a new one there is not", () => {
+    const own = requestFor("old", WINES[0]!);
+    expect(own).toMatchObject({ system: VALUATION_SYSTEM, ...VALUATION_LIMITS });
+    // the numbers of the test were made with exactly this question
+    expect(VALUATION_LIMITS).toEqual({ maxSearches: 4, maxOutputTokens: 700, timeoutMs: 60_000 });
+    expect(VALUATION_SYSTEM).toHaveLength(1_496);
+    expect(() => requestFor("new", WINES[0]!)).toThrow("no new prompt");
   });
 
   it("one answer, judged by the old and the new check", () => {

@@ -256,16 +256,21 @@ jobs:
     # until it ran into the time limit below. The checks job proves the two suites together are the whole suite.
     # Every shard must finish well inside the limit: if a suite grows until one does not, add a shard to that suite's
     # matrix (the number in `--shard` follows by itself).
+    #
+    # The limit counts the set-up too, and that is not ours to speed up: in run 51633572728 the Ubuntu package mirror
+    # gave the browser's packages at 43 kB/s (8 min 41 s instead of seconds), and a shard was cut off with nearly all
+    # of its 204 tests passed. Hence 40 minutes, for a suite that takes at most 20 on a normal day.
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     strategy:
       # one red shard says which tests failed; the others still report theirs
       fail-fast: false
       matrix:
         # 7, not 6: run 44960108408 had one core shard of 6 at 17.4 min (placement and rack-builder land together),
         # too little room for a slow runner; split by the same measured durations, 7 shards bring the longest to ~12.
-        shard: [1, 2, 3, 4, 5, 6, 7]
+        # 9, not 7: by run 51633572728 the suite had grown until a shard of 7 took 19 min on a slow runner.
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9]
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -328,7 +333,7 @@ jobs:
     # minutes here, so they get more, smaller shards than the rest. Same steps, same build, same limit.
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:

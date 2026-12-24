@@ -68,8 +68,9 @@ export interface WriteRunnerOptions<R> {
 
 /**
  * Whether a failed WRITE may still have happened on the server: no answer came (`NETWORK`, which the client also
- * uses for a success whose body was cut off), or the server failed half-way (`INTERNAL`). Anything else (409, 403,
- * 404, 422, 429) is a definite "no", and nothing was changed.
+ * uses for a success whose body was cut off), or the server failed half-way or was cut off by the hosting platform
+ * (`INTERNAL`: every answer that is not in our own words, client.ts). Anything else (our 409, 403, 404, 422, 429) is a
+ * definite "no", and nothing was changed.
  */
 export function mayHaveHappened(error: unknown): boolean {
   return error instanceof ApiError && (error.code === "NETWORK" || error.code === "INTERNAL");

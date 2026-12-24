@@ -10,6 +10,7 @@ import {
   avatarUrl,
   buildStats,
   buildTasteProfile,
+  planWijnkelderImport,
   slotsFor,
   summarizeJournal,
   type AddWish,
@@ -24,6 +25,7 @@ import {
   type HomeView,
   type HouseholdSummary,
   type ImageRef,
+  type ImportRequest,
   type JournalView,
   type Me,
   type Reminder,
@@ -91,6 +93,8 @@ import { parseMultipart, partBytes } from "./parse-multipart";
  *   household others are still in (409, the server's sentence), and otherwise deletes the households only they were
  *   in, leaves the others and ends every session of theirs (server/account/service.ts); `DELETE /households/:id` is
  *   the owner's (403); `DELETE /households/:id/members/:userId` is leaving with my own id, else the owner's (403);
+ * - `POST /import/wijnkelder` only reports while `dryRun` is set, and otherwise ADDS EVERYTHING EVERY TIME, as the real
+ *   one does (server/cellar/import-run.ts): it has no idempotency key;
  * - friends, sharing and recommendations: fake-friends.ts.
  *
  * So the tests prove what the CLIENT does (one key per add, kept across retries; the right routes; the bearer). That
@@ -1162,6 +1166,52 @@ export function fakeCellr() {
       };
       if (idempotencyKey) h.adds.set(idempotencyKey, { request: asked, answer });
       return jsonResponse(201, answer);
+    }
+    if (method === "POST" && path === "/import/wijnkelder") {
+      const { backup, dryRun, scoreScale } = body as ImportRequest;
+      const plan = planWijnkelderImport(backup, { scoreScale });
+      if (dryRun)
+        return jsonResponse(200, { committed: false, report: plan.report, written: null });
+      const wineIds = new Map<string, string>();
+      for (const wine of plan.wines) {
+        const known = h.wines.find((w) => w.producer === wine.producer && w.name === wine.name);
+        const { producer, name, type, countryCode, region } = wine;
+        const kept = known ?? { id: id("wine"), producer, name, type, countryCode, region };
+        if (!known) h.wines.push(kept);
+        wineIds.set(wine.key, kept.id);
+      }
+      const unitIds = new Map<string, string>();
+      for (const { key, label, kind, rows, cols } of plan.units) {
+        const unit = { id: id("unit"), label, kind, rows, cols };
+        h.units.push(unit);
+        unitIds.set(key, unit.id);
+      }
+      for (const bottle of plan.bottles)
+        h.bottles.push({
+          id: id("bottle"),
+          wineId: wineIds.get(bottle.wineKey)!,
+          year: bottle.year,
+          imageId: null,
+          locationId: bottle.unitKey ? unitIds.get(bottle.unitKey)! : null,
+          row: bottle.row,
+          col: bottle.col,
+          status: bottle.status,
+          openedAt: bottle.openedAt,
+        });
+      const { counts } = plan.report;
+      return jsonResponse(200, {
+        committed: true,
+        report: plan.report,
+        written: {
+          units: counts.units,
+          wines: counts.wines,
+          bottles: counts.bottlesInCellar,
+          opened: counts.bottlesOpened,
+          tastings: counts.tastings,
+          favorites: counts.favorites,
+          tastingsSkipped: false,
+        },
+      });
     }
 
     const move = /^\/bottles\/([^/]+)$/.exec(path);

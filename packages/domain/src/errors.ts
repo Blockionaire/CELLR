@@ -133,6 +133,40 @@ export interface ApiErrorBody {
   error: { code: ErrorCode; message: string; retryable: boolean; limit?: RateLimitInfo };
 }
 
+const isErrorCode = (value: unknown): value is ErrorCode =>
+  (ERROR_CODES as readonly unknown[]).includes(value);
+
+/** What a failed answer says, when it is the server's own. `retryable` is null when the body leaves it out. */
+export interface OwnError {
+  code: ErrorCode;
+  message: string;
+  retryable: boolean | null;
+  /** As it came: read it with `parseRateLimitInfo`. */
+  limit: unknown;
+}
+
+/**
+ * Whether a failed answer is OUR server's (`ApiErrorBody`), and what it says; null when it is somebody else's. The
+ * hosting platform answers its own errors (a function that ran out of time, a route that is not there) in the same shape
+ * when a client asks for JSON: `{"error":{"code":"504","message":"…"}}`. Taken for ours, such an answer would pass for
+ * a refusal, "nothing was done", while the function may have been cut off half-way. So it is ours only with a code of
+ * ours, and a 5xx only with a code that we send with a 5xx. A client makes INTERNAL of anything else: a write may have
+ * happened, and the platform's sentence is not shown.
+ */
+export function ownErrorOf(status: number, body: unknown): OwnError | null {
+  const error = (body as { error?: unknown } | null | undefined)?.error;
+  if (!error || typeof error !== "object") return null;
+  const { code, message, retryable, limit } = error as Record<string, unknown>;
+  if (!isErrorCode(code)) return null;
+  if (status >= 500 && ERROR_HTTP_STATUS[code] < 500) return null;
+  return {
+    code,
+    message: typeof message === "string" ? message : "",
+    retryable: typeof retryable === "boolean" ? retryable : null,
+    limit: limit ?? null,
+  };
+}
+
 /** Reads a `limit` from an error body; anything not shaped like one is null. */
 export function parseRateLimitInfo(value: unknown): RateLimitInfo | null {
   if (!value || typeof value !== "object") return null;

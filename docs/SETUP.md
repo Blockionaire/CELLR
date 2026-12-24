@@ -262,12 +262,11 @@ creates it is migration 0005, which you have already run.
 ### What a bottle is worth (value with sources)
 
 With `OPENAI_API_KEY` set and the database step `20261019000014_valuations.sql` run, the app looks up what one
-bottle sells for today: the AI searches the web (shops, merchants, auctions; first in the person's market, which is
-derived from their currency and language) and only pages the search provider itself reports count as sources (the exact
+bottle sells for today: the AI searches the web (shops, merchants, auctions) and only pages the search provider itself reports count as sources (the exact
 page, not just the site; a page the AI only says it opened does not); the price, vintage and bottle size are what the AI
-read on those pages, not independently checked. Prices per case never count, nor those without tax (in bond), except a
-shelf price in US or Canadian dollars, which is normally without sales tax and marked so; an auction's price and a
-converted amount are marked too. A page that does not state the bottle size is marked, and counts only within 25% of the
+read on those pages, not independently checked. The question does not ask whether a price includes tax, is for a case, comes
+from an auction or was converted, so a price without VAT can slip in (about 7 of 86 pages in the test of December 2026); the check
+is ready to leave such prices out, or to mark them, once a question asks for it. A page that does not state the bottle size is marked, and counts only within 25% of the
 middle price for a stated 75 cl. When no page states one, all prices must be close together (the lowest at least 80% of
 the highest), the amount itself says that the size is unsure, and it is shown on the wine's page only: no total, value
 over time or history counts it, and a new lookup need not wait for it. Another size or vintage never counts. An answer
@@ -276,10 +275,11 @@ lookup is possible at most once a month per wine (and about 30 per hour per pers
 `20270109000090_price_lookup_outcomes.sql` a lookup that found no price is kept too: the page says when it was, shows what
 other vintages cost if a page said so (an indication with its pages, never a value or part of a total), and the next try is
 possible after two weeks, or by a person's own tap at once when the wine is corrected. The lookup that happens by itself waits two
-weeks after any lookup without a price, also when the wine changed meanwhile. A lookup that failed has no wait. One lookup is estimated at 1.5 to
-4 cents, and about 5 are held for it in the AI budget beforehand. That is an estimate, not a cap: the number of web calls
-(three, searches and opened pages together; it stops after the first when that is enough), the length of the answer and
-the time (55 seconds, one attempt) are limited, but how long the pages are is not. A lookup that times out is paid for and
+weeks after any lookup without a price, also when the wine changed meanwhile. A lookup that failed has no wait.
+One lookup cost 2.3 to
+4.8 cents in the test, 3 on average, and about 6 are held for it in the AI budget beforehand. That is an estimate, not a
+cap: the number of web calls (four, searches and opened pages together), the length of the answer and the time
+(60 seconds, one attempt) are limited, but how long the pages are is not. A lookup that times out is paid for and
 finds nothing; asking again is then a new lookup. How often it finds a price, and what it really costs, can be measured
 with `scripts/price-eval` (paid, only with the owner's approval). The first lookup happens by itself after a wine is added; the wine page has a button for the
 next one. Values from older wine profiles become the first entry of each history when the step is run.

@@ -19,6 +19,7 @@ import { ApiError, PersonChangedError, type ApiClient, type RequestOptions } fro
 import { scanLabel, type LocalPhoto } from "../api/scan";
 import { moveBottleTo, NO_PLACE } from "../api/places";
 import { completeScanSession, fetchSessionItems, startScanSession } from "../api/scan-sessions";
+import { mayHaveHappened } from "../api/write-runner";
 import {
   AUTO_PLACE,
   planPlaces,
@@ -843,9 +844,11 @@ const placesOf = (
 /** A refusal a retry of the same body will meet again: the thing is not there, the body is refused, a conflict. */
 const refusedForGood = (error: unknown): boolean =>
   error instanceof ApiError &&
+  !mayHaveHappened(error) && // the hosting platform's 404 says nothing about the bottles
   (error.status === 404 || error.status === 409 || error.status === 422);
 
 const saveMayHaveReached = (error: unknown): boolean =>
+  mayHaveHappened(error) ||
   !(error instanceof ApiError && error.status !== null && error.status < 500);
 
 const urisOf = (item: BatchItem): string[] =>

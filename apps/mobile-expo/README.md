@@ -200,13 +200,13 @@ never disagree. The behaviour and the words are the web's Places (`apps/web/src/
 `new-place-sheet.tsx`, `rack-sheets.tsx`; the `racks`, `newPlace`, `placement`, `moveBottle` and `errors`
 messages); what only the app says is in `mobile/places.*.json`.
 
-| Screen                | What                                                                                                                                                                                                                                                                                           |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `places/index`        | Each place: its kind (an SF Symbol and the word), its name, "12 of 40 · 28 free" and a bar. The bottles without a place, each a tap away from the picker. Loading, empty ("Where do your bottles live?"), error, offline (the web's "You're offline") and out-of-date states; pull to refresh. |
-| `places/[id]`         | One place as a flat map: shelves top to bottom, positions left to right, numbered on both edges; a wide place scrolls sideways (30 by 30 is the largest the database allows). Or as a list, shelf by shelf, the default while VoiceOver is on. A taken spot: move the bottle, or see the wine. |
-| `places/new`          | A kind, which brings its template's shelves and positions (`DEFAULT_TEMPLATE_FOR_KIND`, the web's starting grids) and a free name ("Wine fridge 2"); then `POST /storage`.                                                                                                                     |
-| `places/edit?id=`     | The name, the kind and the size (`PATCH /storage/:id`, only what changed), and delete (`DELETE /storage/:id`).                                                                                                                                                                                 |
-| `places/move?bottle=` | The real `PlacePicker` over every place: a free spot (`PATCH /bottles/:id { action: "move" }`), or off its spot.                                                                                                                                                                               |
+| Screen                | What                                                                                                                                                                                                                                                                                                                                                                 |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `places/index`        | Each place: its kind (an SF Symbol and the word), its name, "12 of 40 · 28 free" and a bar. The bottles without a place, each a tap away from the picker. Loading, empty ("Where do your bottles live?"), error, offline (the web's "You're offline") and out-of-date states; pull to refresh.                                                                       |
+| `places/[id]`         | One place as a flat map: shelves top to bottom, positions left to right, numbered on both edges; a wide place scrolls sideways (30 by 30 is the largest the database allows). Or as a list, shelf by shelf, the default while VoiceOver is on. A taken spot: move the bottle, or see the wine. On the map a bottle is also held and dragged to another spot (below). |
+| `places/new`          | A kind, which brings its template's shelves and positions (`DEFAULT_TEMPLATE_FOR_KIND`, the web's starting grids) and a free name ("Wine fridge 2"); then `POST /storage`.                                                                                                                                                                                           |
+| `places/edit?id=`     | The name, the kind and the size (`PATCH /storage/:id`, only what changed), and delete (`DELETE /storage/:id`).                                                                                                                                                                                                                                                       |
+| `places/move?bottle=` | The real `PlacePicker` over every place: a free spot (`PATCH /bottles/:id { action: "move" }`), or off its spot.                                                                                                                                                                                                                                                     |
 
 - **Writes** (`features/places/writes.ts`, over the app's one write runner, `src/api/write-runner.ts`): one at a time (a second tap sends nothing), never resent by the app, and
   after one that went through `refreshAfterChange`. A failure says whether it may have happened (no answer, a server
@@ -225,6 +225,18 @@ messages); what only the app says is in `mobile/places.*.json`.
   tries gets the server's own sentence, translated ("Only the household's owner can delete a place.").
 - **Moving**: a spot taken meanwhile (409) is certain: the places are reloaded and the person picks another. After no
   answer, "tap the same spot again" (harmless). A bottle gone meanwhile says so.
+- **Dragging** (`features/places/drag.tsx`, `drag-page.tsx`; what a drop does, the hit test and the scrolling at the
+  edges in `drag-model.ts`): hold a bottle on a place's map for 300 ms and it lifts; its old spot shows an outline, the
+  free spots light up and the spot under the finger is marked. Let go on a free spot and it is there at once, saved with
+  the move above. Let go on another bottle and the two trade places (`{ action: "swap", with, expected }`, one step on
+  the server, refused when either is no longer where it was seen). Let go anywhere else and it goes back; nothing is
+  sent. Held and let go without dragging it was a press, and does what a tap does. When a line above the map appears or
+  goes during a drag, so that another spot lies under the finger, the bottle goes back too. A refusal puts it back with the server's reason and reads the places again; after no answer it is put back too,
+  with "it may have moved already", until the places say that it did. A bottle under "Not placed yet", above the map, is
+  dragged in the same way, to a free spot only. No bottle lifts while the phone is offline or a move is being saved,
+  and a line says why. One gesture serves the whole rack, and the lifted bottle and the mark are moved by the native
+  side, so no spot is drawn again while the finger moves. With VoiceOver the taps are the way; under Reduce Motion
+  nothing grows or glides.
 - **Nothing of the person or household before**: every Places screen is keyed by person and active household, and so
   is the tab's stack: another household or a new sign-in starts the tab again from its list. A write whose answer
   comes after that is dropped (no message, no navigation, no refresh for the next person). The cached answers are
@@ -714,6 +726,43 @@ My ratings; the taste profile leads to the ratings and back.
 - **Left out**: "Not buying it? Save to wishlist" after a scan (the scanner's files were being changed elsewhere), a
   scan button in the wishlist's add flow, and ways in from the Cellar tab.
 
+### Bringing the old Wijnkelder app's cellar over
+
+`/import`, from Profile → Your data and from an empty cellar (`features/import`): the web's importer on the iPhone, with
+the domain's own parser, on the web's route (`POST /api/v1/import/wijnkelder`).
+
+- **The file.** The old app is a web page on the home screen; its backup is a `.json` file that the person saves to the
+  Files app (the four steps on the first screen). It is chosen with expo-file-system's file picker, so there is no new
+  module. iOS gives the app a copy: it is moved to `<caches>/BackupImport`, a folder every wipe and every start empties,
+  read, and deleted at once, whatever comes of it. It is read a megabyte at a time and the label photos, most of its
+  size, are left out while they pass (`features/import/read.ts`), so no more than the backup without its photos is ever
+  in memory; after each megabyte the screen gets its turn. A file above 150 MB is not read; a slimmed backup above 3.5 MB (bytes, not characters; the web's limit too)
+  is not sent. That a backup is being read is kept in the same Keychain item as below: when iOS ended the app meanwhile,
+  the next visit says so. A picker that fails says so; only closing it is silent. **Not proven**: the time and memory
+  a large file takes on a real iPhone.
+- **Nothing is written before the confirm.** A dry run on the server gives the review: the counts, what was understood
+  only partly, what is left out, the scale of the old scores. The app also says what the old app has and CELLR does not
+  take: label photos, the wishlist, own drinking dates and values.
+- **Never twice without asking.** The server adds everything again for every import (register: R-IMP-1). So the app sends
+  once and never resends (only a refused token is renewed and the request sent again, as everywhere); compares the
+  backup with `GET /cellar` before the review and again right before the send, with `GET /me` before and after each
+  look, so that it is never another household's cellar; and remembers in a Keychain item
+  (`cellr.imports.<environment>`: person, household, a fingerprint, when it was sent, for how long the server may be
+  busy with it, whether an answer came) which files this phone sent. Anything found has to be ticked first.
+- **A lost answer** leads to a step without a second try: "Look in my cellar". It concludes nothing while the
+  server may still be working on it: until 75 s after the phone gave up (not after it began: a wait for a token, a
+  renewal and the upload come first), as the route may run for 60. The server can still take everything back until
+  then, so all bottles there is "look again in two minutes". After it: all there is done; a part, or opened bottles that
+  stand in the cellar as full, is said so and never offered again; only empty new places is said so and has to be ticked;
+  nothing at all may be tried again. An import may take 65 seconds here. A lost answer is also every answer that is not
+  in our server's own words: the hosting platform cuts a function off with a 504 in our own error shape, and the client
+  makes INTERNAL, "may have happened", of anything that is not (`ownErrorOf` in the domain; so for every write). The
+  time is counted on a clock that cannot be set (`features/import/marks.ts`): the phone's own is only used for a mark of
+  an earlier launch, and when it stands before the mark the whole time is waited again. Set ahead between two launches
+  it ends that wait early; the question before a second send stays.
+- **It belongs to one person and household**: a switch or sign-out starts the screen again, the household is named in the
+  request (R-NAT-7), and what comes back for the one before is dropped.
+
 ### AI consent (WP3)
 
 Stacked on the server's consent (PRs #276 and #294, `packages/domain/src/ai-consent.ts`). Only the purpose `wine`:
@@ -830,27 +879,45 @@ The production guard works in both directions, on the SHA-256 of each URL's host
 `src/config/env.test.ts` tests both directions with made-up hosts. The host is compared as DNS names it; see "Which
 environment the phone can reach", below, for what the guard does not catch.
 
-Three more variables are read by `app.config.ts` when a build is configured, and are not inlined into the bundle:
+Two more variables are read by `app.config.ts` when a build is configured, and are not inlined into the bundle:
 
-| Variable               | What                                                                                                                                                  |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `CELLR_APP_VARIANT`    | `development`, `preview` or `production` (unset). The bundle identifier is `com.blockionaire.winecellar`, with `.dev` or `.preview` for the first two |
-| `CELLR_IOS_BUNDLE_ID`  | Replaces that bundle identifier, whole                                                                                                                |
-| `CELLR_EAS_PROJECT_ID` | The EAS project id, once the app is linked to the owner's Expo account. Unset, no project id is written                                               |
+| Variable               | What                                                                                                                                                                                                |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CELLR_APP_VARIANT`    | `development`, `preview` or `production` (unset); each profile of `eas.json` sets its own. The first two add `.dev` or `.preview` to the bundle identifier                                          |
+| `CELLR_EAS_PROJECT_ID` | The EAS project id, once the app is linked to the owner's Expo account. Set in the shell that runs `eas` (it does not read `.env.local`); on EAS's own machine `EAS_BUILD_PROJECT_ID` says the same |
 
-The name people see is in one place, `src/config/app-name.json` (`APP_NAME`): `app.config.ts` uses it for the Home
-Screen and the permission prompts, and the app's own copy writes it as `{app}`. The bundle identifier, the slug
-(`winecellar`) and the URL scheme (the bundle identifier) become permanent once an App Store Connect record or an
-Expo project uses them; neither exists yet. The Keychain item (`cellr.session.<environment>`, `src/auth/token-store.ts`)
-and the install marker (`cellr-installed`) keep the proof's names: renaming either needs a migration that moves the
-stored session, or a phone that runs the proof is signed out and its old item is left behind. Renaming the cleaned
-marker (`cellr-cleaned`) only has the next launch run the cleaners once more.
+The name people see and the bundle identifier are in one place, `src/config/app-name.json`. `app.config.ts` uses the
+name (`APP_NAME`) for the Home Screen and the permission prompts, and the app's own copy writes it as `{app}`. **The
+identifier there is a placeholder** (`com.example.…`) until the owner has decided it, and no build starts with it. The
+bundle identifier, the slug (`winecellar`) and the URL scheme (the bundle identifier) become permanent once an App Store
+Connect record or an Expo project uses them; neither exists yet. The Keychain item (`cellr.session.<environment>`,
+`src/auth/token-store.ts`) and the install marker (`cellr-installed`) keep the proof's names: renaming either needs a
+migration that moves the stored session, or a phone that runs the proof is signed out and its old item is left behind.
+Renaming the cleaned marker (`cellr-cleaned`) only has the next launch run the cleaners once more.
 
-`eas.json` has three build profiles, each setting `CELLR_APP_VARIANT`, and `EXPO_PUBLIC_CELLR_FRIENDS` as `on` in
-`preview` and `off` in `production`: `development` (internal), `preview` (store,
-`EXPO_PUBLIC_CELLR_ENV=staging`) and `production` (store, `EXPO_PUBLIC_CELLR_ENV=production`). Each profile reads the
-other variables from the EAS environment of the same name. None of them has run: that needs the owner's Expo and
-Apple accounts.
+`eas.json` has three build profiles:
+
+| Profile       | For                                                                                                                                          | Environment | Friends area |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | ------------ |
+| `development` | A phone registered with Apple, without TestFlight. Not needed for build 1, and not a development client (`expo-dev-client` is not installed) | staging     | on           |
+| `preview`     | TestFlight                                                                                                                                   | staging     | on           |
+| `production`  | TestFlight and the App Store                                                                                                                 | production  | off          |
+
+Each reads the three addresses and keys (`EXPO_PUBLIC_API_BASE_URL`, `EXPO_PUBLIC_SUPABASE_URL`,
+`EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY`) from the EAS environment of its own name. None of the profiles has run: that
+needs the owner's Expo and Apple accounts, step by step in `docs/mobile/FIRST-BUILD.md`.
+
+**A build that is not ready does not start** (`src/config/build-check.ts`, called by `app.config.ts`). It names every
+variable that is missing, still a placeholder, or of the wrong environment, and never a value. Production with
+staging's hosts is refused, and so is the other way round, by the same rules the app applies when it opens. On your own
+computer the three EAS variables can only be judged once EAS has fetched them; on EAS's machine everything has to be
+there. To know before a build is spent:
+
+```bash
+npx eas-cli@latest env:exec preview "pnpm build:check preview"   # in apps/mobile-expo; builds and uploads nothing
+```
+
+Expo Go, the tests and `expo export` set no variant and need none of this.
 
 Copy [`.env.example`](.env.example) to `.env.local` in this directory and fill it in. `.env*` files are ignored by
 Git. Never put a service-role key, an `sb_secret_` key, any other server variable or a production URL in it: the
@@ -1030,7 +1097,7 @@ The tests cover the token store, the single-flight renewal, sign-out and what it
 | Scan                        | `scan/flow.test.ts`: the photo and its small copy go to `POST /scans` with the bearer, as their own bytes with a declared length; a failed read (network or file) keeps the photo; a cancelled camera, a camera error or a photo taken while the session changed hands sends nothing. `api/multipart.test.ts`: the body through the installed `expo/fetch` and a standard multipart parser. `device/camera.test.ts`: the two JPEGs, the original deleted, every file deleted when a copy fails or a wipe ran meanwhile. `api/scan.test.ts`, `residue.test.ts`: the upload is bound to the session generation of before the file reads; A's photo, read slowly while A signs out and B signs in, is never sent. `scan/flow.test.ts`: a scan left while its files are read sends nothing; after an answer that may have reached the server the photo is read again only on confirmation.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | One bottle after a retry    | `scan/flow.test.ts`: the debug switch drops the add's answer after the server did it; the retry sends the same key and there is one bottle; also several lost answers, an unreadable success, a request that never left, a lost wine creation, another wine picked after an uncertain attempt (the first add's wine shown), a double tap; leaving during a save keeps the key, discarding sends no `POST /bottles`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | Placement                   | `scan/flow.test.ts`: `PATCH /bottles/:id`, never `/smart-cellar`; a lost move answer, then the same move again; a spot taken meanwhile. The cellar is told about a save and a placement, also a slow placement that lands after Done, and not after the session changed hands.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| Places                      | `features/places/model.test.ts`: the map of a place (900 spots without a search per spot), shelves as runs, the templates' sizes, free names, the checks before a create or a change, the bottles a smaller size leaves without a spot, only the changed fields sent. `writes.test.ts`: one write at a time, never resent, refreshed once after it went through, dropped after a sign-out or when its screen went away; what a failed move, create or delete means. `copy.test.ts`: the spot labels and the server's refusals in English and Dutch from the real catalogue. `api/places.test.ts`: the routes and bodies the server's schemas accept, `DELETE` with the bearer. `residue.test.ts`: nothing of A's places after a sign-out or a household switch; A's create landing after B signed in shows and refreshes nothing; a member's delete refused.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Places                      | `features/places/model.test.ts`: the map of a place (900 spots without a search per spot), shelves as runs, the templates' sizes, free names, the checks before a create or a change, the bottles a smaller size leaves without a spot, only the changed fields sent. `writes.test.ts`: one write at a time, never resent, refreshed once after it went through, dropped after a sign-out or when its screen went away; what a failed move, create or delete means. `copy.test.ts`: the spot labels and the server's refusals in English and Dutch from the real catalogue. `api/places.test.ts`: the routes and bodies the server's schemas accept, `DELETE` with the bearer. `residue.test.ts`: nothing of A's places after a sign-out or a household switch; A's create landing after B signed in shows and refreshes nothing; a member's delete refused. `drag-model.test.ts`: the spot under a finger, scrolling at the edges, what letting go does, and the place as it is shown before the server has answered. `rack-drag.test.ts`: a whole hold, drag and release over a rack of plain numbers, also when the rack moves or goes away under the finger. `drag-wiring.test.ts` reads from the source what keeps the hold apart from scrolling, tapping and VoiceOver.                                                                                                                                                                                                                                                                                                                       |
 | Home and onboarding         | `features/home/model.test.ts`: what Home shows by the web's rules (the bottles to open, tonight's bottle not listed twice, the bottle to rate, attention, an empty cellar) and its words in English and Dutch from the real catalogue. `features/onboarding/household.test.ts`: a household made once after a lost answer, a retry that never reached the server sent once, nothing sent when the check fails, a double tap, a wrong, expired or used-up code, someone who already belongs (the code not spent), a lost join that used the last use, a household made but not opened yet. `steps.test.ts`: the order of the steps and the checks before sending. `residue.test.ts`: nothing of A's Home or reminders after a sign-out or a household switch; a household made by N whose answer comes after N signed out and B signed in stores nothing.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | Adding a bottle (WP5)       | `scan/flow.test.ts`: the draft carries its household; a switch drops it with its key and files, also during the camera, an upload waiting for its token, an upload on its way and a save on its way (no bottle in either household); a draft of another household is never saved; the consent gate (needed: nothing sent, then read after consent; a scan discarded while it asks sends nothing); a label without its kind but with Chardonnay saved as white; a contradicted match not chosen; edited fields and vintage. `scan/review.test.ts`: the web's statuses, the grape's suggestion and its mark, the field sources and conflicts, the vintage's source. `scan/scope.test.ts`. `features/add/search.test.ts`: the pause, cancelled and stale answers, the one-minute cache without records, a 429 with and without the server's time, offline and errors, the own-list fallback. `manual.test.ts`: quantity, price, date and spot sent; a new wine created once; one key across retries and other choices; a 409 certain; a screen gone lands nowhere. `details.test.ts`, `copy.test.ts` (English and Dutch, the real catalogue), `api/client.test.ts` (`retryAfterSeconds`). `residue.test.ts`: a household switch drops A's scan, also with an upload or a save on its way; an add by hand landing after B signed in lands nowhere.                                                                                                                                                                                                                                                      |
 | Profile                     | `features/account/model.test.ts`: what deleting does to each household (the server's rule), leaving, the checks, a lost create or join found again, the legal addresses from the configured origin. `writes.test.ts`: a household made or joined but refused when made active (429) is only made active again, never made twice or a code spent twice; a lost create found in `GET /me`, one that never left sent again once; a removal, leave or delete that went through and whose settling failed only settles on the retry, a lost one answered 404 is done, a first 404 is not. `delete-account.test.ts`: over the real session manager, deleted wipes everything and writes the marker back, the marker goes before the request, a refusal wipes nothing and puts the markers back (the next launch is signed in; a sign-out begun meanwhile keeps them away), a lost answer is checked by one renewal (refused: wiped; works: still there; offline: said so), never resent. `copy.test.ts`: every key the Profile screens use, in English and Dutch; the 409 names the households. `api/households.test.ts`: the routes and bodies the server's schemas accept, `PUT` and `DELETE` with a body through the client. `residue.test.ts`: another household leaves no answer of the one before; deleting the active one makes another active; a deleted account leaves nothing for B; a lost answer after the deletion is never resent and ends signed out; one that never reached the server leaves the person signed in; the only owner of a shared household is refused, the household named. |
@@ -1076,7 +1143,9 @@ R-NAT-4), resuming an add interrupted by closing the app (R-NAT-5) and linking t
 
 - **Store readiness (WP9)**: the icon (light, dark, tinted) and the splash glass are generated by `pnpm icons`
   (`scripts/generate-icons.mjs`, into `assets/`; never edit them by hand). The camera text in English and Dutch, the
-  privacy manifest and export compliance are in `app.config.ts`. Store texts, App Privacy and age-rating answers,
+  privacy manifest and export compliance are in `app.config.ts`, held by `src/config/store-config.test.ts` and
+  `src/config/privacy-manifest.test.ts` (a new native package, or a new file in `src/api`, fails there until it has been
+  looked at). The first build: `docs/mobile/FIRST-BUILD.md` and `docs/mobile/BUILD-1-TEST.md`. Store texts, App Privacy and age-rating answers,
   review notes, the screenshot plan and the release gates: `docs/mobile/STORE-SUBMISSION.md`.
 - **Remember a failed cleaner across a restart: done** (`src/auth/session.ts`, rule 8; `src/auth/cleanup-record.ts`).
   Every wipe takes a second empty marker, `cellr-cleaned`, away before it starts (a sign-out already when it begins)
@@ -1159,6 +1228,26 @@ in), once in light and once in dark mode.
     text size (Settings › Accessibility › Display & Text Size) nothing is cut off and every button can still be hit.
 11. **Nothing left behind.** With a place open, sign out (Profile). Sign in as B: Places shows only B's places, and
     the tab starts on its list. Once WP8 lets you switch households, the Places tab starts again on the list of the new household.
+12. **Drag.** On a place's map, hold a bottle for a moment: a tap in the hand, it grows and stands above the finger, its
+    old spot shows an outline and the free spots light up. Slide over the spots: the one under the finger gets a ring.
+    Let go on a free one: a light tap, it settles there; go back and open the place again: it is still there, and on
+    the web too. Let go beside the rack, and once on its own spot after dragging around: it glides back. Hold one
+    and let go without moving: it settles back and its menu opens, as after a tap.
+13. **Swap.** Drag a bottle onto another one: they trade places, and a banner at the foot of the page names both.
+14. **Drag at the edges.** In a place wider and taller than the screen (30 by 30 if you can), drag to each of the four
+    edges and wait: the rack or the page scrolls along, the ring stays under the finger, and letting go lands on the
+    ringed spot. Everything stays smooth.
+15. **Drag against the rest.** Scroll the page and a wide rack with a finger that starts on a bottle; rest a finger on
+    an empty spot for a second and then scroll; swipe back from the left edge; pull to refresh; tap a bottle shortly:
+    each does what it did before, and no bottle lifts.
+16. **Not placed yet.** Drag a bottle from the row above the map to a free spot: it leaves the row. Onto a taken spot: it
+    goes back, "A bottle without a place can only go to a free spot."
+17. **Refused.** With the place open on the phone, put a bottle on a free spot on the web, then drag another one there on
+    the phone: it goes back, "That spot was just taken…", and the map shows the new bottle. In airplane mode a held
+    bottle does not lift, a line says why, and its menu stays closed. With the scanner's **Drop the next write's answer** on: the bottle goes
+    back, "it may have moved already", and the map shows where it is after a moment.
+18. **Reduce Motion and VoiceOver.** With Reduce Motion on, nothing grows or glides. With VoiceOver on, the map (choose
+    **Map**) reads each spot, a double tap on a bottle offers **Move**, and nothing speaks of dragging above the map.
 
 Write down per step: worked or not, and anything unexpected.
 
@@ -1401,6 +1490,23 @@ and account B in another household. Once in English and once in Dutch, once in l
 9. **VoiceOver and text size.** On Insights every row reads its figures; on the value line, swipe up and down goes
    through the months. At the largest text size nothing is cut off.
 10. **Nothing left behind.** Sign out, sign in as B: none of A's wishes, ratings, answers or figures.
+
+### Device test: Bringing the old app's cellar over
+
+Not done yet. With a test household and an invented backup, never someone's real one:
+
+1. In the old app on the home screen: Instellingen → Back-up → "Back-up opslaan". Note exactly what iOS shows, how the
+   file gets into the Files app, and whether the old app can be used again after that. Correct the steps on the import
+   screen (`mobile.import.step*`) where they differ.
+2. Profile → Your data → "Bring your cellar over". The picker shows the file; closing it changes nothing.
+3. Choose a photo saved as a file, a text file, another `.json`: each says what is wrong.
+4. Choose the backup, then one with label photos near the limit (140 to 150 MB): it is read without the app closing,
+   the spinner keeps turning and **Back** answers meanwhile. Note how long it takes. One above 150 MB says that it is
+   too large.
+5. The review matches the old app's numbers. Change the score scale. Confirm: the cellar, places and History are filled.
+6. The same file again: it says so and asks for the tick.
+7. Airplane mode right after the confirm: "We didn't hear back"; "Look in my cellar" tells what happened.
+8. VoiceOver and the largest text size on every step.
 
 ### Device test: AI consent (WP3)
 
