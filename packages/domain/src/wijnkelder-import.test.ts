@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ScoreSchema, starsOf } from "./tasting";
+import { bottlesPresent, bottlesTotal, cellarBottles, plannedBottles } from "./import-overlap";
 import {
   detectScoreScale,
   ImportRequestSchema,
@@ -591,6 +592,68 @@ describe("texts longer than CELLR keeps", () => {
     expect(plan.report.warnings).toEqual([
       { code: "text-cut", count: 3, example: "Pavillon Rouge" },
     ]);
+  });
+});
+
+describe("names that are the same once shortened", () => {
+  const long = (end: string) => `${"w".repeat(170)} ${end}`;
+  const file = backup({
+    flessen: [
+      fles({ id: "a", naam: long("Noord"), aantal: 2, locatie: {} }),
+      fles({ id: "b", naam: long("Zuid"), aantal: 1, locatie: {} }),
+      fles({ id: "c", naam: long("NOORD"), aantal: 1, locatie: {} }),
+      fles({ id: "d", naam: "Rood", producent: `${"p".repeat(130)} Een`, locatie: {}, aantal: 1 }),
+      fles({ id: "e", naam: "Rood", producent: `${"p".repeat(130)} Twee`, locatie: {}, aantal: 1 }),
+    ],
+    historie: [
+      {
+        ...{ type: "gedronken", flesId: "gone", aantal: 1, datum: "2021-01-01" },
+        momentopname: fles({ naam: long("Zuid") }),
+      },
+    ],
+  });
+  const plan = planWijnkelderImport(file);
+
+  it("stay different wines and producers, each within what fits, and the review says they were shortened", () => {
+    expect(plan.wines.map((w) => [w.producer, w.name])).toEqual([
+      ["Château Margaux", "w".repeat(160)],
+      ["Château Margaux", `${"w".repeat(156)} (2)`],
+      ["p".repeat(120), "Rood"],
+      [`${"p".repeat(116)} (2)`, "Rood"],
+    ]);
+    const north = plan.wines[0]!.key;
+    expect(plan.bottles.map((b) => b.wineKey === north)).toEqual([
+      ...[true, true, false, true, false, false, false],
+    ]);
+    expect(plan.bottles.at(-1)).toMatchObject({ status: "opened", wineKey: plan.wines[1]!.key });
+    expect(plan.report.warnings.map((w) => w.code)).toEqual(["text-cut"]);
+  });
+
+  it("one name in two spellings is still one wine; a name that is just another's first part is not", () => {
+    const names = planWijnkelderImport(
+      backup({ flessen: [fles(), fles({ id: "b", naam: "PAVILLON rouge" })] }),
+    ).wines.map((w) => w.name);
+    expect(names).toEqual(["Pavillon Rouge"]);
+    const both = planWijnkelderImport(
+      backup({
+        flessen: [fles({ naam: long("Noord") }), fles({ id: "b", naam: "w".repeat(160) })],
+      }),
+    );
+    expect(both.wines).toHaveLength(2);
+  });
+
+  it("are found again in the cellar they came into, each as itself", () => {
+    const planned = plannedBottles(file);
+    const wines = new Map(plan.wines.map((w) => [w.key, w]));
+    const cellar = plan.bottles
+      .filter((b) => b.status === "in_cellar")
+      .map((b) => ({
+        ...{ producer: wines.get(b.wineKey)!.producer, wineName: wines.get(b.wineKey)!.name },
+        ...{ year: b.year, count: 1 },
+      }));
+    expect(bottlesTotal(planned)).toBe(6);
+    expect(bottlesPresent(planned, cellarBottles(cellar))).toBe(6);
+    expect(bottlesPresent(planned, cellarBottles(cellar.slice(0, 2)))).toBe(2);
   });
 });
 

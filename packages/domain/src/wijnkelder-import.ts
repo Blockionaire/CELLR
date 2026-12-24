@@ -637,6 +637,24 @@ export function planWijnkelderImport(
     return cents;
   };
 
+  /**
+   * A name that fits. Two names that are the same once shortened (within one producer, for a wine) stay two: the second
+   * gets " (2)" at its end. Always by the order of the file, so the same file gives the same names every time.
+   */
+  const sameWhenCut = new Map<string, string[]>();
+  const nameThatFits = (whole: string, max: number, within: string): string => {
+    const start = firstPart(whole, max);
+    const key = JSON.stringify([max, normalizeText(within), normalizeText(start)]);
+    const names = sameWhenCut.get(key) ?? [];
+    sameWhenCut.set(key, names);
+    const id = normalizeText(whole);
+    if (!names.includes(id)) names.push(id);
+    const n = names.indexOf(id) + 1;
+    if (n === 1) return start;
+    const suffix = ` (${n})`;
+    return `${firstPart(whole, max - suffix.length)}${suffix}`;
+  };
+
   // Scores from everywhere in the file decide the scale (unless it was given).
   const allScores = [
     ...backup.flessen.map((f) => num(f.score)),
@@ -648,13 +666,13 @@ export function planWijnkelderImport(
   /** Facts about a wine, from a bottle record or from the snapshot an old note or history entry kept. */
   const factsOf = (r: Record<string, unknown>, label: string): WineFacts | null => {
     const whole = text(r.naam);
-    const name = fitted(whole, MAX_NAME, firstPart(whole, MAX_NAME));
-    if (name === null) return null;
-    let producer = fitted(text(r.producent), MAX_PRODUCER, name);
-    if (producer === null) {
-      producer = "Unknown producer";
-      warn("producer-missing", name);
-    }
+    if (whole === "") return null;
+    const maker = text(r.producent);
+    const producer = nameThatFits(maker || "Unknown producer", MAX_PRODUCER, "");
+    const name = nameThatFits(whole, MAX_NAME, producer);
+    fitted(whole, MAX_NAME, name); // only to say that they were shortened
+    fitted(maker, MAX_PRODUCER, name);
+    if (maker === "") warn("producer-missing", name);
     const colour = normalizeText(text(r.kleur));
     const type = TYPE_BY_COLOUR[colour] ?? TYPE_BY_COLOUR[text(r.kleur).toLowerCase()];
     if (!type) warn("type-unknown", `${label}: “${text(r.kleur) || "(empty)"}”`);
