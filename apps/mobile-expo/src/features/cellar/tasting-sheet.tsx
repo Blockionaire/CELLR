@@ -1,4 +1,4 @@
-import { DESCRIPTORS, MAX_NOTE_LENGTH, type TastingView } from "@cellr/domain";
+import { DESCRIPTORS, MAX_NOTE_LENGTH, type TastingView, type WineType } from "@cellr/domain";
 import { useState } from "react";
 import { Alert, View } from "react-native";
 import { useTranslations } from "use-intl";
@@ -30,6 +30,7 @@ export function TastingSheet({
   writes,
   onClose,
   onSaved,
+  type,
 }: {
   bottleId: string;
   title: string;
@@ -37,6 +38,8 @@ export function TastingSheet({
   writes: CellarWrites;
   onClose: () => void;
   onSaved: (message: string) => void;
+  /** The wine's kind: the stars come with a bottle that fills in its colour. */
+  type?: WineType | undefined;
 }) {
   const styles = useStyles();
   const t = useTranslations("tasting");
@@ -102,6 +105,7 @@ export function TastingSheet({
         disabled={busy}
         onChange={(score) => setForm((f) => ({ ...f, score }))}
         score={form.score}
+        type={type}
       />
 
       <ChipGroup title={t("wordsTitle")}>

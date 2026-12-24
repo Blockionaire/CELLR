@@ -2,7 +2,14 @@ import { BottleActionSchema, CreateStorageSchema, UpdateStorageSchema } from "@c
 import { describe, expect, it, vi } from "vitest";
 import type { ApiClient } from "./client";
 import { createApiClient } from "./client";
-import { createPlace, deletePlace, moveBottleTo, NO_PLACE, updatePlace } from "./places";
+import {
+  createPlace,
+  deletePlace,
+  moveBottleTo,
+  NO_PLACE,
+  swapBottles,
+  updatePlace,
+} from "./places";
 
 const PLACE_ID = "33333333-3333-4333-8333-333333333333";
 
@@ -49,6 +56,21 @@ describe("the place calls", () => {
     expect(sent[0]![1]).toEqual({ action: "move", to: { locationId: PLACE_ID, row: 2, col: 3 } });
     expect(sent[1]![1]).toEqual({ action: "move", to: { locationId: null, row: null, col: null } });
     for (const [, body] of sent) expect(BottleActionSchema.safeParse(body).success).toBe(true);
+  });
+
+  it("swap two bottles in one request, with the spots they were seen on", async () => {
+    const r = recordingApi();
+    const other = "44444444-4444-4444-8444-444444444444";
+    const self = { locationId: PLACE_ID, row: 1, col: 1 };
+    const theirs = { locationId: PLACE_ID, row: 2, col: 3 };
+    await swapBottles(
+      r.api,
+      { bottleId: "bottle-1", spot: self },
+      { bottleId: other, spot: theirs },
+    );
+    const body = { action: "swap", with: other, expected: { self, other: theirs } };
+    expect(r.patch.mock.calls).toEqual([["/bottles/bottle-1", body, undefined]]);
+    expect(BottleActionSchema.safeParse(body).success).toBe(true);
   });
 });
 
