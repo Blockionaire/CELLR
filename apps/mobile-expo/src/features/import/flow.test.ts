@@ -802,7 +802,7 @@ describe("a server that brings an import over once (0091)", () => {
     await flow.confirm();
     await flow.check();
     expect(flow.state()).toMatchObject({ step: "unsure", look: { kind: "wait" } });
-    world.now += SETTLE_MS;
+    world.wait += SETTLE_MS;
     await flow.check();
     expect(flow.state()).toMatchObject({ step: "review", problem: { kind: "nothingArrived" } });
   });
