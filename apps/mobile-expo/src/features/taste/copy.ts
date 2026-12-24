@@ -1,5 +1,4 @@
 import {
-  formatStars,
   formatVintage,
   MIN_FAVOURITE_WINES,
   type TasteProfileView,
@@ -8,6 +7,7 @@ import {
   type WineRef,
 } from "@cellr/domain";
 import type { Translate } from "../places/copy";
+import { starsNumber, scoreNumber } from "../../i18n/stars";
 
 /** THE TASTE PROFILE'S WORDS that are built from data, checked in both languages by copy.test.ts. */
 
@@ -47,7 +47,7 @@ export function heroLine(t: Translate, { overview: o }: TasteProfileView): strin
 export const typeSummary = (t: Translate, s: TasteSection): string =>
   [
     t("taste.typeSummary", { wines: s.winesTasted, rated: s.winesRated }),
-    s.average !== null ? t("taste.typeAverage", { stars: s.average }) : null,
+    s.average !== null ? t("taste.typeAverage", { stars: starsNumber(t, s.average) }) : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -56,11 +56,11 @@ export const typeSummary = (t: Translate, s: TasteSection): string =>
 export const tastedLine = (t: Translate, wines: number, average: number | null): string =>
   [
     t("taste.wines", { count: wines }),
-    average !== null ? t("taste.typeAverage", { stars: average }) : null,
+    average !== null ? t("taste.typeAverage", { stars: starsNumber(t, average) }) : null,
   ]
     .filter(Boolean)
     .join(" · ");
 
 export const exampleTitle = (e: WineRef): string =>
   `${e.producer} ${e.wineName} ${formatVintage(e.year)}`;
-export const exampleStars = (e: WineRef): string => `${formatStars(e.score)}★`;
+export const exampleStars = (t: Translate, e: WineRef): string => `${scoreNumber(t, e.score)}★`;
