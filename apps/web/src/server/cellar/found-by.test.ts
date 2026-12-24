@@ -1,71 +1,134 @@
-import { describe, expect, it } from "vitest";
-import { createFoundBy, foundByOf, type FoundByRows } from "./found-by";
+import { beforeEach, describe, expect, it } from "vitest";
+import {
+  createFoundBy,
+  forgetGrapes,
+  foundByOf,
+  NOTE_LENGTH,
+  noteLength,
+  NOTES_BUDGET,
+  type FoundByRows,
+} from "./found-by";
 
 const GRAPES = [
   { id: 1, name: "Syrah", aliases: ["Shiraz"] },
   { id: 2, name: "Pinot Noir", aliases: ["Spätburgunder"] },
+  { id: 3, name: "Gamay", aliases: [] },
 ];
+const wine = (vintageId: string, profileGrapes: string[] = []) => ({
+  vintageId,
+  wineId: `w-${vintageId}`,
+  profileGrapes,
+});
 const rows = (over: Partial<FoundByRows> = {}): FoundByRows => ({
-  bottles: [],
-  tastings: [],
-  profiles: [],
+  wines: [wine("v1")],
+  wineGrapes: [],
+  notes: [],
   grapes: GRAPES,
   ...over,
 });
 
 describe("what a wine is also found by", () => {
-  it("its grapes in the catalogue, under every name they go by", () => {
-    const found = foundByOf(rows({ bottles: [{ vintageId: "v1", note: null, grapeIds: [1] }] }));
-    expect(found.get("v1")).toEqual({ grapes: ["Syrah", "Shiraz"], notes: [] });
-  });
-
-  it("the grapes in its profile: other names for a known grape, as written for an unknown one", () => {
+  it("its grapes in the catalogue, by one name; the other names come once for the whole list", () => {
     const found = foundByOf(
       rows({
-        bottles: [{ vintageId: "v1", note: null, grapeIds: [] }],
-        profiles: [{ vintageId: "v1", grapes: ["spatburgunder", "Druif X"] }],
+        wines: [wine("v1"), wine("v2"), wine("v3")],
+        wineGrapes: [
+          { wineId: "w-v1", grapeId: 1 },
+          { wineId: "w-v2", grapeId: 1 },
+          { wineId: "w-v3", grapeId: 3 },
+        ],
       }),
     );
-    expect(found.get("v1")!.grapes).toEqual(["Pinot Noir", "Spätburgunder", "Druif X"]);
+    expect(found.wines.get("v1")).toEqual({ grapes: ["Syrah"], notes: [] });
+    expect(found.wines.get("v2")!.grapes).toEqual(["Syrah"]);
+    expect(found.wines.get("v3")!.grapes).toEqual(["Gamay"]);
+    // only of the grapes in this cellar, and only where there is another name
+    expect(found.grapeNames).toEqual({ Syrah: ["Shiraz"] });
+  });
+
+  it("the grapes in its profile: the known name of a known grape, as written for an unknown one", () => {
+    const found = foundByOf(
+      rows({
+        wines: [wine("v1", ["spatburgunder", "Druif X"])],
+        wineGrapes: [{ wineId: "w-v1", grapeId: 2 }],
+      }),
+    );
+    expect(found.wines.get("v1")!.grapes).toEqual(["Pinot Noir", "Druif X"]);
+    expect(found.grapeNames).toEqual({ "Pinot Noir": ["Spätburgunder"] });
   });
 
   it("the notes on its bottles and its tastings, each once, blank ones not", () => {
     const found = foundByOf(
       rows({
-        bottles: [
-          { vintageId: "v1", note: "From the fair", grapeIds: [] },
-          { vintageId: "v1", note: "From the fair ", grapeIds: [] },
-          { vintageId: "v1", note: "  ", grapeIds: [] },
-        ],
-        tastings: [{ vintageId: "v1", note: "Cherries" }],
+        notes: ["From the fair", "From the fair ", "  ", null, "Cherries"].map((note) => ({
+          vintageId: "v1",
+          note,
+        })),
       }),
     );
-    expect(found.get("v1")!.notes).toEqual(["From the fair", "Cherries"]);
+    expect(found.wines.get("v1")!.notes).toEqual(["From the fair", "Cherries"]);
   });
 
   it("only vintages in the cellar: a note on a wine that is gone does not come along", () => {
+    const found = foundByOf(rows({ notes: [{ vintageId: "gone", note: "Private" }] }));
+    expect([...found.wines.keys()]).toEqual(["v1"]);
+    expect(JSON.stringify([...found.wines])).not.toContain("Private");
+  });
+});
+
+describe("how much of the notes goes along", () => {
+  const sizeOf = (found: ReturnType<typeof foundByOf>) =>
+    [...found.wines.values()].flatMap((w) => w.notes).reduce((sum, n) => sum + n.length, 0);
+
+  it("a long note is cut short, an ordinary one never", () => {
     const found = foundByOf(
       rows({
-        tastings: [{ vintageId: "gone", note: "Private" }],
-        profiles: [{ vintageId: "gone", grapes: ["Syrah"] }],
+        notes: [
+          { vintageId: "v1", note: "x".repeat(5000) },
+          { vintageId: "v1", note: "A line or two" },
+        ],
       }),
     );
-    expect(found.size).toBe(0);
+    expect(found.wines.get("v1")!.notes.map((n) => n.length)).toEqual([NOTE_LENGTH, 13]);
+  });
+
+  it("many of them stay within the budget together: every wine keeps the start of its note", () => {
+    const wines = Array.from({ length: 600 }, (_, i) => wine(`v${i}`));
+    const notes = wines.map((w) => ({ vintageId: w.vintageId, note: "y".repeat(400) }));
+    const found = foundByOf(rows({ wines, notes }));
+    expect(sizeOf(found)).toBeLessThanOrEqual(NOTES_BUDGET);
+    expect([...found.wines.values()].every((w) => w.notes.length === 1)).toBe(true);
+  });
+
+  it("holds however many there are", () => {
+    const many = Array.from({ length: 5000 }, (_, i) => ({
+      vintageId: "v1",
+      note: `${i} ${"z".repeat(100)}`,
+    }));
+    expect(sizeOf(foundByOf(rows({ notes: many })))).toBeLessThanOrEqual(NOTES_BUDGET);
+    expect(noteLength(many.map((n) => n.note.length))).toBeGreaterThan(0);
   });
 });
 
 describe("reading them", () => {
+  beforeEach(forgetGrapes);
+
   /** A PostgREST client that answers per table, and writes down what it was asked. */
   const fakeDb = (answers: Record<string, { data?: unknown[]; code?: string }>) => {
     const asked: string[] = [];
     const from = (table: string) => {
+      asked.push(table);
       const chain = {
         select: () => chain,
         eq: (column: string, value: unknown) => (
           asked.push(`${table}.${column}=${String(value)}`),
           chain
         ),
-        not: () => chain,
+        in: (column: string, ids: string[]) => (
+          asked.push(`${table}.${column} in ${ids.length}`),
+          chain
+        ),
+        not: (column: string) => (asked.push(`${table}.${column} is there`), chain),
         order: () => chain,
         range: async () => ({
           data: answers[table]?.data ?? [],
@@ -76,34 +139,54 @@ describe("reading them", () => {
     };
     return { db: { from } as unknown as Parameters<typeof createFoundBy>[0], asked };
   };
-  const bottle = {
-    id: "b1",
-    vintage_id: "v1",
-    notes: null,
-    wine_vintages: { wines: { wine_grapes: [{ grape_id: 1 }] } },
-  };
 
-  it("asks for this household's rows only, and takes a stored profile as it comes", async () => {
+  it("asks for this household's notes, of the wines in the cellar, and never for bottles without one", async () => {
     const { db, asked } = fakeDb({
-      bottles: { data: [bottle] },
+      wine_grapes: { data: [{ wine_id: "w-v1", grape_id: 1 }] },
       grapes: { data: GRAPES },
-      vintage_insights: { data: [{ vintage_id: "v1", grapes: ["Pinot Noir", 7] }] },
+      bottles: { data: [{ id: "b1", vintage_id: "v1", notes: "From the fair" }] },
+      tastings: { data: [{ id: "t1", vintage_id: "v1", note: "Cherries" }] },
     });
-    expect((await createFoundBy(db)("h1")).get("v1")!.grapes).toEqual([
-      "Syrah",
-      "Shiraz",
-      "Pinot Noir",
-      "Spätburgunder",
+    const found = await createFoundBy(db)("h1", [wine("v1"), wine("v2", ["Shiraz"])]);
+    expect(found.wines.get("v1")).toEqual({
+      grapes: ["Syrah"],
+      notes: ["From the fair", "Cherries"],
+    });
+    expect(found.wines.get("v2")!.grapes).toEqual(["Syrah"]);
+    for (const line of [
+      "bottles.household_id=h1",
+      "bottles.status=in_cellar",
+      "bottles.notes is there",
+      "tastings.household_id=h1",
+      "tastings.vintage_id in 2",
+      "wine_grapes.wine_id in 2",
+    ])
+      expect(asked).toContain(line);
+  });
+
+  it("asks a hundred wines at a time, and for the grapes once an hour", async () => {
+    const { db, asked } = fakeDb({ grapes: { data: GRAPES } });
+    let now = 0;
+    const read = createFoundBy(db, () => now);
+    const wines = Array.from({ length: 250 }, (_, i) => wine(`v${i}`));
+    await read("h1", wines);
+    expect(asked.filter((a) => a.startsWith("tastings.vintage_id"))).toEqual([
+      "tastings.vintage_id in 100",
+      "tastings.vintage_id in 100",
+      "tastings.vintage_id in 50",
     ]);
-    for (const table of ["bottles", "tastings", "vintage_insights"])
-      expect(asked).toContain(`${table}.household_id=h1`);
-    expect(asked).toContain("bottles.status=in_cellar");
+    await read("h1", wines);
+    expect(asked.filter((a) => a === "grapes")).toHaveLength(1);
+    now = 61 * 60_000;
+    await read("h1", wines);
+    expect(asked.filter((a) => a === "grapes")).toHaveLength(2);
   });
 
   it("a table that is not there yet is nothing to find; another failure is one", async () => {
-    const without = fakeDb({ bottles: { data: [bottle] }, tastings: { code: "PGRST205" } });
-    expect((await createFoundBy(without.db)("h1")).get("v1")).toEqual({ grapes: [], notes: [] });
+    const without = fakeDb({ tastings: { code: "PGRST205" } });
+    const found = await createFoundBy(without.db)("h1", [wine("v1")]);
+    expect(found.wines.get("v1")).toEqual({ grapes: [], notes: [] });
     const broken = fakeDb({ bottles: { code: "57014" } });
-    await expect(createFoundBy(broken.db)("h1")).rejects.toBeTruthy();
+    await expect(createFoundBy(broken.db)("h1", [wine("v1")])).rejects.toBeTruthy();
   });
 });

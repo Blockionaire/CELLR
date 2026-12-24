@@ -377,7 +377,7 @@ const components = [
     status: "implemented",
     summary: "Bottles, wines, places, tastings, Tonight, import",
     responsibility:
-      "The household's physical bottles and where they are, wines and vintages, tastings, favourites, the Wijnkelder import and \"what shall we drink tonight\" (deterministic ranking from the domain rules, never invented by AI). An add that carries a key happens once: a retry with the same key gets the first answer back (bottle_add_lookup, add_bottles_once; the keys are in private.bottle_add_requests, migration 0060, kept 30 days), adds into one place go one after the other (an advisory lock per place inside add_bottles_once), and without those functions bottles are added as before. A batch that is picked up again asks which of its keys already went through (POST /bottles/lookup, server/cellar/add-lookup.ts, bottle_adds_known): a read as the signed-in person, for their own household only. Since 1.67.0 the cellar's own list (GET /cellar and the web's cellar page, `browse`) also carries each wine's grapes and the household's notes, to search by on the device (server/cellar/found-by.ts), and what its bottles are worth together (the domain's worth.ts). The Sommelier reads `inventory`, which has none of these.",
+      "The household's physical bottles and where they are, wines and vintages, tastings, favourites, the Wijnkelder import and \"what shall we drink tonight\" (deterministic ranking from the domain rules, never invented by AI). An add that carries a key happens once: a retry with the same key gets the first answer back (bottle_add_lookup, add_bottles_once; the keys are in private.bottle_add_requests, migration 0060, kept 30 days), adds into one place go one after the other (an advisory lock per place inside add_bottles_once), and without those functions bottles are added as before. A batch that is picked up again asks which of its keys already went through (POST /bottles/lookup, server/cellar/add-lookup.ts, bottle_adds_known): a read as the signed-in person, for their own household only. Since 1.67.0 the cellar's own list (GET /cellar and the web's cellar page, `browse`) also carries each wine's grapes and the household's notes, to search by on the device (server/cellar/found-by.ts), and what its bottles are worth together (the domain's worth.ts); a long note is cut short and all notes together stay within a budget, and when either cannot be read the list still comes and an event without content is logged. The Sommelier reads `inventory`, which has none of these.",
     inputs: ["Household scope", "Bottle art", "Drink windows and reservations"],
     outputs: ["Inventory, racks, Tonight picks", "Bottle and tasting writes", "Scan confirmations"],
     sources: [W + "server/cellar/"],
@@ -973,7 +973,7 @@ const components = [
     status: "implemented",
     summary: "AI drink windows, notes, values; shared profiles",
     responsibility:
-      "Asks the model (optionally with web research) for a vintage's insight or value, stores it, reuses what is stored and publishes shared wine profiles through a claimed research slot. Before the allowance and the money are spent it takes the claim of this household, vintage and kind (value or profile; migration 0087, five minutes, given back by its holder only) and reads again what is stored; a request that does not get the claim waits for that answer (a few at a time per server process; the rest hear at once that it is being looked up) and never pays, and without an answer from either claim nothing is spent. PATCH on the insight route is the free way (reuse): the household's own stored profile, or the shared profile of this exact wine and vintage, which is then kept for the household; it never asks the model, spends no allowance and takes no research claim, and answers without a profile when there is nothing to reuse. Bulk Scan's profile queue asks it for every added wine before anything is paid for. The insight and value routes may run 300 s, the plan's limit, so that a paid answer is kept.",
+      "Asks the model (optionally with web research) for a vintage's insight or value, stores it, reuses what is stored and publishes shared wine profiles through a claimed research slot. Before the allowance and the money are spent it takes the claim of this household, vintage and kind (value or profile; migration 0087, five minutes, given back by its holder only) and reads again what is stored; a request that does not get the claim waits for that answer (a few at a time per server process; the rest hear at once that it is being looked up) and never pays, and without an answer from either claim nothing is spent. PATCH on the insight route is the free way (reuse): the household's own stored profile, or the shared profile of this exact wine and vintage, which is then kept for the household; it never asks the model, spends no allowance and takes no research claim, and answers without a profile when there is nothing to reuse. Bulk Scan's profile queue asks it for every added wine before anything is paid for. The insight and value routes may run 300 s, the plan's limit, so that a paid answer is kept. A value lookup may use four web calls in one attempt of at most 60 s. An answer without a completed search that reported a page is a failure, and booked as one (invalid_output). A page counts only when the provider itself reports it (found by a search or cited), never because the model says it opened it, and only for this wine and vintage. The check can also leave out prices per case or without tax and mark auction prices and converted amounts, but the present question does not ask for that. A page that does not state the bottle size counts only near the prices for 75 cl. When no page states one, the prices must agree; the value is then shown on the wine's page with a warning, does not make a new look-up wait, and is in no total, value over time or history (derived from the stored sources). Another size never counts.",
     inputs: ["Vintage", "Stored insights"],
     outputs: ["vintage_insights / valuations", "Shared wine profiles", "Reminders data"],
     sources: [
@@ -2426,16 +2426,15 @@ const edges: SystemEdge[] = [
     "household wines and vintages; grapes, read to search the cellar by",
     web("server/cellar/repository.ts", '.from("wines")'),
     web("server/cellar/found-by.ts", '.from("grapes")'),
-    web("server/cellar/found-by.ts", "wine_grapes(grape_id)"),
+    web("server/cellar/found-by.ts", '.from("wine_grapes")'),
   ),
   edge(
     "svc-cellar",
     "data-intelligence",
     "data-write",
-    "tastings; the notes in them and the grapes in the household's wine profiles, read to search the cellar by",
+    "tastings; the notes in them, read to search the cellar by",
     web("server/cellar/repository.ts", '.from("tastings")'),
     web("server/cellar/found-by.ts", '.from("tastings")'),
-    web("server/cellar/found-by.ts", '.from("vintage_insights")'),
   ),
   edge(
     "svc-cellar",
@@ -2477,9 +2476,9 @@ const edges: SystemEdge[] = [
     "svc-cellar",
     "svc-insights",
     "request",
-    "drink windows, reservations; what a bottle is worth now, for the cellar's own list",
+    "drink windows, reservations; for the cellar's own list, in one reading, the windows, what a bottle is worth now and the grapes in the wine profiles",
     web(SERVICES, "drinkWindows: () => insights.windows()"),
-    web(SERVICES, "await insightsRepo.listValues(householdId)"),
+    web(SERVICES, "insightsRepo.listForCellar(householdId)"),
   ),
 
   edge(
@@ -3023,6 +3022,7 @@ const edges: SystemEdge[] = [
     "insight and valuation (+ web research)",
     web("server/insights/service.ts", 'from "@/server/ai"'),
     web("server/insights/service.ts", "webSearch: true"),
+    web("server/insights/service.ts", "...valuationRequest({"),
   ),
   edge(
     "svc-insights",

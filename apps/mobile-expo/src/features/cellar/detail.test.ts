@@ -84,6 +84,19 @@ describe("what the wine's page shows", () => {
       delta: 0.25,
     });
     expect(wineFacts(detail(), insight({ myValueCents: 2500 })).delta).toBeNull();
+    // the tile says it when no page states the bottle size, never of one's own value
+    const unsure = {
+      lowCents: 2500,
+      highCents: 2500,
+      currency: "EUR",
+      basis: "",
+      sources: [{ name: "Shop", url: "https://shop.example/w", sizeUnknown: true as const }],
+      valuedAt: "2026-12-01T00:00:00Z",
+    };
+    expect(wineFacts(paid, insight({ valuation: unsure })).worthSizeUnsure).toBe(true);
+    expect(
+      wineFacts(paid, insight({ valuation: unsure, myValueCents: 2500 })).worthSizeUnsure,
+    ).toBe(false);
   });
 
   it("a SEK bottle in a household that keeps euros: its own price in SEK, no worth against paid across currencies", () => {

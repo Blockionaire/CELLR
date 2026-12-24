@@ -1,6 +1,7 @@
 import { estimateDrinkWindow, type DrinkPhase, drinkStatus } from "./drink-window";
 import type { CellarItem, WineType } from "./cellar";
 import { countsIn, splitByCurrency, type Uncounted } from "./money";
+import { valueFits, worthEach, type LeftOut } from "./worth";
 
 /**
  * THE CELLAR IN NUMBERS. Everything here is worked out from what the household already keeps — bottles,
@@ -21,6 +22,8 @@ export interface StatsBottle {
   priceCents: number | null;
   /** The currency the price was entered in; null or absent: the household's (money.ts). */
   currency?: string | null;
+  /** The bottle's size in ml; absent: 75 cl. A value is not every size's (worth.ts). */
+  formatMl?: number | null;
   /** The AI's drinking window for this vintage, when it gave one it was sure about. */
   aiWindow?: { from: number; until: number } | null;
 }
@@ -65,9 +68,11 @@ export interface StatsView {
     spentCents: number | null;
     pricedCount: number;
     averagePriceCents: number | null;
-    /** What they are worth now, from the values that are known. */
+    /** What they are worth now, from the values that are known and fit the bottle (worth.ts). */
     worthCents: number | null;
     valuedCount: number;
+    /** The bottles that total leaves out, and why. Absent from older servers. */
+    leftOut?: LeftOut;
     /** Worth minus cost, over the bottles that have both a price and a value. */
     gainCents: number | null;
     comparedCount: number;
@@ -107,6 +112,8 @@ export interface BottleSpan {
   vintageId: string;
   from: string;
   until: string | null;
+  /** In ml; absent: 75 cl. */
+  formatMl?: number | null;
 }
 
 export interface ValueMonth {
@@ -122,14 +129,15 @@ export interface ValueMonth {
  * The cellar's value at the end of each month (the last `months` months, and never before the first bottle):
  * the bottles that were in it then, each at the value known then — your own value if you set one, else the
  * latest looked-up value at that moment, else the first one ever looked up (prices before the first lookup
- * are not known, so the first one stands in), else today's value.
+ * are not known, so the first one stands in), else today's value. Which bottles a value counts for is the same
+ * rule as for the total of today (worth.ts).
  */
 export function valueOverTime(input: {
   spans: readonly BottleSpan[];
   /** Looked-up values, any order. */
   points: ReadonlyArray<{ vintageId: string; cents: number; valuedAt: string }>;
   own: ReadonlyMap<string, number>;
-  /** What each vintage is worth today, for those with no looked-up history (older estimates). */
+  /** What the AI says each vintage is worth today, for those with no looked-up history (older estimates). */
   today: ReadonlyMap<string, number>;
   now: Date;
   months?: number;
@@ -168,14 +176,19 @@ export function valueOverTime(input: {
     let cents = 0;
     let bottles = 0;
     let valued = 0;
-    for (const s of spans) {
-      if (Date.parse(s.from) > end || (s.until !== null && Date.parse(s.until) <= end)) continue;
-      bottles += 1;
-      const v = valueAt(s.vintageId, end);
-      if (v !== null) {
-        cents += v;
-        valued += 1;
-      }
+    const there = groupBy(
+      spans.filter(
+        (s) => Date.parse(s.from) <= end && (s.until === null || Date.parse(s.until) > end),
+      ),
+      (s) => s.vintageId,
+    );
+    for (const [vintageId, same] of there) {
+      bottles += same.length;
+      const v = valueAt(vintageId, end);
+      if (v === null) continue;
+      const counted = valueFits(same, input.own.has(vintageId)).filter(Boolean).length;
+      cents += v * counted;
+      valued += counted;
     }
     out.push({ month: new Date(start).toISOString().slice(0, 7), cents, bottles, valued });
   }
@@ -187,6 +200,16 @@ const sortedCounts = <K extends string>(map: Map<K, number>, limit = Infinity): 
     .map(([key, count]) => ({ key, count }))
     .sort((a, b) => b.count - a.count || a.key.localeCompare(b.key))
     .slice(0, limit);
+
+const groupBy = <T, K>(items: readonly T[], key: (item: T) => K): Map<K, T[]> => {
+  const groups = new Map<K, T[]>();
+  for (const item of items) {
+    const same = groups.get(key(item));
+    if (same) same.push(item);
+    else groups.set(key(item), [item]);
+  }
+  return groups;
+};
 
 const bump = <K>(map: Map<K, number>, key: K) => map.set(key, (map.get(key) ?? 0) + 1);
 
@@ -212,12 +235,15 @@ export function buildStats(input: StatsInput): StatsView {
   const phase = new Map<DrinkPhase, number>();
   const years = Array.from({ length: 15 }, (_, i) => ({ year: nowYear + i, ready: 0, peak: 0 }));
 
-  // Only amounts in the household's currency are counted (money.ts): a value in another one is not known here.
-  const valueOf = new Map(
-    input.values
-      .filter((v) => countsIn(input.currency, v.currency))
-      .map((v) => [v.vintageId, v.valueCents]),
-  );
+  // What each bottle is worth, by the one rule for it (worth.ts): of its own size, in the household's currency.
+  const valueOf = new Map(input.values.map((v) => [v.vintageId, v]));
+  const worthOfBottle = new Map<StatsBottle, number>();
+  const leftOut: LeftOut = { unknown: 0, otherCurrency: 0 };
+  for (const [vintageId, same] of groupBy(bottles, (b) => b.vintageId))
+    worthEach(same, valueOf.get(vintageId), input.currency).forEach((each, i) => {
+      if (typeof each === "number") worthOfBottle.set(same[i]!, each);
+      else leftOut[each] += 1;
+    });
   const pricedIn = (b: StatsBottle) =>
     b.priceCents !== null && countsIn(input.currency, b.currency);
   let spent = 0;
@@ -260,7 +286,7 @@ export function buildStats(input: StatsInput): StatsView {
       spent += b.priceCents;
       priced += 1;
     }
-    const value = valueOf.get(b.vintageId);
+    const value = worthOfBottle.get(b);
     if (value !== undefined) {
       worth += value;
       valued += 1;
@@ -356,6 +382,7 @@ export function buildStats(input: StatsInput): StatsView {
       averagePriceCents: priced > 0 ? Math.round(spent / priced) : null,
       worthCents: valued > 0 ? worth : null,
       valuedCount: valued,
+      leftOut,
       gainCents: compared > 0 ? comparedWorth - comparedPaid : null,
       comparedCount: compared,
       // Only when something was left out: a household with one currency gets exactly what it always got.

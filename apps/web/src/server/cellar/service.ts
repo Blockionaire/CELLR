@@ -72,7 +72,8 @@ import type {
   TastingRow,
 } from "./types";
 import { createHash } from "node:crypto";
-import type { FoundBy } from "./found-by";
+import { logError } from "@/server/log";
+import type { FoundBy, SearchedWine } from "./found-by";
 import { runImport } from "./import-run";
 import type { BottleAddAnswer, BottleAddOnce } from "./repository";
 
@@ -461,7 +462,7 @@ export function createCellarService(
     bottleArt,
     addOnce,
     foundBy,
-    values,
+    profiles,
   }: {
     userId: string;
     /**
@@ -480,9 +481,17 @@ export function createCellarService(
     /** The library's published 2D bottle pictures by wine. Missing or failing = none (the drawn bottle). */
     bottleArt?: (wineIds: string[]) => Promise<ReadonlyMap<string, BottleArtRef>>;
     /** Grapes and notes per vintage, for searching the cellar's list. Missing or failing = not searched by. */
-    foundBy?: (householdId: string) => Promise<ReadonlyMap<string, FoundBy>>;
-    /** What one bottle of a vintage is worth now, where known. Missing or failing = the list says no worth. */
-    values?: (householdId: string) => Promise<ReadonlyArray<KnownValue & { vintageId: string }>>;
+    foundBy?: (householdId: string, wines: readonly SearchedWine[]) => Promise<FoundBy>;
+    /**
+     * For the cellar's own list, in one read: when each vintage drinks well, what one bottle of it is worth now and
+     * the grapes its profile names. Null = not switched on: nothing has a value then. Missing or failing = the style
+     * table is used, and the list says no worth.
+     */
+    profiles?: (householdId: string) => Promise<{
+      windows: ReadonlyArray<{ vintageId: string; from: number; until: number }>;
+      values: ReadonlyArray<KnownValue & { vintageId: string }>;
+      grapes: ReadonlyArray<{ vintageId: string; grapes: readonly string[] }>;
+    } | null>;
   },
 ) {
   const artFor = (wineIds: string[]) =>
@@ -547,8 +556,11 @@ export function createCellarService(
     };
   };
   /** The household's bottles, each with the AI's drinking window for its vintage when there is one. */
-  const inventoryRows = async (householdId: string): Promise<InventoryRow[]> => {
-    const [rows, known] = await Promise.all([repo.listInventory(householdId), windows()]);
+  const inventoryRows = async (
+    householdId: string,
+    known$: Promise<ReadonlyMap<string, { from: number; until: number }>> = windows(),
+  ): Promise<InventoryRow[]> => {
+    const [rows, known] = await Promise.all([repo.listInventory(householdId), known$]);
     const art = await artFor(rows.map((r) => r.wineId));
     return known.size === 0 && art.size === 0
       ? rows
@@ -566,9 +578,12 @@ export function createCellarService(
         }))
       : Promise.resolve({ vintages: new Map<string, Reservation>(), bottles: new Set<string>() });
   /** The household's bottles and the cards they make; both are needed to say what a card is worth. */
-  async function readInventory(id: string): Promise<{ rows: InventoryRow[]; view: CellarView }> {
+  async function readInventory(
+    id: string,
+    known$?: Promise<ReadonlyMap<string, { from: number; until: number }>>,
+  ): Promise<{ rows: InventoryRow[]; view: CellarView }> {
     const [rows, favorites, scores] = await Promise.all([
-      inventoryRows(id),
+      inventoryRows(id, known$),
       repo.listFavoriteWineIds(userId),
       repo.listScores(id),
     ]);
@@ -854,29 +869,54 @@ export function createCellarService(
      */
     async browse(): Promise<CellarView> {
       const { id, currency } = await household();
-      const [{ view, rows }, found, known] = await Promise.all([
-        readInventory(id),
-        foundBy ? foundBy(id).catch(() => null) : null,
-        values ? values(id).catch(() => null) : null,
+      // Neither may cost the list: without them it is searched by less, or says no worth. A failure is written down
+      // as an event and a code, never with a note or a wine in it (log.ts).
+      const failed = (event: string) => (e: unknown) => {
+        logError(event, e);
+        return undefined;
+      };
+      const known$ = profiles
+        ? profiles(id).catch(failed("cellar_list_profiles_failed"))
+        : undefined;
+      const [{ view, rows }, known] = await Promise.all([
+        readInventory(
+          id,
+          Promise.resolve(known$).then(
+            (k) => new Map(k?.windows.map((w) => [w.vintageId, { from: w.from, until: w.until }])),
+          ),
+        ),
+        known$,
       ]);
+      const named = new Map(known?.grapes.map((g) => [g.vintageId, g.grapes]));
+      const found = await foundBy?.(
+        id,
+        view.items.map((i) => ({
+          vintageId: i.vintageId,
+          wineId: i.wineId,
+          profileGrapes: named.get(i.vintageId) ?? [],
+        })),
+      ).catch(failed("cellar_list_search_words_failed"));
       const bottles = new Map<string, InventoryRow[]>();
       for (const r of rows) {
         const same = bottles.get(r.vintageId);
         if (same) same.push(r);
         else bottles.set(r.vintageId, [r]);
       }
-      const valueOf = new Map(known?.map((v) => [v.vintageId, v]));
+      const valueOf = new Map(known?.values.map((v) => [v.vintageId, v]));
       return {
         ...view,
         currency,
+        ...(found && Object.keys(found.grapeNames).length > 0
+          ? { grapeNames: found.grapeNames }
+          : {}),
         items: view.items.map((i) => {
-          const words = found?.get(i.vintageId);
+          const words = found?.wines.get(i.vintageId);
           return {
             ...i,
             ...(words?.grapes.length ? { grapes: words.grapes } : {}),
             ...(words?.notes.length ? { notes: words.notes } : {}),
-            // Without the values nothing is said: prices alone would pass for what the cellar is worth today.
-            ...(known
+            // Read, and perhaps nothing is known; not read, and nothing is said.
+            ...(known !== undefined
               ? {
                   worth: worthOf(
                     bottles.get(i.vintageId) ?? [],

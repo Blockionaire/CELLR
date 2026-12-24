@@ -15,6 +15,10 @@ export const SORTS = [
 ] as const;
 export type CellarSort = (typeof SORTS)[number];
 
+/** The orders this list can be put in: by worth only where the answer says a worth (worth.ts), known or not. */
+export const sortsFor = (items: readonly Pick<CellarItem, "worth">[]): readonly CellarSort[] =>
+  items.some((item) => item.worth) ? SORTS : SORTS.filter((sort) => sort !== "value");
+
 /** Vintages grouped the way people talk about them. */
 export const VINTAGE_BANDS = ["2020s", "2010s", "2000s", "older", "nv"] as const;
 export type VintageBand = (typeof VINTAGE_BANDS)[number];

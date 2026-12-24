@@ -2,83 +2,88 @@ import { STANDARD_BOTTLE_ML } from "./buying/offers";
 import { countsIn } from "./money";
 
 /**
- * WHAT BOTTLES ARE WORTH, for the value of a part of the cellar and for sorting by it. A bottle counts at what it is
- * worth now where that is known, else at what was paid for it, and never at a guess: what cannot be counted is
- * counted as such, so a screen can say what a total leaves out.
+ * WHAT BOTTLES ARE WORTH: the one rule behind every total of worth, in the cellar's list (the value of a selection,
+ * the order by worth) and in Insights, now and over time.
+ *
+ * - A looked-up value is what one 75 cl bottle sells for. A magnum is not worth two of those, nor a half bottle half
+ *   of one: it counts for 75 cl bottles only.
+ * - The household's own value is what they say one bottle of theirs is worth. It counts for all their bottles of that
+ *   vintage while those are of one size, whatever size; with several sizes it can only be meant for the 75 cl ones.
+ * - A price paid is never worth: what a bottle cost says what it cost.
+ * - What has no value is left out and counted, so that a screen can say what a total leaves out.
  */
 
-/** One bottle in the cellar, as far as its worth goes. */
+/** One bottle, as far as its worth goes. */
 export interface WorthBottle {
-  priceCents: number | null;
-  /** The currency the price was entered in; null or absent: the household's (money.ts). */
-  currency?: string | null;
   /** The bottle's size in ml; absent: a standard 75 cl bottle. */
-  formatMl?: number;
+  formatMl?: number | null | undefined;
 }
 
-/**
- * What one bottle of a vintage is worth now: a looked-up value or the AI's in the currency it was made in, always of
- * one 75 cl bottle; or the household's own, which has no currency of its own (it is the household's).
- */
+/** What one bottle of a vintage is worth now, where that is known. */
 export interface KnownValue {
   valueCents: number;
+  /** A looked-up value's: the currency it was made in. Null or absent: the household's own value, in its currency. */
   currency?: string | null;
 }
 
-export interface Worth {
+/** What a total of worth leaves out, in bottles. */
+export interface LeftOut {
+  /** No value is known that fits these. */
+  unknown: number;
+  /** Their value is only known in another currency than the household's; never converted (money.ts). */
+  otherCurrency: number;
+}
+
+export interface Worth extends LeftOut {
   /** The bottles that could be counted, added up; null when none could. */
   cents: number | null;
   /** How many bottles that is. */
   counted: number;
-  /** Of those: counted at the price paid, because no value of today is known for them. */
-  atPrice: number;
-  /** Left out: neither a value nor a price is known for these (a price of zero says nothing about worth). */
-  unknown: number;
-  /** Left out: only an amount in another currency than the household's is known. Never converted (money.ts). */
-  otherCurrency: number;
 }
 
-/**
- * What these bottles of one vintage are worth together, in the household's currency.
- *
- * A looked-up value is what one 75 cl bottle sells for, and a magnum is not worth two of those: it counts only for
- * 75 cl bottles. The household's own value is what they say one bottle is worth, so it counts for every bottle while
- * they are all of one size; with several sizes it can only be meant for the standard one. A bottle no value fits
- * counts at the price paid for that very bottle.
- */
+/** For each of these bottles of one vintage: whether the value of that vintage is a value of this very bottle. */
+export function valueFits(bottles: readonly WorthBottle[], own: boolean): boolean[] {
+  const sizes = bottles.map((b) => b.formatMl ?? STANDARD_BOTTLE_ML);
+  const oneSize = new Set(sizes).size === 1;
+  return sizes.map((ml) => ml === STANDARD_BOTTLE_ML || (own && oneSize));
+}
+
+/** What these bottles of one vintage are worth, one by one, in the household's currency; or why one is left out. */
+export function worthEach(
+  bottles: readonly WorthBottle[],
+  value: KnownValue | null | undefined,
+  household: string,
+): Array<number | keyof LeftOut> {
+  if (!value) return bottles.map(() => "unknown");
+  const counts = countsIn(household, value.currency);
+  return valueFits(bottles, (value.currency ?? null) === null).map((fits) =>
+    !fits ? "unknown" : counts ? value.valueCents : "otherCurrency",
+  );
+}
+
+/** What these bottles of one vintage are worth together. */
 export function worthOf(
   bottles: readonly WorthBottle[],
   value: KnownValue | null | undefined,
   household: string,
 ): Worth {
-  const sizeOf = (b: WorthBottle) => b.formatMl ?? STANDARD_BOTTLE_ML;
-  const oneSize = new Set(bottles.map(sizeOf)).size === 1;
-  const own = value != null && (value.currency ?? null) === null;
-  const worth: Worth = { cents: null, counted: 0, atPrice: 0, unknown: 0, otherCurrency: 0 };
-  for (const b of bottles) {
-    const fits = value != null && (sizeOf(b) === STANDARD_BOTTLE_ML || (own && oneSize));
-    const priced = b.priceCents !== null && b.priceCents > 0;
-    if (fits && countsIn(household, value.currency)) {
-      worth.cents = (worth.cents ?? 0) + value.valueCents;
+  const worth: Worth = { cents: null, counted: 0, unknown: 0, otherCurrency: 0 };
+  for (const each of worthEach(bottles, value, household)) {
+    if (typeof each === "number") {
+      worth.cents = (worth.cents ?? 0) + each;
       worth.counted += 1;
-    } else if (priced && countsIn(household, b.currency)) {
-      worth.cents = (worth.cents ?? 0) + b.priceCents!;
-      worth.counted += 1;
-      worth.atPrice += 1;
-    } else if (fits || priced) worth.otherCurrency += 1;
-    else worth.unknown += 1;
+    } else worth[each] += 1;
   }
   return worth;
 }
 
 /** Several vintages together. An item without one (an older server) says nothing: the sum is null then. */
 export function addWorth(worths: readonly (Worth | undefined)[]): Worth | null {
-  const sum: Worth = { cents: null, counted: 0, atPrice: 0, unknown: 0, otherCurrency: 0 };
+  const sum: Worth = { cents: null, counted: 0, unknown: 0, otherCurrency: 0 };
   for (const w of worths) {
     if (!w) return null;
     if (w.cents !== null) sum.cents = (sum.cents ?? 0) + w.cents;
     sum.counted += w.counted;
-    sum.atPrice += w.atPrice;
     sum.unknown += w.unknown;
     sum.otherCurrency += w.otherCurrency;
   }

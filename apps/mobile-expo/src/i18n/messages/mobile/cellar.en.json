@@ -88,10 +88,6 @@
   },
   "shown": {
     "cellar": "Value of your cellar",
-    "selection": "Value of this selection",
-    "atPrice": "{count, plural, one {# bottle counts} other {# bottles count}} at the price paid.",
-    "unknown": "{count, plural, one {# bottle} other {# bottles}} without a known value or price not included.",
-    "otherCurrency": "{count, plural, one {# bottle} other {# bottles}} in another currency not included.",
-    "noWorth": "Value not known"
+    "selection": "Value of this selection"
   }
 }

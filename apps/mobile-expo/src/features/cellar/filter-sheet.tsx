@@ -4,7 +4,7 @@ import {
   DRINK_FILTERS,
   facetsOf,
   NO_FILTERS,
-  SORTS,
+  sortsFor,
   VINTAGE_BANDS,
   WINE_TYPES,
   type CellarItem,
@@ -69,7 +69,7 @@ export function FilterSheet({
       title={t("title")}
     >
       <ChipGroup title={t("sortBy")}>
-        {SORTS.map((s) => (
+        {sortsFor(items).map((s) => (
           <Chip
             key={s}
             label={t(`sort.${s}`)}

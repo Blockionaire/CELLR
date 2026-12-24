@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   DomainError,
   normalizeText,
@@ -17,6 +17,7 @@ import {
   toDrinkSummary,
   toStorageView,
 } from "./service";
+import type { FoundBy } from "./found-by";
 import type { BottleAddAnswer, BottleAddOnce } from "./repository";
 import type {
   CellarRepository,
@@ -2330,36 +2331,53 @@ describe("the cellar's own list: what a search also looks in, and what each wine
     ];
     return createCellarService(repo, { userId: "me", ...options });
   };
-  const foundBy = async () =>
-    new Map([["v1", { grapes: ["Sangiovese"], notes: ["For our anniversary"] }]]);
-  const values = async () => [{ vintageId: "v1", valueCents: 12000, currency: "EUR" }];
+  const foundBy = vi.fn<(household: string, wines: unknown) => Promise<FoundBy>>(async () => ({
+    wines: new Map([["v1", { grapes: ["Sangiovese"], notes: ["For our anniversary"] }]]),
+    grapeNames: { Sangiovese: ["Brunello"] },
+  }));
+  const profiles = async () => ({
+    windows: [{ vintageId: "v1", from: 2030, until: 2040 }],
+    values: [{ vintageId: "v1", valueCents: 12000, currency: "EUR" }],
+    grapes: [{ vintageId: "v2", grapes: ["Merlot"] }],
+  });
 
   it("carries grapes, notes and a worth per wine, in the household's currency", async () => {
-    const view = await serviceWith({ foundBy, values }).browse();
+    const view = await serviceWith({ foundBy, profiles }).browse();
     expect(view.currency).toBe("EUR");
+    expect(view.grapeNames).toEqual({ Sangiovese: ["Brunello"] });
+    // the words are asked for the wines in the cellar only, with the grapes their profiles name
+    expect(foundBy).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.arrayContaining([
+        { vintageId: "v1", wineId: expect.any(String), profileGrapes: [] },
+        { vintageId: "v2", wineId: "w2", profileGrapes: ["Merlot"] },
+      ]),
+    );
     const [first, second] = ["v1", "v2"].map((id) => view.items.find((i) => i.vintageId === id)!);
     expect(first).toMatchObject({ grapes: ["Sangiovese"], notes: ["For our anniversary"] });
-    // the value is of a 75 cl bottle: the magnum counts at what it cost
-    expect(first!.worth).toEqual({
-      cents: 32000,
-      counted: 2,
-      atPrice: 1,
-      unknown: 0,
-      otherCurrency: 0,
-    });
+    // the AI's window comes from the same reading
+    expect(first!.drink).toMatchObject({ from: 2030, until: 2040 });
+    // the value is of a 75 cl bottle: the magnum is left out, whatever it cost
+    expect(first!.worth).toEqual({ cents: 12000, counted: 1, unknown: 1, otherCurrency: 0 });
     expect(second).not.toHaveProperty("notes");
     expect(second!.worth).toMatchObject({ cents: null, unknown: 1 });
   });
 
   it("the inventory the Sommelier reads never carries a note or a worth", async () => {
-    const view = await serviceWith({ foundBy, values }).inventory();
+    const view = await serviceWith({ foundBy, profiles }).inventory();
     expect(JSON.stringify(view)).not.toContain("anniversary");
     for (const item of view.items) expect(item).not.toHaveProperty("worth");
   });
 
-  it("the list still comes when either cannot be read, and then claims no worth from prices alone", async () => {
-    const fails = async () => Promise.reject(new Error("down"));
-    const view = await serviceWith({ foundBy: fails, values: fails }).browse();
+  it("the list still comes when either cannot be read; that is written down without what it was about", async () => {
+    const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const fails = async () => Promise.reject(new Error("For our anniversary"));
+    const view = await serviceWith({ foundBy: fails, profiles: fails }).browse();
+    const lines = said.mock.calls.map(String).join();
+    said.mockRestore();
+    expect(lines).toContain("cellar_list_search_words_failed");
+    expect(lines).toContain("cellar_list_profiles_failed");
+    expect(lines).not.toContain("anniversary");
     expect(view.items).toHaveLength(2);
     for (const item of view.items) {
       expect(item).not.toHaveProperty("worth");
