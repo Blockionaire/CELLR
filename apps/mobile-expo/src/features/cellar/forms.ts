@@ -113,6 +113,12 @@ export function stepStars(
 export const SLIDE_START = 10;
 export const SLIDE_SLANT = 8;
 
+/**
+ * A slide that starts on the bottle above the stars (it is larger, and where a thumb scrolls the sheet): only once it
+ * went this far sideways, still less than `SLIDE_SLANT` up or down, so a scroll begun there never changes a score.
+ */
+export const BOTTLE_SLIDE_START = 20;
+
 /** What a slide leaves: where the finger let go, or, when something else took the touch, what it was before. */
 export const slideEnd = (
   before: number | null,
