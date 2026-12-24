@@ -28,7 +28,7 @@ export class SafetyNotReadyError extends Error {
  */
 export class ReportRefusedError extends ApiError {}
 
-/** The route is not there: the web's 404 page has no error body, which the client words as INTERNAL (client.ts). */
+/** The route is not there: a 404 page or the hosting platform's own 404, both INTERNAL to the client (client.ts). */
 const noRoute = (error: ApiError) => error.code === "INTERNAL" && error.status === 404;
 
 const refusal = (error: unknown): unknown =>

@@ -16,7 +16,10 @@ const MODULE_FOLDERS = ["ImagePicker", "ImageManipulator"] as const;
 /** Where "Download my data" writes its one file (device/export-file.ts): swept with the photo folders. */
 export const EXPORT_FOLDER = "DataExport";
 
-const SWEPT_FOLDERS = [...MODULE_FOLDERS, EXPORT_FOLDER];
+/** Where a chosen backup of the old app lies while it is read (device/backup-file.ts): swept with them too. */
+export const BACKUP_FOLDER = "BackupImport";
+
+const SWEPT_FOLDERS = [...MODULE_FOLDERS, EXPORT_FOLDER, BACKUP_FOLDER];
 
 /** A photo file's name, as the picker and the manipulator write them (JPEG, PNG, HEIC). */
 export const isLoosePhoto = (name: string): boolean => /\.(jpe?g|png|heic|heif)$/i.test(name);

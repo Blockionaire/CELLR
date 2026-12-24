@@ -726,6 +726,43 @@ My ratings; the taste profile leads to the ratings and back.
 - **Left out**: "Not buying it? Save to wishlist" after a scan (the scanner's files were being changed elsewhere), a
   scan button in the wishlist's add flow, and ways in from the Cellar tab.
 
+### Bringing the old Wijnkelder app's cellar over
+
+`/import`, from Profile → Your data and from an empty cellar (`features/import`): the web's importer on the iPhone, with
+the domain's own parser, on the web's route (`POST /api/v1/import/wijnkelder`).
+
+- **The file.** The old app is a web page on the home screen; its backup is a `.json` file that the person saves to the
+  Files app (the four steps on the first screen). It is chosen with expo-file-system's file picker, so there is no new
+  module. iOS gives the app a copy: it is moved to `<caches>/BackupImport`, a folder every wipe and every start empties,
+  read, and deleted at once, whatever comes of it. It is read a megabyte at a time and the label photos, most of its
+  size, are left out while they pass (`features/import/read.ts`), so no more than the backup without its photos is ever
+  in memory; after each megabyte the screen gets its turn. A file above 150 MB is not read; a slimmed backup above 3.5 MB (bytes, not characters; the web's limit too)
+  is not sent. That a backup is being read is kept in the same Keychain item as below: when iOS ended the app meanwhile,
+  the next visit says so. A picker that fails says so; only closing it is silent. **Not proven**: the time and memory
+  a large file takes on a real iPhone.
+- **Nothing is written before the confirm.** A dry run on the server gives the review: the counts, what was understood
+  only partly, what is left out, the scale of the old scores. The app also says what the old app has and CELLR does not
+  take: label photos, the wishlist, own drinking dates and values.
+- **Never twice without asking.** The server adds everything again for every import (register: R-IMP-1). So the app sends
+  once and never resends (only a refused token is renewed and the request sent again, as everywhere); compares the
+  backup with `GET /cellar` before the review and again right before the send, with `GET /me` before and after each
+  look, so that it is never another household's cellar; and remembers in a Keychain item
+  (`cellr.imports.<environment>`: person, household, a fingerprint, when it was sent, for how long the server may be
+  busy with it, whether an answer came) which files this phone sent. Anything found has to be ticked first.
+- **A lost answer** leads to a step without a second try: "Look in my cellar". It concludes nothing while the
+  server may still be working on it: until 75 s after the phone gave up (not after it began: a wait for a token, a
+  renewal and the upload come first), as the route may run for 60. The server can still take everything back until
+  then, so all bottles there is "look again in two minutes". After it: all there is done; a part, or opened bottles that
+  stand in the cellar as full, is said so and never offered again; only empty new places is said so and has to be ticked;
+  nothing at all may be tried again. An import may take 65 seconds here. A lost answer is also every answer that is not
+  in our server's own words: the hosting platform cuts a function off with a 504 in our own error shape, and the client
+  makes INTERNAL, "may have happened", of anything that is not (`ownErrorOf` in the domain; so for every write). The
+  time is counted on a clock that cannot be set (`features/import/marks.ts`): the phone's own is only used for a mark of
+  an earlier launch, and when it stands before the mark the whole time is waited again. Set ahead between two launches
+  it ends that wait early; the question before a second send stays.
+- **It belongs to one person and household**: a switch or sign-out starts the screen again, the household is named in the
+  request (R-NAT-7), and what comes back for the one before is dropped.
+
 ### AI consent (WP3)
 
 Stacked on the server's consent (PRs #276 and #294, `packages/domain/src/ai-consent.ts`). Only the purpose `wine`:
@@ -1433,6 +1470,23 @@ and account B in another household. Once in English and once in Dutch, once in l
 9. **VoiceOver and text size.** On Insights every row reads its figures; on the value line, swipe up and down goes
    through the months. At the largest text size nothing is cut off.
 10. **Nothing left behind.** Sign out, sign in as B: none of A's wishes, ratings, answers or figures.
+
+### Device test: Bringing the old app's cellar over
+
+Not done yet. With a test household and an invented backup, never someone's real one:
+
+1. In the old app on the home screen: Instellingen → Back-up → "Back-up opslaan". Note exactly what iOS shows, how the
+   file gets into the Files app, and whether the old app can be used again after that. Correct the steps on the import
+   screen (`mobile.import.step*`) where they differ.
+2. Profile → Your data → "Bring your cellar over". The picker shows the file; closing it changes nothing.
+3. Choose a photo saved as a file, a text file, another `.json`: each says what is wrong.
+4. Choose the backup, then one with label photos near the limit (140 to 150 MB): it is read without the app closing,
+   the spinner keeps turning and **Back** answers meanwhile. Note how long it takes. One above 150 MB says that it is
+   too large.
+5. The review matches the old app's numbers. Change the score scale. Confirm: the cellar, places and History are filled.
+6. The same file again: it says so and asks for the tick.
+7. Airplane mode right after the confirm: "We didn't hear back"; "Look in my cellar" tells what happened.
+8. VoiceOver and the largest text size on every step.
 
 ### Device test: AI consent (WP3)
 

@@ -2,10 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   detectScoreScale,
   ImportRequestSchema,
+  MAX_SLIM_BACKUP_BYTES,
   parseWijnkelderBackup,
   planWijnkelderImport,
+  slimBackupTooBig,
   slimWijnkelderBackup,
   toHalfStars,
+  utf8Bytes,
   type WijnkelderBackup,
 } from "./wijnkelder-import";
 
@@ -372,5 +375,19 @@ describe("racks big enough for what is in them", () => {
     );
     expect(plan.units[0]).toMatchObject({ rows: 30, cols: 30 });
     expect(plan.report.counts.unplaced).toBe(100);
+  });
+});
+
+describe("the size of what is sent", () => {
+  it("is counted in bytes, as the server and the hosting platform count it", () => {
+    for (const text of ["", "plain", "Château €12 🍷", "é".repeat(500), "漢字"])
+      expect(utf8Bytes(text)).toBe(new TextEncoder().encode(text).length);
+  });
+
+  it("a backup of accents that fits by its characters is still too big by its bytes", () => {
+    const of = (letter: string) =>
+      backup({ flessen: [fles({ notitie: letter.repeat(MAX_SLIM_BACKUP_BYTES * 0.6) })] });
+    expect(slimBackupTooBig(of("e"))).toBe(false);
+    expect(slimBackupTooBig(of("é"))).toBe(true);
   });
 });
