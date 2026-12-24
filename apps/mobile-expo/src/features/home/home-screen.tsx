@@ -719,7 +719,7 @@ function OpenedRow({
           {when}
         </Text>
         {entry.myScore !== null ? (
-          <Stars score={entry.myScore} size={14} />
+          <Stars score={entry.myScore} size={14} withNumber />
         ) : rate ? (
           <Text tone="accent" variant="small" weight="medium">
             {rate}

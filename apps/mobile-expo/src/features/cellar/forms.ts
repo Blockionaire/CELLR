@@ -1,5 +1,7 @@
 import {
   SaveTastingSchema,
+  scoreOfStars,
+  starsOf,
   UpdateWineSchema,
   VintageYearSchema,
   type Descriptor,
@@ -72,20 +74,63 @@ export function correctedYear(
 // ---- How was it? -----------------------------------------------------------------------------------
 
 /**
- * Stars as the app sets them: whole and half stars (a score of 1..10, stars × 2), which the domain's score takes
- * (any tenth of a star is valid). Tapping a star gives that many; tapping the star that is already full takes half a
- * star off it. VoiceOver changes it in half stars (`stepStars`).
+ * Stars as the app sets them, as the web's StarsInput (apps/web/src/ui/stars.tsx): a score of 1..10 (stars × 2) to a
+ * tenth of a star, which the domain's ScoreSchema takes. Sliding a finger across the stars sets 1.0 to 5.0 in tenths
+ * (`scoreAtX`); tapping a star gives that many whole stars, and tapping the star that is already full takes half a
+ * star off it; the − and + buttons and VoiceOver change it a tenth at a time (`stepStars(…, "tenth")`).
  */
 export function tapStar(score: number | null, star: number): number {
   const stars = score === null ? 0 : score / 2;
   return stars === star ? star * 2 - 1 : star * 2;
 }
 
-/** Half a star up or down, from 0.5 to 5; below half a star is no rating. */
-export function stepStars(score: number | null, direction: 1 | -1): number | null {
-  const halves = score === null ? 0 : Math.round(score);
-  const next = Math.min(10, Math.max(0, halves + direction));
-  return next === 0 ? null : next;
+/**
+ * Half a star (the default) or a tenth of a star up or down, at most five. By halves the lowest is half a star; by
+ * tenths it is one star, as the web's slider, so a step up from none or from an older half-star rating gives 1.0. A
+ * step down from the lowest is no rating.
+ */
+export function stepStars(
+  score: number | null,
+  direction: 1 | -1,
+  by: "half" | "tenth" = "half",
+): number | null {
+  if (by === "half") {
+    const halves = score === null ? 0 : Math.round(score);
+    const next = Math.min(10, Math.max(0, halves + direction));
+    return next === 0 ? null : next;
+  }
+  if (score === null) return direction > 0 ? scoreOfStars(1) : null;
+  const next = Math.min(5, Math.round((starsOf(score) + direction / 10) * 10) / 10);
+  if (next >= 1) return scoreOfStars(next);
+  return direction > 0 ? scoreOfStars(1) : null;
+}
+
+/** The gap between two stars of the slider, in points. */
+export const STAR_GAP = 6;
+
+/**
+ * The score under a finger `x` points from the left edge of a row of five stars of `size` points, `STAR_GAP` apart:
+ * across the stars, gaps included, snapped to a tenth of a star, at least 1.0 (the web's `scoreAt`).
+ */
+export function scoreAtX(x: number, size: number, gap = STAR_GAP): number {
+  const unit = size + gap;
+  const i = Math.max(0, Math.floor(x / unit));
+  const stars = Math.min(5, i + Math.min(1, Math.max(0, (x - i * unit) / size)));
+  return scoreOfStars(Math.max(1, Math.round(stars * 10) / 10));
+}
+
+/** Which star (1..5) a tap `x` points from the row's left edge lands on. */
+export function starAtX(x: number, size: number, gap = STAR_GAP): number {
+  return Math.min(5, Math.max(1, Math.floor(Math.max(0, x) / (size + gap)) + 1));
+}
+
+/**
+ * What the phone feels when the stars change from `before` to `after`: nothing when they stay, a firm tap on a whole
+ * star, a light tick on every other tenth.
+ */
+export function starFeel(before: number | null, after: number | null): "none" | "tick" | "whole" {
+  if (before === after || after === null) return "none";
+  return Number.isInteger(starsOf(after)) ? "whole" : "tick";
 }
 
 export interface TastingForm {

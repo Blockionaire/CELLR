@@ -1030,7 +1030,7 @@ function TastingItem({
             <Text variant="small" weight="medium">
               {who}
             </Text>
-            {tasting.score !== null ? <Stars score={tasting.score} size={14} /> : null}
+            {tasting.score !== null ? <Stars score={tasting.score} size={14} withNumber /> : null}
           </View>
           <Text tone="ink2" variant="caption">
             {formatDay(tasting.tastedAt, locale)}

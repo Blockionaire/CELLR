@@ -13,7 +13,7 @@
   "favoriteMark": "Favourite",
   "photoAlt": "The label of {wine}",
   "worth": "Worth now",
-  "starsHint": "Tap a star. Tap it again for half a star.",
+  "starsHint": "Swipe up or down to change it by a tenth of a star.",
   "noStars": "No stars",
   "words": "{count, plural, =0 {No words chosen} one {# word chosen} other {# words chosen}}",
   "ai": {
