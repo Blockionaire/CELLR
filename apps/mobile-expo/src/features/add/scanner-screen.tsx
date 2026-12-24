@@ -6,7 +6,13 @@ import { Alert, Linking, ScrollView, StyleSheet, Switch, View } from "react-nati
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocale } from "use-intl";
 import type { WriteFaults } from "../../api/faults";
-import { leaveWhenGone, uncertain, type PhotoSource, type StartResult } from "../../scan/flow";
+import {
+  leaveWhenGone,
+  placeOpen,
+  uncertain,
+  type PhotoSource,
+  type StartResult,
+} from "../../scan/flow";
 import type { ScanDraft } from "../../scan/store";
 import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";
@@ -31,9 +37,9 @@ import { useWineConsent } from "../consent/hooks";
 import type { Runtime } from "../../runtime";
 
 /**
- * SCAN A LABEL, SAVE ONE BOTTLE, PLACE IT (WP5; the proof's flow, unchanged in what it does: scan/flow.ts). The
- * steps and their failures live in scan/flow.ts and scan/review.ts; this screen shows the draft and passes taps on.
- * One bottle per scan: its key, its lost answers and its cancelled uploads are the flow's. Only reachable while
+ * SCAN A LABEL, SAY HOW MANY AND WHERE, SAVE THEM (WP5, and V1-GAPS item 2: scan/flow.ts). The steps and their
+ * failures live in scan/flow.ts and scan/review.ts; this screen shows the draft and passes taps on. One add per scan:
+ * its key, its lost answers and its cancelled uploads are the flow's. Only reachable while
  * signed in with a household (the layout's guard), and keyed by person and household.
  */
 export function ScannerScreen() {
@@ -296,15 +302,9 @@ function Draft(props: {
         onAnother={props.onAnother}
         onCellar={props.onCellar}
         onClose={props.onClose}
+        // where they went, from the server's answer: the spot only for one bottle, and honestly how many got no place
         saved={draft.saved}
         t={t}
-        where={
-          draft.placed
-            ? t("addBottle.placedAll", {
-                place: `${draft.placed.label} · ${t("vintage.spot", { row: draft.placed.spot.row, col: draft.placed.spot.col })}`,
-              })
-            : t("addBottle.placedNone")
-        }
       />
     );
 
@@ -367,6 +367,7 @@ function Draft(props: {
               <CountPriceDate
                 currency={scope.household?.currency ?? "EUR"}
                 details={details}
+                disabled={!placeOpen(draft)}
                 onChange={(next) => {
                   setDetails(next);
                   setProblem(null);
@@ -494,7 +495,9 @@ function SpotChoice({
         </Text>
       )}
       <PlacePicker
-        disabled={draft.busy !== null || uncertain(draft)}
+        // locked once a save may have gone through (it is sent again as it was); a spot taken (409) is certain:
+        // nothing was added, so another place may be chosen
+        disabled={!placeOpen(draft)}
         notPlaced={{
           onPick: () => onPlace(null),
           label: t("addBottle.notPlaced"),

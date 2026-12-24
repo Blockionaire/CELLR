@@ -40,17 +40,21 @@ import type { WineChoice } from "./store";
  *   with its own uuid (`sessionItem`). The server refuses a household that may not scan a batch (FORBIDDEN): the
  *   batch then stops and says so. A batch that ended meanwhile (NOT_FOUND) is replaced once, for the same photo.
  * - An answer lost on the way (no answer, a server error) is never paid for twice: the photo is not read again.
- *   Its answer is asked from the batch instead (`check`, `GET /scan-sessions/:id/items`, free). The server never
- *   having seen the photo is the one case where it may be read again, and then only by a tap. The batch stops at a
- *   lost answer, so a connection that drops cannot put every photo in that state.
+ *   Its answer is asked from the server's batch it was sent in (`check`, `GET /scan-sessions/:id/items`, free), also
+ *   when a new batch was started since. The server never having seen the photo is the one case where it may be read
+ *   again, and then only by a tap, and only once a second look, a while after the answer was lost, still does not
+ *   find it (a first look may come before the server noted the photo). The batch stops at a lost answer, so a
+ *   connection that drops cannot put every photo in that state.
  * - The household's hourly scan allowance or the platform's AI budget (an unread answer, reason limit or budget,
- *   which the server gives back without counting it) stops the batch: the photos still waiting are kept, and go on
+ *   which the server gives back without counting it), or a 429 that may pass (`retryable`, with or without a time),
+ *   stops the batch: the photos still waiting are kept, and go on
  *   when the person taps (`resume`). So does a missing consent.
  * - A full photo is deleted as soon as it cannot be read again; the small copy stays for the list.
  *
  * SAVING (`save`)
  * - Every photo is one add with one idempotency key, made with the photo and never changed (the same uuid as its
- *   `sessionItem`): how many bottles of it (1 unless the person says more, up to MAX_BOTTLES_PER_ADD), their price and
+ *   `sessionItem`). Once a save of it may have gone through, it is sent again exactly as it was (`sent`: its wine,
+ *   year, count, price, date and place), whatever happened to the photo it followed. Each add: how many bottles of it (1 unless the person says more, up to MAX_BOTTLES_PER_ADD), their price and
  *   purchase date, as add by hand has them (features/add/manual.ts). A retry sends the same key, so a lost answer
  *   never adds bottles twice (`POST /bottles`, add_bottles_once). A new wine is created first, once, and reused.
  * - The same wine twice becomes a count when the person says so (`merge`): the photo then follows the other photo's
@@ -90,6 +94,10 @@ export interface BatchItem {
   n: number;
   /** The upload copy, while the photo may still be read; null once it was deleted. */
   photo: LocalPhoto | null;
+  /** The server's batch this photo was last sent in: a lost answer is asked there. Null: not sent in one. */
+  sentIn: string | null;
+  /** When its answer was lost (the clock's ms), for the second look (`check`). */
+  lostAt: number | null;
   /** The small copy, for the list. */
   thumbUri: string | null;
   read: ReadState;
@@ -112,6 +120,11 @@ export interface BatchItem {
   priceCents: number | null;
   /** A calendar day (YYYY-MM-DD), or null. */
   purchasedAt: string | null;
+  /**
+   * The count, price or date is being typed and does not read yet (features/add/details.ts): the photo is not saved
+   * until it does, so nothing is saved with values the person is still changing.
+   */
+  detailsHeld: boolean;
   /** The key of the earlier photo whose wine and year this one follows ("the same wine twice"). */
   mergedInto: string | null;
   /** Left out by the person: not saved. */
@@ -123,7 +136,19 @@ export interface BatchItem {
   saveAttempts: number;
   /** A save of it was sent and its answer lost: it may be in the cellar. Frozen until a retry tells. */
   mayHaveSaved: boolean;
+  /** What the last save of it sent: sent again unchanged while that save may have gone through. */
+  sent: SentAdd | null;
   saveError: unknown;
+}
+
+/** The add a save of a photo sent (with its key and its photo's image). */
+export interface SentAdd {
+  wineId: string;
+  year: number | null;
+  quantity: number;
+  priceCents: number | null;
+  purchasedAt: string | null;
+  locationId: string | null;
 }
 
 /** Why the batch sends no more photos until the person taps. */
@@ -251,9 +276,13 @@ export const editable = (item: BatchItem): boolean =>
 function final(error: unknown): boolean {
   if (!(error instanceof ApiError)) return false;
   if (error.code === "CONFLICT" || error.code === "VALIDATION") return true;
-  // this photo was read too often in this batch; an hourly limit says when (and pauses instead)
-  return error.code === "RATE_LIMITED" && error.retryAfterSeconds === null;
+  // this photo was read too often in this batch (a plain 429); a limit that may pass pauses the batch instead
+  return error.code === "RATE_LIMITED" && !pauses(error);
 }
+
+/** A 429 that passes with time (the allowance, a busy database): the batch waits, the photo is kept. */
+const pauses = (error: ApiError): boolean =>
+  error.code === "RATE_LIMITED" && (error.retryable || error.retryAfterSeconds !== null);
 
 /** A reading the person may ask for again (it may be paid): never after a lost answer. */
 export function canReadAgain(item: BatchItem): boolean {
@@ -276,8 +305,10 @@ const keepsPhoto = (item: BatchItem): boolean =>
 
 /** A photo that `save` adds: read, a wine chosen (its own or the one it follows), and not saved yet. */
 export function savable(batch: Batch, item: BatchItem): boolean {
-  if (item.dropped || item.saved || item.saving || item.read !== "read" || !item.result)
-    return false;
+  if (item.saved || item.saving) return false;
+  // may be in the cellar: sent again as it was, whatever became of the photo it followed
+  if (item.mayHaveSaved && item.sent) return true;
+  if (item.dropped || item.detailsHeld || item.read !== "read" || !item.result) return false;
   const into = target(batch, item);
   if (item.mergedInto && (!into || into.dropped)) return false;
   const wine = effective(batch, item);
@@ -403,6 +434,11 @@ export interface BatchFlow {
     key: string,
     details: { quantity: number; priceCents: number | null; purchasedAt: string | null },
   ): void;
+  /**
+   * The count, price or date on screen does not read (yet): `held` keeps the photo out of `save` until `setDetails`
+   * gives values that do, or the editor closes (`held` false: the last values that read stay).
+   */
+  holdDetails(key: string, held: boolean): void;
   /** Counts this photo with the earlier photo of the same wine (`sameWineAs`). */
   merge(key: string): void;
   unmerge(key: string): void;
@@ -452,6 +488,12 @@ class BatchUnreachedError extends Error {
   }
 }
 
+/**
+ * How long after a lost answer the server's batch must still not know a photo before it counts as never received: a
+ * look sooner may come before the server noted it.
+ */
+export const SETTLE_MS = 15_000;
+
 /** A save whose answer was not a refusal (no answer, a server error): it may have gone through. */
 const saveMayHaveReached = (error: unknown): boolean =>
   !(error instanceof ApiError && error.status !== null && error.status < 500);
@@ -477,9 +519,12 @@ export function createBatchFlow(deps: {
   changed?: (userId: string) => void;
   /** The clock (ms), for when the allowance lets the batch go on. */
   now?: () => number;
+  /** Runs `run` in `ms` (the second look at a lost answer). */
+  later?: (run: () => void, ms: number) => void;
 }): BatchFlow {
   const { api, store, camera, files, newKey, currentUser } = deps;
   const now = deps.now ?? (() => Date.now());
+  const later = deps.later ?? ((run: () => void, ms: number) => void setTimeout(run, ms));
   let nextId = 1;
   /** Moved on whenever a batch ends: a photo still being taken for it is thrown away. */
   let epoch = 0;
@@ -494,10 +539,12 @@ export function createBatchFlow(deps: {
   };
 
   async function dropBatch(batch: Batch) {
-    if (store.get()?.id !== batch.id) return;
+    // the batch as it is now, not as a step saw it: photos taken since are its too, and their files go with it
+    const current = store.get();
+    if (current?.id !== batch.id) return;
     epoch += 1;
     store.set(null);
-    for (const item of batch.items) await files.forget(urisOf(item));
+    for (const item of current.items) await files.forget(urisOf(item));
   }
 
   /** After every wait: a batch ended or dropped meanwhile does nothing more, nor one of another household. */
@@ -610,8 +657,10 @@ export function createBatchFlow(deps: {
       const sessionId = await ensureSession(batch);
       const photo = itemOf(batch, key)?.photo;
       if (!photo) throw new BatchGoneError();
-      const send = (id: string | null) =>
-        scanLabel(api, photo, (uri) => files.read(uri), {
+      const send = (id: string | null) => {
+        // where its answer is asked if it is lost (also after the batch was replaced)
+        patch(batch, key, { sentIn: id });
+        return scanLabel(api, photo, (uri) => files.read(uri), {
           session: id ? { sessionId: id, sessionItem: key } : null,
           ...meantFor(batch),
           beforeSend: () => {
@@ -621,6 +670,7 @@ export function createBatchFlow(deps: {
               throw new WithdrawnMeanwhileError();
           },
         });
+      };
       let result: ScanResult;
       try {
         result = await send(sessionId);
@@ -648,17 +698,15 @@ export function createBatchFlow(deps: {
       } else if (readMayHaveReached(error)) {
         // Sent, perhaps read and paid for: never read again. Its answer is asked from the batch instead, and the
         // batch waits for the person (a connection that dropped would otherwise reach every photo the same way).
-        patch(batch, key, { read: "lost", readError: error });
+        patch(batch, key, { read: "lost", readError: error, lostAt: now() });
         patchBatch(batch, { stop: { reason: "unreached" } });
         void check(key);
-      } else if (
-        error instanceof ApiError &&
-        error.code === "RATE_LIMITED" &&
-        error.retryAfterSeconds !== null
-      ) {
+      } else if (error instanceof ApiError && pauses(error)) {
+        // the photo waits with the others; a 429 without a time goes on when the person taps
+        const wait = error.retryAfterSeconds;
         patch(batch, key, { read: "paused", readError: error });
         patchBatch(batch, {
-          stop: { reason: "limit", until: now() + error.retryAfterSeconds * 1000 },
+          stop: { reason: "limit", until: wait === null ? null : now() + wait * 1000 },
         });
       } else {
         patch(batch, key, { read: "failed", readError: error });
@@ -688,18 +736,25 @@ export function createBatchFlow(deps: {
   async function check(key: string) {
     const batch = store.get();
     const item = batch?.items.find((i) => i.key === key);
-    if (!batch || !item || item.read !== "lost" || !batch.sessionId) return;
+    // asked in the batch it was sent in: a batch started since does not know it
+    if (!batch || !item || item.read !== "lost" || !item.sentIn) return;
     try {
-      const answer = await fetchSessionItems(api, batch.sessionId, requestFor(batch));
+      const answer = await fetchSessionItems(api, item.sentIn, requestFor(batch));
       ensure(batch);
-      if (itemOf(batch, key)?.read !== "lost") return;
+      const latest = itemOf(batch, key);
+      if (latest?.read !== "lost") return;
       const known = answer.items.find((i) => i.item === key);
       if (known?.result) return apply(batch, key, known.result);
-      // The server never took this photo, and nothing is still on its way: it was not read. It may be read again,
-      // by a tap (`readAgain`).
-      if (!known && answer.pending === 0)
-        patch(batch, key, { read: "failed", readError: itemOf(batch, key)?.readError ?? null });
+      if (!known && answer.pending === 0) {
+        // The server does not know the photo, and nothing is on its way. A look right after the loss may come before
+        // the server noted it: only a look a while later counts, and one is made by itself.
+        const waited = now() - (latest.lostAt ?? now());
+        if (waited < SETTLE_MS) return later(() => void check(key), SETTLE_MS - waited);
+        // It was not read: it may be read again, by a tap (`readAgain`).
+        patch(batch, key, { read: "failed", readError: latest.readError ?? null });
+      }
       // Otherwise its answer may still come (`pending`), or it was read and its answer not kept: it stays lost.
+      // So does a photo whose batch the server no longer answers for (an error below): never read twice.
     } catch (error) {
       if (error instanceof PersonChangedError) return dropBatch(batch);
       // Unreachable, or the batch is gone: the answer cannot be asked now; the item stays as it is.
@@ -771,6 +826,8 @@ export function createBatchFlow(deps: {
         key: newKey(),
         n: latest.counter + 1,
         photo,
+        sentIn: null,
+        lostAt: null,
         thumbUri: photo.thumbUri,
         read: "waiting",
         result: null,
@@ -783,6 +840,7 @@ export function createBatchFlow(deps: {
         quantity: 1,
         priceCents: null,
         purchasedAt: null,
+        detailsHeld: false,
         mergedInto: null,
         dropped: false,
         wineId: null,
@@ -790,6 +848,7 @@ export function createBatchFlow(deps: {
         saved: null,
         saveAttempts: 0,
         mayHaveSaved: false,
+        sent: null,
         saveError: null,
       };
       store.update(latest.id, (b) => ({ ...b, counter: item.n, items: [...b.items, item] }));
@@ -860,9 +919,17 @@ export function createBatchFlow(deps: {
               quantity: details.quantity,
               priceCents: details.priceCents,
               purchasedAt: details.purchasedAt,
+              detailsHeld: false,
             }
           : null,
       );
+    },
+
+    holdDetails(key, held) {
+      const batch = store.get();
+      const item = batch?.items.find((i) => i.key === key);
+      if (!batch || !item || !editable(item) || item.detailsHeld === held) return;
+      patch(batch, key, { detailsHeld: held });
     },
 
     merge(key) {
@@ -924,28 +991,38 @@ export function createBatchFlow(deps: {
           if (current?.id !== batch.id) break;
           const item = current.items.find((i) => i.key === key);
           if (!item || !savable(current, item)) continue;
+          // a save that may have gone through is sent again exactly as it was
+          const frozen = item.mayHaveSaved ? item.sent : null;
           const { choice, year, wineId: known } = effective(current, item);
           patch(batch, key, { saving: true, saveAttempts: item.saveAttempts + 1, saveError: null });
           let sent = false;
           try {
-            const wineId =
-              known ??
-              (choice!.kind === "existing"
-                ? choice!.wine.id
-                : (await createWine(api, choice!.wine, requestFor(batch))).id);
-            ensure(batch);
-            patch(batch, key, { wineId });
+            let body: SentAdd;
+            if (frozen) body = frozen;
+            else {
+              const wineId =
+                known ??
+                (choice!.kind === "existing"
+                  ? choice!.wine.id
+                  : (await createWine(api, choice!.wine, requestFor(batch))).id);
+              ensure(batch);
+              body = {
+                wineId,
+                year,
+                quantity: item.quantity,
+                priceCents: item.priceCents,
+                purchasedAt: item.purchasedAt,
+                locationId: current.place?.locationId ?? null,
+              };
+            }
+            const wineId = body.wineId;
+            patch(batch, key, { wineId, sent: body });
             sent = true;
             const result = await addBottles(
               api,
               {
-                wineId,
-                year,
-                quantity: item.quantity,
-                locationId: current.place?.locationId ?? null,
+                ...body,
                 slot: null,
-                priceCents: item.priceCents,
-                purchasedAt: item.purchasedAt,
                 imageId: item.result!.image.id,
                 idempotencyKey: item.key,
               },

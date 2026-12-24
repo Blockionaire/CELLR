@@ -46,8 +46,8 @@
     "checkAnswer": "Ask for the answer again",
     "goOn": "Go on"
   },
-  "lostBody": "The photo was sent, but its answer didn't arrive. It isn't sent again, so it is never read twice: {app} asks for its answer instead. You can also leave it out.",
-  "lostNoBatch": "The photo was sent, but its answer didn't arrive. It isn't sent again, so it is never read twice. Leave it out and add this bottle by hand, or scan it on its own.",
+  "lostBody": "The photo may have been sent, but no answer came back. It isn't sent again, so it is never read or paid for twice: {app} asks for its answer instead, by itself and when you tap the button below. If no answer ever comes, leave the photo out and add this bottle by hand, or scan it on its own.",
+  "lostNoBatch": "The photo may have been sent, but no answer came back. It isn't sent again, so it is never read twice. Leave it out and add this bottle by hand, or scan it on its own.",
   "stop": {
     "limit": "Your household's hourly limit for reading labels is reached. The photos still waiting stay here.",
     "limitUntil": "Your household's hourly limit for reading labels is reached. The photos still waiting stay here; you can go on after {time}.",
@@ -63,6 +63,7 @@
   "saveAgain": "Try again",
   "saveNote": "Photos that are not read or have no wine yet are not added; they stay in the list.",
   "waitReading": "Wait until the photos are read.",
+  "heldNote": "Finish the number of bottles, price or date of photo {n} first.",
   "retryNote": "Trying again can't add a bottle twice.",
   "unsureBody": "No answer came back, so these bottles may already be in your cellar. Trying again can't add them twice.",
   "summary": {

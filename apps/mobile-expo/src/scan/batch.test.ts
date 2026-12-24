@@ -18,7 +18,9 @@ import {
   createBatchFlow,
   createBatchStore,
   sameWineAs,
+  savable,
   sessionSummaryOf,
+  SETTLE_MS,
   stateOf,
   summaryOf,
   type Batch,
@@ -200,6 +202,8 @@ function setup(options: { consent?: AiConsentGate } = {}) {
   let user: string | null = "user-a";
   let active: string | null | undefined = HOME;
   let clock = 1_000_000;
+  /** What the flow asked to run later (the second look at a lost answer), by the test's clock. */
+  let timers: { run: () => void; at: number }[] = [];
   const changed = vi.fn();
   const store = createBatchStore();
   const flow = createBatchFlow({
@@ -212,6 +216,7 @@ function setup(options: { consent?: AiConsentGate } = {}) {
     currentHousehold: () => active,
     changed,
     now: () => clock,
+    later: (run, ms) => void timers.push({ run, at: clock + ms }),
     ...(options.consent ? { consent: options.consent } : {}),
   });
   flow.begin("user-a");
@@ -234,6 +239,14 @@ function setup(options: { consent?: AiConsentGate } = {}) {
     signOut: () => (user = null),
     switchTo: (household: string) => (active = household),
     tick: (ms: number) => (clock += ms),
+    /** Lets `ms` pass: what was due runs, and is let run to its end. */
+    wait: async (ms: number) => {
+      clock += ms;
+      const due = timers.filter((x) => x.at <= clock);
+      timers = timers.filter((x) => x.at > clock);
+      for (const x of due) x.run();
+      await flush();
+    },
   };
 }
 
@@ -327,6 +340,26 @@ describe("reading photos one after another", () => {
 });
 
 describe("the hourly allowance and the AI budget", () => {
+  it("a 429 that may pass without saying when pauses the batch, and the photos waiting stay waiting", async () => {
+    const ctx = setup();
+    ctx.handlers.scan = async () => {
+      throw new ApiError("RATE_LIMITED", "busy", true, null, 429);
+    };
+    await ctx.shoot(3);
+    expect(ctx.batch().stop).toEqual({ reason: "limit", until: null });
+    expect(ctx.batch().items.map((i) => i.read)).toEqual(["paused", "waiting", "waiting"]);
+    expect(ctx.scans()).toHaveLength(1);
+    expect(ctx.item(1).photo).not.toBeNull();
+    ctx.handlers.scan = async () => found();
+    ctx.flow.resume();
+    await flush();
+    expect(ctx.batch().items.map((i) => stateOf(ctx.batch(), i))).toEqual([
+      "found",
+      "found",
+      "found",
+    ]);
+  });
+
   it("pauses the batch at the allowance, says until when, and goes on only by a tap", async () => {
     const ctx = setup();
     let left = 1;
@@ -507,8 +540,13 @@ describe("an answer lost on the way is never paid for twice", () => {
       return found();
     };
     await ctx.shoot(1);
+    // the first look, right after the loss, may come before the server noted the photo: not believed yet
+    expect(stateOf(ctx.batch(), ctx.item(1))).toBe("lost");
+    expect(canReadAgain(ctx.item(1))).toBe(false);
+    await ctx.wait(SETTLE_MS);
     expect(stateOf(ctx.batch(), ctx.item(1))).toBe("failed");
     expect(canReadAgain(ctx.item(1))).toBe(true);
+    expect(ctx.calls.filter((c) => c.path.endsWith("/items"))).toHaveLength(2);
     down = false;
     await flush();
     expect(ctx.scans()).toHaveLength(1);
@@ -519,6 +557,76 @@ describe("an answer lost on the way is never paid for twice", () => {
     await flush();
     expect(ctx.scans()).toHaveLength(2);
     expect(stateOf(ctx.batch(), ctx.item(1))).toBe("found");
+  });
+});
+
+describe("a lost answer is asked where the photo went", () => {
+  const net = () => new ApiError("NETWORK", "no answer", true);
+
+  it("a first look that misses the photo is not believed: the second look finds it read, and nothing is paid twice", async () => {
+    const ctx = setup();
+    ctx.handlers.scan = async () => {
+      throw net();
+    };
+    let looks = 0;
+    ctx.handlers.items = async () =>
+      ++looks === 1
+        ? { status: "open", pending: 0, items: [] }
+        : { status: "open", pending: 0, items: [{ item: key(1), readings: 1, result: found() }] };
+    await ctx.shoot(1);
+    expect(stateOf(ctx.batch(), ctx.item(1))).toBe("lost");
+    await ctx.wait(SETTLE_MS);
+    expect(stateOf(ctx.batch(), ctx.item(1))).toBe("found");
+    expect(ctx.scans()).toHaveLength(1);
+  });
+
+  it("after the server's batch was replaced, asks the batch the photo was sent in, and never offers a second reading", async () => {
+    const ctx = setup();
+    let scans = 0;
+    ctx.handlers.scan = async () => {
+      scans += 1;
+      if (scans === 1) throw net(); // photo 1: read by the server, answer lost
+      if (scans === 2) throw new ApiError("NOT_FOUND", "", false, null, 404); // photo 2: that batch ended meanwhile
+      return found();
+    };
+    let starts = 0;
+    ctx.handlers.start = async () => ({
+      session: { id: ++starts === 1 ? SESSION : SESSION_2, limit: 20, expiresAt: "x" },
+    });
+    let down = true;
+    ctx.handlers.items = async (id) => {
+      if (down) throw net();
+      return id === SESSION
+        ? { status: "expired", pending: 0, items: [{ item: key(1), readings: 1, result: found() }] }
+        : { status: "open", pending: 0, items: [] };
+    };
+    await ctx.shoot(2);
+    expect(ctx.item(1).read).toBe("lost");
+    ctx.flow.resume(); // the look fails (still down); photo 2 goes, in a new batch
+    await flush();
+    expect(ctx.batch().sessionId).toBe(SESSION_2);
+    expect(ctx.item(2).sentIn).toBe(SESSION_2);
+    down = false;
+    await ctx.flow.check(key(1));
+    expect(ctx.calls.at(-1)!.path).toBe(`/scan-sessions/${SESSION}/items`);
+    expect(stateOf(ctx.batch(), ctx.item(1))).toBe("found");
+    expect(ctx.scans().filter((s) => s.sessionItem === key(1))).toHaveLength(1);
+  });
+
+  it("a photo whose batch the server no longer answers for stays lost: it is never read twice", async () => {
+    const ctx = setup();
+    ctx.handlers.scan = async () => {
+      throw net();
+    };
+    ctx.handlers.items = async () => {
+      throw new ApiError("NOT_FOUND", "", false, null, 404);
+    };
+    await ctx.shoot(1);
+    await ctx.wait(SETTLE_MS);
+    await ctx.flow.check(key(1));
+    expect(stateOf(ctx.batch(), ctx.item(1))).toBe("lost");
+    expect(canReadAgain(ctx.item(1))).toBe(false);
+    expect(ctx.item(1).photo).not.toBeNull(); // kept: the answer may still be asked
   });
 });
 
@@ -575,6 +683,22 @@ describe("whose batch it is", () => {
     // the answer lands nowhere, and the second photo is never sent
     expect(ctx.store.get()).toBeNull();
     expect(ctx.scans()).toHaveLength(1);
+  });
+
+  it("a person refused mid-reading: the files of the photos taken meanwhile go too", async () => {
+    const ctx = setup();
+    const reading = deferred<unknown>();
+    ctx.handlers.scan = () => reading.promise;
+    await ctx.flow.add("camera");
+    await flush();
+    await ctx.flow.add("camera"); // taken while photo 1 is read
+    await ctx.flow.add("camera");
+    await flush();
+    expect(ctx.batch().items.map((i) => i.read)).toEqual(["reading", "waiting", "waiting"]);
+    reading.reject(new PersonChangedError("someone else"));
+    await flush();
+    expect(ctx.store.get()).toBeNull();
+    expect([...ctx.disk.files]).toEqual([]);
   });
 
   it("drops the batch when the server refuses the person (the session changed hands)", async () => {
@@ -653,6 +777,97 @@ describe("the same wine twice becomes a count", () => {
 });
 
 describe("saving everything once", () => {
+  const net = () => new ApiError("NETWORK", "no answer", true);
+  const refusedFor = (status: number) => new ApiError("RATE_LIMITED", "", true, null, status);
+
+  it("a photo whose count, price or date is being typed and does not read is not added until it does", async () => {
+    const ctx = setup();
+    await ctx.shoot(2);
+    ctx.flow.holdDetails(key(2), true);
+    expect(savable(ctx.batch(), ctx.item(2))).toBe(false);
+    await ctx.flow.save();
+    expect(ctx.adds().map((x) => x.idempotencyKey)).toEqual([key(1)]);
+    ctx.flow.setDetails(key(2), { quantity: 4, priceCents: null, purchasedAt: null });
+    expect(ctx.item(2).detailsHeld).toBe(false);
+    await ctx.flow.save();
+    expect(ctx.adds().at(-1)).toMatchObject({ idempotencyKey: key(2), quantity: 4 });
+
+    // closing the editor lets go: the last values that read stay
+    const other = setup();
+    await other.shoot(1);
+    other.flow.holdDetails(key(1), true);
+    other.flow.holdDetails(key(1), false);
+    expect(savable(other.batch(), other.item(1))).toBe(true);
+  });
+
+  it("two taps on Save all send each key once", async () => {
+    const ctx = setup();
+    await ctx.shoot(3);
+    const gate = deferred<void>();
+    ctx.handlers.bottles = async (body) => {
+      await gate.promise;
+      return added(body as never);
+    };
+    const first = ctx.flow.save();
+    const second = ctx.flow.save();
+    gate.resolve();
+    await Promise.all([first, second]);
+    expect(ctx.adds().map((a) => a.idempotencyKey)).toEqual([key(1), key(2), key(3)]);
+  });
+
+  it("a frozen photo that follows another is sent again as it was, when the other is corrected", async () => {
+    const ctx = setup();
+    await ctx.shoot(2);
+    ctx.flow.merge(key(2));
+    let n = 0;
+    ctx.handlers.bottles = async (body) => {
+      n += 1;
+      if (n === 1) throw refusedFor(429); // photo 1: refused for sure, nothing added
+      if (n === 2) throw net(); // photo 2: answer lost, it may be in the cellar
+      return added(body as never);
+    };
+    await ctx.flow.save();
+    expect(stateOf(ctx.batch(), ctx.item(1))).toBe("notSaved");
+    expect(stateOf(ctx.batch(), ctx.item(2))).toBe("unsure");
+    ctx.flow.setYear(key(1), 2015); // photo 1 may still be corrected
+    await ctx.flow.save();
+    const two = ctx.adds().filter((a) => a.idempotencyKey === key(2));
+    expect(two).toHaveLength(2);
+    expect(two[1]).toEqual(two[0]);
+    expect(two[0]).toMatchObject({ year: 2019 });
+    expect(
+      ctx
+        .adds()
+        .filter((a) => a.idempotencyKey === key(1))
+        .at(-1),
+    ).toMatchObject({ year: 2015 });
+  });
+
+  it("a frozen photo is sent again as it was after the photo it followed was left out", async () => {
+    const ctx = setup();
+    await ctx.shoot(2);
+    ctx.flow.setYear(key(1), 2016);
+    ctx.flow.setYear(key(2), 2016);
+    ctx.flow.merge(key(2));
+    ctx.flow.setDetails(key(2), { quantity: 2, priceCents: 900, purchasedAt: null });
+    let n = 0;
+    ctx.handlers.bottles = async (body) => {
+      n += 1;
+      if (n === 1) throw refusedFor(429);
+      if (n === 2) throw net();
+      return added(body as never);
+    };
+    await ctx.flow.save();
+    await ctx.flow.drop(key(1));
+    expect(ctx.item(1).dropped).toBe(true);
+    await ctx.flow.save();
+    const two = ctx.adds().filter((a) => a.idempotencyKey === key(2));
+    expect(two).toHaveLength(2);
+    expect(two[1]).toEqual(two[0]);
+    expect(two[0]).toMatchObject({ year: 2016, quantity: 2, priceCents: 900 });
+    expect(stateOf(ctx.batch(), ctx.item(2))).toBe("saved");
+  });
+
   it("adds every photo once, with its own key, details, photo and the one place for all", async () => {
     const ctx = setup();
     await ctx.shoot(2);

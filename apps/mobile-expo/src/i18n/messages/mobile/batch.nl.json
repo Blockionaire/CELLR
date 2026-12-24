@@ -46,8 +46,8 @@
     "checkAnswer": "Opnieuw om het antwoord vragen",
     "goOn": "Verder"
   },
-  "lostBody": "De foto is verstuurd, maar het antwoord kwam niet aan. Hij wordt niet opnieuw verstuurd, zodat hij nooit twee keer wordt gelezen: {app} vraagt in plaats daarvan om het antwoord. Je kunt hem ook weglaten.",
-  "lostNoBatch": "De foto is verstuurd, maar het antwoord kwam niet aan. Hij wordt niet opnieuw verstuurd, zodat hij nooit twee keer wordt gelezen. Laat hem weg en voeg deze fles met de hand toe, of scan hem apart.",
+  "lostBody": "De foto is misschien verstuurd, maar er kwam geen antwoord terug. Hij wordt niet opnieuw verstuurd, zodat hij nooit twee keer wordt gelezen of betaald: {app} vraagt in plaats daarvan om het antwoord, vanzelf en als je op de knop hieronder tikt. Komt er nooit een antwoord, laat de foto dan weg en voeg deze fles met de hand toe, of scan hem apart.",
+  "lostNoBatch": "De foto is misschien verstuurd, maar er kwam geen antwoord terug. Hij wordt niet opnieuw verstuurd, zodat hij nooit twee keer wordt gelezen. Laat hem weg en voeg deze fles met de hand toe, of scan hem apart.",
   "stop": {
     "limit": "De limiet per uur voor het lezen van etiketten van je huishouden is bereikt. De wachtende foto's blijven hier staan.",
     "limitUntil": "De limiet per uur voor het lezen van etiketten van je huishouden is bereikt. De wachtende foto's blijven hier staan; je kunt na {time} verder.",
@@ -63,6 +63,7 @@
   "saveAgain": "Opnieuw proberen",
   "saveNote": "Foto's die niet gelezen zijn of nog geen wijn hebben, worden niet toegevoegd; ze blijven in de lijst.",
   "waitReading": "Wacht tot de foto's gelezen zijn.",
+  "heldNote": "Maak eerst het aantal flessen, de prijs of de datum van foto {n} af.",
   "retryNote": "Opnieuw proberen kan geen fles twee keer toevoegen.",
   "unsureBody": "Er kwam geen antwoord terug, dus deze flessen staan misschien al in je kelder. Opnieuw proberen kan ze niet twee keer toevoegen.",
   "summary": {

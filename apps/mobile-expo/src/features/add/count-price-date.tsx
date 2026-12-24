@@ -22,12 +22,15 @@ export function CountPriceDate({
   problem,
   currency,
   t,
+  disabled = false,
 }: {
   details: DetailsText;
   onChange: (details: DetailsText) => void;
   problem: DetailsProblem | null;
   currency: string;
   t: Translate;
+  /** Shown, not changed: a save of them may have gone through, and is sent again as it was. */
+  disabled?: boolean;
 }) {
   const styles = useStyles();
   const locale = useLocale();
@@ -37,6 +40,7 @@ export function CountPriceDate({
   return (
     <View style={styles.fields}>
       <Stepper
+        disabled={disabled}
         label={t("addBottle.quantityLabel")}
         max={MAX_BOTTLES_PER_ADD}
         onChange={(quantity) => set({ quantity })}
@@ -48,6 +52,7 @@ export function CountPriceDate({
         </Text>
       ) : null}
       <TextField
+        disabled={disabled}
         error={problem === "price" ? t("addBottle.priceError") : null}
         hint={t("addBottle.priceHint")}
         inputMode="decimal"
@@ -61,6 +66,7 @@ export function CountPriceDate({
         <View style={styles.fields}>
           <TextField
             autoCorrect={false}
+            disabled={disabled}
             error={problem === "date" ? t("mobile.add.fields.dateError", { example: today }) : null}
             hint={t("mobile.add.fields.dateHint", { example: today })}
             inputMode="numeric"
@@ -73,13 +79,19 @@ export function CountPriceDate({
             value={details.date}
           />
           <Button
+            disabled={disabled}
             kind="quiet"
             label={t("mobile.add.fields.today")}
             onPress={() => set({ date: today })}
           />
         </View>
       ) : (
-        <Button kind="quiet" label={t("addBottle.moreDetails")} onPress={() => setMore(true)} />
+        <Button
+          disabled={disabled}
+          kind="quiet"
+          label={t("addBottle.moreDetails")}
+          onPress={() => setMore(true)}
+        />
       )}
     </View>
   );

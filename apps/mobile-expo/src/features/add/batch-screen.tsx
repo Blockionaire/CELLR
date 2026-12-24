@@ -2,7 +2,7 @@ import type { ScanAccess } from "@cellr/domain";
 import { useQuery } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { Alert, Linking, ScrollView, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocale } from "use-intl";
@@ -70,7 +70,9 @@ function BatchScan({ scope }: { scope: AddScope }) {
   const ending = (then: () => void) => {
     if (!batch) return then();
     const s = summaryOf(batch);
-    if (s.notAdded === 0 && s.unsure === 0) return void runtime.batch.end().then(then);
+    // asked whenever a photo is left that was not added: unread, not chosen, refused or perhaps added
+    if (!batch.items.some((i) => !i.saved && !i.dropped))
+      return void runtime.batch.end().then(then);
     Alert.alert(
       t("mobile.batch.endTitle"),
       [t("mobile.batch.endBody"), s.unsure > 0 ? t("mobile.batch.endUnsure") : null]
@@ -336,7 +338,7 @@ function Row({
     state === "failed"
       ? addErrorText(t, item.readError, { offline, locale })
       : state === "lost"
-        ? batch.sessionId
+        ? item.sentIn
           ? t("mobile.batch.lostBody")
           : t("mobile.batch.lostNoBatch")
         : state === "notSaved"
@@ -415,7 +417,7 @@ function Row({
             onPress={() => flow.readAgain(item.key)}
           />
         ) : null}
-        {state === "lost" && batch.sessionId ? (
+        {state === "lost" && item.sentIn ? (
           <Button
             kind="secondary"
             label={t("mobile.batch.actions.checkAnswer")}
@@ -469,13 +471,16 @@ function Editor({
     setDetails(next);
     const checked = checkDetails({ ...next, year: "", nv: true });
     setProblem(checked.ok ? null : checked.problem);
-    if (checked.ok)
-      flow.setDetails(item.key, {
-        quantity: checked.details.quantity,
-        priceCents: checked.details.priceCents,
-        purchasedAt: checked.details.purchasedAt,
-      });
+    // a value that does not read (yet) keeps the photo out of "Add all" until it does
+    if (!checked.ok) return flow.holdDetails(item.key, true);
+    flow.setDetails(item.key, {
+      quantity: checked.details.quantity,
+      priceCents: checked.details.priceCents,
+      purchasedAt: checked.details.purchasedAt,
+    });
   };
+  // closed with a value that does not read: the last values that did stay, and the photo may be added again
+  useEffect(() => () => flow.holdDetails(item.key, false), [flow, item.key]);
   const fields = (
     <View style={styles.section}>
       <Text accessibilityRole="header" weight="medium">
@@ -564,17 +569,22 @@ function SaveAll({ batch, scope, t }: { batch: Batch; scope: AddScope; t: Transl
   const bottles = ready.reduce((sum, i) => sum + i.quantity, 0);
   const reading = batch.items.some((i) => !i.dropped && i.read === "reading");
   const again = ready.some((i) => i.saveAttempts > 0);
-  if (ready.length === 0 && !batch.saving) return null;
+  const held = batch.items.find((i) => i.detailsHeld && !i.dropped);
+  if (ready.length === 0 && !batch.saving && !held) return null;
   return (
     <View style={styles.section}>
       <Button
         busy={batch.saving}
-        disabled={batch.saving || reading || bottles === 0}
+        disabled={batch.saving || reading || held !== undefined || bottles === 0}
         label={again ? t("mobile.batch.saveAgain") : t("mobile.batch.save", { count: bottles })}
         onPress={() => void flow.save()}
       />
       <Text tone="ink2" variant="small">
-        {reading ? t("mobile.batch.waitReading") : t("mobile.batch.saveNote")}
+        {held
+          ? t("mobile.batch.heldNote", { n: held.n })
+          : reading
+            ? t("mobile.batch.waitReading")
+            : t("mobile.batch.saveNote")}
       </Text>
     </View>
   );

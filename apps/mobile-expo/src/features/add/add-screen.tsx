@@ -1,8 +1,4 @@
-import {
-  type AddBottlesResult,
-  type WishlistItem,
-  type WishlistView,
-} from "@cellr/domain";
+import { type AddBottlesResult, type WishlistItem, type WishlistView } from "@cellr/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import {

@@ -10,7 +10,9 @@ import {
   defaultChoice,
   leaveWhenGone,
   proposalOf,
+  placeOpen,
   readMayHaveReached,
+  spotRefused,
   uncertain,
   yearOf,
   type Camera,
@@ -522,6 +524,53 @@ describe("saying how many bottles of a scanned wine, where, and what they cost",
     expect(sent.body).toMatchObject({ quantity: 2, locationId: null });
     expect(sent.body).not.toHaveProperty("slot");
     expect(ctx.store.get()!.placed).toBeNull();
+  });
+
+  it("a spot taken meanwhile (409) adds nothing: another place may be chosen, and the same key saves there", async () => {
+    const ctx = setup();
+    await ctx.flow.start("user-a", "camera");
+    ctx.home.bottles.push({
+      id: "bottle-other",
+      wineId: "wine-fictif",
+      year: 2019,
+      imageId: null,
+      locationId: "rack-1",
+      row: 1,
+      col: 2,
+    });
+    expect(placeOpen(ctx.store.get())).toBe(true);
+    await ctx.flow.save(add);
+    expect(ctx.store.get()!.error).toMatchObject({ code: "CONFLICT" });
+    expect(ctx.home.bottles).toHaveLength(1);
+    // not a dead end: the save may not have gone through, yet the place and the details may be chosen again
+    expect(uncertain(ctx.store.get())).toBe(true);
+    expect(spotRefused(ctx.store.get())).toBe(true);
+    expect(placeOpen(ctx.store.get())).toBe(true);
+    const other = { spot: { locationId: "rack-1", row: 2, col: 1 }, label: "Small rack" };
+    await ctx.flow.save({ ...add, place: other });
+    expect(ctx.store.get()!.saved!.bottleIds).toHaveLength(3);
+    expect(ctx.home.bottles.filter((b) => b.id !== "bottle-other")[0]).toMatchObject({
+      row: 2,
+      col: 1,
+    });
+    expect(new Set(ctx.server.adds())).toEqual(new Set([ctx.store.get()!.key]));
+    expect(ctx.store.get()!.placed).toEqual(other);
+  });
+
+  it("after an answer that may have gone through, the place is locked and the add is sent again exactly as it was", async () => {
+    const ctx = setup();
+    await ctx.flow.start("user-a", "camera");
+    ctx.faults.dropNextWriteResponse();
+    await ctx.flow.save(add);
+    expect(placeOpen(ctx.store.get())).toBe(false);
+    expect(spotRefused(ctx.store.get())).toBe(false);
+    // whatever the screen holds now, the retry is the first add
+    await ctx.flow.save({ ...add, quantity: 6, priceCents: null, place: null });
+    const sent = ctx.server.requests.filter((r) => r.path === "/bottles").map((r) => r.body);
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toEqual(sent[0]);
+    expect(ctx.home.bottles).toHaveLength(3);
+    expect(ctx.store.get()!.saved?.replayedDifferent).toBeUndefined();
   });
 });
 

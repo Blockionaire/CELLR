@@ -63,6 +63,28 @@ export interface PhotoFiles {
 export const uncertain = (draft: ScanDraft | null): boolean =>
   Boolean(draft && draft.saved === null && (draft.busy === "saving" || draft.attempts > 0));
 
+/**
+ * The last save was refused because its spot was taken meanwhile (409). That is certain: the server undoes the whole
+ * add, its key included, and a retry of an add that did go through is answered from its key before any spot is
+ * looked at. So nothing was added, and another place may be chosen for the same key.
+ */
+export const spotRefused = (draft: ScanDraft | null): boolean =>
+  Boolean(
+    draft &&
+    draft.saved === null &&
+    draft.busy === null &&
+    draft.attempts > 0 &&
+    draft.error instanceof ApiError &&
+    draft.error.code === "CONFLICT",
+  );
+
+/**
+ * Where the bottles go may still be chosen: before any save, or after a save refused for its spot. Not while a save is
+ * on its way, nor after one that may have gone through (it must be sent again exactly as it was).
+ */
+export const placeOpen = (draft: ScanDraft | null): boolean =>
+  Boolean(draft && draft.busy === null && (!uncertain(draft) || spotRefused(draft)));
+
 /** What `start` did. */
 export type StartResult =
   | { status: "started" }
@@ -368,6 +390,7 @@ export function createScanFlow(deps: {
         wineId: null,
         saved: null,
         attempts: 0,
+        sent: null,
         placed: null,
         busy: null,
         error: null,
@@ -420,7 +443,11 @@ export function createScanFlow(deps: {
           /** Before every send of this save (also after a wait for a token): not for a draft that is gone. */
           const current = { beforeSend: () => ensureCurrent(draft), ...meantFor(draft) };
           const attempts = draft.attempts + 1;
-          store.update(draft.id, { attempts });
+          // After an attempt that may have gone through, the add is sent again exactly as it was (its count, place,
+          // price and date), whatever the screen holds; only a spot refused for sure (409) lets a new place be sent.
+          const sending =
+            add && draft.sent && uncertain(draft) && !spotRefused(draft) ? draft.sent : add;
+          store.update(draft.id, { attempts, ...(sending ? { sent: sending } : {}) });
           const choice = draft.choice!;
           const wineId =
             draft.wineId ??
@@ -430,17 +457,19 @@ export function createScanFlow(deps: {
           ensureCurrent(draft);
           store.update(draft.id, { wineId });
           const imageId = draft.result?.image.id ?? null;
-          const saved = add
+          const saved = sending
             ? await addBottles(
                 api,
                 {
                   wineId,
                   year: draft.year,
-                  quantity: add.quantity,
-                  locationId: add.place?.spot.locationId ?? null,
-                  slot: add.place ? { row: add.place.spot.row, col: add.place.spot.col } : null,
-                  priceCents: add.priceCents,
-                  purchasedAt: add.purchasedAt,
+                  quantity: sending.quantity,
+                  locationId: sending.place?.spot.locationId ?? null,
+                  slot: sending.place
+                    ? { row: sending.place.spot.row, col: sending.place.spot.col }
+                    : null,
+                  priceCents: sending.priceCents,
+                  purchasedAt: sending.purchasedAt,
                   imageId,
                   idempotencyKey: draft.key,
                 },
@@ -452,7 +481,7 @@ export function createScanFlow(deps: {
                 current,
               );
           announce(draft, generation);
-          return { saved, ...(add?.place ? { placed: add.place } : {}) };
+          return { saved, ...(sending?.place ? { placed: sending.place } : {}) };
         },
       ),
 
