@@ -48,7 +48,7 @@ function server(items: unknown[], active = HOME) {
   const world = { active, writes: 0 };
   const answer = (status: number, body: unknown) =>
     new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
-  const fetched = vi.fn(async (url: string, init: RequestInit) => {
+  const fetched = vi.fn(async (_url: string, init: RequestInit) => {
     if (init.method === "GET") return answer(200, { items });
     const meant = (init.headers as Record<string, string>)["x-cellr-household"];
     if (meant && meant !== world.active)
