@@ -11,6 +11,7 @@ import { Stars } from "../cellar/parts";
 import { oneDecimal, tasteSentence } from "./copy";
 import { regionBars, typeBars } from "./model";
 import { Bars, Quiet, WineRow, Words } from "./parts";
+import { starsNumber } from "../../i18n/stars";
 
 const SCALES = ["body", "tannin", "sweetness", "acidity"] as const;
 
@@ -103,7 +104,7 @@ export function Taste({ taste }: { taste: FriendTaste | null }) {
             {taste.favourites.map((wine) => (
               <WineRow
                 key={`${wine.producer}-${wine.wine}-${wine.year}`}
-                label={t("friends.starsLabel", { stars: wine.stars })}
+                label={t("friends.starsLabel", { stars: starsNumber(t, wine.stars) })}
                 wine={wine}
               >
                 <Stars score={wine.stars * 2} size={14} />

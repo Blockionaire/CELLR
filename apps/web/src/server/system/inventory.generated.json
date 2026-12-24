@@ -589,6 +589,7 @@
     "expo-crypto",
     "expo-file-system",
     "expo-font",
+    "expo-haptics",
     "expo-image",
     "expo-image-manipulator",
     "expo-image-picker",

@@ -3,7 +3,6 @@ import {
   formatDay,
   bottlePrice,
   formatMoney,
-  formatStars,
   formatVintage,
   placeLine,
   type BottleActionResult,
@@ -63,6 +62,7 @@ import { TastingSheet } from "./tasting-sheet";
 import { VintageSheet } from "./vintage-sheet";
 import { WorthSection } from "./worth-section";
 import { ReportButton } from "../report/report-button";
+import { useStarsNumber } from "../../i18n/stars";
 
 /**
  * A wine's name in the display face, sized by its length as the web's `nameSize(name, "page")`
@@ -229,6 +229,7 @@ function Loaded({
   const locale = useLocale();
   const t = useTranslations("vintage");
   const tTasting = useTranslations("tasting");
+  const number = useStarsNumber();
   const tDrink = useTranslations("drink");
   const tTypes = useTranslations("wineTypes");
   const tOpen = useTranslations("openBottle");
@@ -493,14 +494,16 @@ function Loaded({
             ) : null}
             {facts.summary ? (
               <View
-                accessibilityLabel={tTasting("rated", { stars: facts.summary.average })}
+                accessibilityLabel={tTasting("rated", {
+                  stars: number.stars(facts.summary.average),
+                })}
                 accessible
                 style={styles.inline}
               >
                 <Icon name="star.fill" size={14} />
                 <Text tone="ink2" variant="small">
                   {tTasting("ratingSummary", {
-                    average: facts.summary.average,
+                    average: number.stars(facts.summary.average),
                     count: facts.summary.count,
                   })}
                 </Text>
@@ -766,14 +769,16 @@ function Loaded({
           <Section title={tTasting("sectionTitle")}>
             {facts.summary ? (
               <View
-                accessibilityLabel={tTasting("rated", { stars: facts.summary.average })}
+                accessibilityLabel={tTasting("rated", {
+                  stars: number.stars(facts.summary.average),
+                })}
                 accessible
                 style={styles.inline}
               >
                 <Stars score={facts.summary.average * 2} />
                 <Text>
                   {tTasting("ratingSummary", {
-                    average: facts.summary.average,
+                    average: number.stars(facts.summary.average),
                     count: facts.summary.count,
                   })}
                 </Text>
@@ -1026,6 +1031,7 @@ function TastingItem({
   const styles = useStyles();
   const locale = useLocale();
   const t = useTranslations("tasting");
+  const number = useStarsNumber();
   const who = tasting.mine ? t("you") : (tasting.userName ?? t("someone"));
   const words = tasting.descriptors.map((d) => t(`descriptors.${d}`));
   return (
@@ -1033,7 +1039,7 @@ function TastingItem({
       <View
         accessibilityLabel={[
           who,
-          tasting.score === null ? null : t("rated", { stars: formatStars(tasting.score) }),
+          tasting.score === null ? null : t("rated", { stars: number.score(tasting.score) }),
           formatDay(tasting.tastedAt, locale),
           words.join(", "),
           tasting.note,
@@ -1048,7 +1054,7 @@ function TastingItem({
             <Text variant="small" weight="medium">
               {who}
             </Text>
-            {tasting.score !== null ? <Stars score={tasting.score} size={14} /> : null}
+            {tasting.score !== null ? <Stars score={tasting.score} size={14} withNumber /> : null}
           </View>
           <Text tone="ink2" variant="caption">
             {formatDay(tasting.tastedAt, locale)}

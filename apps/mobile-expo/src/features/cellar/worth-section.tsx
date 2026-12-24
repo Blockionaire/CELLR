@@ -224,6 +224,7 @@ function OwnValueSheet({
           ) : null}
         </>
       }
+      locked={busy}
       onClose={onClose}
       open
       subtitle={title}

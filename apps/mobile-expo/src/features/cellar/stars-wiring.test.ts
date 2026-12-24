@@ -1,0 +1,53 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+
+/**
+ * The stars' touch and VoiceOver wiring, read from the source as report.test.ts does: a native gesture and an
+ * accessibility event cannot run in a unit test, but what decides them is written here and must stay so.
+ */
+const read = (...path: string[]) => readFileSync(join(__dirname, "..", "..", ...path), "utf8");
+const parts = read("features", "cellar", "parts.tsx");
+const sheet = read("ui", "sheet.tsx");
+
+describe("sliding the stars inside a sheet", () => {
+  it("is one finger, mostly sideways, and a tap otherwise", () => {
+    expect(parts).toContain("maxPointers: 1,");
+    expect(parts).toContain("activeOffsetX: [-SLIDE_START, SLIDE_START],");
+    expect(parts).toContain("failOffsetY: [-SLIDE_SLANT, SLIDE_SLANT],");
+    expect(parts).toContain("maxDistance: SLIDE_START,");
+    expect(parts).toContain("useExclusiveGestures(slide, tap)");
+  });
+
+  it("holds the sheet from the moment a slide starts until the touch ends", () => {
+    expect(parts).toContain("onActivate: (event) => slider.slideStart(event.x),");
+    expect(parts).toContain("onFinalize: () => slider.release(),");
+    expect(parts).toMatch(/slideStart\(x: number\) \{[^}]*this\.hold\(true\);/);
+    expect(parts).toMatch(/release\(\) \{\s*this\.hold\(false\);/);
+    expect(parts).toContain("useEffect(() => () => hold(false), [hold]);");
+    // the sheet: no scroll while held, and a pull-down asks close(), which says no while held or locked
+    expect(sheet).toContain("<HoldContext.Provider value={setHeld}>");
+    expect(sheet).toContain("scrollEnabled={!held}");
+    expect(sheet).toContain("if (held) return;");
+    expect(sheet).toContain("if (!locked) onClose();");
+    expect(sheet).not.toContain("allowSwipeDismissal");
+    expect(sheet).toContain("<GestureHandlerRootView");
+  });
+});
+
+describe("the stars for VoiceOver", () => {
+  it("take a double tap without changing, and name only their own actions", () => {
+    expect(parts).toContain("onAccessibilityTap={() => undefined}");
+    expect(parts).toContain('accessibilityRole="adjustable"');
+    expect(parts).not.toMatch(/name: "(increment|decrement|activate)"/);
+    expect(parts).toContain('{ name: "tenthMore", label: tCellar("tenthMore") }');
+    expect(parts).toContain('{ name: "tenthLess", label: tCellar("tenthLess") }');
+  });
+
+  it("move half a star by a swipe and a tenth by an action, without haptics", () => {
+    expect(parts).toContain('if (name === "increment") slider.nudge(1, "half", true);');
+    expect(parts).toContain('if (name === "decrement") slider.nudge(-1, "half", true);');
+    expect(parts).toContain('if (name === "tenthMore") slider.nudge(1, "tenth", true);');
+    expect(parts).toContain('if (name === "tenthLess") slider.nudge(-1, "tenth", true);');
+  });
+});

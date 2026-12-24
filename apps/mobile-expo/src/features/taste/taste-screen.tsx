@@ -1,5 +1,4 @@
 import {
-  formatStars,
   MIN_FAVOURITE_WINES,
   MIN_TREND_WINES,
   offerTasteOnboarding,
@@ -32,6 +31,7 @@ import type { Translate } from "../places/copy";
 import { exampleStars, exampleTitle, heroLine, tastedLine, typeSummary } from "./copy";
 import { TasteGauge } from "./gauge";
 import { PreferencesSheet } from "./preferences-sheet";
+import { scoreNumber, starsNumber } from "../../i18n/stars";
 
 type Tab = "overview" | WineType;
 
@@ -233,8 +233,8 @@ function Hero({ data, t }: { data: TasteProfileView; t: Translate }) {
           ? figure(average, "—", `${average}: ${t("ratings.noStarsYet")}`)
           : figure(
               average,
-              String(o.average),
-              t("taste.averageSpoken", { stars: o.average }),
+              starsNumber(t, o.average),
+              t("taste.averageSpoken", { stars: starsNumber(t, o.average) }),
               true,
             )}
       </View>
@@ -306,7 +306,7 @@ function Favourites({
         items.map((f) => (
           <Card key={f.key}>
             <View
-              accessibilityLabel={`${name(f.key)}, ${t("taste.averageSpoken", { stars: f.average })}. ${t("taste.favouriteBasis", { count: f.wines })}`}
+              accessibilityLabel={`${name(f.key)}, ${t("taste.averageSpoken", { stars: starsNumber(t, f.average) })}. ${t("taste.favouriteBasis", { count: f.wines })}`}
               accessible
             >
               <View style={styles.favourite}>
@@ -325,7 +325,7 @@ function Favourites({
             <View>
               {f.examples.map((e) => (
                 <Pressable
-                  accessibilityLabel={`${exampleTitle(e)}, ${t("tasting.rated", { stars: formatStars(e.score) })}`}
+                  accessibilityLabel={`${exampleTitle(e)}, ${t("tasting.rated", { stars: scoreNumber(t, e.score) })}`}
                   accessibilityRole={e.available ? "button" : "text"}
                   disabled={!e.available}
                   key={e.vintageId}
@@ -341,7 +341,7 @@ function Favourites({
                     {exampleTitle(e)}
                   </Text>
                   <Text tone="ink2" variant="small">
-                    {exampleStars(e)}
+                    {exampleStars(t, e)}
                   </Text>
                   {e.available ? (
                     <Icon color="ink3" name="chevron.right" size={12} weight="semibold" />

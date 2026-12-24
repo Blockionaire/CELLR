@@ -1,12 +1,10 @@
 import {
   filterJournal,
   formatDay,
-  formatStars,
   formatVintage,
   journalTypes,
   keptJournalType,
   ratingInsights,
-  starBand,
   topRated,
   type JournalEntry,
   type JournalSort,
@@ -45,6 +43,7 @@ import { ReadScreen } from "../mine/read-screen";
 import { errorText, type Translate } from "../places/copy";
 import { starsSpoken, tastingOf, wineTitle } from "./copy";
 import { RatingInsightsCard } from "./insights-card";
+import { bandNumber, scoreNumber, starsNumber } from "../../i18n/stars";
 
 /** How many entries are drawn at first; more on request, as on the web (the journal itself is bounded too). */
 const PAGE = 30;
@@ -278,7 +277,7 @@ function Summary({
   const { summary: s } = data;
   const best = topRated(data.entries, 3);
   const most = Math.max(1, ...s.distribution);
-  const average = s.average === null ? "—" : String(s.average);
+  const average = s.average === null ? "—" : starsNumber(t, s.average);
   const under =
     s.average === null ? t("ratings.noStarsYet") : t("ratings.averageOf", { count: s.scored });
   return (
@@ -290,7 +289,9 @@ function Summary({
           <Figure
             label={under}
             spoken={
-              s.average === null ? under : `${t("tasting.rated", { stars: s.average })}, ${under}`
+              s.average === null
+                ? under
+                : `${t("tasting.rated", { stars: starsNumber(t, s.average) })}, ${under}`
             }
             value={average}
           >
@@ -332,7 +333,7 @@ function Summary({
                 </Text>
               </View>
               <Text variant="small" weight="medium">
-                {formatStars(entry.score!)} ★
+                {scoreNumber(t, entry.score!)} ★
               </Text>
             </Pressable>
           ))}
@@ -347,9 +348,9 @@ function Summary({
                 <MeterRow
                   figure={String(count)}
                   key={i}
-                  label={starBand(i)}
+                  label={bandNumber(t, i)}
                   share={count / most}
-                  spoken={t("ratings.distributionRow", { stars: starBand(i), count })}
+                  spoken={t("ratings.distributionRow", { stars: bandNumber(t, i), count })}
                 />
               );
             })}
@@ -431,7 +432,7 @@ function JournalCard({
               <>
                 <Stars score={e.score} size={14} />
                 <Text variant="caption" weight="medium">
-                  {formatStars(e.score)}
+                  {scoreNumber(t, e.score)}
                 </Text>
               </>
             )}
