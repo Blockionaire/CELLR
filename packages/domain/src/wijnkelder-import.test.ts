@@ -9,6 +9,7 @@ import {
   slimWijnkelderBackup,
   toHalfStars,
   utf8Bytes,
+  withoutExtras,
   type WijnkelderBackup,
 } from "./wijnkelder-import";
 
@@ -306,7 +307,207 @@ describe("planning the move", () => {
       tastings: 0,
       favorites: 0,
       unplaced: 0,
+      wishes: 0,
+      values: 0,
     });
+  });
+});
+
+const wens = (over: Record<string, unknown> = {}) => ({
+  ...{ id: "w1", naam: "Barolo Bedacht", producent: "Cantina Finta", land: "Italië" },
+  ...{ kleur: "rood", jaargang: 2018, prijs: 45, winkel: "Wijnhandel Smit", notitie: "Tip" },
+  ...over,
+});
+const warned = (plan: ReturnType<typeof planWijnkelderImport>, code: string) =>
+  plan.report.warnings.find((w) => w.code === code);
+
+describe("the wishlist", () => {
+  it("comes over with its vintage, notes, shop and price, and is no wine in the cellar", () => {
+    const plan = planWijnkelderImport(backup({ wenslijst: [wens(), wens({ jaargang: null })] }));
+    expect(plan.wishes.map(({ year, note, maxPriceCents }) => [year, note, maxPriceCents])).toEqual(
+      [
+        [2018, "Tip\nWhere to buy: Wijnhandel Smit", 4500],
+        [null, "Tip\nWhere to buy: Wijnhandel Smit", 4500],
+      ],
+    );
+    expect(plan.wines).toHaveLength(2);
+    expect(plan.report.counts).toMatchObject({ wines: 1, wishes: 2, bottlesInCellar: 3 });
+  });
+
+  it("the same wine twice is one wish, with what both said", () => {
+    const plan = planWijnkelderImport(
+      backup({
+        wenslijst: [
+          wens({ prijs: null, winkel: "" }),
+          wens({ naam: "BAROLO bedacht", notitie: "Van Kees", winkel: "", prijs: 30 }),
+          wens({ prijs: 99, winkel: "" }),
+        ],
+      }),
+    );
+    expect(plan.wishes).toMatchObject([{ note: "Tip\nVan Kees", maxPriceCents: 3000 }]);
+  });
+
+  it("a wish without a name is left out and said; no price is no price", () => {
+    const plan = planWijnkelderImport(
+      backup({ wenslijst: [wens({ naam: "" }), wens({ prijs: 0, winkel: "", notitie: "" })] }),
+    );
+    expect(plan.wishes).toMatchObject([{ note: null, maxPriceCents: null }]);
+    expect(plan.report.skipped).toEqual([
+      { what: "wish", reason: "no-name", example: "Cantina Finta" },
+    ]);
+  });
+});
+
+describe("what a bottle is worth to you", () => {
+  it("becomes the own value of its vintage; a normal bottle's before a magnum's, then the highest", () => {
+    const plan = planWijnkelderImport(
+      backup({
+        flessen: [
+          fles({ id: "a", formaat: "magnum", huidigeWaarde: 200 }),
+          fles({ id: "b", huidigeWaarde: "80,50" }),
+          fles({ id: "c", huidigeWaarde: 70 }),
+          fles({ id: "d", jaargang: 2016, huidigeWaarde: 0 }),
+          fles({ id: "e", jaargang: 2017, aantal: 0, huidigeWaarde: 60 }),
+        ],
+      }),
+    );
+    expect(plan.values).toMatchObject([{ year: 2015, cents: 8050 }]);
+    expect(plan.report.counts.values).toBe(1);
+    expect(warned(plan, "value-differs")).toEqual({
+      ...{ code: "value-differs", count: 1, example: "Pavillon Rouge" },
+    });
+  });
+});
+
+describe("what CELLR has no field for", () => {
+  const own = { druiven: ["Merlot", "Cabernet Franc"], drinkVanaf: 2025, drinkTot: 2032 };
+
+  it("becomes a readable line in the bottle's note, in the person's language", () => {
+    const of = (language?: "nl") =>
+      planWijnkelderImport(backup({ flessen: [fles({ ...own, aantal: 1 })] }), { language });
+    expect(of().bottles[0]!.notes).toBe(
+      "Cadeau\nGrapes: Merlot, Cabernet Franc\nMy drinking window: 2025–2032",
+    );
+    expect(of("nl").bottles[0]!.notes).toBe(
+      "Cadeau\nDruiven: Merlot, Cabernet Franc\nMijn drinkvenster: 2025–2032",
+    );
+  });
+
+  it("half a drinking window is said as half of one", () => {
+    const window = (over: object) =>
+      planWijnkelderImport(backup({ flessen: [fles({ notitie: "", ...over })] })).bottles[0]!.notes;
+    expect(window({ drinkVanaf: 2025 })).toBe("My drinking window: from 2025");
+    expect(window({ drinkTot: "2032" })).toBe("My drinking window: until 2032");
+    expect(window({})).toBeNull();
+  });
+
+  it("an opened bottle says the occasion", () => {
+    const plan = planWijnkelderImport(
+      backup({
+        historie: [
+          {
+            ...{ type: "gedronken", flesId: "f1", aantal: 1, datum: "2026-03-01" },
+            ...{ gelegenheid: "Verjaardag", momentopname: { naam: "X", druiven: ["Merlot"] } },
+          },
+        ],
+      }),
+    );
+    expect(plan.bottles.at(-1)).toMatchObject({
+      status: "opened",
+      notes: "Grapes: Merlot\nOccasion: Verjaardag",
+    });
+  });
+
+  it("a rack without an exact spot is named in the note; the old app's empty default is not", () => {
+    const note = (locatie: object) =>
+      planWijnkelderImport(backup({ flessen: [fles({ notitie: "", aantal: 1, locatie })] }))
+        .bottles[0]!.notes;
+    expect(note({ kelder: "Kelder", rek: "3", rij: null, vak: null })).toBe(
+      "Kept in: Kelder, rack 3",
+    );
+    expect(note({ kelder: "Garage", rek: "Rek B", rij: 2, vak: null })).toBe(
+      "Kept in: Garage, Rek B, row 2",
+    );
+    expect(note({ kelder: "Kelder", rek: "", rij: null, vak: null })).toBeNull();
+    expect(note({ kelder: "Kelder", rek: "1", rij: 1, vak: 1 })).toBeNull(); // it has its spot
+  });
+
+  it("texts that are too long are cut and said; our lines stay whole", () => {
+    const plan = planWijnkelderImport(
+      backup({
+        flessen: [fles({ ...own, notitie: "n".repeat(3000), leverancier: "s".repeat(121) })],
+        wenslijst: [wens({ notitie: `${"w".repeat(499)}🍷`, winkel: "" })],
+      }),
+    );
+    const [bottle] = plan.bottles;
+    expect(bottle!.notes).toHaveLength(2000);
+    expect(bottle!.notes!.endsWith("\nMy drinking window: 2025–2032")).toBe(true);
+    expect(bottle!.purchasedFrom).toHaveLength(120);
+    expect(plan.wishes[0]!.note).toBe("w".repeat(499)); // never half an emoji
+    expect(warned(plan, "text-cut")).toMatchObject({ count: 2, example: "Pavillon Rouge" });
+  });
+});
+
+describe("the old app's own sizes", () => {
+  it.each([
+    ["piccolo", 200],
+    ["halve", 375],
+    ["liter", 1000],
+    ["jeroboam", 3000],
+    ["salmanazar", 9000],
+    ["bag", 3000],
+  ])("%s is %i ml", (formaat, ml) => {
+    const plan = planWijnkelderImport(backup({ flessen: [fles({ formaat })] }));
+    expect(plan.bottles[0]!.formatMl).toBe(ml);
+    expect(plan.report.warnings).toEqual([]);
+  });
+});
+
+describe("another currency than the household's", () => {
+  const file = backup({
+    instellingen: { valuta: "GBP" },
+    flessen: [fles({ aantal: 1, huidigeWaarde: 40 })],
+    wenslijst: [wens({ winkel: "" })],
+  });
+
+  it("prices keep their own currency, the rest goes in the notes: nothing is converted or renamed", () => {
+    const plan = planWijnkelderImport(file, { currency: "EUR" });
+    expect(plan.bottles[0]).toMatchObject({
+      ...{ priceCents: 2450, currency: "GBP", notes: "Cadeau\nMy value: GBP 40.00" },
+    });
+    expect(plan.values).toEqual([]);
+    expect(plan.wishes).toMatchObject([
+      { note: "Tip\nGuide price: GBP 45.00", maxPriceCents: null },
+    ]);
+    expect(warned(plan, "currency-differs")).toMatchObject({ count: 3, example: "GBP" });
+  });
+
+  it("the same currency, or none known, says nothing", () => {
+    for (const plan of [
+      planWijnkelderImport(file, { currency: "GBP" }),
+      planWijnkelderImport(file),
+      planWijnkelderImport({ ...file, instellingen: {} }, { currency: "EUR" }),
+    ]) {
+      expect(plan.bottles[0]).toMatchObject({ priceCents: 2450, currency: null });
+      expect(plan.values).toHaveLength(1);
+      expect(warned(plan, "currency-differs")).toBeUndefined();
+    }
+  });
+});
+
+describe("a server that cannot keep the extras yet", () => {
+  it("leaves the wishlist and own values behind, and says so", () => {
+    const plan = withoutExtras(
+      planWijnkelderImport(backup({ flessen: [fles({ huidigeWaarde: 40 })], wenslijst: [wens()] })),
+    );
+    expect(plan).toMatchObject({ wishes: [], values: [], wines: [{ name: "Pavillon Rouge" }] });
+    expect(plan.report.counts).toMatchObject({ wines: 1, wishes: 0, values: 0 });
+    expect(plan.report.skipped).toEqual([
+      { what: "wish", reason: "not-yet", example: "Barolo Bedacht" },
+      { what: "value", reason: "not-yet", example: "Pavillon Rouge" },
+    ]);
+    const plain = planWijnkelderImport(backup());
+    expect(withoutExtras(plain)).toBe(plain);
   });
 });
 
@@ -314,7 +515,10 @@ describe("sending it over", () => {
   it("drops the heavy extras (label photos) but changes nothing about the plan", () => {
     const full = backup({
       flessen: [
-        fles({ foto: "data:image/jpeg;base64," + "A".repeat(50_000), score: 4 }),
+        fles({
+          ...{ foto: "data:image/jpeg;base64," + "A".repeat(50_000), score: 4 },
+          ...{ huidigeWaarde: 30, druiven: ["Merlot"], drinkVanaf: 2025, drinkTot: 2030 },
+        }),
         fles({ id: "g", naam: "Second", locatie: { kelder: "Garage", rek: "", rij: 1, vak: 2 } }),
       ],
       notities: [
@@ -331,12 +535,22 @@ describe("sending it over", () => {
           },
         },
       ],
-      historie: [{ type: "gedronken", flesId: "f1", aantal: 1, datum: "2026-01-02", extra: "x" }],
+      historie: [
+        {
+          ...{ type: "gedronken", flesId: "f1", aantal: 1, datum: "2026-01-02", extra: "x" },
+          ...{ gelegenheid: "Kerst", momentopname: { naam: "X", druiven: ["Merlot"], foto: "D" } },
+        },
+      ],
+      wenslijst: [wens({ foto: "data:image/jpeg;base64," + "E".repeat(50_000) })],
+      instellingen: { valuta: "GBP", thema: "donker" },
     });
     const slim = slimWijnkelderBackup(full);
     expect(JSON.stringify(slim).length).toBeLessThan(5_000);
     expect(JSON.stringify(slim)).not.toContain("base64");
-    expect(planWijnkelderImport(slim)).toEqual(planWijnkelderImport(full));
+    expect(JSON.stringify(slim)).not.toContain("donker");
+    const options = { currency: "EUR" };
+    expect(planWijnkelderImport(slim, options)).toEqual(planWijnkelderImport(full, options));
+    expect(planWijnkelderImport(slim).report.counts).toMatchObject({ wishes: 1, values: 1 });
   });
 
   it("a request defaults to a dry run, so nothing is written by accident", () => {
