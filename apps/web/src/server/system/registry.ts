@@ -2082,10 +2082,7 @@ const edges: SystemEdge[] = [
     expo("api/cellar.ts", 'action: "remove", reason'),
     expo("api/export.ts", 'api.get<CellrExport>("/export",'),
     expo("api/import.ts", '"/import/wijnkelder",'),
-    expo(
-      "features/import/flow.ts",
-      "outcome = await deps.write(",
-    ),
+    expo("features/import/flow.ts", "outcome = await deps.write("),
     expo("api/catalog.ts", "`/catalog/search?${params.toString()}`"),
     expo("api/catalog.ts", 'api.get<WineSummary[]>("/wines"'),
     expo("api/bottles.ts", "quantity: input.quantity,"),
