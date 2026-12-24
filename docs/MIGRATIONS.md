@@ -741,7 +741,10 @@ safety; neither is needed here):
   refused before anything is counted;
 - triggers `bottles_updated_kept` and `wishlist_items_updated_kept`: a change the deletion's own functions (or the
   backfill) make to someone else's row keeps its `updated_at`, which is when a gifted or removed bottle left. Only the
-  database's own functions set the switch for it, and it is ignored for a client role;
+  database's own functions set the switch for it, and it is ignored for a client role. Without any switch, an update
+  whose only change is that references to people (`added_by`, `opened_by`, the note's author) went to null keeps it
+  too: what `on delete set null` does when the sign-in is deleted at the end, so other members' bottles and wishes
+  do not show the deletion day as the day they last changed. Any other change still moves it;
 - four functions for the service role only: `account_deletion_step`, `account_files_take`, `account_files_done` and
   `account_deletion_ready`.
 
@@ -761,7 +764,8 @@ What CI proves before the release, on throwaway databases: the permission suite 
 claim, both orders; content written during the last check; two people deleting at once; one deletion run twice at
 once); and `scripts/db-account-deletion-upgrade.sh`: 0085 on a database built with every migration before it and
 filled with households of every history, where every bottle and wish keeps every column, `updated_at` included, and
-authors are named only where certain.
+authors are named only where certain; and where a member's sign-in deleted afterwards leaves every bottle's and
+wish's `updated_at` as it was.
 
 **Before you start.** The pull request is approved; a recent production backup is checked (`BACKUP-RECOVERY.md`). On
 each target `pnpm exec supabase migration list --linked` shows `20270102000083` (§2e) as the last version applied

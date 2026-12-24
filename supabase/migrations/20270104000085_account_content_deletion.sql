@@ -13,7 +13,8 @@
 --    wishlist_items.note_by), kept by the database whenever the text changes. A note is one person's only while
 --    nobody else has written in it: whoever writes a note where there was none is its author, and keeps it while they
 --    alone change it; once someone else (or a writer nobody knows) has words in it, it has no single author and it
---    stays, for everyone. Only the text goes; the bottle or wish stays, and so does when it last changed. Never
+--    stays, for everyone. Only the text goes; the bottle or wish stays, and so does when it last changed (also when
+--    the sign-in itself is deleted at the end and on delete set null clears who added, opened or wrote it). Never
 --    another person's words. Notes written before this release get an author only where it is certain: a household
 --    that only ever had its creator in it, as far as the database can show (section 6); every other existing note
 --    keeps no author and stays.
@@ -155,26 +156,46 @@ create or replace function private.new_words(p_text text, p_old_text text) retur
   select nullif(pg_catalog.btrim(coalesce(p_text, '')), '') is not null and p_text is distinct from p_old_text
 $$;
 
--- Keeps updated_at as it was for a change the deletion's own functions make to someone else's row (a bottle that no
--- longer wears a photo, a note that went): updated_at is when a gifted or removed bottle left, and a deletion is no
--- event of that bottle. Only a definer function of the database itself sets cellr.keep_updated_at, and it is honoured
--- only for a statement that does not run as a client role (a client cannot use it to hold its own change back). Runs
--- after <table>_updated (triggers of one kind fire in the order of their names).
+-- Keeps updated_at as it was where a row did not change as far as anyone using it can tell: updated_at is when a
+-- gifted or removed bottle left, and a deletion is no event of that bottle. Two cases:
+-- 1. A change the deletion's own functions make to someone else's row (a bottle that no longer wears a photo, a note
+--    that went). Only a definer function of the database itself sets cellr.keep_updated_at, and it is honoured only
+--    for a statement that does not run as a client role (a client cannot use it to hold its own change back).
+-- 2. The only change is that references to people (the trigger's arguments: added_by, opened_by, the note's author)
+--    went to null and nothing else changed: what on delete set null does when someone's sign-in is deleted, in
+--    whatever session. Needs no switch; a change of anything else, or a person named instead of another, still moves
+--    updated_at, so no real change is ever hidden by it.
+-- Runs after <table>_updated (triggers of one kind fire in the order of their names).
 create or replace function private.keep_updated_at() returns trigger
   language plpgsql set search_path = '' as $$
+declare n jsonb; o jsonb; c text; cleared boolean := false;
 begin
   if coalesce(pg_catalog.current_setting('cellr.keep_updated_at', true), '') = 'on'
      and current_user not in ('authenticated', 'anon', 'service_role') then
+    new.updated_at := old.updated_at;
+    return new;
+  end if;
+  if tg_nargs = 0 then return new; end if;
+  n := pg_catalog.to_jsonb(new);
+  o := pg_catalog.to_jsonb(old);
+  foreach c in array tg_argv loop
+    if n -> c = 'null'::jsonb and o -> c <> 'null'::jsonb then
+      cleared := true;
+    elsif n -> c is distinct from o -> c then
+      return new;
+    end if;
+  end loop;
+  if cleared and (n - tg_argv - 'updated_at') = (o - tg_argv - 'updated_at') then
     new.updated_at := old.updated_at;
   end if;
   return new;
 end $$;
 drop trigger if exists bottles_updated_kept on public.bottles;
 create trigger bottles_updated_kept before update on public.bottles
-  for each row execute function private.keep_updated_at();
+  for each row execute function private.keep_updated_at('added_by', 'opened_by', 'notes_by');
 drop trigger if exists wishlist_items_updated_kept on public.wishlist_items;
 create trigger wishlist_items_updated_kept before update on public.wishlist_items
-  for each row execute function private.keep_updated_at();
+  for each row execute function private.keep_updated_at('added_by', 'note_by');
 
 -- ---- 4. Triggers: the author of a note, and nothing new during a deletion ------------------------------------------
 create or replace function private.bottles_note_author() returns trigger
@@ -440,12 +461,15 @@ revoke all on function private.only_member_ever(uuid) from public, anon, authent
 do $$
 begin
   perform pg_catalog.set_config('cellr.keep_updated_at', 'on', true);
-  with certain as (select h.id as household_id, private.only_member_ever(h.id) as user_id from public.households h)
+  -- materialized: only_member_ever runs once per household
+  with certain as materialized
+    (select h.id as household_id, private.only_member_ever(h.id) as user_id from public.households h)
   update public.bottles b set notes_by = c.user_id
     from certain c
    where c.user_id is not null and b.household_id = c.household_id and b.notes_by is null
      and nullif(btrim(coalesce(b.notes, '')), '') is not null;
-  with certain as (select h.id as household_id, private.only_member_ever(h.id) as user_id from public.households h)
+  with certain as materialized
+    (select h.id as household_id, private.only_member_ever(h.id) as user_id from public.households h)
   update public.wishlist_items w set note_by = c.user_id
     from certain c
    where c.user_id is not null and w.household_id = c.household_id and w.note_by is null

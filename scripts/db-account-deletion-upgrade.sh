@@ -4,13 +4,19 @@
 #
 #   1. Before: households of every history: one only its creator was ever in; one shared now; one someone joined and
 #      left; one with an invite never used; one with an invite that expired unused; one with an invite used and then
-#      expired; one only its creator is in but where a bottle was opened by someone no longer there. Bottles in the
-#      cellar, opened, gifted and removed, with notes and blank notes; wishes with notes; library photos used for
-#      pictures. Every bottle and wish is given its own updated_at far in the past. A picture is taken of every row.
+#      expired; and five only their creator is in, each with one trace of someone else: a bottle opened by someone no
+#      longer there, a bottle nobody knows who added, someone else's label photo, wish or tasting. Bottles in the
+#      cellar, opened, gifted and removed, with notes and blank notes; wishes with notes; in the shared household also
+#      a bottle nobody knows who added, and one member's photo, tasting and opening on the other's bottles; library
+#      photos used for pictures. Every bottle and wish is given its own updated_at far in the past. A picture is taken
+#      of every row.
 #   2. 0085 is applied: THIS IS WHAT A RELEASE DEPLOYS.
 #   3. A note gets an author only in the households where it is certain (only ever their creator, no invite used, no
 #      trace of anyone else); everywhere else it has none. Blank notes have none. Every other column of every bottle
 #      and wish is the same as before, updated_at included. Every picture's sources are known.
+#   4. Afterwards a member of the shared household writes notes, and then their sign-in is deleted (as the server does
+#      at the end of an account deletion): who added, opened or wrote what of theirs is nobody now, and when every
+#      bottle and wish last changed, the other member's included, is still what it was.
 # Never point it at a real database: it builds its own.   bash scripts/db-account-deletion-upgrade.sh
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -74,7 +80,7 @@ bottles() {
 read -r H_ALONE V_ALONE W_ALONE <<<"$(household "Alone ever" 1)"
 bottles 1 "$H_ALONE" "$V_ALONE" >/dev/null
 
-read -r H_SHARED V_SHARED _ <<<"$(household "Shared now" 2)"
+read -r H_SHARED V_SHARED W_SHARED <<<"$(household "Shared now" 2)"
 join 3 "$(invite 2 "$H_SHARED")"
 bottles 2 "$H_SHARED" "$V_SHARED" >/dev/null
 bottles 3 "$H_SHARED" "$V_SHARED" >/dev/null
@@ -104,18 +110,51 @@ read -r H_TRACE V_TRACE _ <<<"$(household "A trace of someone" 5)"
 bottles 5 "$H_TRACE" "$V_TRACE" >/dev/null
 su "update public.bottles set opened_by = test.uid(9) where household_id = '$H_TRACE' and status = 'opened'" >/dev/null
 
+# alone now, each with one other trace of someone else (put in by hand, the way history left it)
+read -r H_NOADDER V_NOADDER _ <<<"$(household "Nobody knows who added" 6)"
+bottles 6 "$H_NOADDER" "$V_NOADDER" >/dev/null
+su "update public.bottles set added_by = null where household_id = '$H_NOADDER' and notes = 'note 4 by 6'" >/dev/null
+read -r H_PHOTO V_PHOTO _ <<<"$(household "Someone else's photo" 7)"
+bottles 7 "$H_PHOTO" "$V_PHOTO" >/dev/null
+su "insert into public.bottle_images (household_id, side, original_path, created_by)
+      values ('$H_PHOTO', 'front', '$H_PHOTO/other.jpg', test.uid(2))" >/dev/null
+read -r H_WISH V_WISH W_WISH <<<"$(household "Someone else's wish" 8)"
+bottles 8 "$H_WISH" "$V_WISH" >/dev/null
+su "insert into public.wishlist_items (household_id, wine_id, year, note, added_by)
+      values ('$H_WISH', '$W_WISH', 1990, 'wish by someone else', test.uid(2))" >/dev/null
+read -r H_TASTING V_TASTING _ <<<"$(household "Someone else's tasting" 9)"
+bottles 9 "$H_TASTING" "$V_TASTING" >/dev/null
+su "insert into public.tastings (household_id, vintage_id, user_id, score, note)
+      values ('$H_TASTING', '$V_TASTING', test.uid(2), 8, 'tasted by someone else')" >/dev/null
+
+# the shared household: a bottle nobody knows who added; member 3 opens one of member 2's bottles, puts a label photo
+# on another and writes a tasting
+su "insert into public.bottles (household_id, vintage_id, notes) values ('$H_SHARED', '$V_SHARED', 'nobody knows who')" >/dev/null
+as 3 "update public.bottles set status = 'opened'
+       where id = (select id from public.bottles where household_id = '$H_SHARED' and notes = 'note 4 by 2')" >/dev/null
+su "with i as (insert into public.bottle_images (household_id, side, original_path, created_by)
+               values ('$H_SHARED', 'front', '$H_SHARED/by-three.jpg', test.uid(3)) returning id)
+    update public.bottles set front_image_id = (select id from i)
+     where household_id = '$H_SHARED' and notes = 'note 2 by 2'" >/dev/null
+su "insert into public.tastings (household_id, vintage_id, bottle_id, user_id, score, note)
+      select '$H_SHARED', '$V_SHARED', id, test.uid(3), 8, 'three tasted' from public.bottles
+       where household_id = '$H_SHARED' and notes = 'note 4 by 2'" >/dev/null
+
 # library photos used for pictures: one alone, one mixed
-su "
-  with s as (insert into public.bottle_photo_submissions
-               (user_id, source_wine_id, producer_text, wine_text, wine_type, photo_path, width, height, consent_granted_at, status)
-             select test.uid(n), '$W_ALONE', 'Domaine', 'Wine', 'red', test.uid(n) || '/up-' || n || '.jpg', 1200, 1600, now(), 'approved'
-               from generate_series(1, 3) n returning id, user_id),
-       a as (insert into public.wine_bottle_art (wine_id, path, content_type, width, height)
-             select '$W_ALONE', '$W_ALONE/' || n || '.png', 'image/png', 600, 1600 from generate_series(1, 2) n returning id, path)
-  update public.bottle_photo_submissions x
-     set art_id = (select id from a where path = '$W_ALONE/' || case when x.user_id = test.uid(1) then 1 else 2 end || '.png'),
-         status = 'used'
-   where x.id in (select id from s)" >/dev/null
+# (three statements: an update in the same statement as the inserts would not see their rows)
+su "insert into public.bottle_photo_submissions
+      (user_id, source_wine_id, producer_text, wine_text, wine_type, photo_path, width, height, consent_granted_at, status)
+    select test.uid(n), '$W_ALONE', 'Domaine', 'Wine', 'red', test.uid(n) || '/up-' || n || '.jpg', 1200, 1600, now(), 'approved'
+      from generate_series(1, 3) n" >/dev/null
+su "insert into public.wine_bottle_art (wine_id, path, content_type, width, height)
+    select '$W_ALONE', '$W_ALONE/' || n || '.png', 'image/png', 600, 1600 from generate_series(1, 2) n" >/dev/null
+su "update public.bottle_photo_submissions x
+       set art_id = (select a.id from public.wine_bottle_art a
+                      where a.path = '$W_ALONE/' || case when x.user_id = test.uid(1) then 1 else 2 end || '.png'),
+           status = 'used'
+     where x.source_wine_id = '$W_ALONE'" >/dev/null
+[ "$(su "select count(*) from public.bottle_photo_submissions where art_id is not null")" = 3 ] \
+  || fail "the library photos were not made into pictures as meant"
 
 # every row its own moment, far back (the trigger that sets it held off for that)
 su "alter table public.bottles disable trigger bottles_updated;
@@ -127,18 +166,20 @@ su "alter table public.bottles disable trigger bottles_updated;
     alter table public.bottles enable trigger bottles_updated;
     alter table public.wishlist_items enable trigger wishlist_items_updated" >/dev/null
 
-picture() {   # every column there was before 0085, of every bottle and wish
+picture() {   # every column there was before 0085, of every bottle and wish; "people" names "-" for who added or opened
+  local added="added_by" opened="opened_by"
+  [ "${2:-}" = "people" ] && { added="'-'"; opened="'-'"; }
   su "select 'bottle', id, household_id, vintage_id, format_ml, status, location_id, loc_row, loc_col, loc_index,
              purchase_price_cents, currency, purchased_at, purchased_from, notes, front_image_id, back_image_id,
-             bottle_style_override, added_by, opened_by, opened_at, created_at, updated_at
+             bottle_style_override, $added, $opened, opened_at, created_at, updated_at
         from public.bottles order by id" >"$1"
-  su "select 'wish', id, household_id, wine_id, year, note, max_price_cents, added_by, created_at, updated_at
+  su "select 'wish', id, household_id, wine_id, year, note, max_price_cents, $added, created_at, updated_at
         from public.wishlist_items order by id" >>"$1"
 }
 picture "$WORK/before"
 bottles_n=$(su "select count(*) from public.bottles"); wishes_n=$(su "select count(*) from public.wishlist_items")
-[ "$bottles_n" = 48 ] && [ "$wishes_n" = 8 ] || fail "the database from before was not built as meant ($bottles_n bottles, $wishes_n wishes)"
-echo "• before 0085: 7 households of every history, $bottles_n bottles (in the cellar, opened, gifted, removed; blank notes), $wishes_n wishes, 2 pictures from 3 library photos"
+[ "$bottles_n" = 73 ] && [ "$wishes_n" = 13 ] || fail "the database from before was not built as meant ($bottles_n bottles, $wishes_n wishes)"
+echo "• before 0085: 11 households of every history, $bottles_n bottles (in the cellar, opened, gifted, removed; blank notes; one nobody knows who added), $wishes_n wishes, label photos and tastings, 2 pictures from 3 library photos"
 
 # ---- 2. 0085 ------------------------------------------------------------------------------------------------------
 apply "$ROOT/supabase/migrations/${MIGRATION}_account_content_deletion.sql" || { cat "$WORK/apply.err"; fail "0085 did not apply"; }
@@ -161,7 +202,7 @@ authors() {   # the notes' authors of one household, as "notes-with-author/notes
   || fail "a note in the household only its creator was in has another author"
 [ "$(authors "$H_UNUSED")" = "4/0" ] || fail "an invite never used: $(authors "$H_UNUSED")"
 [ "$(authors "$H_EXPIRED")" = "4/0" ] || fail "an invite that expired unused: $(authors "$H_EXPIRED")"
-for h in "$H_SHARED" "$H_LEFT" "$H_USEDEXP" "$H_TRACE"; do
+for h in "$H_SHARED" "$H_LEFT" "$H_USEDEXP" "$H_TRACE" "$H_NOADDER" "$H_PHOTO" "$H_WISH" "$H_TASTING"; do
   a="$(authors "$h")"
   case "$a" in 0/*) ;; *) fail "a household with someone else in its history got authors: $a" ;; esac
 done
@@ -170,9 +211,39 @@ done
 [ "$(su "select count(*) from public.wishlist_items where household_id in ('$H_ALONE', '$H_UNUSED', '$H_EXPIRED') and note_by is not null")" = 3 ] \
   && [ "$(su "select count(*) from public.wishlist_items where household_id not in ('$H_ALONE', '$H_UNUSED', '$H_EXPIRED') and note_by is not null")" = 0 ] \
   || fail "the wishes' authors are not where it is certain"
-echo "• authors only where certain: 3 households (only ever their creator, an invite unused or expired unused); none where someone joined, left, is in it now, or left a trace; blank notes none"
+echo "• authors only where certain: 3 households (only ever their creator, an invite unused or expired unused); none where someone joined, left, is in it now, or left a trace (an opening, a bottle nobody knows who added, a photo, a wish, a tasting); blank notes none"
 [ "$(su "select count(*) from private.bottle_art_sources")" = 3 ] \
   && [ "$(su "select count(distinct art_id) from private.bottle_art_sources")" = 2 ] \
   || fail "the pictures' sources were not all copied in"
 echo "• every picture's sources are known: 3 photos, 2 pictures"
-echo "the backfill of 0085 names authors only where certain and leaves every row as it was"
+
+# ---- 4. A sign-in deleted afterwards --------------------------------------------------------------------------------
+as 3 "update public.bottles set notes = 'three, on two''s bottle'
+       where household_id = '$H_SHARED' and added_by = test.uid(2) and notes = '   '" >/dev/null
+as 3 "insert into public.wishlist_items (household_id, wine_id, year, note) values ('$H_SHARED', '$W_SHARED', 1999, 'three wants')" >/dev/null
+three() {   # what names member 3: bottles added, opened, notes written; wishes added, notes written; photos; tastings
+  su "select (select count(*) from public.bottles where added_by = test.uid(3)) || ' ' ||
+             (select count(*) from public.bottles where opened_by = test.uid(3)) || ' ' ||
+             (select count(*) from public.bottles where notes_by = test.uid(3)) || ' ' ||
+             (select count(*) from public.wishlist_items where added_by = test.uid(3)) || ' ' ||
+             (select count(*) from public.wishlist_items where note_by = test.uid(3)) || ' ' ||
+             (select count(*) from public.bottle_images where created_by = test.uid(3)) || ' ' ||
+             (select count(*) from public.tastings where user_id = test.uid(3))"
+}
+[ "$(three)" = "6 2 1 2 1 1 1" ] || fail "member 3's traces were not made as meant: $(three)"
+picture "$WORK/signed-in" people
+su "delete from auth.users where id = test.uid(3)" >/dev/null
+picture "$WORK/signed-out" people
+[ "$(three)" = "0 0 0 0 0 0 0" ] || fail "something still names the deleted sign-in: $(three)"
+diff -u "$WORK/signed-in" "$WORK/signed-out" >"$WORK/diff" \
+  || { head -40 "$WORK/diff"; fail "deleting a sign-in changed a bottle or a wish beyond who it names (updated_at included)"; }
+[ "$(su "select count(*) from public.bottles where household_id = '$H_SHARED' and added_by is null")" = 7 ] \
+  && [ "$(su "select count(*) from public.bottles where household_id = '$H_SHARED' and added_by = test.uid(2)")" = 6 ] \
+  || fail "the shared household's bottles are not as meant after the sign-in went"
+echo "• a member's sign-in deleted: what named them names nobody, and every bottle and wish (the other member's, gifted, removed and opened ones included) last changed when it did before"
+before_edit="$(su "select updated_at from public.bottles where household_id = '$H_SHARED' and notes = 'note 3 by 2'")"
+as 2 "update public.bottles set purchased_from = 'A shop' where household_id = '$H_SHARED' and notes = 'note 3 by 2'" >/dev/null
+[ "$(su "select updated_at > timestamptz '$before_edit' from public.bottles where household_id = '$H_SHARED' and notes = 'note 3 by 2'")" = t ] \
+  || fail "a normal edit did not move when the bottle last changed"
+echo "• a normal edit still moves it"
+echo "the backfill of 0085 names authors only where certain and leaves every row as it was; deleting a sign-in later keeps when every row last changed"

@@ -50,7 +50,7 @@ do $$
 declare
   h1 uuid; h2 uuid; h4 uuid; h6 uuid; code1 text; code2 text; code4 text; code6 text;
   w1 uuid; v1 uuid; wa uuid; wb uuid; w2 uuid; v2 uuid; w4 uuid; v4 uuid;
-  b1 uuid; b2 uuid; b3 uuid; b4 uuid; b5 uuid; b6 uuid; b7 uuid; b8 uuid;
+  b1 uuid; b2 uuid; b3 uuid; b4 uuid; b5 uuid; b6 uuid; b7 uuid; b8 uuid; bg uuid; br uuid; bo uuid;
   i1 uuid; i2 uuid; i3 uuid; i4 uuid; i5 uuid;
   wish1 uuid; wish2 uuid; wish3 uuid; wish4 uuid; wish5 uuid;
   s1 uuid; s2 uuid; s3 uuid; s4 uuid; a0 uuid; a1 uuid; a2 uuid; a3 uuid;
@@ -238,6 +238,19 @@ begin
     test.affected(format('update public.bottles set notes = ''from one, again'' where id = %L', b2)) = 1
     and test.val(format('select notes_by from public.bottles where id = %L', b2)) = test.uid(1)::text);
 
+  -- bottles user 1 added to the shared household and then gave away or removed, and one of user 2's that user 1 opened
+  insert into public.bottles (household_id, vintage_id) values (h1, v1) returning id into bg;
+  insert into public.bottles (household_id, vintage_id) values (h1, v1) returning id into br;
+  update public.bottles set status = 'gifted' where id = bg;
+  update public.bottles set status = 'removed' where id = br;
+  perform test.as_user(2);
+  insert into public.bottles (household_id, vintage_id) values (h1, v1) returning id into bo;
+  perform test.as_user(1);
+  update public.bottles set status = 'opened' where id = bo;
+  perform test.rec('(who added and who opened them is known)',
+    (select count(*) from public.bottles where id in (bg, br) and added_by = test.uid(1)) = 2
+    and (select opened_by from public.bottles where id = bo) = test.uid(1));
+
   -- ---- the steps, in small batches ------------------------------------------------------------------------------------
   -- when the others' bottles and wishes last changed, set far back (the trigger that sets it held off for that)
   perform test.su();
@@ -351,6 +364,14 @@ begin
     not exists (select 1 from public.households where id = h4));
 
   -- ---- the sign-in itself, at the end, through every new trigger ----------------------------------------------------------
+  -- when the bottles and wishes user 1 added or opened last changed, set far back (the trigger that sets it held off)
+  perform test.su();
+  execute 'alter table public.bottles disable trigger bottles_updated';
+  execute 'alter table public.wishlist_items disable trigger wishlist_items_updated';
+  update public.bottles set updated_at = '2020-01-01T00:00:00Z' where id in (bg, br, bo, b1);
+  update public.wishlist_items set updated_at = '2020-01-01T00:00:00Z' where id = wish1;
+  execute 'alter table public.bottles enable trigger bottles_updated';
+  execute 'alter table public.wishlist_items enable trigger wishlist_items_updated';
   perform test.as_user(2);
   execute 'reset role';   -- someone else signed in, in the session that deletes the person
   delete from auth.users where id = test.uid(1);
@@ -358,5 +379,21 @@ begin
   perform test.rec('the person''s sign-in can then be deleted; the households they shared stay',
     not exists (select 1 from auth.users where id = test.uid(1)) and exists (select 1 from public.households where id = h1)
     and not exists (select 1 from private.account_deletions where user_id = test.uid(1)));
+  perform test.rec('...who added the gifted and removed bottles and the wish, and who opened the other''s bottle, is nobody now',
+    (select count(*) from public.bottles where id in (bg, br) and added_by is null) = 2
+    and (select opened_by from public.bottles where id = bo) is null
+    and (select added_by from public.wishlist_items where id = wish1) is null);
+  perform test.rec('...and when they last changed stays as it was: the day they left is not the day of the deletion',
+    (select count(*) from public.bottles where id in (bg, br, bo) and updated_at = '2020-01-01T00:00:00Z') = 3
+    and (select updated_at from public.wishlist_items where id = wish1) = '2020-01-01T00:00:00Z');
+  perform test.as_user(2);
+  update public.bottles set purchased_from = 'A third shop' where id = br;
+  perform test.su();
+  perform test.rec('a normal edit still moves when it last changed', (select updated_at from public.bottles where id = br) > '2020-01-01T00:00:00Z');
+  update public.bottles set notes_by = null, purchased_from = 'Elsewhere' where id = b1;
+  perform test.rec('...also one that clears a person together with something else',
+    (select updated_at from public.bottles where id = b1) > '2020-01-01T00:00:00Z');
+  update public.bottles set updated_at = '2020-01-01T00:00:00Z' where id = bo;
+  perform test.rec('...and one that changes nothing but when it last changed', (select updated_at from public.bottles where id = bo) > '2020-01-01T00:00:00Z');
 end $$;
 rollback;
