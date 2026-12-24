@@ -20,7 +20,7 @@
     "waiting": "Waiting",
     "reading": "Reading…",
     "found": "Ready",
-    "check": "Needs a look",
+    "check": "Needs checking",
     "failed": "Not read",
     "consent": "Needs your consent",
     "paused": "Paused",
@@ -93,10 +93,10 @@
   "details": "How many, price and date",
   "progress": {
     "ready": "{count, plural, one {# photo is} other {# photos are}} ready to add.",
-    "look": "{count, plural, one {# photo needs} other {# photos need}} a look.",
+    "look": "{count, plural, one {# photo needs} other {# photos need}} checking.",
     "reading": "{count, plural, one {# photo is} other {# photos are}} still being read.",
     "added": "{count, plural, one {# photo is} other {# photos are}} added.",
-    "nextLook": "Next: open photo {n}, correct what is wrong, and tap Confirm.",
+    "nextLook": "Next: photo {n}. Check what its card says and tap Confirm.",
     "nextWait": "Next: wait until the photos are read.",
     "nextAdd": "Next: check where each bottle goes, then tap the button at the bottom.",
     "nextNone": "Take or choose a photo to begin."
@@ -108,7 +108,7 @@
     "more": "{count, plural, one {and # more on the next free spot} other {and # more on the next free spots}}",
     "partial": "{place} is full: {count, plural, one {# bottle gets} other {# bottles get}} no spot.",
     "none": "No place",
-    "noRoom": "No place has room for {count, plural, one {this bottle} other {these # bottles}}. Choose a place, or leave them without one.",
+    "noRoom": "No place has room for {count, plural, one {this bottle} other {these # bottles}}. Choose a place, or add {count, plural, one {it} other {them}} without one.",
     "noPlaces": "You have no places yet: the bottles are added without a place.",
     "clashCellar": "{where} is taken. Choose another spot.",
     "clashPhoto": "{where} is planned for photo {n}. Choose another spot.",
@@ -121,17 +121,35 @@
     "unitDetail": "{count, plural, one {# free spot} other {# free spots}}",
     "spotsTitle": "Or tap a free spot:",
     "plannedFor": "Photo {n}",
-    "added": "{where}"
+    "added": "{where}",
+    "group": "Where this photo's bottles go"
   },
   "putAll": {
     "title": "Put all in…",
-    "body": "A shortcut: the same choice for every bottle that is not added yet. You can still change one bottle afterwards.",
+    "body": "The same choice for every bottle not added yet, in one tap. Afterwards you can still change each bottle's place on its own card.",
     "auto": "Let {app} propose a place for each",
-    "none": "No place for any"
+    "none": "All without a place"
   },
-  "saveLook": "{count, plural, one {# photo still needs} other {# photos still need}} a look: {count, plural, one {it is} other {they are}} not added with this, and stay in the list.",
+  "saveLook": "{count, plural, one {# photo still needs} other {# photos still need}} checking: {count, plural, one {it is} other {they are}} not added with this button, and stay in the list.",
   "saveHeldPlace": "{count, plural, one {# photo waits} other {# photos wait}} for another place: see the list.",
   "saveNothing": "Nothing is ready to add yet.",
   "placesLoading": "Loading your places…",
-  "placesFailed": "Your places couldn't be loaded, so the bottles can't be placed yet."
+  "placesFailed": "Your places couldn't be loaded, so the bottles can't be placed yet.",
+  "quick": {
+    "match": "Best match among your wines: {wine}",
+    "others": "{count, plural, one {# other wine could also be it} other {# other wines could also be it}}: tap Check to compare.",
+    "reading": "New wine, as read from the label: {wine}",
+    "noYear": "The label shows no year.",
+    "noVintage": "No vintage (NV)",
+    "enterYear": "Enter the year",
+    "confirmHint": "Adds it as shown on this card, with the other bottles",
+    "missing": {
+      "producer": "The producer couldn't be read. Tap Check to fill it in.",
+      "name": "The wine's name couldn't be read. Tap Check to fill it in.",
+      "type": "The kind of wine couldn't be read. Tap Check to choose it.",
+      "other": "Part of the wine couldn't be read. Tap Check to fill it in.",
+      "wine": "The label differs from the wine found. Tap Check to see what differs."
+    },
+    "counted": "Ready when photo {n} is: its wine and vintage are that photo's."
+  }
 }

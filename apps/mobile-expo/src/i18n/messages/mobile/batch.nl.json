@@ -3,7 +3,7 @@
   "entry": "Meerdere flessen achter elkaar",
   "entryHint": "Maak foto's na elkaar; elke foto wordt gelezen terwijl je de volgende maakt",
   "continue": "Ga verder met je reeks ({count, plural, one {# foto} other {# foto's}})",
-  "intro": "Maak een foto van elk etiket, de een na de ander. Elke foto wordt op zijn beurt gelezen terwijl je de volgende maakt. Controleer daarna de foto's die een blik nodig hebben, bevestig ze, kijk waar elke fles heen gaat, en voeg ze allemaal tegelijk toe.",
+  "intro": "Maak een foto van elk etiket, de een na de ander. Elke foto wordt op zijn beurt gelezen terwijl je de volgende maakt. Kijk daarna de foto's na die dat nodig hebben, bevestig ze, kijk waar elke fles heen gaat, en voeg ze allemaal tegelijk toe.",
   "allowance": "Een reeks bevat tot {limit} foto's. Etiketten lezen heeft per huishouden een limiet per uur: is die bereikt, dan pauzeert de reeks, blijven de wachtende foto's hier staan en ga je later verder.",
   "consentNote": "Voordat een foto wordt verstuurd, controleert {app} of je etiketten lezen hebt toegestaan.",
   "closing": "Deze reeks staat alleen op deze iPhone. Je kunt dit scherm sluiten en later terugkomen. Sluit je {app} af, dan eindigt de reeks: foto's die nog niet zijn opgeslagen zijn weg, flessen die al zijn opgeslagen blijven in je kelder.",
@@ -20,7 +20,7 @@
     "waiting": "Wacht",
     "reading": "Lezen…",
     "found": "Klaar",
-    "check": "Even kijken",
+    "check": "Nakijken",
     "failed": "Niet gelezen",
     "consent": "Je toestemming nodig",
     "paused": "Gepauzeerd",
@@ -93,10 +93,10 @@
   "details": "Hoeveel, prijs en datum",
   "progress": {
     "ready": "{count, plural, one {# foto is} other {# foto's zijn}} klaar om toe te voegen.",
-    "look": "{count, plural, one {# foto heeft} other {# foto's hebben}} een blik nodig.",
+    "look": "{count, plural, one {# foto moet} other {# foto's moeten}} nog worden nagekeken.",
     "reading": "{count, plural, one {# foto wordt} other {# foto's worden}} nog gelezen.",
     "added": "{count, plural, one {# foto is} other {# foto's zijn}} toegevoegd.",
-    "nextLook": "Volgende stap: open foto {n}, verbeter wat niet klopt en tik op Bevestigen.",
+    "nextLook": "Volgende stap: foto {n}. Kijk na wat er op de kaart staat en tik op Bevestigen.",
     "nextWait": "Volgende stap: wacht tot de foto's gelezen zijn.",
     "nextAdd": "Volgende stap: kijk waar elke fles heen gaat en tik dan op de knop onderaan.",
     "nextNone": "Maak of kies een foto om te beginnen."
@@ -108,7 +108,7 @@
     "more": "{count, plural, one {en # op de volgende vrije plek} other {en # op de volgende vrije plekken}}",
     "partial": "{place} is vol: {count, plural, one {# fles krijgt} other {# flessen krijgen}} geen plek.",
     "none": "Geen plek",
-    "noRoom": "Geen enkele plek heeft ruimte voor {count, plural, one {deze fles} other {deze # flessen}}. Kies een plek, of laat ze zonder plek.",
+    "noRoom": "Geen enkele plek heeft ruimte voor {count, plural, one {deze fles} other {deze # flessen}}. Kies een plek, of voeg {count, plural, one {hem} other {ze}} zonder plek toe.",
     "noPlaces": "Je hebt nog geen plekken: de flessen worden zonder plek toegevoegd.",
     "clashCellar": "{where} is bezet. Kies een andere plek.",
     "clashPhoto": "{where} is al voor foto {n} bedoeld. Kies een andere plek.",
@@ -121,17 +121,35 @@
     "unitDetail": "{count, plural, one {# vrije plek} other {# vrije plekken}}",
     "spotsTitle": "Of tik op een vrije plek:",
     "plannedFor": "Foto {n}",
-    "added": "{where}"
+    "added": "{where}",
+    "group": "Waar de flessen van deze foto heen gaan"
   },
   "putAll": {
     "title": "Alles in…",
-    "body": "Een snelkoppeling: dezelfde keuze voor elke fles die nog niet is toegevoegd. Je kunt daarna nog één fles wijzigen.",
+    "body": "Met één tik dezelfde keuze voor elke fles die nog niet is toegevoegd. Daarna kun je de plek van elke fles nog apart wijzigen, op zijn eigen kaart.",
     "auto": "Laat {app} voor elke fles een plek voorstellen",
-    "none": "Geen plek voor alle"
+    "none": "Allemaal zonder plek"
   },
-  "saveLook": "{count, plural, one {# foto heeft} other {# foto's hebben}} nog een blik nodig: {count, plural, one {die wordt} other {die worden}} hiermee niet toegevoegd en {count, plural, one {blijft} other {blijven}} in de lijst.",
+  "saveLook": "{count, plural, one {# foto moet} other {# foto's moeten}} nog worden nagekeken: {count, plural, one {die wordt} other {die worden}} met deze knop niet toegevoegd en {count, plural, one {blijft} other {blijven}} in de lijst.",
   "saveHeldPlace": "{count, plural, one {# foto wacht} other {# foto's wachten}} op een andere plek: zie de lijst.",
   "saveNothing": "Er is nog niets klaar om toe te voegen.",
   "placesLoading": "Je plekken laden…",
-  "placesFailed": "Je plekken konden niet worden geladen, dus de flessen kunnen nog geen plek krijgen."
+  "placesFailed": "Je plekken konden niet worden geladen, dus de flessen kunnen nog geen plek krijgen.",
+  "quick": {
+    "match": "Beste overeenkomst met je eigen wijnen: {wine}",
+    "others": "{count, plural, one {Nog # andere wijn kan het ook zijn} other {Nog # andere wijnen kunnen het ook zijn}}: tik op Controleren om te vergelijken.",
+    "reading": "Nieuwe wijn, zoals gelezen op het etiket: {wine}",
+    "noYear": "Op het etiket staat geen jaar.",
+    "noVintage": "Geen jaar (NV)",
+    "enterYear": "Jaar invullen",
+    "confirmHint": "Voegt hem toe zoals op deze kaart staat, met de andere flessen",
+    "missing": {
+      "producer": "De producent kon niet worden gelezen. Tik op Controleren om hem in te vullen.",
+      "name": "De naam van de wijn kon niet worden gelezen. Tik op Controleren om hem in te vullen.",
+      "type": "Het soort wijn kon niet worden gelezen. Tik op Controleren om het te kiezen.",
+      "other": "Een deel van de wijn kon niet worden gelezen. Tik op Controleren om het in te vullen.",
+      "wine": "Het etiket wijkt af van de gevonden wijn. Tik op Controleren om te zien wat er verschilt."
+    },
+    "counted": "Klaar zodra foto {n} klaar is: wijn en jaar zijn die van die foto."
+  }
 }

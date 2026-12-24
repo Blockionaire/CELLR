@@ -233,8 +233,15 @@ export function unitsForPicking(
   for (const item of items) {
     const planned = plan.get(item.key);
     if (item.key === key || planned?.kind !== "placed") continue;
+    const unit = units.find((u) => u.id === planned.locationId);
     const list = extra.get(planned.locationId) ?? [];
-    planned.slots.forEach((s, i) =>
+    planned.slots.forEach((s, i) => {
+      // a spot the places already show taken (a photo added, its bottle there) is not counted twice
+      if (
+        unit?.bottles.some((b) => b.row === s.row && b.col === s.col) ||
+        list.some((b) => b.row === s.row && b.col === s.col)
+      )
+        return;
       list.push({
         bottleId: `planned:${item.key}:${i}`,
         vintageId: `planned:${item.key}`,
@@ -247,8 +254,8 @@ export function unitsForPicking(
         row: s.row,
         col: s.col,
         image: null,
-      }),
-    );
+      });
+    });
     extra.set(planned.locationId, list);
   }
   return units.map((u) => {
@@ -259,7 +266,7 @@ export function unitsForPicking(
           ...u,
           bottles: [...u.bottles, ...more],
           used: u.used + more.length,
-          free: u.free - more.length,
+          free: Math.max(0, u.free - more.length),
         };
   });
 }

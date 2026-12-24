@@ -456,10 +456,14 @@ rule is plain TypeScript in `src/scan/batch.ts`, tested in `batch.test.ts`. The 
 - **The same wine twice.** A later photo of the same wine and vintage offers **Count with photo N**; the batch never
   counts by itself. A counted photo follows the other's wine and year (a correction there applies to both) and can be
   counted separately again; leaving the first out gives it back as its own row.
-- **Confirming.** A photo read with confidence is **Ready**; any other is **Needs a look**: **Check** opens it, and
-  **Confirm** (shown when the wine and vintage are chosen and the details read) makes it ready and opens the next
-  photo that needs a look. Over the list, the counts of ready, needs a look, being read and added, and the one next
-  step. Only ready photos are added; the others stay in the list and the main button says so.
+- **Confirming.** A photo read with confidence is **Ready**; any other is **Needs checking**, and its card says
+  what one tap on **Confirm** accepts before the tap: the best match among the household's wines ("1 other wine could
+  also be it"), or the label as read, as a new wine. A label without a year offers **No vintage (NV)** and **Enter
+  the year** on the card; Confirm waits for one. A match the label contradicts, or a reading without a usable name, is
+  never accepted that way: the card names what is missing and **Check** opens the review at that field. A counted
+  photo is ready when its first photo is (it shows no reading of its own); **Count separately** needs its own look.
+  Over the list, the counts of ready, needs checking, being read and added, and the one next step (said once to
+  VoiceOver when it changes). Only ready photos are added; the others stay in the list and the main button says so.
 - **A place for every bottle** (`scan/batch-places.ts`, no AI). Each card shows where its bottles go: a proposal by
   default (the place where the same wine already goes, else the first place with room for all its bottles, on its
   next free spots in reading order; never a spot twice, never more than a place's free spots), or the person's
@@ -468,8 +472,10 @@ rule is plain TypeScript in `src/scan/batch.ts`, tested in `batch.test.ts`. The 
   that is gone, is said on the card and holds that photo until another is chosen. **Put all in…** sets the same
   choice for every bottle not added yet, as a shortcut. The plan is computed over `GET /racks` when adding, and is
   what the screen shows: each photo is sent with its place and first spot (`slot`); photos with an exact spot go
-  first. A spot taken meanwhile (409) adds nothing and undoes the key: the next tap plans it again and sends the same
-  key.
+  first, and so is a photo that may have been added on its spot. A spot taken meanwhile (409) adds nothing and undoes
+  the key: the next free spot of the same place is proposed and the next tap sends the same key. A photo that may have
+  been added and is then refused for certain (an answer below 500: the server answers a known key with what it added)
+  is no longer frozen: the reason shows, its place can change and it can be left out, and its key stays.
 - **Saving once.** **Add N bottles** adds each photo as one `POST /bottles` with its own idempotency key, made with the
   photo and never changed (the same uuid as its `sessionItem`), its photo (`imageId`), count, price and date. A new
   wine is created once and reused by the photos counted with it. The result is per photo: **Added**, **Not added**

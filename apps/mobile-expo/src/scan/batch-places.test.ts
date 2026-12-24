@@ -185,4 +185,20 @@ describe("the person chooses", () => {
     expect(forTwo[0]!.bottles.map((b) => [b.producer, b.row, b.col])).toEqual([["Photo 1", 1, 1]]);
     expect(forTwo[0]!.free).toBe(2);
   });
+
+  it("an added photo whose bottle the places already show is not counted twice", () => {
+    // photo 1 is added: the places read show its bottle on (1,1), and the plan holds that spot for it too
+    const rack = unit("a", 1, 3, [{ row: 1, col: 1 }]);
+    const items = [
+      photo(1, {
+        fixed: true,
+        place: { kind: "spot", locationId: "a", label: "Place a", row: 1, col: 1 },
+      }),
+      photo(2),
+    ];
+    const plan = planPlaces(items, [rack]);
+    const forTwo = unitsForPicking([rack], plan, items, "k2", (n) => `Photo ${n}`);
+    expect(forTwo[0]!.bottles.map((b) => [b.producer, b.row, b.col])).toEqual([["Other", 1, 1]]);
+    expect(forTwo[0]!.free).toBe(2);
+  });
 });

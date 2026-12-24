@@ -2,19 +2,22 @@ import type { RackUnit, RackView, ScanAccess } from "@cellr/domain";
 import { useQuery } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { Alert, Linking, ScrollView, StyleSheet, View } from "react-native";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { AccessibilityInfo, Alert, Linking, ScrollView, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocale } from "use-intl";
 import { scanAccessKey } from "../../api/keys";
 import { fetchScanAccess } from "../../api/scan-sessions";
 import {
+  bottlesNowOf,
   canReadAgain,
   countOf,
   editable,
   effective,
   placeChangeable,
+  placedCountsOf,
   planItemsOf,
+  quickLookOf,
   ready,
   sameWineAs,
   savable,
@@ -23,6 +26,7 @@ import {
   type AddResult,
   type Batch,
   type BatchItem,
+  type QuickLook,
 } from "../../scan/batch";
 import {
   AUTO_PLACE,
@@ -34,9 +38,10 @@ import {
   type PlanItem,
 } from "../../scan/batch-places";
 import { PermissionDeniedError, type PhotoSource } from "../../scan/flow";
+import type { WineChoice } from "../../scan/store";
 import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";
-import { Choice } from "../../ui/choice";
+import { Choice, ChoiceGroup } from "../../ui/choice";
 import { Loading } from "../../ui/loading";
 import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
@@ -173,21 +178,22 @@ function Workspace({
   const mounted = useMounted();
   const flow = scope.runtime.batch;
   const [notice, setNotice] = useState<AddResult | null>(null);
-  const [open, setOpen] = useState<string | null>(null);
+  /** The photo whose review is open, and the field it was opened at (what its card said is missing). */
+  const [open, setOpen] = useState<{ key: string; focus: Focus } | null>(null);
   const items = batch?.items.filter((i) => !i.dropped || i.saved || i.mayHaveSaved) ?? [];
   // Where every bottle goes: planned over the places as they are (scan/batch-places.ts), the same plan `save` sends.
   const racks = useRacks(scope);
   const units = useMemo(() => racks.data?.units ?? [], [racks.data]);
-  const planItems = useMemo(() => (batch ? planItemsOf(batch) : []), [batch]);
+  const planItems = useMemo(() => (batch ? planItemsOf(batch, units) : []), [batch, units]);
   const plan = useMemo(() => planPlaces(planItems, units), [planItems, units]);
-  /** After a photo is confirmed: the next one that needs a look opens, so the way through is plain. */
+  /** After a photo is confirmed in its review: the next one that needs checking opens, so the way through is plain. */
   const nextLook = (after: string) => {
     if (!batch) return setOpen(null);
     const from = batch.items.findIndex((i) => i.key === after);
     const next = [...batch.items.slice(from + 1), ...batch.items.slice(0, from)].find(
       (i) => stateOf(batch, i) === "check",
     );
-    setOpen(next?.key ?? null);
+    setOpen(next ? { key: next.key, focus: null } : null);
   };
   const active = batch?.items.filter((i) => !i.dropped).length ?? 0;
   const limit = batch?.limit ?? access.batchLimit;
@@ -253,13 +259,16 @@ function Workspace({
               batch={batch}
               item={item}
               key={item.key}
+              focus={open?.key === item.key ? open.focus : null}
+              onClose={() => setOpen(null)}
               onConfirmed={() => nextLook(item.key)}
-              onToggle={() => setOpen(open === item.key ? null : item.key)}
-              open={open === item.key}
+              onOpen={(focus) => setOpen({ key: item.key, focus })}
+              open={open?.key === item.key}
               planItems={planItems}
               // no plan shown before the places are read: "you have no places" would not be true
               planned={racks.data ? (plan.get(item.key) ?? null) : null}
               plan={plan}
+              racks={racks.data}
               scope={scope}
               t={t}
               units={units}
@@ -370,17 +379,31 @@ const wineLine = (batch: Batch, item: BatchItem, t: Translate): string => {
   return [`${choice.wine.producer} · ${choice.wine.name}`, vintage].filter(Boolean).join(" · ");
 };
 
+/** The field a review opens at: what a photo's card said could not be read. */
+type Focus = "producer" | "name" | "year" | null;
+
+/** Where the review of a photo needing checking opens: at the field missing, else at the year when there is none. */
+const focusOf = (quick: QuickLook): Focus =>
+  quick.missing === "producer" || quick.missing === "name"
+    ? quick.missing
+    : quick.vintageMissing && quick.wine
+      ? "year"
+      : null;
+
 /** One photo of the batch: its state, its wine, what can be done with it, and its review when open. */
 function Row({
   batch,
   item,
   scope,
   open,
-  onToggle,
+  focus,
+  onOpen,
+  onClose,
   onConfirmed,
   planned,
   plan,
   planItems,
+  racks,
   units,
   t,
 }: {
@@ -388,11 +411,14 @@ function Row({
   item: BatchItem;
   scope: AddScope;
   open: boolean;
-  onToggle: () => void;
+  focus: Focus;
+  onOpen: (focus: Focus) => void;
+  onClose: () => void;
   onConfirmed: () => void;
   planned: PlannedPlace | null;
   plan: ReadonlyMap<string, PlannedPlace>;
   planItems: readonly PlanItem[];
+  racks: RackView | undefined;
   units: readonly RackUnit[];
   t: Translate;
 }) {
@@ -401,6 +427,14 @@ function Row({
   const offline = useOffline();
   const flow = scope.runtime.batch;
   const state = stateOf(batch, item);
+  const quick = quickLookOf(item);
+  // a photo that needs checking says on its card what one tap on Confirm accepts, or what is missing
+  const quickShown = state === "check" && !item.mergedInto && editable(item) && !open;
+  // the card below names the wine (a match, or the label as a new wine): the line above does not repeat it
+  const quickNamesWine =
+    quickShown &&
+    quick.wine !== null &&
+    (quick.wine.source !== "chosen" || quick.wine.choice.kind === "new");
   const into = item.mergedInto ? batch.items.find((i) => i.key === item.mergedInto) : null;
   const same = sameWineAs(batch, item);
   const stateText =
@@ -442,28 +476,39 @@ function Row({
           </Text>
           {item.read === "read" ? (
             <Text tone="ink2" variant="small">
-              {wineLine(batch, item, t)}
-              {!item.mergedInto
-                ? ` · ${t("mobile.batch.bottles", { count: countOf(batch, item) })}`
-                : ""}
+              {[
+                quickNamesWine ? null : wineLine(batch, item, t),
+                !item.mergedInto
+                  ? t("mobile.batch.bottles", { count: countOf(batch, item) })
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
             </Text>
           ) : null}
           {note ? (
             <Text
-              accessibilityLiveRegion="polite"
               tone={state === "notSaved" || state === "failed" ? "danger" : "ink2"}
               variant="small"
             >
               {note}
             </Text>
           ) : null}
+          {state === "counted" && into && !ready(batch, item) ? (
+            <Text tone="ink2" variant="small">
+              {t("mobile.batch.quick.counted", { n: into.n })}
+            </Text>
+          ) : null}
           {item.saved ? (
             <Text tone="ink2" variant="small">
-              {t("mobile.batch.place.added", { where: savedLines(t, item.saved).where })}
+              {t("mobile.batch.place.added", { where: savedWhere(t, item, racks) })}
             </Text>
           ) : null}
         </View>
       </View>
+      {quickShown ? (
+        <QuickConfirm batch={batch} item={item} onOpen={onOpen} quick={quick} scope={scope} t={t} />
+      ) : null}
       {placeChangeable(item) && planned ? (
         <PlaceLine
           batch={batch}
@@ -479,9 +524,10 @@ function Row({
       <View style={styles.actions}>
         {changeable ? (
           <Button
-            kind={state === "check" && !open ? "primary" : "secondary"}
+            // the main way on when the card cannot be confirmed as it is; Confirm is, when it can
+            kind={quickShown && !quick.wine ? "primary" : "secondary"}
             label={open ? t("mobile.batch.actions.closeEditor") : t("mobile.batch.actions.check")}
-            onPress={onToggle}
+            onPress={() => (open ? onClose() : onOpen(focusOf(quick)))}
           />
         ) : null}
         {changeable && same ? (
@@ -527,7 +573,14 @@ function Row({
         ) : null}
       </View>
       {open && changeable && item.result ? (
-        <Editor batch={batch} item={item} onConfirmed={onConfirmed} scope={scope} t={t} />
+        <Editor
+          batch={batch}
+          focus={focus}
+          item={item}
+          onConfirmed={onConfirmed}
+          scope={scope}
+          t={t}
+        />
       ) : null}
     </Card>
   );
@@ -540,12 +593,14 @@ function Editor({
   batch,
   item,
   scope,
+  focus,
   onConfirmed,
   t,
 }: {
   batch: Batch;
   item: BatchItem;
   scope: AddScope;
+  focus: Focus;
   onConfirmed: () => void;
   t: Translate;
 }) {
@@ -589,6 +644,8 @@ function Editor({
       <CountPriceDate
         currency={scope.household?.currency ?? "EUR"}
         details={details}
+        // nothing changes under an add on its way: what is sent is what was shown
+        disabled={batch.saving || item.saving}
         onChange={change}
         problem={problem}
         t={t}
@@ -616,16 +673,12 @@ function Editor({
       ) : null}
     </View>
   );
-  // A photo counted with another follows that one's wine and year: only its own bottles are its to change.
-  if (item.mergedInto)
-    return (
-      <>
-        {fields}
-        {confirm}
-      </>
-    );
+  // A photo counted with another follows that one's wine and year: only its own bottles are its to change, and it is
+  // ready when that photo is (confirming it here would vouch for a reading it does not show).
+  if (item.mergedInto) return fields;
   return (
     <ScanReview
+      focus={focus}
       draft={{
         choice: item.choice,
         fields: item.fields,
@@ -650,6 +703,118 @@ function Editor({
       t={t}
     />
   );
+}
+
+/**
+ * On the card of a photo that needs checking: the wine one tap on Confirm accepts, said before the tap (the best
+ * match among the household's wines, or the label as read, as a new wine); a label without a year as a choice of
+ * its own, no vintage or a year; and, when nothing can be accepted, what is missing (Check opens the review there).
+ */
+function QuickConfirm({
+  batch,
+  item,
+  quick,
+  scope,
+  onOpen,
+  t,
+}: {
+  batch: Batch;
+  item: BatchItem;
+  quick: QuickLook;
+  scope: AddScope;
+  onOpen: (focus: Focus) => void;
+  t: Translate;
+}) {
+  const styles = useStyles();
+  const flow = scope.runtime.batch;
+  const wine = quick.wine;
+  const vintage = item.vintageSet
+    ? item.year !== null
+      ? String(item.year)
+      : t("addBottle.nv")
+    : null;
+  const described = (choice: WineChoice) =>
+    [
+      `${choice.wine.producer} · ${choice.wine.name}`,
+      choice.kind === "new" ? t(`wineTypes.${choice.wine.type}`) : null,
+      vintage,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  const hardToRead =
+    item.result?.facts !== null &&
+    item.result?.facts !== undefined &&
+    Object.values(item.result.facts.confidence).includes("low");
+  return (
+    <View style={styles.place}>
+      <View accessible>
+        {wine ? (
+          wine.source === "match" ? (
+            <Text weight="medium">
+              {t("mobile.batch.quick.match", { wine: described(wine.choice) })}
+            </Text>
+          ) : wine.choice.kind === "new" ? (
+            <Text weight="medium">
+              {t("mobile.batch.quick.reading", { wine: described(wine.choice) })}
+            </Text>
+          ) : null
+        ) : (
+          <Text weight="medium">{t(`mobile.batch.quick.missing.${quick.missing ?? "other"}`)}</Text>
+        )}
+        {wine && wine.others > 0 ? (
+          <Text tone="ink2" variant="small">
+            {t("mobile.batch.quick.others", { count: wine.others })}
+          </Text>
+        ) : null}
+        {wine && hardToRead ? <Text variant="small">{t("scan.hardToRead")}</Text> : null}
+        {quick.vintageMissing ? <Text>{t("mobile.batch.quick.noYear")}</Text> : null}
+      </View>
+      {quick.vintageMissing ? (
+        <View style={styles.actions}>
+          <Button
+            disabled={batch.saving}
+            kind="secondary"
+            label={t("mobile.batch.quick.noVintage")}
+            onPress={() => flow.setYear(item.key, null)}
+          />
+          <Button
+            disabled={batch.saving}
+            kind="secondary"
+            label={t("mobile.batch.quick.enterYear")}
+            onPress={() => onOpen("year")}
+          />
+        </View>
+      ) : null}
+      {wine ? (
+        <Button
+          accessibilityHint={t("mobile.batch.quick.confirmHint")}
+          disabled={batch.saving || quick.vintageMissing || item.detailsHeld}
+          icon="checkmark"
+          label={t("mobile.batch.actions.confirm")}
+          onPress={() => flow.confirm(item.key, true)}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+/** An added photo's place, in words: as the places read say, else as the add answered. */
+function savedWhere(t: Translate, item: BatchItem, racks: RackView | undefined): string {
+  const now = bottlesNowOf(item, racks);
+  if (!now) return savedLines(t, item.saved!).where;
+  if (now.placed === 0 || !now.first) return t("addBottle.placedNone");
+  if (now.unplaced > 0)
+    return t("addBottle.placedSome", {
+      placed: now.placed,
+      place: now.first.label,
+      unplaced: now.unplaced,
+    });
+  return t("addBottle.placedAll", {
+    place:
+      now.placed === 1
+        ? `${now.first.label} · ${t("vintage.spot", { row: now.first.row, col: now.first.col })}`
+        : now.first.label,
+  });
 }
 
 /** Passes a value the child computes up to the parent, after it is drawn (never while drawing). */
@@ -728,7 +893,8 @@ function PlaceLine({
   const styles = useStyles();
   const flow = scope.runtime.batch;
   const [open, setOpen] = useState(false);
-  const { text, problem } = placeText(t, planned, countOf(batch, item));
+  // the plan is of this photo's own bottles (a photo counted with it has its own card and place)
+  const { text, problem } = placeText(t, planned, item.quantity);
   const choose = (place: PlaceChoice) => {
     flow.setPlaceFor(item.key, place);
     setOpen(false);
@@ -740,7 +906,7 @@ function PlaceLine({
         <Text tone="ink2" variant="small" weight="medium">
           {t("mobile.batch.place.label")}
         </Text>
-        <Text accessibilityLiveRegion="polite" tone={problem ? "danger" : "ink"} variant="small">
+        <Text tone={problem ? "danger" : "ink"} variant="small">
           {text}
         </Text>
       </View>
@@ -753,28 +919,30 @@ function PlaceLine({
       />
       {open ? (
         <View style={styles.section}>
-          <Choice
-            disabled={batch.saving}
-            label={t("mobile.batch.place.auto")}
-            onPress={() => choose(AUTO_PLACE)}
-            selected={place.kind === "auto"}
-          />
-          <Choice
-            disabled={batch.saving}
-            label={t("mobile.batch.place.none")}
-            onPress={() => choose({ kind: "none" })}
-            selected={place.kind === "none"}
-          />
-          {units.map((unit) => (
+          <ChoiceGroup label={t("mobile.batch.place.group")}>
             <Choice
-              detail={t("mobile.batch.place.unitDetail", { count: unit.free })}
               disabled={batch.saving}
-              key={unit.id}
-              label={t("mobile.batch.place.unit", { place: unit.label })}
-              onPress={() => choose({ kind: "unit", locationId: unit.id, label: unit.label })}
-              selected={place.kind === "unit" && place.locationId === unit.id}
+              label={t("mobile.batch.place.auto")}
+              onPress={() => choose(AUTO_PLACE)}
+              selected={place.kind === "auto"}
             />
-          ))}
+            <Choice
+              disabled={batch.saving}
+              label={t("mobile.batch.place.none")}
+              onPress={() => choose({ kind: "none" })}
+              selected={place.kind === "none"}
+            />
+            {units.map((unit) => (
+              <Choice
+                detail={t("mobile.batch.place.unitDetail", { count: unit.free })}
+                disabled={batch.saving}
+                key={unit.id}
+                label={t("mobile.batch.place.unit", { place: unit.label })}
+                onPress={() => choose({ kind: "unit", locationId: unit.id, label: unit.label })}
+                selected={place.kind === "unit" && place.locationId === unit.id}
+              />
+            ))}
+          </ChoiceGroup>
           {units.length > 0 ? (
             <>
               <Text weight="medium">{t("mobile.batch.place.spotsTitle")}</Text>
@@ -827,35 +995,46 @@ function PutAllIn({
       <Text tone="ink2" variant="small">
         {t("mobile.batch.putAll.body")}
       </Text>
-      <Choice
-        disabled={batch.saving}
-        label={t("mobile.batch.putAll.auto")}
-        onPress={() => flow.setPlaceForAll(AUTO_PLACE)}
-        selected={all((p) => p.kind === "auto")}
-      />
-      <Choice
-        disabled={batch.saving}
-        label={t("mobile.batch.putAll.none")}
-        onPress={() => flow.setPlaceForAll({ kind: "none" })}
-        selected={all((p) => p.kind === "none")}
-      />
-      {units.map((unit) => (
+      <ChoiceGroup>
         <Choice
-          detail={t("mobile.batch.placeFree", { count: unit.free })}
           disabled={batch.saving}
-          key={unit.id}
-          label={unit.label}
-          onPress={() =>
-            flow.setPlaceForAll({ kind: "unit", locationId: unit.id, label: unit.label })
-          }
-          selected={all((p) => p.kind === "unit" && p.locationId === unit.id)}
+          label={t("mobile.batch.putAll.auto")}
+          onPress={() => flow.setPlaceForAll(AUTO_PLACE)}
+          selected={all((p) => p.kind === "auto")}
         />
-      ))}
+        <Choice
+          disabled={batch.saving}
+          label={t("mobile.batch.putAll.none")}
+          onPress={() => flow.setPlaceForAll({ kind: "none" })}
+          selected={all((p) => p.kind === "none")}
+        />
+        {units.map((unit) => (
+          <Choice
+            detail={t("mobile.batch.placeFree", { count: unit.free })}
+            disabled={batch.saving}
+            key={unit.id}
+            label={unit.label}
+            onPress={() =>
+              flow.setPlaceForAll({ kind: "unit", locationId: unit.id, label: unit.label })
+            }
+            selected={all((p) => p.kind === "unit" && p.locationId === unit.id)}
+          />
+        ))}
+      </ChoiceGroup>
     </View>
   );
 }
 
-/** Which photos are ready, which need a look, which are still read or added, and the one next step. */
+/** Says `text` to VoiceOver once each time it changes; nothing while it stays the same or is null. */
+function useAnnounce(text: string | null) {
+  const said = useRef<string | null>(null);
+  useEffect(() => {
+    if (text && text !== said.current) AccessibilityInfo.announceForAccessibility(text);
+    said.current = text;
+  }, [text]);
+}
+
+/** Which photos are ready, which need checking, which are still read or added, and the one next step. */
 function Progress({ batch, t }: { batch: Batch; t: Translate }) {
   const styles = useStyles();
   const shown = batch.items.filter((i) => !i.dropped);
@@ -880,8 +1059,10 @@ function Progress({ batch, t }: { batch: Batch; t: Translate }) {
     reading > 0 ? t("mobile.batch.progress.reading", { count: reading }) : null,
     added > 0 ? t("mobile.batch.progress.added", { count: added }) : null,
   ].filter((line): line is string => line !== null);
+  // VoiceOver hears the next step once, when it changes (a live region on a view says nothing on iOS)
+  useAnnounce(next);
   return (
-    <View accessible accessibilityLiveRegion="polite" style={styles.section}>
+    <View accessible style={styles.section}>
       {lines.map((line) => (
         <Text key={line} tone="ink2">
           {line}
@@ -964,7 +1145,7 @@ function SaveAll({
         onPress={() => void onSave()}
       />
       {notes.length > 0 ? (
-        <View accessible accessibilityLiveRegion="polite">
+        <View accessible>
           {notes.map((line) => (
             <Text key={line} tone="ink2" variant="small">
               {line}
@@ -998,14 +1179,22 @@ function Summary({
 }) {
   const styles = useStyles();
   const s = summaryOf(batch);
+  // placed and without a place: as the places read say when they know the bottles (a placement whose answer was
+  // lost but went through counts as placed), else as the adds answered and the placements since
+  const counts = batch.items
+    .filter((i) => i.saved)
+    .map((i) => bottlesNowOf(i, racks) ?? placedCountsOf(i));
+  const placedNow = counts.reduce((sum, c) => sum + c.placed, 0);
+  const unplacedNow = counts.reduce((sum, c) => sum + c.unplaced, 0);
   const lines = [
     t("mobile.batch.summary.saved", { count: s.saved, wines: s.wines }),
-    s.placed > 0 ? t("mobile.batch.summary.placed", { count: s.placed }) : null,
-    s.unplaced > 0 ? t("mobile.batch.summary.unplaced", { count: s.unplaced }) : null,
+    placedNow > 0 ? t("mobile.batch.summary.placed", { count: placedNow }) : null,
+    unplacedNow > 0 ? t("mobile.batch.summary.unplaced", { count: unplacedNow }) : null,
     s.unsure > 0 ? t("mobile.batch.summary.unsure", { count: s.unsure }) : null,
     s.notSaved > 0 ? t("mobile.batch.summary.notSaved", { count: s.notSaved }) : null,
     s.notAdded > 0 ? t("mobile.batch.summary.notAdded", { count: s.notAdded }) : null,
   ].filter((line): line is string => line !== null);
+  useAnnounce(`${t("mobile.batch.summary.title")}. ${lines.join(" ")}`);
   // every added bottle without a spot: one the server left without one (a place full, a spot taken meanwhile), one
   // added without a place, or one being placed now; read from the places as they are, and from this batch's moves
   const unplaced = batch.items.flatMap((item) =>
@@ -1019,7 +1208,7 @@ function Summary({
   );
   return (
     <Card>
-      <View accessible accessibilityLiveRegion="polite">
+      <View accessible>
         <Text variant="title">{t("mobile.batch.summary.title")}</Text>
         {lines.map((line) => (
           <Text key={line}>{line}</Text>
@@ -1078,29 +1267,36 @@ function Unplaced({
     : t("mobile.batch.noWine");
   const unitOf = (spot: { locationId: string; row: number; col: number }) =>
     racks.units.find((u) => u.id === spot.locationId)?.label ?? "";
+  // what the places read say comes first: a placement whose answer was lost, but which went through, is placed
+  const now = findBottle(racks, bottleId);
+  const onSpot =
+    now.kind === "placed" && now.bottle.row !== null && now.bottle.col !== null
+      ? { unit: now.unit.label, row: now.bottle.row, col: now.bottle.col }
+      : null;
   const status =
     move?.status === "moving"
       ? t("mobile.batch.summary.placing")
-      : move?.status === "placed"
-        ? t("mobile.batch.summary.placedOn", {
-            where: whereLabel(t, move.spot ? { unit: unitOf(move.spot), ...move.spot } : null),
-          })
-        : move?.status === "failed"
-          ? t("mobile.batch.summary.placeFailed", {
-              reason: addErrorText(t, move.error, { offline, locale }) ?? "",
+      : onSpot
+        ? t("mobile.batch.summary.placedOn", { where: whereLabel(t, onSpot) })
+        : move?.status === "placed"
+          ? t("mobile.batch.summary.placedOn", {
+              where: whereLabel(t, move.spot ? { unit: unitOf(move.spot), ...move.spot } : null),
             })
-          : null;
-  const placed = move?.status === "placed" && move.spot !== null;
+          : move?.status === "failed"
+            ? t("mobile.batch.summary.placeFailed", {
+                reason: addErrorText(t, move.error, { offline, locale }) ?? "",
+              })
+            : null;
+  const placed =
+    move?.status !== "moving" &&
+    (onSpot !== null || (move?.status === "placed" && move.spot !== null));
+  useAnnounce(move ? status : null);
   return (
     <View style={styles.place}>
       <View accessible>
         <Text weight="medium">{t("mobile.batch.summary.bottle", { n: item.n, wine })}</Text>
         {status ? (
-          <Text
-            accessibilityLiveRegion="polite"
-            tone={move?.status === "failed" ? "danger" : "ink2"}
-            variant="small"
-          >
+          <Text tone={move?.status === "failed" && !onSpot ? "danger" : "ink2"} variant="small">
             {status}
           </Text>
         ) : null}

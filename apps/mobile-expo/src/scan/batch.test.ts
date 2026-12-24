@@ -14,10 +14,14 @@ import type { LocalPhoto } from "../api/scan";
 import { deferred, fakeFiles, fakeWipeParts } from "../test/fakes";
 import { wipeCleaners } from "../wipe";
 import {
+  bottlesNowOf,
   canReadAgain,
   countOf,
   createBatchFlow,
   createBatchStore,
+  placeChangeable,
+  planItemsOf,
+  quickLookOf,
   sameWineAs,
   savable,
   ready,
@@ -1098,7 +1102,7 @@ describe("confirming a photo, and a place for every bottle (the owner's test, 24
     }) as unknown as ScanResult;
   const RACK_B = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
 
-  it("the cause: photos that still need a look are not added, and keep getting a place of their own after the first add", async () => {
+  it("the cause: photos without a chosen wine are not added, and keep getting a place of their own after the first add", async () => {
     const ctx = setup();
     let n = 0;
     ctx.handlers.scan = async () => (++n === 1 ? found() : unsure());
@@ -1229,6 +1233,208 @@ describe("confirming a photo, and a place for every bottle (the owner's test, 24
     ctx.handlers.move = async () => ({ ok: true });
     await ctx.flow.placeBottle(key(1), bottle, { locationId: RACK, row: 1, col: 2 });
     expect(ctx.item(1).moves[bottle]).toMatchObject({ status: "placed", spot: { col: 2 } });
+  });
+
+  it("a photo perhaps added on an exact spot, then refused (409), is no longer frozen: its place changes, and it is never added twice", async () => {
+    const ctx = setup();
+    await ctx.shoot(1);
+    ctx.flow.setPlaceFor(key(1), {
+      kind: "spot",
+      locationId: RACK,
+      label: "Small rack",
+      row: 1,
+      col: 2,
+    });
+    ctx.handlers.bottles = async () => {
+      throw new ApiError("NETWORK", "no answer", true);
+    };
+    await ctx.flow.save([rack()]);
+    expect(stateOf(ctx.batch(), ctx.item(1))).toBe("unsure");
+    expect(placeChangeable(ctx.item(1))).toBe(false);
+    // meanwhile another bottle took that spot: the same body again is refused for certain (the key added nothing)
+    ctx.handlers.bottles = async () => {
+      throw new ApiError("CONFLICT", "That spot was just taken.", false, null, 409);
+    };
+    await ctx.flow.save([rack([{ row: 1, col: 2 }])]);
+    expect(stateOf(ctx.batch(), ctx.item(1))).toBe("notSaved");
+    expect(ctx.item(1).mayHaveSaved).toBe(false);
+    expect(placeChangeable(ctx.item(1))).toBe(true);
+    // the next free spot of the same place is proposed instead of the spot that is taken
+    expect(ctx.item(1).place).toMatchObject({ kind: "unit", locationId: RACK });
+    // a server that keeps what each key added, and answers a known key with it
+    const kept = new Map<string, unknown>();
+    ctx.handlers.bottles = async (body) => {
+      const k = (body as { idempotencyKey: string }).idempotencyKey;
+      if (!kept.has(k)) kept.set(k, added(body as never));
+      return kept.get(k);
+    };
+    await ctx.flow.save([rack([{ row: 1, col: 2 }])]);
+    await ctx.flow.save([rack([{ row: 1, col: 2 }])]);
+    expect(ctx.adds().map((a) => [a.idempotencyKey, a.slot])).toEqual([
+      [key(1), { row: 1, col: 2 }],
+      [key(1), { row: 1, col: 2 }],
+      [key(1), { row: 1, col: 1 }],
+    ]);
+    expect(kept.size).toBe(1);
+    expect(stateOf(ctx.batch(), ctx.item(1))).toBe("saved");
+    expect(summaryOf(ctx.batch()).saved).toBe(1);
+  });
+
+  it("a photo perhaps added can still be left out once the server certainly refused it", async () => {
+    const ctx = setup();
+    await ctx.shoot(1);
+    ctx.handlers.bottles = async () => {
+      throw new ApiError("NETWORK", "no answer", true);
+    };
+    await ctx.flow.save([rack()]);
+    await ctx.flow.drop(key(1));
+    expect(ctx.item(1).dropped).toBe(false);
+    ctx.handlers.bottles = async () => {
+      throw new ApiError("VALIDATION", "No.", false, null, 400);
+    };
+    await ctx.flow.save([rack()]);
+    await ctx.flow.drop(key(1));
+    expect(ctx.item(1).dropped).toBe(true);
+  });
+
+  it("a photo perhaps added on its spot is sent again first, before other bottles can take that spot", async () => {
+    const ctx = setup();
+    let n = 0;
+    ctx.handlers.scan = async () => (++n === 1 ? unsure() : found());
+    await ctx.shoot(2);
+    let first = true;
+    ctx.handlers.bottles = async (body) => {
+      if (first) {
+        first = false;
+        throw new ApiError("NETWORK", "no answer", true);
+      }
+      return added(body as never);
+    };
+    // photo 1 still needs checking (the plan keeps (1,1) for it); photo 2, proposed (1,2), may have been added
+    await ctx.flow.save([rack()]);
+    expect(ctx.adds()).toEqual([
+      expect.objectContaining({ idempotencyKey: key(2), slot: { row: 1, col: 2 } }),
+    ]);
+    ctx.flow.confirm(key(1), true);
+    await ctx.flow.save([rack()]);
+    // photo 2 goes first although photo 1 comes before it; photo 1, the same wine, is planned next to it
+    expect(
+      ctx
+        .adds()
+        .slice(1)
+        .map((a) => [a.idempotencyKey, a.slot]),
+    ).toEqual([
+      [key(2), { row: 1, col: 2 }],
+      [key(1), { row: 1, col: 3 }],
+    ]);
+  });
+
+  it("a photo that needs checking is confirmed with one tap on its card: the best match it showed, never anything unseen", async () => {
+    const ctx = setup();
+    ctx.handlers.scan = async () => unsure();
+    await ctx.shoot(1);
+    expect(quickLookOf(ctx.item(1))).toMatchObject({
+      wine: { source: "match", choice: { kind: "existing", wine: { id: WINE.id } }, others: 1 },
+      vintageMissing: false,
+      missing: null,
+    });
+    // a confirmation that did not come from the card accepts nothing the person was not shown
+    ctx.flow.confirm(key(1));
+    expect(ready(ctx.batch(), ctx.item(1))).toBe(false);
+    ctx.flow.confirm(key(1), true);
+    expect(ctx.item(1).choice).toMatchObject({ kind: "existing", wine: { id: WINE.id } });
+    expect(ready(ctx.batch(), ctx.item(1))).toBe(true);
+    await ctx.flow.save([rack()]);
+    expect(ctx.adds()).toEqual([expect.objectContaining({ wineId: WINE.id, year: 2019 })]);
+  });
+
+  it("a label without a year: the card offers no vintage or a year, and Confirm waits for one", async () => {
+    const ctx = setup();
+    ctx.handlers.scan = async () =>
+      ({ ...unsure(), facts: facts({ year: null }) }) as unknown as ScanResult;
+    await ctx.shoot(1);
+    expect(quickLookOf(ctx.item(1)).vintageMissing).toBe(true);
+    ctx.flow.confirm(key(1), true);
+    expect(ctx.item(1).confirmed).toBe(false);
+    ctx.flow.setYear(key(1), null); // "No vintage", tapped on the card
+    ctx.flow.confirm(key(1), true);
+    expect(ready(ctx.batch(), ctx.item(1))).toBe(true);
+    await ctx.flow.save([rack()]);
+    expect(ctx.adds()[0]).toMatchObject({ year: null });
+  });
+
+  it("nothing readable, or a match the label contradicts: no wine is offered for one tap, the missing field is named", async () => {
+    const ctx = setup();
+    let n = 0;
+    ctx.handlers.scan = async () =>
+      ++n === 1
+        ? unread("not-a-label")
+        : ({
+            ...found(),
+            facts: facts({ producer: "Quite Another House" }),
+          } as unknown as ScanResult);
+    await ctx.shoot(2);
+    expect(quickLookOf(ctx.item(1))).toMatchObject({ wine: null, missing: "producer" });
+    expect(quickLookOf(ctx.item(2))).toMatchObject({ wine: null, missing: "wine" });
+    ctx.flow.confirm(key(2), true);
+    expect(ready(ctx.batch(), ctx.item(2))).toBe(false);
+  });
+
+  it("a counted photo is ready when its first photo is, and needs its own look once counted separately", async () => {
+    const ctx = setup();
+    ctx.handlers.scan = async () => unsure();
+    await ctx.shoot(2);
+    for (const k of [key(1), key(2)]) ctx.flow.choose(k, { kind: "existing", wine: WINE });
+    ctx.flow.confirm(key(2));
+    expect(ctx.item(2).confirmed).toBe(true);
+    ctx.flow.merge(key(2));
+    expect(ready(ctx.batch(), ctx.item(2))).toBe(false);
+    // confirming the counted photo vouches for nothing: its reading is not what is shown
+    ctx.flow.confirm(key(2), true);
+    expect(ready(ctx.batch(), ctx.item(2))).toBe(false);
+    ctx.flow.confirm(key(1));
+    expect(ready(ctx.batch(), ctx.item(2))).toBe(true);
+    ctx.flow.unmerge(key(2));
+    expect(ctx.item(2).confirmed).toBe(false);
+    expect(stateOf(ctx.batch(), ctx.item(2))).toBe("check");
+  });
+
+  it("an added photo holds the spot its bottle is on now, not the one it was sent with", async () => {
+    const ctx = setup();
+    await ctx.shoot(1);
+    await ctx.flow.save([rack()]);
+    expect(ctx.adds()[0]).toMatchObject({ slot: { row: 1, col: 1 } });
+    const bottle = ctx.item(1).saved!.bottleIds[0]!;
+    const now = rack([{ row: 2, col: 3 }]);
+    now.bottles[0]!.bottleId = bottle;
+    expect(planItemsOf(ctx.batch(), [now])[0]!.place).toMatchObject({
+      kind: "spot",
+      row: 2,
+      col: 3,
+    });
+    // the places not read yet: the spot it was sent with stands
+    expect(planItemsOf(ctx.batch(), [])[0]!.place).toMatchObject({ kind: "spot", row: 1, col: 1 });
+  });
+
+  it("a placement whose answer was lost but which went through counts as placed once the places are read", async () => {
+    const ctx = setup();
+    await ctx.shoot(1);
+    await ctx.flow.save();
+    const bottle = ctx.item(1).saved!.bottleIds[0]!;
+    ctx.handlers.move = async () => {
+      throw new ApiError("NETWORK", "no answer", true);
+    };
+    await ctx.flow.placeBottle(key(1), bottle, { locationId: RACK, row: 1, col: 3 });
+    expect(ctx.item(1).moves[bottle]).toMatchObject({ status: "failed" });
+    const units = [rack([{ row: 1, col: 3 }])];
+    units[0]!.bottles[0]!.bottleId = bottle;
+    expect(bottlesNowOf(ctx.item(1), { units, unplaced: [] })).toEqual({
+      placed: 1,
+      unplaced: 0,
+      first: { label: "Small rack", row: 1, col: 3 },
+    });
+    // places read before the add do not know the bottle: no answer from them
+    expect(bottlesNowOf(ctx.item(1), { units: [rack()], unplaced: [] })).toBeNull();
   });
 
   it("a photo that follows another and is sent before it (an exact spot) creates the new wine once", async () => {

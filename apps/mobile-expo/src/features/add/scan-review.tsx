@@ -47,6 +47,7 @@ export function ScanReview({
   flow,
   t,
   footer,
+  focus = null,
 }: {
   draft: ReviewDraft;
   result: ScanResult;
@@ -54,6 +55,8 @@ export function ScanReview({
   t: Translate;
   /** Under the review: the save, its failures and the ways out. Told whether the vintage is one yet. */
   footer: (vintageReady: boolean) => ReactNode;
+  /** Opened for one field (a batch photo's card named what is missing): the keyboard comes up on it. */
+  focus?: "producer" | "name" | "year" | null;
 }) {
   const styles = useStyles();
   const locale = useLocale();
@@ -132,6 +135,7 @@ export function ScanReview({
             <NewWineFields
               disabled={locked}
               fields={draft.fields}
+              focus={focus === "producer" || focus === "name" ? focus : null}
               onChange={(fields) => flow.editNew(fields)}
               origins={newWineOrigins(review, draft.fields)}
               t={t}
@@ -163,6 +167,7 @@ export function ScanReview({
       </Card>
 
       <Vintage
+        autoFocus={focus === "year"}
         draft={draft}
         flow={flow}
         nv={nv}
@@ -279,7 +284,9 @@ function Vintage({
   text,
   nv,
   onChange,
+  autoFocus,
 }: {
+  autoFocus: boolean;
   draft: ReviewDraft;
   result: ScanResult;
   flow: ReviewActions;
@@ -298,6 +305,7 @@ function Vintage({
   const source = vintageSource(result);
   return (
     <YearField
+      autoFocus={autoFocus}
       disabled={locked}
       error={!nv && text.length === 4 && typed === undefined ? t("addBottle.yearError") : null}
       nv={nv}
