@@ -1,8 +1,7 @@
--- Migration 0088: a report that came in as feedback goes when the account of the person it is about goes, in the last
--- check before the sign-in is deleted (account_deletion_ready) and in the daily purge (content_reports_purge); no other
--- feedback ever does. And one person who holds everything the releases 0085, 0086, 0087 and 0088 keep about people,
--- deleted step by step. One transaction: now() is the same moment throughout. Two deletions at once:
--- scripts/db-account-deletion-concurrency.sh.
+-- Migration 0088: a report that came in as feedback goes with the daily purge (content_reports_purge) once the person it
+-- is about has no account any more, and never before; no other feedback ever does. And one person who holds everything
+-- the releases 0085, 0086, 0087 and 0088 keep about people, deleted step by step. One transaction: now() is the same
+-- moment throughout. A purge and a deletion at once: scripts/db-account-deletion-concurrency.sh.
 begin;
 -- A report as the apps send it (features/report/report.ts): p_words are the reporter's own, from the app only.
 create function test.fr_text(p_app text, p_kind text, p_author text, p_words text default null) returns text
@@ -23,23 +22,12 @@ end $$;
 create function test.fr_left(ids uuid[]) returns int language sql security definer as $$
   select count(*)::int from public.beta_feedback where id = any (ids)
 $$;
-create function test.fr_steps(u uuid) returns int language plpgsql as $$
-declare n int := 0; f text[];
-begin
-  loop
-    f := public.account_files_take(u, 50);
-    if cardinality(f) > 0 then perform public.account_files_done(u, f); end if;
-    n := n + 1;
-    exit when (public.account_deletion_step(u, 50) ->> 'done')::boolean or n > 100;
-  end loop;
-  return n;
-end $$;
 grant execute on all functions in schema test to public;
 
 do $$
 declare
   h1 uuid; h2 uuid; h3 uuid; code text; w1 uuid; v1 uuid; w2 uuid; v2 uuid; b uuid; tasted uuid;
-  about uuid[]; kept uuid[]; mine uuid; other_way uuid; odd uuid; ordinary uuid; r jsonb; steps int; files text[];
+  about uuid[]; kept uuid[]; mine uuid; other_way uuid; odd uuid; ordinary uuid; r jsonb; files text[];
   shape text; a text := test.uid(1)::text;
 begin
   perform test.mk_users(6);
@@ -47,11 +35,10 @@ begin
   -- ---- who may call ---------------------------------------------------------------------------------------------------
   perform test.as_service();
   perform test.rec('feedback reports: not even the server calls the two functions itself',
-    test.denied('select private.drop_feedback_reports(null, null)')
+    test.denied('select private.purge_feedback_reports(10)')
     and test.denied('select private.feedback_report_author(f) from public.beta_feedback f'));
   perform test.as_user(1);
-  perform test.rec('...nor a signed-in person', test.denied(format('select private.drop_feedback_reports(%L, 10)', test.uid(2)))
-    and test.denied(format('select public.account_deletion_ready(%L)', test.uid(2)))
+  perform test.rec('...nor a signed-in person', test.denied('select private.purge_feedback_reports(10)')
     and test.denied('select public.content_reports_purge()'));
 
   -- ---- which rows are reports, and about whom -------------------------------------------------------------------------
@@ -133,12 +120,10 @@ begin
 
   -- ---- step by step ---------------------------------------------------------------------------------------------------
   r := public.account_deletion_step(test.uid(1), 50);
-  perform test.rec('step 1 claims the household only they are in; the reports stay for now',
-    r = '{"done": false, "claimed": 1}'::jsonb and test.fr_left(about) = 4);
+  perform test.rec('step 1 claims the household only they are in',
+    r = '{"done": false, "claimed": 1}'::jsonb);
   r := public.account_deletion_step(test.uid(1), 50);
   perform test.rec('step 2 takes its photo', (r ->> 'photos')::int = 1 and (r ->> 'household')::uuid = h2);
-  r := public.account_deletion_ready(test.uid(1));
-  perform test.rec('a last check too early is not ready, and takes no report', not (r ->> 'ready')::boolean and test.fr_left(about) = 4);
   r := public.account_deletion_step(test.uid(1), 50);
   perform test.rec('step 3 deletes that household, its live claim to pay with it', (r ->> 'deleted')::boolean);
   perform test.su();
@@ -152,19 +137,15 @@ begin
   r := public.account_deletion_step(test.uid(1), 50);
   perform test.rec('then the steps are done', r = '{"done": true}'::jsonb);
   r := public.account_deletion_ready(test.uid(1));
-  perform test.rec('files still to remove: not ready, and no report taken',
-    not (r ->> 'ready')::boolean and (r -> 'left' ->> 'files')::int = 2 and test.fr_left(about) = 4);
+  perform test.rec('files still to remove: not ready',
+    not (r ->> 'ready')::boolean and (r -> 'left' ->> 'files')::int = 2);
   files := public.account_files_take(test.uid(1), 50);
   perform public.account_files_done(test.uid(1), files);
   r := public.account_deletion_ready(test.uid(1));
-  perform test.rec('the last check is ready, with the answer it always had',
-    (r ->> 'ready')::boolean and (r ->> 'started')::boolean and r -> 'stuck' = '[]'::jsonb
-    and (select array_agg(k order by k) from jsonb_object_keys(r) k) = array['left', 'ready', 'started', 'stuck']);
-  perform test.rec('...and the reports about them that came in as feedback are gone, from the web and the app, all four',
-    test.fr_left(about) = 0);
-  perform test.rec('...the report they sent themselves is still there: it goes with their account', test.fr_left(array[mine]) = 1);
-  perform test.rec('...and no other feedback was touched, whatever it says', test.fr_left(kept) = cardinality(kept));
-  perform test.rec('...a second check at once is ready too', (public.account_deletion_ready(test.uid(1)) ->> 'ready')::boolean);
+  perform test.rec('the last check is ready', (r ->> 'ready')::boolean);
+  -- the server deletes the sign-in only now, and that can still fail: then the account stays, and so do these
+  perform test.rec('ready, but the sign-in stays: the reports about them that came in as feedback stay', test.fr_left(about) = 4);
+  perform test.rec('...also when the purge runs then', public.content_reports_purge() = 0 and test.fr_left(about) = 4);
   perform test.su();
   delete from auth.users where id = test.uid(1);
   perform test.rec('the sign-in goes: their blocks both ways and the reports about them go, their own report stays without them',
@@ -179,49 +160,35 @@ begin
     and exists (select 1 from public.bottles where id = b and notes is null));
   perform test.rec('...nothing of the deletion is left over', not exists (select 1 from private.account_deletions)
     and not exists (select 1 from private.household_closures) and not exists (select 1 from private.storage_deletions));
-  perform test.rec('...and nothing else in the database names them in a report the apps sent',
-    not exists (select 1 from public.beta_feedback x where private.feedback_report_author(x) = test.uid(1)));
 
-  -- ---- the daily purge ------------------------------------------------------------------------------------------------
-  -- a report sent after the account was gone (a phone that still showed the photo), and one about someone who is here
-  odd := test.fr_add(2, test.fr_text('app', 'photo', a, 'Sent too late.'), 'report: photo');
+  -- ---- the daily purge, once the sign-in is really gone ----------------------------------------------------------------
   perform test.as_service();
-  perform test.rec('the purge takes a report about someone who has no account any more, and counts it', public.content_reports_purge() = 1);
-  perform test.rec('...that one only', test.fr_left(array[odd]) = 0 and test.fr_left(kept) = cardinality(kept));
+  perform test.rec('the purge then takes the reports about them, from the web and the app, all four, and counts them',
+    public.content_reports_purge() = 4 and test.fr_left(about) = 0);
+  perform test.rec('...and touches no other feedback, whatever it says', test.fr_left(kept) = cardinality(kept));
   perform test.rec('...a second time there is nothing left to take', public.content_reports_purge() = 0);
+  -- a report sent after the account was gone (a phone that still showed the photo)
+  odd := test.fr_add(2, test.fr_text('app', 'photo', a, 'Sent too late.'), 'report: photo');
+  perform test.rec('...one that is sent later goes with the next run', public.content_reports_purge() = 1 and test.fr_left(array[odd]) = 0);
 
-  -- ---- a deletion that is refused keeps the reports ----------------------------------------------------------------------
-  -- user 2 is the only owner of Shared, with 3 in it: the last check is stuck, and the sign-in stays
-  odd := test.fr_add(3, test.fr_text('app', 'photo', test.uid(2)::text, 'Look at two.'), 'report: photo');
-  steps := test.fr_steps(test.uid(2));
-  r := public.account_deletion_ready(test.uid(2));
-  perform test.rec('someone who cannot leave yet does not lose the reports about them by trying',
-    not (r ->> 'ready')::boolean and jsonb_array_length(r -> 'stuck') = 1 and test.fr_left(array[odd]) = 1);
-  perform test.rec('...nor does a check for a deletion that never started', test.fr_left(array[other_way]) = 1
-    and not (public.account_deletion_ready(test.uid(3)) ->> 'ready')::boolean and test.fr_left(array[other_way]) = 1);
-
-  -- ---- a deletion never fails because of a report --------------------------------------------------------------------
-  odd := test.fr_add(2, test.fr_text('app', 'photo', test.uid(5)::text, 'Stubborn.'), 'report: photo');
+  -- ---- more than one run takes at once ------------------------------------------------------------------------------------
   perform test.su();
-  create function test.fr_refuse() returns trigger language plpgsql as 'begin raise exception ''no''; end';
-  create trigger fr_refuse before delete on public.beta_feedback for each row execute function test.fr_refuse();
+  insert into public.beta_feedback (user_id, category, message, location)
+    select test.uid(2), 'other', test.fr_text('app', 'photo', a, 'Number ' || g), 'report: photo' from generate_series(1, 2300) g;
   perform test.as_service();
-  steps := test.fr_steps(test.uid(5));
-  perform test.rec('reports that cannot be removed do not stop a deletion',
-    (public.account_deletion_ready(test.uid(5)) ->> 'ready')::boolean and test.fr_left(array[odd]) = 1);
-  perform test.su();
-  drop trigger fr_refuse on public.beta_feedback;
-  delete from auth.users where id = test.uid(5);
-  perform test.as_service();
-  perform test.rec('...and the purge takes them after all', public.content_reports_purge() = 1 and test.fr_left(array[odd]) = 0);
+  perform test.rec('more reports than one run takes: 1000 a run',
+    public.content_reports_purge() = 1000 and public.content_reports_purge() = 1000);
+  perform test.rec('...until all are gone', public.content_reports_purge() = 300 and public.content_reports_purge() = 0);
+  perform test.rec('...and still no other feedback', test.fr_left(kept) = cardinality(kept));
 
   -- ---- nobody reaches another person's feedback ---------------------------------------------------------------------
-  -- user 6 types the whole form about user 4 by hand: when 4 goes, 6 loses that row of their own, and nobody else a word
+  -- user 6 types the whole form about user 4 by hand: when 4 is gone, 6 loses that row of their own, and nobody else a word
   odd := test.fr_add(6, test.fr_text('website', 'photo', test.uid(4)::text), 'report: photo');
   ordinary := test.fr_add(2, 'author: ' || test.uid(4)::text || ' and I like this app', 'report: photo');
-  steps := test.fr_steps(test.uid(4));
-  perform test.rec('a form typed by hand can only make its writer''s own row go',
-    (public.account_deletion_ready(test.uid(4)) ->> 'ready')::boolean
+  perform test.su();
+  delete from auth.users where id = test.uid(4);
+  perform test.as_service();
+  perform test.rec('a form typed by hand can only make its writer''s own row go', public.content_reports_purge() = 1
     and test.fr_left(array[odd]) = 0 and test.fr_left(array[ordinary, other_way]) = 2);
 end $$;
 rollback;

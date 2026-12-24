@@ -59,7 +59,7 @@
     "screenTitle": "Delete account",
     "intro": "Your account is deleted here in the app. It cannot be undone, and there is no waiting period. With many photos it can take more than one try: each try deletes part of it.",
     "goesTitle": "What is deleted",
-    "goes": "Your sign-in, your name and profile photo, your favourites, ratings and tasting notes, your Sommelier chats, the feedback you sent, and the bottle photos you shared with the wine library. Reports about you go too, and so does a report you made about a label photo. In every household, also ones you share or left: the label photos you took and the notes only you wrote, also on other people's bottles and wishes. A bottle picture in the wine library made from your photos is taken down; other people's photos in it go back for review.",
+    "goes": "Your sign-in, your name and profile photo, your favourites, ratings and tasting notes, your Sommelier chats, the feedback you sent, and the bottle photos you shared with the wine library. A report you made about a label photo goes too. So do reports about you, some of them within about a day after your account is deleted. In every household, also ones you share or left: the label photos you took and the notes only you wrote, also on other people's bottles and wishes. A bottle picture in the wine library made from your photos is taken down; other people's photos in it go back for review.",
     "plan": {
       "deleted": "{household} is deleted too, with all its bottles, places and photos: only you are in it.",
       "left": "You leave {household}. It stays, with its cellar, without your label photos and notes.",

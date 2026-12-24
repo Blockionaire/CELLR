@@ -24,11 +24,11 @@
 #      c. after the last check: refused, nothing published.
 #   7. Two people deleting their accounts at once, each with a label photo naming the same file: the second waits
 #      for the first, and the file is listed for removal exactly once (in order, and in parallel rounds).
-#   8. Two people who reported each other's photos (reports that came in as feedback, 0088) deleting their accounts at once:
-#      a. the sign-in of the one is being deleted, which holds the reports they sent: the last check of the other does
-#         not wait for them, and is ready;
-#      b. 10 rounds of both from the first step to the sign-in itself, in no order: no deadlock, no error, and no report
-#         that names either of them is left.
+#   8. The daily purge of reports that came in as feedback about someone who is gone (0088), while the person who sent
+#      them deletes their account:
+#      a. the sender's sign-in is being deleted, which holds those reports: the purge does not wait and takes none;
+#      b. the purge first, held open: the sign-in waits for it and is then deleted;
+#      c. 10 rounds of both at once, in no order: no deadlock, no error, no report left.
 # Uses a throwaway Postgres like scripts/db-test.sh; never point it anywhere else.
 #   bash scripts/db-account-deletion-concurrency.sh
 set -euo pipefail
@@ -411,60 +411,63 @@ for round in $(seq 1 6); do
 done
 ok "7: two deletions at once, photos naming the same files: the second waits for the first, every file listed once (and in 6 parallel rounds)"
 
-# ---- 8. two people who reported each other, deleting at once -------------------------------------------------------------
-# Users 11 and 12 as new, who each sent 10 reports about the other's photos.
-reported_each_other() {
+# ---- 8. the purge of reports about someone who is gone, while their sender deletes their account ----------------------
+# User 11 as new, who sent 200 reports about the photos of user 12, who has no account any more.
+reports_of_11() {
   su "insert into auth.users (id, email, created_at, email_confirmed_at)
-        select test.uid(n), 'user' || n || '@example.test', now() - interval '30 days', now() - interval '30 days'
-          from unnest(array[11, 12]) n;
+        values (test.uid(11), 'user11@example.test', now() - interval '30 days', now() - interval '30 days');
       insert into public.beta_feedback (user_id, category, message, location)
-        select test.uid(x.sender), 'other',
+        select test.uid(11), 'other',
                'Content report from the app''s Report action.' || E'\nkind: photo\nid: ' || gen_random_uuid()
-                 || E'\nauthor: ' || test.uid(x.about) || E'\nreason: other', 'report: photo'
-          from (values (11, 12), (12, 11)) x(sender, about), generate_series(1, 10)" >/dev/null
+                 || E'\nauthor: ' || test.uid(12) || E'\nreason: other', 'report: photo'
+          from generate_series(1, 200)" >/dev/null
 }
 reports_left() { su "select count(*) from public.beta_feedback where location = 'report: photo'"; }
-reported_each_other
-[ "$(reports_left)" = 20 ] || fail "8a: the reports were not made"
-: >"$OUT/race8"
-steps_until_done 11 "$OUT/race8"
-[ -s "$OUT/race8" ] && { cat "$OUT/race8"; fail "8a: the steps failed"; }
+purge() { psql "$PGURL" -X -qtA -c "begin; select test.as_service(); select 'purged ' || public.content_reports_purge(); commit;" 2>&1 | grep -v '^$' || true; }
+SIGN_OUT_11="delete from auth.users where id = test.uid(11)"
+
+reports_of_11
 gate_close
-SESSION_ACTOR=as_owner held 0 "delete from auth.users where id = test.uid(12)" "select 1" >"$OUT/signout8" &
+SESSION_ACTOR=as_owner held 0 "$SIGN_OUT_11" "select 1" >"$OUT/signout8" &
 A=$!
 parked "$A"
-PGAPPNAME=cellr_second ready_of 11 >"$OUT/ready8" &
+PGAPPNAME=cellr_second purge >"$OUT/purge8" &
 B=$!
 blocked_or_done "$B"
-[ "$BLOCKED" = 0 ] || fail "8a: the last check waited for the reports the other person's deletion holds"
+[ "$BLOCKED" = 0 ] || fail "8a: the purge waited for the reports a deletion holds"
 wait "$B"
 gate_open
 wait "$A"
-grep -q '"ready": true' "$OUT/ready8" || { cat "$OUT/ready8"; fail "8a: the last check was not ready"; }
-grep -qi error "$OUT/signout8" && { cat "$OUT/signout8"; fail "8a: the other sign-in was not deleted"; }
-# those about 11 went with the account of 12, who sent them; the ones 11 sent are still there, and go with 11
-[ "$(reports_left)" = 10 ] || fail "8a: $(reports_left) reports left, not the 10 user 11 sent"
-su "delete from auth.users where id = test.uid(11)" >/dev/null
+grep -qx 'purged 0' "$OUT/purge8" || { cat "$OUT/purge8"; fail "8a: the purge did not leave the held reports alone"; }
+grep -qi error "$OUT/signout8" && { cat "$OUT/signout8"; fail "8a: the sign-in was not deleted"; }
 [ "$(reports_left)" = 0 ] || fail "8a: $(reports_left) reports left"
-# leave U: a whole deletion, each call its own transaction; what goes wrong is written to race8
-leave() {
-  local r
-  steps_until_done "$1" "$OUT/race8"
-  r="$(ready_of "$1")"
-  case "$r" in *'"ready": true'*) ;; *) echo "not ready: $r" >>"$OUT/race8" ;; esac
-  psql "$PGURL" -X -qtA -v ON_ERROR_STOP=1 -c "delete from auth.users where id = test.uid($1)" >>"$OUT/race8" 2>&1 || true
-}
+
+reports_of_11
+gate_close
+SESSION_ACTOR=as_server held 0 "select 'purged ' || public.content_reports_purge()" "select 1" >"$OUT/purge8" &
+A=$!
+parked "$A"
+PGAPPNAME=cellr_second psql "$PGURL" -X -qtA -c "$SIGN_OUT_11" >"$OUT/signout8" 2>&1 &
+B=$!
+blocked_or_done "$B"
+[ "$BLOCKED" = 1 ] || fail "8b: the deletion did not meet the purge's reports"
+gate_open
+wait "$A"; wait "$B"
+grep -qx 'purged 200' "$OUT/purge8" || { cat "$OUT/purge8"; fail "8b: the purge did not take the reports"; }
+[ -s "$OUT/signout8" ] && { cat "$OUT/signout8"; fail "8b: the sign-in was not deleted"; }
+[ "$(su "select count(*) from auth.users where id = test.uid(11)")" = 0 ] || fail "8b: the account stayed"
+
 for round in $(seq 1 10); do
-  reported_each_other
-  : >"$OUT/race8"
-  leave 11 &
+  reports_of_11
+  purge >"$OUT/purge8" &
   A=$!
-  leave 12 &
+  psql "$PGURL" -X -qtA -c "$SIGN_OUT_11" >"$OUT/signout8" 2>&1 &
   B=$!
   wait "$A"; wait "$B"
-  [ -s "$OUT/race8" ] && { cat "$OUT/race8"; fail "8b: round $round: a deletion failed"; }
-  [ "$(su "select count(*) from auth.users where id in (test.uid(11), test.uid(12))")" = 0 ] || fail "8b: round $round: an account stayed"
-  [ "$(reports_left)" = 0 ] || fail "8b: round $round: $(reports_left) reports left"
+  grep -q '^purged ' "$OUT/purge8" || { cat "$OUT/purge8"; fail "8c: round $round: the purge failed"; }
+  [ -s "$OUT/signout8" ] && { cat "$OUT/signout8"; fail "8c: round $round: the deletion failed"; }
+  [ "$(su "select count(*) from auth.users where id = test.uid(11)")" = 0 ] || fail "8c: round $round: the account stayed"
+  [ "$(reports_left)" = 0 ] || fail "8c: round $round: $(reports_left) reports left"
 done
-ok "8: two people who reported each other deleting at once: neither waits for the other's reports, 10 rounds without a deadlock, and no report about them left"
+ok "8: the purge of reports about someone gone, while their sender's account is deleted: it never waits, the deletion always finishes, 10 rounds without a deadlock, no report left"
 echo "all account deletion races hold"

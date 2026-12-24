@@ -109,7 +109,8 @@ Report on a wine's page sends every tasting and label photo of another member th
 
 **Those reports are feedback, not reports,** also in how long they stay, and the privacy page says so: they are on
 `/admin/feedback`, the periods above do not hold for them, and they go when the account of the person who sent them is
-deleted, or that of the person they are about (migration 0088), whichever goes first.
+deleted, or within about a day after the account of the person they are about is deleted (migration 0088), whichever comes
+first.
 
 - **The whole row goes, not only the reported person's id.** The photo or tasting it is about is deleted with the
   account, so there is nothing left to judge. The reporter's own words are about this person and can name them, which no
@@ -118,10 +119,11 @@ deleted, or that of the person they are about (migration 0088), whichever goes f
   `report: photo` or `report: tasting`, and the fixed first lines with the kind, the item's id and `author: <id>`. An id
   in anyone's own words does not count, so nobody can make another person's feedback go. Both apps test their form
   against the database's; **change it in all three places,** and keep the old form recognised.
-- **When:** in the last check before the sign-in is deleted (`account_deletion_ready`), and only when it says "ready", so
-  that starting a deletion and staying does not clear reports. It never fails or waits because of them. The daily job
-  `content-reports-purge` takes the rest: a report sent after that check, one that was locked, and one about an account
-  that was deleted in the dashboard.
+- **When:** once that person has no account any more (no row in `auth.users`), by the daily job `content-reports-purge`,
+  at most 1000 a run; also for a report sent later and for an account deleted in the dashboard. Not during the deletion:
+  it can still fail until the sign-in is gone, and someone who keeps their account must not have lost the reports about
+  them. **Without that job these reports stay for good**, so it is a stop condition of the release
+  (`MIGRATIONS.md` §2i).
 
 To move them here:
 

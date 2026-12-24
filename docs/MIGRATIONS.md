@@ -747,8 +747,8 @@ another. What 0086 keeps about a person follows their sign-in by foreign key: bl
 reports about them go; a report they made stays without their id. 0087 keeps no person at all. So 0085's last check
 (`account_deletion_ready`) does not have to know the tables of the other two.
 
-**0084** (the postponed Sommelier) is not in this release. Once 0087 is applied it needs a version above
-`20270106000087`, and above `20270107000088` once 0088 is (§2i, a release of its own after this one).
+**0088 and 0084 are not in this release.** 0088 is a release of its own after it (§2i): if the dry run shows it, this is the
+wrong checkout. 0084 (the postponed Sommelier) comes after both and needs a version above `20270107000088`.
 
 ## 2f. Release 0085 (deleting an account takes the person's own content too): migration first, then the server
 
@@ -989,32 +989,70 @@ minutes; then the next one takes it over. Nothing has to be cleaned by hand.
 With `canceling statement due to lock timeout` `households` or `wine_vintages` was busy: 0087's only locks on existing
 tables are on those two, for the foreign keys of the new table. Rerun at a quieter moment.
 
-## 2i. Release 0088 (reports about a deleted person that came in as feedback): migration first, then the texts
+## 2i. Release 0088 (reports about a deleted person that came in as feedback): a release of its own, after §2f–2h
 
-One pull request and two steps, each with the owner's go for that step, staging first, then production, **after the
-release of §2f–2h**. `20270107000088_deleted_people_in_feedback_reports.sql` adds one index and two private functions, and
-replaces two functions with the same name, arguments and kind of answer:
+**Not part of the release of §2f–2h.** That one goes first and stays as it is: its dry run shows exactly three
+migrations, and 0088 is not in its checkout. The pull request of 0088 has `release/social-and-deletion` as its base only
+to show its own difference. The order, each step with the owner's go for that step:
 
-| Function                        | Last defined in  | What is different                                                                                |
-| ------------------------------- | ---------------- | ------------------------------------------------------------------------------------------------ |
-| `public.account_deletion_ready` | `20270104000085` | when its answer is "ready", it deletes the reports about that person that came in as feedback    |
-| `public.content_reports_purge`  | `20270105000086` | after its own work, it deletes such reports about people who have no account; it counts them too |
+1. `release/social-and-deletion` is merged, so 0085, 0086 and 0087 are on both databases and on `main`;
+2. the pull request of 0088 gets `main` as its base, and its checks are green again;
+3. 0088 is applied on staging, then on production (step 1 below);
+4. the pull request of 0088 is merged into `main` (step 2 below). Never into the release branch.
 
-**It deletes rows of `beta_feedback` when it is applied:** reports about people who are already gone, once. From then on
-the last check of a deletion does it, and the daily job `content-reports-purge` for what the check cannot see (a report
-sent later, one that was locked, an account deleted in the dashboard). Only the exact form the two apps write counts.
-Why the row goes and not only the id, and how a row is recognised: the head of the file and `SOCIAL-SAFETY.md` §2.
+**What it does.** `20270107000088_deleted_people_in_feedback_reports.sql` adds one index and two private functions, and replaces
+one function with the same name, arguments and kind of answer: `public.content_reports_purge` (last defined in
+`20270105000086`), which after its own work also deletes the reports that came in as feedback about people who have no
+account any more, at most 1000 a run, and counts them too. No function of 0085 changes.
 
-**The server needs no change:** the one that is live keeps working on both sides of it. What does depend on it is the
-privacy page of the pull request, which says that these reports go. So the migration goes first.
+**It deletes rows of `beta_feedback` when it is applied:** reports about people who are already gone, once. After that
+only the daily job `content-reports-purge` does. Only the exact form the two apps write counts, and only when no
+`auth.users` row exists for the person. Why the row goes and not only the id, and why not during the deletion: the head of
+the file and `SOCIAL-SAFETY.md` §2.
 
-**Before you start.** The pull request is approved; a recent production backup is checked (`BACKUP-RECOVERY.md`). On
-each target `pnpm exec supabase migration list --linked` shows `20270106000087` as the last version applied remotely.
-**Anything else: stop**, and compare with §5. How many reports there are at all, read-only (the most that can go):
+**The server needs no change:** the one that is live keeps working on both sides of it. What does depend on it are the
+texts of the pull request (the privacy page and the deletion screens), which say that these reports go within about a
+day. So the migration goes first.
 
-```sql
-select count(*) from public.beta_feedback where location in ('report: photo', 'report: tasting');
-```
+**Before you start.** The pull request is approved; a recent production backup is checked (`BACKUP-RECOVERY.md`). Then,
+**on each of the two databases, before 0088 is applied there:**
+
+- `pnpm exec supabase migration list --linked` shows `20270106000087` as the last version applied remotely. **Anything
+  else: stop**, and compare with §5.
+- **The daily job is really there and runs. If not: STOP.** Every one of these rows depends on it: without it nothing is
+  deleted after the first time, and the texts would promise what does not happen. Read-only:
+
+  ```sql
+  -- exactly one row: '23 3 * * *', active = true, command 'select public.content_reports_purge()'
+  select jobname, schedule, active, command from cron.job where jobname = 'content-reports-purge';
+  -- its last runs: the newest one 'succeeded', not more than about a day ago
+  select d.status, d.start_time from cron.job_run_details d join cron.job j using (jobid)
+   where j.jobname = 'content-reports-purge' order by d.start_time desc limit 3;
+  ```
+
+- How many reports there are at all, read-only (the most that can go):
+
+  ```sql
+  select count(*) from public.beta_feedback where location in ('report: photo', 'report: tasting');
+  ```
+
+**When the job is missing, inactive or fails.** Do not apply 0088 there and do not merge, until the two queries above are
+right. With the owner's go for that database:
+
+- `relation "cron.job" does not exist`: pg_cron is off. Turn it on (Supabase dashboard, Database › Extensions, or
+  `create extension if not exists pg_cron;`), then schedule the job as below. Migration 0086 only warned about this;
+- no row, or another schedule or command: schedule it (the same name replaces what is there). Not active: switch it on.
+
+  ```sql
+  select cron.schedule('content-reports-purge', '23 3 * * *', 'select public.content_reports_purge()');
+  select cron.alter_job(jobid, active := true) from cron.job where jobname = 'content-reports-purge';
+  ```
+
+- no run yet (scheduled today): wait for the first one, at 03:23 UTC, and look again;
+- the newest run `failed`: read `return_message` in `cron.job_run_details`, and fix the cause first.
+
+If pg_cron cannot be used on a database at all, 0088 is not released: another daily schedule comes first, in a pull
+request of its own.
 
 **Step 1. Apply 0088, staging first, then production,** from a checkout of the pull request's head, as in §2:
 `migration list`, `db push --linked --dry-run --skip-vault` (exactly `20270107000088_deleted_people_in_feedback_reports.sql`),
@@ -1026,19 +1064,18 @@ read-only:
 select count(*) from public.beta_feedback f
  where private.feedback_report_author(f) is not null
    and not exists (select 1 from auth.users u where u.id = private.feedback_report_author(f));
--- two rows, each t, f, f
-select p.proname, has_function_privilege('service_role', p.oid, 'execute') as server,
+-- one row: t, f, f
+select has_function_privilege('service_role', p.oid, 'execute') as server,
        has_function_privilege('authenticated', p.oid, 'execute') as signed_in,
        has_function_privilege('anon', p.oid, 'execute') as visitor
-  from pg_proc p where p.pronamespace = 'public'::regnamespace
-   and p.proname in ('account_deletion_ready', 'content_reports_purge');
--- one row, '23 3 * * *', active: the job of 0086, which now does this too
-select jobname, schedule, active from cron.job where jobname = 'content-reports-purge';
+  from pg_proc p where p.oid = 'public.content_reports_purge()'::regprocedure;
 ```
 
-**Step 2. Merge the pull request** (Vercel deploys it). Then check with two test accounts of one household on staging:
-one reports the other's label photo on the page of a wine, the other deletes their account, and the report is gone from
-`/admin/feedback`.
+The day after, the newest run of the job is `succeeded` (the second query of the stop condition, or System › Health).
+
+**Step 2. Merge the pull request** into `main` (Vercel deploys it), once 0088 is on production. Then check with two test
+accounts of one household on staging: one reports the other's label photo on the page of a wine, and the other deletes
+their account. The report is gone from `/admin/feedback` after the next run of the job.
 
 **Rolling the app back** needs no step in the database; only the texts are then the older ones, which promise less than
 the database does. Rows that were deleted come back from a backup only.
@@ -1046,7 +1083,7 @@ the database does. Rows that were deleted come back from a backup only.
 **If step 1 aborts.** `db push` applies the file with its history row in one transaction: nothing of 0088 is applied.
 With `canceling statement due to lock timeout` `beta_feedback` was busy, the only table it locks. Rerun later.
 
-**0084** needs a version above `20270107000088` once 0088 is applied.
+**0084** (the postponed Sommelier) needs a version above `20270107000088`.
 
 ## 3. Production inventory (verified read-only, 2026-11-02; re-verified 2026-11-17 and 2026-11-18)
 

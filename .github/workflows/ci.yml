@@ -219,7 +219,7 @@ jobs:
       # last check before the sign-in goes waits for a write under way and counts it; two deletions at once, and one
       # deletion run twice at once, finish without a deadlock or an error; a wish copied, or a picture published, at
       # the moment of a deletion is waited for and taken, never left behind; a file two deletions share is listed once;
-      # two people who reported each other (0088) never wait for each other's reports.
+      # the daily purge of reports about someone who is gone (0088) and a deletion never get in each other's way.
       - name: Account deletion under concurrency (0085, 0088)
         run: bash scripts/db-account-deletion-concurrency.sh
       # 0085 on a database that already holds households of every history: no note from before gets an author, every
