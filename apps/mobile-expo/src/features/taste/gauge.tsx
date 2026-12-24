@@ -90,7 +90,8 @@ export function TasteGauge({
 
 const useStyles = makeStyles(() => ({
   // two to a row; one a row when the type is large
-  card: { flexGrow: 1, flexBasis: 150, padding: space.lg },
+  // The web's gauge card: raised, without the hairline edge.
+  card: { flexGrow: 1, flexBasis: 150, padding: space.lg, borderWidth: 0 },
   body: { gap: space.xs },
   dial: { width: "100%", maxWidth: 180, aspectRatio: 120 / 70, alignSelf: "center" },
   ends: { flexDirection: "row", justifyContent: "space-between", gap: space.sm },

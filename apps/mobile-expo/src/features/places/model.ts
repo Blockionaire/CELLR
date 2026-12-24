@@ -246,3 +246,34 @@ export const placeNamed = <T extends Pick<RackUnit, "label">>(
   units: readonly T[],
   label: string,
 ): T | null => units.find((u) => u.label === label.trim()) ?? null;
+
+/**
+ * The place the picker opens on (place-picker.tsx): the one the bottle is in, else the first with a free spot, else
+ * the first; null without places.
+ */
+export function firstPlace<T extends Pick<RackUnit, "free" | "bottles">>(
+  units: readonly T[],
+  bottleId: string | null,
+): T | null {
+  const holding = bottleId
+    ? units.find((u) => u.bottles.some((b) => b.bottleId === bottleId))
+    : undefined;
+  return holding ?? units.find((u) => u.free > 0) ?? units[0] ?? null;
+}
+
+/** The dot map on a place's tile (fill-ring.tsx): 9 points a spot, shrunk to fit 144 by 72 points. */
+export const DOT_STEP = 9;
+export const DOT_MAP_MAX = { width: 144, height: 72 } as const;
+
+export function dotMapSize(
+  rows: number,
+  cols: number,
+): { width: number; height: number; scale: number } {
+  if (rows <= 0 || cols <= 0) return { width: 0, height: 0, scale: 0 };
+  const scale = Math.min(
+    1,
+    DOT_MAP_MAX.width / (cols * DOT_STEP),
+    DOT_MAP_MAX.height / (rows * DOT_STEP),
+  );
+  return { width: cols * DOT_STEP * scale, height: rows * DOT_STEP * scale, scale };
+}

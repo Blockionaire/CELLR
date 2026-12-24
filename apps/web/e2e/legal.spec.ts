@@ -21,6 +21,7 @@ for (const p of PAGES) {
       await expect(page.getByTestId("legal-draft")).toBeVisible();
       await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
       await expect(page.locator("article")).toHaveAttribute("lang", lang);
+      expect(await response?.text()).toContain(`<html lang="${lang}"`); // as a search engine reads it
       // no address line at all, not even an empty one
       await expect(page.locator("dt", { hasText: /^(Address|Adres)$/ })).toHaveCount(0);
     }
