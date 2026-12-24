@@ -10,6 +10,7 @@ import { fetchMe } from "../api/cellar";
 import { meKey } from "../api/keys";
 import { dropOtherHouseholds, queryClient } from "../api/query-cache";
 import { friendsOn } from "../features/friends/switch";
+import { PinOfferSheet } from "../features/security/pin-offer-sheet";
 import { I18nProvider } from "../i18n/provider";
 import { getRuntime, type Runtime } from "../runtime";
 import { AppErrorBoundary } from "../ui/error-boundary";
@@ -165,6 +166,7 @@ function Navigation({ signedIn, needsHousehold, opening }: Guards) {
             <Stack.Screen name="sign-in" />
           </Stack.Protected>
         </Stack>
+        {signedIn && !needsHousehold && !opening ? <PinOfferSheet /> : null}
         {opening ? <Loading cover label={t("shell.opening")} /> : null}
       </View>
     </ThemeProvider>

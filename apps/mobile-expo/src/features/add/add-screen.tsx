@@ -22,6 +22,7 @@ import { makeStyles } from "../../ui/theme";
 import { space } from "../../ui/tokens";
 import { whereLabel } from "../places/copy";
 import { useRacks, useText } from "../places/hooks";
+import { NewPlaceSheet } from "../places/new-place-sheet";
 import { PlacePicker } from "../places/place-picker";
 import { LoadFailed, useOffline } from "../places/states";
 import { BoughtWish } from "../wishlist/bought";
@@ -308,6 +309,9 @@ function Where({
   /** undefined: not chosen yet; null: not placed yet. */
   const [place, setPlace] = useState<Placement | null | undefined>(undefined);
   const [reloaded, setReloaded] = useState(false);
+  /** A new place made from here, in a sheet: the wine and the details stay, and the picker turns to it. */
+  const [making, setMaking] = useState(false);
+  const [madeId, setMadeId] = useState<string | null>(null);
   const checked = checkDetails(details);
   const quantity = details.quantity;
   const units = racks.data?.units ?? [];
@@ -357,7 +361,27 @@ function Where({
         onPick={(spot, label) =>
           setPlace({ locationId: spot.locationId, slot: { row: spot.row, col: spot.col }, label })
         }
+        turnTo={madeId}
         units={units}
+      />
+      {racks.data !== undefined ? (
+        <Button
+          disabled={add.busy}
+          icon="plus"
+          kind={units.length === 0 ? "secondary" : "quiet"}
+          label={t("racks.newPlace")}
+          onPress={() => setMaking(true)}
+        />
+      ) : null}
+      <NewPlaceSheet
+        onClose={() => setMaking(false)}
+        onMade={({ id }) => {
+          setMaking(false);
+          setMadeId(id);
+          setPlace(undefined); // a spot in it is the next tap; what was chosen before was elsewhere
+        }}
+        open={making}
+        scope={scope}
       />
       {place !== undefined ? (
         <View style={styles.chosen}>
