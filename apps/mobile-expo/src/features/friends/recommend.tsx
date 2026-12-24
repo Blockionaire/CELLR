@@ -1,7 +1,7 @@
 import { RECOMMEND_FRIENDS_MAX, RECOMMENDATIONS_PER_HOUR } from "@cellr/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
-import { useCallback, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { View } from "react-native";
 import { ApiError } from "../../api/client";
 import { stillInHousehold } from "../../api/query-cache";
@@ -64,11 +64,20 @@ export function RecommendButton({
   const { submission, picked, note, finished } = now;
   const { delivered, unsure } = submission;
   const unfinished = underWay(submission) || now.write.status === "failed";
+  const busy = now.write.status === "pending";
+  // Whoever is gone from a newly read list is not waited for: also after "not there" for the last one ticked.
+  const list = view?.friends;
+  useEffect(() => {
+    if (list && !busy)
+      recommendings.settle(
+        id,
+        list.map((f) => f.userId),
+      );
+  }, [recommendings, id, list, busy]);
   if (!on || !view?.ready || !householdId) return null;
   // Without friends there is nobody to start one for, but what is unfinished is still told.
   if (view.friends.length === 0 && !unfinished) return null;
 
-  const busy = now.write.status === "pending";
   const friends = view.friends.map((f) => f.userId);
   const had = tried(submission);
   // Someone who stopped being a friend while the sheet was open is not sent to, nor counted.
@@ -110,7 +119,7 @@ export function RecommendButton({
       .then(() => {
         const { finished, write } = recommendings.state(id);
         if (finished !== null) setOpen(false);
-        // "Not there": someone removed me since the list was read. The new list says who.
+        // "Not there": someone removed me since the list was read. The new list says who (settle, above).
         if (write.status === "failed" && noLongerFriends(write.error))
           void refreshFriends(client, userId, ["friends"]).catch(() => undefined);
       });

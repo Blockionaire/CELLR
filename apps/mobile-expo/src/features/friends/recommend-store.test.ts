@@ -357,6 +357,81 @@ describe("leaving it at that", () => {
   });
 });
 
+describe("someone ticked who removed me, before this phone knows it", () => {
+  /** Only on the server: this phone's list still has them. */
+  const removedMe = async (app: ReturnType<typeof setup>, id: string) => {
+    await removeFriend(app.api, id);
+    app.network.mockClear();
+  };
+  const NOT_THERE = { status: "failed", error: { code: "NOT_FOUND" } };
+
+  it("the last one: refused, and the list that is read then finishes it with who has it", async () => {
+    const app = setup();
+    const { store, send, now, page, network } = app;
+    page();
+    store.edit(KEY, { picked: ["ben", "cas"], note: "Try this" });
+    await removedMe(app, "cas");
+    await send(["ben", "cas"]);
+    expect(now()).toMatchObject({
+      submission: { delivered: ["ben"], unsure: [] },
+      picked: ["cas"],
+      write: NOT_THERE,
+      finished: null,
+    });
+    store.settle(KEY, ALL); // the list could not be read again yet
+    expect(now().finished).toBeNull();
+    store.settle(KEY, ["ben", "dee"]);
+    expect(now()).toMatchObject({ finished: 1, picked: [], write: { status: "idle" } });
+    expect(network).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not finish it while someone else is ticked or unclear", async () => {
+    const app = setup();
+    const { store, send, unclear, now, page } = app;
+    page();
+    store.edit(KEY, { picked: ALL });
+    await unclear("ben");
+    await removedMe(app, "cas");
+    await send(["cas", "dee"]);
+    store.settle(KEY, ["ben", "dee"]);
+    expect(now()).toMatchObject({ picked: ["dee"], finished: null });
+    await send(["dee"]);
+    expect(now()).toMatchObject({ submission: { unsure: ["ben"] }, finished: null });
+  });
+
+  it("the only one: nothing was sent, so the sheet stays with the refusal and the text", async () => {
+    const app = setup();
+    const { store, send, now, page } = app;
+    page();
+    store.edit(KEY, { picked: ["cas"], note: "Try this" });
+    await removedMe(app, "cas");
+    await send(["cas"]);
+    store.settle(KEY, ["ben", "dee"]);
+    expect(now()).toMatchObject({
+      picked: [],
+      note: "Try this",
+      write: NOT_THERE,
+      finished: null,
+    });
+  });
+
+  it("changes nothing during a round, or when everyone ticked is a friend", async () => {
+    const { store, send, now, page } = setup();
+    page();
+    store.edit(KEY, { picked: ["ben", "cas"] });
+    await send(["ben"]);
+    store.edit(KEY, { picked: [] }); // unticked by hand: someone else can still be chosen
+    store.settle(KEY, ALL);
+    expect(now().finished).toBeNull();
+    store.edit(KEY, { picked: ["cas"] });
+    const sending = send(["cas"]);
+    store.settle(KEY, ["ben", "dee"]);
+    expect(now()).toMatchObject({ picked: ["cas"], write: { status: "pending" } });
+    await sending;
+    expect(now().finished).toBe(2);
+  });
+});
+
 describe("the sheet", () => {
   // The screens are not rendered in these tests: this holds what each warning does.
   const sheet = readFileSync(join(__dirname, "recommend.tsx"), "utf8");
@@ -365,5 +440,9 @@ describe("the sheet", () => {
     expect(sheet).toContain("send([friendId])");
     expect(sheet).toContain("dismiss(friendId)");
     expect(sheet).not.toContain("send(unsure)");
+  });
+  it("settles it whenever the friends list was read again", () => {
+    expect(sheet).toMatch(/useEffect\(\(\) => \{\s+if \(list && !busy\)\s+recommendings\.settle\(/);
+    expect(sheet).toContain("[recommendings, id, list, busy]");
   });
 });

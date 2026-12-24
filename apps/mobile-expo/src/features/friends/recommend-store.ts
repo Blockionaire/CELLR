@@ -51,6 +51,11 @@ export interface Recommendings {
    * Ignored while a round is on its way, and for a friend: they can be sent the same again.
    */
   dismiss(key: string, friendId: string, friends: readonly string[]): void;
+  /**
+   * The friends list was read again: whoever is ticked and not on it is let go, and when they were the last one that
+   * finishes it. Nothing changes while a round is on its way, or when everyone ticked is still a friend.
+   */
+  settle(key: string, friends: readonly string[]): void;
   /** Forgets it, unless a round is on its way. */
   giveUp(key: string): void;
   /** Forgets all of them: what is still on its way is neither kept nor shown. */
@@ -74,11 +79,14 @@ const EMPTY: Recommending = {
   finished: null,
 };
 
-/** Finished when nobody is unclear and no friend is still ticked. Who stopped being a friend is not waited for. */
+/**
+ * Finished when something was sent, nobody is unclear and no friend is still ticked. Who stopped being a friend is not
+ * waited for.
+ */
 function settled(state: Recommending, friends: readonly string[]): Recommending {
   const { delivered, unsure } = state.submission;
   const picked = state.picked.filter((id) => friends.includes(id));
-  return unsure.length + picked.length === 0
+  return underWay(state.submission) && unsure.length + picked.length === 0
     ? { ...EMPTY, finished: delivered.length }
     : { ...state, picked };
 }
@@ -189,6 +197,14 @@ export function createRecommendings(newKey: () => string): Recommendings {
         dismissed: [...submission.dismissed, friendId],
       };
       entry.state = settled({ ...entry.state, submission: next }, friends);
+      tell(key);
+      tidy(key);
+    },
+    settle(key, friends) {
+      const entry = entries.get(key);
+      if (!entry || pending(entry)) return;
+      if (entry.state.picked.every((id) => friends.includes(id))) return;
+      entry.state = settled(entry.state, friends);
       tell(key);
       tidy(key);
     },
