@@ -7,7 +7,7 @@ import {
   type LabelFacts,
   type ScanResult,
 } from "@cellr/domain";
-import { addBottle, createWine, moveBottle, type Spot } from "../api/bottles";
+import { addBottle, addBottles, createWine, moveBottle, type Spot } from "../api/bottles";
 import { ApiError, PersonChangedError, type ApiClient } from "../api/client";
 import { scanLabel, type LocalPhoto } from "../api/scan";
 import type { AiConsentGate } from "./consent-gate";
@@ -20,7 +20,8 @@ import type { ScanDraft, ScanStore, WineChoice } from "./store";
  *
  * 1. `start`: the camera (or the photo library) gives a photo; a draft is made with a fresh idempotency key; the photo
  *    goes to `POST /api/v1/scans`, which answers what wine it is.
- * 2. `save`: `POST /api/v1/bottles` for one bottle with the draft's key. A failure keeps the key, and `save` again
+ * 2. `save`: `POST /api/v1/bottles` with the draft's key: one bottle, or as many as the person says with their place,
+ *    price and purchase date (`ScanAdd`, the fields add by hand has). A failure keeps the key, and `save` again
  *    sends the very same key: the server adds the bottle once, and a retry after a lost answer gets the first answer
  *    back (`replayed`). A wine the label names but the household does not have yet is created first
  *    (`POST /api/v1/wines`, which answers the existing wine when it is already there, so repeating it is harmless).
@@ -61,6 +62,30 @@ export interface PhotoFiles {
 /** Whether a save of this draft may have gone through without the client knowing: its key must not be lost. */
 export const uncertain = (draft: ScanDraft | null): boolean =>
   Boolean(draft && draft.saved === null && (draft.busy === "saving" || draft.attempts > 0));
+
+/**
+ * The last save with a count and place (`ScanAdd`) was refused because its spot was taken meanwhile (409). That is
+ * certain: the server undoes the whole add, its key included, and a retry of an add that did go through is answered
+ * from its key before any spot is looked at. So nothing was added: the flow forgets what it sent (`sent`), and another
+ * place may be chosen for the same key. Kept on the draft, not read from `error`, so that correcting the wine or the
+ * vintage afterwards (which clears the error) does not lock the place again. (A plain one-bottle save never has
+ * `sent`; the screens always save with a `ScanAdd`.)
+ */
+export const spotRefused = (draft: ScanDraft | null): boolean =>
+  Boolean(
+    draft &&
+    draft.saved === null &&
+    draft.busy === null &&
+    draft.attempts > 0 &&
+    draft.sent === null,
+  );
+
+/**
+ * Where the bottles go, and how many, may still be chosen: before any save, or after a save refused for its spot. Not
+ * while a save is on its way, nor after one that may have gone through (it is sent again exactly as it was).
+ */
+export const placeOpen = (draft: ScanDraft | null): boolean =>
+  Boolean(draft && draft.busy === null && (draft.attempts === 0 || draft.sent === null));
 
 /** What `start` did. */
 export type StartResult =
@@ -136,6 +161,16 @@ export function readMayHaveReached(error: unknown): boolean {
   );
 }
 
+/** What the person said about the bottles of a scan before saving: as add by hand has it (features/add/details.ts). */
+export interface ScanAdd {
+  /** 1 to MAX_BOTTLES_PER_ADD. */
+  quantity: number;
+  priceCents: number | null;
+  purchasedAt: string | null;
+  /** The first bottle's spot (the others take the place's next free spots), or null: not placed yet. */
+  place: { spot: Spot; label: string } | null;
+}
+
 export interface ScanFlow {
   /** Takes a photo for this person and reads it. */
   start(userId: string, source: PhotoSource): Promise<StartResult>;
@@ -152,8 +187,12 @@ export interface ScanFlow {
   editNew(fields: DraftFields): void;
   /** The vintage was changed (null: non-vintage). */
   setYear(year: number | null): void;
-  /** Saves the bottle, or tries again with the same key. */
-  save(): Promise<void>;
+  /**
+   * Saves the bottle, or tries again with the same key. With `add`, the bottles the person asked for, in one add
+   * (and placed, when a place was chosen). A retry with other details sends the same key: the server answers the
+   * first add (`replayedDifferent`) and adds nothing.
+   */
+  save(add?: ScanAdd): Promise<void>;
   /** Puts the saved bottle on this spot. */
   place(spot: Spot, label: string): Promise<void>;
   /**
@@ -353,6 +392,7 @@ export function createScanFlow(deps: {
         wineId: null,
         saved: null,
         attempts: 0,
+        sent: null,
         placed: null,
         busy: null,
         error: null,
@@ -396,7 +436,7 @@ export function createScanFlow(deps: {
       if (parsed.success) store.update(draft.id, { year: parsed.data, error: null });
     },
 
-    save: () =>
+    save: (add) =>
       step(
         "saving",
         (d) => d.result !== null && d.choice !== null && d.saved === null,
@@ -405,7 +445,11 @@ export function createScanFlow(deps: {
           /** Before every send of this save (also after a wait for a token): not for a draft that is gone. */
           const current = { beforeSend: () => ensureCurrent(draft), ...meantFor(draft) };
           const attempts = draft.attempts + 1;
-          store.update(draft.id, { attempts });
+          // After an attempt that may have gone through, the add is sent again exactly as it was (its count, place,
+          // price and date), whatever the screen holds. A spot refused for sure (409) forgets it (below), so what the
+          // screen holds now goes, never the old spot.
+          const sending = add && draft.sent ? draft.sent : add;
+          store.update(draft.id, { attempts, ...(sending ? { sent: sending } : {}) });
           const choice = draft.choice!;
           const wineId =
             draft.wineId ??
@@ -414,18 +458,37 @@ export function createScanFlow(deps: {
               : (await createWine(api, choice.wine, current)).id);
           ensureCurrent(draft);
           store.update(draft.id, { wineId });
-          const saved = await addBottle(
-            api,
-            {
-              wineId,
-              year: draft.year,
-              imageId: draft.result?.image.id ?? null,
-              idempotencyKey: draft.key,
-            },
-            current,
-          );
+          const imageId = draft.result?.image.id ?? null;
+          const saved = sending
+            ? await addBottles(
+                api,
+                {
+                  wineId,
+                  year: draft.year,
+                  quantity: sending.quantity,
+                  locationId: sending.place?.spot.locationId ?? null,
+                  slot: sending.place
+                    ? { row: sending.place.spot.row, col: sending.place.spot.col }
+                    : null,
+                  priceCents: sending.priceCents,
+                  purchasedAt: sending.purchasedAt,
+                  imageId,
+                  idempotencyKey: draft.key,
+                },
+                current,
+              ).catch((error: unknown) => {
+                // the spot was taken: certainly nothing added (spotRefused), so the next save sends what is chosen then
+                if (error instanceof ApiError && error.code === "CONFLICT")
+                  store.update(draft.id, { sent: null });
+                throw error;
+              })
+            : await addBottle(
+                api,
+                { wineId, year: draft.year, imageId, idempotencyKey: draft.key },
+                current,
+              );
           announce(draft, generation);
-          return { saved };
+          return { saved, ...(sending?.place ? { placed: sending.place } : {}) };
         },
       ),
 

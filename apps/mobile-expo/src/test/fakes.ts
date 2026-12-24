@@ -4,6 +4,7 @@ import type { SecureStorage } from "../auth/token-store";
 import type { TokenSet } from "../auth/tokens";
 import { createPhotoFileRegistry, type PhotoFileSystem } from "../scan/photo-files";
 import { createInsightAsks } from "../features/cellar/insight-asks";
+import { createBatchStore } from "../scan/batch";
 import { createScanStore } from "../scan/store";
 import type { WipeParts } from "../wipe";
 
@@ -116,6 +117,7 @@ export function fakeWipeParts(queryClient: QueryClient) {
   const parts: WipeParts = {
     queryClient,
     scans: createScanStore(),
+    batches: createBatchStore(),
     photoFiles,
     imageCache,
     unsureWithdrawals,

@@ -72,6 +72,7 @@ import { createScanFlow, type Camera } from "./scan/flow";
 import { bindScanToScope, scopeOf } from "./scan/scope";
 import { createPhotoFileRegistry } from "./scan/photo-files";
 import { createInsightAsks } from "./features/cellar/insight-asks";
+import { createBatchStore } from "./scan/batch";
 import { createScanStore } from "./scan/store";
 import { fakeCellr, type FakeCellr } from "./test/fake-cellr";
 import {
@@ -158,6 +159,7 @@ function launch(
     cleaners: wipeCleaners({
       queryClient,
       scans,
+      batches: createBatchStore(),
       photoFiles,
       imageCache,
       unsureWithdrawals,
