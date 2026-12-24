@@ -5,6 +5,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useTranslations } from "use-intl";
 import { createPinSignIn } from "../auth/pin-sign-in";
 import { createResendWait, requestCode } from "../auth/resend";
+import { createRobotCheck, RobotCheckStopped } from "../auth/robot-check";
 import {
   adoptFor,
   createSignInAttempts,
@@ -17,6 +18,7 @@ import { PinPad } from "../features/security/pin-pad";
 import { getRuntime, type Runtime } from "../runtime";
 import { Button } from "../ui/button";
 import { PrivacyCover } from "../ui/privacy-cover";
+import { RobotCheckView } from "../ui/robot-check-view";
 import { useAnnounce } from "../ui/announce";
 import { signInMessage, type SignInMessageKey } from "../ui/copy";
 import { Text } from "../ui/text";
@@ -34,6 +36,9 @@ import { useSession, useWipeIncomplete } from "../ui/use-session";
  *
  * A code that does not come can be sent again, after the web's own wait (auth/resend.ts); Supabase Auth's limits decide
  * whether it is, and what is said is the same for every address.
+ *
+ * When the server says so, a robot check comes before every code (auth/robot-check.ts); it belongs to the attempt that
+ * asks for the code, and ends with it.
  *
  * Every step is one attempt (auth/sign-in-attempts.ts): another address, a newer step, the screen going away or the
  * session changing hands meanwhile overtakes it, and an overtaken answer is never adopted nor shown. The PIN is typed
@@ -78,6 +83,10 @@ function SignIn({ runtime }: { runtime: Runtime }) {
   );
   const attempts = useMemo(() => createSignInAttempts(runtime.session), [runtime.session]);
   useEffect(() => () => attempts.cancel(), [attempts]); // the screen gone: nothing it started is adopted
+  const robot = useMemo(
+    () => createRobotCheck({ baseUrl: runtime.config.apiBaseUrl }),
+    [runtime.config.apiBaseUrl],
+  );
   const [wait] = useState(() => createResendWait());
   const secondsLeft = useSyncExternalStore(wait.subscribe, wait.left);
   const [resent, setResent] = useState(false);
@@ -109,7 +118,9 @@ function SignIn({ runtime }: { runtime: Runtime }) {
     setResent(false);
     return runAttempt(attempts, work, {
       busy: setBusy,
-      failed: (failure) => setError(signInMessage(failure)),
+      failed: (failure) => {
+        if (!(failure instanceof RobotCheckStopped)) setError(signInMessage(failure));
+      },
     });
   };
 
@@ -124,12 +135,18 @@ function SignIn({ runtime }: { runtime: Runtime }) {
     return parsed.data;
   };
 
+  /** Asks for a code, after a robot check of its own if there is one. */
+  const ask = (attempt: SignInAttempt, address: string) =>
+    requestCode(attempt, wait, async () =>
+      runtime.auth.sendCode(address, await robot.token(attempt.signal)),
+    );
+
   const sendCode = () => {
     const address = checkedEmail();
     if (!address) return;
     setPin("");
     void run(async (attempt) => {
-      const sent = await requestCode(attempt, wait, () => runtime.auth.sendCode(address));
+      const sent = await ask(attempt, address);
       if (!sent) return; // overtaken: this screen has moved on
       setCode("");
       setStep("code");
@@ -140,7 +157,7 @@ function SignIn({ runtime }: { runtime: Runtime }) {
   const resend = () => {
     const address = email;
     void run(async (attempt) => {
-      const sent = await requestCode(attempt, wait, () => runtime.auth.sendCode(address));
+      const sent = await ask(attempt, address);
       if (!sent) return;
       setCode("");
       setResent(true);
@@ -296,6 +313,7 @@ function SignIn({ runtime }: { runtime: Runtime }) {
             </>
           )}
 
+          <RobotCheckView baseUrl={runtime.config.apiBaseUrl} check={robot} />
           {error ? (
             <Text accessibilityLiveRegion="polite" tone="danger" variant="small">
               {t(error)}

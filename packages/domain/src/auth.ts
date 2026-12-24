@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { RobotCheckTokenSchema } from "./robot-check";
 
 /** Email is the identity. Normalised so "Joost@Example.com " and "joost@example.com" are one person. */
 export const EmailSchema = z.string().trim().toLowerCase().pipe(z.email().max(254));
@@ -9,7 +10,11 @@ export const OtpCodeSchema = z
   .transform((s) => s.replace(/[\s-]+/g, ""))
   .pipe(z.string().regex(/^\d{6}$/, "Enter the 6-digit code from your email."));
 
-export const OtpRequestSchema = z.object({ email: EmailSchema });
+/** `captchaToken`: the robot check's token, when there is a check (./robot-check). Without one, Supabase Auth decides. */
+export const OtpRequestSchema = z.object({
+  email: EmailSchema,
+  captchaToken: RobotCheckTokenSchema.optional(),
+});
 export const OtpVerifySchema = z.object({ email: EmailSchema, code: OtpCodeSchema });
 
 export type OtpRequest = z.infer<typeof OtpRequestSchema>;
@@ -36,6 +41,8 @@ export const PinSchema = SixDigits.refine(
 export const SetPinSchema = z.object({ pin: PinSchema });
 export const PinSignInSchema = z.object({ email: EmailSchema, pin: SixDigits });
 export type PinSignIn = z.infer<typeof PinSignInSchema>;
+/** `POST /api/v1/me/pin/code`: nothing but the robot check's token, when there is a check. An empty body will do. */
+export const PinStepUpRequestSchema = z.object({ captchaToken: RobotCheckTokenSchema.optional() });
 /** `POST /api/v1/me/pin/confirm`: the code sent by `POST /api/v1/me/pin/code`, before a PIN may be set or changed. */
 export const PinStepUpConfirmSchema = z.object({ code: OtpCodeSchema });
 

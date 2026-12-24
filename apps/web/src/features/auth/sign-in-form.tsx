@@ -13,6 +13,7 @@ import { AuthHeading, AuthShell, PILL_INPUT } from "./auth-shell";
 import { rememberSignIn, useSignInMemory } from "./device-memory";
 import { PinPad } from "./pin-pad";
 import { PinSetup } from "./pin-setup";
+import { RobotCheckStopped, useRobotCheck } from "./robot-check";
 
 const RESEND_SECONDS = 30;
 
@@ -43,8 +44,13 @@ export function SignInForm({ next, footer }: { next: string; footer?: ReactNode 
 
   const message = (e: unknown) => errorMessage(e, (k) => te(k), ERROR_MESSAGES);
 
+  const robot = useRobotCheck();
   const request = useMutation({
-    mutationFn: (to: string) => api.post("/auth/otp/request", { email: to }),
+    // every code, the first and another one, after a check of its own (none unless this deployment has one)
+    mutationFn: async (to: string) => {
+      const captchaToken = await robot.token();
+      return api.post("/auth/otp/request", { email: to, ...(captchaToken && { captchaToken }) });
+    },
     meta: { refresh: false },
   });
   const verify = useMutation({
@@ -64,6 +70,7 @@ export function SignInForm({ next, footer }: { next: string; footer?: ReactNode 
   }, [cooldown]);
 
   const go = (s: Step) => {
+    robot.stop(); // another step: a code still being asked for is not wanted any more
     setError(null);
     setChosen(s);
   };
@@ -83,7 +90,7 @@ export function SignInForm({ next, footer }: { next: string; footer?: ReactNode 
       go("code");
       setCooldown(RESEND_SECONDS);
     } catch (e) {
-      setError(message(e));
+      if (!(e instanceof RobotCheckStopped)) setError(message(e));
     }
   }
 
@@ -123,7 +130,7 @@ export function SignInForm({ next, footer }: { next: string; footer?: ReactNode 
       setCooldown(RESEND_SECONDS);
       toast.show(t("resent"));
     } catch (e) {
-      setError(message(e));
+      if (!(e instanceof RobotCheckStopped)) setError(message(e));
     }
   }
 
@@ -294,6 +301,8 @@ export function SignInForm({ next, footer }: { next: string; footer?: ReactNode 
           />
         </div>
       )}
+
+      {robot.box}
     </AuthShell>
   );
 }

@@ -63,6 +63,14 @@ describe("auth service", () => {
     });
     expect(g.sent).toEqual(["a@b.co"]);
   });
+  it("hands the robot check's token on, for both kinds of code", async () => {
+    const g = gateway();
+    const service = createAuthService(g, deps(true));
+    await service.requestCode({ email: "a@b.co", captchaToken: "t1" });
+    expect(g.sendEmailOtp).toHaveBeenCalledWith("a@b.co", "t1");
+    await service.sendPinStepUpCode({ userId: "u1", email: "a@b.co", sessionId: SESSION }, "t2");
+    expect(g.sendStepUpCode).toHaveBeenCalledWith("a@b.co", "t2");
+  });
   it("refuses — before any email is sent — when the address is not on the beta list", async () => {
     const g = gateway();
     await expect(

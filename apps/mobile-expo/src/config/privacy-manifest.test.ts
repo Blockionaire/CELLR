@@ -62,6 +62,7 @@ const REVIEWED: Record<string, Reasons> = {
   "react-native-safe-area-context": NONE,
   "react-native-screens": NONE,
   "react-native-svg": NONE,
+  "react-native-webview": NONE, // ships no manifest and names no such API (read at 14.0.1)
   "react-native-worklets": NONE,
 };
 
@@ -244,6 +245,13 @@ const SENDS: Record<string, string[]> = {
   "write-runner": [],
 };
 
+/**
+ * What leaves the phone without passing src/api: the robot check's page (ui/robot-check-view.tsx) is Cloudflare's to
+ * read, and Cloudflare sees the phone's internet address and technical details of its browser. Apple counts what a web
+ * view inside an app collects as the app's. It is not tied to the person: the page is not told who they are.
+ */
+const SENDS_ELSEWHERE = ["OtherDataTypes"];
+
 describe("collected data", () => {
   const types = manifest?.NSPrivacyCollectedDataTypes ?? [];
   const names = types.map((t) =>
@@ -258,15 +266,19 @@ describe("collected data", () => {
   });
 
   it("what is sent is declared, and nothing more", () => {
-    expect([...names].sort()).toEqual([...new Set(Object.values(SENDS).flat())].sort());
+    expect([...names].sort()).toEqual(
+      [...new Set([...Object.values(SENDS).flat(), ...SENDS_ELSEWHERE])].sort(),
+    );
   });
 
-  it("is linked to the person, for the app to work, and never for tracking", () => {
+  it("is linked to the person, unless it only goes to Cloudflare; for the app to work, never for tracking", () => {
     expect(manifest?.NSPrivacyTracking).toBe(false);
     expect(manifest?.NSPrivacyTrackingDomains).toEqual([]);
     for (const type of types)
       expect(type).toMatchObject({
-        NSPrivacyCollectedDataTypeLinked: true,
+        NSPrivacyCollectedDataTypeLinked: !SENDS_ELSEWHERE.includes(
+          type.NSPrivacyCollectedDataType.replace("NSPrivacyCollectedDataType", ""),
+        ),
         NSPrivacyCollectedDataTypeTracking: false,
         NSPrivacyCollectedDataTypePurposes: ["NSPrivacyCollectedDataTypePurposeAppFunctionality"],
       });

@@ -52,7 +52,14 @@ const LOCALES = Object.fromEntries(
   ]),
 );
 
-/** Every data type the App Privacy answers list: linked to the person, never tracking, for the app's own use. */
+/**
+ * What Cloudflare sees of the phone during the robot check before a code (ui/robot-check-view.tsx): its internet
+ * address and technical details of its browser. Not tied to the person. Declared from the first version on, also while
+ * the server has the check off, because switching it on needs no new version of the app.
+ */
+const NOT_LINKED = "NSPrivacyCollectedDataTypeOtherDataTypes";
+
+/** Every data type the App Privacy answers list, and whether it is linked to the person. Never for tracking. */
 const COLLECTED = [
   "NSPrivacyCollectedDataTypeName", // the display name (api/me.ts)
   "NSPrivacyCollectedDataTypeEmailAddress", // the sign-in address (auth/supabase-gateway.ts)
@@ -62,9 +69,10 @@ const COLLECTED = [
   "NSPrivacyCollectedDataTypePurchaseHistory", // what a bottle cost, when and where it was bought (api/bottles.ts)
   "NSPrivacyCollectedDataTypeUserID", // the account id the server keys everything on
   "NSPrivacyCollectedDataTypeProductInteraction", // the server's per-person AI usage rows (budgets)
+  NOT_LINKED,
 ].map((type) => ({
   NSPrivacyCollectedDataType: type,
-  NSPrivacyCollectedDataTypeLinked: true,
+  NSPrivacyCollectedDataTypeLinked: type !== NOT_LINKED,
   NSPrivacyCollectedDataTypeTracking: false,
   NSPrivacyCollectedDataTypePurposes: ["NSPrivacyCollectedDataTypePurposeAppFunctionality"],
 }));
