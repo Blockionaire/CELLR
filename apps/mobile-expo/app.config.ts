@@ -1,5 +1,12 @@
 import type { ConfigContext, ExpoConfig } from "expo/config";
 import appName from "./src/config/app-name.json";
+import {
+  VARIANTS,
+  assertBuild,
+  projectIdOf,
+  stageOf,
+  variantOf,
+} from "./src/config/build-check.ts";
 
 /**
  * The app's configuration (replaces app.json). Read by Expo CLI and EAS on the computer that builds; nothing here is
@@ -8,22 +15,25 @@ import appName from "./src/config/app-name.json";
  *
  * - CELLR_APP_VARIANT: development, preview or production (eas.json sets it per profile; unset is production). The
  *   development and preview variants get their own bundle identifier, so they can sit next to the store app.
- * - CELLR_IOS_BUNDLE_ID: replaces the bundle identifier below, whole, for any variant.
- * - CELLR_EAS_PROJECT_ID: the Expo project's id, which `eas init` creates. Kept out of Git (docs/TOOLS.md).
+ * - CELLR_EAS_PROJECT_ID: the Expo project's id, which `eas init` creates. Kept out of Git (docs/TOOLS.md). On EAS's
+ *   own machine EAS_BUILD_PROJECT_ID says the same.
  *
- * The bundle identifier, the slug and the scheme become permanent once an app record or an Expo project uses them.
+ * The name and the bundle identifier are in src/config/app-name.json, and nowhere else. The identifier there is a
+ * placeholder until the owner decides it: it becomes permanent with the first upload, as the slug does once an Expo
+ * project has it. A build with a value that is missing, a placeholder or of the wrong environment stops here
+ * (src/config/build-check.ts); Expo Go and the checks need none of them.
  *
  * What the store needs from this file (docs/mobile/STORE-SUBMISSION.md, section 1, with the sources):
  * - the icon in three states and the splash screen's glass, from `pnpm icons` (scripts/generate-icons.mjs);
  * - one permission, the camera, explained in English and Dutch (CAMERA_TEXT); the photo library and the microphone
  *   keys are removed, because picking a photo needs no permission and the app records no sound;
  * - the privacy manifest: the required-reason APIs the dependencies declare, copied here because App Store Connect
- *   does not read every static pod's own manifest, and the data the app collects, as in the App Privacy answers;
+ *   does not read every static pod's own manifest, and the data the app collects, as in the App Privacy answers
+ *   (src/config/privacy-manifest.test.ts holds both to the installed packages and to src/api);
  * - no non-exempt encryption (HTTPS only), so App Store Connect does not ask on every upload;
  * - iPhone only, portrait (docs/mobile/NATIVE-APP-PLAN.md: iPad is not in v1).
  */
 const APP_NAME = appName.name; // src/config/app-name.ts
-const BUNDLE_ID = "com.blockionaire.winecellar";
 
 /**
  * The one permission, said per language: what the camera is for and when it is used. Written into each language's
@@ -61,8 +71,9 @@ const COLLECTED = [
 
 /**
  * The required-reason APIs, as the dependencies' own PrivacyInfo.xcprivacy files declare them (expo-constants,
- * expo-localization, expo-file-system, react-native), keeping only the reasons that describe this app: 0A2A.1 is for
- * SDKs alone, and 85F4.1 is for showing the free space to the person, which the app never does.
+ * expo-localization, expo-file-system, react-native, and the SDWebImage pod of expo-image), keeping only the reasons
+ * that describe this app: 0A2A.1 is for SDKs alone, and 85F4.1 is for showing the free space to the person, which the
+ * app never does. 3B52.1 is for the size of a file the person picked: a backup of the old app (device/backup-file.ts).
  */
 const ACCESSED_APIS = [
   {
@@ -71,7 +82,7 @@ const ACCESSED_APIS = [
   },
   {
     NSPrivacyAccessedAPIType: "NSPrivacyAccessedAPICategoryFileTimestamp",
-    NSPrivacyAccessedAPITypeReasons: ["C617.1"],
+    NSPrivacyAccessedAPITypeReasons: ["C617.1", "3B52.1"],
   },
   {
     NSPrivacyAccessedAPIType: "NSPrivacyAccessedAPICategorySystemBootTime",
@@ -83,27 +94,16 @@ const ACCESSED_APIS = [
   },
 ];
 
-const VARIANT_SUFFIX = { development: ".dev", preview: ".preview", production: "" } as const;
-type Variant = keyof typeof VARIANT_SUFFIX;
-
-function variant(): Variant {
-  const value = process.env.CELLR_APP_VARIANT?.trim() || "production";
-  if (!(value in VARIANT_SUFFIX)) {
-    throw new Error(`CELLR_APP_VARIANT must be one of: ${Object.keys(VARIANT_SUFFIX).join(", ")}.`);
-  }
-  return value as Variant;
-}
-
 export default ({ config }: ConfigContext): ExpoConfig => {
-  const bundleIdentifier =
-    process.env.CELLR_IOS_BUNDLE_ID?.trim() || `${BUNDLE_ID}${VARIANT_SUFFIX[variant()]}`;
-  const projectId = process.env.CELLR_EAS_PROJECT_ID?.trim();
+  assertBuild({ env: process.env, identity: appName, stage: stageOf(process.env) });
+  const bundleIdentifier = `${appName.bundleId}${VARIANTS[variantOf(process.env)].suffix}`;
+  const projectId = projectIdOf(process.env);
   return {
     ...config,
     name: APP_NAME,
     slug: "winecellar",
     version: "1.0.0",
-    scheme: BUNDLE_ID,
+    scheme: bundleIdentifier, // the variant's own, so that two of them on one iPhone never answer for each other
     orientation: "portrait",
     // Maison when the iPhone is light, Noir when it is dark (src/ui/theme.ts).
     userInterfaceStyle: "automatic",
@@ -120,8 +120,12 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       },
       // Sets ITSAppUsesNonExemptEncryption to NO: the app uses HTTPS and the system's keychain, nothing of its own.
       config: { usesNonExemptEncryption: false },
-      // Lets the system pick the Dutch strings (LOCALES) for a phone set to Dutch.
-      infoPlist: { CFBundleAllowMixedLocalizations: true },
+      infoPlist: {
+        // Lets the system pick the Dutch strings (LOCALES) for a phone set to Dutch.
+        CFBundleAllowMixedLocalizations: true,
+        // Replaces the template's, which also allows plain http inside the local network: a build has https alone.
+        NSAppTransportSecurity: { NSAllowsArbitraryLoads: false },
+      },
       privacyManifests: {
         NSPrivacyTracking: false,
         NSPrivacyTrackingDomains: [],
@@ -134,7 +138,8 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     plugins: [
       "expo-router",
       "expo-font",
-      "expo-localization",
+      // CFBundleLocalizations: the two languages, for the App Store's list and the app's own language in Settings.
+      ["expo-localization", { supportedLocales: { ios: Object.keys(CAMERA_TEXT) } }],
       "expo-web-browser",
       ["expo-secure-store", { faceIDPermission: false }],
       [
