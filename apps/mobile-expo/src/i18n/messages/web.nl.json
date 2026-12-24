@@ -788,7 +788,7 @@
     "warningsTitle": "Goed om te weten",
     "skippedTitle": "Weggelaten",
     "notOverTitle": "Blijft achter",
-    "notOver": "Etiketfoto’s, classificaties en alcoholpercentages komen niet mee.",
+    "notOver": "Etiketfoto’s, classificaties, alcoholpercentages en het logboek van flessen die je toevoegde of weghaalde komen niet mee.",
     "confirm": "Haal alles over",
     "nothingToBring": "Er valt niets over te halen",
     "chooseOther": "Kies een ander bestand",
@@ -825,8 +825,9 @@
       "rack-too-big": "{count, plural, one {# rek is} other {# rekken zijn}} groter dan het grootste dat we kunnen tekenen, zoals {example}. De flessen die niet passen hebben nog geen plek.",
       "spot-taken": "{count, plural, one {# fles deelde} other {# flessen deelden}} een plek, zoals {example}. Ze namen de eerstvolgende vrije.",
       "currency-differs": "{count, plural, one {# bedrag is} other {# bedragen zijn}} in {example}, en deze kelder rekent in een andere valuta. Wat je betaalde blijft in {example}; je eigen waardes en de prijzen op je verlanglijst komen in de notities. Er wordt niets omgerekend.",
-      "value-differs": "{count, plural, one {# jaargang heeft} other {# jaargangen hebben}} meer dan één eigen waarde, zoals {example}. We houden de hoogste van een gewone fles.",
-      "text-cut": "{count, plural, one {# wijn heeft} other {# wijnen hebben}} een tekst die te lang is voor ons, zoals {example}. We bewaren het eerste deel."
+      "currency-unknown": "Het bestand zegt niet in welke munt {count, plural, one {het bedrag is} other {de # bedragen zijn}}. We lezen {count, plural, one {het} other {ze}} als {example}.",
+      "value-differs": "In {count, plural, one {# jaargang} other {# jaargangen}} heeft niet elke fles dezelfde eigen waarde, zoals {example}. We bewaren één waarde per jaargang, dus daar komen je waarden in de notities van de flessen die er een hadden.",
+      "text-cut": "{count, plural, one {# wijn heeft} other {# wijnen hebben}} meer tekst dan hier past, zoals {example}. Je eigen woorden gaan voor; we bewaren het eerste deel."
     },
     "skipped": {
       "bottle-no-name": "Een fles zonder naam is weggelaten.",

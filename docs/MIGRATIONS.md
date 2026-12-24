@@ -1008,7 +1008,7 @@ changes, so the server that is live before the release keeps working against it 
 What it does: an import is one transaction with a claimed key. The same request again gets the first answer; the same file
 into the same household is refused until the person was shown the earlier import and chose to add it once more; an import
 that is cut off leaves nothing and holds nothing. At most 20 imports into one household in 24 hours. Kept per import: a
-SHA-256 of what was imported, eight counts, who and when. Nothing of the backup itself. It goes with the household. When
+SHA-256 of a fixed part of the file (its bottles, notes and history), eight counts, who and when. Nothing of the backup itself. It goes with the household. When
 the person who imported deletes their account only "who" goes (it becomes null), so a household that stays still knows
 the file.
 

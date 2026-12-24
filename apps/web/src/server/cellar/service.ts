@@ -18,7 +18,6 @@ import {
   pickExistingWine,
   countryConflict,
   orderBottles,
-  planWijnkelderImport,
   rankWithTaste,
   summarizeScores,
   formatVintage,
@@ -60,6 +59,7 @@ import {
   type UpdateWine,
   type VintageDetail,
   type WineSummary,
+  knownByItsFile,
   withoutExtras,
 } from "@cellr/domain";
 import type {
@@ -72,8 +72,8 @@ import type {
   TastingRow,
 } from "./types";
 import { createHash, randomUUID } from "node:crypto";
-import { backupHash, type ImportOnce } from "./import-once";
-import { runImport, runImportOnce } from "./import-run";
+import { backupHash, hashOfKey, type ImportOnce } from "./import-once";
+import { planWithinLimits, runImport, runImportOnce } from "./import-run";
 import type { BottleAddAnswer, BottleAddOnce } from "./repository";
 
 /** How many times a add retries when two people grab the same free spot at the same moment. */
@@ -1140,13 +1140,13 @@ export function createCellarService(
     async importWijnkelder(input: ImportRequest): Promise<ImportOutcome> {
       // Without a household (only possible for a dry run) there is no currency, and nothing it was brought into before.
       const active = input.dryRun ? await repo.getActiveHousehold(userId) : await household();
-      const plan = planWijnkelderImport(input.backup, {
+      const plan = planWithinLimits(input.backup, {
         scoreScale: input.scoreScale,
         currency: active?.currency,
         language: input.language,
       });
       const { report } = plan;
-      const hash = importOnce ? backupHash(input.backup) : "";
+      const hash = importOnce && knownByItsFile(input.backup) ? backupHash(input.backup) : null;
       if (input.dryRun || !active) {
         const known = importOnce && active ? await importOnce.lookup(active.id, { hash }) : null;
         if (known)
@@ -1161,9 +1161,10 @@ export function createCellarService(
       }
       // A backup with nothing in it leaves nothing to recognise it by.
       if (importOnce && plan.bottles.length + plan.tastings.length + plan.wishes.length > 0) {
+        const key = input.idempotencyKey ?? randomUUID();
         const done = await runImportOnce(repo, importOnce, active, plan, {
-          key: input.idempotencyKey ?? randomUUID(),
-          hash,
+          key,
+          hash: hash ?? hashOfKey(key),
           seen: input.again ?? null,
         });
         if (done)

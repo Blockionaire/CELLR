@@ -1,4 +1,4 @@
-import type { WijnkelderBackup } from "@cellr/domain";
+import { wijnkelderFileText, type WijnkelderBackup } from "@cellr/domain";
 
 /** Whether a backup's bottles are in the cellar already: the same comparison as the website's (import-overlap.ts). */
 export {
@@ -10,12 +10,12 @@ export {
 } from "@cellr/domain";
 
 /**
- * A backup's fingerprint, to know the same file again: 53 bits over its slimmed text (cyrb53) and its length. Not a
- * secret and not a proof; it only makes the app ask first. The date the old app writes in the file is not in it, so
- * the same cellar saved twice is one file here.
+ * A backup's fingerprint, to know the same file again: 53 bits over the fixed part of it that the server's hash is of
+ * too (cyrb53), and its length. Not a secret and not a proof; it only makes the app ask first. The date the old app
+ * writes in the file is not in it, so the same cellar saved twice is one file here, and so it is after an update.
  */
 export function fingerprint(backup: WijnkelderBackup): string {
-  const text = JSON.stringify(backup);
+  const text = wijnkelderFileText(backup);
   let h1 = 0xdeadbeef;
   let h2 = 0x41c6ce57;
   for (let i = 0; i < text.length; i += 1) {

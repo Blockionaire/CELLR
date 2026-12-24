@@ -109,14 +109,54 @@ export function slimWijnkelderBackup(backup: WijnkelderBackup): WijnkelderBackup
         : {}),
     })),
     notities: backup.notities.map((n) => ({
-      ...pick(n, ["flesId", "datum", "score", "tekst", "geur", "smaak"]),
+      ...pick(n, ["flesId", "datum", "score", "tekst", "geur", "smaak", "opnieuw"]),
       ...snapshot(n.momentopname),
     })),
     historie: backup.historie.map((h) => ({
       ...pick(h, ["type", "flesId", "aantal", "datum", "score", "gelegenheid"]),
+      // of the other kinds it is the old app's own sentence, and there are many
+      ...(h.type === "gedronken" ? pick(h, ["tekst"]) : {}),
       ...snapshot(h.momentopname, [...WINE_KEYS, "druiven"]),
     })),
   };
+}
+
+/**
+ * WHICH FILE IT IS: the text both the server's hash (import-once.ts) and the phone's own fingerprint (overlap.ts) are
+ * of. FROZEN: exactly these fields, in this order, whatever else a build reads or sends. An older app and a newer
+ * website then recognise the same file, and an import kept years ago is still recognised. So a field that is read
+ * from now on never comes in here, and nothing is shared with the lists above on purpose; a test pins the result.
+ */
+const FILE_WINE = [
+  ...["naam", "producent", "land", "regio", "appellatie", "kleur", "jaargang", "aankoopPrijs"],
+] as const;
+const FILE_BOTTLE = [
+  ...FILE_WINE,
+  ...["id", "aantal", "formaat", "aankoopDatum", "leverancier", "favoriet", "notitie", "score"],
+  "aangemaakt",
+] as const;
+const FILE_PLACE = ["kelder", "rek", "rij", "vak"] as const;
+const FILE_NOTE = ["flesId", "datum", "score", "tekst", "geur", "smaak"] as const;
+const FILE_EVENT = ["type", "flesId", "aantal", "datum", "score"] as const;
+
+export function wijnkelderFileText(backup: WijnkelderBackup): string {
+  const part = (r: Record<string, unknown>, key: string, fields: readonly string[]) =>
+    r[key] && typeof r[key] === "object" ? { [key]: pick(asRecord(r[key]), fields) } : {};
+  return JSON.stringify({
+    app: "wijnkelder",
+    flessen: backup.flessen.map((f) => ({
+      ...pick(f, FILE_BOTTLE),
+      ...part(f, "locatie", FILE_PLACE),
+    })),
+    notities: backup.notities.map((n) => ({
+      ...pick(n, FILE_NOTE),
+      ...part(n, "momentopname", FILE_WINE),
+    })),
+    historie: backup.historie.map((h) => ({
+      ...pick(h, FILE_EVENT),
+      ...part(h, "momentopname", FILE_WINE),
+    })),
+  });
 }
 
 /** The most a slimmed backup may weigh, in bytes: hosting platforms refuse a request above about 4.5 MB. */
@@ -288,6 +328,9 @@ const MAX_NAME = 160;
 const MAX_REGION = 120;
 const MAX_APPELLATION = 160;
 
+/** Less room than this is not worth a shortened line in a note. */
+const SHORTEST_LINE = 40;
+
 /** The languages a note can be written in: the person's own, since these words are kept as text. */
 export const IMPORT_LANGUAGES = ["en", "nl"] as const;
 export type ImportLanguage = (typeof IMPORT_LANGUAGES)[number];
@@ -307,6 +350,9 @@ const WORDS = {
     worth: "My value",
     shop: "Where to buy",
     price: "Guide price",
+    again: "Buy again",
+    yes: "yes",
+    no: "no",
   },
   nl: {
     nose: "Geur",
@@ -323,6 +369,9 @@ const WORDS = {
     worth: "Mijn waarde",
     shop: "Waar te koop",
     price: "Richtprijs",
+    again: "Opnieuw kopen",
+    yes: "ja",
+    no: "nee",
   },
 } as const satisfies Record<ImportLanguage, Record<string, string>>;
 
@@ -407,6 +456,7 @@ export const IMPORT_WARNINGS = [
   "rack-too-big",
   "spot-taken",
   "currency-differs",
+  "currency-unknown",
   "value-differs",
   "text-cut",
 ] as const;
@@ -578,6 +628,93 @@ export interface PlanOptions {
 const firstPart = (value: string, max: number): string =>
   value.length <= max ? value : value.slice(0, max).replace(/[\uD800-\uDBFF]$/, "");
 
+/**
+ * A name that fits. One that had to be shortened ends in a short mark made from the whole name, so two that begin the
+ * same stay two, and a name is shortened the same way in every file, whatever else is in it and in whatever order.
+ */
+const nameThatFits = (whole: string, max: number): string => {
+  if (whole.length <= max) return whole;
+  const mark = ` (${nameMark(whole)})`;
+  return `${firstPart(whole, max - mark.length)}${mark}`;
+};
+
+/** Five characters that stand for a whole name (FNV-1a), the same for one name in two spellings. */
+function nameMark(whole: string): string {
+  let hash = 0x811c9dc5;
+  for (const c of normalizeText(whole)) hash = Math.imul(hash ^ c.codePointAt(0)!, 0x01000193);
+  return (hash >>> 0).toString(36).padStart(7, "0").slice(-5);
+}
+
+// ---- What one import takes ----------------------------------------------------------------------------------
+
+/**
+ * The most one import brings in, each far above a real cellar (the screens are built for a few thousand bottles).
+ * What a file holds is counted, not its size: a small file can ask for a great many wines without a single bottle.
+ */
+export const IMPORT_LIMITS = {
+  bottles: 5000,
+  /** Lines in the file's own bottle list, those with a count of 0 included. */
+  entries: 5000,
+  tastings: 10_000,
+  wines: 2500,
+  /** A wine in one year: each is looked up or made by itself. */
+  vintages: 5000,
+  units: 200,
+  wishes: 2500,
+  values: 5000,
+} as const;
+export type ImportLimit = keyof typeof IMPORT_LIMITS;
+export interface OverLimit {
+  what: ImportLimit;
+  count: number;
+  limit: number;
+}
+
+const overLimit = (counts: Partial<Record<ImportLimit, number>>): OverLimit | null => {
+  for (const [what, count] of Object.entries(counts) as Array<[ImportLimit, number]>)
+    if (count > IMPORT_LIMITS[what]) return { what, count, limit: IMPORT_LIMITS[what] };
+  return null;
+};
+
+/** The old app's count of a line, as the bottles it becomes. */
+const bottlesOf = (r: Record<string, unknown>, least: 0 | 1): number =>
+  Math.min(MAX_PER_WINE, Math.max(least, Math.floor(num(r.aantal) ?? 1)));
+
+/** Whether a file holds more than one import takes, told before it is worked out at all. */
+export const backupOverLimit = (backup: WijnkelderBackup): OverLimit | null =>
+  overLimit({
+    entries: backup.flessen.length,
+    bottles:
+      backup.flessen.reduce((sum, f) => sum + bottlesOf(f, 0), 0) +
+      backup.historie.reduce(
+        (sum, h) => sum + (text(h.type) === "gedronken" ? bottlesOf(h, 1) : 0),
+        0,
+      ),
+    tastings: backup.notities.length,
+    wishes: backup.wenslijst?.length ?? 0,
+  });
+
+/**
+ * Whether there is anything to know a file by (`wijnkelderFileText`): one with only a wishlist looks like every other
+ * such file. It needs no question either: a wish that is there already stays as it is.
+ */
+export const knownByItsFile = (backup: WijnkelderBackup): boolean =>
+  backup.flessen.length + backup.notities.length + backup.historie.length > 0;
+
+/** Whether a plan would write more than one import takes, told before anything is written. */
+export const planOverLimit = (plan: ImportPlan): OverLimit | null =>
+  overLimit({
+    bottles: plan.bottles.length,
+    tastings: plan.tastings.length,
+    wines: plan.wines.length,
+    vintages: new Set(
+      [...plan.bottles, ...plan.tastings].map((of) => `${of.wineKey}|${of.year ?? ""}`),
+    ).size,
+    units: plan.units.length,
+    wishes: plan.wishes.length,
+    values: plan.values.length,
+  });
+
 export function planWijnkelderImport(
   backup: WijnkelderBackup,
   options: PlanOptions = {},
@@ -598,20 +735,36 @@ export function planWijnkelderImport(
   const line = (label: string, value: string) => (value === "" ? "" : `${label}: ${value}`);
   /** Text that fits; when it did not, that is said, with whose it was. */
   const cut = new Set<string>();
+  const sayCut = (whose: string) => {
+    if (cut.has(whose)) return;
+    cut.add(whose);
+    warn("text-cut", whose);
+  };
   const fitted = (value: string, max: number, whose: string): string | null => {
-    if (value.length > max && !cut.has(whose)) {
-      cut.add(whose);
-      warn("text-cut", whose);
-    }
+    if (value.length > max) sayCut(whose);
     return firstPart(value, max) || null;
   };
-  /** The person's own words first, then our lines: when it is too long for both, their words are what is cut. */
+  /**
+   * The person's own words, whole as far as CELLR keeps them, and our lines in the room that is left: the short ones
+   * first, so that one long line does not push out the others, and what does not fit is shortened or left out.
+   */
   const noteOf = (own: string, lines: string[], max: number, whose: string): string | null => {
-    const added = firstPart(lines.filter(Boolean).join("\n"), max);
-    if (added === "") return fitted(own, max, whose);
-    return [fitted(own, Math.max(0, max - added.length - 1), whose), added]
-      .filter(Boolean)
-      .join("\n");
+    const theirs = fitted(own, max, whose) ?? "";
+    let room = max - theirs.length;
+    const added = lines.filter(Boolean).map((whole, at) => ({ whole, at, part: "" }));
+    let first = theirs === "";
+    for (const each of [...added].sort((a, b) => a.whole.length - b.whole.length || a.at - b.at)) {
+      const free = room - (first ? 0 : 1);
+      if (each.whole.length <= free) each.part = each.whole;
+      else {
+        sayCut(whose);
+        if (free >= SHORTEST_LINE) each.part = `${firstPart(each.whole, free - 1)}…`;
+      }
+      if (each.part === "") continue;
+      room = free - each.part.length;
+      first = false;
+    }
+    return [theirs, ...added.map((l) => l.part)].filter(Boolean).join("\n") || null;
   };
   const grapesOf = (r: Record<string, unknown>): string =>
     line(
@@ -620,11 +773,12 @@ export function planWijnkelderImport(
     );
 
   // Amounts are never converted, and never called something they are not.
-  const oldCurrency = text(asRecord(backup.instellingen).valuta).toUpperCase();
+  // The old app always writes one of EUR, GBP, USD and CHF; a file made or changed by hand may say something else.
+  const oldCurrency = /^[A-Z]{3}$/.exec(
+    text(asRecord(backup.instellingen).valuta).toUpperCase(),
+  )?.[0];
   const foreign =
-    options.currency && /^[A-Z]{3}$/.test(oldCurrency) && oldCurrency !== options.currency
-      ? oldCurrency
-      : null;
+    options.currency && oldCurrency && oldCurrency !== options.currency ? oldCurrency : null;
   const amountOf = (v: unknown, most: number, whose: string): number | null => {
     const amount = num(v);
     if (amount === null) return null;
@@ -634,25 +788,8 @@ export function planWijnkelderImport(
     }
     const cents = Math.round(amount * 100);
     if (foreign && cents > 0) warn("currency-differs", foreign);
+    if (options.currency && !oldCurrency && cents > 0) warn("currency-unknown", options.currency);
     return cents;
-  };
-
-  /**
-   * A name that fits. Two names that are the same once shortened (within one producer, for a wine) stay two: the second
-   * gets " (2)" at its end. Always by the order of the file, so the same file gives the same names every time.
-   */
-  const sameWhenCut = new Map<string, string[]>();
-  const nameThatFits = (whole: string, max: number, within: string): string => {
-    const start = firstPart(whole, max);
-    const key = JSON.stringify([max, normalizeText(within), normalizeText(start)]);
-    const names = sameWhenCut.get(key) ?? [];
-    sameWhenCut.set(key, names);
-    const id = normalizeText(whole);
-    if (!names.includes(id)) names.push(id);
-    const n = names.indexOf(id) + 1;
-    if (n === 1) return start;
-    const suffix = ` (${n})`;
-    return `${firstPart(whole, max - suffix.length)}${suffix}`;
   };
 
   // Scores from everywhere in the file decide the scale (unless it was given).
@@ -668,8 +805,8 @@ export function planWijnkelderImport(
     const whole = text(r.naam);
     if (whole === "") return null;
     const maker = text(r.producent);
-    const producer = nameThatFits(maker || "Unknown producer", MAX_PRODUCER, "");
-    const name = nameThatFits(whole, MAX_NAME, producer);
+    const producer = nameThatFits(maker || "Unknown producer", MAX_PRODUCER);
+    const name = nameThatFits(whole, MAX_NAME);
     fitted(whole, MAX_NAME, name); // only to say that they were shortened
     fitted(maker, MAX_PRODUCER, name);
     if (maker === "") warn("producer-missing", name);
@@ -743,7 +880,7 @@ export function planWijnkelderImport(
     size.rows = Math.max(size.rows, Math.floor(p.row));
     size.cols = Math.max(size.cols, Math.floor(p.col));
     // Every bottle of a count needs a spot of its own, so the rack must be big enough for all of them.
-    size.count += Math.min(MAX_PER_WINE, Math.max(0, Math.floor(num(f.aantal) ?? 1)));
+    size.count += bottlesOf(f, 0);
     rackSizes.set(key, size);
   }
   for (const size of rackSizes.values()) {
@@ -801,25 +938,21 @@ export function planWijnkelderImport(
     return line(words.drink, until === null ? "" : `${words.until} ${until}`);
   };
 
-  // CELLR keeps one own value per vintage. The old app had one per entry: a normal bottle's wins, then the highest.
-  const values = new Map<string, PlannedValue & { normal: boolean }>();
-  const differing = new Set<string>();
-  const addValue = (wine: PlannedWine, { year }: WineFacts, cents: number, formatMl: number) => {
-    const key = `${wine.key}|${year ?? ""}`;
-    const known = values.get(key);
-    const normal = formatMl === 750;
-    if (known && known.cents !== cents && !differing.has(key)) {
-      differing.add(key);
-      warn("value-differs", wine.name);
-    }
-    if (known && (known.normal === normal ? known.cents >= cents : known.normal)) return;
-    values.set(key, { wineKey: wine.key, year, cents, normal });
-  };
-
-  // ---- Bottles in the cellar: one per unit of the old count ------------------------------------------------
-  const bottles: PlannedBottle[] = [];
+  // ---- The old app's own list: one line per wine, vintage, size and place ----------------------------------
   const idToWine = new Map<string, { wine: PlannedWine; year: number | null }>();
-  let serial = 0;
+  /** What each line of a vintage says one of its bottles is worth; null when it says nothing. */
+  const worths = new Map<
+    string,
+    { wine: PlannedWine; year: number | null; said: Set<number | null> }
+  >();
+  const vintageOf = (wine: PlannedWine, year: number | null) => `${wine.key}|${year ?? ""}`;
+  const entries: Array<{
+    f: Record<string, unknown>;
+    facts: WineFacts;
+    wine: PlannedWine;
+    quantity: number;
+    worth: number | null;
+  }> = [];
   for (const f of backup.flessen) {
     const label = text(f.naam) || "(no name)";
     const facts = factsOf(f, label);
@@ -835,20 +968,43 @@ export function planWijnkelderImport(
       warn("quantity-capped", `${facts.name}: ${quantity}`);
       quantity = MAX_PER_WINE;
     }
+    if (quantity === 0) continue;
+    // Per bottle, as here ("Huidige waarde per fles"). The old app counts an own value of 0 as none.
+    const worth = amountOf(f.huidigeWaarde, MAX_PRICE_CENTS / 100, facts.name) || null;
+    entries.push({ f, facts, wine, quantity, worth });
+    const key = vintageOf(wine, facts.year);
+    const vintage = worths.get(key) ?? { wine, year: facts.year, said: new Set() };
+    vintage.said.add(worth);
+    worths.set(key, vintage);
+  }
+
+  // CELLR keeps one own value per vintage, for every bottle of it. So one is only taken when all of them had it; else
+  // each value stays with its own bottles, in their note.
+  const values = new Map<string, PlannedValue>();
+  for (const [key, { wine, year, said }] of foreign ? [] : worths) {
+    const [cents] = said;
+    if (said.size > 1) warn("value-differs", [wine.name, year].filter(Boolean).join(" "));
+    else if (cents) values.set(key, { wineKey: wine.key, year, cents });
+  }
+  const inWords = (cents: number) =>
+    [foreign ?? options.currency ?? oldCurrency, (cents / 100).toFixed(2)]
+      .filter(Boolean)
+      .join(" ");
+
+  // ---- Bottles in the cellar: one per unit of the old count ------------------------------------------------
+  const bottles: PlannedBottle[] = [];
+  let serial = 0;
+  for (const { f, facts, wine, quantity, worth } of entries) {
     const formatText = normalizeText(text(f.formaat));
     const formatMl = formatText === "" ? 750 : (FORMAT_ML[formatText] ?? 750);
     if (formatText !== "" && !(formatText in FORMAT_ML)) warn("format-unknown", text(f.formaat));
 
     const priceCents = amountOf(f.aankoopPrijs, 1_000_000, facts.name);
-    // The old app counts an own value of 0 as none.
-    const worth =
-      quantity > 0 ? amountOf(f.huidigeWaarde, MAX_PRICE_CENTS / 100, facts.name) : null;
-    if (worth && !foreign) addValue(wine, facts, worth, formatMl);
     const purchasedFrom = fitted(text(f.leverancier), MAX_SHOP, facts.name);
     const lines = [
       grapesOf(f),
       windowOf(f),
-      worth && foreign ? line(words.worth, `${foreign} ${(worth / 100).toFixed(2)}`) : "",
+      worth && !values.has(vintageOf(wine, facts.year)) ? line(words.worth, inWords(worth)) : "",
     ];
     const own = text(f.notitie);
     const placed = noteOf(own, lines, MAX_NOTE, facts.name);
@@ -922,18 +1078,15 @@ export function planWijnkelderImport(
     const day = isoDay(h.datum);
     if (text(h.datum) !== "" && day === null)
       warn("date-invalid", `${wine.name}: ${text(h.datum)}`);
-    const count = Math.min(MAX_PER_WINE, Math.max(1, Math.floor(num(h.aantal) ?? 1)));
+    const count = bottlesOf(h, 1);
     const paid = num(snapshot.aankoopPrijs);
     const priceCents =
       paid !== null && paid >= 0 && paid <= 1_000_000
         ? amountOf(snapshot.aankoopPrijs, 1_000_000, wine.name)
         : null;
-    const notes = noteOf(
-      "",
-      [grapesOf(snapshot), line(words.occasion, text(h.gelegenheid))],
-      MAX_NOTE,
-      wine.name,
-    );
+    // the occasion is the person's own words, so it goes before our line
+    const occasion = line(words.occasion, text(h.gelegenheid));
+    const notes = noteOf(occasion, [grapesOf(snapshot)], MAX_NOTE, wine.name);
     const keys: string[] = [];
     for (let i = 0; i < count; i++) {
       const key = `b${++serial}`;
@@ -964,7 +1117,20 @@ export function planWijnkelderImport(
   // ---- Tasting notes, and scores given straight on a bottle -------------------------------------------------
   const tastings: PlannedTasting[] = [];
   const linked = new Set<string>();
-  for (const n of backup.notities) {
+  // Stars and words given while opening a bottle were kept twice: in the history and as a note. The history's are only
+  // needed when that note was thrown away later; the old app went on showing them.
+  const noteKey = (r: Record<string, unknown>, words: unknown) =>
+    JSON.stringify([text(r.flesId), text(r.datum), num(r.score), text(words)]);
+  const noted = new Set(backup.notities.map((n) => noteKey(n, n.tekst)));
+  const scored = new Set(backup.notities.map((n) => noteKey(n, "")));
+  const onlyInHistory = backup.historie.filter(
+    (h) =>
+      text(h.type) === "gedronken" &&
+      (num(h.score) !== null || text(h.tekst) !== "") &&
+      // an app from before this did not send the words: then the stars tell
+      !("tekst" in h ? noted.has(noteKey(h, h.tekst)) : scored.has(noteKey(h, ""))),
+  );
+  for (const n of [...backup.notities, ...onlyInHistory]) {
     const snapshot = (
       n.momentopname && typeof n.momentopname === "object" ? n.momentopname : {}
     ) as Record<string, unknown>;
@@ -978,10 +1144,13 @@ export function planWijnkelderImport(
     const wine = known?.wine ?? wineFor(facts!);
     const year = known ? known.year : facts!.year;
     const score = toScore(num(n.score), scale);
-    const note = [text(n.tekst), line(words.nose, text(n.geur)), line(words.palate, text(n.smaak))]
+    const own = [text(n.tekst), line(words.nose, text(n.geur)), line(words.palate, text(n.smaak))]
       .filter(Boolean)
       .join("\n");
-    if (score === null && note === "") {
+    const again =
+      typeof n.opnieuw === "boolean" ? line(words.again, n.opnieuw ? words.yes : words.no) : "";
+    const note = noteOf(own, [again], MAX_NOTE, wine.name);
+    if (score === null && note === null) {
       skip("note", "no-content", wine.name);
       continue;
     }
@@ -994,7 +1163,7 @@ export function planWijnkelderImport(
       year,
       bottleKey,
       score,
-      note: fitted(note, MAX_NOTE, wine.name),
+      note,
       tastedAt: `${day ?? "2000-01-01"}T12:00:00.000Z`,
     });
   }
@@ -1016,7 +1185,7 @@ export function planWijnkelderImport(
   const winesHere = wines.size;
 
   // ---- The wishlist: one wish per wine and vintage ----------------------------------------------------------
-  const wishes = new Map<string, PlannedWish>();
+  const wishes = new Map<string, PlannedWish & { own: string[]; lines: string[] }>();
   for (const w of backup.wenslijst ?? []) {
     const facts = factsOf(w, text(w.naam));
     if (!facts) {
@@ -1025,27 +1194,24 @@ export function planWijnkelderImport(
     }
     const wine = wineFor(facts);
     const price = amountOf(w.prijs, MAX_PRICE_CENTS / 100, facts.name);
-    const note = noteOf(
-      text(w.notitie),
-      [
-        line(words.shop, text(w.winkel)),
-        price && foreign ? line(words.price, `${foreign} ${(price / 100).toFixed(2)}`) : "",
-      ],
-      MAX_WISH_NOTE,
-      facts.name,
-    );
+    const own = text(w.notitie);
+    const lines = [
+      line(words.shop, text(w.winkel)),
+      price && foreign ? line(words.price, inWords(price)) : "",
+    ];
     // The old app's guide price is what it should cost about; no price was typed as 0 there.
     const maxPriceCents = foreign ? null : price || null;
     const key = `${wine.key}|${facts.year ?? ""}`;
-    const known = wishes.get(key);
-    if (!known) {
-      wishes.set(key, { wineKey: wine.key, year: facts.year, note, maxPriceCents });
-      continue;
-    }
     // Twice on the old list: one wish, with what both said.
-    known.maxPriceCents ??= maxPriceCents;
-    if (note && !known.note?.split("\n").includes(note))
-      known.note = known.note ? fitted(`${known.note}\n${note}`, MAX_WISH_NOTE, facts.name) : note;
+    const wish = wishes.get(key) ?? {
+      ...{ wineKey: wine.key, year: facts.year, note: null, maxPriceCents: null },
+      ...{ own: [], lines: [] },
+    };
+    wishes.set(key, wish);
+    wish.maxPriceCents ??= maxPriceCents;
+    if (own && !wish.own.includes(own)) wish.own.push(own);
+    wish.lines.push(...lines.filter((l) => l && !wish.lines.includes(l)));
+    wish.note = noteOf(wish.own.join("\n"), wish.lines, MAX_WISH_NOTE, facts.name);
   }
 
   const inCellar = bottles.filter((b) => b.status === "in_cellar");
@@ -1054,8 +1220,8 @@ export function planWijnkelderImport(
     wines: [...wines.values()],
     bottles,
     tastings,
-    wishes: [...wishes.values()],
-    values: [...values.values()].map(({ wineKey, year, cents }) => ({ wineKey, year, cents })),
+    wishes: [...wishes.values()].map(({ own: _own, lines: _lines, ...wish }) => wish),
+    values: [...values.values()],
     report: {
       scoreScale: scale,
       counts: {

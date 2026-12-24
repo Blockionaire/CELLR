@@ -2,7 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import {
   DomainError,
-  slimWijnkelderBackup,
+  wijnkelderFileText,
   type EarlierImport,
   type ImportCounts,
   type WijnkelderBackup,
@@ -86,13 +86,16 @@ export interface ImportOnce {
 }
 
 /**
- * The hash of what is imported: of the slimmed backup, so the same cellar is the same file on the web and the phone.
- * Without its settings: another currency chosen in the old app does not make it another cellar.
+ * The hash a file is known by: of a fixed part of it (`wijnkelderFileText`), not of whatever fields this build or the
+ * app that sent it reads. So the same cellar is the same file for the website and for every build of the app, older ones
+ * included, and photos, settings or fields that are read later do not make it another one.
  */
-export function backupHash(backup: WijnkelderBackup): string {
-  const { instellingen: _settings, ...cellar } = slimWijnkelderBackup(backup);
-  return createHash("sha256").update(JSON.stringify(cellar)).digest("hex");
-}
+export const backupHash = (backup: WijnkelderBackup): string =>
+  createHash("sha256").update(wijnkelderFileText(backup)).digest("hex");
+
+/** What is kept in its place for a file with only a wishlist: every such file has the same hash, so it knows its own key only. */
+export const hashOfKey = (key: string): string =>
+  createHash("sha256").update(`only wishes ${key}`).digest("hex");
 
 const missingFunction = (error: { code?: string }) =>
   error.code === "PGRST202" || error.code === "42883";

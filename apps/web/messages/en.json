@@ -1605,7 +1605,7 @@
     "warningsTitle": "Worth knowing",
     "skippedTitle": "Left out",
     "notOverTitle": "Stays behind",
-    "notOver": "Label photos, classifications and alcohol percentages don’t come over.",
+    "notOver": "Label photos, classifications, alcohol percentages and the log of bottles you added or removed don’t come over.",
     "confirm": "Bring it all over",
     "nothingToBring": "There is nothing to bring over",
     "chooseOther": "Choose another file",
@@ -1642,8 +1642,9 @@
       "rack-too-big": "{count, plural, one {# rack is} other {# racks are}} bigger than the biggest we can draw, like {example}. The bottles that don’t fit have no spot yet.",
       "spot-taken": "{count, plural, one {# bottle shared} other {# bottles shared}} a spot, like {example}. They took the next free one.",
       "currency-differs": "{count, plural, one {# amount is} other {# amounts are}} in {example}, and this cellar counts in another currency. Prices you paid stay in {example}; your own values and wishlist prices go into the notes. Nothing is converted.",
-      "value-differs": "{count, plural, one {# vintage has} other {# vintages have}} more than one value of your own, like {example}. We keep the highest one of a normal bottle.",
-      "text-cut": "{count, plural, one {# wine has} other {# wines have}} a text that is too long for us, like {example}. We keep the first part."
+      "currency-unknown": "The file doesn’t say which currency {count, plural, one {its amount is} other {its # amounts are}} in. We read {count, plural, one {it} other {them}} as {example}.",
+      "value-differs": "In {count, plural, one {# vintage} other {# vintages}} not every bottle has the same value of your own, like {example}. We keep one value per vintage, so there your values go into the notes of the bottles that had one.",
+      "text-cut": "{count, plural, one {# wine has} other {# wines have}} more text than fits here, like {example}. Your own words come first; we keep the first part."
     },
     "skipped": {
       "bottle-no-name": "A bottle without a name was left out.",

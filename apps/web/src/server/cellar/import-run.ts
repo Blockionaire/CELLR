@@ -2,17 +2,20 @@ import "server-only";
 import {
   DomainError,
   IMPORTED_BEFORE,
+  backupOverLimit,
   isDomainError,
   normalizeText,
+  planOverLimit,
+  planWijnkelderImport,
   type EarlierImport,
   type ImportOutcome,
   type ImportPlan,
+  type OverLimit,
+  type PlanOptions,
+  type WijnkelderBackup,
 } from "@cellr/domain";
 import type { ImportOnce, OncePlan } from "./import-once";
 import type { ActiveHousehold, CellarRepository, NewBottle } from "./types";
-
-/** The most one import will bring in; the cellar screens are built for a few thousand bottles. */
-export const MAX_IMPORT_BOTTLES = 5000;
 
 const BOTTLE_CHUNK = 500;
 /** Ids travel in the address of a request, so they go in modest batches. */
@@ -38,6 +41,28 @@ const vintageKey = (wineKey: string, year: number | null) => `${wineKey}|${year 
 const producerKey = (producer: string, countryCode: string | null) =>
   `${normalizeText(producer)}|${countryCode ?? ""}`;
 
+/**
+ * Works out what a backup would become, or refuses one that holds more than an import takes: before anything is looked
+ * up or written, so the review says so too, and also for a file with many wines and not one bottle.
+ */
+export function planWithinLimits(backup: WijnkelderBackup, options: PlanOptions): ImportPlan {
+  const refuse = (over: OverLimit | null) => {
+    if (over)
+      throw new DomainError(
+        "VALIDATION",
+        `That is more than we can bring in at once (${over.count} ${over.what}, the limit is ${over.limit}).`,
+      );
+  };
+  refuse(backupOverLimit(backup));
+  const plan = planWijnkelderImport(backup, options);
+  refuse(planOverLimit(plan));
+  // An app from before the language was sent leaves the currency out of what it sends, whatever the file says, and has no
+  // words for this warning.
+  if (!options.language)
+    plan.report.warnings = plan.report.warnings.filter((w) => w.code !== "currency-unknown");
+  return plan;
+}
+
 interface PlannedIds {
   wineIds: ReadonlyMap<string, string>;
   vintageIds: ReadonlyMap<string, string>;
@@ -52,11 +77,6 @@ async function findCatalogue(
   hid: string,
   plan: ImportPlan,
 ): Promise<PlannedIds> {
-  if (plan.bottles.length > MAX_IMPORT_BOTTLES)
-    throw new DomainError(
-      "VALIDATION",
-      `That is more than we can bring in at once (${plan.bottles.length} bottles, the limit is ${MAX_IMPORT_BOTTLES}).`,
-    );
   const producerIds = new Map<string, string>();
   const producers = new Map(
     plan.wines.map((w) => [producerKey(w.producer, w.countryCode), w] as const),
