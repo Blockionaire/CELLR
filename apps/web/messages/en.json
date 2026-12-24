@@ -1054,6 +1054,8 @@
       "notReady": "This part isn't quite ready yet. Please try again later.",
       "notSwitchedOn": "This isn't switched on yet.",
       "onlyOwnerOf": "You are the only owner of a household that still has other people in it. Remove them or delete the household first.",
+      "importedBefore": "This file was brought over into this cellar before. Look at that first, then choose.",
+      "importOtherFile": "This import was started for another file. Choose your file again.",
       "importTooBig": "That is more than we can bring in at once. Try a smaller file.",
       "settingNotYet": "This setting is not available yet.",
       "aiConsentChanged": "The text about the AI has changed. Read it again and choose.",

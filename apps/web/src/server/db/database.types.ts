@@ -4015,6 +4015,16 @@ export type Database = {
         Args: { p_outcome: string; p_round: number; p_samples: Json };
         Returns: number;
       };
+      import_wijnkelder_once: {
+        Args: {
+          p_file_hash: string;
+          p_household: string;
+          p_key: string;
+          p_plan: Json;
+          p_seen: string;
+        };
+        Returns: Json;
+      };
       join_household: { Args: { p_code: string }; Returns: string };
       merge_wines: { Args: { p_source: string; p_target: string }; Returns: number };
       merge_wines_as_user: {
@@ -4319,6 +4329,10 @@ export type Database = {
       unlink_wine_origin: {
         Args: { p_household_id: string; p_origin_id: number };
         Returns: string;
+      };
+      wijnkelder_import_lookup: {
+        Args: { p_file_hash: string; p_household: string; p_key: string };
+        Returns: Json;
       };
       wine_bottle_art_for: {
         Args: { p_wine_ids: string[] };

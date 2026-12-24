@@ -352,27 +352,73 @@ export const ImportRequestSchema = z.object({
   dryRun: z.boolean().default(true),
   /** Which scale old scores were on; detected from the file when left out. */
   scoreScale: z.union([z.literal(5), z.literal(10), z.literal(100)]).optional(),
+  /**
+   * This very import, made up by the client for one confirm and sent again unchanged when no answer came: whatever
+   * happened to the first one, it is in once. Left out, the server makes one: only the file is recognised then.
+   */
+  idempotencyKey: z.uuid().optional(),
+  /**
+   * "Yes, once more": the key of the earlier import of this same file that the person was shown (`once.earlier`). An
+   * import that is newer than that one is shown first.
+   */
+  again: z.uuid().optional(),
 });
 export type ImportRequest = z.infer<typeof ImportRequestSchema>;
+
+/** How much an import brought in. */
+export interface ImportCounts {
+  units: number;
+  wines: number;
+  /** Bottles that now stand in the cellar. */
+  bottles: number;
+  /** Bottles that were already opened. */
+  opened: number;
+  tastings: number;
+  favorites: number;
+}
+
+/** An import of a file into this household, as a member may know it. */
+export interface EarlierImport {
+  key: string;
+  /** ISO timestamp. */
+  at: string;
+  /** Whether it was the person who asks; never who else it was. */
+  mine: boolean;
+  counts: ImportCounts;
+}
 
 /** What an import did (or, for a dry run, would do). */
 export interface ImportOutcome {
   committed: boolean;
   report: ImportReport;
   /** What was written; null for a dry run. */
-  written: {
-    units: number;
-    wines: number;
-    /** Bottles that now stand in the cellar. */
-    bottles: number;
-    /** Bottles that were already opened. */
-    opened: number;
-    tastings: number;
-    favorites: number;
-    /** Ratings are switched off until the database step has been run; the rest still went in. */
-    tastingsSkipped: boolean;
-  } | null;
+  written:
+    | (ImportCounts & {
+        /** Ratings are switched off until the database step has been run; the rest still went in. */
+        tastingsSkipped: boolean;
+      })
+    | null;
+  /**
+   * There when the server recognises a repeated import (migration 0091); without it every import adds everything again.
+   * `earlier`: the newest import of this same file into this household before this one. `replayed`: this answers a
+   * request that had already gone through; nothing was added now.
+   */
+  once?: { earlier: EarlierImport | null; replayed: boolean };
 }
+
+/** What became of an import, by its key. */
+export interface ImportStatus {
+  /**
+   * `done`: it is in. `running`: an import into this household is being written now, maybe this one. `unknown`: it is
+   * not in; sending it again with the same key is safe. `unavailable`: this server does not keep them.
+   */
+  state: "done" | "running" | "unknown" | "unavailable";
+  import: EarlierImport | null;
+}
+
+/** Answers a real import of a file that was brought over before, when the person was not shown that one. */
+export const IMPORTED_BEFORE =
+  "This file was brought over into this cellar before. Look at that first, then choose.";
 
 export function detectScoreScale(scores: readonly number[]): ScoreScale | null {
   const positive = scores.filter((s) => s > 0);

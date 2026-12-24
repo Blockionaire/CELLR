@@ -1054,6 +1054,8 @@
       "notReady": "Dit onderdeel is nog niet helemaal klaar. Probeer het later opnieuw.",
       "notSwitchedOn": "Dit staat nog niet aan.",
       "onlyOwnerOf": "Je bent de enige eigenaar van een huishouden waar nog anderen in zitten. Verwijder hen of verwijder eerst het huishouden.",
+      "importedBefore": "Dit bestand is al eerder naar deze kelder overgehaald. Kijk daar eerst naar, en kies dan.",
+      "importOtherFile": "Deze overdracht begon met een ander bestand. Kies je bestand opnieuw.",
       "importTooBig": "Dat is meer dan we in één keer kunnen binnenhalen. Probeer een kleiner bestand.",
       "settingNotYet": "Deze instelling is nog niet beschikbaar.",
       "aiConsentChanged": "De tekst over de AI is veranderd. Lees hem opnieuw en kies.",

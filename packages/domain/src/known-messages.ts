@@ -56,6 +56,9 @@ export const KNOWN_MESSAGES = {
   "Only the household's owner can do that.": "ownerOnly",
   "Open the bottle first, then tell us how it was.": "openFirst",
   "Pick a different wine to merge with.": "mergeSame",
+  "This file was brought over into this cellar before. Look at that first, then choose.":
+    "importedBefore",
+  "This import was started for another file. Choose your file again.": "importOtherFile",
   "That already exists.": "exists",
   "You already sent photos of this wine. Thank you!": "alreadyContributed",
   "That bottle can't be put back.": "cantPutBack",

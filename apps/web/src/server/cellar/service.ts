@@ -39,6 +39,7 @@ import {
   type HistoryView,
   type ImageSide,
   type ImportRequest,
+  type ImportStatus,
   type MergeWine,
   type MergeWineResult,
   type PlacedBottle,
@@ -69,8 +70,9 @@ import type {
   StorageRow,
   TastingRow,
 } from "./types";
-import { createHash } from "node:crypto";
-import { runImport } from "./import-run";
+import { createHash, randomUUID } from "node:crypto";
+import { backupHash, type ImportOnce } from "./import-once";
+import { runImport, runImportOnce } from "./import-run";
 import type { BottleAddAnswer, BottleAddOnce } from "./repository";
 
 /** How many times a add retries when two people grab the same free spot at the same moment. */
@@ -457,8 +459,11 @@ export function createCellarService(
     drinkWindows,
     bottleArt,
     addOnce,
+    importOnce,
   }: {
     userId: string;
+    /** Brings a backup over once (migration 0091). Missing, or its database step not taken = as before it. */
+    importOnce?: ImportOnce;
     /**
      * Adds bottles once per `idempotencyKey` (Scanner 2.0). Missing, or its database step not taken = a key is
      * ignored and bottles are added the plain way, as before.
@@ -1133,9 +1138,41 @@ export function createCellarService(
      */
     async importWijnkelder(input: ImportRequest): Promise<ImportOutcome> {
       const plan = planWijnkelderImport(input.backup, { scoreScale: input.scoreScale });
-      if (input.dryRun) return { committed: false, report: plan.report, written: null };
-      const written = await runImport(repo, await household(), userId, plan);
-      return { committed: true, report: plan.report, written };
+      const { report } = plan;
+      const hash = importOnce ? backupHash(input.backup) : "";
+      if (input.dryRun) {
+        const outcome = { committed: false, report, written: null };
+        // Whether it was brought over before is only told to who has a household; without one there is nothing to add to.
+        const active = importOnce ? await repo.getActiveHousehold(userId) : null;
+        const known = active && (await importOnce!.lookup(active.id, { hash }));
+        return known ? { ...outcome, once: { earlier: known.byFile, replayed: false } } : outcome;
+      }
+      const active = await household();
+      // A backup with nothing in it leaves nothing to recognise it by.
+      if (importOnce && plan.bottles.length + plan.tastings.length > 0) {
+        const done = await runImportOnce(repo, importOnce, active, plan, {
+          key: input.idempotencyKey ?? randomUUID(),
+          hash,
+          seen: input.again ?? null,
+        });
+        if (done)
+          return {
+            committed: true,
+            report,
+            written: { ...done.import.counts, tastingsSkipped: false },
+            once: { earlier: done.before, replayed: done.replayed },
+          };
+      }
+      const written = await runImport(repo, active, userId, plan);
+      return { committed: true, report, written };
+    },
+
+    /** What became of an import whose answer was lost, by the key it was sent with. Reads only. */
+    async importStatus(key: string): Promise<ImportStatus> {
+      const known = importOnce ? await importOnce.lookup((await household()).id, { key }) : null;
+      if (!known) return { state: "unavailable", import: null };
+      if (known.byKey) return { state: "done", import: known.byKey.import };
+      return { state: known.running ? "running" : "unknown", import: null };
     },
 
     /** Gives every bottle of a vintage this label photo (replacing the one it had). */
