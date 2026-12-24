@@ -54,9 +54,7 @@ export interface InsightsRepository {
    * Every value looked up in the household, for the value of the cellar over time (null = not switched on), each in
    * the currency it was looked up in.
    */
-  allValuations(
-    householdId: string,
-  ): Promise<Array<{
+  allValuations(householdId: string): Promise<Array<{
     vintageId: string;
     cents: number;
     valuedAt: string;
