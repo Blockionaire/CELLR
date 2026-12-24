@@ -14,6 +14,17 @@
     "map": "Map",
     "list": "List"
   },
+  "rack3d": {
+    "label": "{kind} in 3D, {count, plural, one {# bottle} other {# bottles}}",
+    "voiceOver": "With VoiceOver, the Map or List view reads every spot.",
+    "hint": "Turn with one finger, zoom with two, tap a bottle to take it out.",
+    "turnHint": "Turn the bottle with your finger. Tap beside it to put it back.",
+    "putBack": "Put back",
+    "front": "Front view",
+    "nonVintage": "Non-vintage",
+    "loading": "Loading the 3D view…",
+    "failed": "The 3D view couldn't start on this iPhone, so the map is shown."
+  },
   "list": {
     "shelf": "Shelf {row}",
     "spot": "Spot {col}",

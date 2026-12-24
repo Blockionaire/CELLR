@@ -36,6 +36,7 @@ import {
   type PlacesScope,
 } from "./hooks";
 import { wineLine, type Cell } from "./model";
+import { Rack3D } from "./rack3d/lazy-3d";
 import { SpotList } from "./spot-list";
 import { FlatBottle, SpotMap, useSpotLook } from "./spot-map";
 import { LoadFailed, StaleNote, useOffline } from "./states";
@@ -79,6 +80,14 @@ function Place({ scope, id }: { scope: PlacesScope; id: string }) {
   const [swapped, setSwapped] = useState<Said | null>(null);
   // Only a pull shows the refresh wheel: the reading after every drop would push the rack down under the finger.
   const [pulled, setPulled] = useState(false);
+  // The 3D view: a finger on it holds the page still; when its graphics would not start, the map is shown with why.
+  const [touching3d, setTouching3d] = useState(false);
+  const [failed3d, setFailed3d] = useState(false);
+  const fallBack = () => {
+    setTouching3d(false);
+    setFailed3d(true);
+    setView("map");
+  };
 
   const shown = racks.data ? shownWith(racks.data, sent, racks.dataUpdatedAt) : undefined;
   const unit = shown?.units.find((u) => u.id === id) ?? null;
@@ -150,15 +159,18 @@ function Place({ scope, id }: { scope: PlacesScope; id: string }) {
       t("placement.where.spot", { unit: unit.label, row: at.row, col: at.col }),
       [
         { text: t("racks.peekMove"), onPress: () => chooseSpot(bottle) },
-        {
-          text: t("racks.peekDetails"),
-          onPress: () =>
-            router.push({ pathname: "/wine/[vintageId]", params: { vintageId: bottle.vintageId } }),
-        },
+        { text: t("racks.peekDetails"), onPress: () => showWine(bottle) },
         { text: t("common.cancel"), style: "cancel" },
       ],
     );
   };
+  const showWine = (bottle: PlacedBottle, open?: boolean) =>
+    router.push({
+      pathname: "/wine/[vintageId]",
+      params: open
+        ? { vintageId: bottle.vintageId, open: bottle.bottleId }
+        : { vintageId: bottle.vintageId },
+    });
   const tapCell = (cell: Cell) => {
     if (cell.bottle && !drag.dragging()) bottleActions(cell.bottle, cell);
   };
@@ -224,6 +236,11 @@ function Place({ scope, id }: { scope: PlacesScope; id: string }) {
     t("mobile.places.place.tapHint"),
     view === "map" && !screenReader ? t("racks.dragHint") : null,
   ];
+  const chooseView = (next: typeof view) => {
+    if (next === "3d") setFailed3d(false);
+    setTouching3d(false);
+    setView(next);
+  };
 
   return (
     <DragPage
@@ -248,12 +265,20 @@ function Place({ scope, id }: { scope: PlacesScope; id: string }) {
       refreshControl={
         <RefreshControl onRefresh={refresh} refreshing={pulled} tintColor={colors.accentFg} />
       }
+      still={view === "3d" && touching3d}
     >
       <Stack.Screen options={{ title: unit.label }} />
       {racks.error ? <StaleNote error={racks.error} t={t} /> : null}
       <Summary t={t} unit={unit} />
-      <ViewToggle onChange={setView} t={t} value={view} />
-      {unit.used === 0 ? (
+      <ViewToggle onChange={chooseView} t={t} value={view} />
+      {failed3d ? (
+        <Notice
+          action={{ label: t("common.close"), onPress: () => setFailed3d(false) }}
+          message={t("mobile.places.rack3d.failed")}
+          tone="info"
+        />
+      ) : null}
+      {view === "3d" ? null : unit.used === 0 ? (
         <Text tone="ink2" variant="small">
           {t("mobile.places.place.empty")}
         </Text>
@@ -285,6 +310,17 @@ function Place({ scope, id }: { scope: PlacesScope; id: string }) {
           />
           <Legend t={t} />
         </View>
+      ) : view === "3d" ? (
+        <Rack3D
+          loading={t("mobile.places.rack3d.loading")}
+          onDetails={(bottle) => showWine(bottle)}
+          onFailed={fallBack}
+          onMove={chooseSpot}
+          onOpen={(bottle) => showWine(bottle, true)}
+          onTouching={setTouching3d}
+          t={t}
+          unit={unit}
+        />
       ) : (
         <SpotList onTaken={tapCell} t={t} unit={unit} />
       )}

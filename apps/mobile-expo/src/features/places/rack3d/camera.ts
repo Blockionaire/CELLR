@@ -1,0 +1,248 @@
+import { rack3d } from "@cellr/domain";
+import { bottleBox, type RackScene, type SceneBottle } from "./scene-model";
+
+/**
+ * THE CAMERA AROUND A PLACE, in plain numbers: it looks at the middle of the front from `distance` away, turned
+ * `azimuth` round to the side and `elevation` up. One finger turns it, two fingers bring it closer or further, and a
+ * tap is a ray from the eye through the finger, tested against each bottle's box. The scene (three-scene.ts) places
+ * its camera with `eyeOf`, so what is drawn and what a tap finds are worked out from the same numbers.
+ */
+
+export type Vec3 = readonly [number, number, number];
+
+export interface Orbit {
+  azimuth: number;
+  elevation: number;
+  distance: number;
+}
+
+export interface Limits {
+  azimuth: number;
+  elevationMin: number;
+  elevationMax: number;
+  near: number;
+  far: number;
+}
+
+/** Vertical field of view, as the web's. */
+export const FOV_DEGREES = rack3d.FOV;
+const TAN = Math.tan((FOV_DEGREES * Math.PI) / 360);
+
+/** As far round as a rack can be turned: past this its sides hide its bottles. */
+export const MAX_AZIMUTH = 1.15;
+export const MIN_ELEVATION = -0.35;
+export const MAX_ELEVATION = 0.8;
+
+/** The distance at which the whole front is in view, and how near and far two fingers may take it. */
+export function limitsFor(scene: RackScene, aspect: number): Limits & { fit: number } {
+  const fit = rack3d.cameraDistance(scene.rows, scene.cols, aspect);
+  // a big rack can be brought close enough to read one bottle; a small one only to about its own size
+  const nearest = Math.max(rack3d.BOTTLE_LENGTH * 1.6, fit * 0.22);
+  return {
+    fit,
+    azimuth: MAX_AZIMUTH,
+    elevationMin: MIN_ELEVATION,
+    elevationMax: MAX_ELEVATION,
+    near: Math.min(nearest, fit),
+    far: fit * 1.5,
+  };
+}
+
+/** Where the camera starts: the whole front in view, a little from the side and above (the web's start). */
+export const startOrbit = (fit: number): Orbit => ({
+  azimuth: rack3d.CAMERA_AZIMUTH,
+  elevation: rack3d.CAMERA_ELEVATION,
+  distance: fit,
+});
+
+/** Straight from the front: where the camera comes from when the view opens (not under Reduce Motion). */
+export const frontOrbit = (fit: number): Orbit => ({ azimuth: 0, elevation: 0, distance: fit * 1.08 });
+
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
+export function clampOrbit(o: Orbit, l: Limits): Orbit {
+  return {
+    azimuth: clamp(o.azimuth, -l.azimuth, l.azimuth),
+    elevation: clamp(o.elevation, l.elevationMin, l.elevationMax),
+    distance: clamp(o.distance, l.near, l.far),
+  };
+}
+
+/** A drag across the whole width of the view turns the rack half round; one down its height tips it a quarter. */
+export const TURN_PER_WIDTH = Math.PI;
+export const TILT_PER_HEIGHT = Math.PI / 2;
+
+/** One finger moved by (dx, dy) points over a view of `width` by `height`: the rack turns with the finger. */
+export function turn(o: Orbit, dx: number, dy: number, width: number, height: number, l: Limits): Orbit {
+  return clampOrbit(
+    {
+      ...o,
+      azimuth: o.azimuth - (dx / Math.max(1, width)) * TURN_PER_WIDTH,
+      elevation: o.elevation + (dy / Math.max(1, height)) * TILT_PER_HEIGHT,
+    },
+    l,
+  );
+}
+
+/** Two fingers spread to `scale` times the distance they started at: the camera comes that much closer. */
+export function zoom(start: Orbit, scale: number, l: Limits): Orbit {
+  return clampOrbit({ ...start, distance: start.distance / Math.max(0.05, scale) }, l);
+}
+
+/** The turn's speed when the finger lets go, in radians a second, from the finger's speed in points a second. */
+export function spinOf(vx: number, vy: number, width: number, height: number): Spin {
+  return {
+    azimuth: -(vx / Math.max(1, width)) * TURN_PER_WIDTH,
+    elevation: (vy / Math.max(1, height)) * TILT_PER_HEIGHT,
+  };
+}
+
+export interface Spin {
+  azimuth: number;
+  elevation: number;
+}
+
+export const STILL: Spin = { azimuth: 0, elevation: 0 };
+/** How quickly a spin dies down (per second), and below what speed it has stopped. */
+export const SPIN_DECAY = 5;
+export const SPIN_STOP = 0.02;
+/** A finger that flicks faster than this is held to it: a turn never runs away. */
+export const SPIN_MAX = 4;
+
+/**
+ * The rack going on turning after the finger lets go, for `dt` seconds, slowing down until it stops. At a limit the
+ * spin stops there. Under Reduce Motion there is no spin at all (`spinOf` is not used).
+ */
+export function coast(o: Orbit, spin: Spin, dt: number, l: Limits): { orbit: Orbit; spin: Spin } {
+  const s = {
+    azimuth: clamp(spin.azimuth, -SPIN_MAX, SPIN_MAX),
+    elevation: clamp(spin.elevation, -SPIN_MAX, SPIN_MAX),
+  };
+  const moved = clampOrbit(
+    { ...o, azimuth: o.azimuth + s.azimuth * dt, elevation: o.elevation + s.elevation * dt },
+    l,
+  );
+  const keep = Math.exp(-SPIN_DECAY * dt);
+  const next = {
+    azimuth: moved.azimuth === o.azimuth + s.azimuth * dt ? s.azimuth * keep : 0,
+    elevation: moved.elevation === o.elevation + s.elevation * dt ? s.elevation * keep : 0,
+  };
+  return { orbit: moved, spin: spinning(next) ? next : STILL };
+}
+
+export const spinning = (s: Spin): boolean =>
+  Math.abs(s.azimuth) >= SPIN_STOP || Math.abs(s.elevation) >= SPIN_STOP;
+
+/** The camera's eye for an orbit around the middle of the front. */
+export function eyeOf(o: Orbit): Vec3 {
+  const c = Math.cos(o.elevation);
+  return [o.distance * c * Math.sin(o.azimuth), o.distance * Math.sin(o.elevation), o.distance * c * Math.cos(o.azimuth)];
+}
+
+const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const cross = (a: Vec3, b: Vec3): Vec3 => [
+  a[1] * b[2] - a[2] * b[1],
+  a[2] * b[0] - a[0] * b[2],
+  a[0] * b[1] - a[1] * b[0],
+];
+const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const norm = (a: Vec3): Vec3 => {
+  const l = Math.hypot(a[0], a[1], a[2]) || 1;
+  return [a[0] / l, a[1] / l, a[2] / l];
+};
+
+/** The camera's three directions: forward (to the middle of the front), right and up on the screen. */
+export function axes(o: Orbit): { eye: Vec3; forward: Vec3; right: Vec3; up: Vec3 } {
+  const eye = eyeOf(o);
+  const forward = norm(sub([0, 0, 0], eye));
+  const right = norm(cross(forward, [0, 1, 0]));
+  const up = cross(right, forward);
+  return { eye, forward, right, up };
+}
+
+/** The ray from the eye through the point (x, y) of a view `width` by `height` points (origin top left). */
+export function rayThrough(
+  o: Orbit,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+): { origin: Vec3; dir: Vec3 } {
+  const { eye, forward, right, up } = axes(o);
+  const aspect = width / Math.max(1, height);
+  const nx = (x / Math.max(1, width)) * 2 - 1;
+  const ny = 1 - (y / Math.max(1, height)) * 2;
+  const dir = norm([
+    forward[0] + right[0] * nx * TAN * aspect + up[0] * ny * TAN,
+    forward[1] + right[1] * nx * TAN * aspect + up[1] * ny * TAN,
+    forward[2] + right[2] * nx * TAN * aspect + up[2] * ny * TAN,
+  ]);
+  return { origin: eye, dir };
+}
+
+/** Where a point of the scene appears in the view (points, origin top left), or null when it is behind the eye. */
+export function project(
+  o: Orbit,
+  p: Vec3,
+  width: number,
+  height: number,
+): { x: number; y: number } | null {
+  const { eye, forward, right, up } = axes(o);
+  const d = sub(p, eye);
+  const depth = dot(d, forward);
+  if (depth <= 0) return null;
+  const aspect = width / Math.max(1, height);
+  const nx = dot(d, right) / (depth * TAN * aspect);
+  const ny = dot(d, up) / (depth * TAN);
+  return { x: ((nx + 1) / 2) * width, y: ((1 - ny) / 2) * height };
+}
+
+/** Where a ray enters a box, or null when it misses it (the slab test). */
+export function hitBox(
+  origin: Vec3,
+  dir: Vec3,
+  box: { min: Vec3; max: Vec3 },
+): number | null {
+  let near = -Infinity;
+  let far = Infinity;
+  for (let i = 0; i < 3; i += 1) {
+    const o = origin[i]!;
+    const d = dir[i]!;
+    const lo = box.min[i]!;
+    const hi = box.max[i]!;
+    if (Math.abs(d) < 1e-12) {
+      if (o < lo || o > hi) return null;
+      continue;
+    }
+    let t1 = (lo - o) / d;
+    let t2 = (hi - o) / d;
+    if (t1 > t2) [t1, t2] = [t2, t1];
+    near = Math.max(near, t1);
+    far = Math.min(far, t2);
+    if (near > far) return null;
+  }
+  if (far < 0) return null;
+  return Math.max(0, near);
+}
+
+/** The bottle a tap at (x, y) lands on: the nearest one the ray from the eye goes through; null beside them all. */
+export function pickBottle(
+  scene: RackScene,
+  o: Orbit,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+): SceneBottle | null {
+  const { origin, dir } = rayThrough(o, x, y, width, height);
+  let best: SceneBottle | null = null;
+  let nearest = Infinity;
+  for (const b of scene.bottles) {
+    const t = hitBox(origin, dir, bottleBox(b));
+    if (t !== null && t < nearest) {
+      nearest = t;
+      best = b;
+    }
+  }
+  return best;
+}

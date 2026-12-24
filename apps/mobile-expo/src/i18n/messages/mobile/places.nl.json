@@ -14,6 +14,17 @@
     "map": "Kaart",
     "list": "Lijst"
   },
+  "rack3d": {
+    "label": "{kind} in 3D, {count, plural, one {# fles} other {# flessen}}",
+    "voiceOver": "Met VoiceOver leest de weergave Kaart of Lijst elke plek voor.",
+    "hint": "Draai met één vinger, zoom met twee, tik op een fles om hem eruit te halen.",
+    "turnHint": "Draai de fles met je vinger. Tik ernaast om hem terug te leggen.",
+    "putBack": "Terugleggen",
+    "front": "Vooraanzicht",
+    "nonVintage": "Zonder jaartal",
+    "loading": "3D-weergave laden…",
+    "failed": "De 3D-weergave kon op deze iPhone niet starten, daarom zie je de kaart."
+  },
   "list": {
     "shelf": "Plank {row}",
     "spot": "Plek {col}",
