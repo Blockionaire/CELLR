@@ -18,13 +18,18 @@ export type PressProps = Omit<PressableProps, "style" | "children"> & {
   children?: ReactNode | ((state: State) => ReactNode);
   /** How far it gives under the finger: the web's 0.97 for cards and chips, 0.98 for buttons. */
   scale?: number;
+  /**
+   * Whether it dims as a whole under Reduce Motion. False for one with glass in it (a blur under a parent's opacity
+   * may not draw): it dims its own content instead.
+   */
+  dims?: boolean;
 };
 
 /**
  * The give itself, for a control that is pressed as a whole but of which one part gives (a tab and its symbol): put
- * `style` on that part, and tell it when the finger comes and goes.
+ * `style` on that part, and tell it when the finger comes and goes. `dims` as in PressProps.
  */
-export function useGive(scale: number = PRESSED_SCALE, inactive = false) {
+export function useGive(scale: number = PRESSED_SCALE, inactive = false, dims = true) {
   const reduced = useReducedMotion();
   const [pressed, setPressed] = useState(false);
   const [give] = useState(() => new Animated.Value(1));
@@ -39,7 +44,7 @@ export function useGive(scale: number = PRESSED_SCALE, inactive = false) {
     else Animated.spring(give, { toValue: 1, useNativeDriver: true, ...PRESS_OUT }).start();
   };
   const style = [
-    reduced && pressed && !inactive ? PRESSED_STILL : null,
+    dims && reduced && pressed && !inactive ? PRESSED_STILL : null,
     { transform: [{ scale: give }] },
   ];
   return { pressed, pressIn, pressOut, style };
@@ -55,12 +60,13 @@ export function Press({
   style,
   children,
   scale = PRESSED_SCALE,
+  dims = true,
   onPressIn,
   onPressOut,
   disabled,
   ...rest
 }: PressProps) {
-  const give = useGive(scale, disabled === true);
+  const give = useGive(scale, disabled === true, dims);
   const state = { pressed: give.pressed };
 
   return (

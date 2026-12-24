@@ -3,7 +3,8 @@ import type { NativePinSession } from "@cellr/domain";
 
 /** What the auth service needs from Supabase Auth. Implemented by gateway.ts; faked in tests. */
 export interface AuthGateway {
-  sendEmailOtp(email: string): Promise<void>;
+  /** `captchaToken`: what the robot check gave (packages/domain robot-check.ts), or nothing: then Auth decides. */
+  sendEmailOtp(email: string, captchaToken?: string): Promise<void>;
   /**
    * Verifies the code and establishes the session (cookies) on success. Returns who signed in, and the Auth session the
    * code started (its id from the access token Auth just issued; null if it does not say).
@@ -23,10 +24,10 @@ export interface AuthGateway {
    */
   exchangeTokenHash(tokenHash: string, userId: string): Promise<NativePinSession>;
   /**
-   * Sends a 6-digit code to an existing account's email, to confirm it is them before a PIN is set or changed. With a
+   * Sends a code to an existing account's email, to confirm it is them before a PIN is set or changed. With a
    * client that holds no cookies: the browser's session and its sign-in state are not touched, and no account is made.
    */
-  sendStepUpCode(email: string): Promise<void>;
+  sendStepUpCode(email: string, captchaToken?: string): Promise<void>;
   /**
    * Checks such a code with Supabase Auth. Auth answers a right code with a new session; that session is ended at once
    * and its tokens never leave the server. Returns whose code it was.

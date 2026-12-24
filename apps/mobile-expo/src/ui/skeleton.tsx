@@ -39,11 +39,15 @@ const APPEARS_AFTER = 120;
 /** The web's pulse: down to half and back in two seconds. */
 const PULSE = 1000;
 
-/** The blocks of `shape`, breathing together until the page takes their place. Decoration: ui/loading.tsx names them. */
-export function Skeleton({ shape }: { shape: SkeletonShape }) {
+/**
+ * The blocks of `shape`, breathing together until the page takes their place; without `breathes` (their page is not in
+ * view) they stand still. Decoration: ui/loading.tsx names them.
+ */
+export function Skeleton({ shape, breathes }: { shape: SkeletonShape; breathes: boolean }) {
   const reduced = useReducedMotion();
   const [shown] = useState(() => new Animated.Value(0));
   useEffect(() => {
+    if (!breathes) return;
     const to = (toValue: number, duration: number, delay = 0) =>
       Animated.timing(shown, {
         toValue,
@@ -61,7 +65,7 @@ export function Skeleton({ shape }: { shape: SkeletonShape }) {
       appear.stop();
       pulse.stop();
     };
-  }, [shown, reduced]);
+  }, [shown, reduced, breathes]);
   return <Animated.View style={{ opacity: shown }}>{DRAWN[shape]()}</Animated.View>;
 }
 

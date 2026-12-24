@@ -40,7 +40,7 @@ describe("the launch", () => {
   it("never makes anyone wait: the page is built underneath, and takes taps while the scene dissolves", () => {
     // the scene lies over the stack, which is there from the start
     expect(layout).toMatch(
-      /<\/Stack>\s+<Boot label=\{t\("shell\.opening"\)\} onDrawn=\{onDrawn\} waiting=\{opening\} \/>/,
+      /<\/Stack>\s+<Boot\s+covered=\{covered\}\s+label=\{t\("shell\.opening"\)\}\s+onDrawn=\{onDrawn\}\s+onGone=\{uncover\}\s+waiting=\{opening\}\s+\/>/,
     );
     expect(boot).toContain('pointerEvents={waiting ? "auto" : "none"}');
     expect(boot).toContain("accessibilityElementsHidden={!waiting}");
@@ -50,6 +50,18 @@ describe("the launch", () => {
     expect(SPLASH_AT_MOST).toBeLessThanOrEqual(300);
     expect(boot).toContain("onError={onDrawn}");
     expect(boot).toContain("if (!waiting) onDrawn();");
+  });
+
+  it("cuts between the first screens while it is there, so a wrong one never slides out under a fading cover", () => {
+    expect(layout).toContain("const { covered, uncover } = useCover(opening);");
+    expect(layout).toContain('const first = { animation: covered ? "none" : "default" } as const;');
+    for (const name of ["(tabs)", "onboarding", "sign-in"])
+      expect(layout).toContain(`<Stack.Screen name="${name}" options={first} />`);
+    // still covered in the very render in which the waiting ends, and until the scene has dissolved
+    expect(boot).toContain(
+      "return { covered: covered || waiting, uncover: () => setCovered(false) };",
+    );
+    expect(boot).toContain("if (finished) onGone();");
   });
 
   it("stops everything that repeats when the waiting ends, and repeats nothing under Reduce Motion", () => {
@@ -86,6 +98,14 @@ describe("a page that is coming", () => {
     expect(skeleton).not.toMatch(/useNativeDriver: false/);
   });
 
+  it("stands still on a page that is not in view, and says a long wait to VoiceOver there only", () => {
+    expect(loading).toContain("const inView = useIsFocused();");
+    expect(loading).toContain("<Skeleton breathes={inView} shape={drawn} />");
+    expect(skeleton).toContain("if (!breathes) return;");
+    expect(loading).toContain("useAnnounceLongWait(label, inView);");
+    expect(boot).toContain("useAnnounceLongWait(label, waiting);");
+  });
+
   it("has the shape of the page: the cellar's grid, a wine, and few lines in a sheet over either", () => {
     expect(source("app", "(tabs)", "cellar", "index.tsx")).toContain('<LoadingAs shape="wines">');
     expect(source("app", "wine", "[vintageId].tsx")).toContain('<LoadingAs shape="wine">');
@@ -106,8 +126,13 @@ describe("the message pill", () => {
   it("comes on the web's spring with the overlay's shadow, and only appears under Reduce Motion", () => {
     expect(banner).toContain("useNativeDriver: true, ...springs.snap");
     expect(banner).toContain("boxShadow: shadows.overlay[scheme]");
-    expect(banner).toMatch(/if \(this\.reduced\) \{\s+this\.y\.setValue\(0\);/);
+    expect(banner).toMatch(/if \(this\.reduced\) \{\s+this\.shown\.setValue\(1\);\s+return;/);
     expect(banner).not.toMatch(/useNativeDriver: false/);
+  });
+
+  it("rises from below the screen's edge and never fades: a blur may not draw under a fading parent", () => {
+    expect(banner).toMatch(/const move = reduced\s+\? \{ opacity: shown \}\s+: \{\s+transform: \[/);
+    expect(banner.match(/opacity/g)).toHaveLength(1);
   });
 
   it("keeps Undo a button of its own beside the words, large enough to hit", () => {
@@ -137,6 +162,8 @@ describe("a bottle that went in", () => {
     expect(done).toContain("const added = saved.replayedDifferent !== true;");
     expect(done).toContain("settle={added}");
     expect(settle).toContain("if (still || reduced) {");
+    // only a bottle that settles pays for it, not every tile of the cellar's grid
+    expect(source("ui", "bottle.tsx")).toContain("{settle ? <Settle>{glyph}</Settle> : glyph}");
     expect(settle).not.toMatch(/Animated\.loop|useNativeDriver: false/);
   });
 });

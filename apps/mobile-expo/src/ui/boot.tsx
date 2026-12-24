@@ -4,6 +4,7 @@ import { Animated, Easing, StyleSheet, View } from "react-native";
 import dark from "../../assets/splash-icon-dark.png";
 import light from "../../assets/splash-icon.png";
 import { BOOT, GLASS, PASSES, PASSING, ROOMS, THREAD } from "./boot-model";
+import { useAnnounceLongWait } from "./announce";
 import { useReducedMotion } from "./motion";
 import { Text } from "./text";
 import { makeStyles, useTheme } from "./theme";
@@ -20,25 +21,38 @@ const EASE_OUT = Easing.bezier(0.2, 0.8, 0.2, 1);
  * It never makes anyone wait: the page is built underneath meanwhile, and the moment there is nothing left to wait
  * for, the scene dissolves over a page that is already there and already takes taps. Under Reduce Motion nothing
  * breathes or passes, and it is gone at once.
+ *
+ * Who has it says whether it is there (`useCover`), because what is changed under it must not move: see the root.
  */
 export function Boot({
   waiting,
+  covered,
   label,
   onDrawn,
+  onGone,
 }: {
   waiting: boolean;
+  /** The scene is on the screen: while waiting, and until it has dissolved. */
+  covered: boolean;
   /** "Opening your cellar" */
   label: string;
   /** The glass is on the screen, or there is no scene to show: the system's splash screen can go. */
   onDrawn: () => void;
+  onGone: () => void;
 }) {
-  const [gone, setGone] = useState(!waiting);
-  if (waiting && gone) setGone(false); // signing in opens a cellar too
+  useAnnounceLongWait(label, waiting);
   useEffect(() => {
     if (!waiting) onDrawn();
   }, [waiting, onDrawn]);
-  if (gone) return null;
-  return <Scene label={label} onDrawn={onDrawn} onGone={() => setGone(true)} waiting={waiting} />;
+  if (!covered) return null;
+  return <Scene label={label} onDrawn={onDrawn} onGone={onGone} waiting={waiting} />;
+}
+
+/** Whether the launch scene is on the screen, and what to call once it has dissolved. */
+export function useCover(waiting: boolean) {
+  const [covered, setCovered] = useState(waiting);
+  if (waiting && !covered) setCovered(true); // signing in opens a cellar too
+  return { covered: covered || waiting, uncover: () => setCovered(false) };
 }
 
 function Scene({

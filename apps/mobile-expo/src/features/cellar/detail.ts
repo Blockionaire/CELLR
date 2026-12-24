@@ -13,6 +13,7 @@ import {
   type TastingView,
   type VintageDetail,
   type VintageInsightView,
+  valueSizeUnsure,
   worthAgainstPaid,
 } from "@cellr/domain";
 
@@ -47,6 +48,8 @@ export interface WineFacts {
   worthCents: number | null;
   /** The currency that worth is in, never relabelled: the household's for its own value, else the estimate's. */
   worthCurrency: string | null;
+  /** That worth may be another bottle size's: no page it rests on states one. */
+  worthSizeUnsure: boolean;
   /**
    * Worth against what was paid, as a fraction (0.25 = 25 % more); null when the worth is in another currency than
    * the household's, in which what was paid is counted (money.ts).
@@ -122,6 +125,7 @@ export function wineFacts(
     averageCents,
     worthCents,
     worthCurrency,
+    worthSizeUnsure: insight?.ready ? valueSizeUnsure(insight) : false,
     delta,
     latestPurchase,
     summary: summarizeScores(detail.tastings.flatMap((t) => (t.score === null ? [] : [t.score]))),

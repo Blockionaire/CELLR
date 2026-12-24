@@ -6,7 +6,8 @@
   },
   "signIn": {
     "or": "or",
-    "pinIntro": "Signed in with a code before and set a PIN? Enter your email, then your PIN."
+    "pinIntro": "Signed in with a code before and set a PIN? Enter your email, then your PIN.",
+    "updateRequired": "This version of {app} is too old to ask for a sign-in code. Update {app} in the App Store, then try again."
   },
   "wipe": {
     "problem": "The previous session could not be removed from this device completely. Try again before anyone else uses this phone.",

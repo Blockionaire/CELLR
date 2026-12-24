@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { AccessibilityInfo } from "react-native";
+import { LongWaits } from "./long-wait";
 
 /**
  * Says a message to VoiceOver when it appears or changes, once. `accessibilityLiveRegion` is Android-only in React
@@ -17,4 +18,14 @@ export function useAnnounce(message: string | null | undefined): void {
     said.current = message;
     AccessibilityInfo.announceForAccessibility(message);
   }, [message]);
+}
+
+const waits = new LongWaits((label) => AccessibilityInfo.announceForAccessibility(label), {
+  setTimer: (run, ms) => setTimeout(run, ms),
+  clearTimer: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
+});
+
+/** Says what is being waited for once it has lasted about a second (ui/long-wait.ts), while `waiting`. */
+export function useAnnounceLongWait(label: string, waiting: boolean): void {
+  useEffect(() => (waiting ? waits.begin(label) : undefined), [label, waiting]);
 }

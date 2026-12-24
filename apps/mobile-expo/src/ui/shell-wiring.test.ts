@@ -48,6 +48,13 @@ describe("the tab bar", () => {
     expect(tabs).toMatch(/event\.preventDefault\(\);\s+router\.push\("\/scan"\);/);
   });
 
+  it("keeps a press on the raised Scan button as far up as its disc stands out of the bar", () => {
+    expect(bar).toContain("pressRetentionOffset={raised ? RAISED_KEEPS : undefined}");
+    expect(bar).toContain(
+      "const RAISED_KEEPS = { top: DISC_LIFT + RING - PILL_TOP + 20 } as const;",
+    );
+  });
+
   it("tells the pages how much of them it covers, and each page leaves the room", () => {
     expect(bar).toContain("onLayout={(e) => onHeight(e.nativeEvent.layout.height)}");
     expect(tabs).toContain("onHeight={setMeasured}");

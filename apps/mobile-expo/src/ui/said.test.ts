@@ -4,11 +4,14 @@ import { describe, expect, it } from "vitest";
 import {
   ACTION_MS,
   BANNER_MS,
+  BANNER_SHADOW,
   BannerRun,
+  bannerAway,
   bannerOf,
   noted,
   noteOf,
   saved,
+  spoken,
   type BannerHost,
 } from "./said";
 
@@ -60,6 +63,19 @@ function fakeHost() {
     pending: () => timers.size,
   };
 }
+
+describe("where the saved banner waits", () => {
+  it("is out of sight below the edge by its own measured height and its shadow, however many lines it has", () => {
+    // one line, then three lines at the largest text size: always past the edge, shadow included
+    expect(bannerAway(50, 44, 800)).toBe(50 + 44 + BANNER_SHADOW);
+    expect(bannerAway(50, 180, 800)).toBe(50 + 180 + BANNER_SHADOW);
+    expect(bannerAway(50, 180, 800)).toBeGreaterThan(50 + 180 + 24);
+  });
+
+  it("before it is measured, waits a whole screen down", () => {
+    expect(bannerAway(50, null, 800)).toBeGreaterThan(800);
+  });
+});
 
 describe("the saved banner's life", () => {
   it("comes in, waits, goes out and only then says it has gone", () => {
@@ -165,6 +181,13 @@ describe("the saved banner's life", () => {
 });
 
 describe("what is a banner and what stays in the page", () => {
+  it("tells VoiceOver that there is something to do about it", () => {
+    expect(spoken(saved("Removed."))).toBe("Removed.");
+    expect(spoken(saved("Removed.", { action: { label: "Undo", onPress: () => undefined } }))).toBe(
+      "Removed. Undo.",
+    );
+  });
+
   it("shows a real save as the banner and anything else as a notice", () => {
     expect(bannerOf(saved("Saved"))).toEqual({ text: "Saved", kind: "saved" });
     expect(noteOf(saved("Saved"))).toBeNull();

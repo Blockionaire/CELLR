@@ -87,11 +87,11 @@ onboarding, adding a bottle, several bottles in a row, Profile and account, wish
 bringing the old app's cellar over, and AI consent. The one for Friends waits with Friends. The repository records no
 full run of any of them.
 
-| What                                                                                                                                                                                                                                                                                                                                                                                        | Why tests cannot show it                                                |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| The ten scripts, in Expo Go or on the first build                                                                                                                                                                                                                                                                                                                                           | Camera, VoiceOver, large type, lost connections and two members at once |
-| The vibration of the stars and other touches (#349), the thin symbols and floating buttons (#359), dragging a bottle (#363), the bottle that fills with the rating (#366), the tab bar's glass, gliding pill and raised Scan button, the light on dark pages, and folding parts (#378), the launch that goes on from the splash screen, the message pill and the bottle that settles (#383) | They are felt and seen, not computed                                    |
-| A signed build: cold start, a reinstall that is signed out, the icon in its three states, permission texts in both languages                                                                                                                                                                                                                                                                | Expo Go is another app with its own icon and permissions                |
+| What                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | Why tests cannot show it                                                |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| The ten scripts, in Expo Go or on the first build                                                                                                                                                                                                                                                                                                                                                                                                                         | Camera, VoiceOver, large type, lost connections and two members at once |
+| The vibration of the stars and other touches (#349), the thin symbols and floating buttons (#359), dragging a bottle (#363), the bottle that fills with the rating (#366), the tab bar's glass, gliding pill and raised Scan button, the light on dark pages, and folding parts (#378), the launch that goes on from the splash screen, the message pill and the bottle that settles (#383), the PIN's keys and shake, placing the profile photo with two fingers (#PRNO) | They are felt and seen, not computed                                    |
+| A signed build: cold start, a reinstall that is signed out, the icon in its three states, permission texts in both languages                                                                                                                                                                                                                                                                                                                                              | Expo Go is another app with its own icon and permissions                |
 
 ## What only the owner can do
 
@@ -107,19 +107,21 @@ full run of any of them.
 
 ## Open pull requests that touch this list
 
-| Pull request        | What it brings                                                                              | Waits for                          |
-| ------------------- | ------------------------------------------------------------------------------------------- | ---------------------------------- |
-| #357, #364 (drafts) | One backup comes over once; the wishlist and own values too                                 | Review, migration 0091             |
-| #368                | Cards and buttons that spring when pressed, rolling figures, bottles settling in the rack   | Review, and a conflict with `main` |
-| #378                | The web's tab bar, the light at the top of dark pages, switches and folding parts that move | #373, which it is stacked on       |
-| #383                | The launch scene, loading in the page's shape, the message pill, a bottle that settles      | #378, which it is stacked on       |
-| #369                | The app made ready for the first TestFlight build, up to the owner's own steps              | Review                             |
-| #347 (draft)        | Reports about deleted people go; a profile photo during a deletion                          | Migrations 0088, 0089              |
-| #361 (draft)        | Protections for an open sign-up                                                             | Review, migration 0092             |
-| #352, #353 (drafts) | A better price look-up                                                                      | Review; migration 0090 for #353    |
-| #335                | The design pass, prepared (documents only)                                                  | Review                             |
+| Pull request        | What it brings                                                                              | Waits for                               |
+| ------------------- | ------------------------------------------------------------------------------------------- | --------------------------------------- |
+| #357, #364 (drafts) | One backup comes over once; the wishlist and own values too                                 | Review, migration 0091                  |
+| #368                | Cards and buttons that spring when pressed, rolling figures, bottles settling in the rack   | Review, and a conflict with `main`      |
+| #378                | The web's tab bar, the light at the top of dark pages, switches and folding parts that move | #373, which it is stacked on            |
+| #383                | The launch scene, loading in the page's shape, the message pill, a bottle that settles      | #378, which it is stacked on            |
+| #PRNO               | The PIN's keys and shake, and placing the profile photo by hand                             | #383, which it is stacked on            |
+| #369                | The app made ready for the first TestFlight build, up to the owner's own steps              | Review                                  |
+| #347 (draft)        | Reports about deleted people go; a profile photo during a deletion                          | Migrations 0088, 0089                   |
+| #361 (draft)        | Protections for an open sign-up                                                             | Review, migration 0092                  |
+| #372 (draft)        | The robot check at sign-in (Cloudflare Turnstile), off                                      | **Before build 1**: it adds native code |
+| #352, #353 (drafts) | A better price look-up                                                                      | Review; migration 0090 for #353         |
+| #335                | The design pass, prepared (documents only)                                                  | Review                                  |
 
-Only #369 is needed for the first TestFlight build. #361 belongs before the day sign-up opens.
+#372 must be on `main` before the first TestFlight build is made. #361 belongs before the day sign-up opens.
 
 ## Known limits that are not web gaps
 

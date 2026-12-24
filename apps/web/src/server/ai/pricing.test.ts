@@ -75,6 +75,17 @@ describe("AI cost estimates (micro-USD)", () => {
     expect(valuation).toBeGreaterThanOrEqual(
       costOf(usage({ tokensIn: 8000, tokensOut: 600, webSearchCalls: 3 })).usdMicro!,
     );
+    // Room for long pages: a quarter more than the calls and the ~8 000 tokens each of them is counted at.
+    expect(
+      estimateCost({
+        model: "gpt-6-luna",
+        promptChars: 0,
+        images: 0,
+        maxOutputTokens: 0,
+        webSearch: true,
+        searches: 1,
+      }),
+    ).toBe(1.25 * (10_000 + 2 * 8_000 * 0.125));
     // An unpriced model is budgeted at the dearest known price, never as free.
     expect(
       estimateCost({

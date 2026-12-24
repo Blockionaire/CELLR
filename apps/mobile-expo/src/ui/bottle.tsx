@@ -172,12 +172,11 @@ export function BottleTile({
   settle?: boolean;
 }) {
   const styles = useStyles();
+  const glyph = <BottleGlyph height={bottle} mark={mark} type={type} year={year} />;
   return (
     <View style={[styles.tile, { backgroundColor: useStage(type) }, style]}>
       <View style={styles.disc} />
-      <Settle still={!settle}>
-        <BottleGlyph height={bottle} mark={mark} type={type} year={year} />
-      </Settle>
+      {settle ? <Settle>{glyph}</Settle> : glyph}
     </View>
   );
 }

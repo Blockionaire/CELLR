@@ -11,6 +11,7 @@ const TINT = { light: "99", dark: "b3" } as const;
  * appearance, under a veil of the page's `tone`, so what scrolls behind it softens instead of showing through. It is
  * a background layer: put it first inside the control, which keeps its own shape, edge and shadow (`radius` rounds
  * the glass to it). Under Reduce Transparency it is the solid colour, as iOS's own glass is. Nothing moves in it.
+ * Never under a parent whose opacity is animated or below 1: a blur there may not draw. Move such a control instead.
  */
 export function GlassFill({
   radius,

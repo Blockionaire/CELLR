@@ -20,6 +20,10 @@ export const saved = (text: string, more: Pick<Said, "flourish" | "action"> = {}
 });
 export const noted = (text: string): Said => ({ text, kind: "note" });
 
+/** What VoiceOver hears of a banner: the words, and that there is something to do about it. */
+export const spoken = (said: Said): string =>
+  said.action ? `${said.text} ${said.action.label}.` : said.text;
+
 /** The banner's part of an outcome: a real save only. */
 export const bannerOf = (said: Said | null): Said | null => (said?.kind === "saved" ? said : null);
 /** The page's part: everything else, as a Notice. */
@@ -30,6 +34,17 @@ export const noteOf = (said: Said | null): string | null =>
 export const BANNER_MS = 3500;
 export const ACTION_MS = 8000;
 export const bannerMs = (said: Said): number => (said.action ? ACTION_MS : BANNER_MS);
+
+/** How far the banner's shadow (`shadows.overlay`, which falls down) reaches above it, with room to spare. */
+export const BANNER_SHADOW = 32;
+
+/**
+ * How far down the banner waits, out of sight: the distance to the screen's edge (`bottom`), its own measured height
+ * (`tall`, so two or three lines at the largest text size go out of sight too) and its shadow. Before it has been
+ * measured, the screen's height (`screen`): never in sight, whatever it holds.
+ */
+export const bannerAway = (bottom: number, tall: number | null, screen: number): number =>
+  bottom + (tall ?? screen) + BANNER_SHADOW;
 
 /** What the banner needs from the outside world: its fade, a timer, and a way to say it has gone. */
 export interface BannerHost {
