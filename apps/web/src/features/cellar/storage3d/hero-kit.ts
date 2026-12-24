@@ -2,13 +2,11 @@ import * as THREE from "three";
 import { rack3d, type WineType } from "@cellr/domain";
 import type { BottleShape } from "@/ui/bottle-glyph";
 import {
-  BOTTLE_LENGTH,
   FOIL,
   GLASS,
   GLASS_CLEAR,
   GLASS_TINT,
   LIQUID,
-  SHAPES,
   capsulePoints,
   lathePoints,
   liquidPoints,

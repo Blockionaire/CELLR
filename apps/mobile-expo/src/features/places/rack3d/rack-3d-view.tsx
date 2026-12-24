@@ -3,7 +3,15 @@ import { GLView, type ExpoWebGLRenderingContext } from "expo-gl";
 import { useIsFocused } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocale } from "use-intl";
-import { AppState, PixelRatio, Pressable, View, type LayoutChangeEvent } from "react-native";
+import {
+  AccessibilityInfo,
+  AppState,
+  PixelRatio,
+  Pressable,
+  useWindowDimensions,
+  View,
+  type LayoutChangeEvent,
+} from "react-native";
 import {
   GestureDetector,
   useExclusiveGestures,
@@ -18,6 +26,7 @@ import { useReducedMotion } from "../../../ui/motion";
 import { Text } from "../../../ui/text";
 import { makeStyles, useTheme } from "../../../ui/theme";
 import { radii, space } from "../../../ui/tokens";
+import { ONE_COLUMN_SCALE } from "../../cellar/grid";
 import type { PictureToken } from "../../cellar/image-source";
 import type { Translate } from "../copy";
 import {
@@ -146,6 +155,8 @@ export default function Rack3DView({
   const { scheme, colors } = useTheme();
   const reduced = useReducedMotion();
   const focused = useIsFocused();
+  // at the largest text sizes a fact's name stands above its value, not in a narrow column beside it
+  const stacked = useWindowDimensions().fontScale >= ONE_COLUMN_SCALE;
   const scene = useMemo(() => rackScene(unit), [unit]);
   const [pickedId, setPickedId] = useState<string | null>(null);
   const [turned, setTurned] = useState(false);
@@ -512,6 +523,12 @@ export default function Rack3DView({
       renderer.current?.setRing(hit.bottleId);
       wearLabel(hit.bottleId);
       setPickedId(hit.bottleId);
+      // VoiceOver says what came out (a double tap on the view taps its middle); the card follows under it
+      const taken = live.current.unit.bottles.find((b) => b.bottleId === hit.bottleId);
+      if (taken)
+        AccessibilityInfo.announceForAccessibility(
+          `${t("smart3d.how.clear_path")}: ${taken.wineName}`,
+        );
       loop.current?.invalidate();
     },
   });
@@ -588,14 +605,20 @@ export default function Rack3DView({
             </Text>
           </View>
           <View style={styles.facts}>
-            <Fact label={t("smart3d.facts.kind")} value={t(`wineTypes.${picked.type}`)} />
+            <Fact
+              label={t("smart3d.facts.kind")}
+              stacked={stacked}
+              value={t(`wineTypes.${picked.type}`)}
+            />
             <Fact
               label={t("smart3d.facts.origin")}
+              stacked={stacked}
               value={placeLine(picked.region, picked.countryCode, locale)}
             />
-            <Fact label={t("smart3d.facts.vintage")} value={year(picked)} />
+            <Fact label={t("smart3d.facts.vintage")} stacked={stacked} value={year(picked)} />
             <Fact
               label={t("smart3d.facts.inCellar")}
+              stacked={stacked}
               value={t("smart3d.facts.inCellarCount", { count: ofVintage(picked.vintageId) })}
             />
           </View>
@@ -654,15 +677,15 @@ function Surface({
 }
 
 /** One line of the card: what, and its value. Nothing when the value is not known. */
-function Fact({ label, value }: { label: string; value: string }) {
+function Fact({ label, value, stacked }: { label: string; value: string; stacked: boolean }) {
   const styles = useStyles();
   if (!value) return null;
   return (
-    <View style={styles.fact}>
-      <Text style={styles.factLabel} tone="ink3" variant="small">
+    <View style={stacked ? styles.factStacked : styles.fact}>
+      <Text style={stacked ? null : styles.factLabel} tone="ink3" variant="small">
         {label}
       </Text>
-      <Text style={styles.factValue} variant="small">
+      <Text style={stacked ? null : styles.factValue} variant="small">
         {value}
       </Text>
     </View>
@@ -716,6 +739,7 @@ const useStyles = makeStyles(({ colors }) => ({
   cardText: { gap: space.xxs },
   facts: { gap: space.xs, paddingVertical: space.xs },
   fact: { flexDirection: "row", gap: space.md },
+  factStacked: { gap: space.xxs },
   factLabel: { width: 112 },
   factValue: { flex: 1 },
 }));

@@ -62,7 +62,8 @@ export function jpegSize(bytes: Uint8Array): { width: number; height: number } |
     if (marker === 0xd9 || marker === 0xda) return null; // the picture began (or ended) before its size was given
     const length = (bytes[i + 2]! << 8) | bytes[i + 3]!;
     if (length < 2) return null;
-    const isFrame = marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc;
+    const isFrame =
+      marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc;
     if (isFrame) {
       // only baseline (C0), extended (C1) and progressive (C2) Huffman frames
       if (marker > 0xc2 || i + 9 >= bytes.length) return null;
@@ -98,8 +99,6 @@ export function labelFit(photo: { width: number; height: number; textured: boole
   offset: [number, number];
 } {
   const own = photo.width / Math.max(1, photo.height);
-  const aspect = photo.textured
-    ? clampLabelAspect(photo.width, photo.height)
-    : rack3d.LABEL_ASPECT;
+  const aspect = photo.textured ? clampLabelAspect(photo.width, photo.height) : rack3d.LABEL_ASPECT;
   return { aspect, ...rack3d.coverCrop(own, aspect, true) };
 }
