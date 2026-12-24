@@ -1,26 +1,43 @@
 import type { ReactNode } from "react";
 import { View, type StyleProp, type ViewStyle } from "react-native";
 import { makeStyles } from "./theme";
-import { radii, space, spacing } from "./tokens";
+import { radii, shadows, space, spacing } from "./tokens";
 
-/** A card: white on Maison's paper with a soft lift, a hairline-edged glass pane on Noir (the web's `raised`). */
-export function Card({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
+/**
+ * The web's one card (Design System 2.0, `web/ui/card.tsx`), in the variants the app uses:
+ *
+ * - `plain`: white on Maison's paper, a hairline edge in both appearances, and raised by the web's own shadow
+ *   (`--shadow-raised`: a 1 pt line under it and a soft lift; none on Noir, where the hairline carries it).
+ * - `tile`: a quieter block inside a card or a sheet, on the raised fill, lying flat.
+ *
+ * Padding is the web's `--spacing-card*`: `sm` 16, `md` 20 (the default), `lg` 24.
+ */
+export function Card({
+  children,
+  style,
+  variant = "plain",
+  padding = "md",
+}: {
+  children: ReactNode;
+  style?: StyleProp<ViewStyle>;
+  variant?: "plain" | "tile";
+  padding?: "sm" | "md" | "lg";
+}) {
   const styles = useStyles();
-  return <View style={[styles.card, style]}>{children}</View>;
+  return <View style={[styles.base, styles[variant], styles[padding], style]}>{children}</View>;
 }
 
 const useStyles = makeStyles(({ colors, scheme }) => ({
-  card: {
+  base: { borderCurve: "continuous", gap: space.md },
+  plain: {
     backgroundColor: colors.surface,
     borderRadius: radii.card,
-    borderCurve: "continuous",
-    padding: spacing.card,
-    gap: space.md,
-    borderWidth: scheme === "dark" ? 1 : 0,
+    borderWidth: 1,
     borderColor: colors.hairline,
-    shadowColor: "#3c1e1e",
-    shadowOpacity: scheme === "dark" ? 0 : 0.12,
-    shadowRadius: 14,
-    shadowOffset: { width: 0, height: 8 },
+    boxShadow: scheme === "dark" ? undefined : shadows.raised,
   },
+  tile: { backgroundColor: colors.raised, borderRadius: radii.tile },
+  sm: { padding: spacing.cardSm },
+  md: { padding: spacing.card },
+  lg: { padding: spacing.cardLg },
 }));
