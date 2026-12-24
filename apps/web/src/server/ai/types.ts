@@ -44,15 +44,8 @@ export interface GenerateObjectRequest<T> {
   webSearch?: boolean;
   /** With `webSearch`: at most this many web calls, searching and opening pages together (the budget holds this many; default 3). */
   maxSearches?: number;
-  /**
-   * With `webSearch`: the model must use the tool (`tool_choice: "required"`). The provider does not document whether that
-   * holds for the first step only, so a task that should stop searching early asks for the search in its prompt instead.
-   */
+  /** With `webSearch`: the model must search before it answers (it may otherwise answer without). */
   requireSearch?: boolean;
-  /**
-   * With `webSearch`: search as from this country (ISO code). Null or absent: no place is sent, and the provider decides.
-   */
-  searchCountry?: string | null;
 }
 
 export interface AiUsage {

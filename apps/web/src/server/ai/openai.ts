@@ -191,14 +191,7 @@ export function createOpenAiProvider(
                 { role: "system", content: request.system },
                 { role: "user", content: request.user },
               ],
-              tools: [
-                {
-                  type: "web_search",
-                  ...(request.searchCountry
-                    ? { user_location: { type: "approximate", country: request.searchCountry } }
-                    : {}),
-                },
-              ],
+              tools: [{ type: "web_search" }],
               ...(request.maxSearches !== undefined ? { max_tool_calls: request.maxSearches } : {}),
               ...(request.requireSearch ? { tool_choice: "required" } : {}),
               include: ["web_search_call.action.sources"],

@@ -25,6 +25,8 @@ export function permission(given: {
 }): Permission {
   const no = (why: string): Permission => ({ ok: false, why });
   if (given.phase !== "old" && given.phase !== "new") return no("Say --phase old or --phase new.");
+  if (given.phase === "new")
+    return no("There is no new prompt to ask: the last one was measured and failed (README.md).");
   if (!given.ownerApproved)
     return no("This costs money: it needs --owner-approved, after the owner said yes to this run.");
   const maxMicro = Math.round(Number(given.maxUsd ?? Number.NaN) * 1e6);

@@ -503,18 +503,6 @@ describe("gpt-6-luna for scans and valuations", () => {
     expect(logged).toMatchObject({ cut: "max_output_tokens" });
   });
 
-  it("searches as from the country it is given; without one no place is sent", async () => {
-    const located = async (searchCountry: string | null) => {
-      const { fetcher, calls } = fakeFetch(searched([]));
-      await createOpenAiProvider(luna, fetcher).generateObject({ ...valuation, searchCountry });
-      return JSON.parse(String(calls[0]!.init.body)).tools;
-    };
-    expect(await located("NL")).toEqual([
-      { type: "web_search", user_location: { type: "approximate", country: "NL" } },
-    ]);
-    expect(await located(null)).toEqual([{ type: "web_search" }]);
-  });
-
   it("a bounded research call caps the searches it may run", async () => {
     const { fetcher, calls } = fakeFetch(
       searched([{ type: "message", content: [{ type: "output_text", text: '{"producer":"X"}' }] }]),

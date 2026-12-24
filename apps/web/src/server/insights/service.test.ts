@@ -10,7 +10,6 @@ import {
 import type { AiResult, LlmProvider } from "@/server/ai";
 import { planCall } from "@/server/ai/models";
 import { estimateCost } from "@/server/ai/pricing";
-import { marketOf, searchCountryOf } from "@/server/ai/prompts/valuation";
 import { createInsightsService, type InsightsDeps, PAID_CALL_MS } from "./service";
 import { memorySpendClaims } from "./spend-claims.testkit";
 import type { InsightsRepository } from "./types";
@@ -316,27 +315,11 @@ describe("what a bottle is worth", () => {
     expect(call).toMatchObject({
       task: "wine_valuation",
       webSearch: true,
-      searchCountry: "NL",
-      maxSearches: 3,
+      maxSearches: 4,
+      maxOutputTokens: 700,
       timeoutMs: PAID_CALL_MS.valuation,
     });
-    // it may stop after its first search, which the prompt demands
-    expect(call.requireSearch).toBeUndefined();
     expect(s.recorded).toEqual(["ok"]);
-  });
-
-  it("asks in the person's market, from the currency and language it sends anyway", async () => {
-    const s = setup({}, answer(["https://shop.example/w"]));
-    await s.service.valuate("v1");
-    const sent = vi.mocked(s.llm.generateObject).mock.calls[0]![0].user;
-    expect(sent).toContain("Person's market: Netherlands and Belgium");
-    // the wine's own country is not where the person shops
-    expect(sent).toContain("Made in: FR");
-    expect(marketOf("EUR", "English")).toBe("euro area");
-    expect(marketOf("GBP", "Dutch")).toBe("United Kingdom");
-    expect(marketOf("XYZ", "English")).toBeNull();
-    expect(searchCountryOf("GBP", "Dutch")).toBe("GB");
-    for (const currency of ["EUR", "XYZ"]) expect(searchCountryOf(currency, "English")).toBeNull();
   });
 
   it("no completed search, or none that reported a page: a failure, booked as one, not a wine without a price", async () => {
@@ -359,32 +342,29 @@ describe("what a bottle is worth", () => {
     }
   });
 
-  it("one lookup is held at no more than v2 was, now with room for long pages: 3 web calls", async () => {
+  it("what is held for one lookup covers the dearest of the 30 that were measured", async () => {
     const s = setup({}, answer(["https://shop.example/w"]));
     await s.service.valuate("v1");
     const call = vi.mocked(s.llm.generateObject).mock.calls[0]![0];
-    const env = {
-      visionModel: "gpt-6-luna",
-      chatModel: "gpt-6-luna",
-      adviceModel: "gpt-6-luna",
-      reasoningEffort: "low",
-    } as const;
-    const { model, maxOutputTokens } = planCall(env, call);
-    const held = (promptChars: number, searches = call.maxSearches!, out = maxOutputTokens) =>
-      estimateCost({
-        model,
-        promptChars,
-        images: 0,
-        maxOutputTokens: out,
-        webSearch: true,
-        searches,
-      });
-    // v2: a system prompt of 1,496 characters, no market line, 4 calls, 700 + 2,000 (reasoning) tokens; its hold had
-    // no room for long pages, which every estimate with web search has now (1.25, ./pricing.ts).
-    const market = "Person's market: Netherlands and Belgium\n";
-    const before = held(1_496 + call.user.length - market.length, 4, 2_700) / 1.25;
-    expect(held(call.system.length + call.user.length)).toBeLessThanOrEqual(before);
-    expect(before).toBeLessThan(50_000); // micro-USD
+    const { model, maxOutputTokens } = planCall(
+      {
+        visionModel: "gpt-6-luna",
+        chatModel: "gpt-6-luna",
+        adviceModel: "gpt-6-luna",
+        reasoningEffort: "none",
+      },
+      call,
+    );
+    const held = estimateCost({
+      model,
+      promptChars: call.system.length + call.user.length,
+      images: 0,
+      maxOutputTokens,
+      webSearch: true,
+      searches: call.maxSearches!,
+    });
+    // micro-USD; the room for long pages (../ai/pricing.ts) keeps a quarter free above it, not 3%
+    expect(held).toBeGreaterThan(1.25 * 47_985);
   });
 
   it("a page without a bottle size is kept as such", async () => {

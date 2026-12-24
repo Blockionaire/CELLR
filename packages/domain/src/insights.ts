@@ -568,7 +568,7 @@ export const PRICE_KINDS = ["shop", "auction", "ex_tax", "per_case"] as const;
  */
 const SALES_TAX_LATER: ReadonlySet<string> = new Set(["USD", "CAD"]);
 
-/** What the AI read on the pages it found. A range of its own, which older answers have, is not read. */
+/** What the AI read on the pages it found. The range of its own that it is asked for is not read. */
 export const RawValuationSchema = z.object({
   basis: z.string(),
   sources: z.array(
@@ -583,9 +583,9 @@ export const RawValuationSchema = z.object({
       bottle_ml: z.number().nullable(),
       /** The page is about this producer's wine of this name (not another cuvée or a second wine). */
       same_wine: z.boolean(),
-      /** Always asked for; absent only in answers from before it was (a shop's price then). */
+      /** Absent when the question does not ask for it, as the present one (wine_valuation@v2): a shop's price then. */
       kind: z.enum(PRICE_KINDS).optional(),
-      /** The page has the price in another currency; the AI converted it. Asked for like `kind`. */
+      /** The page has the price in another currency; the AI converted it. Absent like `kind`. */
       converted: z.boolean().optional(),
     }),
   ),

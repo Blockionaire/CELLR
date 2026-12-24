@@ -3,7 +3,7 @@
  *
  *   pnpm price:eval                                  what it would ask and cost; sends nothing
  *   pnpm price:eval replay                           saved answers through the checks, and PASS or FAIL; sends nothing
- *   pnpm price:eval ask --phase new|old --owner-approved --max-usd 1.9 --key-file <file>       PAID
+ *   pnpm price:eval ask --phase old --owner-approved --max-usd 1.9 --key-file <file>       PAID
  *
  * The paid step talks to OpenAI and to nothing else: no database, no Vercel, no server of CELLR's.
  */
@@ -61,13 +61,11 @@ const { values: args, positionals } = parseArgs({
 const command = positionals[0] ?? "plan";
 
 if (command === "plan") {
-  const most = (phase: Phase) =>
-    IN_ORDER.reduce((sum, w) => sum + reservationFor(env, phase, w), 0) / 1e6;
+  const most = IN_ORDER.reduce((sum, w) => sum + reservationFor(env, "old", w), 0) / 1e6;
   for (const w of IN_ORDER)
     console.log(`${w.id} (${w.group}): ${w.producer} ${w.wine} ${w.year ?? "NV"}`);
   console.log(
-    `\nModel ${env.chatModel}. Held at most: $${most("new").toFixed(2)} for the new prompt on all ${IN_ORDER.length} wines, asked first; ` +
-      `then the old one on as many as the rest pays for ($${most("old").toFixed(2)} for all). ` +
+    `\nModel ${env.chatModel}. There is no new prompt to ask. The app's own is held at $${most.toFixed(2)} at most on all ${IN_ORDER.length} wines. ` +
       `It stops at $${(APPROVED_USD_MICRO / 1e6).toFixed(2)} for all runs together, failed calls included. ` +
       `Spent so far: $${(openLedger(LEDGER, APPROVED_USD_MICRO).spent() / 1e6).toFixed(3)}. Nothing was sent.`,
   );
