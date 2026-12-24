@@ -119,7 +119,7 @@
     "emptyBody": "Every bottle you add will live here, with where it is and when to open it.",
     "emptyAction": "Add your first bottle",
     "searchLabel": "Search your cellar",
-    "searchPlaceholder": "Search your cellar",
+    "searchPlaceholder": "Wine, grape, region or note",
     "viewLabel": "Cellar view",
     "viewGrid": "Grid",
     "viewList": "List",
@@ -1453,7 +1453,8 @@
       "vintageOld": "Vintage, oldest",
       "count": "Most bottles",
       "rating": "Highest rated",
-      "drink": "Drink first"
+      "drink": "Drink first",
+      "value": "Worth most"
     },
     "type": "Type",
     "country": "Country",

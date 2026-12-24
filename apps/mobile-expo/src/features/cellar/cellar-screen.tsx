@@ -1,4 +1,4 @@
-import { countryName, facetsOf, NO_FILTERS, type CellarItem } from "@cellr/domain";
+import { countryName, NO_FILTERS, type CellarItem, type DrinkPhase } from "@cellr/domain";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { useCallback, useDeferredValue, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -30,7 +30,9 @@ import {
   filterChips,
   isNarrowed,
   searchIndex,
+  shownOf,
   START,
+  stripsOf,
   toggle,
   visibleItems,
   withoutChip,
@@ -40,12 +42,16 @@ import {
 import { tintOf } from "../../ui/bottle";
 import { Chip } from "../../ui/chip";
 import { EmptyState } from "../../ui/empty-state";
+import { useAnnounceSettled } from "../../ui/announce";
 import { useReducedMotion } from "../../ui/motion";
 import { LoadFailed, Notice, StaleNote, useOffline } from "../../ui/states";
 import { heartOf, heartTaps, type HeartWish } from "./favorite";
 import { gridLayout, linesOf, renderCounts, staleNoteAt, startView, type CellarView } from "./grid";
 import { useWrite } from "./hooks";
+import { useText } from "../places/hooks";
 import { useErrorText } from "./parts";
+import { shownWords, worthWords } from "./shown";
+import { RipenessStrip, ShownLine } from "./shown-line";
 import { WineCard, WineRow } from "./wine-card";
 
 /**
@@ -66,8 +72,10 @@ function CellarList({ context }: { context: CellarContext }) {
   const { colors } = useTheme();
   const router = useRouter();
   const locale = useLocale();
+  const tAny = useText();
   const t = useTranslations("cellar");
   const tFilters = useTranslations("cellarFilters");
+  const tDrink = useTranslations("drink");
   const tTypes = useTranslations("wineTypes");
   const tCellar = useTranslations("mobile.cellar");
   const tProfile = useTranslations("profile");
@@ -109,8 +117,22 @@ function CellarList({ context }: { context: CellarContext }) {
     [all, index, choice, query],
   );
   const lines = useMemo(() => linesOf(items, view, columns), [items, view, columns]);
-  const typeFacets = useMemo(() => facetsOf(all ?? []).types, [all]);
+  const strips = useMemo(
+    () => stripsOf(all ?? [], index, { query, filters: choice.filters }),
+    [all, index, query, choice.filters],
+  );
   const chips = filterChips(choice.filters);
+  const narrowed = isNarrowed(choice);
+  const currency = cellar.data?.currency ?? null;
+  const shown = useMemo(
+    () => shownWords(tAny, shownOf(items), { narrowed, currency, locale }),
+    [tAny, items, narrowed, currency, locale],
+  );
+  const byWorth = choice.sort === "value";
+  // What a search or a filter left, said once the person stops: iOS reads nothing by itself when a list changes.
+  useAnnounceSettled(
+    cellar.data && narrowed ? (items.length > 0 ? shown.count : t("noMatchTitle")) : null,
+  );
 
   const refresh = async () => {
     setPulling(true);
@@ -238,7 +260,10 @@ function CellarList({ context }: { context: CellarContext }) {
     if (chip.group === "favorites") return tFilters("favorites");
     if (chip.group === "types") return tTypes(chip.value as CellarItem["type"]);
     if (chip.group === "countries") return country(chip.value) ?? chip.value;
-    if (chip.group === "drink") return tFilters(`drinkOptions.${chip.value as "ready"}`);
+    if (chip.group === "phases")
+      return chip.value === "unknown"
+        ? tCellar("ripeness.unknown")
+        : tDrink(`phase.${chip.value as Exclude<DrinkPhase, "unknown">}`);
     if (chip.group === "bands") return tFilters(`bands.${chip.value as "nv"}`);
     return chip.value;
   };
@@ -321,7 +346,7 @@ function CellarList({ context }: { context: CellarContext }) {
               />
             </View>
 
-            {typeFacets.length > 1 ? (
+            {strips.types.length > 1 ? (
               <ScrollView
                 accessibilityLabel={tFilters("type")}
                 contentContainerStyle={styles.chips}
@@ -334,9 +359,10 @@ function CellarList({ context }: { context: CellarContext }) {
                   onPress={() => setChoice((c) => ({ ...c, filters: { ...c.filters, types: [] } }))}
                   selected={choice.filters.types.length === 0}
                 />
-                {typeFacets.map((facet) => (
+                {strips.types.map((facet) => (
                   <Chip
                     count={facet.count}
+                    disabled={facet.count === 0 && !choice.filters.types.includes(facet.value)}
                     dot={tintOf(facet.value)}
                     key={facet.value}
                     label={tTypes(facet.value)}
@@ -350,6 +376,33 @@ function CellarList({ context }: { context: CellarContext }) {
                   />
                 ))}
               </ScrollView>
+            ) : null}
+
+            {strips.phases.length > 1 || strips.favorites !== null ? (
+              <RipenessStrip
+                chosen={choice.filters.phases}
+                favorites={
+                  strips.favorites === null
+                    ? null
+                    : {
+                        count: strips.favorites,
+                        on: choice.filters.favoritesOnly,
+                        onToggle: () =>
+                          setChoice((c) => ({
+                            ...c,
+                            filters: { ...c.filters, favoritesOnly: !c.filters.favoritesOnly },
+                          })),
+                      }
+                }
+                onClear={() => setChoice((c) => ({ ...c, filters: { ...c.filters, phases: [] } }))}
+                onToggle={(phase) =>
+                  setChoice((c) => ({
+                    ...c,
+                    filters: { ...c.filters, phases: toggle(c.filters.phases, phase) },
+                  }))
+                }
+                phases={strips.phases}
+              />
             ) : null}
 
             {chips.length > 0 ? (
@@ -371,10 +424,13 @@ function CellarList({ context }: { context: CellarContext }) {
                 })}
               </View>
             ) : null}
+
+            {/* Without a known value the whole cellar's count is under the title already. */}
+            {items.length > 0 && (shown.amount || narrowed) ? <ShownLine words={shown} /> : null}
           </View>
         }
         ListEmptyComponent={
-          isNarrowed(choice) ? (
+          narrowed ? (
             <EmptyState
               action={
                 <Button
@@ -411,6 +467,9 @@ function CellarList({ context }: { context: CellarContext }) {
                     pictureHeight={pictureHeight}
                     reduced={reduced}
                     width={cardWidth}
+                    worth={
+                      byWorth ? worthWords(tAny, item.worth?.cents, { currency, locale }) : null
+                    }
                   />
                 );
               })}
@@ -426,6 +485,9 @@ function CellarList({ context }: { context: CellarContext }) {
               onOpen={openWine}
               onToggleFavorite={onToggleFavorite}
               reduced={reduced}
+              worth={
+                byWorth ? worthWords(tAny, line.items[0]!.worth?.cents, { currency, locale }) : null
+              }
             />
           )
         }

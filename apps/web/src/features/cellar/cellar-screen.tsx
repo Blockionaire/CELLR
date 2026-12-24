@@ -7,11 +7,11 @@ import { startTransition, useEffect, useMemo, useState, ViewTransition } from "r
 import {
   activeFilterCount,
   applyFilters,
+  cellarSearchIndex,
   countryName,
   facetsOf,
-  formatVintage,
-  matchesSearch,
   NO_FILTERS,
+  searchCellar,
   sortItems,
   type CellarFilters,
   type CellarSort,
@@ -218,28 +218,13 @@ export function CellarScreen({
   };
   const [moreOpen, setMoreOpen] = useState(false);
 
+  const index = useMemo(
+    () => cellarSearchIndex(data.items, (code) => countryName(code, locale)),
+    [data.items, locale],
+  );
   const items = useMemo(
-    () =>
-      sortItems(
-        applyFilters(
-          data.items.filter((item) =>
-            matchesSearch(
-              [
-                item.producer,
-                item.wineName,
-                formatVintage(item.year),
-                item.region ?? "",
-                countryName(item.countryCode, locale) ?? "",
-                ...item.places,
-              ],
-              query,
-            ),
-          ),
-          filters,
-        ),
-        sort,
-      ),
-    [data.items, query, filters, sort, locale],
+    () => sortItems(applyFilters(searchCellar(data.items, index, query), filters), sort),
+    [data.items, index, query, filters, sort],
   );
   const activeCount = activeFilterCount(filters) + (sort === "recent" ? 0 : 1);
   const typeFacets = useMemo(() => facetsOf(data.items).types, [data.items]);

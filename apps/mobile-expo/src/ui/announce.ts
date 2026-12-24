@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AccessibilityInfo } from "react-native";
 
 /**
@@ -17,4 +17,20 @@ export function useAnnounce(message: string | null | undefined): void {
     said.current = message;
     AccessibilityInfo.announceForAccessibility(message);
   }, [message]);
+}
+
+/** How long a message must stand before it is said: longer than between two keys or two taps. */
+const SETTLED_MS = 900;
+
+/**
+ * The same for a message that changes with every key or tap (how many wines a search leaves): said once it has stood
+ * still, so VoiceOver is not talked over while someone types.
+ */
+export function useAnnounceSettled(message: string | null): void {
+  const [settled, setSettled] = useState<string | null>(null);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(message), message ? SETTLED_MS : 0);
+    return () => clearTimeout(timer);
+  }, [message]);
+  useAnnounce(settled);
 }

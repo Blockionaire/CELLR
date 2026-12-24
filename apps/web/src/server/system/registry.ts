@@ -377,7 +377,7 @@ const components = [
     status: "implemented",
     summary: "Bottles, wines, places, tastings, Tonight, import",
     responsibility:
-      'The household\'s physical bottles and where they are, wines and vintages, tastings, favourites, the Wijnkelder import and "what shall we drink tonight" (deterministic ranking from the domain rules, never invented by AI). An add that carries a key happens once: a retry with the same key gets the first answer back (bottle_add_lookup, add_bottles_once; the keys are in private.bottle_add_requests, migration 0060, kept 30 days), adds into one place go one after the other (an advisory lock per place inside add_bottles_once), and without those functions bottles are added as before. A batch that is picked up again asks which of its keys already went through (POST /bottles/lookup, server/cellar/add-lookup.ts, bottle_adds_known): a read as the signed-in person, for their own household only.',
+      "The household's physical bottles and where they are, wines and vintages, tastings, favourites, the Wijnkelder import and \"what shall we drink tonight\" (deterministic ranking from the domain rules, never invented by AI). An add that carries a key happens once: a retry with the same key gets the first answer back (bottle_add_lookup, add_bottles_once; the keys are in private.bottle_add_requests, migration 0060, kept 30 days), adds into one place go one after the other (an advisory lock per place inside add_bottles_once), and without those functions bottles are added as before. A batch that is picked up again asks which of its keys already went through (POST /bottles/lookup, server/cellar/add-lookup.ts, bottle_adds_known): a read as the signed-in person, for their own household only. Since 1.67.0 the cellar's own list (GET /cellar and the web's cellar page, `browse`) also carries each wine's grapes and the household's notes, to search by on the device (server/cellar/found-by.ts), and what its bottles are worth together (the domain's worth.ts). The Sommelier reads `inventory`, which has none of these.",
     inputs: ["Household scope", "Bottle art", "Drink windows and reservations"],
     outputs: ["Inventory, racks, Tonight picks", "Bottle and tasting writes", "Scan confirmations"],
     sources: [W + "server/cellar/"],
@@ -2176,7 +2176,7 @@ const edges: SystemEdge[] = [
     "app-expo-proof",
     "domain-rules",
     "request",
-    "the API's response types, error sentences and the sentences it translates, input schemas, image limits and the storage templates; since 1.34.0 the cellar's filters, sorts, place and score summaries, display helpers and the tasting, favourite and wine-edit schemas; since 1.35.0 the onboarding checks and the reminder wording; since 1.36.0 the scan's provenance and the kind from the grape, the catalogue search's query rules, money and the add's limits; since 1.45.0 the wish and taste-preference schemas, the journal's and the ratings' summaries and what the taste gauges and Insights' charts draw; since 1.47.0 the friends' names, codes, filter, sharing comparison and what waits, shared with the web",
+    "the API's response types, error sentences and the sentences it translates, input schemas, image limits and the storage templates; since 1.34.0 the cellar's filters, sorts, place and score summaries, display helpers and the tasting, favourite and wine-edit schemas; since 1.35.0 the onboarding checks and the reminder wording; since 1.36.0 the scan's provenance and the kind from the grape, the catalogue search's query rules, money and the add's limits; since 1.45.0 the wish and taste-preference schemas, the journal's and the ratings' summaries and what the taste gauges and Insights' charts draw; since 1.47.0 the friends' names, codes, filter, sharing comparison and what waits, shared with the web; since 1.67.0 what the cellar is searched by and how the worth of a selection adds up",
     expo("app/sign-in.tsx", 'import { EmailSchema, OtpCodeSchema } from "@cellr/domain"'),
     expo("ui/copy.ts", "ERROR_MESSAGES.INTERNAL"),
     expo("features/add/copy.ts", "formatVintage(saved.year)"),
@@ -2191,6 +2191,8 @@ const edges: SystemEdge[] = [
     expo("features/places/model.ts", "STORAGE_TEMPLATES[DEFAULT_TEMPLATE_FOR_KIND[kind]]"),
     expo("features/places/copy.ts", "knownMessage(error.serverMessage)"),
     expo("features/cellar/list.ts", "sortItems(applyFilters(found, choice.filters), choice.sort)"),
+    expo("features/cellar/list.ts", "searchCellar(items, index, choice.query)"),
+    expo("features/cellar/list.ts", "addWorth(items.map((item) => item.worth))"),
     expo("features/cellar/detail.ts", "currentValueCents(insight)"),
     expo("features/cellar/worth-section.tsx", "valueWordsOf("),
     expo("features/cellar/profile-section.tsx", "profileAction("),
@@ -2421,15 +2423,19 @@ const edges: SystemEdge[] = [
     "svc-cellar",
     "data-catalog",
     "data-write",
-    "household wines and vintages",
+    "household wines and vintages; grapes, read to search the cellar by",
     web("server/cellar/repository.ts", '.from("wines")'),
+    web("server/cellar/found-by.ts", '.from("grapes")'),
+    web("server/cellar/found-by.ts", "wine_grapes(grape_id)"),
   ),
   edge(
     "svc-cellar",
     "data-intelligence",
     "data-write",
-    "tastings",
+    "tastings; the notes in them and the grapes in the household's wine profiles, read to search the cellar by",
     web("server/cellar/repository.ts", '.from("tastings")'),
+    web("server/cellar/found-by.ts", '.from("tastings")'),
+    web("server/cellar/found-by.ts", '.from("vintage_insights")'),
   ),
   edge(
     "svc-cellar",
@@ -2457,8 +2463,9 @@ const edges: SystemEdge[] = [
     "svc-cellar",
     "domain-rules",
     "request",
-    "Tonight ranking",
+    "Tonight ranking, what bottles are worth together",
     web("server/cellar/service.ts", "rankWithTaste(candidates, request, now, taste)"),
+    web("server/cellar/service.ts", "worth: worthOf("),
   ),
   wired(
     "svc-cellar",
@@ -2466,11 +2473,13 @@ const edges: SystemEdge[] = [
     "bottle art on cards",
     "bottleArt: (wineIds) => library.art(wineIds)",
   ),
-  wired(
+  edge(
     "svc-cellar",
     "svc-insights",
-    "drink windows, reservations",
-    "drinkWindows: () => insights.windows()",
+    "request",
+    "drink windows, reservations; what a bottle is worth now, for the cellar's own list",
+    web(SERVICES, "drinkWindows: () => insights.windows()"),
+    web(SERVICES, "await insightsRepo.listValues(householdId)"),
   ),
 
   edge(
@@ -4154,7 +4163,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.66.1",
+  version: "1.67.0",
   reviewedOn: "2026-12-24",
   repository: "Blockionaire/CELLR",
   components,

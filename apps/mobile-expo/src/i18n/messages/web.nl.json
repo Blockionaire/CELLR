@@ -193,7 +193,7 @@
     "emptyBody": "Elke fles die je toevoegt komt hier te staan, met waar hij ligt en wanneer je hem opent.",
     "emptyAction": "Voeg je eerste fles toe",
     "searchLabel": "Zoek in je kelder",
-    "searchPlaceholder": "Zoek in je kelder",
+    "searchPlaceholder": "Wijn, druif, streek of notitie",
     "viewLabel": "Weergave kelder",
     "viewGrid": "Raster",
     "viewList": "Lijst",
@@ -226,7 +226,8 @@
       "vintageOld": "Jaargang, oudste",
       "count": "Meeste flessen",
       "rating": "Hoogst beoordeeld",
-      "drink": "Eerst drinken"
+      "drink": "Eerst drinken",
+      "value": "Meeste waarde"
     },
     "type": "Soort",
     "country": "Land",

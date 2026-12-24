@@ -79,5 +79,19 @@
   },
   "sources": {
     "failed": "De bronnen konden nu niet gecontroleerd worden, dus er wordt er geen genoemd."
+  },
+  "ripeness": {
+    "label": "Rijping en favorieten",
+    "all": "Alle rijping",
+    "unknown": "Geen schatting",
+    "favorites": "Favorieten"
+  },
+  "shown": {
+    "cellar": "Waarde van je kelder",
+    "selection": "Waarde van deze selectie",
+    "atPrice": "{count, plural, one {# fles telt} other {# flessen tellen}} mee tegen de aankoopprijs.",
+    "unknown": "{count, plural, one {# fles} other {# flessen}} zonder bekende waarde of prijs niet meegeteld.",
+    "otherCurrency": "{count, plural, one {# fles} other {# flessen}} in een andere munt niet meegeteld.",
+    "noWorth": "Waarde onbekend"
   }
 }

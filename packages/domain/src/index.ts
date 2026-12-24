@@ -8,6 +8,7 @@ export * from "./analytics";
 export * from "./cellar";
 export * from "./placement";
 export * from "./filters";
+export * from "./worth";
 export * from "./tasting";
 export * from "./drink-window";
 export * from "./pairing";

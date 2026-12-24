@@ -2296,3 +2296,74 @@ describe("the inventory says which sizes are reserved (each reservation is of on
     expect(item.reserved).toEqual({ count: 2, title: "Jubileum", on: null });
   });
 });
+
+describe("the cellar's own list: what a search also looks in, and what each wine is worth", () => {
+  const row = (over: Partial<InventoryRow>): InventoryRow => ({
+    bottleId: "b1",
+    vintageId: "v1",
+    wineId: "w1",
+    producer: "Antinori",
+    wineName: "Tignanello",
+    type: "red",
+    year: 2018,
+    region: "Tuscany",
+    appellation: null,
+    countryCode: "IT",
+    locationId: null,
+    locationLabel: null,
+    row: null,
+    col: null,
+    priceCents: 9000,
+    currency: "EUR",
+    addedAt: "2026-11-01T00:00:00Z",
+    formatMl: 750,
+    image: null,
+    ...over,
+  });
+  type Options = Parameters<typeof createCellarService>[1];
+  const serviceWith = (options: Partial<Options>) => {
+    const { repo } = fakeRepo();
+    repo.listInventory = async () => [
+      row({}),
+      row({ bottleId: "b2", formatMl: 1500, priceCents: 20000 }),
+      row({ bottleId: "b3", vintageId: "v2", wineId: "w2", priceCents: null }),
+    ];
+    return createCellarService(repo, { userId: "me", ...options });
+  };
+  const foundBy = async () =>
+    new Map([["v1", { grapes: ["Sangiovese"], notes: ["For our anniversary"] }]]);
+  const values = async () => [{ vintageId: "v1", valueCents: 12000, currency: "EUR" }];
+
+  it("carries grapes, notes and a worth per wine, in the household's currency", async () => {
+    const view = await serviceWith({ foundBy, values }).browse();
+    expect(view.currency).toBe("EUR");
+    const [first, second] = ["v1", "v2"].map((id) => view.items.find((i) => i.vintageId === id)!);
+    expect(first).toMatchObject({ grapes: ["Sangiovese"], notes: ["For our anniversary"] });
+    // the value is of a 75 cl bottle: the magnum counts at what it cost
+    expect(first!.worth).toEqual({
+      cents: 32000,
+      counted: 2,
+      atPrice: 1,
+      unknown: 0,
+      otherCurrency: 0,
+    });
+    expect(second).not.toHaveProperty("notes");
+    expect(second!.worth).toMatchObject({ cents: null, unknown: 1 });
+  });
+
+  it("the inventory the Sommelier reads never carries a note or a worth", async () => {
+    const view = await serviceWith({ foundBy, values }).inventory();
+    expect(JSON.stringify(view)).not.toContain("anniversary");
+    for (const item of view.items) expect(item).not.toHaveProperty("worth");
+  });
+
+  it("the list still comes when either cannot be read, and then claims no worth from prices alone", async () => {
+    const fails = async () => Promise.reject(new Error("down"));
+    const view = await serviceWith({ foundBy: fails, values: fails }).browse();
+    expect(view.items).toHaveLength(2);
+    for (const item of view.items) {
+      expect(item).not.toHaveProperty("worth");
+      expect(item).not.toHaveProperty("grapes");
+    }
+  });
+});

@@ -5,6 +5,7 @@ import type { BottleArtRef } from "./bottle-library";
 import { countsIn, purchasePriceStart, type Uncounted } from "./money";
 import type { Reservation } from "./insights";
 import type { RatingSummary, TastingView } from "./tasting";
+import type { Worth } from "./worth";
 
 // ---- Vocabulary ---------------------------------------------------------------------------------
 // These mirror the database enums (public.wine_type, public.location_kind). Add-only evolution.
@@ -319,10 +320,18 @@ export interface CellarItem {
   drink: DrinkSummary;
   /** Some of these bottles are kept for an occasion. */
   reserved?: Reservation | null;
+  /** Its grapes, each with the other names it goes by, only to search by. Only in the cellar's own list. */
+  grapes?: string[];
+  /** What the household wrote about it (its bottles, its tastings), only to search by. Only in the cellar's own list. */
+  notes?: string[];
+  /** What its bottles are worth together (worth.ts). Only in the cellar's own list; absent when it could not be read. */
+  worth?: Worth;
 }
 
 export interface CellarView {
   items: CellarItem[];
+  /** The household's currency, which every `worth` is in. Only in the cellar's own list. */
+  currency?: string;
   /** Total bottles currently in the cellar (the sum of every item's count). */
   bottleCount: number;
 }
@@ -498,6 +507,51 @@ export function matchesSearch(haystack: readonly string[], query: string): boole
   if (words.length === 0) return true;
   const text = normalizeText(haystack.join(" "));
   return words.every((w) => text.includes(w));
+}
+
+/**
+ * What a wine of the cellar is found by, on the web and in the app alike: who made it, its name, year, region,
+ * appellation, country (in words), grapes, places, and what the household wrote about it.
+ */
+export const cellarSearchFields = (item: CellarItem, country: string | null): string[] => [
+  item.producer,
+  item.wineName,
+  formatVintage(item.year),
+  item.region ?? "",
+  item.appellation ?? "",
+  country ?? "",
+  ...(item.grapes ?? []),
+  ...item.places,
+  ...(item.notes ?? []),
+];
+
+/** Each wine's searchable text by vintage, normalised once per answer rather than once per keystroke. */
+export type CellarSearchIndex = ReadonlyMap<string, string>;
+
+export const cellarSearchIndex = (
+  items: readonly CellarItem[],
+  /** The country in the person's language. */
+  country: (code: string | null) => string | null,
+): CellarSearchIndex =>
+  new Map(
+    items.map((item) => [
+      item.vintageId,
+      normalizeText(cellarSearchFields(item, country(item.countryCode)).join(" ")),
+    ]),
+  );
+
+/** The wines in which every word typed appears (`matchesSearch`, over the index). */
+export function searchCellar<T extends Pick<CellarItem, "vintageId">>(
+  items: readonly T[],
+  index: CellarSearchIndex,
+  query: string,
+): readonly T[] {
+  const words = normalizeText(query).split(" ").filter(Boolean);
+  if (words.length === 0) return items;
+  return items.filter((item) => {
+    const text = index.get(item.vintageId) ?? "";
+    return words.every((word) => text.includes(word));
+  });
 }
 
 // ---- Bottle actions: open, move, restore, remove -----------------------------------------------------

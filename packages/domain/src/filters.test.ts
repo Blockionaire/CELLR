@@ -152,6 +152,16 @@ describe("filters", () => {
     expect(only(["waiting"])).toEqual(["Young"]);
     expect(only(["waiting", "soon"])).toEqual(["Young", "Ready", "Past"]);
   });
+  it("by the exact stage of the window, any of the ones chosen", () => {
+    const drinkers = (["young", "peak", "past", "unknown"] as const).map((phase) =>
+      item({ wineName: phase, drink: drinkOf(phase) }),
+    );
+    const only = (phases: DrinkPhase[]) => names(applyFilters(drinkers, { ...NO_FILTERS, phases }));
+    expect(only(["past"])).toEqual(["past"]);
+    expect(only(["past", "young"])).toEqual(["young", "past"]);
+    expect(only(["unknown"])).toEqual(["unknown"]);
+    expect(only(["ready"])).toEqual([]);
+  });
   it("favourites only", () => {
     expect(names(only({ favoritesOnly: true }))).toEqual(["Pavillon Rouge", "Tignanello"]);
   });
@@ -167,9 +177,10 @@ describe("filters", () => {
         places: [],
         bands: ["nv"],
         drink: ["soon"],
+        phases: ["past"],
         favoritesOnly: true,
       }),
-    ).toBe(6);
+    ).toBe(7);
   });
 });
 
@@ -245,6 +256,22 @@ describe("sorting", () => {
       "Unknown",
     ]);
   });
+  it("by what its bottles are worth together, most first; without a known worth last", () => {
+    const worth = (cents: number | null) => ({
+      cents,
+      counted: 1,
+      atPrice: 0,
+      unknown: 0,
+      otherCurrency: 0,
+    });
+    const valued = [
+      item({ wineName: "Not said" }),
+      item({ wineName: "Zero", worth: worth(0) }),
+      item({ wineName: "Dear", worth: worth(9000) }),
+      item({ wineName: "Not known", worth: worth(null) }),
+    ];
+    expect(names(sortItems(valued, "value"))).toEqual(["Dear", "Zero", "Not known", "Not said"]);
+  });
   it("is stable and does not touch the input", () => {
     const twin = [item({ wineName: "Same" }), item({ wineName: "Same" })];
     const ids = twin.map((i) => i.vintageId);
@@ -267,5 +294,16 @@ describe("facets", () => {
   });
   it("keeps vintage bands in natural order", () => {
     expect(facetsOf(cellar).bands.map((b) => b.value)).toEqual(["2020s", "2010s", "2000s", "nv"]);
+  });
+  it("lists the stages of ripeness, most pressing first, those without a window last", () => {
+    const drinkers = (["unknown", "young", "past", "young", "ready"] as const).map((phase) =>
+      item({ drink: drinkOf(phase) }),
+    );
+    expect(facetsOf(drinkers).phases).toEqual([
+      { value: "past", count: 1 },
+      { value: "ready", count: 1 },
+      { value: "young", count: 2 },
+      { value: "unknown", count: 1 },
+    ]);
   });
 });

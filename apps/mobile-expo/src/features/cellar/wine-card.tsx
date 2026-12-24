@@ -37,6 +37,8 @@ interface WineProps {
   favoriteBusy: boolean;
   onToggleFavorite: ((wineId: string, next: boolean) => void) | undefined;
   reduced: boolean;
+  /** What its bottles are worth together, written: only while the list is in that order. */
+  worth: string | null;
 }
 
 /**
@@ -93,7 +95,12 @@ function usePlaces(item: CellarItem): string {
 }
 
 /** Everything a card or row shows, in one sentence for VoiceOver. */
-function useWineLabel(item: CellarItem, from: string | null, lies: string): string {
+function useWineLabel(
+  item: CellarItem,
+  from: string | null,
+  lies: string,
+  worth: string | null,
+): string {
   const t = useTranslations("cellar");
   const tDrink = useTranslations("drink");
   const tCellar = useTranslations("mobile.cellar");
@@ -104,6 +111,7 @@ function useWineLabel(item: CellarItem, from: string | null, lies: string): stri
     item.producer,
     from,
     t("bottlesLabel", { count: item.count }),
+    worth,
     lies,
     item.drink.phase === "unknown" ? null : tDrink(`phase.${item.drink.phase}`),
     item.rating ? tTasting("rated", { stars: number.stars(item.rating.average) }) : null,
@@ -111,6 +119,15 @@ function useWineLabel(item: CellarItem, from: string | null, lies: string): stri
   ]
     .filter(Boolean)
     .join(", ");
+}
+
+/** What the list is ordered by, said on each wine: a sort nobody can check is a guess. */
+function WorthLine({ worth }: { worth: string | null }) {
+  return worth ? (
+    <Text variant="small" weight="semibold">
+      {worth}
+    </Text>
+  ) : null;
 }
 
 /**
@@ -127,13 +144,14 @@ export const WineCard = memo(function WineCard({
   favoriteBusy,
   onToggleFavorite,
   reduced,
+  worth,
   width,
   pictureHeight,
 }: WineProps & { width: number; pictureHeight: number }) {
   const styles = useStyles();
   const lies = usePlaces(item);
   const from = item.region ?? placeLine(null, item.countryCode, locale);
-  const label = useWineLabel(item, from, lies);
+  const label = useWineLabel(item, from, lies, worth);
   const number = useStarsNumber();
   const year = formatVintage(item.year);
   const height = pictureHeight;
@@ -185,6 +203,7 @@ export const WineCard = memo(function WineCard({
           <View style={styles.phase}>
             <PhaseLabel phase={item.drink.phase} />
           </View>
+          <WorthLine worth={worth} />
           <Text numberOfLines={1} style={styles.year} tone="ink3" variant="caption">
             {lies}
           </Text>
@@ -215,11 +234,12 @@ export const WineRow = memo(function WineRow({
   favoriteBusy,
   onToggleFavorite,
   reduced,
+  worth,
 }: WineProps) {
   const styles = useStyles();
   const lies = usePlaces(item);
   const from = placeLine(item.region, item.countryCode, locale);
-  const label = useWineLabel(item, from, lies);
+  const label = useWineLabel(item, from, lies, worth);
   const number = useStarsNumber();
   const year = formatVintage(item.year);
   return (
@@ -261,6 +281,7 @@ export const WineRow = memo(function WineRow({
             </Text>
             <PhaseLabel phase={item.drink.phase} />
           </View>
+          <WorthLine worth={worth} />
         </View>
         <View style={styles.rowEnd}>
           <View style={styles.badge}>
