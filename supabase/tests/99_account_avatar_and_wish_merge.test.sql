@@ -95,10 +95,10 @@ begin
   -- ---- an upload that could not be assigned nor removed ------------------------------------------------------------
   p2 := test.m_photo(5);
   perform test.rec('an upload of mine my profile does not name is listed', public.avatar_file_unassigned(test.uid(5), p2));
-  perform test.rec('...once', public.avatar_file_unassigned(test.uid(5), p2)
-    and (select count(*) from private.storage_deletions where path = p2) = 1);
+  perform test.rec('...and again, without an error', public.avatar_file_unassigned(test.uid(5), p2));
   perform test.su();
-  perform test.rec('...for me', (select user_id from private.storage_deletions where path = p2) = test.uid(5));
+  perform test.rec('...listed once, for me', (select count(*) from private.storage_deletions where path = p2) = 1
+    and (select user_id from private.storage_deletions where path = p2) = test.uid(5));
   update public.profiles set avatar_path = test.m_photo(5) where id = test.uid(5);
   perform test.as_service();
   perform test.rec('the photo my profile names is not listed',
