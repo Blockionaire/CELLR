@@ -66,7 +66,7 @@ const fingerprint = () =>
   createHash("sha256")
     .update(
       JSON.stringify([
-        // whole requests: prompt, schema, limits, market and how the wine is described
+        // whole requests: prompt, schema, limits and how the wine is described
         valuationRequest(facts),
         valuationRequest({ ...facts, language: "Dutch" }),
         valuationRequest({ ...facts, currency: "USD", year: null, region: null, country: null }),
@@ -86,7 +86,7 @@ describe("the version of the price look-up", () => {
    */
   it("goes up with a change of the prompt, the limits or the check", () => {
     expect({ [VALUATION_VERSION]: fingerprint() }).toEqual({
-      "wine_valuation@v4": "77e7ba3f635d99d1",
+      "wine_valuation@v2": "a633123e9a027826",
     });
   });
 
