@@ -150,6 +150,7 @@ declare
   bottle_ids uuid[] := '{}';
   one        uuid;
   u          record;
+  next_one   record;
   n_opened   int; n_tastings int; n_wishes int; n_values int;
 begin
   if p_household is null or p_key is null or p_file_hash is null or p_file_hash !~ '^[0-9a-f]{64}$'
@@ -180,25 +181,26 @@ begin
     end loop;
   end if;
 
-  -- ---- Bottles: all as in the cellar first (the only way in for a member), in the order of the list
-  with added as (
-    insert into public.bottles (household_id, vintage_id, format_ml, status, location_id, loc_row, loc_col,
-                                purchase_price_cents, currency, purchased_at, purchased_from, notes)
-    select p_household, r.vintage_id, coalesce(r.format_ml, 750), 'in_cellar', unit_ids[r.unit + 1], r.loc_row, r.loc_col,
-           r.purchase_price_cents, r.currency, r.purchased_at, r.purchased_from, r.notes
-      from rows from (jsonb_to_recordset(p_plan->'bottles')
+  -- ---- Bottles: all as in the cellar first (the only way in for a member). One at a time, so that the n-th id is the
+  -- n-th bottle's for certain: which one is opened and which one a tasting is of goes by that number, and one INSERT for
+  -- all of them promises no order for the ids it returns. (A member may not choose a bottle's id, and that stays so.)
+  for next_one in
+    select b.* from rows from (jsonb_to_recordset(p_plan->'bottles')
              as (vintage_id uuid, format_ml int, unit int, loc_row smallint, loc_col smallint,
                  purchase_price_cents int, currency text, purchased_at date, purchased_from text, notes text))
            with ordinality
-        as r(vintage_id, format_ml, unit, loc_row, loc_col, purchase_price_cents, currency, purchased_at,
+        as b(vintage_id, format_ml, unit, loc_row, loc_col, purchase_price_cents, currency, purchased_at,
              purchased_from, notes, n)
-     order by r.n
-    returning id
-  )
-  select coalesce(array_agg(id), '{}') into bottle_ids from added;
-  if cardinality(bottle_ids) <> jsonb_array_length(p_plan->'bottles') then
-    raise exception 'import_uneven' using errcode = '22023';
-  end if;
+     order by b.n
+  loop
+    insert into public.bottles (household_id, vintage_id, format_ml, status, location_id, loc_row, loc_col,
+                                purchase_price_cents, currency, purchased_at, purchased_from, notes)
+      values (p_household, next_one.vintage_id, coalesce(next_one.format_ml, 750), 'in_cellar',
+              unit_ids[next_one.unit + 1], next_one.loc_row, next_one.loc_col, next_one.purchase_price_cents,
+              next_one.currency, next_one.purchased_at, next_one.purchased_from, next_one.notes)
+      returning id into strict one;
+    bottle_ids := bottle_ids || one;
+  end loop;
 
   -- ---- The ones that were drunk before, on the day they were opened
   update public.bottles b set status = 'opened', opened_at = r.opened_at

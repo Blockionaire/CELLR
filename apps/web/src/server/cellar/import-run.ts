@@ -131,6 +131,18 @@ async function freeLabels(
   });
 }
 
+/**
+ * Whether a plan writes anything at all. Places alone count too: a file of bottles that are all gone still makes their
+ * racks, and would make them again every time it is brought over without the claim.
+ */
+export const writesAnything = (plan: ImportPlan): boolean =>
+  plan.units.length +
+    plan.wines.length +
+    plan.bottles.length +
+    plan.tastings.length +
+    plan.wishes.length >
+  0;
+
 /** How often names are worked out again when someone else takes one in the same moment. */
 const LABEL_TRIES = 3;
 

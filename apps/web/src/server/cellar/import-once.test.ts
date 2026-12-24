@@ -281,6 +281,42 @@ describe("bringing a backup over once", () => {
     expect(plans).toHaveLength(2);
   });
 
+  it("a file with only the places of bottles that are gone comes over once as well", async () => {
+    const { repo, asked } = cellar();
+    const { once, plans } = memory();
+    const s = service(repo, once);
+    const gone = { naam: "Rood", producent: "Verzonnen", kleur: "rood", aantal: 0 };
+    const flessen = [
+      { ...gone, id: "f1", locatie: { kelder: "Kelder", rek: "1", rij: 1, vak: 1 } },
+    ];
+    const empty = backup({ flessen, historie: [], notities: [] });
+    await s.importWijnkelder(real({ backup: empty, idempotencyKey: K1 }));
+    expect(plans).toMatchObject([{ units: [{ label: "Rack 1" }], bottles: [], tastings: [] }]);
+    for (const over of [{ idempotencyKey: K2 }, {}])
+      await expect(s.importWijnkelder(real({ backup: empty, ...over }))).rejects.toMatchObject({
+        code: "CONFLICT",
+        message: IMPORTED_BEFORE,
+      });
+    expect(await s.importWijnkelder(real({ backup: empty, idempotencyKey: K1 }))).toMatchObject({
+      once: { replayed: true },
+    });
+    expect(plans).toHaveLength(1);
+    expect(asked).not.toContain("createStorage");
+  });
+
+  it("a file with nothing in it writes nothing, however often it is sent", async () => {
+    const { repo, asked } = cellar();
+    const { once, plans } = memory();
+    const s = service(repo, once);
+    const nothing = backup({ flessen: [], historie: [], notities: [] });
+    for (const key of [K1, K2])
+      expect(
+        await s.importWijnkelder(real({ backup: nothing, idempotencyKey: key })),
+      ).toMatchObject({ written: { units: 0, wines: 0, bottles: 0 } });
+    expect(plans).toEqual([]);
+    expect(asked).toEqual([]);
+  });
+
   it("a file that holds too much is refused in the review already, and before anything is looked up", async () => {
     const { repo, asked } = cellar();
     const { once, plans } = memory();
