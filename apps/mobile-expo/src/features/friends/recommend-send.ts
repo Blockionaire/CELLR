@@ -9,6 +9,8 @@ import { recommendWine } from "../../api/friends";
  *
  * - `delivered`: the server said yes. They are not sent to again in this submission.
  * - `unsure`: no answer came. They may have it; sending again is the person's own choice, after a warning.
+ * - `dismissed`: no answer came, they stopped being a friend, and the person left it at that. Never sent to again in
+ *   this submission, also not when they are a friend once more: they may have it.
  * - the first failure stops it, and everyone after that was not sent to.
  *
  * Every request carries the submission's `key`. A server that knows it (packages/domain/src/friends.ts, `key`)
@@ -21,12 +23,25 @@ export interface Submission {
   key: string;
   delivered: readonly string[];
   unsure: readonly string[];
+  dismissed: readonly string[];
 }
 
-export const newSubmission = (key: string): Submission => ({ key, delivered: [], unsure: [] });
+export const newSubmission = (key: string): Submission => ({
+  key,
+  delivered: [],
+  unsure: [],
+  dismissed: [],
+});
+
+/** Whoever has it or may have it: none of them is offered to be ticked again. */
+export const tried = (s: Submission): readonly string[] => [
+  ...s.delivered,
+  ...s.unsure,
+  ...s.dismissed,
+];
 
 /** Whether anyone has it or may have it: then closing the sheet does not forget it. */
-export const underWay = (s: Submission): boolean => s.delivered.length + s.unsure.length > 0;
+export const underWay = (s: Submission): boolean => tried(s).length > 0;
 
 export async function sendToEach(
   api: ApiClient,
@@ -55,7 +70,7 @@ export async function sendToEach(
   };
   const without = (ids: readonly string[], id: string) => ids.filter((x) => x !== id);
   for (const id of friendIds) {
-    if (now.delivered.includes(id)) continue;
+    if (now.delivered.includes(id) || now.dismissed.includes(id)) continue;
     try {
       await recommendWine(
         api,

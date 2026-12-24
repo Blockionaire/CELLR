@@ -2155,6 +2155,7 @@ describe("friends: what friends share is the person's own, and goes with them", 
         vintageId,
         stillHere: () => true,
         to: [FRIEND],
+        friends: [FRIEND],
       });
     };
     app.network.mockRejectedValueOnce(new TypeError("Network request failed"));

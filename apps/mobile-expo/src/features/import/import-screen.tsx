@@ -291,12 +291,7 @@ function Counts({ report, t }: { report: ImportReport; t: Translate }) {
   return (
     <View style={styles.gap}>
       {rows.map(([label, value]) => (
-        <View
-          accessibilityLabel={`${label}: ${value}`}
-          accessible
-          key={label}
-          style={styles.count}
-        >
+        <View accessibilityLabel={`${label}: ${value}`} accessible key={label} style={styles.count}>
           <Text style={styles.grow} tone="ink2">
             {label}
           </Text>
