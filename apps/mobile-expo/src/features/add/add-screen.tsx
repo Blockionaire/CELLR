@@ -1,4 +1,9 @@
-import { type AddBottlesResult, type WishlistItem, type WishlistView } from "@cellr/domain";
+import {
+  type AddBottlesResult,
+  type VintageDetail,
+  type WishlistItem,
+  type WishlistView,
+} from "@cellr/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import {
@@ -11,7 +16,7 @@ import {
 import { useEffect, useState } from "react";
 import { Alert, View } from "react-native";
 import { useLocale } from "use-intl";
-import { wishlistKey } from "../../api/keys";
+import { wineKey, wishlistKey } from "../../api/keys";
 import { refreshAfterChange } from "../../api/query-cache";
 import { Button } from "../../ui/button";
 import { Loading } from "../../ui/loading";
@@ -24,7 +29,7 @@ import { useRacks, useText } from "../places/hooks";
 import { PlacePicker } from "../places/place-picker";
 import { LoadFailed, useOffline } from "../places/states";
 import { BoughtWish } from "../wishlist/bought";
-import { boughtTheWish, wineOfWish } from "../wishlist/writes";
+import { boughtTheWish } from "../wishlist/writes";
 import { addErrorText, type Translate } from "./copy";
 import { CountPriceDate } from "./count-price-date";
 import {
@@ -38,6 +43,7 @@ import { AddedDone } from "./done";
 import { YearField } from "./fields";
 import { useAddScope, useMounted, useStore, type AddScope } from "./hooks";
 import { createManualAdd, spotTaken, type ManualAddFlow, type Placement } from "./manual";
+import { EMPTY_START, startFromVintage, startFromWish, type AddStart } from "./start";
 import { useWhichWine, WhichWine } from "./which-wine";
 
 /**
@@ -49,6 +55,9 @@ import { useWhichWine, WhichWine } from "./which-wine";
  *
  * "Bought it" on the wishlist opens it with `wish`: the wish's wine is chosen already and its vintage filled in, and
  * once its bottles are saved the wish comes off the list (features/wishlist/bought.tsx), as on the web.
+ *
+ * "Add more" on a wine's page opens it with `vintage`: that wine and vintage are filled in the same way
+ * (features/add/start.ts), and when the bottles are saved "Done" goes back to the wine's page.
  */
 export function AddByHandScreen() {
   const scope = useAddScope();
@@ -73,9 +82,27 @@ function useBoughtWish(scope: AddScope): WishlistItem | null {
   return found;
 }
 
+/** The wine "Add more" was tapped on, from the page this person was just looking at; null: another way in. */
+function useWineToAdd(scope: AddScope): VintageDetail | null {
+  const client = useQueryClient();
+  const { vintage } = useLocalSearchParams<{ vintage?: string }>();
+  // Read once: the page is fetched again as soon as its bottles are saved.
+  const [found] = useState(() =>
+    vintage && scope.householdId
+      ? (client.getQueryData<VintageDetail>(wineKey(scope.userId, scope.householdId, vintage)) ??
+        null)
+      : null,
+  );
+  return found;
+}
+
 function AddByHand({ scope }: { scope: AddScope }) {
   const t = useText();
   const wish = useBoughtWish(scope);
+  const more = useWineToAdd(scope);
+  const [start] = useState<AddStart>(() =>
+    wish ? startFromWish(wish) : more ? startFromVintage(more) : EMPTY_START,
+  );
   const router = useRouter();
   const navigation = useNavigation();
   const client = useQueryClient();
@@ -87,15 +114,13 @@ function AddByHand({ scope }: { scope: AddScope }) {
       current: mounted,
       changed: () => void refreshAfterChange(client, scope.userId),
     });
-    if (wish) made.chooseWine({ kind: "existing", wine: wineOfWish(wish) });
+    if (start.wine) made.chooseWine({ kind: "existing", wine: start.wine });
     return made;
   });
   const add = useStore(flow);
   const which = useWhichWine(scope);
-  const [step, setStep] = useState<Step>(wish ? "details" : "choose");
-  const [details, setDetails] = useState<DetailsText>(
-    wish && wish.year !== null ? { ...EMPTY_DETAILS, year: String(wish.year) } : EMPTY_DETAILS,
-  );
+  const [step, setStep] = useState<Step>(start.wine ? "details" : "choose");
+  const [details, setDetails] = useState<DetailsText>(start.details);
   /** The save that bought the wish: a later "Add another" is another wine's. */
   const [bought, setBought] = useState<AddBottlesResult | null>(null);
   const [problem, setProblem] = useState<DetailsProblem | null>(null);
@@ -189,6 +214,7 @@ function AddByHand({ scope }: { scope: AddScope }) {
           anotherLabel={t("addBottle.addAnother")}
           onAnother={another}
           onCellar={() => router.dismissTo("/cellar")}
+          {...(more ? { onClose: () => router.back() } : {})}
           saved={add.saved}
           t={t}
         />

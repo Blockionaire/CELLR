@@ -2,7 +2,7 @@ import type { PlacedBottle, RackUnit, RackView } from "@cellr/domain";
 import { describe, expect, it } from "vitest";
 import {
   checkNewPlace,
-  checkRename,
+  checkPlaceEdit,
   fillShare,
   findBottle,
   holdsBottles,
@@ -13,6 +13,9 @@ import {
   templateFor,
   uniqueName,
   wineLine,
+  wontFit,
+  type PlaceField,
+  type PlaceForm,
 } from "./model";
 
 const bottle = (id: string, row: number | null, col: number | null): PlacedBottle => ({
@@ -151,24 +154,70 @@ describe("a new place, from a template", () => {
   });
 });
 
-describe("renaming and deleting a place", () => {
-  const units = [
-    { id: "p1", label: "Kitchen" },
-    { id: "p2", label: "Garage" },
-  ];
+describe("managing a place", () => {
+  const kitchen = unit({
+    id: "p1",
+    label: "Kitchen",
+    rows: 3,
+    cols: 4,
+    bottles: [bottle("low", 3, 1), bottle("right", 1, 4), bottle("first", 1, 1)],
+  });
+  const units = [kitchen, unit({ id: "p2", label: "Garage" })];
+  const form = { label: "Kitchen", kind: "rack" as const, rows: 3, cols: 4 };
+  const check = (
+    over: Partial<PlaceForm>,
+    now: RackUnit = kitchen,
+    unsure?: ReadonlySet<PlaceField>,
+  ) => checkPlaceEdit(kitchen, { ...form, ...over }, { unit: now, units }, unsure);
 
   it("sends nothing for the name it already has, and refuses an empty or taken one", () => {
-    expect(checkRename(units[0]!, " Kitchen ", units)).toEqual({ ok: "unchanged" });
-    expect(checkRename(units[0]!, "Cellar", units)).toEqual({ ok: true, label: "Cellar" });
-    expect(checkRename(units[0]!, " ", units)).toEqual({
+    expect(check({ label: " Kitchen " })).toEqual({ ok: "unchanged" });
+    expect(check({ label: " Cellar " })).toEqual({ ok: true, patch: { label: "Cellar" } });
+    expect(check({ label: " " })).toEqual({
       ok: false,
       problem: { kind: "known", key: "giveName" },
     });
-    expect(checkRename(units[0]!, "garage", units)).toEqual({
+    expect(check({ label: "garage" })).toEqual({
       ok: false,
       problem: { kind: "nameTaken", name: "garage" },
     });
-    expect(checkRename(units[0]!, "kitchen", units)).toEqual({ ok: true, label: "kitchen" });
+    expect(check({ label: "kitchen" })).toEqual({ ok: true, patch: { label: "kitchen" } });
+  });
+
+  it("sends only what changed: the kind, a side of the size", () => {
+    expect(check({ kind: "cabinet" })).toEqual({ ok: true, patch: { kind: "cabinet" } });
+    expect(check({ rows: 5 })).toEqual({ ok: true, patch: { rows: 5 } });
+    expect(check({ cols: 6, label: "Bar" })).toEqual({
+      ok: true,
+      patch: { cols: 6, label: "Bar" },
+    });
+    expect(check({ rows: 31 })).toEqual({ ok: false, problem: { kind: "invalid" } });
+  });
+
+  it("names the bottles a smaller size leaves without a spot, and sends nothing", () => {
+    const left = (over: Partial<PlaceForm>) => {
+      const result = check(over);
+      return result.ok === "wontFit" ? result.bottles.map((b) => b.bottleId) : result.ok;
+    };
+    expect(left({ rows: 2 })).toEqual(["low"]);
+    expect(left({ cols: 3 })).toEqual(["right"]);
+    expect(left({ rows: 2, cols: 3, kind: "cabinet" })).toEqual(["right", "low"]);
+    expect(wontFit(kitchen, { rows: 3, cols: 4 })).toEqual([]);
+    // Once they are moved, the same size goes through.
+    const moved = { ...kitchen, bottles: [bottle("first", 1, 1)] };
+    expect(check({ rows: 2, cols: 3 }, moved)).toEqual({ ok: true, patch: { rows: 2, cols: 3 } });
+  });
+
+  it("does not put back what someone else changed while the form was open", () => {
+    const bigger = { ...kitchen, rows: 6, bottles: [bottle("new", 6, 1)] };
+    expect(check({ label: "Bar" }, bigger)).toEqual({ ok: true, patch: { label: "Bar" } });
+    expect(check({ cols: 5 }, bigger)).toEqual({ ok: true, patch: { cols: 5 } });
+  });
+
+  it("sends a field an unanswered attempt may have saved again, also when it is put back", () => {
+    const unsure = new Set<PlaceField>(["cols"]);
+    expect(check({}, kitchen, unsure)).toEqual({ ok: true, patch: { cols: 4 } });
+    expect(check({ cols: 6 }, kitchen, unsure)).toEqual({ ok: true, patch: { cols: 6 } });
   });
 
   it("knows a place with bottles in it cannot be deleted, as the server refuses it", () => {

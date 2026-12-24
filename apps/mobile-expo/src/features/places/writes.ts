@@ -79,6 +79,13 @@ export function moveFailure(error: unknown): "reload" | "uncertain" | "refused" 
   return "refused";
 }
 
+/**
+ * Whether a place's change was refused because the phone's picture of it is old: a bottle was put in the part that
+ * goes, the place was changed or deleted, or the name was taken meanwhile. Certain, nothing changed: the places are
+ * fetched again, so the screen shows why.
+ */
+export const placeIsStale = (error: unknown): boolean => moveFailure(error) === "reload";
+
 /** Whether the spot was taken by another bottle meanwhile (the server's 409 for a move). */
 export const spotTakenMeanwhile = (error: unknown): boolean => knownOf(error) === "spotTaken";
 

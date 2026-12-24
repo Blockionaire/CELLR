@@ -8,6 +8,7 @@ import {
   createdAfterAll,
   mayHaveHappened,
   moveFailure,
+  placeIsStale,
   spotTakenMeanwhile,
 } from "./writes";
 
@@ -139,5 +140,17 @@ describe("what a failure means", () => {
         new ApiError("FORBIDDEN", "Only the household's owner can delete a place.", false),
       ),
     ).toBe(false);
+  });
+});
+
+describe("a place's change that was refused", () => {
+  it("shows the places as they are now when the phone's picture was old, and not after a lost answer", () => {
+    const part = "There are still bottles in the part you're removing. Move them first.";
+    expect(placeIsStale(new ApiError("CONFLICT", part, false))).toBe(true);
+    expect(placeIsStale(new ApiError("NOT_FOUND", "We couldn't find that place.", false))).toBe(
+      true,
+    );
+    expect(placeIsStale(offline())).toBe(false);
+    expect(placeIsStale(new ApiError("VALIDATION", "", false))).toBe(false);
   });
 });

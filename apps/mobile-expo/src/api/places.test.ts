@@ -2,7 +2,7 @@ import { BottleActionSchema, CreateStorageSchema, UpdateStorageSchema } from "@c
 import { describe, expect, it, vi } from "vitest";
 import type { ApiClient } from "./client";
 import { createApiClient } from "./client";
-import { createPlace, deletePlace, moveBottleTo, NO_PLACE, renamePlace } from "./places";
+import { createPlace, deletePlace, moveBottleTo, NO_PLACE, updatePlace } from "./places";
 
 const PLACE_ID = "33333333-3333-4333-8333-333333333333";
 
@@ -22,13 +22,16 @@ describe("the place calls", () => {
     expect(CreateStorageSchema.safeParse(place).success).toBe(true);
   });
 
-  it("rename with PATCH /storage/:id and the name alone, never a size, kind or If-Match", async () => {
+  it("change a place with PATCH /storage/:id and only what changes, without an If-Match", async () => {
     const r = recordingApi();
-    await renamePlace(r.api, "place/1", "Garage");
-    const [path, body] = r.patch.mock.calls[0] as unknown as [string, unknown];
-    expect(path).toBe("/storage/place%2F1");
-    expect(body).toEqual({ label: "Garage" });
-    expect(UpdateStorageSchema.safeParse(body).success).toBe(true);
+    await updatePlace(r.api, "place/1", { label: "Garage" });
+    await updatePlace(r.api, "place/1", { kind: "cabinet", rows: 4 });
+    const sent = r.patch.mock.calls as unknown as [string, unknown, unknown][];
+    expect(sent).toEqual([
+      ["/storage/place%2F1", { label: "Garage" }, undefined],
+      ["/storage/place%2F1", { kind: "cabinet", rows: 4 }, undefined],
+    ]);
+    for (const [, body] of sent) expect(UpdateStorageSchema.safeParse(body).success).toBe(true);
   });
 
   it("delete with DELETE /storage/:id", async () => {
