@@ -8,7 +8,7 @@ const mark = (over: Partial<ImportMark> = {}): ImportMark => ({
   ...A,
   file: "file-1",
   at: 1_000,
-  settles: 2_000,
+  busyFor: 1_000,
   state: "sent",
   ...over,
 });
@@ -44,6 +44,13 @@ describe("which backups this phone sent", () => {
     const files = (await marks.of(A)).map((m) => m.file);
     expect(files).toHaveLength(10);
     expect(files).not.toContain("file-1");
+  });
+
+  it("a clock set back does not push out the one just sent", async () => {
+    const marks = createImportMarks({ storage: fakeStorage(), key });
+    for (let i = 0; i < 10; i += 1) await marks.put(mark({ file: `file-${i}`, at: 5_000 + i }));
+    await marks.put(mark({ file: "now", at: 1 }));
+    expect((await marks.of(A)).map((m) => m.file)).toContain("now");
   });
 
   it("a wipe clears what was being written before it, in the Keychain too", async () => {
@@ -104,11 +111,74 @@ describe("which backups this phone sent", () => {
     await createImportMarks({ storage, key }).put(mark());
     expect(Object.keys(JSON.parse(storage.items.get(key)!)[0]).sort()).toEqual([
       "at",
+      "busyFor",
       "file",
       "householdId",
-      "settles",
       "state",
       "userId",
     ]);
+  });
+});
+
+describe("how long the server may still be busy with one", () => {
+  /** A launch at this time on the phone's clock; each launch counts its own running time from somewhere else. */
+  const launchAt = (storage: ReturnType<typeof fakeStorage>, at: number, running = 7) => {
+    const clock = { now: at, running };
+    const clocks = { now: () => clock.now, running: () => clock.running };
+    return { clock, marks: createImportMarks({ storage, key }, clocks) };
+  };
+  const SENT = 1_000_000;
+
+  it("runs on in the next launch, and only for the one that was sent", async () => {
+    const storage = fakeStorage();
+    const first = launchAt(storage, SENT);
+    await first.marks.put(mark({ at: SENT, busyFor: 100 }));
+    expect(await first.marks.busy(A)).toBe(true);
+    expect(await first.marks.busy({ ...A, householdId: "house-2" })).toBe(false);
+
+    const next = launchAt(storage, SENT + 60, 5_000);
+    expect(await next.marks.busy(A)).toBe(true);
+    next.clock.running += 39;
+    expect(await next.marks.busy(A)).toBe(true);
+    next.clock.running += 1;
+    expect(await next.marks.busy(A)).toBe(false);
+    expect(await launchAt(storage, SENT + 100).marks.busy(A)).toBe(false);
+
+    await first.marks.put(mark({ at: SENT, busyFor: 100, state: "done" }));
+    expect(await first.marks.busy(A)).toBe(false);
+  });
+
+  it.each([
+    ["forward", 86_400_000],
+    ["back", -86_400_000],
+  ])("the phone's clock set %s while the app is open changes nothing", async (_, jump) => {
+    const { clock, marks } = launchAt(fakeStorage(), SENT);
+    await marks.put(mark({ at: SENT, busyFor: 100 }));
+    clock.now += jump;
+    expect(await marks.busy(A)).toBe(true);
+    clock.running += 99;
+    expect(await marks.busy(A)).toBe(true);
+    clock.running += 1;
+    expect(await marks.busy(A)).toBe(false);
+  });
+
+  it("a clock that stands before the mark in the next launch says nothing: the whole time again, not for ever", async () => {
+    const storage = fakeStorage();
+    await launchAt(storage, SENT).marks.put(mark({ at: SENT, busyFor: 100 }));
+    const next = launchAt(storage, SENT - 86_400_000);
+    expect(await next.marks.busy(A)).toBe(true);
+    next.clock.running += 99;
+    expect(await next.marks.busy(A)).toBe(true);
+    next.clock.running += 1;
+    expect(await next.marks.busy(A)).toBe(false);
+    expect(await next.marks.of(A)).toHaveLength(1); // still a reason to ask
+  });
+
+  it("a clock set far ahead before the next launch ends the wait, never the question", async () => {
+    const storage = fakeStorage();
+    await launchAt(storage, SENT).marks.put(mark({ at: SENT, busyFor: 100 }));
+    const next = launchAt(storage, SENT + 86_400_000);
+    expect(await next.marks.busy(A)).toBe(false);
+    expect(await next.marks.of(A)).toMatchObject([{ state: "sent" }]);
   });
 });

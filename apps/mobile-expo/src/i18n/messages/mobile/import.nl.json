@@ -9,7 +9,7 @@
   "chooseHint": "Opent de bestanden op je iPhone. Er wordt nog niets toegevoegd.",
   "into": "Alles gaat naar {household}.",
   "confirmHint": "Voegt alles toe aan {household}",
-  "sending": "Je kelder wordt overgehaald. Dat kan een minuut duren; houd {app} open.",
+  "sending": "Je kelder wordt overgehaald. Dat kan een paar minuten duren; houd {app} open.",
   "readOnly": "Je kunt de kelder van dit huishouden bekijken, maar er niets aan toevoegen. Vraag het de eigenaar, of kies een ander huishouden in Profiel.",
   "unreadable": "Dat bestand ging niet open. Kijk in de app Bestanden of het er staat en gedownload is, en kies het opnieuw.",
   "pickerFailed": "Je iPhone kon dat bestand niet doorgeven. Kijk in de app Bestanden of het er staat en gedownload is, en kies het opnieuw.",
@@ -17,7 +17,7 @@
   "fileTooBig": "Dat bestand is te groot om op deze iPhone te lezen. Op een computer kan de website van {app} het overhalen.",
   "changed": "Je kelder veranderde terwijl je dit las, dus er is niets verstuurd. Kijk wat er nu staat.",
   "sentBefore": "Ditzelfde bestand blijkt al eerder vanaf deze iPhone verstuurd, dus er is nu niets verstuurd. Lees eerst wat we ervan weten.",
-  "underWay": "Een eerdere poging is misschien nog onderweg. Wacht een minuut en probeer het dan opnieuw.",
+  "underWay": "Een eerdere poging is misschien nog onderweg. Wacht drie minuten en probeer het dan opnieuw.",
   "nothingArrived": "We hebben gekeken: er was niets overgekomen. Je kunt het opnieuw proberen.",
   "onlyPlaces": "We hebben gekeken: er kwam geen fles over, maar wel {count, plural, one {# nieuwe plek} other {# nieuwe plekken}}. Verwijder eerst wat leeg is bij Plekken, anders heb je {count, plural, one {die} other {ze}} straks twee keer.",
   "tastingsSkipped": "Je beoordelingen en notities konden deze keer niet bewaard worden. Al het andere is overgekomen.",
@@ -41,9 +41,9 @@
     "checking": "Kijken in je kelder…"
   },
   "look": {
-    "wait": "Nog niet alles staat er, maar het is misschien nog onderweg. Kijk over een minuut opnieuw.",
-    "waitOpened": "De geopende flessen in dit bestand zijn misschien nog onderweg. Kijk over een minuut opnieuw.",
-    "almost": "Je flessen staan er. We weten nog niet zeker of alles klaar is, dus kijk over een minuut opnieuw.",
+    "wait": "Nog niet alles staat er, maar het is misschien nog onderweg. Kijk over twee minuten opnieuw.",
+    "waitOpened": "De geopende flessen in dit bestand zijn misschien nog onderweg. Kijk over twee minuten opnieuw.",
+    "almost": "Je flessen staan er. We weten nog niet zeker of alles klaar is, dus kijk over twee minuten opnieuw.",
     "unfinished": "Je flessen zijn overgekomen, maar het stopte halverwege: {count, plural, one {# fles die je al had geopend staat} other {# flessen die je al had geopend staan}} in je kelder alsof ze nog vol zijn, en er kunnen beoordelingen ontbreken. Haal het bestand niet opnieuw over. Kijk eerst in je kelder, en laat het ons weten met Feedback geven in Profiel als je hulp nodig hebt.",
     "partly": "{got} van de {count} flessen zijn overgekomen. Haal je het bestand opnieuw over, dan staan die er twee keer. Kijk eerst in je kelder, en laat het ons weten met Feedback geven in Profiel als je hulp nodig hebt.",
     "cannotTell": "In dit bestand staan geen flessen in de kelder, alleen geopende, dus we kunnen het niet zien. Kijk bij Geschiedenis: staan ze daar, dan is het gelukt."

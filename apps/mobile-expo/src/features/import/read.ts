@@ -6,6 +6,12 @@
  * piece by piece, and the photos' text is dropped while it passes: what is kept is the backup without its photos, and
  * at no moment more than that and one piece.
  *
+ * Between two pieces the screen gets its turn (`pause`): reading and going through one are work of the same thread that
+ * draws, so a large file would otherwise hold everything still until it is done.
+ *
+ * Bytes that are no text inside a photo's string pass unseen, as nobody reads them: such a backup comes over without a
+ * word about it. Everywhere else they become `�` (`utf8Text`).
+ *
  * Not proven here: how long a real iPhone takes over a file at the limit, and its memory while doing so (README, the
  * device test).
  */
@@ -111,12 +117,22 @@ export function utf8Text(bytes: Uint8Array): string {
   return parts.join("");
 }
 
+/** Lets everything else that waits for the thread go first: a drawn frame, a tap. */
+const nextTurn = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+
 /** The file's text without its photos. Rejects when the file cannot be read; the source is always closed. */
 export async function readWithoutPhotos(
   source: ByteSource,
-  limits: { maxFile: number; maxKept?: number; piece?: number },
+  options: {
+    maxFile: number;
+    maxKept?: number;
+    piece?: number;
+    /** Waited for after every piece. */
+    pause?: () => Promise<void>;
+  },
 ): Promise<ReadText> {
-  const { maxFile, maxKept = MAX_KEPT_BYTES, piece: size = PIECE_BYTES } = limits;
+  const { maxFile, maxKept = MAX_KEPT_BYTES, piece: size = PIECE_BYTES } = options;
+  const { pause = nextTurn } = options;
   let kept = new Uint8Array(64 * 1024);
   let length = 0;
   const pass = createPhotoFilter((bytes) => {
@@ -142,6 +158,7 @@ export async function readWithoutPhotos(
       if (read > maxFile) return { ok: false, tooBig: "file" };
       pass(piece);
       if (length > maxKept) return { ok: false, tooBig: "kept" };
+      await pause();
     }
   } finally {
     source.close();

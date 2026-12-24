@@ -11,8 +11,8 @@ import type {
   UpdateProfile,
 } from "@cellr/domain";
 import { track } from "@/lib/analytics";
-import { CLIENT_PERSON_HEADER, type ErrorCode } from "@cellr/domain";
-import { api, ApiError, clientHeaders, noticeOtherPerson } from "@/lib/api";
+import { CLIENT_PERSON_HEADER } from "@cellr/domain";
+import { api, ApiError, clientHeaders, failureOf, noticeOtherPerson } from "@/lib/api";
 
 export const meKey = ["me"] as const;
 export const householdKey = (id: string) => ["household", id] as const;
@@ -145,14 +145,7 @@ export function useExportData() {
         throw new ApiError("NETWORK", "", true);
       }
       if (!response.ok) {
-        const json = (await response.json().catch(() => null)) as {
-          error?: { code?: ErrorCode; message?: string; retryable?: boolean };
-        } | null;
-        const failure = new ApiError(
-          json?.error?.code ?? "INTERNAL",
-          json?.error?.message ?? "",
-          false,
-        );
+        const failure = failureOf(response.status, await response.json().catch(() => null));
         noticeOtherPerson(failure, headers[CLIENT_PERSON_HEADER]);
         throw failure;
       }
@@ -190,14 +183,7 @@ export const useDeleteAccount = () =>
       });
       // the account is gone: so is an unfinished Bulk Scan batch kept on this device
       if (response.ok) return forgetDeviceBatches();
-      const json = (await response.json().catch(() => null)) as {
-        error?: { code?: ErrorCode; message?: string };
-      } | null;
-      const failure = new ApiError(
-        json?.error?.code ?? "INTERNAL",
-        json?.error?.message ?? "",
-        false,
-      );
+      const failure = failureOf(response.status, await response.json().catch(() => null));
       noticeOtherPerson(failure, headers[CLIENT_PERSON_HEADER]);
       throw failure;
     },

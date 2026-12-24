@@ -10,6 +10,12 @@ import type { SecureStorage } from "../../auth/token-store";
  * It also holds that a backup is being read right now: iOS ends an app that takes too much memory without a word, and
  * the next launch can then say what happened (`interrupted`).
  *
+ * TWO CLOCKS. The phone's own can be set, or jump, at any moment; how long this launch has been running cannot. So how
+ * long the server may still be busy (`busyFor`) is counted on the latter for as long as the app lives, and the phone's
+ * clock is only asked how much of it is left when a mark comes from an earlier launch. A clock that then stands before
+ * the mark says nothing: the whole time is waited again. One set far ahead meanwhile cannot be told from time that
+ * went by: it ends the wait too early, but the mark stays, and with it the question before anything is sent.
+ *
  * Only ever a reason to ask first: when the item cannot be read or written, the comparison with the cellar is what is
  * left, and nothing is stopped or lost by it.
  */
@@ -18,10 +24,10 @@ export interface ImportMark {
   householdId: string;
   /** overlap.ts, `fingerprint`. */
   file: string;
-  /** When it was sent (epoch milliseconds). */
+  /** When this was last known: sent, given up on, or answered (epoch milliseconds). */
   at: number;
-  /** When the server can no longer be working on it, whatever became of it (flow.ts, SETTLE_MS). */
-  settles: number;
+  /** For how long after `at` the server may still be working on it, whatever became of it (flow.ts, SETTLE_MS). */
+  busyFor: number;
   /** `sent`: on its way, or no answer came. `done`: the server said it is in. */
   state: "sent" | "done";
 }
@@ -31,6 +37,8 @@ export type MarkOwner = Pick<ImportMark, "userId" | "householdId">;
 export interface ImportMarks {
   /** Those of this person and household, newest first. Never rejects. */
   of(owner: MarkOwner): Promise<readonly ImportMark[]>;
+  /** Whether the server may still be working on one of them whose answer never came. Never rejects. */
+  busy(owner: MarkOwner): Promise<boolean>;
   /** Keeps it, in the place of an earlier one of the same file. Never rejects. */
   put(mark: ImportMark): Promise<void>;
   /** That file was certainly not brought over. Never rejects. */
@@ -68,15 +76,34 @@ const isKept = (value: unknown): value is Kept => {
     typeof m.at === "number" &&
     (m.state === "reading" ||
       (typeof m.file === "string" &&
-        typeof m.settles === "number" &&
+        typeof m.busyFor === "number" &&
         (m.state === "sent" || m.state === "done")))
   );
 };
 
-export function createImportMarks(persist: { storage: SecureStorage; key: string }): ImportMarks {
+export interface Clocks {
+  /** The phone's clock (epoch milliseconds): the only one that means something in the next launch. */
+  now: () => number;
+  /** Milliseconds since some moment in this launch: never set, never back. */
+  running: () => number;
+}
+
+export const CLOCKS: Clocks = { now: () => Date.now(), running: () => performance.now() };
+
+export function createImportMarks(
+  persist: { storage: SecureStorage; key: string },
+  { now, running }: Clocks = CLOCKS,
+): ImportMarks {
   const { storage, key } = persist;
   /** Null: not read yet in this launch. */
   let marks: Kept[] | null = null;
+  /** Until when, on this launch's own clock, the server may be busy with each: noted when it is kept or first read. */
+  const busyUntil = new WeakMap<ImportMark, number>();
+  const note = (mark: ImportMark) => {
+    const since = now() - mark.at;
+    const left = since < 0 ? mark.busyFor : Math.max(0, mark.busyFor - since);
+    busyUntil.set(mark, running() + left);
+  };
   /** The readings begun in this launch: those did not end with an earlier one. */
   const reading = new Set<string>();
   /** One at a time, in the order asked, so a wipe clears what was written before it. */
@@ -92,6 +119,7 @@ export function createImportMarks(persist: { storage: SecureStorage; key: string
       const text = await storage.getItem(key);
       const read: unknown = text ? JSON.parse(text) : [];
       marks = Array.isArray(read) ? read.filter(isKept) : [];
+      marks.filter(isSent).forEach(note);
     } catch {
       return []; // not remembered as empty: read again the next time
     }
@@ -125,13 +153,24 @@ export function createImportMarks(persist: { storage: SecureStorage; key: string
           .filter((m) => same(m, owner))
           .sort((a, b) => b.at - a.at),
       ),
-    put: (mark) =>
-      inTurn(async () => {
+    busy: (owner) =>
+      inTurn(async () =>
+        (await load())
+          .filter(isSent)
+          .some(
+            (m) =>
+              same(m, owner) && m.state === "sent" && running() < (busyUntil.get(m) ?? Infinity),
+          ),
+      ),
+    put: (mark) => {
+      note(mark); // now, not when its turn comes
+      return inTurn(async () => {
         const others = (await load()).filter(
           (m) => !(isSent(m) && same(m, mark) && m.file === mark.file),
         );
-        await save([mark, ...others].sort((a, b) => b.at - a.at).slice(0, MAX_MARKS));
-      }),
+        await save([mark, ...others].slice(0, MAX_MARKS)); // by turn, not by a clock that can be set back
+      });
+    },
     remove: (owner, file) =>
       inTurn(async () => {
         const all = await load();
@@ -143,7 +182,7 @@ export function createImportMarks(persist: { storage: SecureStorage; key: string
         reading.add(nameOf(owner));
         const others = (await load()).filter((m) => isSent(m) || !same(m, owner));
         const { userId, householdId } = owner;
-        await save([{ userId, householdId, state: "reading", at: Date.now() }, ...others]);
+        await save([{ userId, householdId, state: "reading", at: now() }, ...others]);
       }),
     doneReading: (owner) =>
       inTurn(async () => {

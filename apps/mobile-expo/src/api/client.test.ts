@@ -4,7 +4,7 @@ import { ENVIRONMENTS } from "../config/env";
 import { createSessionManager } from "../auth/session";
 import { createTokenStore } from "../auth/token-store";
 import { RenewalError, SessionEndedError, SignedOutError, type TokenSet } from "../auth/tokens";
-import { deferred, fakeStorage, jsonResponse, settle, tokens } from "../test/fakes";
+import { deferred, fakeStorage, jsonResponse, platformAnswer, settle, tokens } from "../test/fakes";
 import {
   ApiError,
   createApiClient,
@@ -15,6 +15,7 @@ import {
   type Fetch,
 } from "./client";
 import { encodeMultipart } from "./multipart";
+import { mayHaveHappened } from "./write-runner";
 
 const BASE = "http://192.168.1.20:3000";
 
@@ -107,6 +108,41 @@ describe("a call to /api/v1", () => {
     await expect(
       createApiClient({ baseUrl: BASE, session: fakeSession(), fetch }).get("/me"),
     ).rejects.toMatchObject({ code: "INTERNAL", retryable: true, status: 503 });
+  });
+
+  it.each([404, 413, 429, 500, 502, 504])(
+    "the hosting platform's own %i has our shape, not our words: it may have happened, and is not shown",
+    async (status) => {
+      const session = fakeSession();
+      const fetch = vi.fn(async () => platformAnswer(status, { "retry-after": "30" }));
+      const client = createApiClient({ baseUrl: BASE, session, fetch });
+      for (const call of [client.post("/cellar", {}), client.delete("/me")]) {
+        const error = await call.catch((e: unknown) => e);
+        expect(error).toMatchObject({
+          code: "INTERNAL",
+          serverMessage: null,
+          retryable: status >= 500,
+          retryAfterSeconds: 30,
+          status,
+        });
+        expect(mayHaveHappened(error)).toBe(true);
+        expect(String(error)).not.toContain("platform");
+      }
+      expect(fetch).toHaveBeenCalledTimes(2); // each sent once
+    },
+  );
+
+  it("a server error of ours keeps its code and sentence; a refusal's code on a 502 is not ours", async () => {
+    const answers = [
+      jsonResponse(503, { error: { code: "AI_UNAVAILABLE", message: "Later.", retryable: true } }),
+      jsonResponse(502, { error: { code: "NOT_FOUND", message: "Upstream not found." } }),
+    ];
+    const fetch = vi.fn(async () => answers.shift()!);
+    const client = createApiClient({ baseUrl: BASE, session: fakeSession(), fetch });
+    const ours = await client.post("/insights", {}).catch((e: unknown) => e);
+    expect(ours).toMatchObject({ code: "AI_UNAVAILABLE", serverMessage: "Later.", status: 503 });
+    const theirs = await client.post("/insights", {}).catch((e: unknown) => e);
+    expect(theirs).toMatchObject({ code: "INTERNAL", serverMessage: null, status: 502 });
   });
 
   it("answers nothing for a 204", async () => {
