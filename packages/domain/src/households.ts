@@ -8,6 +8,39 @@ export const CurrencySchema = z
   .string()
   .regex(/^[A-Z]{3}$/, "Use a 3-letter currency code, like EUR.");
 
+/**
+ * The currencies a household is offered, on the web's Profile and in the app: every currency of the EU and the EEA,
+ * and a few more. The server takes any 3-letter code (`CurrencySchema`); a household that has another keeps it.
+ */
+export const HOUSEHOLD_CURRENCIES = [
+  "EUR",
+  "USD",
+  "GBP",
+  "CHF",
+  "SEK",
+  "NOK",
+  "DKK",
+  "ISK",
+  "PLN",
+  "CZK",
+  "HUF",
+  "RON",
+  "CAD",
+  "AUD",
+  "NZD",
+  "ZAR",
+  "JPY",
+] as const;
+
+/**
+ * The currency a new household starts with: the device's own (its region's) when it is one of
+ * `HOUSEHOLD_CURRENCIES`, otherwise EUR.
+ */
+export function startingCurrency(device: string | null | undefined): string {
+  const code = device?.trim().toUpperCase() ?? "";
+  return (HOUSEHOLD_CURRENCIES as readonly string[]).includes(code) ? code : "EUR";
+}
+
 export const HouseholdNameSchema = z.string().trim().min(1, "Give your household a name.").max(80);
 
 export const CreateHouseholdSchema = z.object({
