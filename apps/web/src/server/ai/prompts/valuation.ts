@@ -1,4 +1,5 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import { RawValuationSchema, type RawValuation } from "@cellr/domain";
 
 export const VALUATION_VERSION = "wine_valuation@v3";
@@ -50,15 +51,42 @@ export const marketOf = (currency: string, language: "English" | "Dutch"): strin
       : "euro area"
     : (MARKETS[currency] ?? null);
 
-export function valuationUserMessage(facts: {
+/** What a lookup is about. */
+export interface ValuationFacts {
   producer: string;
   wine: string;
   year: number | null;
   region: string | null;
   country: string | null;
   currency: string;
-  language: "English" | "Dutch";
-}): string {
+}
+
+/**
+ * A fingerprint of the question: the wine as it is asked about, and this version of the search. An answer "no price" is
+ * only about this question, so a corrected wine, another currency or a better search may be asked at once. RAISE
+ * VALUATION_VERSION with every change that can find more, also one of the check (`checkValuation`).
+ *
+ * The language is left out on purpose: two members who read CELLR in different languages would otherwise pay in turns
+ * for the same wine.
+ */
+export const valuationQuestion = (facts: ValuationFacts): string =>
+  createHash("sha256")
+    .update(
+      JSON.stringify([
+        VALUATION_VERSION,
+        facts.producer,
+        facts.wine,
+        facts.year,
+        facts.region,
+        facts.country,
+        facts.currency,
+      ]),
+    )
+    .digest("hex");
+
+export function valuationUserMessage(
+  facts: ValuationFacts & { language: "English" | "Dutch" },
+): string {
   const market = marketOf(facts.currency, facts.language);
   return [
     `Language: ${facts.language}`,

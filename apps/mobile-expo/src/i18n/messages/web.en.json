@@ -879,7 +879,10 @@
     "research": "Look it up again",
     "researchHint": "This profile was written without its web search (the search did not go through). It can try once more.",
     "valueSourcesNote": "Prices as the AI read them on these pages; check the shop for the details.",
-    "valueSizeUnknown": "bottle size not stated"
+    "valueSizeUnknown": "bottle size not stated",
+    "valueMissed": "Looked up on {day}: no price with a trustworthy source was found.",
+    "valueOtherVintages": "Other vintages: about {price}",
+    "valueOtherVintagesNote": "Seen for {years}. Only an indication: it is not this wine's value and counts in no total."
   },
   "insightsPage": {
     "title": "Insights",

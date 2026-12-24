@@ -554,6 +554,13 @@ export function mergeInsight(stored: InsightOutput, fresh: InsightOutput): Insig
 /** A new value may be looked up at most this often per vintage: prices move slowly, and a lookup costs money. */
 export const VALUATION_INTERVAL_DAYS = 30;
 
+/**
+ * After a lookup that found no price, the next one (which costs as much) waits this long. Shops' stock and what a
+ * search finds change over weeks: a week later the answer is mostly the same "no", and a month is long for someone who
+ * has no price at all yet. A lookup that failed (a timeout, the AI away) has no answer and no wait.
+ */
+export const PRICE_MISS_WAIT_DAYS = 14;
+
 /** What the AI read on the pages it found. A range of its own, which older answers have, is not read. */
 export const RawValuationSchema = z.object({
   basis: z.string(),
@@ -603,6 +610,16 @@ export interface OtherVintages {
   fromYear: number;
   toYear: number;
   sources: ValuationSource[];
+}
+
+/** "2018–2020", or "2019" when there is one. */
+export const yearsText = ({ fromYear, toYear }: Pick<OtherVintages, "fromYear" | "toYear">) =>
+  fromYear === toYear ? String(fromYear) : `${fromYear}–${toYear}`;
+
+/** The latest lookup, when it found no price: when that was, and what other vintages cost if it saw that. */
+export interface PriceMiss {
+  lookedUpAt: string;
+  otherVintages: OtherVintages | null;
 }
 
 /**
@@ -785,10 +802,21 @@ export function checkValuation(
   });
 }
 
-/** When a new value may be looked up again (ISO), or null when that may happen now. */
-export function nextValuationAt(lastValuedAt: string | null, now: Date): string | null {
-  if (lastValuedAt === null) return null;
-  const next = Date.parse(lastValuedAt) + VALUATION_INTERVAL_DAYS * 86_400_000;
+/**
+ * When a new value may be looked up again (ISO), or null when that may happen now: a month after the last value, and
+ * PRICE_MISS_WAIT_DAYS after a lookup that found none, whichever is later.
+ */
+export function nextValuationAt(
+  lastValuedAt: string | null,
+  now: Date,
+  missedAt: string | null = null,
+): string | null {
+  const after = (at: string | null, days: number) =>
+    at === null ? 0 : Date.parse(at) + days * 86_400_000;
+  const next = Math.max(
+    after(lastValuedAt, VALUATION_INTERVAL_DAYS),
+    after(missedAt, PRICE_MISS_WAIT_DAYS),
+  );
   return next > now.getTime() ? new Date(next).toISOString() : null;
 }
 
@@ -810,6 +838,10 @@ export interface VintageInsightView {
   valueHistory: Array<{ cents: number; valuedAt: string }>;
   /** When a new value may be looked up (ISO); null when that may happen now. */
   nextValuationAt: string | null;
+  /**
+   * The latest lookup, when it found no price for the wine as it is now. Absent from a server of before this existed.
+   */
+  priceMiss?: PriceMiss | null;
 }
 
 export const SaveMyValueSchema = z.object({

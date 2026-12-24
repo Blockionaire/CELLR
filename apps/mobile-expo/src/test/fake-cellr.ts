@@ -151,7 +151,10 @@ export interface FakeHousehold {
   ratings?: WineRatingsData;
   /** What is stored of a vintage's profile and value (nothing: `NO_INSIGHT`). */
   insights: Map<string, Partial<VintageInsightView>>;
-  /** What the AI would answer when it is asked; null: nothing useful (a 404 for a value). */
+  /**
+   * What the AI would answer when it is asked; null: nothing useful (a 404 for a value). With a `priceMiss` that no price
+   * was found is also kept, as the server does since 0090.
+   */
   ai: (kind: "profile" | "value") => Partial<VintageInsightView> | null;
   wishes: Omit<WishlistItem, "inCellar">[];
 }
@@ -818,7 +821,8 @@ export function fakeCellr() {
         if (kind === "value" && stored.nextValuationAt) return error(409, "CONFLICT");
         aiCalls.push(`${kind} ${vintageId}`);
         const answer = h.ai(kind);
-        return answer
+        if (answer?.priceMiss) keep(answer);
+        return answer && !answer.priceMiss
           ? keep(answer)
           : value
             ? error(404, "NOT_FOUND", "No price with a trustworthy source was found.")

@@ -997,6 +997,57 @@ minutes; then the next one takes it over. Nothing has to be cleaned by hand.
 With `canceling statement due to lock timeout` `households` or `wine_vintages` was busy: 0087's only locks on existing
 tables are on those two, for the foreign keys of the new table. Rerun at a quieter moment.
 
+## 2i. Release 0090 (what a price lookup without a price leaves behind): in any order with the app
+
+One pull request ("feat/price-lookup-misses") with one file, `20270109000090_price_lookup_outcomes.sql`, applied with the
+owner's go. It only adds: `public.valuation_misses` (a household's last lookup of a vintage found no price: when, a
+fingerprint of what was asked, and what other vintages cost with their pages), `private.price_lookup_counts` (counts per
+day, without a wine, a person or a household), and two functions for the service role only (`record_valuation_miss`,
+`count_price_lookup`). No existing table, function or right changes.
+
+**The order is free.** Without 0090 the new server works as before it: a lookup that finds no price is told, not kept, and
+may be tried again at once; nothing is counted. The server that is live today ignores what 0090 adds. 0090 itself needs
+0087 (it uses that step's check of the person and the vintage). **A database that fails is something else than a missing
+step:** then no lookup is started. The claim of 0087, the person's hourly allowance and the platform's budget hold in
+every case.
+
+**Version order.** `db push` refuses a version older than the newest applied one. 0088 and 0089 are numbers of other open
+work; 0090 needs neither. Once 0090 is applied, whichever of them is not applied yet must be renumbered above
+`20270109000090` before it ships. The owner decides which goes first.
+
+**Before you start.** The pull request is approved; a recent production backup is checked (`BACKUP-RECOVERY.md`). On each
+target `pnpm exec supabase migration list --linked` shows `20270106000087` (0087) as the last version applied remotely, or
+0088 or 0089 when the owner let those go first. **Anything else: stop**, and compare with §5.
+
+**Apply it, staging first, then production,** as in §2: `migration list`, `db push --linked --dry-run --skip-vault`
+(exactly `20270109000090_price_lookup_outcomes.sql`), `db push --linked --skip-vault`, then `migration list` again and
+`pnpm db:types:check`. Then, read-only:
+
+```sql
+select p.proname,
+       has_function_privilege('service_role', p.oid, 'execute')  as server,
+       has_function_privilege('authenticated', p.oid, 'execute') as signed_in,
+       has_function_privilege('anon', p.oid, 'execute')          as visitor
+from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+where n.nspname = 'public' and p.proname in ('record_valuation_miss', 'count_price_lookup');
+-- two rows, each t, f, f
+
+select has_table_privilege('authenticated', 'public.valuation_misses', 'select')         as member_reads,  -- t (RLS: own)
+       has_table_privilege('authenticated', 'public.valuation_misses', 'insert')         as member_writes, -- f
+       has_table_privilege('anon', 'public.valuation_misses', 'select')                  as visitor_reads, -- f
+       has_table_privilege('service_role', 'private.price_lookup_counts', 'select')      as server_counts; -- f
+```
+
+**A wine that must be looked up again before its two weeks are over:** correct the wine if it was wrong; that is another
+question and may be asked at once. A better search raises `VALUATION_VERSION` in the server, which ends every wait.
+
+**Rolling back: the app only.** The server from before ignores both tables. Removing them is a later forward migration, once
+no deployment uses them. Emptying `valuation_misses` is harmless (every wait ends), but each new try is paid for.
+
+**If it aborts.** `db push` applies the file with its history row in one transaction: nothing of 0090 is applied. With
+`canceling statement due to lock timeout` `households` or `wine_vintages` was busy (the foreign keys of the new table).
+Rerun at a quieter moment.
+
 ## 3. Production inventory (verified read-only, 2026-11-02; re-verified 2026-11-17 and 2026-11-18)
 
 Production (the project listed as protected in `scripts/storage-backup/src/config.ts`) was built up to 0036 by pasting every migration into the

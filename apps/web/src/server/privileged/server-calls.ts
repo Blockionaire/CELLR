@@ -1,10 +1,16 @@
 import "server-only";
-import { type AiConsentPurpose, DomainError, type ValuationSource } from "@cellr/domain";
+import {
+  type AiConsentPurpose,
+  DomainError,
+  type OtherVintages,
+  type ValuationSource,
+} from "@cellr/domain";
 import type { RequestContext } from "@/server/context";
 import type { Database, Json } from "@/server/db/database.types";
 import { isMissingTable, mapDbError } from "@/server/db/errors";
 import { logError } from "@/server/log";
 import { createServiceClient } from "./client";
+import { isMissingFunction } from "./db-errors";
 
 type Fns = Database["public"]["Functions"];
 type ArgsOf<F extends keyof Fns> = Omit<Fns[F]["Args"], "p_actor">;
@@ -207,6 +213,27 @@ export function profileWrites(userId: string) {
         model,
       });
       if (error && isMissingTable(error)) return false;
+      if (error) throw mapDbError(error);
+      return true;
+    },
+
+    /**
+     * A lookup found no price (0090), in place of an earlier time. The database checks the person's membership and the
+     * vintage itself, in the same step. False before that database step.
+     */
+    async recordPriceMiss(
+      householdId: string,
+      vintageId: string,
+      miss: { question: string; otherVintages: OtherVintages | null },
+    ): Promise<boolean> {
+      const { error } = await writer().rpc("record_valuation_miss", {
+        p_household_id: householdId,
+        p_vintage_id: vintageId,
+        p_question: miss.question,
+        ...(miss.otherVintages ? { p_other_vintages: { ...miss.otherVintages } as Json } : {}),
+        p_actor: userId,
+      });
+      if (error && isMissingFunction(error)) return false;
       if (error) throw mapDbError(error);
       return true;
     },

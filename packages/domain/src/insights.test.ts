@@ -18,6 +18,8 @@ import {
   currentValueCents,
   daysUntil,
   reminderWhen,
+  yearsText,
+  type PriceMiss,
   type PriceMissReason,
   type RawInsight,
   type RawValuation,
@@ -454,6 +456,21 @@ describe("what a bottle is worth, with sources", () => {
     expect(nextValuationAt("2026-10-01T12:00:00Z", now)).toBe("2026-10-31T12:00:00.000Z");
     expect(nextValuationAt("2026-09-01T12:00:00Z", now)).toBeNull();
   });
+  it("names the years of other vintages", () => {
+    expect(yearsText({ fromYear: 2018, toYear: 2020 })).toBe("2018–2020");
+    expect(yearsText({ fromYear: 2019, toYear: 2019 })).toBe("2019");
+  });
+  it("two weeks after a lookup that found nothing; the later of the two waits counts", () => {
+    const now = new Date("2026-10-18T12:00:00Z");
+    expect(nextValuationAt(null, now, "2026-10-10T12:00:00Z")).toBe("2026-10-24T12:00:00.000Z");
+    expect(nextValuationAt(null, now, "2026-10-04T12:00:00Z")).toBeNull();
+    expect(nextValuationAt("2026-09-01T12:00:00Z", now, "2026-10-10T12:00:00Z")).toBe(
+      "2026-10-24T12:00:00.000Z",
+    );
+    expect(nextValuationAt("2026-10-01T12:00:00Z", now, "2026-08-01T12:00:00Z")).toBe(
+      "2026-10-31T12:00:00.000Z",
+    );
+  });
 });
 
 describe("current value", () => {
@@ -505,6 +522,16 @@ describe("current value", () => {
     })),
     ...over,
   });
+  const miss: PriceMiss = {
+    lookedUpAt: "2026-10-01",
+    otherVintages: {
+      cents: 1800,
+      currency: "EUR",
+      fromYear: 2018,
+      toYear: 2020,
+      sources: [{ name: "S", url: "https://one.example/p" }],
+    },
+  };
   it("says what the value rests on, in the same order of trust, and words it", () => {
     const market = from(["one.example", "two.example"]);
     const shop = from(["one.example"]);
@@ -520,7 +547,10 @@ describe("current value", () => {
       ],
       [page(view), "ai", { key: "valueRange", lowCents: 4000, highCents: 6000 }],
       [page({}), null, null],
+      // what other vintages cost is never this one's value
+      [page({ priceMiss: miss }), null, null],
     ];
+    expect(currentValueCents(page({ priceMiss: miss }))).toBeNull();
     for (const [shown, basis, words] of cases) {
       expect(valueBasisOf(shown)).toBe(basis);
       expect(valueWordsOf(shown)).toEqual(words);

@@ -107,6 +107,9 @@ async function profileInBackground(
       if (valued) {
         queryClient.setQueryData(["insight", vintageId], valued);
         onWritten();
+      } else {
+        // it may have been kept that there is no price: the page then says so, and from when it can be again
+        void queryClient.invalidateQueries({ queryKey: ["insight", vintageId] });
       }
     }
   } catch {

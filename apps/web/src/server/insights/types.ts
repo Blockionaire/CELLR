@@ -3,6 +3,8 @@ import type {
   BottleExtras,
   BottleExtrasView,
   InsightOutput,
+  OtherVintages,
+  PriceMiss,
   Reminder,
   Valuation,
 } from "@cellr/domain";
@@ -13,6 +15,9 @@ export interface InsightRow {
   generatedAt: string | null;
   myValueCents: number | null;
 }
+
+/** A lookup that found no price, with the fingerprint of what was asked (server/ai/prompts/valuation.ts). */
+export type StoredPriceMiss = PriceMiss & { question: string };
 
 /** Every method returns null when the database step for this feature has not been taken yet. */
 export interface InsightsRepository {
@@ -49,6 +54,17 @@ export interface InsightsRepository {
     vintageId: string,
     valuation: Omit<Valuation, "valuedAt">,
     model: string,
+  ): Promise<boolean>;
+  /**
+   * The latest lookup of a vintage that found no price, whatever was asked. Null: none, or the database step (0090) is
+   * not taken. Any other failure throws: without this answer nobody knows whether paying again is needed.
+   */
+  getPriceMiss(householdId: string, vintageId: string): Promise<StoredPriceMiss | null>;
+  /** Keeps that a lookup found no price just now, in place of an earlier one. False: the database step is not taken. */
+  savePriceMiss(
+    householdId: string,
+    vintageId: string,
+    miss: { question: string; otherVintages: OtherVintages | null },
   ): Promise<boolean>;
   /**
    * Every value looked up in the household, for the value of the cellar over time (null = not switched on), each in

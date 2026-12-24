@@ -94,6 +94,21 @@ const VALUE: Partial<VintageInsightView> = {
   nextValuationAt: "2027-01-19T10:00:00Z",
 };
 
+/** The server found no price and kept that. */
+const MISSED: Partial<VintageInsightView> = {
+  priceMiss: {
+    lookedUpAt: "2026-12-20T10:00:00Z",
+    otherVintages: {
+      cents: 1800,
+      currency: "EUR",
+      fromYear: 2020,
+      toYear: 2021,
+      sources: [{ name: "Shop", url: "https://shop.example/w" }],
+    },
+  },
+  nextValuationAt: "2027-01-03T10:00:00Z",
+};
+
 async function stack(kind: AskKind, options: { consent?: "given" | "none" } = {}) {
   const server = fakeCellr();
   const h = server.household("Household A", [WINE]);
@@ -367,6 +382,26 @@ describe("asking the AI about a wine", () => {
     expect(state).toMatchObject({ step: "failed", uncertain: false });
     expect((state as { error: ApiError }).error.code).toBe("NOT_FOUND");
     expect(s.sleep).not.toHaveBeenCalled();
+  });
+
+  it("no price, and the server kept that: the page shows it, from one request", async () => {
+    const s = await stack("value");
+    s.h.ai = () => MISSED;
+    expect(await s.ask.ask()).toEqual({ step: "done" });
+    expect(s.shown()).toMatchObject({ ...MISSED, valuation: null });
+    expect(s.server.aiCalls).toHaveLength(1);
+    // asked again by a page that does not know it yet: refused before anything is paid, and shown there too
+    expect(await s.ask.ask()).toEqual({ step: "done" });
+    expect(s.server.aiCalls).toHaveLength(1);
+  });
+
+  it("no price, but the answer was lost: what the server kept is found, and nothing is asked again", async () => {
+    const s = await stack("value");
+    s.line.cut = (method) => (method === "POST" ? cutOff() : null);
+    s.sleep.mockImplementation(async () => void s.h.insights.set(VINTAGE, MISSED));
+    expect(await s.ask.ask()).toEqual({ step: "done" });
+    expect(s.shown()?.priceMiss).toEqual(MISSED.priceMiss);
+    expect(s.server.aiCalls).toEqual([]);
   });
 
   it("a value someone else looked up meanwhile is shown instead of the refusal", async () => {

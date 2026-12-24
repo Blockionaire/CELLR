@@ -264,7 +264,10 @@ derived from their currency and language) and only pages the search provider rep
 (the exact page, not just the site); the price, vintage and bottle size are what the AI read on those pages, not
 independently checked. A page that does not state the bottle size counts and is marked so; another size or vintage
 never does. Without such a page nothing is kept. Each lookup is kept, so the cellar's value can be shown over time. A
-new lookup is possible at most once a month per wine (and about 30 per hour per person); one lookup costs roughly
+new lookup is possible at most once a month per wine (and about 30 per hour per person). With the step
+`20270109000090_price_lookup_outcomes.sql` a lookup that found no price is kept too: the page says when it was, shows what
+other vintages cost if a page said so (an indication with its pages, never a value or part of a total), and the next try is
+possible after two weeks, or at once when the wine is corrected. A lookup that failed has no wait. One lookup costs roughly
 3 cents and is held at most at 5: four web calls (searches and opened pages together), 700 tokens of answer, one attempt.
 How often it finds a price can be measured with `scripts/price-eval` (paid, only with the owner's approval). The first lookup happens by itself after a wine is added; the wine page has a button for the
 next one. Values from older wine profiles become the first entry of each history when the step is run.

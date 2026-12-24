@@ -1,6 +1,7 @@
 import "server-only";
 import {
   InsightOutputSchema,
+  type OtherVintages,
   type ValuationSource,
   type AcquiredHow,
   type BottleExtras,
@@ -37,6 +38,27 @@ function readSources(value: unknown): ValuationSource[] {
         ]
       : [];
   });
+}
+
+/** What other vintages cost, as stored; anything that is not whole, or has no page, is left out. */
+function readOtherVintages(value: unknown): OtherVintages | null {
+  const o = value as Partial<Record<keyof OtherVintages, unknown>> | null;
+  const whole = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n > 0;
+  const sources = readSources(o?.sources);
+  return o &&
+    whole(o.cents) &&
+    whole(o.fromYear) &&
+    whole(o.toYear) &&
+    typeof o.currency === "string" &&
+    sources.length > 0
+    ? {
+        cents: o.cents,
+        currency: o.currency,
+        fromYear: o.fromYear,
+        toYear: o.toYear,
+        sources,
+      }
+    : null;
 }
 
 /**
@@ -176,6 +198,28 @@ export function createInsightsRepository(db: Db, writes?: ProfileWrites): Insigh
 
     addValuation: (householdId, vintageId, v, model) =>
       server().addValuation(householdId, vintageId, v, model),
+
+    // A table of its own: what other vintages cost never comes near a value, a total or the history.
+    async getPriceMiss(householdId, vintageId) {
+      const { data, error } = await db
+        .from("valuation_misses")
+        .select("question, looked_up_at, other_vintages")
+        .eq("household_id", householdId)
+        .eq("vintage_id", vintageId)
+        .maybeSingle();
+      if (error && isMissingTable(error)) return null;
+      if (error) throw mapDbError(error);
+      return data
+        ? {
+            question: data.question,
+            lookedUpAt: data.looked_up_at,
+            otherVintages: readOtherVintages(data.other_vintages),
+          }
+        : null;
+    },
+
+    savePriceMiss: (householdId, vintageId, miss) =>
+      server().recordPriceMiss(householdId, vintageId, miss),
 
     allValuations,
 

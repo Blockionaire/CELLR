@@ -100,6 +100,33 @@ per search field used and one per Koopcheck. Deleting an account deletes its eve
   provider's invoice is the truth.
 - **New prices or models:** add a new `PRICING_VERSION` and entry; recorded rows are never repriced.
 
+## Price lookups: how they end
+
+`private.price_lookup_counts` (migration 0090) counts the paid price lookups per UTC day: how they ended (`outcome`), the
+first reason there was no value (`reason`), whether the wine has a vintage, and the web calls and pages added up. It names
+no wine, page, price, person or household, and nobody but the database's owner reads it. In the SQL Editor (it only reads):
+
+```sql
+select outcome, reason, vintage_given, sum(lookups) as lookups,
+       round(100.0 * sum(lookups) / sum(sum(lookups)) over (), 1) as percent,
+       round(1.0 * sum(searches) / sum(lookups), 1) as web_calls, round(1.0 * sum(sources) / sum(lookups), 1) as pages
+from private.price_lookup_counts
+where day > (now() at time zone 'utc')::date - 30
+group by 1, 2, 3 order by lookups desc;
+```
+
+| `outcome`        | Meaning                                                                                               |
+| ---------------- | ----------------------------------------------------------------------------------------------------- |
+| `value`          | A price for this wine and vintage (`reason` is `-`)                                                   |
+| `other_vintages` | None for this vintage, but one for others: shown as an indication, never as a value                   |
+| `none`           | No price that counts                                                                                  |
+| `failed`         | The call gave no answer: `reason` is how (`timeout`, `rate_limited`, …). The person may try again now |
+
+The reason is the check the best page of the answer failed: `no_source` (no page named), `not_opened` (the search did not
+find or open it), `other_wine`, `no_price`, `other_size`, `other_vintage`, `vintage_not_stated`, or `price_spread` (the
+prices were too far apart). Counting is done after the answer went out and never delays or fails a lookup, so a count can
+be missing: these are shares to compare, not the bill.
+
 ## Platform AI budget
 
 Optional server environment variables, plain dollars: `AI_BUDGET_DAILY_USD` and `AI_BUDGET_MONTHLY_USD`.

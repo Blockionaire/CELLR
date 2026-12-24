@@ -879,7 +879,10 @@
     "research": "Opnieuw opzoeken",
     "researchHint": "Dit profiel is geschreven zonder zoekactie op het web (die lukte niet). Het kan nog een keer proberen.",
     "valueSourcesNote": "Prijzen zoals de AI ze op deze pagina's las; kijk bij de winkel voor de details.",
-    "valueSizeUnknown": "flesformaat niet vermeld"
+    "valueSizeUnknown": "flesformaat niet vermeld",
+    "valueMissed": "Opgezocht op {day}: geen prijs met een betrouwbare bron gevonden.",
+    "valueOtherVintages": "Andere jaargangen: ongeveer {price}",
+    "valueOtherVintagesNote": "Gezien voor {years}. Alleen een indicatie: het is niet de waarde van deze wijn en telt in geen enkel totaal mee."
   },
   "insightsPage": {
     "title": "Inzichten",
