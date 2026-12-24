@@ -18,7 +18,6 @@ import {
   pickExistingWine,
   countryConflict,
   orderBottles,
-  planWijnkelderImport,
   rankWithTaste,
   summarizeScores,
   formatVintage,
@@ -72,7 +71,7 @@ import type {
 } from "./types";
 import { createHash, randomUUID } from "node:crypto";
 import { backupHash, type ImportOnce } from "./import-once";
-import { runImport, runImportOnce } from "./import-run";
+import { planWithinLimits, runImport, runImportOnce } from "./import-run";
 import type { BottleAddAnswer, BottleAddOnce } from "./repository";
 
 /** How many times a add retries when two people grab the same free spot at the same moment. */
@@ -1137,7 +1136,7 @@ export function createCellarService(
      * happen; otherwise it is written, as this person, into their household.
      */
     async importWijnkelder(input: ImportRequest): Promise<ImportOutcome> {
-      const plan = planWijnkelderImport(input.backup, { scoreScale: input.scoreScale });
+      const plan = planWithinLimits(input.backup, { scoreScale: input.scoreScale });
       const { report } = plan;
       const hash = importOnce ? backupHash(input.backup) : "";
       if (input.dryRun) {

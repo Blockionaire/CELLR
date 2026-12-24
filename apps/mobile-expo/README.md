@@ -744,8 +744,9 @@ the domain's own parser, on the web's route (`POST /api/v1/import/wijnkelder`).
   only partly, what is left out, the scale of the old scores. The app also says what the old app has and CELLR does not
   take: label photos, the wishlist, own drinking dates and values.
 - **Never twice without asking, with migration 0091 on the server** (the dry run's answer says so: `once`). The review
-  has a key that goes with every try of it. The server knows the file again, also when another member or the website
-  brought it over, and refuses it (409) until the person saw that import and ticked it. After a lost answer the app asks
+  has a key that goes with every try of it. The server knows the file again (by a fixed part of it, `wijnkelderFileText`
+  in the domain, so also from an older or newer build), also when another member or the website brought it over, and
+  refuses it (409) until the person saw that import and ticked it. After a lost answer the app asks
   what became of the key (`GET /import/wijnkelder?key=`): in, being written, or not in, and then it may be tried again
   at once: with the same key it never comes in twice. Nothing is kept on the phone.
 - **Without 0091** the server adds everything again for every import (register: R-IMP-1). So the app sends

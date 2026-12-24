@@ -121,6 +121,13 @@ describe("the hash of a backup", () => {
     expect(backupHash(slimWijnkelderBackup(file))).toBe(backupHash(file)); // what the clients send
     expect(backupHash(backup({ notities: [] }))).not.toBe(backupHash(file));
   });
+
+  // Kept with every import: a build that gives another hash no longer knows the files that came over before it.
+  it("is this one for this file, for good", () => {
+    expect(backupHash(backup())).toBe(
+      "fceaf5ec7acfd18f5ecaf21cf1477ca9b785476bb2a5e20a12b09434e02f3e87",
+    );
+  });
 });
 
 /** The parts of the repository an import touches, and a list of what was asked of it. */
@@ -226,6 +233,25 @@ describe("bringing a backup over once", () => {
     expect(shown).toMatchObject({ committed: false, once: { earlier: { key: K1 } } });
     await s.importWijnkelder(real({ idempotencyKey: K2, again: K1 }));
     expect(plans).toHaveLength(2);
+  });
+
+  it("a file that holds too much is refused in the review already, and before anything is looked up", async () => {
+    const { repo, asked } = cellar();
+    const { once, plans } = memory();
+    const lookup = vi.fn(once.lookup);
+    const wine = (i: number) => ({ naam: `W${i}`, producent: "P", kleur: "rood", aantal: 0 });
+    const flessen = Array.from({ length: 2501 }, (_, i) => wine(i));
+    for (const withOnce of [{ ...once, lookup }, undefined])
+      for (const dryRun of [true, false])
+        await expect(
+          service(repo, withOnce).importWijnkelder(real({ backup: backup({ flessen }), dryRun })),
+        ).rejects.toMatchObject({
+          code: "VALIDATION",
+          message: "That is more than we can bring in at once (2501 wines, the limit is 2500).",
+        });
+    expect(asked).toEqual([]);
+    expect(lookup).not.toHaveBeenCalled();
+    expect(plans).toEqual([]);
   });
 
   it("a key that was used for another file is refused", async () => {
