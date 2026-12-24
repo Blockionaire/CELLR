@@ -1,7 +1,7 @@
 import type { CellarItem } from "../cellar";
 import type { WineStyle } from "../drink-window";
 import { dishById, wineProfile, type Dish, type DishId } from "../pairing";
-import { DINNER_DISHES } from "./dishes";
+import { DINNER_COLOURS, DINNER_DISHES } from "./dishes";
 import { grapesOf, labelTaste, placeOf, type Grape, type PairingWine, type Taste } from "./grapes";
 
 /**
@@ -172,7 +172,7 @@ const closeness = (value: number, [ideal, tolerance]: readonly [number, number])
 /** How a wine suits a dish: food only, nothing about its age. */
 export function matchFood(wine: PairingWine, d: Dish): FoodMatch {
   const { taste, grapes, place, knowledge } = readTaste(wine);
-  const colour = d.weights[wine.type] ?? OTHER_COLOUR;
+  const colour = (DINNER_COLOURS[d.id] ?? d.weights)[wine.type] ?? OTHER_COLOUR;
   const suits = colour >= CLASSIC_COLOUR;
   const known = DINNER_DISHES[d.id].grapes;
   const grape = suits ? grapes.find((g) => known.includes(g.name)) : undefined;

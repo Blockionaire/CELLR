@@ -167,7 +167,7 @@ export const DISHES: readonly Dish[] = [
   dish(
     "charcuterie",
     "red-meat",
-    { red: 0.9, rose: 0.7, white: 0.5, sparkling: 0.7 },
+    { red: 0.9, rose: 0.7, white: 0.4, sparkling: 0.5 },
     [3, 1.5],
     [2.5, 1.6],
     [4, 1.3],
@@ -270,7 +270,7 @@ export const DISHES: readonly Dish[] = [
   dish(
     "fish-soup",
     "fish",
-    { white: 1, rose: 0.9, sparkling: 0.6 },
+    { white: 1, rose: 0.9 },
     [3, 1.3],
     [0, 0.7],
     [4, 1.2],
@@ -281,7 +281,7 @@ export const DISHES: readonly Dish[] = [
   dish(
     "pasta-tomato",
     "pasta-rice",
-    { red: 1, rose: 0.6, white: 0.6 },
+    { red: 1, rose: 0.5 },
     [3, 1.4],
     [2.5, 1.5],
     [4.5, 1],
@@ -321,7 +321,7 @@ export const DISHES: readonly Dish[] = [
   dish(
     "pizza",
     "pasta-rice",
-    { red: 1, rose: 0.6, sparkling: 0.6, white: 0.6 },
+    { red: 1, rose: 0.6, sparkling: 0.4 },
     [3, 1.5],
     [2.5, 1.6],
     [4.5, 1.1],
@@ -495,7 +495,7 @@ export const DISHES: readonly Dish[] = [
   dish(
     "custard",
     "dessert",
-    { dessert: 1, fortified: 0.8, sparkling: 0.6 },
+    { dessert: 1, fortified: 0.8 },
     [4, 1.3],
     [0, 0.8],
     [3.5, 1.4],
@@ -526,7 +526,7 @@ export const DISHES: readonly Dish[] = [
   dish(
     "nuts",
     "snacks",
-    { fortified: 1, white: 0.7, sparkling: 0.6 },
+    { fortified: 1, white: 0.7, sparkling: 0.5 },
     [3.5, 1.4],
     [1, 1.4],
     [3.5, 1.5],
@@ -547,7 +547,7 @@ export const DISHES: readonly Dish[] = [
   dish(
     "soup",
     "other",
-    { white: 0.9, rose: 0.7, red: 0.6, fortified: 0.6 },
+    { white: 0.9, rose: 0.7, red: 0.6, fortified: 0.5 },
     [2.5, 1.4],
     [1, 1.5],
     [4, 1.3],
