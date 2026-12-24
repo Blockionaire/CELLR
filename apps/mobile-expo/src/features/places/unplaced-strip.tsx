@@ -1,5 +1,5 @@
 import type { PlacedBottle } from "@cellr/domain";
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { Pressable, ScrollView, View, type HostInstance } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import { useStage } from "../../ui/bottle";
@@ -102,6 +102,8 @@ function UnplacedBottle({
     onDeactivate: (event) => drag.release(event.canceled),
     onFinalize: () => drag.release(true),
   });
+  const { bottleId } = bottle;
+  useEffect(() => () => drag.gone(bottleId), [drag, bottleId]);
   return (
     <GestureDetector gesture={hold}>
       <View collapsable={false} ref={source}>

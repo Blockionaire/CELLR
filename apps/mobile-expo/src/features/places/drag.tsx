@@ -1,6 +1,5 @@
 import type { PlacedBottle, RackUnit, RackView } from "@cellr/domain";
-import * as Haptics from "expo-haptics";
-import { useCallback, useMemo, useSyncExternalStore, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useMemo, useSyncExternalStore, type ReactNode } from "react";
 import {
   Animated,
   ScrollView,
@@ -11,27 +10,33 @@ import {
   type ViewStyle,
 } from "react-native";
 import { GestureDetector, GestureStateManager, usePanGesture } from "react-native-gesture-handler";
-import Svg, { Path } from "react-native-svg";
-import { makeStyles, useTheme } from "../../ui/theme";
+import { makeStyles } from "../../ui/theme";
 import {
   bottleOn,
   canLand,
   EDGE_ARMED,
   edgeSpeed,
-  freeSpotsPath,
+  freeSpotsIn,
+  hasShifted,
   letGo,
   mapSize,
   middleOf,
   minus,
+  partShown,
   plus,
+  samePart,
   scrolledTo,
   spotAt,
   SPOT,
+  wasPress,
   type At,
   type Drop,
   type LetGo,
+  type Part,
   type Point,
+  type Stand,
 } from "./drag-model";
+import { feel } from "./feel";
 
 /**
  * DRAGGING A BOTTLE, the finger's side: hold a bottle, it lifts, drag it to another spot, let go. What a drop does is
@@ -42,7 +47,10 @@ import {
  *   before that is the page's scroll, the rack's, the back swipe or the pull to refresh, and a shorter touch is a tap.
  *   A touch that starts on no bottle gives the gesture up at once, so an empty spot never holds the page.
  * - Nothing in the rack is drawn again while the finger moves: the lifted bottle and the mark under it are two views
- *   moved by the native side, and the free spots are one drawing.
+ *   moved by the native side, and only the free spots on the screen light up.
+ * - A bottle that was held and never dragged was only pressed: letting go does what a tap does.
+ * - The bottle goes back when what is under the finger is no longer what the person was aiming at: the rack moved on
+ *   its page (a line appeared above it), or it went away.
  */
 
 /** How long a finger rests on a bottle before it lifts. */
@@ -54,17 +62,6 @@ const RAISED = -34;
 const GLIDE = 180;
 /** A tap this soon after a drag is the end of that drag, not a tap. */
 const AFTER_DRAG = 250;
-
-/** Haptics are a nicety: a phone without them (or the simulator) says nothing and nothing fails. */
-function feel(kind: "lift" | "land" | "no") {
-  const said =
-    kind === "no"
-      ? Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning)
-      : Haptics.impactAsync(
-          kind === "lift" ? Haptics.ImpactFeedbackStyle.Medium : Haptics.ImpactFeedbackStyle.Light,
-        );
-  void said.catch(() => undefined);
-}
 
 /** What the screen shows of a drag; null when nothing is lifted. */
 export interface Lifted {
@@ -88,6 +85,8 @@ interface Now {
   reduced: boolean;
   onDrop: (drop: Drop) => void;
   onBack: (why: NotDragged) => void;
+  /** Held, and let go without dragging: what a tap on it does. */
+  onPress: (bottle: PlacedBottle, from: At | null) => void;
 }
 
 /** What a gesture says of the finger: within its own view, and in the window. */
@@ -110,6 +109,8 @@ interface Ground {
   left: number;
   right: number;
   grid: Point;
+  /** Where the rack stood on its page; null when that could not be measured. */
+  stand: Stand | null;
   pageAt: number;
   rackAt: number;
 }
@@ -146,11 +147,19 @@ export class RackDrag {
 
   private now: Now | null = null;
   private lifted: Lifted | null = null;
+  /** The part of the rack whose free spots are lit. */
+  private lit: Part | null = null;
   private readonly listeners = new Set<() => void>();
   private ground: Ground | null = null;
   private finger: Point = { x: 0, y: 0 };
   private start: Point = { x: 0, y: 0 };
   private down = false;
+  /** The bottle under the finger from the moment it is held, lifted or about to be. */
+  private holding: Pick<Lifted, "bottle" | "from"> | null = null;
+  /** The finger is down on a bottle that may not lift: the reason was said, and it is no tap either. */
+  private refused = false;
+  /** How far the finger has been from where it held. */
+  private farthest = 0;
   private armed = false;
   private over: At | null = null;
   /** Goes up with every lift, and when the screen goes: what an earlier one still had to do is dropped. */
@@ -168,7 +177,10 @@ export class RackDrag {
   readonly update = (now: Now) => {
     this.now = now;
     // The places were read again under a held bottle: the same spot may do something else now.
-    if (this.lifted?.held) this.follow();
+    if (!this.lifted?.held) return;
+    this.follow();
+    this.light();
+    void this.checkStand();
   };
 
   // ---- What the screen reads ----
@@ -182,11 +194,37 @@ export class RackDrag {
   readonly shown = (): Lifted | null => this.lifted;
   private show(next: Lifted | null) {
     this.lifted = next;
+    this.lit = this.partLit();
+    this.tell();
+  }
+  private tell() {
     for (const listener of this.listeners) listener();
   }
 
+  /** The part of the rack to light, null when no bottle is held. The same object as long as it is the same part. */
+  readonly litPart = (): Part | null => this.lit;
+  private partLit(): Part | null {
+    const { ground, unit } = this;
+    if (!ground || !unit || !this.lifted?.held) return null;
+    const { layer, left, right } = ground;
+    const grid = this.gridNow(ground);
+    return partShown(
+      unit,
+      minus({ x: left, y: layer.y }, grid),
+      minus({ x: right, y: layer.y + layer.height }, grid),
+    );
+  }
+  /** After scrolling: the shelves that came into view light up too. */
+  private light() {
+    const next = this.partLit();
+    if (samePart(this.lit, next)) return;
+    this.lit = next;
+    this.tell();
+  }
+
   /** Whether a tap that comes in now belongs to a drag that is going on or only just ended. */
-  readonly dragging = (): boolean => this.lifted !== null || Date.now() - this.endedAt < AFTER_DRAG;
+  readonly dragging = (): boolean =>
+    this.refused || this.lifted !== null || Date.now() - this.endedAt < AFTER_DRAG;
 
   // ---- Where things are ----
 
@@ -209,18 +247,51 @@ export class RackDrag {
   };
   readonly pageSized = (_width: number, height: number) => {
     this.page.content = height;
+    if (this.lifted?.held) void this.checkStand();
   };
   readonly rackSized = (width: number) => {
     this.rack.content = width;
   };
   readonly pageScrolled = (y: number) => {
     this.page.at = y;
-    if (this.lifted?.held) this.follow();
+    this.scrolled();
   };
   readonly rackScrolled = (x: number) => {
     this.rack.at = x;
-    if (this.lifted?.held) this.follow();
+    this.scrolled();
   };
+  private scrolled() {
+    if (!this.lifted?.held) return;
+    this.follow();
+    this.light();
+  }
+
+  /** Where the rack stands on its page: the distance between the two, which scrolling leaves as it is. */
+  private async stand(): Promise<Stand | null> {
+    const [rack, page] = await Promise.all([
+      boxOf(this.rackFrame),
+      boxOf(this.page.view?.getInnerViewRef() ?? null),
+    ]);
+    return rack && page ? { ...minus(rack, page), width: rack.width } : null;
+  }
+
+  /**
+   * After the page was drawn again under a held bottle. When a line above the rack appeared or went, the rack is no
+   * longer where it was measured and another spot lies under the finger: the bottle goes back, rather than to a spot
+   * the person did not aim at.
+   */
+  private async checkStand() {
+    const { turn } = this;
+    const now = await this.stand();
+    const { ground } = this;
+    if (turn !== this.turn || !this.lifted?.held || !ground?.stand || !now) return;
+    if (!hasShifted(ground.stand, now)) return;
+    // It glides back to where its spot is now.
+    const grid = plus(ground.grid, minus(now, ground.stand));
+    this.ground = { ...ground, grid, stand: now };
+    feel("no");
+    this.release(true);
+  }
 
   // ---- The finger ----
 
@@ -237,6 +308,7 @@ export class RackDrag {
 
   /** A finger came down on the rack: on no bottle, this gesture is over, and scrolling is free to start. */
   readonly touched = (touch: Touch, handlerTag: number) => {
+    this.refused = false;
     if (this.bottleUnder(touch)) return;
     try {
       GestureStateManager.fail(handlerTag);
@@ -263,6 +335,7 @@ export class RackDrag {
     source: HostInstance | null,
   ) {
     if (!this.now) return;
+    this.refused = this.now.blocked !== null;
     if (this.now.blocked) {
       feel("no");
       this.now.onBack(this.now.blocked);
@@ -270,15 +343,18 @@ export class RackDrag {
     }
     const turn = ++this.turn;
     this.down = true;
+    this.holding = { bottle, from };
+    this.farthest = 0;
     this.armed = false;
     this.over = null;
     this.finger = { x: touch.absoluteX, y: touch.absoluteY };
     this.start = this.finger;
-    const [held, grid, rackFrame, layer] = await Promise.all([
+    const [held, grid, rackFrame, layer, stand] = await Promise.all([
       boxOf(source),
       boxOf(this.grid),
       boxOf(this.rackFrame),
       boxOf(this.layer),
+      this.stand(),
     ]);
     if (turn !== this.turn || !this.down || !this.now) return;
     if (!held || !grid || !rackFrame || !layer) return;
@@ -291,6 +367,7 @@ export class RackDrag {
       left: rackFrame.x + off.x,
       right: rackFrame.x + off.x + rackFrame.width,
       grid: plus(grid, off),
+      stand,
       pageAt: this.page.at,
       rackAt: this.rack.at,
     };
@@ -312,6 +389,8 @@ export class RackDrag {
   readonly move = (touch: Touch) => {
     if (!this.down) return;
     this.finger = { x: touch.absoluteX, y: touch.absoluteY };
+    const far = minus(this.finger, this.start);
+    this.farthest = Math.max(this.farthest, Math.hypot(far.x, far.y));
     if (this.lifted?.held) this.follow();
   };
 
@@ -358,8 +437,7 @@ export class RackDrag {
     if (!ground || !this.lifted?.held) return;
     const seconds = this.frameAt === 0 ? 0 : Math.min(0.032, (time - this.frameAt) / 1000);
     this.frameAt = time;
-    const far = minus(finger, this.start);
-    this.armed ||= Math.hypot(far.x, far.y) > EDGE_ARMED;
+    this.armed ||= this.farthest > EDGE_ARMED;
     if (this.armed && seconds > 0) {
       const { layer, left, right } = ground;
       const down = edgeSpeed(finger.y, layer.y, layer.y + layer.height) * seconds;
@@ -380,14 +458,25 @@ export class RackDrag {
 
   /** The finger let go, or (`canceled`) something else took the touch: then the bottle goes back. */
   readonly release = (canceled: boolean) => {
+    if (this.refused) this.endedAt = Date.now();
+    this.refused = false;
     if (!this.down) return;
     this.down = false;
     this.endedAt = Date.now();
+    const { now, holding } = this;
+    this.holding = null;
+    const pressed = !canceled && wasPress(this.farthest);
+    this.letDown(canceled || pressed ? null : this.over);
+    if (pressed && holding) now?.onPress(holding.bottle, holding.from);
+  };
+
+  /** The lifted bottle to a spot, or back when it cannot go there. */
+  private letDown(to: At | null) {
     const { now, lifted, ground } = this;
     if (!now || !lifted?.held || !ground) return;
     this.still();
     this.marked.setValue(0);
-    const plan = this.plan(canceled ? null : this.over);
+    const plan = this.plan(to);
     if (canLand(plan)) {
       feel("land");
       this.show({ ...lifted, held: false });
@@ -401,6 +490,24 @@ export class RackDrag {
       ground,
     );
     if (plan.why) now.onBack(plan.why);
+  }
+
+  /**
+   * What the finger was on is gone (the list instead of the map, the place itself, a bottle taken elsewhere). The
+   * gesture handler says nothing more then, not even that the touch ended, so the page is let go here: without it, it
+   * would stay still for good. `bottleId`: only when that bottle, held in the strip, was the one.
+   */
+  readonly gone = (bottleId?: string) => {
+    this.refused = false;
+    const mine = this.holding?.from === null && this.holding.bottle.bottleId === bottleId;
+    if (!this.down || (bottleId !== undefined && !mine)) return;
+    this.turn += 1;
+    this.down = false;
+    this.holding = null;
+    this.endedAt = Date.now();
+    this.still();
+    this.marked.setValue(0);
+    this.show(null);
   };
 
   /** To a point of the window, back to its own size, and then it is the rack's again. */
@@ -431,8 +538,11 @@ export class RackDrag {
   readonly stop = () => {
     this.turn += 1;
     this.down = false;
+    this.holding = null;
+    this.refused = false;
     this.still();
     this.lifted = null;
+    this.lit = null;
   };
 }
 
@@ -546,6 +656,7 @@ function HeldGrid({
     onDeactivate: (event) => drag.release(event.canceled),
     onFinalize: () => drag.release(true),
   });
+  useEffect(() => () => drag.gone(), [drag]);
   return (
     <GestureDetector gesture={hold}>
       <View collapsable={false} ref={grid}>
@@ -557,15 +668,15 @@ function HeldGrid({
 }
 
 /**
- * What a drag shows over the spots, without touching one of them: every free spot lit in one drawing, an outline where
- * the bottle came from, and a ring on the spot it goes to.
+ * What a drag shows over the spots, without touching one of them: the free spots on the screen lit, an outline where
+ * the bottle came from, and a ring on the spot it goes to. The lights are plain round views, which cost no picture in
+ * memory, and only as many as the screen shows: scrolling at an edge adds a shelf and takes one away.
  */
 function DragMarks({ drag, unit }: { drag: RackDrag; unit: RackUnit }) {
   const styles = useStyles();
-  const { colors } = useTheme();
   const lifted = useLifted(drag);
-  const free = useMemo(() => (lifted?.held ? freeSpotsPath(unit) : null), [lifted?.held, unit]);
-  const size = mapSize(unit);
+  const lit = useSyncExternalStore(drag.subscribe, drag.litPart);
+  const free = useMemo(() => (lit ? freeSpotsIn(unit, lit) : []), [lit, unit]);
   // Until the bottle is drawn elsewhere: once it is let go on another spot, this one is empty or holds the other bottle.
   const stillThere =
     lifted?.from && bottleOn(unit, lifted.from)?.bottleId === lifted.bottle.bottleId;
@@ -577,12 +688,9 @@ function DragMarks({ drag, unit }: { drag: RackDrag; unit: RackUnit }) {
       pointerEvents="none"
       style={styles.marks}
     >
-      {free ? (
-        <Svg height={size.height} style={styles.marks} width={size.width}>
-          <Path d={free} fill={colors.accentFg} fillOpacity={0.14} />
-          <Path d={free} fill="none" stroke={colors.accentFg} strokeWidth={1.5} />
-        </Svg>
-      ) : null}
+      {free.map(({ row, col }) => (
+        <Light col={col} key={`${row}:${col}`} row={row} />
+      ))}
       {from ? (
         <View style={[styles.old, { left: from.x - SPOT / 2, top: from.y - SPOT / 2 }]} />
       ) : null}
@@ -599,10 +707,27 @@ function DragMarks({ drag, unit }: { drag: RackDrag; unit: RackUnit }) {
   );
 }
 
+/** One lit spot. Its row and position never change, so the lights that stay are not drawn again. */
+const Light = memo(function Light({ row, col }: At) {
+  const styles = useStyles();
+  const { x, y } = middleOf({ row, col });
+  return <View style={[styles.light, { left: x - SPOT / 2, top: y - SPOT / 2 }]} />;
+});
+
 const MARK = SPOT + 8;
 
 const useStyles = makeStyles(({ colors }) => ({
   marks: { position: "absolute", left: 0, top: 0, right: 0, bottom: 0 },
+  light: {
+    position: "absolute",
+    width: SPOT,
+    height: SPOT,
+    borderRadius: SPOT / 2,
+    borderWidth: 1.5,
+    borderColor: colors.accentFg,
+    // the same colour at 14 %
+    backgroundColor: `${colors.accentFg}24`,
+  },
   // covers the bottle that is still drawn in its old spot
   old: {
     position: "absolute",

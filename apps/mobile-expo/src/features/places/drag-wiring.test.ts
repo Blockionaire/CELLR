@@ -46,9 +46,17 @@ describe("holding a bottle", () => {
     expect(screen).toContain("const blocked = heldBack({ offline, saving: write.busy });");
   });
 
+  it("lets the page go when the rack or the strip's bottle goes away under the finger", () => {
+    // the gesture handler has no last callback for a view that is gone
+    expect(drag).toContain("useEffect(() => () => drag.gone(), [drag]);");
+    expect(strip).toContain("useEffect(() => () => drag.gone(bottleId), [drag, bottleId]);");
+  });
+
   it("is not also a tap", () => {
-    expect(screen).toContain("if (!bottle || drag.dragging()) return;");
-    expect(screen).toContain("if (drag.dragging()) return;");
+    expect(screen).toContain(
+      "if (cell.bottle && !drag.dragging()) bottleActions(cell.bottle, cell);",
+    );
+    expect(screen).toContain("if (!drag.dragging()) chooseSpot(bottle);");
   });
 });
 

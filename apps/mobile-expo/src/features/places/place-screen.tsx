@@ -1,4 +1,4 @@
-import type { RackUnit } from "@cellr/domain";
+import type { PlacedBottle, RackUnit } from "@cellr/domain";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { AccessibilityInfo, Alert, RefreshControl, View } from "react-native";
@@ -17,7 +17,15 @@ import { makeStyles, useTheme } from "../../ui/theme";
 import { radii, space, spacing } from "../../ui/tokens";
 import { errorText, whereLabel, type Translate } from "./copy";
 import { RackDrag, type NotDragged } from "./drag";
-import { arrived, heldBack, notReadYet, shownWith, type Drop, type SentDrop } from "./drag-model";
+import {
+  arrived,
+  heldBack,
+  notReadYet,
+  shownWith,
+  type At,
+  type Drop,
+  type SentDrop,
+} from "./drag-model";
 import { DragPage } from "./drag-page";
 import {
   usePlacesScope,
@@ -131,6 +139,30 @@ function Place({ scope, id }: { scope: PlacesScope; id: string }) {
     setSaid({ kind: "failed", message, note, open: null });
   }
 
+  const chooseSpot = (bottle: PlacedBottle) =>
+    router.push({ pathname: "/places/move", params: { bottle: bottle.bottleId } });
+
+  // What a tap on a bottle in the rack does, and a hold that never became a drag.
+  const bottleActions = (bottle: PlacedBottle, at: At) => {
+    if (!unit) return;
+    Alert.alert(
+      wineLine(bottle),
+      t("placement.where.spot", { unit: unit.label, row: at.row, col: at.col }),
+      [
+        { text: t("racks.peekMove"), onPress: () => chooseSpot(bottle) },
+        {
+          text: t("racks.peekDetails"),
+          onPress: () =>
+            router.push({ pathname: "/wine/[vintageId]", params: { vintageId: bottle.vintageId } }),
+        },
+        { text: t("common.cancel"), style: "cancel" },
+      ],
+    );
+  };
+  const tapCell = (cell: Cell) => {
+    if (cell.bottle && !drag.dragging()) bottleActions(cell.bottle, cell);
+  };
+
   // The drag is made once; it gets the newest places and handlers after every render.
   useEffect(() => {
     if (shown)
@@ -145,6 +177,7 @@ function Place({ scope, id }: { scope: PlacesScope; id: string }) {
           setSwapped(null);
           setSaid({ kind });
         },
+        onPress: (bottle, from) => (from ? bottleActions(bottle, from) : chooseSpot(bottle)),
       });
   });
   useEffect(() => drag.stop, [drag]);
@@ -175,28 +208,6 @@ function Place({ scope, id }: { scope: PlacesScope; id: string }) {
         </Card>
       </Screen>
     );
-
-  const bottleActions = (cell: Cell) => {
-    const bottle = cell.bottle;
-    if (!bottle || drag.dragging()) return;
-    Alert.alert(
-      wineLine(bottle),
-      t("placement.where.spot", { unit: unit.label, row: cell.row, col: cell.col }),
-      [
-        {
-          text: t("racks.peekMove"),
-          onPress: () =>
-            router.push({ pathname: "/places/move", params: { bottle: bottle.bottleId } }),
-        },
-        {
-          text: t("racks.peekDetails"),
-          onPress: () =>
-            router.push({ pathname: "/wine/[vintageId]", params: { vintageId: bottle.vintageId } }),
-        },
-        { text: t("common.cancel"), style: "cancel" },
-      ],
-    );
-  };
 
   const refresh = () => {
     setPulled(true);
@@ -256,8 +267,7 @@ function Place({ scope, id }: { scope: PlacesScope; id: string }) {
           bottles={shown.unplaced}
           drag={drag}
           onTap={(bottle) => {
-            if (drag.dragging()) return;
-            router.push({ pathname: "/places/move", params: { bottle: bottle.bottleId } });
+            if (!drag.dragging()) chooseSpot(bottle);
           }}
           room={unit.free > 0}
           t={t}
@@ -269,14 +279,14 @@ function Place({ scope, id }: { scope: PlacesScope; id: string }) {
             canTap={(cell) => cell.bottle !== null}
             drag={drag}
             hint={t("mobile.places.list.takenHint")}
-            onTap={bottleActions}
+            onTap={tapCell}
             t={t}
             unit={unit}
           />
           <Legend t={t} />
         </View>
       ) : (
-        <SpotList onTaken={bottleActions} t={t} unit={unit} />
+        <SpotList onTaken={tapCell} t={t} unit={unit} />
       )}
       <Button
         kind="secondary"

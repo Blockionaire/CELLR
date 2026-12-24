@@ -8,19 +8,24 @@ import {
   EDGE,
   EDGE_SPEED,
   edgeSpeed,
-  freeSpotsPath,
+  freeSpotsIn,
+  hasShifted,
   heldBack,
   letGo,
   mapSize,
   middleOf,
   notReadYet,
+  partShown,
   PITCH,
+  PRESS_SLACK,
+  samePart,
   sameCell,
   scrolledTo,
   SHELF_NUMBER,
   SHELF_PITCH,
   shownWith,
   spotAt,
+  wasPress,
   withDrop,
   type Drop,
 } from "./drag-model";
@@ -112,10 +117,65 @@ describe("the spot under the finger", () => {
       expect(map).toContain(drawn);
     expect(map).not.toMatch(/const (SPOT|GAP|PITCH|SHELF_NUMBER|COL_NUMBER) =/);
   });
+});
 
-  it("lights every free spot in one drawing", () => {
-    expect(freeSpotsPath(view().units[0]!).match(/M/g)).toHaveLength(10);
-    expect(freeSpotsPath(unit("full", 1, 1, [bottle("ann", 1, 1)]))).toBe("");
+describe("the free spots that light up", () => {
+  const whole = { fromRow: 1, toRow: 3, fromCol: 1, toCol: 4 };
+
+  it("are the free ones of the part that shows", () => {
+    const small = unit("small", 3, 4, [bottle("ann", 1, 1), bottle("bob", 2, 3)]);
+    expect(freeSpotsIn(small, whole)).toHaveLength(10);
+    expect(freeSpotsIn(small, { fromRow: 1, toRow: 1, fromCol: 1, toCol: 2 })).toEqual([
+      { row: 1, col: 2 },
+    ]);
+    expect(
+      freeSpotsIn(unit("full", 1, 1, [bottle("ann", 1, 1)]), { ...whole, toRow: 1, toCol: 1 }),
+    ).toEqual([]);
+  });
+
+  it("are the shelves and positions on the screen, and one more on every side", () => {
+    const large = { rows: 30, cols: 30 };
+    const from = middleOf({ row: 10, col: 5 });
+    const to = middleOf({ row: 20, col: 11 });
+    expect(partShown(large, from, to)).toEqual({ fromRow: 9, toRow: 21, fromCol: 4, toCol: 12 });
+    expect(partShown(large, { x: -20, y: -300 }, middleOf({ row: 2, col: 2 }))).toEqual({
+      fromRow: 1,
+      toRow: 3,
+      fromCol: 1,
+      toCol: 3,
+    });
+    expect(partShown({ rows: 3, cols: 4 }, { x: -99, y: -99 }, { x: 999, y: 999 })).toEqual(whole);
+    // scrolled away
+    expect(partShown({ rows: 3, cols: 4 }, { x: 0, y: 900 }, { x: 300, y: 1500 })).toBeNull();
+  });
+
+  it("stay a screenful in the largest place", () => {
+    const part = partShown({ rows: 30, cols: 30 }, { x: 0, y: 400 }, { x: 390, y: 1100 })!;
+    expect(freeSpotsIn(unit("empty", 30, 30, []), part).length).toBeLessThan(150);
+  });
+
+  it("change only when another shelf or position comes into view", () => {
+    expect(samePart(whole, { ...whole })).toBe(true);
+    expect(samePart(whole, { ...whole, toRow: 4 })).toBe(false);
+    expect(samePart(null, whole)).toBe(false);
+    expect(samePart(null, null)).toBe(true);
+  });
+});
+
+describe("a rack that moves on its page under a held bottle", () => {
+  const stand = { x: 20, y: 240, width: 350 };
+  it("has shifted when a line above it appeared or went, not by rounding", () => {
+    expect(hasShifted(stand, { ...stand, y: 240.4 })).toBe(false);
+    expect(hasShifted(stand, { ...stand, y: 301 })).toBe(true);
+    expect(hasShifted(stand, { ...stand, width: 700 })).toBe(true);
+  });
+});
+
+describe("a press that never became a drag", () => {
+  it("has a few points of slack", () => {
+    expect(wasPress(0)).toBe(true);
+    expect(wasPress(PRESS_SLACK)).toBe(true);
+    expect(wasPress(PRESS_SLACK + 1)).toBe(false);
   });
 });
 

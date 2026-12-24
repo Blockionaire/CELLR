@@ -49,19 +49,59 @@ export function spotAt(point: Point, { rows, cols }: Size): At | null {
 export const bottleOn = (unit: Pick<RackUnit, "bottles">, at: At): PlacedBottle | null =>
   unit.bottles.find((b) => b.row === at.row && b.col === at.col) ?? null;
 
-/** Every free spot of a place as one drawing (an SVG path of circles): lit in one go, not spot by spot. */
-export function freeSpotsPath(unit: RackUnit): string {
-  const taken = new Set(unit.bottles.map((b) => `${b.row}:${b.col}`));
-  const r = SPOT / 2 - 1;
-  const parts: string[] = [];
-  for (let row = 1; row <= unit.rows; row += 1)
-    for (let col = 1; col <= unit.cols; col += 1) {
-      if (taken.has(`${row}:${col}`)) continue;
-      const { x, y } = middleOf({ row, col });
-      parts.push(`M${x - r} ${y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0`);
-    }
-  return parts.join("");
+/** A part of a place: these shelves and positions, both ends included. */
+export interface Part {
+  fromRow: number;
+  toRow: number;
+  fromCol: number;
+  toCol: number;
 }
+
+/**
+ * The part of a place that shows between two points of the map (the screen's corners), with one shelf and one position
+ * more on every side, so that the next ones are there before they scroll into view. Null when nothing of it shows.
+ */
+export function partShown({ rows, cols }: Size, from: Point, to: Point): Part | null {
+  const row = (y: number) => Math.floor((y - COL_NUMBER) / SHELF_PITCH) + 1;
+  const col = (x: number) => Math.floor((x - SHELF_NUMBER) / PITCH) + 1;
+  const part = {
+    fromRow: Math.max(1, row(from.y) - 1),
+    toRow: Math.min(rows, row(to.y) + 1),
+    fromCol: Math.max(1, col(from.x) - 1),
+    toCol: Math.min(cols, col(to.x) + 1),
+  };
+  return part.fromRow <= part.toRow && part.fromCol <= part.toCol ? part : null;
+}
+
+export const samePart = (a: Part | null, b: Part | null): boolean =>
+  a === b ||
+  (a !== null &&
+    b !== null &&
+    a.fromRow === b.fromRow &&
+    a.toRow === b.toRow &&
+    a.fromCol === b.fromCol &&
+    a.toCol === b.toCol);
+
+/** The free spots of that part: a place of 900 lights only what the screen can show. */
+export function freeSpotsIn(unit: RackUnit, part: Part): At[] {
+  const taken = new Set(unit.bottles.map((b) => `${b.row}:${b.col}`));
+  const free: At[] = [];
+  for (let row = part.fromRow; row <= part.toRow; row += 1)
+    for (let col = part.fromCol; col <= part.toCol; col += 1)
+      if (!taken.has(`${row}:${col}`)) free.push({ row, col });
+  return free;
+}
+
+/** Where the rack stands on its page, and how wide it shows. Scrolling does not change it. */
+export interface Stand extends Point {
+  width: number;
+}
+
+/** Whether the rack stands elsewhere than before: a line appeared above it or went. Rounding is not a move. */
+export const hasShifted = (before: Stand, now: Stand): boolean =>
+  Math.abs(before.x - now.x) > 1 ||
+  Math.abs(before.y - now.y) > 1 ||
+  Math.abs(before.width - now.width) > 1;
 
 /** The size of the map: its numbers, spots and boards. */
 export const mapSize = ({ rows, cols }: Size): { width: number; height: number } => ({
@@ -106,6 +146,10 @@ export function edgeSpeed(at: number, from: number, to: number): number {
 /** Where a scroll goes, within its content. One that already stands outside it (iOS's insets) is not pulled back. */
 export const scrolledTo = (offset: number, by: number, max: number): number =>
   Math.max(Math.min(0, offset), Math.min(Math.max(max, offset), offset + by));
+
+/** A held bottle that was never dragged further than this was only pressed: a tap that took its time. */
+export const PRESS_SLACK = 6;
+export const wasPress = (farthest: number): boolean => farthest <= PRESS_SLACK;
 
 // ---- Letting go ---------------------------------------------------------------------------------------------------
 
