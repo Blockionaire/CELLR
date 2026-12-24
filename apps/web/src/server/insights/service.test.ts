@@ -69,7 +69,7 @@ const detail = {
 } as unknown as VintageDetail;
 
 /** What is asked about `detail`, and its fingerprint. */
-const facts: ValuationFacts = {
+const facts: Omit<ValuationFacts, "language"> = {
   producer: "Margaux",
   wine: "Pavillon",
   year: 2015,
