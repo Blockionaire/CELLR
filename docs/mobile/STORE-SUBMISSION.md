@@ -2,7 +2,8 @@
 
 Everything App Store Connect asks for that can be prepared without an Apple account or a build. It extends
 [NATIVE-APP-PLAN.md](NATIVE-APP-PLAN.md) §4 (requirements), §5 (the TestFlight path) and §6 (owner decisions); it
-does not repeat them. Checked 2026-12-23 against Expo SDK 58 and Apple's pages linked in each section.
+does not repeat them. Checked 2026-12-23 against Expo SDK 58 and Apple's pages linked in each section, and
+2026-12-24 against the code on `main` (§9; Apple's pages were not read again).
 
 Rules this file keeps: the repository is public, so it names no team, account, address, host, project or price. The
 reviewer's e-mail address and PIN go only into App Store Connect, never here. Store texts describe only what the
@@ -59,7 +60,7 @@ name 2 to 30 characters, subtitle 30, promotional text 170, description 4,000, w
 (comma separated). Counts below were made with `String.length` and, for keywords, UTF-8 bytes.
 
 The texts promise only what v1 does today. The label reading is described as reading, not as "AI identifies any wine",
-and the consent step is mentioned only once #298 is merged (see the note under the description).
+and the consent step is mentioned because the code asks (#298, merged).
 
 ### Categories
 
@@ -76,7 +77,7 @@ Owner confirms.
 | Keywords         | wine,cellar,inventory,bottles,label,scanner,vintage,tasting,notes,collection,storage,rack,household                                                   | 99 bytes |
 | What's new       | The first version of CELLR for iPhone.                                                                                                                | 38       |
 
-Description (1,391 characters):
+Description (1,484 characters):
 
 ```text
 CELLR keeps your wine cellar in order: what you have, where it is, and when to open it.
@@ -102,7 +103,7 @@ Invite the people you live with by a code, and keep one cellar together. You can
 YOURS TO KEEP OR DELETE
 Sign in with a code sent to your e-mail address. Choose English or Dutch. Light and dark appearance follow your iPhone. You can delete your account in the app.
 
-Label photos are sent to an AI service to be read. CELLR is for adults of legal drinking age.
+Label photos are sent to an AI service to be read, and a wine's details when you ask for its profile or value. CELLR asks for your permission first. You must be 18 or older to use CELLR.
 ```
 
 ### Dutch
@@ -115,7 +116,7 @@ Label photos are sent to an AI service to be read. CELLR is for adults of legal 
 | Keywords         | wijnkelder,kelder,flessen,etiket,scanner,jaargang,proefnotitie,collectie,opslag,wijnrek,huishouden                                                 | 98 bytes |
 | What's new       | De eerste versie van CELLR voor iPhone.                                                                                                            | 39       |
 
-Description (1,527 characters):
+Description (1,617 characters):
 
 ```text
 CELLR houdt je wijnkelder op orde: wat je hebt, waar het ligt en wanneer je het opent.
@@ -141,7 +142,7 @@ Nodig de mensen met wie je woont uit met een code en houd samen één kelder bij
 VAN JOU, OM TE HOUDEN OF TE WISSEN
 Log in met een code die naar je e-mailadres wordt gestuurd. Kies Nederlands of Engels. Licht en donker volgen je iPhone. Je kunt je account in de app verwijderen.
 
-Etiketfoto's worden naar een AI-dienst gestuurd om ze te lezen. CELLR is voor volwassenen die de wettelijke leeftijd hebben om alcohol te drinken.
+Etiketfoto's worden naar een AI-dienst gestuurd om ze te lezen, net als de gegevens van een wijn als je om het profiel of de waarde ervan vraagt. CELLR vraagt je eerst om toestemming. Je moet 18 jaar of ouder zijn om CELLR te gebruiken.
 ```
 
 **Claims to check on the release candidate before entering them** (each is in v1's code today, but the owner sees them
@@ -155,9 +156,12 @@ on a device first):
 - "filter by type, country, vintage, place, or what is ready to drink": `src/features/cellar/filter-sheet.tsx`
   (favourites too); a facet shows only when the cellar has more than one value of it.
 - "what you paid": shown on the wine page only if the bottle has a price.
-- After #298 (consent): add "CELLR asks before the first photo is sent." to both descriptions. Not before.
+- "asks for your permission first": `src/scan/consent-gate.ts` before a photo, `src/features/cellar/ai-ask.tsx` before a
+  profile or a value. One permission covers all three (`aiConsent.wine`).
+- "sign in with a code sent to your e-mail address": true for a stranger only when sign-up is open. While there is a
+  guest list, the app says that the address is not on the list yet (§9).
 
-The texts make no claim about accuracy, the size of the catalogue, valuation, or recommendations.
+The texts make no claim about accuracy, the size of the catalogue or how good a value or a suggestion is.
 
 ## 3. App Privacy answers (App Store Connect, "App Privacy")
 
@@ -166,22 +170,24 @@ Source: [App privacy details](https://developer.apple.com/app-store/app-privacy-
 **not used for tracking**. None meets all four criteria for optional disclosure, because each is kept beyond the
 request that sends it.
 
-| Data type (Apple's name)         | What, in CELLR                                                                                                                      | Linked | Purpose           | Proof in the code                                                                                                                                         |
-| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ------ | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Contact Info: Email Address      | The sign-in address; the e-mail with the code                                                                                       | Yes    | App Functionality | `apps/mobile-expo/src/auth/supabase-gateway.ts` (`signInWithOtp`), `src/api/me.ts` (`DELETE /me { email }`)                                               |
-| Contact Info: Name               | The display name the person types in onboarding or Profile                                                                          | Yes    | App Functionality | `src/api/me.ts` (`PATCH /me { displayName }`); `profiles` (migration `20261010000002`)                                                                    |
-| User Content: Photos or Videos   | Label photos and their small copies, kept for the household, also when reading fails; a profile photo, when the person sets one     | Yes    | App Functionality | `src/api/scan.ts` (`POST /scans`), `src/api/photos.ts` (`POST /images`), `src/api/me.ts` (`PUT /me/avatar`); private buckets (migration `20261010000005`) |
-| User Content: Customer Support   | Feedback the person sends, with an optional coarse device line they tick                                                            | Yes    | App Functionality | `src/api/feedback.ts`, `src/features/account/feedback-screen.tsx`, `apps/web/src/app/api/v1/feedback/route.ts`                                            |
-| User Content: Other User Content | Wines and bottles, places and spots, tasting notes and scores, households and invite codes                                          | Yes    | App Functionality | `src/api/bottles.ts`, `places.ts`, `tastings.ts`, `households.ts`, `wines.ts`                                                                             |
-| Purchases: Purchase History      | What a bottle cost, when and where it was bought (`purchase_price_cents`, `purchased_at`, `purchased_from`), which the person types | Yes    | App Functionality | `src/api/bottles.ts` (add and edit a bottle); `bottles` (migration `20261010000004`)                                                                      |
-| Identifiers: User ID             | The account's id, which every row is keyed on                                                                                       | Yes    | App Functionality | `src/auth/session.ts`, `src/api/client.ts` (bearer token)                                                                                                 |
-| Usage Data: Product Interaction  | One row per AI call (task, outcome, size, cost), with the user and household id, for the AI budgets                                 | Yes    | App Functionality | `apps/web/src/server/privileged/ai-usage.ts`; `ai_usage` (migration `20261010000006`)                                                                     |
+| Data type (Apple's name)         | What, in CELLR                                                                                                                                                                          | Linked | Purpose           | Proof in the code                                                                                                                                         |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Contact Info: Email Address      | The sign-in address; the e-mail with the code                                                                                                                                           | Yes    | App Functionality | `apps/mobile-expo/src/auth/supabase-gateway.ts` (`signInWithOtp`), `src/api/me.ts` (`DELETE /me { email }`)                                               |
+| Contact Info: Name               | The display name the person types in onboarding or Profile                                                                                                                              | Yes    | App Functionality | `src/api/me.ts` (`PATCH /me { displayName }`); `profiles` (migration `20261010000002`)                                                                    |
+| User Content: Photos or Videos   | Label photos and their small copies, kept for the household, also when reading fails; a profile photo, when the person sets one                                                         | Yes    | App Functionality | `src/api/scan.ts` (`POST /scans`), `src/api/photos.ts` (`POST /images`), `src/api/me.ts` (`PUT /me/avatar`); private buckets (migration `20261010000005`) |
+| User Content: Customer Support   | Feedback the person sends, with an optional coarse device line they tick                                                                                                                | Yes    | App Functionality | `src/api/feedback.ts`, `src/features/account/feedback-screen.tsx`, `apps/web/src/app/api/v1/feedback/route.ts`                                            |
+| User Content: Other User Content | Wines and bottles, places and spots, tasting notes and scores, wishlist and favourites, taste preferences, gifts and occasions, one's own value for a wine, households and invite codes | Yes    | App Functionality | `src/api/bottles.ts`, `places.ts`, `tastings.ts`, `households.ts`, `wines.ts`, `wishlist.ts`, `taste.ts`, `extras.ts`, `insight.ts`                       |
+| Purchases: Purchase History      | What a bottle cost, when and where it was bought (`purchase_price_cents`, `purchased_at`, `purchased_from`), which the person types                                                     | Yes    | App Functionality | `src/api/bottles.ts` (add and edit a bottle); `bottles` (migration `20261010000004`)                                                                      |
+| Identifiers: User ID             | The account's id, which every row is keyed on                                                                                                                                           | Yes    | App Functionality | `src/auth/session.ts`, `src/api/client.ts` (bearer token)                                                                                                 |
+| Usage Data: Product Interaction  | One row per AI call (task, outcome, size, cost), with the user and household id, for the AI budgets; and one row per limited action, with the account id, against abuse                 | Yes    | App Functionality | `apps/web/src/server/privileged/ai-usage.ts`; `ai_usage` (migration `20261010000006`); `private.rate_events` (migration `20261010000002`)                 |
 
 **Not collected by the iPhone app** (from the code): location, contacts, health, financial info (a bottle's price is
 Purchase History, above: the person's own purchases of wine, not payment details), browsing or search history,
 advertising data, diagnostics, device id. The app sells nothing itself (no in-app purchases). The app has no analytics or crash SDK (`apps/mobile-expo/package.json`) and sends no
 `/events` (`src/api/`). Whether server logs count as Diagnostics is **unverified**: the server writes errors to its
-log (`apps/web/src/server/log.ts`); the owner decides with the privacy policy (WP2).
+log (`apps/web/src/server/log.ts`); the owner decides with the privacy policy (WP2). The same question for PIN sign-in:
+the server counts attempts per internet address, kept as a hash with a value that changes every day and not linked to
+an account (migration `20270102000083`).
 
 **Third parties that receive data** (Apple counts their collection as the app's):
 
@@ -202,7 +208,7 @@ question in App Store Connect is **unverified** until the owner opens the form.
 | ----------------------- | -------------------------------------------------- | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | In-App Controls         | Parental Controls                                  | No                              | None in the app                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | In-App Controls         | Age Assurance                                      | No                              | Onboarding asks "I am 18 or older" (`src/features/onboarding/steps.ts`), a self-declaration that is not stored; that is not age assurance                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| Capabilities            | Unrestricted Web Access                            | No                              | The app opens only its own privacy and terms pages, in the system's in-app browser (`src/features/account/profile-screen.tsx`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Capabilities            | Unrestricted Web Access                            | No                              | No address bar and no search. The system's in-app browser opens CELLR's privacy, terms and support pages, and the pages a wine's value, sources and ratings come from, shops among them (`ai-ask.tsx`, `sources-section.tsx`, `ratings-section.tsx`). From there a person can follow links, so the owner reads Apple's question before answering                                                                                                                                                                                                                                                                                             |
 | Capabilities            | User-Generated Content                             | **needs owner**: recommended No | Notes and photos are seen only by people the person invites to their household by code; nothing is public. Guideline 1.2 is **not fully met yet**. What exists: another member's tasting or label photo has **Report** (`src/features/report/`, sent through `POST /feedback` with ids only); an owner can remove a member; a member can leave a household (the only owner of a household others are still in, only after removing them or by deleting it). Still open: blocking a person and a report route of its own (planned, migration 0086); filtering of objectionable content; the owner's response time to reports (owner decision) |
 | Capabilities            | Social Media; Messaging and Chat                   | No                              | None                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | Capabilities            | Shared Location                                    | No                              | No location                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
@@ -227,17 +233,18 @@ Sign-in
 CELLR signs in with a one-time code sent by e-mail. For review, use the demo account with its PIN:
   E-mail: <DEMO_EMAIL>
   PIN: <PIN>
-On the sign-in screen, choose "Sign in with PIN", enter the e-mail address, then the PIN.
+On the sign-in screen, enter the e-mail address, tap "Sign in with my PIN", then type the PIN.
 The account belongs to a made-up household with sample wines and places.
 
 What to try
 1. Home: tonight's suggestion and the bottles to open first.
 2. Cellar: search and filters; open a wine to see its bottles and where they are.
-3. Add (+): photograph any wine label, or pick a label photo. The photo is sent to an AI service to read the label;
-   the app then suggests matching wines to save. "Add by hand" works without a photo.
+3. Scan: photograph any wine label, or pick a label photo. The app first asks permission to send it to OpenAI, the AI
+   service that reads the label; choose "Allow". It then suggests matching wines to save. "Not now" leads to adding
+   by hand, which needs no photo. The permission can be withdrawn under Profile > Label reading.
 4. Places: a place's spots as a list or a map; move a bottle.
 5. Profile: language (English, Dutch), household and invite code, feedback, privacy policy, terms,
-   and Delete account (Profile > Delete account; also on every onboarding screen, before there is a household).
+   and account deletion (Profile > Delete my account; also on every onboarding screen, before there is a household).
 6. Another member's tasting or label photo on a wine's page has "Report"; own content has none.
 
 Notes
@@ -248,8 +255,7 @@ Notes
 - Please do not delete the demo account: it is reset after each review.
 ```
 
-Fill in, owner: the menu wording of the PIN sign-in once WP1 is merged (the text above is a placeholder), contact name
-and phone for App Review, and whether "Delete account" may be tried (the reset procedure in
+Fill in, owner: contact name and phone for App Review, and whether "Delete account" may be tried (the reset procedure in
 `docs/review-environment/REVIEW-DATASET.md` must then recreate the account).
 
 ## 6. Screenshot plan
@@ -301,10 +307,10 @@ One row per step from this file and plan §4 to §6. Owner: **A** = agent, **O**
 | 9   | Store texts EN and NL                                                  | done (draft)                   | A, then O | Owner reads the Dutch, trims claims per §2, enters them                                                                                                                                                                                                                                                                                                           |
 | 10  | Categories                                                             | done (draft)                   | O         | Confirm Food & Drink and Lifestyle                                                                                                                                                                                                                                                                                                                                |
 | 11  | App Privacy answers                                                    | done (draft)                   | O         | Enter §3; decide on Diagnostics with the privacy policy                                                                                                                                                                                                                                                                                                           |
-| 12  | AI consent before the first scan                                       | open (#276, #294, #298)        | A         | Merge #298; then add its sentence to the descriptions and re-check §3                                                                                                                                                                                                                                                                                             |
-| 13  | Privacy policy and support pages, URLs                                 | open (WP2, #278)               | A, then O | Pages live; owner enters the URLs and the legal identity (D4)                                                                                                                                                                                                                                                                                                     |
+| 12  | AI consent before the first scan                                       | done (#276, #294, #298)        | A         | In the descriptions since 2026-12-24; §3 re-checked                                                                                                                                                                                                                                                                                                               |
+| 13  | Privacy policy and support pages, URLs                                 | done (code, #278), needs owner | A, then O | Agent: the texts say what the iPhone app keeps (§9). Owner: `CELLR_LEGAL_NAME` and `CELLR_CONTACT_EMAIL` in production, else the pages call themselves a draft; then the URLs (D4)                                                                                                                                                                                |
 | 14  | Age rating                                                             | done (draft)                   | O         | Answer §4; decide User-Generated Content                                                                                                                                                                                                                                                                                                                          |
-| 15  | Reviewer sign-in (native PIN)                                          | open (WP1, #282)               | A         | Merge after its security review (D5)                                                                                                                                                                                                                                                                                                                              |
+| 15  | Reviewer sign-in (native PIN)                                          | done (#282)                    | A         | The reviewer's PIN: gate 16                                                                                                                                                                                                                                                                                                                                       |
 | 16  | Reviewer account and household                                         | needs owner                    | O         | Make the account, set its PIN, fill the household; values only in App Store Connect                                                                                                                                                                                                                                                                               |
 | 17  | Review notes                                                           | done (draft)                   | O         | Fill the placeholders and the contact in App Store Connect                                                                                                                                                                                                                                                                                                        |
 | 18  | Screenshots                                                            | needs build                    | O, then A | Capture per §6 on a TestFlight build; agent lays out                                                                                                                                                                                                                                                                                                              |
@@ -326,3 +332,34 @@ One row per step from this file and plan §4 to §6. Owner: **A** = agent, **O**
 - **Owner:** the bundle identifier, the primary language, the categories, the Dutch wording, the App Privacy and
   age-rating answers as entered (User-Generated Content, Diagnostics), the reviewer account and its values, the legal
   identity, the trader status, copyright and content rights, every build.
+
+## 9. Checked against the code on 2026-12-24
+
+At `4a1f251c`. What was wrong in the sections above is corrected in this change; what remains is listed here. Nothing
+hosted was looked at.
+
+| Subject          | In the code                                                                                                                                                                    | Result                                                                            |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------- |
+| Permission texts | One permission, the camera, in both languages: labels, and a profile photo if wanted. The app uses it for exactly these (`src/device/camera.ts`)                               | True                                                                              |
+| Privacy answers  | The same eight types as the manifest in `app.config.ts`. The wishlist, taste preferences, gifts and one's own value were not named; they fall under the types already declared | Corrected in §3; no new type                                                      |
+| AI consent       | Asked before a photo, a profile or a value; a production build takes a missing answer as no                                                                                    | True. The descriptions now say so, and that a wine's details are sent too         |
+| Age rating       | The app also opens pages that are not CELLR's                                                                                                                                  | The reason in §4 is corrected; the answer is the owner's                          |
+| 18 or older      | Onboarding asks everyone for 18. The descriptions said "legal drinking age", which is lower in some EU countries                                                               | Corrected in both languages                                                       |
+| Account deletion | In the app, from Profile and from onboarding, at once. Label photos and notes in a shared household stay, and the screen says so                                               | True as described. For guideline 5.1.1(v) the rest is #319 (open, migration 0085) |
+| Reporting        | Another member's tasting or label photo, in the app and since #334 on the web, through feedback                                                                                | True. Blocking and a reason: #318 and #329 (open, migration 0086)                 |
+| Review notes     | The PIN button has another name and comes after the e-mail address; the consent question was missing                                                                           | Corrected in §5                                                                   |
+
+**Not true, or not certain, until somebody acts:**
+
+- **"Sign in with a code sent to your e-mail address"** (descriptions). While the guest list has entries, a stranger is
+  refused. Owner: open or invite-only (D1).
+- **The terms and the support page** say that CELLR is invite-only, and the terms that it is still being built. If
+  sign-up opens, both change on the same day (`legal` in `apps/web/messages`). Apple also refuses apps that present
+  themselves as a beta (guideline 2.2).
+- **The privacy policy** describes a browser: cookies, the browser's memory of an address, an unfinished batch in the
+  browser. It does not say what the iPhone app keeps. The support page asks which browser someone uses. Agent, S.
+- **The version** in `app.config.ts` is `0.1.0`. Agent, with the release candidate.
+- **"A reviewer sees Report"** (review notes, point 6) needs a second member in the reviewer's household who added a
+  tasting and a label photo. Owner, with gate 16.
+- **A profile and a value** (descriptions) need the AI to be configured in production (its key and budget;
+  the names are in `apps/web/src/server/env.ts`). **Unverified** here.
