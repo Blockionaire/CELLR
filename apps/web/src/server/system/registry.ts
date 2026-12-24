@@ -146,6 +146,7 @@ const components = [
       "Blocks set and lifted (POST /blocks, DELETE /blocks/:userId)",
       "Sign-in and renewal calls to Supabase Auth",
       "A session in the Keychain",
+      "An empty file in its own documents directory: this phone has shown the introduction (features/intro)",
     ],
     sources: [X],
     env: [
