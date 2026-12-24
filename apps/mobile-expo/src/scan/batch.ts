@@ -2,6 +2,7 @@ import {
   knownMessage,
   MAX_BOTTLES_PER_ADD,
   normalizeText,
+  sameName,
   SCAN_BATCH_LIMIT,
   VintageYearSchema,
   type AddBottlesResult,
@@ -167,10 +168,14 @@ export interface BatchItem {
   createdWine: WineSummary | null;
   /** The key of the earlier photo whose wine and year this one follows ("the same wine twice"). */
   mergedInto: string | null;
-  /** Left out by the person: not saved. */
+  /** Left out by the person: not saved. A photo that may have been added is only ever put aside (`setAside`). */
   dropped: boolean;
-  /** The wine's id once known (a new wine is created on the first attempt and reused). */
-  wineId: string | null;
+  /**
+   * It may have been added, and the server now refuses it in a way trying again will not change (404, 422, a 409 but
+   * "spot taken"): whether the first try added it cannot be told here. Not ready; looked up in the cellar, then put
+   * aside.
+   */
+  unclear: boolean;
   saving: boolean;
   saved: AddBottlesResult | null;
   saveAttempts: number;
@@ -239,6 +244,10 @@ export type ItemState =
   | "saving"
   | "saved"
   | "unsure"
+  /** It may have been added, and the server's refusals will not tell (`unclear`). */
+  | "unclear"
+  /** Such a photo, put aside by the person after a look in the cellar. */
+  | "setAside"
   | "notSaved"
   | "dropped";
 
@@ -256,7 +265,8 @@ export function effective(
     choice: from.choice,
     year: from.year,
     vintageSet: from.vintageSet,
-    wineId: item.wineId ?? into?.wineId ?? null,
+    // always the wine chosen now (a new wine, once created, is chosen as the wine it became): never an earlier one
+    wineId: from.choice?.kind === "existing" ? from.choice.wine.id : null,
   };
 }
 
@@ -304,9 +314,19 @@ export interface QuickLook {
   missing: MissingField | null;
 }
 
-/** Whether the label says something else than this wine about any of its parts. */
-const labelContradicts = (wine: WineSummary, result: ScanResult): boolean =>
-  conflictsOf(existingOrigins(wine, result)).length > 0;
+/**
+ * Whether the label says something else than this wine about any of its parts. A label that gives no name of its own
+ * is named by its appellation ("Domaine X, Puligny-Montrachet"), as the server's match and the suggested new wine
+ * name it (the domain's `scoreWine`, `suggestWine`): a wine of another name is then contradicted too.
+ */
+function labelContradicts(wine: WineSummary, result: ScanResult): boolean {
+  if (conflictsOf(existingOrigins(wine, result)).length > 0) return true;
+  const facts = result.remembered ? null : result.facts;
+  // a catalogue wine named by the label's own printed text agreed with that text (scan-provenance's rule)
+  if (!facts || facts.name || !facts.appellation || (result.fromText && wine.catalog)) return false;
+  const around = [wine.producer, facts.producer ?? ""];
+  return ![wine.name, ...(wine.aliases ?? [])].some((n) => sameName(facts.appellation!, n, around));
+}
 
 const sameFields = (a: DraftFields, b: DraftFields) =>
   a.producer === b.producer &&
@@ -380,7 +400,7 @@ export function quickLookOf(item: BatchItem): QuickLook {
  */
 export function ready(batch: Batch, item: BatchItem): boolean {
   if (item.saved || item.saving) return false;
-  if (item.mayHaveSaved && item.sent) return true;
+  if (item.mayHaveSaved && item.sent) return !item.unclear && !item.dropped;
   return savable(batch, item) && looked(batch, item);
 }
 
@@ -473,7 +493,7 @@ export function planItemsOf(
 export function stateOf(batch: Batch, item: BatchItem): ItemState {
   if (item.saved) return "saved";
   if (item.saving) return "saving";
-  if (item.mayHaveSaved) return "unsure";
+  if (item.mayHaveSaved) return item.dropped ? "setAside" : item.unclear ? "unclear" : "unsure";
   if (item.dropped) return "dropped";
   if (item.saveAttempts > 0 && item.saveError) return "notSaved";
   if (item.read !== "read") return item.read;
@@ -574,6 +594,8 @@ export interface BatchSummary {
   unplaced: number;
   /** Sent, answer lost: they may be in the cellar. */
   unsure: number;
+  /** Such photos the person put aside after a look in the cellar (`setAside`). */
+  setAside: number;
   /** Refused by the server: not added. */
   notSaved: number;
   /** Photos not left out and never saved: unread, not chosen, waiting. */
@@ -632,7 +654,8 @@ export function summaryOf(batch: Batch): BatchSummary {
     wines: new Set(saved.map((i) => i.saved!.wine.id)).size,
     placed: saved.reduce((sum, i) => sum + placedCountsOf(i).placed, 0),
     unplaced: saved.reduce((sum, i) => sum + placedCountsOf(i).unplaced, 0),
-    unsure: batch.items.filter((i) => !i.saved && i.mayHaveSaved).length,
+    unsure: batch.items.filter((i) => !i.saved && i.mayHaveSaved && !i.dropped).length,
+    setAside: batch.items.filter((i) => !i.saved && i.mayHaveSaved && i.dropped).length,
     notSaved: batch.items.filter(
       (i) => !i.saved && !i.mayHaveSaved && !i.dropped && i.saveAttempts > 0 && i.saveError,
     ).length,
@@ -735,6 +758,11 @@ export interface BatchFlow {
   unmerge(key: string): void;
   /** Leaves a photo out (its files are deleted). Not a photo whose save may have gone through. */
   drop(key: string): Promise<void>;
+  /**
+   * Puts aside a photo that may have been added and whose refusals will not tell (`unclear`), after the person looked
+   * in the cellar: it is not added from this batch, and the summary says it was put aside.
+   */
+  setAside(key: string): void;
   /** Where this photo's bottles go (`placeChangeable`). */
   setPlaceFor(key: string, place: PlaceChoice): void;
   /** The shortcut "Put all in…": this choice for every photo whose place may still change. */
@@ -811,6 +839,11 @@ const placesOf = (
   Array.isArray(places)
     ? { units: places as readonly RackUnit[], unplaced: [] }
     : { units: (places as RackView).units, unplaced: (places as RackView).unplaced };
+
+/** A refusal a retry of the same body will meet again: the thing is not there, the body is refused, a conflict. */
+const refusedForGood = (error: unknown): boolean =>
+  error instanceof ApiError &&
+  (error.status === 404 || error.status === 409 || error.status === 422);
 
 const saveMayHaveReached = (error: unknown): boolean =>
   !(error instanceof ApiError && error.status !== null && error.status < 500);
@@ -1099,7 +1132,7 @@ export function createBatchFlow(deps: {
     // nothing of a photo changes while adding runs: what the button counted is what is sent
     if (!batch || !item || !editable(item) || batch.saving) return;
     const next = change(item);
-    if (next) patch(batch, key, { ...next, wineId: null, saveError: null });
+    if (next) patch(batch, key, { ...next, saveError: null });
   };
 
   return {
@@ -1178,7 +1211,7 @@ export function createBatchFlow(deps: {
         createdWine: null,
         mergedInto: null,
         dropped: false,
-        wineId: null,
+        unclear: false,
         saving: false,
         saved: null,
         saveAttempts: 0,
@@ -1283,7 +1316,7 @@ export function createBatchFlow(deps: {
       store.update(batch.id, (b) => ({
         ...b,
         items: b.items.map((i) =>
-          i.key === key || i.mergedInto === key ? { ...i, mergedInto: into.key, wineId: null } : i,
+          i.key === key || i.mergedInto === key ? { ...i, mergedInto: into.key } : i,
         ),
       }));
     },
@@ -1293,7 +1326,24 @@ export function createBatchFlow(deps: {
       const item = batch?.items.find((i) => i.key === key);
       if (!batch || !item?.mergedInto || !editable(item) || batch.saving) return;
       // its own reading again: it needs its own look, whatever was confirmed while it was counted
-      patch(batch, key, { mergedInto: null, wineId: null, confirmed: false });
+      patch(batch, key, { mergedInto: null, confirmed: false });
+    },
+
+    setAside(key) {
+      const batch = store.get();
+      const item = batch?.items.find((i) => i.key === key);
+      if (!batch || !item || batch.saving || !item.unclear || item.dropped || item.saved) return;
+      // its photos stay until the batch ends (the card still shows it); the photos counted with it are their own
+      store.update(batch.id, (b) => ({
+        ...b,
+        items: b.items.map((i) =>
+          i.key === key
+            ? { ...i, dropped: true }
+            : i.mergedInto === key
+              ? { ...i, mergedInto: null, confirmed: false }
+              : i,
+        ),
+      }));
     },
 
     async drop(key) {
@@ -1350,7 +1400,7 @@ export function createBatchFlow(deps: {
       if (!savable(batch, { ...item, choice })) return;
       patch(batch, key, {
         confirmed: true,
-        ...(quick ? { choice, editingNew: choice?.kind === "new", wineId: null } : {}),
+        ...(quick ? { choice, editingNew: choice?.kind === "new" } : {}),
       });
     },
 
@@ -1417,7 +1467,7 @@ export function createBatchFlow(deps: {
             let body: SentAdd;
             if (frozen) body = frozen;
             else {
-              let wineId = known ?? (choice!.kind === "existing" ? choice!.wine.id : null);
+              let wineId = known;
               if (wineId === null && choice!.kind === "new") {
                 const created = await createWine(api, choice!.wine, requestFor(batch));
                 ensure(batch);
@@ -1429,13 +1479,11 @@ export function createBatchFlow(deps: {
                   choice: { kind: "existing", wine: created },
                   editingNew: false,
                   createdWine: created,
-                  wineId,
                 });
               }
               // never reached: a photo that is ready has a wine chosen (savable)
               if (wineId === null) throw new Error("No wine was chosen.");
               ensure(batch);
-              if (into && !into.wineId) patch(batch, into.key, { wineId });
               const place = where as Exclude<typeof where, "hold">;
               body = {
                 wineId,
@@ -1447,8 +1495,7 @@ export function createBatchFlow(deps: {
                 slot: place.locationId ? place.slot : null,
               };
             }
-            const wineId = body.wineId;
-            patch(batch, key, { wineId, sent: body });
+            patch(batch, key, { sent: body });
             sent = true;
             const result = await addBottles(
               api,
@@ -1460,7 +1507,12 @@ export function createBatchFlow(deps: {
               requestFor(batch),
             );
             ensure(batch);
-            patch(batch, key, { saving: false, saved: result, mayHaveSaved: false });
+            patch(batch, key, {
+              saving: false,
+              saved: result,
+              mayHaveSaved: false,
+              unclear: false,
+            });
             // The server put this photo's other bottles on its own next free spots, which may be spots planned for a
             // photo still to send: the rest are planned again over the places as they are now (best effort).
             if (body.locationId) {
@@ -1475,13 +1527,6 @@ export function createBatchFlow(deps: {
                   throw error;
               }
             }
-            // the photos that follow this one use its wine without creating it again
-            store.update(batch.id, (b) => ({
-              ...b,
-              items: b.items.map((i) =>
-                i.mergedInto === key && i.wineId === null ? { ...i, wineId } : i,
-              ),
-            }));
             saved += 1;
           } catch (error) {
             if (error instanceof BatchGoneError) break;
@@ -1499,6 +1544,8 @@ export function createBatchFlow(deps: {
             patch(batch, key, {
               saving: false,
               saveError: error,
+              // perhaps added, and refused in a way no retry changes: said so, and no longer counted as ready
+              unclear: Boolean(frozen) && !taken && refusedForGood(error),
               mayHaveSaved: taken
                 ? false
                 : item.mayHaveSaved || (sent && saveMayHaveReached(error)),

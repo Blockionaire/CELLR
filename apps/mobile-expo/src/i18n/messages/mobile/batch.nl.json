@@ -30,7 +30,9 @@
     "saved": "Toegevoegd",
     "unsure": "Misschien toegevoegd",
     "notSaved": "Niet toegevoegd",
-    "dropped": "Weggelaten"
+    "dropped": "Weggelaten",
+    "unclear": "Onbekend of toegevoegd",
+    "setAside": "Opzijgezet"
   },
   "noWine": "Nog geen wijn gekozen",
   "bottles": "{count, plural, one {# fles} other {# flessen}}",
@@ -82,7 +84,8 @@
     "placedOn": "Geplaatst: {where}",
     "placeFailed": "Niet geplaatst. {reason}",
     "cancel": "Annuleren",
-    "replayedDifferent": "{count, plural, one {# foto was} other {# foto's waren}} al toegevoegd, zoals op {count, plural, one {de kaart} other {de kaarten}} staat: daarvoor is nu niets toegevoegd of veranderd."
+    "replayedDifferent": "{count, plural, one {# foto was} other {# foto's waren}} al toegevoegd, zoals op {count, plural, one {de kaart} other {de kaarten}} staat: daarvoor is nu niets toegevoegd of veranderd.",
+    "setAside": "{count, plural, one {# foto is} other {# foto's zijn}} opzijgezet: {app} kon niet zien of {count, plural, one {die is} other {die zijn}} toegevoegd."
   },
   "openCellar": "Kelder openen",
   "end": "Reeks beëindigen",
@@ -102,7 +105,8 @@
     "nextNone": "Maak of kies een foto om te beginnen.",
     "nextConfirm": "Volgende stap: foto {n}. Kijk na wat er op de kaart staat en tik op Bevestigen.",
     "nextYear": "Volgende stap: foto {n}. Op het etiket staat geen jaar: tik op Geen jaar (NV) of op Jaar invullen.",
-    "nextCheck": "Volgende stap: foto {n}. Tik op Controleren en vul in wat ontbreekt."
+    "nextCheck": "Volgende stap: foto {n}. Tik op Controleren en vul in wat ontbreekt.",
+    "nextUnclear": "Volgende stap: foto {n}. Kijk in je kelder en zet de foto daarna opzij."
   },
   "place": {
     "label": "Plek",
@@ -160,5 +164,16 @@
   "confirmedNext": "Foto {n} is bevestigd. Foto {next} staat nu open om na te kijken.",
   "look": "Kijk in mijn kelder",
   "lookHint": "Toont je kelder; deze reeks blijft bewaard en je kunt erop terugkomen",
-  "wineCreated": "Deze wijn is al aangemaakt bij een eerdere poging. Opnieuw proberen voegt de flessen aan die wijn toe, dus de wijn kan hier niet meer worden gewijzigd."
+  "wineCreated": "Deze wijn is al aangemaakt bij een eerdere poging. Opnieuw proberen voegt de flessen aan die wijn toe, dus de wijn kan hier niet meer worden gewijzigd.",
+  "unclearBody": "{app} kreeg antwoord, maar kan niet zien of deze foto is toegevoegd, en opnieuw proberen zegt dat ook niet. Kijk in je kelder. Staat de fles erin, of voeg je hem zelf toe, zet deze foto dan opzij.",
+  "setAsideBody": "Opzijgezet na een blik in je kelder: niet toegevoegd vanuit deze reeks.",
+  "setAside": {
+    "action": "Zet deze foto opzij",
+    "hint": "Na een blik in je kelder: deze foto wordt niet vanuit deze reeks toegevoegd",
+    "title": "Foto {n} opzijzetten?",
+    "body": "Doe dit nadat je in je kelder hebt gekeken. Staat de fles erin? Dan is hij toegevoegd. Staat hij er niet in? Voeg hem dan met de hand toe of scan hem apart. Deze foto wordt niet vanuit deze reeks toegevoegd; de andere foto's blijven zoals ze zijn.",
+    "keep": "Bewaren",
+    "confirm": "Opzijzetten"
+  },
+  "saveUnclear": "{count, plural, one {# foto kan} other {# foto's kunnen}} niet opnieuw worden geprobeerd: zie de lijst."
 }

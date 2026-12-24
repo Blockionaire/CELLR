@@ -30,7 +30,9 @@
     "saved": "Added",
     "unsure": "May have been added",
     "notSaved": "Not added",
-    "dropped": "Left out"
+    "dropped": "Left out",
+    "unclear": "Can't tell whether added",
+    "setAside": "Put aside"
   },
   "noWine": "No wine chosen yet",
   "bottles": "{count, plural, one {# bottle} other {# bottles}}",
@@ -82,7 +84,8 @@
     "placedOn": "Placed: {where}",
     "placeFailed": "Not placed. {reason}",
     "cancel": "Cancel",
-    "replayedDifferent": "{count, plural, one {# photo had} other {# photos had}} already been added, as {count, plural, one {its card shows} other {their cards show}}: nothing was added or changed for {count, plural, one {it} other {them}} now."
+    "replayedDifferent": "{count, plural, one {# photo had} other {# photos had}} already been added, as {count, plural, one {its card shows} other {their cards show}}: nothing was added or changed for {count, plural, one {it} other {them}} now.",
+    "setAside": "{count, plural, one {# photo was} other {# photos were}} put aside: {app} couldn't tell whether {count, plural, one {it was} other {they were}} added."
   },
   "openCellar": "Open cellar",
   "end": "End batch",
@@ -102,7 +105,8 @@
     "nextNone": "Take or choose a photo to begin.",
     "nextConfirm": "Next: photo {n}. Check what its card says and tap Confirm.",
     "nextYear": "Next: photo {n}. Its label shows no year: tap No vintage (NV), or Enter the year.",
-    "nextCheck": "Next: photo {n}. Tap Check and fill in what is missing."
+    "nextCheck": "Next: photo {n}. Tap Check and fill in what is missing.",
+    "nextUnclear": "Next: photo {n}. Look in your cellar, then put the photo aside."
   },
   "place": {
     "label": "Place",
@@ -160,5 +164,16 @@
   "confirmedNext": "Photo {n} is confirmed. Photo {next} is open now, to check.",
   "look": "Look in my cellar",
   "lookHint": "Shows your cellar; this batch is kept, and you can come back to it",
-  "wineCreated": "This wine was already made on an earlier try. Trying again adds the bottles to that wine, so the wine can't be changed here any more."
+  "wineCreated": "This wine was already made on an earlier try. Trying again adds the bottles to that wine, so the wine can't be changed here any more.",
+  "unclearBody": "{app} got an answer, but can't tell whether this photo was added, and trying again won't tell either. Look in your cellar. If the bottle is there, or you'll add it yourself, put this photo aside.",
+  "setAsideBody": "Put aside after a look in your cellar: not added from this batch.",
+  "setAside": {
+    "action": "Put this photo aside",
+    "hint": "After a look in your cellar: this photo is not added from this batch",
+    "title": "Put photo {n} aside?",
+    "body": "Do this after you've looked in your cellar. Is the bottle there? Then it was added. Isn't it? Then add it by hand or scan it on its own. This photo won't be added from this batch; the other photos stay as they are.",
+    "keep": "Keep it",
+    "confirm": "Put aside"
+  },
+  "saveUnclear": "{count, plural, one {# photo can't} other {# photos can't}} be tried again: see the list."
 }

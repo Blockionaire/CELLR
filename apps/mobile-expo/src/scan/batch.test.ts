@@ -1285,16 +1285,13 @@ describe("confirming a photo, and a place for every bottle (the owner's test, 24
     expect(summaryOf(ctx.batch()).saved).toBe(1);
   });
 
-  it("a photo perhaps added stays so after any refusal but a spot taken: never left out, never changed, always tried again", async () => {
+  it("a photo perhaps added stays so after a passing refusal: never left out, never changed, always tried again", async () => {
     // all of these can come before the server looks the key up, so they do not say the key added nothing
     const refusals = [
       new ApiError("UNAUTHENTICATED", "Sign in.", false, null, 401),
       new ApiError("FORBIDDEN", "No.", false, null, 403),
-      new ApiError("NOT_FOUND", "Not found.", false, null, 404),
       new ApiError("NETWORK", "Timed out.", true, null, 408),
-      new ApiError("CONFLICT", "Something else conflicts.", false, null, 409),
       new ApiError("VALIDATION", "Too large.", false, null, 413),
-      new ApiError("VALIDATION", "No.", false, null, 422),
       new ApiError("RATE_LIMITED", "Slow down.", true, 30, 429),
     ];
     for (const refusal of refusals) {
@@ -1328,12 +1325,97 @@ describe("confirming a photo, and a place for every bottle (the owner's test, 24
     }
   });
 
+  it("a photo perhaps added and then refused for good (404, 422, a 409 but spot taken) says so, waits, and is put aside alone", async () => {
+    const refusals = [
+      new ApiError("NOT_FOUND", "Not found.", false, null, 404),
+      new ApiError(
+        "CONFLICT",
+        "These bottles were added, and are no longer in the cellar.",
+        false,
+        null,
+        409,
+      ),
+      new ApiError("VALIDATION", "No.", false, null, 422),
+    ];
+    for (const refusal of refusals) {
+      const ctx = setup();
+      await ctx.shoot(2);
+      ctx.handlers.bottles = async () => {
+        throw new ApiError("NETWORK", "no answer", true);
+      };
+      await ctx.flow.save([rack()]);
+      ctx.handlers.bottles = async () => {
+        throw refusal;
+      };
+      await ctx.flow.save([rack()]);
+      const label = String(refusal.status);
+      expect(stateOf(ctx.batch(), ctx.item(1)), label).toBe("unclear");
+      expect(ready(ctx.batch(), ctx.item(1)), label).toBe(false);
+      expect(ctx.item(1).mayHaveSaved).toBe(true);
+      // not sent again by the main button, which a retry would only meet the same refusal with
+      const sentBefore = ctx.adds().length;
+      ctx.handlers.bottles = async (body) => added(body as never);
+      await ctx.flow.save([rack()]);
+      expect(ctx.adds()).toHaveLength(sentBefore);
+      // left out is never the way; put aside after a look in the cellar is, for this photo alone
+      await ctx.flow.drop(key(1));
+      expect(ctx.item(1).dropped).toBe(false);
+      ctx.flow.setAside(key(1));
+      expect(stateOf(ctx.batch(), ctx.item(1))).toBe("setAside");
+      // photo 2 met the same refusal: it stays as it is until it is put aside on its own
+      expect(stateOf(ctx.batch(), ctx.item(2))).toBe("unclear");
+      expect(summaryOf(ctx.batch())).toMatchObject({ unsure: 1, setAside: 1 });
+      ctx.flow.setAside(key(2));
+      expect(stateOf(ctx.batch(), ctx.item(2))).toBe("setAside");
+      expect(summaryOf(ctx.batch())).toMatchObject({ unsure: 0, setAside: 2, saved: 0 });
+      expect(ctx.batch().items).toHaveLength(2);
+    }
+  });
+
+  it("put aside is only for a photo whose refusals will not tell: never one that can still be tried again", async () => {
+    const ctx = setup();
+    await ctx.shoot(1);
+    ctx.handlers.bottles = async () => {
+      throw new ApiError("NETWORK", "no answer", true);
+    };
+    await ctx.flow.save([rack()]);
+    ctx.flow.setAside(key(1));
+    expect(stateOf(ctx.batch(), ctx.item(1))).toBe("unsure");
+    expect(ready(ctx.batch(), ctx.item(1))).toBe(true);
+  });
+
   it("the server's answer to a key it knew is what the photo shows: what it added the first time", async () => {
     const ctx = setup();
     await ctx.shoot(1);
     ctx.handlers.bottles = async (body) => ({ ...added(body as never), replayedDifferent: true });
     await ctx.flow.save([rack()]);
     expect(ctx.item(1).saved).toMatchObject({ replayedDifferent: true, wine: { id: WINE.id } });
+  });
+
+  it("after a refused add, another wine chosen is the one sent, also for the photos counted with it", async () => {
+    const OTHER = { ...WINE, id: "22222222-2222-4222-8222-222222222222", name: "Autre Cuvée" };
+    const ctx = setup();
+    await ctx.shoot(2);
+    ctx.flow.merge(key(2));
+    ctx.handlers.bottles = async () => {
+      throw new ApiError("VALIDATION", "No.", false, null, 422);
+    };
+    await ctx.flow.save([rack()]);
+    expect(ctx.adds().map((a) => a.wineId)).toEqual([WINE.id, WINE.id]);
+    expect(stateOf(ctx.batch(), ctx.item(1))).toBe("notSaved");
+    ctx.flow.choose(key(1), { kind: "existing", wine: OTHER });
+    ctx.flow.confirm(key(1));
+    ctx.handlers.bottles = async (body) => added(body as never);
+    await ctx.flow.save([rack()]);
+    expect(
+      ctx
+        .adds()
+        .slice(2)
+        .map((a) => [a.idempotencyKey, a.wineId]),
+    ).toEqual([
+      [key(1), OTHER.id],
+      [key(2), OTHER.id],
+    ]);
   });
 
   it("a new wine made on an add that did not go through is the photo's wine from then on: never renamed into a second one", async () => {
@@ -1531,6 +1613,45 @@ describe("confirming a photo, and a place for every bottle (the owner's test, 24
       name: "Puligny-Montrachet",
     });
     expect(ctx.adds()).toEqual([expect.objectContaining({ wineId: "wine-new" })]);
+  });
+
+  it("a label without a name of its own is named by its appellation: another wine of the producer is no one-tap match", async () => {
+    const ctx = setup();
+    // read as "Domaine Fictif, Puligny-Montrachet": no name, the appellation; the household's: Cuvée Exemple
+    ctx.handlers.scan = async () =>
+      ({
+        ...unsure(),
+        facts: facts({ name: null, appellation: "Puligny-Montrachet" }),
+      }) as unknown as ScanResult;
+    await ctx.shoot(1);
+    expect(quickLookOf(ctx.item(1))).toMatchObject({
+      wine: { source: "reading", choice: { kind: "new", wine: { name: "Puligny-Montrachet" } } },
+      others: 2,
+    });
+    ctx.flow.confirm(key(1), true);
+    expect(ctx.item(1).choice).toMatchObject({ kind: "new", wine: { name: "Puligny-Montrachet" } });
+  });
+
+  it("a label named by its appellation still matches the household's wine of that name in one tap", async () => {
+    const PULIGNY = { ...WINE, name: "Puligny-Montrachet" };
+    const ctx = setup();
+    ctx.handlers.scan = async () =>
+      ({
+        ...unsure(),
+        facts: facts({ name: null, appellation: "Puligny-Montrachet" }),
+        matches: [
+          { wine: PULIGNY, score: 0.6 },
+          { wine: { ...WINE, id: "22222222-2222-4222-8222-222222222222" }, score: 0.5 },
+        ],
+      }) as unknown as ScanResult;
+    await ctx.shoot(1);
+    expect(quickLookOf(ctx.item(1))).toMatchObject({
+      wine: { source: "match", choice: { kind: "existing", wine: { id: WINE.id } } },
+      others: 1,
+    });
+    ctx.flow.confirm(key(1), true);
+    await ctx.flow.save([rack()]);
+    expect(ctx.adds()).toEqual([expect.objectContaining({ wineId: WINE.id })]);
   });
 
   it("a new wine the person started typing is never replaced by the best match", async () => {

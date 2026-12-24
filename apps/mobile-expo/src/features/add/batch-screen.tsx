@@ -121,7 +121,7 @@ function BatchScan({ scope }: { scope: AddScope }) {
       return void runtime.batch.end().then(then);
     Alert.alert(
       t("mobile.batch.endTitle"),
-      [t("mobile.batch.endBody"), s.unsure > 0 ? t("mobile.batch.endUnsure") : null]
+      [t("mobile.batch.endBody"), s.unsure + s.setAside > 0 ? t("mobile.batch.endUnsure") : null]
         .filter(Boolean)
         .join("\n\n"),
       [
@@ -207,6 +207,8 @@ function Workspace({
   const mounted = useMounted();
   const flow = scope.runtime.batch;
   const [notice, setNotice] = useState<AddResult | null>(null);
+  /** How many runs of the main button ended: the summary is said to VoiceOver once at the end of each. */
+  const [runs, setRuns] = useState(0);
   /** The photo whose review is open, and the field it was opened at (what its card said is missing). */
   const [open, setOpen] = useState<{ key: string; focus: Focus } | null>(null);
   const items = batch?.items.filter((i) => !i.dropped || i.saved || i.mayHaveSaved) ?? [];
@@ -231,13 +233,13 @@ function Workspace({
       (i) => i.key !== after && stateOf(batch, i) === "check",
     );
     if (fromCard) {
-      AccessibilityInfo.announceForAccessibility(t("mobile.batch.confirmed", { n: done?.n ?? 0 }));
+      say(t("mobile.batch.confirmed", { n: done?.n ?? 0 }));
       const tag = progressRef.current ? findNodeHandle(progressRef.current) : null;
       if (tag) AccessibilityInfo.setAccessibilityFocus(tag);
       return;
     }
     setOpen(next ? { key: next.key, focus: null } : null);
-    AccessibilityInfo.announceForAccessibility(
+    say(
       next
         ? t("mobile.batch.confirmedNext", { n: done?.n ?? 0, next: next.n })
         : t("mobile.batch.confirmed", { n: done?.n ?? 0 }),
@@ -257,7 +259,8 @@ function Workspace({
   };
 
   const summary = batch ? summaryOf(batch) : null;
-  const done = summary !== null && (summary.saved > 0 || summary.unsure > 0);
+  const done =
+    summary !== null && (summary.saved > 0 || summary.unsure > 0 || summary.setAside > 0);
   return (
     <View style={styles.section}>
       <Card>
@@ -343,6 +346,7 @@ function Workspace({
           onRetryRacks={() => void racks.refetch()}
           onSave={async () => {
             await flow.save(racks.data ?? units);
+            if (mounted()) setRuns((n) => n + 1);
             // a spot taken meanwhile, a place that filled: the plan is made again over the places as they are now
             void racks.refetch();
           }}
@@ -352,6 +356,7 @@ function Workspace({
       {batch && done ? (
         <Summary
           batch={batch}
+          runs={runs}
           onCellar={onCellar}
           onRefresh={() => void racks.refetch()}
           plan={plan}
@@ -520,19 +525,21 @@ function Row({
           : t("mobile.batch.lostNoBatch")
         : state === "notSaved"
           ? `${addErrorText(t, item.saveError, { offline, locale }) ?? ""} ${t("mobile.batch.retryNote")}`
-          : state === "unsure"
+          : state === "unsure" || state === "unclear"
             ? // why it was not certain, when the server said something: still perhaps in the cellar
               [
                 item.saveError instanceof ApiError && item.saveError.status !== null
                   ? addErrorText(t, item.saveError, { offline, locale })
                   : null,
-                t("mobile.batch.unsureBody"),
+                t(state === "unclear" ? "mobile.batch.unclearBody" : "mobile.batch.unsureBody"),
               ]
                 .filter(Boolean)
                 .join(" ")
-            : item.read === "read" && item.result?.outcome === "unread"
-              ? unreadText(t, item.result.reason)
-              : null;
+            : state === "setAside"
+              ? t("mobile.batch.setAsideBody")
+              : item.read === "read" && item.result?.outcome === "unread"
+                ? unreadText(t, item.result.reason)
+                : null;
   const changeable = editable(item);
   return (
     <Card>
@@ -658,13 +665,35 @@ function Row({
             onPress={() => void flow.check(item.key)}
           />
         ) : null}
-        {state === "unsure" ? (
+        {state === "unsure" || state === "unclear" ? (
           // never a dead end: the main button tries again with the same key; the cellar shows whether it is there
           <Button
             accessibilityHint={t("mobile.batch.lookHint")}
             kind="secondary"
             label={t("mobile.batch.look")}
             onPress={onLook}
+          />
+        ) : null}
+        {state === "unclear" ? (
+          // trying again will not tell: this photo alone is put aside, once the person looked (asked first)
+          <Button
+            accessibilityHint={t("mobile.batch.setAside.hint")}
+            disabled={batch.saving}
+            kind="quiet"
+            label={t("mobile.batch.setAside.action")}
+            onPress={() =>
+              Alert.alert(
+                t("mobile.batch.setAside.title", { n: item.n }),
+                t("mobile.batch.setAside.body"),
+                [
+                  { text: t("mobile.batch.setAside.keep"), style: "cancel" },
+                  {
+                    text: t("mobile.batch.setAside.confirm"),
+                    onPress: () => flow.setAside(item.key),
+                  },
+                ],
+              )
+            }
           />
         ) : null}
         {!item.dropped &&
@@ -1174,6 +1203,10 @@ function PutAllIn({
   );
 }
 
+/** Says `text` to VoiceOver after what it is saying now (queued: a tap's own feedback is never cut off). */
+const say = (text: string) =>
+  AccessibilityInfo.announceForAccessibilityWithOptions(text, { queue: true });
+
 /** Says `text` to VoiceOver once each time it changes; nothing while it stays the same or is null. */
 function useAnnounce(text: string | null) {
   const said = useRef<string | null>(null);
@@ -1201,6 +1234,7 @@ function Progress({
   const reading = states.filter((s) => s.state === "waiting" || s.state === "reading").length;
   const added = states.filter((s) => s.state === "saved").length;
   const first = look[0]?.item;
+  const unclear = states.find((s) => s.state === "unclear")?.item;
   const quick = first ? quickLookOf(first) : null;
   // the step names the button that is there on that photo's card
   const next =
@@ -1210,13 +1244,15 @@ function Progress({
         : quick.wine
           ? t("mobile.batch.progress.nextConfirm", { n: first.n })
           : t("mobile.batch.progress.nextCheck", { n: first.n })
-      : reading > 0
-        ? t("mobile.batch.progress.nextWait")
-        : readyCount > 0
-          ? t("mobile.batch.progress.nextAdd")
-          : shown.length === 0
-            ? t("mobile.batch.progress.nextNone")
-            : null;
+      : unclear
+        ? t("mobile.batch.progress.nextUnclear", { n: unclear.n })
+        : reading > 0
+          ? t("mobile.batch.progress.nextWait")
+          : readyCount > 0
+            ? t("mobile.batch.progress.nextAdd")
+            : shown.length === 0
+              ? t("mobile.batch.progress.nextNone")
+              : null;
   const lines = [
     readyCount > 0 ? t("mobile.batch.progress.ready", { count: readyCount }) : null,
     look.length > 0 ? t("mobile.batch.progress.look", { count: look.length }) : null,
@@ -1273,13 +1309,23 @@ function SaveAll({
   const look = batch.items.filter((i) => !i.dropped && stateOf(batch, i) === "check").length;
   const again = sendable.some((i) => i.saveAttempts > 0);
   const held = batch.items.find((i) => i.detailsHeld && !i.dropped);
+  const unclearCount = batch.items.filter((i) => stateOf(batch, i) === "unclear").length;
   const loaded = racks !== undefined;
-  if (candidates.length === 0 && look === 0 && !batch.saving && !held && !reading) return null;
+  if (
+    candidates.length === 0 &&
+    look === 0 &&
+    unclearCount === 0 &&
+    !batch.saving &&
+    !held &&
+    !reading
+  )
+    return null;
   const notes = [
     held ? t("mobile.batch.heldNote", { n: held.n }) : null,
     reading ? t("mobile.batch.waitReading") : null,
     look > 0 ? t("mobile.batch.saveLook", { count: look }) : null,
     heldPlace > 0 ? t("mobile.batch.saveHeldPlace", { count: heldPlace }) : null,
+    unclearCount > 0 ? t("mobile.batch.saveUnclear", { count: unclearCount }) : null,
     sendable.length === 0 && !batch.saving ? t("mobile.batch.saveNothing") : null,
   ].filter((line): line is string => line !== null);
   return (
@@ -1323,6 +1369,7 @@ function SaveAll({
  */
 function Summary({
   batch,
+  runs,
   plan,
   planItems,
   racks,
@@ -1332,6 +1379,8 @@ function Summary({
   t,
 }: {
   batch: Batch;
+  /** Runs of the main button ended so far: each end is said once (not every count that changes after it). */
+  runs: number;
   plan: ReadonlyMap<string, PlannedPlace>;
   planItems: readonly PlanItem[];
   racks: RackView | undefined;
@@ -1358,10 +1407,17 @@ function Summary({
     placedNow > 0 ? t("mobile.batch.summary.placed", { count: placedNow }) : null,
     unplacedNow > 0 ? t("mobile.batch.summary.unplaced", { count: unplacedNow }) : null,
     s.unsure > 0 ? t("mobile.batch.summary.unsure", { count: s.unsure }) : null,
+    s.setAside > 0 ? t("mobile.batch.summary.setAside", { count: s.setAside }) : null,
     s.notSaved > 0 ? t("mobile.batch.summary.notSaved", { count: s.notSaved }) : null,
     s.notAdded > 0 ? t("mobile.batch.summary.notAdded", { count: s.notAdded }) : null,
   ].filter((line): line is string => line !== null);
-  useAnnounce(`${t("mobile.batch.summary.title")}. ${lines.join(" ")}`);
+  const spoken = `${t("mobile.batch.summary.title")}. ${lines.join(" ")}`;
+  const said = useRef(0);
+  useEffect(() => {
+    if (runs === 0 || runs === said.current) return;
+    said.current = runs;
+    say(spoken);
+  }, [runs, spoken]);
   // every added bottle without a spot: one the server left without one (a place full, a spot taken meanwhile), one
   // added without a place, or one being placed now; read from the places as they are, and from this batch's moves
   const unplaced = batch.items.flatMap((item) =>

@@ -458,7 +458,8 @@ rule is plain TypeScript in `src/scan/batch.ts`, tested in `batch.test.ts`. The 
   counted separately again; leaving the first out gives it back as its own row.
 - **Confirming.** A photo read with confidence is **Ready**; any other is **Needs checking**, and its card always
   says what the label reads, and what one tap on **Confirm** accepts before the tap (`quickLookOf`): the best match
-  among the household's wines only when the label does not contradict it ("1 other wine could also be it"); else the
+  among the household's wines only when the label does not contradict it ("1 other wine could also be it"; a label
+  without a name of its own is named by its appellation, as the server's match names it); else the
   label as read, as a new wine, with **Is it one of these?** as the second choice when the household has wines like
   it. A new wine the person started typing is never replaced by a match. A label without a year offers **No vintage
   (NV)** and **Enter the year** on the card; Confirm waits for one. A reading without a usable name is never accepted
@@ -466,7 +467,8 @@ rule is plain TypeScript in `src/scan/batch.ts`, tested in `batch.test.ts`. The 
   its first photo is (it shows no reading of its own); **Count separately** needs its own look. Over the list, the
   counts of ready, needs checking, being read and added, and the one next step, naming the button that is there on
   that photo's card. VoiceOver hears the next step, a confirmation (and which photo opens next), the pause, a full
-  batch, the camera's notices and the summary, each once (iOS reads no live regions); after a confirmation on a card
+  batch, the camera's notices and the summary (once, at the end of each run), each once (iOS reads no live regions);
+  a confirmation is queued after the tap's own feedback; after a confirmation on a card
   its focus goes to the next step. Only ready photos are added; the others stay in the list and the main button says
   so.
 - **A place for every bottle** (`scan/batch-places.ts`, no AI). Each card shows where its bottles go: a proposal by
@@ -485,14 +487,19 @@ rule is plain TypeScript in `src/scan/batch.ts`, tested in `batch.test.ts`. The 
   same place is proposed and the next tap sends the same key; a photo that may have been added is then no longer
   frozen. Every other refusal of such a photo (401, 403, 404, 408, other 409s, 413, 422, 429 can come before the
   server looks the key up) keeps it as **May have been added**: the reason and the unsure wording, no **Leave out**,
-  its wine and place unchanged, **Try again** with the same body and key, and **Look in my cellar**.
+  its wine and place unchanged, and **Look in my cellar**. A passing refusal (401, 403, 408, 413, 429) leaves it
+  ready for **Try again** with the same body and key. A refusal a retry would only meet again (404, 422, a 409 but
+  "spot taken", such as "added, and no longer in the cellar") says that the server answered but whether it was added
+  cannot be told; the photo is no longer counted as ready, and after a look in the cellar **Put this photo aside**
+  (asked first) sets that photo alone aside: not added from this batch, and counted as put aside in the summary.
 - **Saving once.** **Add N bottles** adds each photo as one `POST /bottles` with its own idempotency key, made with the
   photo and never changed (the same uuid as its `sessionItem`), its photo (`imageId`), count, price and date. A new
   wine is created once and reused by the photos counted with it. The result is per photo: **Added**, **Not added**
   (the server refused it: nothing was added; it can be corrected and tried again) or **May have been added** (no
   answer: frozen, and **Try again** sends the same key, so it cannot add twice). A new wine made on a try that did not
   add is that photo's wine from then on: its wine can no longer be changed, so a second try never makes a second
-  wine. An answer to a key the server knew shows what it added the first time (`replayedDifferent`, as the single
+  wine. The wine sent is always the one chosen now (`effective`), for a photo counted with another too, never an id
+  kept from an earlier try. An answer to a key the server knew shows what it added the first time (`replayedDifferent`, as the single
   scan says it), on the card and in the summary. What the button counted is what is added: the photos are fixed at
   the press, no wine, place, count or confirmation changes while it adds, and a photo that becomes ready meanwhile
   waits for the next press. A photo not read, without a wine or without a decided vintage is not added and stays in
