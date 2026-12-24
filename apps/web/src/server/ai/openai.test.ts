@@ -188,12 +188,16 @@ describe("asking with a web search first", () => {
       headers: { "content-type": "application/json" },
     });
 
-  it("uses the Responses API with the search tool, and returns the pages it opened", async () => {
+  it("uses the Responses API with the search tool, and returns the pages it found", async () => {
     const { fetcher, calls } = fakeFetch(
       responses([
         {
           type: "web_search_call",
-          action: { sources: [{ type: "url", url: "https://shop.example/a" }, { type: "url" }] },
+          status: "completed",
+          action: {
+            type: "search",
+            sources: [{ type: "url", url: "https://shop.example/a" }, { type: "url" }],
+          },
         },
         {
           type: "message",
@@ -353,7 +357,11 @@ describe("gpt-6-luna for scans and valuations", () => {
     const { fetcher, calls } = fakeFetch(
       searched([
         { type: "reasoning" },
-        { type: "web_search_call", action: { sources: [{ url: "https://shop.example/margaux" }] } },
+        {
+          type: "web_search_call",
+          status: "completed",
+          action: { type: "search", sources: [{ url: "https://shop.example/margaux" }] },
+        },
         { type: "message", content: [{ type: "output_text", text: '{"producer":"X"}' }] },
       ]),
     );
@@ -383,6 +391,116 @@ describe("gpt-6-luna for scans and valuations", () => {
         reported: true,
       },
     });
+  });
+
+  it("only pages the provider reports itself: found by a completed search or cited, never one the model opened", async () => {
+    const { fetcher } = fakeFetch(
+      searched([
+        {
+          type: "web_search_call",
+          status: "completed",
+          action: {
+            type: "search",
+            sources: [
+              { url: "https://shop.example/list" },
+              { url: "https://shop.example/margaux" },
+            ],
+          },
+        },
+        // from the results: it is in the list because the search found it
+        {
+          type: "web_search_call",
+          status: "completed",
+          action: { type: "open_page", url: "https://shop.example/margaux" },
+        },
+        // the model's own address, "completed" whatever came back: a 404, a bot wall or a redirect looks the same
+        {
+          type: "web_search_call",
+          status: "completed",
+          action: { type: "open_page", url: "https://made-up.example/margaux" },
+        },
+        {
+          type: "web_search_call",
+          status: "completed",
+          action: { type: "find_in_page", url: "https://made-up.example/other", pattern: "2015" },
+        },
+        {
+          type: "web_search_call",
+          status: "incomplete",
+          action: { type: "search", sources: [{ url: "https://half.example/margaux" }] },
+        },
+        {
+          type: "message",
+          content: [
+            {
+              type: "output_text",
+              text: '{"producer":"X"}',
+              annotations: [
+                { type: "url_citation", url: "https://cited.example/margaux" },
+                { type: "file_citation", url: "https://file.example/x" },
+              ],
+            },
+          ],
+        },
+      ]),
+    );
+    expect(await createOpenAiProvider(luna, fetcher).generateObject(valuation)).toMatchObject({
+      ok: true,
+      consulted: [
+        "https://shop.example/list",
+        "https://shop.example/margaux",
+        "https://cited.example/margaux",
+      ],
+      // every one of them is counted, and priced, as a search
+      usage: { webSearchCalls: 5 },
+    });
+  });
+
+  it("says so when no search was completed: there are no pages to give, not an empty list of them", async () => {
+    const answered = async (output: unknown[]) => {
+      const { fetcher } = fakeFetch(
+        searched([
+          ...output,
+          { type: "message", content: [{ type: "output_text", text: '{"producer":"X"}' }] },
+        ]),
+      );
+      return createOpenAiProvider(luna, fetcher).generateObject(valuation);
+    };
+    const search = (status: string, type = "search") => ({
+      type: "web_search_call",
+      status,
+      action: { type, sources: [] },
+    });
+    expect(await answered([])).not.toHaveProperty("consulted");
+    expect(await answered([search("failed")])).not.toHaveProperty("consulted");
+    for (const type of ["open_page", "find_in_page"])
+      expect(await answered([search("completed", type)])).not.toHaveProperty("consulted");
+    expect(await answered([search("completed")])).toMatchObject({ consulted: [] });
+  });
+
+  it("an answer that was cut off fails once: one paid call, its cost kept, and the log says why", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { fetcher, calls } = fakeFetch(
+      new Response(
+        JSON.stringify({
+          status: "incomplete",
+          incomplete_details: { reason: "max_output_tokens" },
+          output: [{ type: "message", content: [{ type: "output_text", text: '{"produ' }] }],
+          usage: { input_tokens: 9000, output_tokens: 3200 },
+        }),
+        { status: 200 },
+      ),
+    );
+    const result = await createOpenAiProvider(luna, fetcher).generateObject(valuation);
+    const logged = JSON.parse(String(warn.mock.calls[0]![0]));
+    warn.mockRestore();
+    expect(result).toMatchObject({
+      ok: false,
+      kind: "invalid",
+      usage: { tokensOut: 3200, reported: true },
+    });
+    expect(calls).toHaveLength(1);
+    expect(logged).toMatchObject({ cut: "max_output_tokens" });
   });
 
   it("a bounded research call caps the searches it may run", async () => {

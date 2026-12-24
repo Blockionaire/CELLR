@@ -278,11 +278,21 @@ creates it is migration 0005, which you have already run.
 ### What a bottle is worth (value with sources)
 
 With `OPENAI_API_KEY` set and the database step `20261019000014_valuations.sql` run, the app looks up what one
-bottle sells for today: the AI searches the web (shops, merchants, auctions) and only pages the search provider reports
-as consulted count as sources (the exact page, not just the site); the price, vintage and bottle size are what the AI
-read on those pages, not independently checked. Without such a page nothing is kept. Each lookup is kept, so the cellar's value can be shown over
-time. A new lookup is possible at most once a month per wine (and about 30 per hour per person); one lookup costs
-roughly 3 cents. The first lookup happens by itself after a wine is added; the wine page has a button for the
+bottle sells for today: the AI searches the web (shops, merchants, auctions) and only pages the search provider itself reports count as sources (the exact
+page, not just the site; a page the AI only says it opened does not); the price, vintage and bottle size are what the AI
+read on those pages, not independently checked. The question does not ask whether a price includes tax, is for a case, comes
+from an auction or was converted, so a price without VAT can slip in (about 7 of 86 pages in the test of December 2026); the check
+is ready to leave such prices out, or to mark them, once a question asks for it. A page that does not state the bottle size is marked, and counts only within 25% of the
+middle price for a stated 75 cl. When no page states one, all prices must be close together (the lowest at least 80% of
+the highest), the amount itself says that the size is unsure, and it is shown on the wine's page only: no total, value
+over time or history counts it, and a new lookup need not wait for it. Another size or vintage never counts. An answer
+without a completed search, or whose searches reported no page, is a failure, and counted as one on `/admin`. Without such a page nothing is kept. Each lookup is kept, so the cellar's value can be shown over time. A new
+lookup is possible at most once a month per wine (and about 30 per hour per person). One lookup cost 2.3 to
+4.8 cents in the test, 3 on average, and about 6 are held for it in the AI budget beforehand. That is an estimate, not a
+cap: the number of web calls (four, searches and opened pages together), the length of the answer and the time
+(60 seconds, one attempt) are limited, but how long the pages are is not. A lookup that times out is paid for and
+finds nothing; asking again is then a new lookup. How often it finds a price, and what it really costs, can be measured
+with `scripts/price-eval` (paid, only with the owner's approval). The first lookup happens by itself after a wine is added; the wine page has a button for the
 next one. Values from older wine profiles become the first entry of each history when the step is run.
 
 The wine profile itself (description, taste, aromas, dishes) is written once and then stays as it is; asking again
