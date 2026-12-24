@@ -72,8 +72,9 @@ begin
   select * into r from public.sign_in_budget('code', 'user2@example.test', null);
   perform test.rec('a visitor the server cannot name: only the address counts', r.allowed);
   perform test.su();
+  -- 26: the twenty-five, and the one the address had no room left for
   perform test.rec('...and nothing is counted for a visitor then',
-    (select count(*) from private.sign_in_uses where scope = 'code:source') = 25);
+    (select count(*) from private.sign_in_uses where scope = 'code:source') = 26);
 
   -- ---- trying a code: somebody who mistypes is not shut out ----------------------------------------------------------
   delete from private.sign_in_uses;
