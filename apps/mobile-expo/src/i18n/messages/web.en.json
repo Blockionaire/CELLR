@@ -880,8 +880,9 @@
     "researchHint": "This profile was written without its web search (the search did not go through). It can try once more.",
     "valueSourcesNote": "Prices as the AI read them on these pages; check the shop for the details.",
     "valueSizeUnknown": "bottle size not stated",
-    "valueSizeUnsure": "No page says which bottle size this price is for: it may be a half bottle, a magnum or a case.",
+    "valueSizeUnsure": "No page says which bottle size this price is for: it may be a half bottle, a magnum or a case. It is not counted in your totals.",
     "valueConverted": "converted from another currency",
+    "valueExTax": "without sales tax",
     "valueAuctionNote": "auction",
     "valueAuctionOffer": "Price at one auction: {price}.",
     "valueAuctionRange": "Prices at auctions: {low} to {high}."

@@ -43,7 +43,10 @@ export function reservationFor(env: AiEnv, phase: Phase, w: EvalWine): number {
 
 export type Ended = "done" | "ceiling" | "over its reservation" | "failures";
 
-/** These say something about the question; a refused key or a busy provider does not, and that wine is asked again. */
+/**
+ * These are the wine's result, like an answer: it is not asked a second time. A refused key, a busy provider or a lost
+ * connection gave no result at all; that wine can still be asked, and until then counts as nothing found.
+ */
 const SAVED_FAILURES = new Set(["timeout", "invalid", "refused"]);
 
 /** Asks one wine after another, each at most once, until they are done or the money is. */
@@ -72,12 +75,12 @@ export async function ask(options: {
     const within = held.settle(costMicro);
     failures = result.ok ? 0 : failures + 1;
     const seen = trace();
-    // the app fails an answer without a completed search too
+    // the app fails an answer without a completed search, or without a page from one, too
     const failed = !result.ok
       ? [result.kind, seen?.incomplete].filter(Boolean).join(", ")
-      : result.consulted
+      : result.consulted?.length
         ? null
-        : "no completed search";
+        : "no search with a page";
     if (result.ok || SAVED_FAILURES.has(result.kind))
       save({
         id: w.id,

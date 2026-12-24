@@ -9,6 +9,8 @@ export function permission(given: {
   phase: string | undefined;
   ownerApproved: boolean;
   maxUsd: string | undefined;
+  /** The key file lies inside this repository, which is public. */
+  keyInRepository: boolean;
   /** What the key file holds. Never shown. */
   key: string | null;
 }): Permission {
@@ -23,5 +25,6 @@ export function permission(given: {
     );
   const key = given.key?.trim();
   if (!key) return no("Name a file with the staging project's key: --key-file <file>.");
+  if (given.keyInRepository) return no("Keep the key file outside this repository.");
   return { ok: true, phase: given.phase, maxMicro, key };
 }

@@ -339,10 +339,15 @@ describe("what a bottle is worth", () => {
     for (const currency of ["EUR", "XYZ"]) expect(searchCountryOf(currency, "English")).toBeNull();
   });
 
-  it("an answer without a completed search is a failure, not a wine without a price", async () => {
-    const s = setup({}, { ok: true, value: found, usage });
-    await expect(s.service.valuate("v1")).rejects.toMatchObject({ code: "AI_UNAVAILABLE" });
-    expect(s.recorded).toEqual(["ok"]);
+  it("no completed search, or none that reported a page: a failure, booked as one, not a wine without a price", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    for (const searched of [{}, { consulted: [] }]) {
+      const s = setup({}, { ok: true, value: found, usage, ...searched });
+      await expect(s.service.valuate("v1")).rejects.toMatchObject({ code: "AI_UNAVAILABLE" });
+      expect(s.recorded).toEqual(["invalid_output"]);
+    }
+    expect(warn).toHaveBeenCalledTimes(2);
+    warn.mockRestore();
   });
 
   it("a call that times out or is cut off is paid once: the press ends there", async () => {

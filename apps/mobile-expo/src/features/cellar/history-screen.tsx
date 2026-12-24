@@ -1,9 +1,4 @@
-import {
-  formatStars,
-  formatVintage,
-  type BottleActionResult,
-  type HistoryItem,
-} from "@cellr/domain";
+import { formatVintage, type BottleActionResult, type HistoryItem } from "@cellr/domain";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
@@ -23,6 +18,7 @@ import { tintOf } from "../../ui/bottle";
 import { EmptyState } from "../../ui/empty-state";
 import { LoadFailed, Notice, StaleNote } from "../../ui/states";
 import { useErrorText } from "./parts";
+import { useStarsNumber } from "../../i18n/stars";
 
 /**
  * HISTORY (WP4): `GET /api/v1/cellar/history`, every bottle that left the cellar (opened, given away, removed), by
@@ -193,6 +189,7 @@ function Item({
   const tTypes = useTranslations("wineTypes");
   const tCellar = useTranslations("mobile.cellar");
   const tCommon = useTranslations("common");
+  const number = useStarsNumber();
   const status = t(`status.${item.status}`, { day: dayLabel(item.at, locale) });
   const line = `${formatVintage(item.year)} · ${tTypes(item.type)} · ${status}`;
   const body = (
@@ -206,7 +203,7 @@ function Item({
       </Text>
       {item.myScore !== null ? (
         <Text tone="ink2" variant="small" weight="medium">
-          {t("rated", { stars: formatStars(item.myScore) })}
+          {t("rated", { stars: number.score(item.myScore) })}
         </Text>
       ) : null}
     </View>

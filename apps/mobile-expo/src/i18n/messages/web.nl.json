@@ -880,8 +880,9 @@
     "researchHint": "Dit profiel is geschreven zonder zoekactie op het web (die lukte niet). Het kan nog een keer proberen.",
     "valueSourcesNote": "Prijzen zoals de AI ze op deze pagina's las; kijk bij de winkel voor de details.",
     "valueSizeUnknown": "flesformaat niet vermeld",
-    "valueSizeUnsure": "Geen pagina zegt voor welk flesformaat deze prijs is: het kan een halve fles, een magnum of een doos zijn.",
+    "valueSizeUnsure": "Geen pagina zegt voor welk flesformaat deze prijs is: het kan een halve fles, een magnum of een doos zijn. Hij telt niet mee in je totalen.",
     "valueConverted": "omgerekend uit een andere munt",
+    "valueExTax": "zonder verkoopbelasting",
     "valueAuctionNote": "veiling",
     "valueAuctionOffer": "Prijs op één veiling: {price}.",
     "valueAuctionRange": "Prijzen op veilingen: {low} tot {high}."

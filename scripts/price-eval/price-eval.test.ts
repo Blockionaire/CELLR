@@ -6,11 +6,13 @@ import { VALUATION_LIMITS } from "@/server/ai/prompts/valuation";
 import type { AiResult, AiUsage, LlmProvider } from "@/server/ai/types";
 import { ask, reservationFor, type Saved } from "./ask";
 import { APPROVED_USD_MICRO, openLedger } from "./ledger";
+import { takeLock } from "./lock";
 import { permission } from "./permission";
-import { asReleased, compare, hardest, report } from "./report";
+import { readReference } from "./reference";
+import { compare, report, verdict } from "./report";
 import { tracing } from "./trace";
 import { judgeNew, judgeOld, requestFor } from "./versions";
-import { WINES } from "./wines";
+import { IN_ORDER, WINES } from "./wines";
 
 // Every answer here is made up; nothing in this file sends a request.
 const env = {
@@ -72,7 +74,13 @@ async function run(answer: AiResult<unknown>, options: { max?: number; saved?: S
 }
 
 describe("nothing is sent without the owner", () => {
-  const good = { phase: "old", ownerApproved: true, maxUsd: "2", key: "k\n" };
+  const good = {
+    phase: "old",
+    ownerApproved: true,
+    maxUsd: "2",
+    key: "k\n",
+    keyInRepository: false,
+  };
   it("needs the phase, the yes, a ceiling of at most $2 and a key", () => {
     expect(permission(good)).toEqual({ ok: true, phase: "old", maxMicro: 2_000_000, key: "k" });
     for (const bad of [
@@ -84,6 +92,7 @@ describe("nothing is sent without the owner", () => {
       { maxUsd: "lots" },
       { key: null },
       { key: " \n" },
+      { keyInRepository: true },
     ])
       expect(permission({ ...good, ...bad }).ok).toBe(false);
   });
@@ -125,6 +134,20 @@ describe("the $2.00", () => {
     expect(r).toMatchObject({ ended: "over its reservation", sent: 1 });
   });
 
+  it("only one paid run at a time; the place is given back afterwards", () => {
+    const lock = path.join(dir, "running.lock");
+    const giveBack = takeLock(lock);
+    expect(() => takeLock(lock)).toThrow("Another paid run is busy");
+    giveBack();
+    takeLock(lock)();
+    takeLock(lock)();
+  });
+
+  it("leaves room for all 30 with the new prompt, which goes first", () => {
+    const all = WINES.reduce((sum, w) => sum + reservationFor(env, "new", w), 0);
+    expect(all).toBeLessThan(APPROVED_USD_MICRO);
+  });
+
   it("a ledger that is not right stops everything", () => {
     writeFileSync(file(), '[{"call":"x"}]');
     expect(() => openLedger(file(), APPROVED_USD_MICRO)).toThrow("cannot be read");
@@ -137,6 +160,14 @@ describe("the wines and the checks", () => {
     expect(new Set(WINES.map((w) => w.id)).size).toBe(30);
     for (const group of ["supermarket", "wine shop", "classic"])
       expect(WINES.filter((w) => w.group === group)).toHaveLength(10);
+    // asked one of each kind in turn, every one of them once
+    expect(new Set(IN_ORDER).size).toBe(30);
+    for (let i = 0; i < 30; i += 3)
+      expect(IN_ORDER.slice(i, i + 3).map((w) => w.group)).toEqual([
+        "supermarket",
+        "wine shop",
+        "classic",
+      ]);
   });
 
   it("the old prompt is asked as it was, the new one as the app asks now", () => {
@@ -170,7 +201,7 @@ describe("the wines and the checks", () => {
     });
   });
 
-  it("the hardest wines are the ones without a price; the report says how it went", () => {
+  it("the report says how it went, and PASS or FAIL over all 30 wines", () => {
     const save = (index: number, over: object): Saved => ({
       id: WINES[index]!.id,
       phase: "old",
@@ -186,24 +217,56 @@ describe("the wines and the checks", () => {
     const saved = WINES.map((w, i) =>
       save(i, { vintage: i === 4 ? 1999 : w.year, price: i === 7 ? null : 10 }),
     );
-    expect(hardest(saved, 2).map((w) => w.id)).toEqual([WINES[7]!.id, WINES[4]!.id]);
-    const text = report("T", saved, "new", { [WINES[0]!.id]: 11, [WINES[1]!.id]: 50 });
+    const byHand = (eur: number) => ({ eur, page: "https://shop.example/b", seen: "2026-12-24" });
+    const text = report("T", saved, "new", {
+      [WINES[0]!.id]: byHand(11),
+      [WINES[1]!.id]: byHand(50),
+    });
     expect(text).toContain("with #352 alone the person sees a price: 28 of 30 (93%)");
     expect(text).toContain("with #353 too, a price or labelled other vintages: 29 of 30 (97%)");
     expect(text).toContain("by hand: 1 of 2");
 
-    // the new prompt's answer counts where it was asked, also when that was nothing
+    const ten = (eur: number) =>
+      Object.fromEntries(WINES.slice(10, 20).map((w) => [w.id, byHand(eur)]));
+    const good = verdict(saved, ten(11), []);
+    expect(good).toContain("**#352 alone: PASS**");
+    expect(good).toContain("**With #353 too: PASS**");
+    expect(verdict(saved, ten(50), [])).toContain("**#352 alone: FAIL**");
+    expect(verdict(saved, ten(11), ["https://shop.example/a"])).toContain("**#352 alone: FAIL**");
+    // too few prices by hand, and nobody looked at the pages: said, not passed over
+    const { [WINES[10]!.id]: _, ...nine } = ten(11);
+    expect(verdict(saved, nine, null)).toContain(
+      "**#352 alone: PASS on what could be judged (not enough to judge, not looked at yet)**",
+    );
+    // failed and unasked wines count as nothing found: 22 of 30 is less than 75%
+    const some = saved.filter((_, i) => i !== 4 && i !== 7);
+    const failed = some.map((s, i) => (i < 3 ? { ...s, failed: "timeout", answer: null } : s));
+    expect(verdict(failed.slice(0, 25), {}, [])).toContain("22 of 30 (73%), needs 75%: FAIL");
+    expect(verdict(failed.slice(0, 26), {}, [])).toContain("23 of 30 (77%), needs 75%: PASS");
+
     const fresh: Saved[] = [
       { ...saved[0]!, phase: "new", failed: "timeout", answer: null, costMicro: null },
       { ...saved[7]!, phase: "new", webCalls: 1, costMicro: 12_000, latencyMs: 8_000 },
     ];
-    const released = asReleased(saved, fresh);
-    expect(released).toHaveLength(30);
-    expect(report("T", released, "new")).toContain("#352 alone the person sees a price: 27 of 30");
     const took = compare(saved, fresh);
     expect(took).toContain("on the 2 wines");
     expect(took).toContain("| old | 2.0 | 2.0 | $0.0300 | $0.0300 | 20 s | 20 s | 0 | 0 |");
     expect(took).toContain("| new | 1.0 | 1.0 | $0.0120 | $0.0120 | 14 s | 20 s | 0 | 0 |");
+  });
+
+  it("a price looked up by hand says where and when it was read", () => {
+    const id = WINES[0]!.id;
+    const right = { eur: 9.99, page: "https://shop.example/a", seen: "2026-12-24" };
+    expect(readReference({ [id]: right })).toEqual({ [id]: right });
+    for (const bad of [
+      { "not-a-wine-of-the-test": right },
+      { [id]: 9.99 },
+      { [id]: { ...right, page: "a shop" } },
+      { [id]: { ...right, seen: undefined } },
+      { [id]: { ...right, eur: 0 } },
+      [],
+    ])
+      expect(() => readReference(bad)).toThrow("reference.json");
   });
 
   it("the raw answer is written down: statuses, addresses and lengths, never a page's text or the key", async () => {

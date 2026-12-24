@@ -1,6 +1,7 @@
 import "server-only";
 import {
   InsightOutputSchema,
+  sizeUnsure,
   sourceMarks,
   type ValuationSource,
   type AcquiredHow,
@@ -73,11 +74,12 @@ export function createInsightsRepository(db: Db, writes?: ProfileWrites): Insigh
     throw new Error("could not save the insight");
   }
 
-  async function allValuations(householdId: string) {
+  /** Every looked-up value, oldest first; `unsure`: it may be another bottle size's, and no total may count it. */
+  async function lookedUp(householdId: string) {
     const { data, error } = await allRows((a, b) =>
       db
         .from("vintage_valuations")
-        .select("id, vintage_id, low_cents, high_cents, valued_at, currency")
+        .select("id, vintage_id, low_cents, high_cents, valued_at, currency, sources")
         .eq("household_id", householdId)
         .order("id")
         .range(a, b),
@@ -90,6 +92,7 @@ export function createInsightsRepository(db: Db, writes?: ProfileWrites): Insigh
         cents: Math.round((r.low_cents + r.high_cents) / 2),
         valuedAt: r.valued_at,
         currency: r.currency,
+        unsure: sizeUnsure(readSources(r.sources)),
       }))
       .sort((x, y) => x.valuedAt.localeCompare(y.valuedAt));
   }
@@ -172,7 +175,10 @@ export function createInsightsRepository(db: Db, writes?: ProfileWrites): Insigh
     addValuation: (householdId, vintageId, v, model) =>
       server().addValuation(householdId, vintageId, v, model),
 
-    allValuations,
+    async allValuations(householdId) {
+      const values = await lookedUp(householdId);
+      return values?.flatMap(({ unsure, ...value }) => (unsure ? [] : [value])) ?? null;
+    },
 
     async listOwnValues(householdId) {
       const { data, error } = await allRows((a, b) =>
@@ -203,14 +209,17 @@ export function createInsightsRepository(db: Db, writes?: ProfileWrites): Insigh
       // The latest looked-up value per vintage (when value history is switched on).
       // Each with the currency it was made in; the household's own value has none (it is the household's).
       const out = new Map<string, { cents: number; currency: string | null }>();
-      for (const v of (await allValuations(householdId)) ?? [])
-        out.set(v.vintageId, { cents: v.cents, currency: v.currency });
+      // Looked up, but of an unsure bottle size: no value here, also not the older guess in the profile.
+      const unsure = new Set<string>();
+      for (const v of (await lookedUp(householdId)) ?? [])
+        if (v.unsure) unsure.add(v.vintageId);
+        else out.set(v.vintageId, { cents: v.cents, currency: v.currency });
       for (const r of data) {
         if (r.my_value_cents !== null) {
           out.set(r.vintage_id, { cents: r.my_value_cents, currency: null });
           continue;
         }
-        if (out.has(r.vintage_id)) continue;
+        if (out.has(r.vintage_id) || unsure.has(r.vintage_id)) continue;
         const parsed = InsightOutputSchema.safeParse(r.output);
         const value = parsed.success ? parsed.data.value : null;
         if (value)

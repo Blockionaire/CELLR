@@ -9,6 +9,7 @@ import {
   profileLanguage,
   reusableInsight,
   shareableInsight,
+  sizeUnsure,
   daysUntil,
   DomainError,
   REMINDER_AHEAD_DAYS,
@@ -20,6 +21,7 @@ import {
   type VintageDetail,
   type InsightOutput,
   type ProfileLanguage,
+  type Valuation,
   type VintageInsightView,
 } from "@cellr/domain";
 import type { AiErrorKind, AiUsage, LlmProvider } from "@/server/ai";
@@ -32,6 +34,7 @@ import {
 } from "@/server/ai/prompts/insight";
 import { VALUATION_LIMITS, valuationRequest } from "@/server/ai/prompts/valuation";
 import type { ActiveHousehold } from "@/server/cellar/types";
+import { logWarn } from "@/server/log";
 import type { AiSpendClaims, AiSpendKey } from "@/server/privileged/ai-spend-claims";
 import type { InsightsRepository } from "./types";
 import { createWaitingRoom } from "./waiters";
@@ -160,6 +163,10 @@ const waitingRoom = createWaitingRoom();
 const NOT_READY =
   "This needs one more database step before it works. Everything else is fine. See docs/SETUP.md, “Updating the database”.";
 
+/** When the last value was looked up that counts. One of an unsure bottle size does not make a person wait. */
+const standing = (history: readonly Valuation[] | null): string | null =>
+  history?.findLast((v) => !sizeUnsure(v.sources))?.valuedAt ?? null;
+
 export function createInsightsService(deps: InsightsDeps) {
   const today = deps.today ?? (() => new Date().toISOString().slice(0, 10));
 
@@ -175,13 +182,14 @@ export function createInsightsService(deps: InsightsDeps) {
       valuationsReady: valuations !== null,
       valuation: latest,
       // One line in one currency: only the values in the latest one's (never mixed, no conversion; money.ts).
+      // Nor one that may be another bottle size's: that is shown as the latest value, with that said, and nowhere else.
       valueHistory: (valuations ?? [])
-        .filter((v) => v.currency === latest?.currency)
+        .filter((v) => v.currency === latest?.currency && !sizeUnsure(v.sources))
         .map((v) => ({
           cents: Math.round((v.lowCents + v.highCents) / 2),
           valuedAt: v.valuedAt,
         })),
-      nextValuationAt: nextValuationAt(latest?.valuedAt ?? null, now()),
+      nextValuationAt: nextValuationAt(standing(valuations), now()),
     };
     if (found === null)
       return {
@@ -547,20 +555,28 @@ export function createInsightsService(deps: InsightsDeps) {
         });
       if (deps.llm.mayUse && !(await deps.llm.mayUse("wine_valuation"))) throw consentRequired();
       const llm = deps.llm;
-      /** Until when the last looked-up value stands (null: a new one may be looked up), read afresh. */
-      const standsUntil = async () => {
+      /** The last value, and whether a new one has to wait for it, read afresh. */
+      const stored = async () => {
         const history = await deps.repo.listValuations(id, vintageId);
         if (history === null) throw new DomainError("INTERNAL", NOT_READY);
-        return nextValuationAt(history.at(-1)?.valuedAt ?? null, now());
+        return {
+          last: history.at(-1)?.valuedAt ?? null,
+          stands: nextValuationAt(standing(history), now()) !== null,
+        };
       };
       // Only for a value that IS stored, never for one that is still being looked up (`beingAsked`). No sentence of its
       // own: the clients read the wine again, which says from which day it can be (nextValuationAt).
-      if (await standsUntil()) throw new DomainError("CONFLICT");
+      const before = await stored();
+      if (before.stands) throw new DomainError("CONFLICT");
       const locale = await deps.locale();
-      // One request per household pays for it; whoever asked at the same moment gets the value it found.
+      // One request per household pays for it; whoever asked at the same moment gets the value it found, also when that
+      // is one that nobody has to wait for (an unsure bottle size).
       await payOnce(
         { householdId: id, vintageId, kind: "value" },
-        async () => (await standsUntil()) !== null,
+        async () => {
+          const { last, stands } = await stored();
+          return stands || last !== before.last;
+        },
         lookUp,
       );
       return view(id, currency, vintageId);
@@ -583,20 +599,23 @@ export function createInsightsService(deps: InsightsDeps) {
           }),
           timeLeftMs: leftMs,
         });
+        // An answer without a completed search, or whose searches reported no page, says nothing about the wine's price: a
+        // failure, and booked as one, so that /admin shows how often it happens.
+        const pages = result.ok && result.consulted?.length ? result.consulted : null;
+        if (result.ok && !pages) logWarn("ai_answer_without_search", { task: "wine_valuation" });
         if (!sentNothing(result))
           await deps
             .recordUsage({
               householdId: id,
               task: "wine_valuation",
-              status: result.ok ? "ok" : STATUS[result.kind],
+              status: !result.ok ? STATUS[result.kind] : pages ? "ok" : STATUS.invalid,
               usage: result.usage,
             })
             .catch(() => {});
         if (!result.ok && result.kind === "consent") throw consentRequired();
         if (!result.ok) throw new DomainError("AI_UNAVAILABLE", undefined, { retryable: true });
-        // it answered without a search, or every search failed: that says nothing about the wine's price
-        if (!result.consulted) throw aiAway();
-        const { valuation } = checkValuation(result.value, currency, result.consulted, detail.year);
+        if (!pages) throw aiAway();
+        const { valuation } = checkValuation(result.value, currency, pages, detail.year);
         if (!valuation) throw new DomainError("NOT_FOUND", NO_PRICE);
         // as with a profile: a lookup that cannot be kept (its database step missing) is said so, not shown as kept
         if (!(await deps.repo.addValuation(id, vintageId, valuation, result.usage.model)))

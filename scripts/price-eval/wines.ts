@@ -75,3 +75,13 @@ export const WINES: readonly EvalWine[] = [
   wine("classic", "Bollinger", "Special Cuvée", null, "Champagne", "FR"),
   wine("classic", "Penfolds", "Bin 389 Cabernet Shiraz", 2019, "South Australia", "AU"),
 ];
+
+/**
+ * The order both prompts are asked in: one of each kind in turn, the same every time. So whatever the money leaves room
+ * for is a mix, and nobody picks the wines.
+ */
+export const IN_ORDER: readonly EvalWine[] = WINES.slice(0, 10).flatMap((_, i) => [
+  WINES[i]!,
+  WINES[i + 10]!,
+  WINES[i + 20]!,
+]);

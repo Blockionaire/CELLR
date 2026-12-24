@@ -427,23 +427,24 @@ describe("what a bottle is worth, with sources", () => {
         [240, null],
       ]),
     ).toEqual([36, 44, 2]);
-    // none states a size: near the middle one of them all, and nothing when they do not agree
+    // none states a size: all of them agree, the lowest at least 0.8 of the highest, or there is no price
     expect(
       range([
         [40, null],
         [42, null],
-        [240, null],
+        [50, null],
       ]),
-    ).toEqual([40, 42, 2]);
-    expect(
-      pages([
-        [40, null],
-        [240, null],
-      ]),
-    ).toMatchObject({
-      valuation: null,
-      reason: "price_spread",
-    });
+    ).toEqual([40, 50, 3]);
+    for (const apart of [
+      [40, 51],
+      [60, 100],
+      [60, 60, 100],
+      [40, 42, 240],
+    ])
+      expect(pages(apart.map((price) => [price, null])), apart.join()).toMatchObject({
+        valuation: null,
+        reason: "price_spread",
+      });
     // one page alone may be any size: it counts, and is said at the amount
     const alone = { ...pages([[240, null]]).valuation!, valuedAt: "2026-12-24T00:00:00Z" };
     expect(valueSizeUnsure({ myValueCents: null, valuation: alone })).toBe(true);
@@ -456,7 +457,7 @@ describe("what a bottle is worth, with sources", () => {
       valueSizeUnsure({ myValueCents: null, valuation: { ...mixed, valuedAt: alone.valuedAt } }),
     ).toBe(false);
   });
-  it("a price without tax or per case never counts; an auction's and a converted one say so", () => {
+  it("a price without tax or per case does not count; an auction's and a converted one say so", () => {
     for (const kind of ["ex_tax", "per_case"] as const)
       expect(miss([offer({ kind })])).toEqual({ reason: "no_price", otherVintages: null });
     const { valuation } = checkValuation(
@@ -468,6 +469,19 @@ describe("what a bottle is worth, with sources", () => {
     const [source] = valuation!.sources;
     expect(source).toMatchObject({ auction: true, converted: true });
     expect(sourceNotes(source!)).toEqual(["valueAuctionNote", "valueConverted"]);
+  });
+  it("in US and Canadian dollars a shelf price is without sales tax: it counts, and says so", () => {
+    const at = (currency: string, over: object) =>
+      checkValuation({ ...found, sources: [offer(over)] }, currency, consulted, 2015);
+    for (const currency of ["USD", "CAD"]) {
+      const [source] = at(currency, { kind: "ex_tax" }).valuation!.sources;
+      expect(source).toMatchObject({ exTax: true });
+      expect(sourceNotes(source!)).toEqual(["valueExTax"]);
+      // from another currency it is a price in bond or for the trade
+      expect(at(currency, { kind: "ex_tax", converted: true }).reason).toBe("no_price");
+      expect(at(currency, { kind: "per_case" }).reason).toBe("no_price");
+    }
+    expect(at("GBP", { kind: "ex_tax" }).reason).toBe("no_price");
   });
   it("other vintages are an indication with their years and pages, only when the own vintage has no price", () => {
     const others = [

@@ -50,8 +50,7 @@ export interface GenerateObjectRequest<T> {
    */
   requireSearch?: boolean;
   /**
-   * With `webSearch`: search as from this country (ISO code), or from nowhere in particular (null). Absent: the provider
-   * searches as from the United States.
+   * With `webSearch`: search as from this country (ISO code). Null or absent: no place is sent, and the provider decides.
    */
   searchCountry?: string | null;
 }

@@ -234,12 +234,12 @@ describe("Home's words, in English and Dutch from the real catalogue", () => {
 
   it("says what I rated so far, or what the journal is for", () => {
     expect(ratingsLine(en, { wines: 4, average: 4 })).toBe("4 wines rated · average 4.0 ★");
-    expect(ratingsLine(nl, { wines: 1, average: 3.5 })).toContain("3.5 ★");
+    expect(ratingsLine(nl, { wines: 1, average: 3.5 })).toContain("3,5 ★");
     expect(ratingsLine(en, { wines: 0, average: null })).toMatch(/journal/);
   });
 
   it("says the stars given, or asks for them; the bottles without a place and the space", () => {
-    expect(openedValue(en, opened("a", 1, { myScore: 8, rated: true }))).toBe("Rated 4 out of 5");
+    expect(openedValue(en, opened("a", 1, { myScore: 8, rated: true }))).toBe("Rated 4.0 out of 5");
     expect(openedValue(nl, opened("a", 1))).toBe("Beoordeel");
     expect(openedValue(en, opened("a", 1, { rated: true }))).toBeUndefined();
     expect(unplacedLine(en, 1)).toBe("1 bottle without a place");

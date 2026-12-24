@@ -5,18 +5,31 @@ the wines were chosen for the test. **The paid step is the owner's decision, eac
 sends nothing.
 
 1. `pnpm price:eval`: the wines, and the most it can cost. Sends nothing.
-2. `pnpm price:eval ask --phase old --owner-approved --max-usd 2 --key-file <file>`: the prompt from before the change,
-   once per wine.
-3. `pnpm price:eval replay`: those answers through the old and the new check. Free, as often as you like.
-4. `pnpm price:eval ask --phase new …` (same flags): the new prompt, on the 15 wines the first round had most trouble with.
-5. `pnpm price:eval replay` again. Read the pages it lists: whether a page is really about that wine is for a person to see.
-   Prices looked up by hand go in `eval/price/reference.json` (`{ "<wine id>": 12.5 }`, euro per bottle).
+2. Look up at least ten of the prices by hand, before the answers are there to be seen (**The reference prices**, below).
+3. `pnpm price:eval ask --phase new --owner-approved --max-usd 2 --key-file <file>`: the new prompt, once for each of the 30
+   wines. It is the one that counts.
+4. `pnpm price:eval replay`: the verdict and the report. Free, as often as you like. Read the pages it lists: whether a page
+   is really about that wine is for a person to see. Those that are not go in `eval/price/wrong-pages.json`, a list of
+   addresses; `[]` when there are none. Then `replay` again.
+5. `pnpm price:eval ask --phase old …` (same flags): the prompt from before the change, on as many wines as the rest of the
+   money pays for. Only to compare with; it decides nothing. It starts when all 30 have their answer to the new one.
 
-**It passes** when the person sees a price for at least 75% of all 30 wines, no page is about another wine, and 80% of the
-prices are within 25% of the ones looked up by hand. "Sees" is per version: #352 alone shows a price for the vintage itself
-and nothing else; with #353 also other vintages, labelled. A call that timed out or was cut off shows nothing. The section
-PASS MARK counts this over all 30 wines: the new prompt's answer where it was asked (the 15 hardest wines), and for the
-others the old prompt's answer through the new check, which stands in for an answer that was not paid for.
+Both rounds go through the wines in one fixed order, one of each kind in turn (`IN_ORDER`), so what the money leaves room
+for is a mix that nobody picked. **There is no second draw**: a wine that was answered, timed out or was cut off is not
+asked again. Only one that got no result at all (a refused key, a busy provider, no connection) can be, by running the same
+command again.
+
+**It passes** when, over ALL 30 wines and with the new prompt, the person sees a price for at least 75%, no page is about
+another wine, and 80% of the prices are within 25% of the ones looked up by hand. A wine whose call failed, or that was
+never asked, counts as nothing found. The report prints PASS or FAIL per version: #352 alone shows a price for the vintage
+itself and nothing else; with #353 also other vintages, labelled. With fewer than ten prices to compare with, how right they
+are is "not enough to judge", and the verdict says so. The numbers are in `report.ts` (`PASS_MARK`).
+
+**The reference prices** are looked up by a person in a browser, not by an AI: the price of one 75 cl bottle of that wine
+and vintage, tax included, on the page of a shop that sells it in the Netherlands, Belgium or another euro country (for a
+classic without one, an auction result of the last year). Not an average of a price-comparison site, and never a
+price from memory. Each goes in `eval/price/reference.json` with its page and the day it was read; one without them is
+refused: `{ "<wine id>": { "eur": 12.5, "page": "https://…", "seen": "2026-12-24" } }`. Step 1 prints the ids.
 
 **What it took** compares both prompts on the same wines: the web calls, cost and time that were really used. It asks the
 app's own question with the app's own limits (`valuationRequest`); the old prompt has the limits it had. Each answer is kept
@@ -29,9 +42,13 @@ cost is written to the ledger; if that does not fit, the call is not sent. A cal
 in full. It also stops after three failures in a row, and when a call cost more than was held for it. The amounts are the
 app's own estimates (`server/ai/pricing.ts`, which errs high), not the provider's bill.
 
-**The key.** Only from the file named with `--key-file`; a key in the shell is ignored, and no key is ever printed. Use the
-key of the provider's staging project, which has its own hard limit, never production's
-(`docs/review-environment/PREVIEW-ISOLATION.md`). The script cannot tell the two apart: that is for whoever makes the file.
+Only one paid run goes at a time: `eval/price/running.lock` holds the place. A run that was killed leaves it there; rename it
+only when no other is running.
+
+**The key.** Only from the file named with `--key-file`, which lies OUTSIDE this repository, for example in your own user
+folder: the repository is public, and a file in it is one `git add` away from being published (one inside it is refused).
+A key in the shell is ignored, and no key is ever printed. Use the key of the provider's staging project, which has its own
+hard limit, never production's (`docs/review-environment/PREVIEW-ISOLATION.md`). The script cannot tell the two apart: that is for whoever makes the file.
 Delete the file afterwards. The script talks to the AI provider only: no database, no Vercel, no server of CELLR's.
 
 Answers, the ledger and the report stay on your machine in `eval/price/` (ignored by Git).

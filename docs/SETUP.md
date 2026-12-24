@@ -262,16 +262,19 @@ With `OPENAI_API_KEY` set and the database step `20261019000014_valuations.sql` 
 bottle sells for today: the AI searches the web (shops, merchants, auctions; first in the person's market, which is
 derived from their currency and language) and only pages the search provider itself reports count as sources (the exact
 page, not just the site; a page the AI only says it opened does not); the price, vintage and bottle size are what the AI
-read on those pages, not independently checked. Prices without tax (in bond) or per case never count; an auction's price
-and a converted amount are marked so. A page that does not state the bottle size is marked, and counts only within 25% of
-the middle price for a stated 75 cl; when no page states one, the amount itself says so. Another size or vintage never
-counts. Without such a page nothing is kept. Each lookup is kept, so the cellar's value can be shown over time. A new
+read on those pages, not independently checked. Prices per case never count, nor those without tax (in bond), except a
+shelf price in US or Canadian dollars, which is normally without sales tax and marked so; an auction's price and a
+converted amount are marked too. A page that does not state the bottle size is marked, and counts only within 25% of the
+middle price for a stated 75 cl. When no page states one, all prices must be close together (the lowest at least 80% of
+the highest), the amount itself says that the size is unsure, and it is shown on the wine's page only: no total, value
+over time or history counts it, and a new lookup need not wait for it. Another size or vintage never counts. An answer
+without a completed search, or whose searches reported no page, is a failure, and counted as one on `/admin`. Without such a page nothing is kept. Each lookup is kept, so the cellar's value can be shown over time. A new
 lookup is possible at most once a month per wine (and about 30 per hour per person). One lookup is estimated at 1.5 to
 4 cents, and about 5 are held for it in the AI budget beforehand. That is an estimate, not a cap: the number of web calls
 (three, searches and opened pages together; it stops after the first when that is enough), the length of the answer and
 the time (55 seconds, one attempt) are limited, but how long the pages are is not. A lookup that times out is paid for and
-finds nothing; asking again is then a new lookup. How often it finds a price, and what it really costs, can be measured with `scripts/price-eval` (paid, only with the
-owner's approval). The first lookup happens by itself after a wine is added; the wine page has a button for the
+finds nothing; asking again is then a new lookup. How often it finds a price, and what it really costs, can be measured
+with `scripts/price-eval` (paid, only with the owner's approval). The first lookup happens by itself after a wine is added; the wine page has a button for the
 next one. Values from older wine profiles become the first entry of each history when the step is run.
 
 The wine profile itself (description, taste, aromas, dishes) is written once and then stays as it is; asking again
