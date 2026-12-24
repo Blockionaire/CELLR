@@ -12,6 +12,7 @@ import {
   facetsOf,
   NO_FILTERS,
   searchCellar,
+  sortFor,
   sortItems,
   type CellarFilters,
   type CellarItem,
@@ -202,7 +203,9 @@ export function CellarScreen({
   }, []);
   const [query, setQueryState] = useState(() => memory.query);
   const [filters, setFiltersState] = useState(() => memory.filters);
-  const [sort, setSortState] = useState(() => memory.sort);
+  const [chosenSort, setSortState] = useState(() => memory.sort);
+  // An answer that says no worth cannot be ordered by it: the list, its chip and the count then say "recent".
+  const sort = sortFor(data.items, chosenSort);
   const [filterSheet, setFilterSheet] = useState(false);
   const setQuery = (next: string) => {
     memory.query = next;
@@ -232,7 +235,7 @@ export function CellarScreen({
     sort !== "value" || !item.worth
       ? undefined
       : item.worth.cents === null || !data.currency
-        ? t("noWorth")
+        ? t(item.worth.otherCurrency > 0 ? "worthElsewhere" : "noWorth")
         : new Intl.NumberFormat(locale, {
             style: "currency",
             currency: data.currency,
@@ -434,6 +437,10 @@ export function CellarScreen({
       )}
       {(view === "grid" || view === "list") && (
         <ActiveFilters filters={filters} onChange={setFilters} />
+      )}
+      {/* Only when so much was written that it is so, and only to who searches. */}
+      {collection && data.notesCut && query.trim() !== "" && (
+        <p className="mb-4 text-small text-ink-2">{t("notesCut")}</p>
       )}
 
       {view === "3d" ? (

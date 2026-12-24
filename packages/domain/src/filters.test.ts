@@ -7,6 +7,7 @@ import {
   facetsOf,
   NO_FILTERS,
   sortItems,
+  sortFor,
   sortsFor,
   vintageBand,
   type CellarFilters,
@@ -262,6 +263,10 @@ describe("sorting", () => {
     expect(sortsFor([item({}), item({ worth })])).toContain("value");
     expect(sortsFor([item({})])).not.toContain("value");
     expect(sortsFor([item({})])).toContain("recent");
+    // an answer without worth, while the list was in that order: the server's own order, and the chip says so
+    expect(sortFor([item({ worth })], "value")).toBe("value");
+    expect(sortFor([item({})], "value")).toBe("recent");
+    expect(sortFor([item({})], "name")).toBe("name");
   });
 
   it("by what its bottles are worth together, most first; without a known worth last", () => {

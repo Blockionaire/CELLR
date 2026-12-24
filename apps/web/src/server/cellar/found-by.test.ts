@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
+  AT_ONCE,
   createFoundBy,
   forgetGrapes,
   foundByOf,
-  NOTE_LENGTH,
   noteLength,
   NOTES_BUDGET,
   type FoundByRows,
@@ -80,33 +80,43 @@ describe("how much of the notes goes along", () => {
   const sizeOf = (found: ReturnType<typeof foundByOf>) =>
     [...found.wines.values()].flatMap((w) => w.notes).reduce((sum, n) => sum + n.length, 0);
 
-  it("a long note is cut short, an ordinary one never", () => {
+  it("in a small cellar every note goes whole: a word at character 1,900 is there", () => {
+    const long = `${"x".repeat(1900)} truffle ${"x".repeat(91)}`;
     const found = foundByOf(
       rows({
         notes: [
-          { vintageId: "v1", note: "x".repeat(5000) },
+          { vintageId: "v1", note: long },
           { vintageId: "v1", note: "A line or two" },
         ],
       }),
     );
-    expect(found.wines.get("v1")!.notes.map((n) => n.length)).toEqual([NOTE_LENGTH, 13]);
+    expect(found.wines.get("v1")!.notes).toEqual([long, "A line or two"]);
+    expect(found.notesCut).toBe(false);
   });
 
-  it("many of them stay within the budget together: every wine keeps the start of its note", () => {
-    const wines = Array.from({ length: 600 }, (_, i) => wine(`v${i}`));
-    const notes = wines.map((w) => ({ vintageId: w.vintageId, note: "y".repeat(400) }));
+  it("only what is over the budget is cut, and of the longest notes: the others stay whole", () => {
+    const lengths = [2000, 13, 300, 1200];
+    expect(noteLength(lengths, 3513)).toBe(Infinity);
+    // 13 and 300 go whole; the two long ones share what is left
+    expect(noteLength(lengths, 1313)).toBe(500);
+    const found = foundByOf(
+      rows({ notes: lengths.map((n) => ({ vintageId: "v1", note: "x".repeat(n) })) }),
+      1313,
+    );
+    expect(found.wines.get("v1")!.notes.map((n) => n.length)).toEqual([500, 13, 300, 500]);
+    expect(found.notesCut).toBe(true);
+  });
+
+  it("many of them stay within the budget together, and none is left out", () => {
+    const wines = Array.from({ length: 5000 }, (_, i) => wine(`v${i}`));
+    const notes = wines.map((w, i) => ({
+      vintageId: w.vintageId,
+      note: `${i} ${"z".repeat(i % 2 === 0 ? 100 : 2000)}`,
+    }));
     const found = foundByOf(rows({ wines, notes }));
     expect(sizeOf(found)).toBeLessThanOrEqual(NOTES_BUDGET);
-    expect([...found.wines.values()].every((w) => w.notes.length === 1)).toBe(true);
-  });
-
-  it("holds however many there are", () => {
-    const many = Array.from({ length: 5000 }, (_, i) => ({
-      vintageId: "v1",
-      note: `${i} ${"z".repeat(100)}`,
-    }));
-    expect(sizeOf(foundByOf(rows({ notes: many })))).toBeLessThanOrEqual(NOTES_BUDGET);
-    expect(noteLength(many.map((n) => n.note.length))).toBeGreaterThan(0);
+    expect([...found.wines.values()].every((w) => w.notes[0]!.length > 0)).toBe(true);
+    expect(found.notesCut).toBe(true);
   });
 });
 
@@ -180,6 +190,35 @@ describe("reading them", () => {
     now = 61 * 60_000;
     await read("h1", wines);
     expect(asked.filter((a) => a === "grapes")).toHaveLength(2);
+  });
+
+  it("keeps to a few requests at the same time in a very large cellar, and still reads every wine", async () => {
+    let running = 0;
+    let most = 0;
+    const batches: string[][] = [];
+    const chainFor = (table: string) => {
+      const chain = {
+        select: () => chain,
+        eq: () => chain,
+        in: (_: string, ids: string[]) => (batches.push(ids), chain),
+        not: () => chain,
+        order: () => chain,
+        range: async () => {
+          const counted = table === "tastings" || table === "wine_grapes";
+          if (counted) most = Math.max(most, ++running);
+          await new Promise((done) => setTimeout(done, 1));
+          if (counted) running -= 1;
+          return { data: [], error: null };
+        },
+      };
+      return chain;
+    };
+    const db = { from: chainFor } as unknown as Parameters<typeof createFoundBy>[0];
+    const wines = Array.from({ length: 3000 }, (_, i) => wine(`v${i}`));
+    await createFoundBy(db)("h1", wines);
+    expect(most).toBe(AT_ONCE);
+    expect(batches).toHaveLength(60);
+    expect(new Set(batches.flat()).size).toBe(6000);
   });
 
   it("a table that is not there yet is nothing to find; another failure is one", async () => {

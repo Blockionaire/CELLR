@@ -323,8 +323,8 @@ export interface CellarItem {
   /** Its grapes, each by one name, only to search by. Only in the cellar's own list. */
   grapes?: string[];
   /**
-   * What the household wrote about it (its bottles, its tastings), only to search by: a long note is cut short. Only
-   * in the cellar's own list.
+   * What the household wrote about it (its bottles, its tastings), only to search by: whole, unless the answer says
+   * `notesCut`. Only in the cellar's own list.
    */
   notes?: string[];
   /** What its bottles are worth together (worth.ts). Only in the cellar's own list; absent when it could not be read. */
@@ -337,6 +337,8 @@ export interface CellarView {
   currency?: string;
   /** The other names of the grapes in `items` ("Syrah": "Shiraz"), once for the whole list. */
   grapeNames?: Record<string, string[]>;
+  /** So much was written that the longest `notes` are here by their beginning only; a screen that searches says so. */
+  notesCut?: boolean;
   /** Total bottles currently in the cellar (the sum of every item's count). */
   bottleCount: number;
 }

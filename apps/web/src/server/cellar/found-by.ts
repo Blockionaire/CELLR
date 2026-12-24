@@ -16,6 +16,8 @@ export interface FoundBy {
   wines: ReadonlyMap<string, { grapes: string[]; notes: string[] }>;
   /** The other names of every grape in `wines`, once for the whole answer ("Syrah": "Shiraz"). */
   grapeNames: Record<string, string[]>;
+  /** The longest notes are here by their beginning only: together they were more than one answer carries. */
+  notesCut: boolean;
 }
 
 /** A grape of the reference list: its name and the other names it goes by ("Syrah", "Shiraz"). */
@@ -41,19 +43,23 @@ export interface FoundByRows {
   grapes: readonly GrapeRow[];
 }
 
-/** Of one note, this much is searched at most: a note is a line or two, not a letter. */
-export const NOTE_LENGTH = 400;
-/** And of all notes in one answer together: the list stays a list, however much a household writes. */
+/** All notes in one answer together, in characters: the list stays a list, however much a household writes. */
 export const NOTES_BUDGET = 60_000;
-/** However many there are, the start of a note is worth sending from this length on. */
-const SHORTEST = 40;
 
-/** How much of each note is sent, so that together they stay within the budget: the longest give way first. */
+/**
+ * The most that is sent of one note, so that all of them together fit the budget. While they fit, every note goes
+ * whole (Infinity). When they do not, the longest are cut first and only as far as needed: a note shorter than this
+ * stays whole, and none is left out.
+ */
 export function noteLength(lengths: readonly number[], budget = NOTES_BUDGET): number {
-  let most = NOTE_LENGTH;
-  const total = () => lengths.reduce((sum, n) => sum + Math.min(n, most), 0);
-  while (most > SHORTEST && total() > budget) most = Math.max(SHORTEST, Math.floor(most / 2));
-  return most;
+  let left = budget;
+  const shortestFirst = [...lengths].sort((a, b) => a - b);
+  for (const [i, length] of shortestFirst.entries()) {
+    const share = Math.floor(left / (shortestFirst.length - i));
+    if (length > share) return share;
+    left -= length;
+  }
+  return Infinity;
 }
 
 /** Per vintage in the cellar: every grape by its one name, and every note once, within the budget. */
@@ -85,14 +91,6 @@ export function foundByOf(rows: FoundByRows, budget = NOTES_BUDGET): FoundBy {
     [...notes.values()].flatMap((set) => [...set].map((n) => n.length)),
     budget,
   );
-  let left = budget;
-  const sent = (all: ReadonlySet<string>) =>
-    [...all].flatMap((note) => {
-      const text = note.slice(0, most);
-      if (text.length > left) return [];
-      left -= text.length;
-      return [text];
-    });
 
   return {
     wines: new Map(
@@ -108,11 +106,12 @@ export function foundByOf(rows: FoundByRows, budget = NOTES_BUDGET): FoundBy {
               }),
             ]),
           ],
-          notes: sent(notes.get(w.vintageId)!),
+          notes: [...notes.get(w.vintageId)!].map((note) => note.slice(0, most)),
         },
       ]),
     ),
     grapeNames,
+    notesCut: most !== Infinity,
   };
 }
 
@@ -126,10 +125,31 @@ export const forgetGrapes = () => {
 
 /** How many ids one request asks for at once. */
 const IDS = 100;
+/** And how many of those requests run at the same time, however large the cellar. */
+export const AT_ONCE = 4;
+
+/** Runs what it is given in turn, at most `limit` at the same time. */
+function queue(limit: number) {
+  let free = limit;
+  const waiting: Array<() => void> = [];
+  return async <T>(work: () => Promise<T>): Promise<T> => {
+    if (free > 0) free -= 1;
+    else await new Promise<void>((go) => waiting.push(go));
+    try {
+      return await work();
+    } finally {
+      // the place goes to the next in line, or is free again
+      const next = waiting.shift();
+      if (next) next();
+      else free += 1;
+    }
+  };
+}
 
 export function createFoundBy(db: Db, now: () => number = Date.now) {
   /** Rows of some ids, a request per hundred. A step of the database that was not taken yet has nothing to find. */
   const perIds = async <T>(
+    inTurn: ReturnType<typeof queue>,
     ids: readonly string[],
     read: (
       batch: string[],
@@ -141,7 +161,7 @@ export function createFoundBy(db: Db, now: () => number = Date.now) {
       ids.slice(i * IDS, (i + 1) * IDS),
     );
     const found = await Promise.all(
-      batches.map((batch) => allRows((from, to) => read(batch, from, to))),
+      batches.map((batch) => inTurn(() => allRows((from, to) => read(batch, from, to)))),
     );
     return found.flatMap(({ data, error }) => checked(data, error));
   };
@@ -164,9 +184,11 @@ export function createFoundBy(db: Db, now: () => number = Date.now) {
   return async (householdId: string, wines: readonly SearchedWine[]): Promise<FoundBy> => {
     const vintageIds = wines.map((w) => w.vintageId);
     const wineIds = [...new Set(wines.map((w) => w.wineId))];
+    // one queue for both, so that a very large cellar does not ask everything at once
+    const inTurn = queue(AT_ONCE);
     const [reference, wineGrapes, bottles, tastings] = await Promise.all([
       grapes(),
-      perIds(wineIds, (batch, from, to) =>
+      perIds(inTurn, wineIds, (batch, from, to) =>
         db
           .from("wine_grapes")
           .select("wine_id, grape_id")
@@ -186,7 +208,7 @@ export function createFoundBy(db: Db, now: () => number = Date.now) {
           .order("id")
           .range(from, to),
       ).then(({ data, error }) => checked(data, error)),
-      perIds(vintageIds, (batch, from, to) =>
+      perIds(inTurn, vintageIds, (batch, from, to) =>
         db
           .from("tastings")
           .select("id, vintage_id, note")

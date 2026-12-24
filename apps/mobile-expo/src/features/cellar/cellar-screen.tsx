@@ -1,4 +1,4 @@
-import { countryName, NO_FILTERS, type CellarItem, type DrinkPhase } from "@cellr/domain";
+import { countryName, NO_FILTERS, sortFor, type CellarItem, type DrinkPhase } from "@cellr/domain";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { useCallback, useDeferredValue, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -93,7 +93,7 @@ function CellarList({ context }: { context: CellarContext }) {
     enabled: householdId !== null,
   });
 
-  const [choice, setChoice] = useState<ListChoice>(START);
+  const [chosen, setChoice] = useState<ListChoice>(START);
   const [sheet, setSheet] = useState(false);
   const { width: screenWidth, fontScale } = useWindowDimensions();
   // The web's first view, the grid (the list from the largest text sizes on); the list for those who like to see more
@@ -107,10 +107,13 @@ function CellarList({ context }: { context: CellarContext }) {
   ) : null;
   const [pulling, setPulling] = useState(false);
   // Typing stays quick with hundreds of wines: the list follows the field a moment later when it must.
-  const query = useDeferredValue(choice.query);
+  const query = useDeferredValue(chosen.query);
 
   const country = useCallback((code: string | null) => countryName(code, locale), [locale]);
   const all = cellar.data?.items;
+  // An answer that says no worth cannot be ordered by it: the list, its chip and the count then say "recent".
+  const sort = sortFor(all ?? [], chosen.sort);
+  const choice = useMemo<ListChoice>(() => ({ ...chosen, sort }), [chosen, sort]);
   const grapeNames = cellar.data?.grapeNames;
   const index = useMemo(
     () => searchIndex(all ?? [], country, grapeNames),
@@ -430,6 +433,13 @@ function CellarList({ context }: { context: CellarContext }) {
               </View>
             ) : null}
 
+            {/* Only when so much was written that it is so, and only to who searches. */}
+            {cellar.data.notesCut && query.trim() !== "" ? (
+              <Text tone="ink2" variant="small">
+                {t("notesCut")}
+              </Text>
+            ) : null}
+
             {/* Without a known value the whole cellar's count is under the title already. */}
             {items.length > 0 && (shown.amount || narrowed) ? <ShownLine words={shown} /> : null}
           </View>
@@ -472,9 +482,7 @@ function CellarList({ context }: { context: CellarContext }) {
                     pictureHeight={pictureHeight}
                     reduced={reduced}
                     width={cardWidth}
-                    worth={
-                      byWorth ? worthWords(tAny, item.worth?.cents, { currency, locale }) : null
-                    }
+                    worth={byWorth ? worthWords(tAny, item.worth, { currency, locale }) : null}
                   />
                 );
               })}
@@ -490,9 +498,7 @@ function CellarList({ context }: { context: CellarContext }) {
               onOpen={openWine}
               onToggleFavorite={onToggleFavorite}
               reduced={reduced}
-              worth={
-                byWorth ? worthWords(tAny, line.items[0]!.worth?.cents, { currency, locale }) : null
-              }
+              worth={byWorth ? worthWords(tAny, line.items[0]!.worth, { currency, locale }) : null}
             />
           )
         }
