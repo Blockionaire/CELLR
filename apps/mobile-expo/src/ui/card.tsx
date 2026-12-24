@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { View, type StyleProp, type ViewStyle } from "react-native";
 import { makeStyles } from "./theme";
-import { radii, space, spacing } from "./tokens";
+import { radii, shadows, space, spacing } from "./tokens";
 
 /**
  * The web's one card (Design System 2.0, `web/ui/card.tsx`), in the variants the app uses:
@@ -34,10 +34,7 @@ const useStyles = makeStyles(({ colors, scheme }) => ({
     borderRadius: radii.card,
     borderWidth: 1,
     borderColor: colors.hairline,
-    boxShadow:
-      scheme === "dark"
-        ? undefined
-        : "0 1px 0 rgba(60, 36, 20, 0.08), 0 10px 22px -14px rgba(60, 30, 30, 0.3)",
+    boxShadow: scheme === "dark" ? undefined : shadows.raised,
   },
   tile: { backgroundColor: colors.raised, borderRadius: radii.tile },
   sm: { padding: spacing.cardSm },
