@@ -114,7 +114,7 @@ describe("dinner's words", () => {
     for (const c of DINNER_CAUTIONS) expect(t(`mobile.dinner.caution.${c}`)).toBeTruthy();
     for (const r of ["tannin", "sweetness", "salty", "off-dry", "acidity", "body", "colour"])
       expect(t(`mobile.dinner.reason.${r}`)).toBeTruthy();
-    for (const r of ["best", "soon", "early", "past", "maybe-past", "unknown"])
+    for (const r of ["best", "soon", "early", "past", "maybe-past"])
       expect(t(`mobile.dinner.ripeness.${r}`)).toBeTruthy();
     // Every dish with a cellar of every kind: no message is ever missing.
     const cellar = (

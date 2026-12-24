@@ -1,5 +1,6 @@
 import { normalizeText, type WineType } from "../cellar";
 import { placeStyleOf, type WineStyle } from "../drink-window";
+import { phraseFinder } from "../phrases";
 
 /**
  * GRAPES AND LABEL WORDS, for pairing with dinner. The grape table is the old Wijnkelder app's own (its
@@ -386,9 +387,41 @@ export interface PairingWine {
   countryCode: string | null;
 }
 
-const padded = (text: string) => ` ${normalizeText(text)} `;
+/** A word or name as it stands inside a `textOf`: whole words only. */
+const asWord = (words: string) => ` ${words} `;
 
-const byName = GRAPES.map((g) => ({ g, names: [normalizeText(g.name), ...(g.also ?? [])] }));
+type PlaceField = "name" | "appellation" | "region";
+const fields = new WeakMap<PairingWine, Record<PlaceField, string>>();
+/** These fields of a record as one plain text, a space around every word. Each field is normalised once per wine. */
+function textOf(wine: PairingWine, ...which: PlaceField[]): string {
+  let plain = fields.get(wine);
+  if (!plain) {
+    plain = {
+      name: normalizeText(wine.name ?? ""),
+      appellation: normalizeText(wine.appellation ?? ""),
+      region: normalizeText(wine.region ?? ""),
+    };
+    fields.set(wine, plain);
+  }
+  return asWord(which.map((field) => plain[field]).join(" "));
+}
+
+const placeGrapes = PLACE_GRAPES.flatMap(([grape, type, places, country]) =>
+  places.map((words) => ({ grape, type, country, words })),
+);
+const placesIn = phraseFinder(placeGrapes.map((p) => p.words));
+const labelWords = LABEL_WORDS.map(([types, words, says]) => ({
+  types,
+  words: words.map(asWord),
+  says,
+}));
+
+const grapeWords = GRAPES.flatMap((grape) =>
+  [normalizeText(grape.name), ...(grape.also ?? [])]
+    .sort((a, b) => b.length - a.length)
+    .map((words) => ({ grape, words })),
+);
+const grapesIn = phraseFinder(grapeWords.map((g) => g.words));
 const grapeNamed = new Map(GRAPES.map((g) => [g.name, g]));
 
 /** The colour of the grape a wine is usually made of; null where either will do (rosé, sparkling, fortified). */
@@ -403,18 +436,17 @@ const grapeColour = (type: WineType): "red" | "white" | null =>
 export function grapesOf(wine: PairingWine): Grape[] {
   const colour = grapeColour(wine.type);
   const place = placeGrape(wine);
-  let text = padded(`${wine.name ?? ""} ${wine.appellation ?? ""}`);
-  if (place) text = text.replaceAll(` ${place.words} `, " | ");
+  let text = textOf(wine, "name", "appellation");
+  if (place) text = text.replaceAll(asWord(place.words), " | ");
   const found: Array<{ grape: Grape; words: string }> = [];
-  for (const { g, names } of byName) {
-    if (colour !== null && g.colour !== colour) continue;
-    const words = names
-      .filter((n) => text.includes(` ${n} `))
-      .sort((a, b) => b.length - a.length)[0];
-    if (words) found.push({ grape: g, words });
+  // the longest of a grape's spellings comes first
+  for (const at of grapesIn(text.trim())) {
+    const { grape, words } = grapeWords[at]!;
+    if (colour !== null && grape.colour !== colour) continue;
+    if (!found.some((f) => f.grape === grape)) found.push({ grape, words });
   }
   const named = found.filter(
-    (f) => !found.some((o) => o !== f && padded(o.words).includes(` ${f.words} `)),
+    (f) => !found.some((o) => o !== f && asWord(o.words).includes(asWord(f.words))),
   );
   if (named.length > 0) return named.map((f) => f.grape);
   return place ? [place.grape] : [];
@@ -423,14 +455,13 @@ export function grapesOf(wine: PairingWine): Grape[] {
 function placeGrape(wine: PairingWine): { grape: Grape; words: string } | null {
   let best: { grape: Grape; words: string } | null = null;
   // The most precise field first: with "Pauillac" as the appellation, a region "Bordeaux" adds nothing.
-  for (const field of [wine.appellation, wine.name, wine.region]) {
-    const text = padded(field ?? "");
-    for (const [grape, type, places, country] of PLACE_GRAPES) {
+  for (const field of ["appellation", "name", "region"] as const) {
+    for (const at of placesIn(textOf(wine, field).trim())) {
+      const { grape, type, country, words } = placeGrapes[at]!;
       if (type !== wine.type) continue;
-      if (country && wine.countryCode && wine.countryCode !== country) continue;
-      for (const words of places)
-        if (words.length > (best?.words.length ?? 0) && text.includes(` ${words} `))
-          best = { grape: grapeNamed.get(grape)!, words };
+      // "Toro" is a place in Spain and half of a Chilean house: without a country, only a field for places counts.
+      if (country && (wine.countryCode ? wine.countryCode !== country : field === "name")) continue;
+      if (words.length > (best?.words.length ?? 0)) best = { grape: grapeNamed.get(grape)!, words };
     }
     if (best) return best;
   }
@@ -439,17 +470,17 @@ function placeGrape(wine: PairingWine): { grape: Grape; words: string } | null {
 
 /** What the words on the label say about the taste; empty when they say nothing. */
 export function labelTaste(wine: PairingWine): Partial<Taste> {
-  const text = padded(`${wine.name ?? ""} ${wine.appellation ?? ""} ${wine.region ?? ""}`);
+  const text = textOf(wine, "name", "appellation", "region");
   let taste: Partial<Taste> = {};
-  for (const [types, words, says] of LABEL_WORDS)
-    if (types.includes(wine.type) && words.some((w) => text.includes(` ${w} `)))
+  for (const { types, words, says } of labelWords)
+    if (types.includes(wine.type) && words.some((w) => text.includes(w)))
       taste = { ...taste, ...says };
   // "Demi-sec" holds the word "sec": half dry is not dry.
   if (wine.type === "white" && text.includes(" demi sec ")) taste.sweetness = 2;
   return taste;
 }
 
-/** Countries that are one style of wine for a table: their name alone says enough. */
+/** Countries whose recorded regions count as one style: a Mendoza is Argentina's, a Barossa Australia's. */
 const ONE_STYLE: Readonly<Record<string, WineStyle>> = {
   AT: "austria",
   GR: "greece",
@@ -461,14 +492,38 @@ const ONE_STYLE: Readonly<Record<string, WineStyle>> = {
   ZA: "south-africa",
   LB: "lebanon",
 };
-/** American wine that is not Californian. */
-const NOT_CALIFORNIA = ["oregon", "washington", "willamette", "columbia", "new york", "finger"];
+/** Where in the United States is California; any other American region is no style we know. */
+const CALIFORNIA = [
+  "california",
+  "napa",
+  "sonoma",
+  "carneros",
+  "russian river",
+  "alexander valley",
+  "dry creek valley",
+  "stags leap",
+  "howell mountain",
+  "mendocino",
+  "lodi",
+  "paso robles",
+  "santa barbara",
+  "santa ynez",
+  "santa maria valley",
+  "santa rita hills",
+  "santa lucia highlands",
+  "santa cruz mountains",
+  "monterey",
+  "central coast",
+  "livermore",
+  "amador",
+  "sierra foothills",
+];
 
 /**
- * The region's style, only where the record really says so. `styleOf` (drink-window.ts) always answers, because a
- * window needs an answer: any American wine is "california" there and any German one "riesling". Here a wrong region
- * would be given as a reason, so a guess from the country is not made where the country has more than one style,
- * and a German wine is only a Riesling when nothing says it is something else.
+ * The style of the region a wine's record names; null when it names none. `styleOf` (drink-window.ts) always answers,
+ * because a window needs an answer: any American wine is "california" there and any German one "riesling". Here the
+ * region is given as a reason, so nothing is ever concluded from the country alone, and a German wine is only a
+ * Riesling when nothing says it is something else.
  */
 export function placeOf(wine: PairingWine, grapes: readonly Grape[]): WineStyle | null {
   const style = placeStyleOf(wine);
@@ -480,11 +535,62 @@ export function placeOf(wine: PairingWine, grapes: readonly Grape[]): WineStyle 
   if (style === "port" && wine.type !== "fortified") return "portugal";
   if (style) return style;
   const country = wine.countryCode?.toUpperCase() ?? "";
-  if (country === "US" && wine.region) {
-    const text = padded(wine.region);
-    return NOT_CALIFORNIA.some((w) => text.includes(` ${w} `)) ? null : "california";
+  if (country === "US") {
+    const text = textOf(wine, "region", "appellation", "name");
+    return CALIFORNIA.some((w) => text.includes(asWord(w))) ? "california" : null;
   }
-  return ONE_STYLE[country] ?? null;
+  return wine.region || wine.appellation ? (ONE_STYLE[country] ?? null) : null;
 }
+
+/** Whether a country's white wine is dry unless its label says otherwise, whatever the grape does in Germany. */
+export const driesItsWhites = (countryCode: string | null): boolean =>
+  (countryCode?.toUpperCase() ?? "") in ONE_STYLE;
+
+/**
+ * The grapes a region made its name with. A region is only a classic with a dish in the wine it is known for: Mendoza
+ * with steak is Malbec, not a Pinot Noir from Patagonia. A region not listed here is taken at its word.
+ */
+const HOME_GRAPES: Partial<Readonly<Record<WineStyle, readonly string[]>>> = {
+  bordeaux: ["Cabernet Sauvignon", "Merlot", "Cabernet Franc", "Petit Verdot", "Sémillon"],
+  burgundy: ["Pinot Noir", "Chardonnay"],
+  beaujolais: ["Gamay"],
+  loire: ["Sauvignon Blanc", "Chenin Blanc", "Melon de Bourgogne", "Cabernet Franc"],
+  alsace: ["Riesling", "Gewürztraminer", "Pinot Gris", "Pinot Blanc", "Sylvaner", "Muscat"],
+  "rhone-north": ["Syrah", "Viognier", "Marsanne", "Roussanne"],
+  "rhone-south": ["Grenache", "Syrah", "Mourvèdre", "Grenache Blanc", "Clairette", "Roussanne"],
+  provence: ["Mourvèdre", "Grenache", "Cinsault", "Vermentino"],
+  languedoc: ["Grenache", "Syrah", "Carignan", "Mourvèdre", "Picpoul", "Muscat"],
+  southwest: ["Malbec", "Tannat", "Sémillon", "Petit Manseng", "Gros Manseng"],
+  jura: ["Savagnin", "Chardonnay", "Poulsard", "Trousseau"],
+  piedmont: ["Nebbiolo", "Barbera", "Dolcetto", "Arneis", "Cortese", "Moscato"],
+  tuscany: ["Sangiovese"],
+  "italy-south": [
+    "Primitivo",
+    "Negroamaro",
+    "Aglianico",
+    "Nero d'Avola",
+    "Nero di Troia",
+    "Nerello Mascalese",
+    "Frappato",
+    "Montepulciano",
+    "Zibibbo",
+  ],
+  rioja: ["Tempranillo", "Graciano", "Grenache"],
+  ribera: ["Tempranillo"],
+  priorat: ["Grenache", "Carignan"],
+  "spain-white": ["Albariño", "Godello", "Verdejo", "Loureiro"],
+  riesling: ["Riesling"],
+  austria: ["Grüner Veltliner", "Riesling", "Blaufränkisch", "Zweigelt"],
+  greece: ["Assyrtiko", "Agiorgitiko", "Xinomavro", "Moschofilero", "Malagousia"],
+  california: ["Cabernet Sauvignon", "Zinfandel"],
+  argentina: ["Malbec", "Torrontés"],
+  australia: ["Syrah", "Cabernet Sauvignon", "Riesling"],
+  "south-africa": ["Pinotage", "Chenin Blanc", "Syrah"],
+  "new-zealand": ["Sauvignon Blanc", "Pinot Noir"],
+};
+
+/** Whether a wine of these grapes is what its region is known for; also when the record names no grape. */
+export const isHomeWine = (place: WineStyle, grapes: readonly Grape[]): boolean =>
+  grapes.length === 0 || grapes.some((g) => HOME_GRAPES[place]?.includes(g.name) ?? true);
 
 export type { Grape };

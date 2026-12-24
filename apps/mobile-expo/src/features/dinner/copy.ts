@@ -65,10 +65,10 @@ export function whyLines(t: Translate, pick: DinnerPick): WhyLine[] {
     : reasons;
 }
 
-/** How ripe it is, in words. A wine without a year has no window to speak of: nothing is said. */
+/** How ripe it is, in words. Where we cannot say (no year, or late in a window that is only a guess), nothing is said. */
 export function ripenessText(t: Translate, pick: DinnerPick): string | null {
   if (pick.ripeness === "young") return null; // never a pick
-  if (pick.ripeness === "unknown" && pick.item.year === null) return null;
+  if (pick.ripeness === "unknown") return null;
   return t(`mobile.dinner.ripeness.${pick.ripeness}`);
 }
 

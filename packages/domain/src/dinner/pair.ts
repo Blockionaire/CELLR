@@ -2,7 +2,16 @@ import type { CellarItem } from "../cellar";
 import type { WineStyle } from "../drink-window";
 import { dishById, wineProfile, type Dish, type DishId } from "../pairing";
 import { DINNER_COLOURS, DINNER_DISHES } from "./dishes";
-import { grapesOf, labelTaste, placeOf, type Grape, type PairingWine, type Taste } from "./grapes";
+import {
+  driesItsWhites,
+  grapesOf,
+  isHomeWine,
+  labelTaste,
+  placeOf,
+  type Grape,
+  type PairingWine,
+  type Taste,
+} from "./grapes";
 
 /**
  * WHAT DO WE DRINK WITH DINNER, from your own cellar. The old Wijnkelder app's best idea, as arithmetic: a dish and
@@ -38,12 +47,13 @@ export const DINNER_CAUTIONS = [
   "too-heavy",
   "low-acidity",
   "unusual-colour",
+  "no-classic",
 ] as const;
 export type DinnerCaution = (typeof DINNER_CAUTIONS)[number];
 
 /**
- * What the answer rests on: the grape or region (`known`), no more than the country (`country`), or the colour
- * alone (`colour`).
+ * What the answer rests on: the grape, a region whose style is known or the label (`known`), a country or a region
+ * that tells us nothing (`country`), or the colour alone (`colour`).
  */
 export type DinnerKnowledge = "known" | "country" | "colour";
 
@@ -77,7 +87,7 @@ export interface DinnerAnswer {
   /** Best first; at most `DINNER_PICKS`, one per wine. Empty when nothing suits. */
   picks: DinnerPick[];
   setAside: DinnerSetAside[];
-  /** How many wines of the cellar were looked at. */
+  /** How many different wines with a bottle in the cellar were looked at. */
   considered: number;
 }
 
@@ -116,13 +126,16 @@ export const pairingWine = (item: CellarItem): PairingWine => ({
   countryCode: item.countryCode,
 });
 
-/** A wine on the four axes, and what that rests on. */
-export function readTaste(wine: PairingWine): {
+export interface WineReading {
+  type: PairingWine["type"];
   taste: Taste;
   grapes: Grape[];
   place: WineStyle | null;
   knowledge: DinnerKnowledge;
-} {
+}
+
+/** A wine on the four axes, and what that rests on. */
+export function readTaste(wine: PairingWine): WineReading {
   const grapes = grapesOf(wine);
   const place = placeOf(wine, grapes);
   const label = labelTaste(wine);
@@ -144,7 +157,11 @@ export function readTaste(wine: PairingWine): {
     for (const axis of ["body", "tannin", "acidity", "sweetness"] as const)
       taste[axis] = clamp(mean(axis) * 0.65 + base[axis] * 0.35);
     // A Riesling of 2 is a German habit; from Alsace, Austria and most other places it is dry.
-    if (wine.type === "white" && place !== null && place !== "riesling")
+    if (
+      wine.type === "white" &&
+      place !== "riesling" &&
+      (place !== null || driesItsWhites(wine.countryCode))
+    )
       taste.sweetness = Math.min(taste.sweetness, place === "alsace" ? 1.5 : 0.8);
   }
   // Sweet wine keeps the acidity of its grape, which is what makes a Riesling Auslese fresh.
@@ -153,6 +170,7 @@ export function readTaste(wine: PairingWine): {
   Object.assign(taste, label);
   const labelled = Object.keys(label).length > 0;
   return {
+    type: wine.type,
     taste,
     grapes,
     place,
@@ -170,13 +188,36 @@ const closeness = (value: number, [ideal, tolerance]: readonly [number, number])
   Math.max(0, 1 - Math.abs(value - ideal) / tolerance / 3);
 
 /** How a wine suits a dish: food only, nothing about its age. */
-export function matchFood(wine: PairingWine, d: Dish): FoodMatch {
-  const { taste, grapes, place, knowledge } = readTaste(wine);
-  const colour = (DINNER_COLOURS[d.id] ?? d.weights)[wine.type] ?? OTHER_COLOUR;
+export const matchFood = (wine: PairingWine, d: Dish): FoodMatch =>
+  matchReading(readTaste(wine), d);
+
+/** Reading a record is by far the most work and has nothing to do with the dish: done once per wine of the list. */
+const readings = new WeakMap<CellarItem, WineReading>();
+export function readingOf(item: CellarItem): WineReading {
+  let reading = readings.get(item);
+  if (!reading) readings.set(item, (reading = readTaste(pairingWine(item))));
+  return reading;
+}
+
+function matchReading({ type, taste, grapes, place, knowledge }: WineReading, d: Dish): FoodMatch {
+  const colour = (DINNER_COLOURS[d.id] ?? d.weights)[type] ?? OTHER_COLOUR;
   const suits = colour >= CLASSIC_COLOUR;
   const known = DINNER_DISHES[d.id].grapes;
   const grape = suits ? grapes.find((g) => known.includes(g.name)) : undefined;
-  const region = suits && place !== null && d.styles.includes(place) ? place : null;
+  const region =
+    suits &&
+    place !== null &&
+    d.styles.includes(place) &&
+    (grape !== undefined || isHomeWine(place, grapes))
+      ? place
+      : null;
+  const sweetDish = d.sweetness[0] >= 3.5;
+  /** Sweet and strong beside salty cheese or nuts is a pair of its own, whatever they ask of other wines. */
+  const sweetAndSalty =
+    (d.group === "cheese" || d.id === "nuts") &&
+    taste.sweetness >= 2.5 &&
+    suits &&
+    ["fortified", "dessert"].includes(type);
 
   // The old app's points: colour weighs most, then the four axes, then what is classic.
   let score =
@@ -184,24 +225,26 @@ export function matchFood(wine: PairingWine, d: Dish): FoodMatch {
     closeness(taste.body, d.body) * 14 +
     closeness(taste.tannin, d.tannin) * 14 +
     closeness(taste.acidity, d.acidity) * 12 +
-    closeness(taste.sweetness, d.sweetness) * 10;
+    (sweetAndSalty ? 1 : closeness(taste.sweetness, d.sweetness)) * 10;
   if (grape) score += 8;
   if (region) score += 6;
 
   const off = (axis: keyof Taste, side: 1 | -1) => (taste[axis] - d[axis][0]) * side;
-  const sweetDish = d.sweetness[0] >= 3.5;
   const cautions: DinnerCaution[] = [];
   // Hard tannin turns metallic with fish and burns with chili. Sugar covers it: vintage port and Stilton.
   if (taste.tannin >= 3 && d.tannin[0] <= 1 && taste.sweetness < 2.5) cautions.push("tannin-clash");
   // A dessert makes a wine that is less sweet than itself taste thin and sour.
   if (sweetDish && taste.sweetness < 2.5) cautions.push("too-dry");
-  if (!sweetDish && taste.sweetness >= 2.5 && off("sweetness", 1) > 1.5) cautions.push("too-sweet");
+  // Sweet wine drowns oysters, white fish or a salad; with a dish that likes a touch of it, it only gets in the way.
+  const tooSweet = sweetDish || sweetAndSalty || taste.sweetness < 2.5 ? 0 : off("sweetness", 1);
+  if (tooSweet > 1.5) cautions.push("too-sweet");
   // The old scoring let a mismatch cost next to nothing, so that nearly every red was "good" with nearly every
   // dish. Past what a dish bears, each step now takes points off; half of them where the pairing is a classic one,
   // which has proved itself at the table.
   const beyond = (axis: keyof Taste, side: 1 | -1, bears: number, note: DinnerCaution) => {
     const past = off(axis, side) - bears;
-    if (past <= 0) return;
+    // A little more is nothing to speak of in a pairing that has proved itself: a fino with the olives.
+    if (past <= (grape || region ? 0.5 : 0)) return;
     cautions.push(note);
     score -= Math.min(16, 3 + past * 9) * (grape || region ? 0.5 : 1);
   };
@@ -212,16 +255,17 @@ export function matchFood(wine: PairingWine, d: Dish): FoodMatch {
   beyond("body", -1, sweetDish ? 2 : 1, "too-light");
   beyond("acidity", -1, 0.8, "low-acidity");
   if (!suits) cautions.push("unusual-colour");
-  const clash = cautions.includes("tannin-clash") || cautions.includes("too-dry");
-  if (cautions.includes("too-sweet")) score -= 12;
+  const clash =
+    cautions.includes("tannin-clash") || cautions.includes("too-dry") || tooSweet >= 2.5;
+  if (tooSweet > 1.5) score -= 10 * tooSweet;
 
   const reasons: DinnerReason[] = [];
   if (grape) reasons.push({ code: "grape", grape: grape.name });
   if (region) reasons.push({ code: "region", region });
   if (taste.tannin >= 3.5 && d.tannin[0] >= 3.5) reasons.push({ code: "tannin" });
-  if (sweetDish && taste.sweetness >= 2.5)
+  if (sweetAndSalty || (sweetDish && taste.sweetness >= 2.5))
     reasons.push({ code: d.group === "cheese" ? "salty" : "sweetness" });
-  if (!sweetDish && taste.sweetness >= 1 && d.sweetness[0] >= 1.5)
+  if (!sweetDish && tooSweet <= 1.5 && taste.sweetness >= 1 && d.sweetness[0] >= 1.5)
     reasons.push({ code: "off-dry" });
   if (taste.acidity >= 3.8 && d.acidity[0] >= 4) reasons.push({ code: "acidity" });
   if (Math.abs(off("body", 1)) <= 0.8) reasons.push({ code: "body" });
@@ -240,16 +284,15 @@ export function matchFood(wine: PairingWine, d: Dish): FoodMatch {
   // Nobody can vouch for a wine of which nothing is recorded.
   else if (level !== null && knowledge === "colour") level = "could-work";
   else if (level === "great" && knowledge === "country") level = "good";
-  // "Could work" always says what holds it back.
-  if (level === "could-work" && cautions.length === 0 && colour < 0.9)
-    cautions.push("unusual-colour");
+  // "Could work" always says what holds it back, also when that is only that nothing makes it a classic.
+  if (level === "could-work" && cautions.length === 0) cautions.push("no-classic");
   // Without a grape or a region the four axes are an average of the colour: enough to put a wine in its order, not
   // to say of this one that it is firm or fresh. Only that a sweet wine is sweet is in its kind.
   const vouched = (code: DinnerReason["code"] | DinnerCaution) =>
     knowledge === "known" ||
     code === "colour" ||
     code === "unusual-colour" ||
-    (wine.type === "dessert" && ["sweetness", "salty", "too-sweet"].includes(code));
+    (type === "dessert" && ["sweetness", "salty", "too-sweet"].includes(code));
   return {
     score,
     level,
@@ -260,7 +303,8 @@ export function matchFood(wine: PairingWine, d: Dish): FoodMatch {
 }
 
 export function ripenessOf(drink: CellarItem["drink"]): DinnerRipeness {
-  if (drink.uncertain) return "maybe-past";
+  // The rough table is unsure of the last part of its window as well: only beyond its end may it be past.
+  if (drink.uncertain) return (drink.position ?? 0) > 1 ? "maybe-past" : "unknown";
   switch (drink.phase) {
     case "peak":
       return "best";
@@ -288,10 +332,10 @@ const LEVEL_TOP: Record<DinnerLevel, number> = {
 /** The best bottles of a cellar with a dish. */
 export function pairDinner(items: readonly CellarItem[], dishId: DishId): DinnerAnswer {
   const d = dishById(dishId)!;
-  const judged = items
-    .filter((item) => item.count > 0)
+  const present = items.filter((item) => item.count > 0);
+  const judged = present
     .flatMap((item, n) => {
-      const match = matchFood(pairingWine(item), d);
+      const match = matchReading(readingOf(item), d);
       if (match.level === null) return [];
       const ripeness = ripenessOf(item.drink);
       // Past its best is a gamble: still an idea, never a sure one.
@@ -328,6 +372,6 @@ export function pairDinner(items: readonly CellarItem[], dishId: DishId): Dinner
     dish: dishId,
     picks: picks.slice(0, DINNER_PICKS),
     setAside: setAside.slice(0, DINNER_SET_ASIDE),
-    considered: items.length,
+    considered: new Set(present.map((item) => item.wineId)).size,
   };
 }

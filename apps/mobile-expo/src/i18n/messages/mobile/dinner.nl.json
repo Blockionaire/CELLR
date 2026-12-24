@@ -39,18 +39,18 @@
     "too-light": "Aan de lichte kant hiervoor",
     "too-heavy": "Aan de zware kant hiervoor",
     "low-acidity": "Mag hiervoor frisser zijn",
-    "unusual-colour": "Een andere kleur ligt meer voor de hand"
+    "unusual-colour": "Een andere kleur ligt meer voor de hand",
+    "no-classic": "Geen klassieker hierbij, maar het kan"
   },
   "ripeness": {
     "best": "Nu op zijn best",
     "soon": "Kun je het best binnenkort openen",
     "early": "Kan open, en wordt nog beter",
     "past": "Over zijn hoogtepunt: proef hem voor je hem inschenkt",
-    "maybe-past": "Misschien over zijn hoogtepunt, zeker weten we dat niet",
-    "unknown": "Hoe rijp hij is, kunnen we niet zeggen"
+    "maybe-past": "Misschien over zijn hoogtepunt, zeker weten we dat niet"
   },
   "knowledge": {
-    "country": "Streek en druif kennen we niet, dus dit is een ruwe schatting",
+    "country": "Aan de gegevens zien we geen druif of stijl, dus dit is een ruwe schatting",
     "colour": "We kennen alleen de kleur. Vul de streek in voor een beter antwoord"
   },
   "place": "Ligt in {place}",
@@ -63,6 +63,8 @@
     "youngUnknown": "Nog te jong",
     "reserved": "Bewaard voor {title}"
   },
+  "notTonightTitle": "Wat hier het best bij past, is niet voor vanavond",
+  "notTonightBody": "Wat bij dit gerecht past, is nog te jong of wordt voor iets bewaard.",
   "noneTitle": "Niets in je kelder past hier echt bij",
   "noneBody": "{count, plural, one {We hebben # wijn bekeken.} other {We hebben # wijnen bekeken.}} Dat zeggen we liever dan dat we een fles noemen die niet past.",
   "another": "Kies een ander gerecht",

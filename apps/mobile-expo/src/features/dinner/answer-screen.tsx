@@ -10,7 +10,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
 import { useMemo, useState } from "react";
-import { Pressable, RefreshControl, View } from "react-native";
+import { Pressable, RefreshControl, useWindowDimensions, View } from "react-native";
 import { useLocale, useTranslations } from "use-intl";
 import { fetchCellar } from "../../api/cellar";
 import { cellarKey } from "../../api/keys";
@@ -46,7 +46,7 @@ import {
  * THE ANSWER FOR ONE DISH: the bottles of the household's own cellar that suit it best, why, how ripe they are and
  * where they lie; each leads to the wine's page. Worked out on the phone (`pairDinner`) from the same cellar list the
  * Cellar tab reads: no request of its own, no AI, no cost. What suits and is too young or kept for an occasion is
- * named apart, and when nothing suits the screen says so.
+ * named apart, and when nothing suits the screen says so. That these are rules of thumb is said before the first wine.
  */
 export function DinnerAnswerScreen() {
   const { dish } = useLocalSearchParams<{ dish: string }>();
@@ -110,6 +110,11 @@ function Answer({ context, dish }: { context: CellarContext; dish: DishId }) {
       <View style={styles.head}>
         <Text variant="display">{words.name}</Text>
         <Text tone="ink2">{words.tip}</Text>
+        {answer && answer.picks.length + answer.setAside.length > 0 ? (
+          <Text tone="ink3" variant="caption">
+            {t("mobile.dinner.about", { count: answer.considered })}
+          </Text>
+        ) : null}
       </View>
       {answer === null ? (
         failure ? (
@@ -143,9 +148,17 @@ function Answer({ context, dish }: { context: CellarContext; dish: DishId }) {
           ) : answer.picks.length === 0 ? (
             <EmptyState
               action={<Button label={t("mobile.dinner.another")} onPress={another} />}
-              body={t("mobile.dinner.noneBody", { count: answer.considered })}
+              body={
+                answer.setAside.length > 0
+                  ? t("mobile.dinner.notTonightBody")
+                  : t("mobile.dinner.noneBody", { count: answer.considered })
+              }
               illustration={false}
-              title={t("mobile.dinner.noneTitle")}
+              title={t(
+                answer.setAside.length > 0
+                  ? "mobile.dinner.notTonightTitle"
+                  : "mobile.dinner.noneTitle",
+              )}
             />
           ) : (
             <Section title={t("mobile.dinner.best")} variant="page">
@@ -179,9 +192,6 @@ function Answer({ context, dish }: { context: CellarContext; dish: DishId }) {
           {answer.picks.length > 0 ? (
             <View style={styles.foot}>
               <Button kind="secondary" label={t("mobile.dinner.another")} onPress={another} />
-              <Text style={styles.about} tone="ink3" variant="caption">
-                {t("mobile.dinner.about", { count: answer.considered })}
-              </Text>
             </View>
           ) : null}
         </>
@@ -207,6 +217,10 @@ function Level({ level, t }: { level: DinnerLevel; t: Translate }) {
     </View>
   );
 }
+
+/** From this text size on a name stands under its picture and is never cut: beside it too little width is left. */
+const LARGE_TEXT = 1.35;
+const useLargeText = () => useWindowDimensions().fontScale >= LARGE_TEXT;
 
 /** One line of a card, with what kind of line it is. */
 function Line({ icon, children }: { icon: IconProps["name"]; children: string }) {
@@ -243,6 +257,7 @@ function PickCard({
   const ripeness = ripenessText(t, pick);
   const thin = knowledgeText(t, pick);
   const kept = keptText(t, item);
+  const large = useLargeText();
   return (
     <Press
       accessibilityHint={t("mobile.dinner.wineHint")}
@@ -251,7 +266,7 @@ function PickCard({
       onPress={onPress}
     >
       <Card padding="sm">
-        <View style={styles.wine}>
+        <View style={[styles.wine, large ? styles.stacked : null]}>
           <WinePicture
             accessToken={pictures.accessToken}
             base={pictures.base}
@@ -261,17 +276,17 @@ function PickCard({
             style={styles.picture}
             wine={item}
           />
-          <View style={styles.name}>
+          <View style={large ? styles.under : styles.name}>
             {first ? <Eyebrow>{t("mobile.dinner.first")}</Eyebrow> : null}
-            <Text numberOfLines={2} serif variant="title">
+            <Text numberOfLines={large ? 0 : 2} serif variant="title">
               {item.wineName}
             </Text>
-            <Text numberOfLines={1} tone="ink2" variant="small">
+            <Text numberOfLines={large ? 0 : 1} tone="ink2" variant="small">
               {`${item.producer} · ${year}`}
             </Text>
             <Level level={pick.level} t={t} />
           </View>
-          <Icon color="ink3" name="chevron.right" size={14} weight="semibold" />
+          {large ? null : <Icon color="ink3" name="chevron.right" size={14} weight="semibold" />}
         </View>
         <View style={styles.lines}>
           {whyLines(t, pick).map((why) => (
@@ -305,13 +320,18 @@ function AsideRow({
   const { item } = aside;
   const line = `${item.producer} · ${formatVintage(item.year)}`;
   const why = asideText(t, aside);
+  const large = useLargeText();
   return (
     <Pressable
       accessibilityHint={t("mobile.dinner.wineHint")}
       accessibilityLabel={[item.wineName, line, why].join(", ")}
       accessibilityRole="button"
       onPress={onPress}
-      style={({ pressed }) => [styles.aside, pressed ? styles.pressed : null]}
+      style={({ pressed }) => [
+        styles.aside,
+        large ? styles.stacked : null,
+        pressed ? styles.pressed : null,
+      ]}
     >
       <WinePicture
         accessToken={pictures.accessToken}
@@ -321,18 +341,18 @@ function AsideRow({
         style={styles.asidePicture}
         wine={item}
       />
-      <View style={styles.name}>
-        <Text numberOfLines={2} serif variant="title">
+      <View style={large ? styles.under : styles.name}>
+        <Text numberOfLines={large ? 0 : 2} serif variant="title">
           {item.wineName}
         </Text>
-        <Text numberOfLines={1} tone="ink2" variant="small">
+        <Text numberOfLines={large ? 0 : 1} tone="ink2" variant="small">
           {line}
         </Text>
         <Text tone="ink2" variant="small" weight="medium">
           {why}
         </Text>
       </View>
-      <Icon color="ink3" name="chevron.right" size={14} weight="semibold" />
+      {large ? null : <Icon color="ink3" name="chevron.right" size={14} weight="semibold" />}
     </Pressable>
   );
 }
@@ -351,6 +371,8 @@ const useStyles = makeStyles(({ colors }) => ({
     borderColor: colors.hairline,
   },
   name: { flex: 1, gap: space.xxs },
+  stacked: { flexDirection: "column", alignItems: "flex-start" },
+  under: { alignSelf: "stretch", gap: space.xxs },
   level: { flexDirection: "row", alignItems: "center", gap: space.sm, marginTop: space.xs },
   marks: { flexDirection: "row", gap: 3 },
   mark: { width: 14, height: 4, borderRadius: 2, backgroundColor: colors.hairline },
@@ -367,5 +389,4 @@ const useStyles = makeStyles(({ colors }) => ({
   aside: { flexDirection: "row", alignItems: "center", gap: space.lg, paddingVertical: space.md },
   asidePicture: { width: 52, height: 68, borderRadius: 12 },
   foot: { gap: space.lg, paddingVertical: space.lg },
-  about: { textAlign: "center" },
 }));

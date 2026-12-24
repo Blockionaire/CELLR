@@ -36,13 +36,14 @@ const dish = (grapes: string, en: Words, nl: Words): DinnerDish => ({
  * changes that advice, so what only this question needs stands here.
  */
 export const DINNER_COLOURS: Readonly<Partial<Record<DishId, Dish["weights"]>>> = {
-  charcuterie: { red: 0.9, rose: 0.7, white: 0.5, sparkling: 0.7 },
-  "fish-soup": { white: 1, rose: 0.9, sparkling: 0.6 },
+  // The tip's own advice: a light red with salmon, a dry sherry with a creamy soup.
+  "oily-fish": { white: 1, rose: 0.8, red: 0.7, sparkling: 0.5 },
+  soup: { white: 0.9, rose: 0.7, red: 0.6, fortified: 0.7 },
+  // Who has only white or rosé may drink it with these: "could work", where the shared table says no.
   "pasta-tomato": { red: 1, rose: 0.6, white: 0.6 },
-  pizza: { red: 1, rose: 0.6, sparkling: 0.6, white: 0.6 },
-  custard: { dessert: 1, fortified: 0.8, sparkling: 0.6 },
-  nuts: { fortified: 1, white: 0.7, sparkling: 0.6 },
-  soup: { white: 0.9, rose: 0.7, red: 0.6, fortified: 0.6 },
+  pizza: { red: 1, rose: 0.6, white: 0.6, sparkling: 0.4 },
+  // Sweet red and fortified wine stand up to chocolate; a Sauternes rarely does.
+  chocolate: { fortified: 1, dessert: 0.6, red: 0.5 },
 };
 
 export const DINNER_DISHES: Readonly<Record<DishId, DinnerDish>> = {
@@ -180,7 +181,7 @@ export const DINNER_DISHES: Readonly<Record<DishId, DinnerDish>> = {
   ),
   // Pork
   pork: dish(
-    "Pinot Noir, Chenin Blanc, Riesling, Grenache, Barbera",
+    "Pinot Noir, Gamay, Chenin Blanc, Riesling, Grenache, Barbera",
     {
       name: "Pork",
       find: "tenderloin chop loin roast pork schnitzel cordon bleu",
@@ -316,12 +317,12 @@ export const DINNER_DISHES: Readonly<Record<DishId, DinnerDish>> = {
     {
       name: "Risotto",
       find: "rice arancini paella",
-      tip: "Making it with mushrooms? Then a light Nebbiolo or Pinot Noir works too.",
+      tip: "Butter and cheese make it rich: a white with some body and fresh acidity keeps up.",
     },
     {
       name: "Risotto",
       find: "rijst arancini paella",
-      tip: "Met paddenstoelen? Dan kan een lichte Nebbiolo of Pinot Noir ook goed.",
+      tip: "Boter en kaas maken het rijk: een witte met wat body en frisse zuren houdt dat bij.",
     },
   ),
   pizza: dish(

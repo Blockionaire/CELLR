@@ -16,7 +16,7 @@ import {
   type DinnerLanguage,
 } from "./dishes";
 import { GRAPES, grapesOf, labelTaste, placeOf, type PairingWine } from "./grapes";
-import { DINNER_PICKS, matchFood, pairDinner, readTaste } from "./pair";
+import { DINNER_PICKS, matchFood, pairDinner, readingOf, readTaste } from "./pair";
 
 const wine = (
   type: WineType,
@@ -75,6 +75,12 @@ const sancerre = wine("white", "Les Caillottes", "Loire", "FR", "Sancerre");
 const pinot = wine("red", "Gevrey-Chambertin", "Burgundy", "FR");
 const sauternes = wine("dessert", "Sauternes", "Bordeaux", "FR");
 const champagne = wine("sparkling", "Brut", "Champagne", "FR");
+const morgon = wine("red", "Morgon", "Beaujolais", "FR");
+const meursault = wine("white", "Meursault", "Burgundy", "FR");
+const rieslingDry = wine("white", "Riesling Trocken", "Rheingau", "DE");
+const kabinett = wine("white", "Riesling Kabinett", "Mosel", "DE");
+const tawny = wine("fortified", "Tawny Port", "Douro", "PT");
+const fino = wine("fortified", "Fino", "Jerez", "ES");
 const unknownRed = wine("red", "Huiswijn");
 
 const match = (w: PairingWine, dish: DishId) => matchFood(w, dishById(dish)!);
@@ -178,6 +184,8 @@ describe("what a wine's record says", () => {
       "Montepulciano",
     ]);
     expect(names(wine("red", "Concha y Toro", "Maipo", "CL"))).toEqual([]);
+    expect(names(wine("red", "Concha y Toro"))).toEqual([]);
+    expect(names(wine("red", "Tinto", "Toro"))).toEqual(["Tempranillo"]);
     // A red from the Sancerre hills is Pinot Noir.
     expect(names(wine("red", "Sancerre Rouge", "Loire", "FR"))).toEqual(["Pinot Noir"]);
   });
@@ -219,6 +227,8 @@ describe("food and wine", () => {
     ["oily-fish", chablis],
     ["soft-cheese", champagne],
     ["blue-cheese", sauternes],
+    ["hard-cheese", wine("fortified", "Tawny Port", "Douro", "PT")],
+    ["oily-fish", pinot],
     ["pasta-tomato", wine("red", "Chianti Classico", "Tuscany", "IT")],
     ["thai", wine("white", "Riesling Kabinett", "Mosel", "DE")],
     ["nuts", wine("fortified", "Amontillado", "Jerez", "ES")],
@@ -242,6 +252,78 @@ describe("food and wine", () => {
     const m = match(w, dish);
     expect(m.level).toBeNull();
     expect(m.cautions).toContain(caution);
+  });
+
+  /** What each tip names, in a wine as it is recorded. A tip that names no wine is not here. */
+  const TIPS: ReadonlyArray<readonly [DishId, ...PairingWine[]]> = [
+    ["steak", bordeaux],
+    ["stew", wine("red", "Châteauneuf-du-Pape", "Rhône", "FR")],
+    ["lamb", wine("red", "Crozes-Hermitage", "Rhône", "FR"), bordeaux],
+    ["barbecue", wine("red", "Zinfandel", "Lodi", "US")],
+    ["burger", wine("red", "Merlot", "Maipo", "CL")],
+    ["charcuterie", morgon, wine("red", "Barbera d'Asti", "Piedmont", "IT")],
+    ["chicken", meursault, pinot, morgon],
+    ["pork", meursault, wine("white", "Vouvray", "Loire", "FR"), pinot, morgon],
+    ["pork-belly", wine("white", "Vouvray", "Loire", "FR"), rieslingDry],
+    ["oily-fish", pinot, wine("red", "Pinot Noir", "Oregon", "US")],
+    ["shellfish", wine("white", "Muscadet", "Loire", "FR"), champagne],
+    ["smoked-fish", kabinett],
+    ["fish-soup", wine("rose", "Rosé", "Provence", "FR")],
+    ["ragu", wine("red", "Chianti Classico", "Tuscany", "IT")],
+    ["risotto", meursault],
+    ["pizza", wine("red", "Chianti", "Tuscany", "IT")],
+    ["mushrooms", barolo],
+    ["quiche", wine("white", "Pinot Blanc", "Alsace", "FR")],
+    ["sushi", rieslingDry, kabinett],
+    ["thai", kabinett],
+    ["hard-cheese", tawny, wine("fortified", "LBV Port", "Douro", "PT")],
+    ["soft-cheese", champagne],
+    ["blue-cheese", sauternes, tawny],
+    ["goat-cheese", sancerre],
+    [
+      "fruit-tart",
+      wine("dessert", "Coteaux du Layon", "Loire", "FR"),
+      wine("dessert", "Riesling Auslese", "Mosel", "DE"),
+    ],
+    ["custard", sauternes, wine("fortified", "Pedro Ximénez", "Jerez", "ES")],
+    ["ice-cream", wine("sparkling", "Moscato d'Asti", "Piedmont", "IT")],
+    ["aperitif", fino],
+    ["nuts", wine("fortified", "Amontillado", "Jerez", "ES"), tawny],
+    ["fries", champagne, wine("sparkling", "Prosecco", "Veneto", "IT")],
+    ["soup", fino],
+    ["eggs", chablis, champagne],
+    ["spicy", kabinett],
+  ];
+  it.each(TIPS)("%s: every wine its tip names is at least a good match", (dish, ...wines) => {
+    for (const w of wines) {
+      const m = match(w, dish);
+      expect(["great", "good"], `${w.name}: ${m.score} ${m.cautions.join()}`).toContain(m.level);
+    }
+  });
+
+  it("nothing on the card contradicts the tip above it", () => {
+    expect(match(meursault, "pork").cautions).not.toContain("unusual-colour");
+    expect(match(wine("white", "Riesling Trocken", null, "DE"), "pork").cautions).not.toContain(
+      "unusual-colour",
+    );
+    expect(match(fino, "aperitif").cautions).toEqual([]);
+    expect(match(tawny, "hard-cheese").cautions).not.toContain("too-sweet");
+  });
+
+  it("sweet wine is kept from oysters, white fish, salad and sushi, and a touch of it stays with Thai", () => {
+    const auslese = wine("white", "Riesling Auslese", "Mosel", "DE");
+    for (const dish of ["shellfish", "white-fish", "salad", "sushi"] as const)
+      for (const w of [auslese, sauternes]) expect(match(w, dish).level, dish).toBeNull();
+    expect(match(kabinett, "thai").level).toBe("great");
+    expect(["great", "good"]).not.toContain(match(sauternes, "chocolate").level);
+  });
+
+  it("a region is only given as a reason for the wine it is known for", () => {
+    const region = (w: PairingWine, dish: DishId) =>
+      match(w, dish).reasons.some((r) => r.code === "region");
+    expect(region(malbec, "steak")).toBe(true);
+    expect(region(wine("red", "Pinot Noir", "Patagonia", "AR"), "steak")).toBe(false);
+    expect(region(wine("white", "Chardonnay", "Sonoma", "US"), "spicy")).toBe(false);
   });
 
   it("a region is only classic in a colour that suits: red Burgundy is not, with cod", () => {
@@ -270,9 +352,9 @@ describe("food and wine", () => {
   });
 
   it("says what holds a wine back that only could work", () => {
-    const champagne = matchFood(wine("sparkling", "Brut", "Champagne", "FR"), dishById("pizza")!);
-    expect(champagne.level).toBe("could-work");
-    expect(champagne.cautions).toEqual(["unusual-colour"]);
+    const white = match(sancerre, "pizza");
+    expect(white.level).toBe("could-work");
+    expect(white.cautions).toEqual(["no-classic"]);
   });
 
   it("vouches for no wine it knows by colour alone, and never calls a country a great match", () => {
@@ -283,6 +365,31 @@ describe("food and wine", () => {
       }
     expect(match(unknownRed, "steak").level).toBe("could-work");
   });
+
+  it.each(["AT", "GR", "PT", "AR", "CL", "AU", "NZ", "ZA", "LB", "US"])(
+    "%s alone is only a country: never great, and no region is named",
+    (country) => {
+      const known = [
+        wine("red", "Huiswijn", null, country),
+        wine("white", "Huiswijn", null, country),
+      ];
+      // a region that tells us nothing is no more than that
+      if (country === "US")
+        known.push(
+          wine("red", "Reserve", "Virginia", "US"),
+          wine("white", "Estate", "Texas", "US"),
+        );
+      for (const w of known) {
+        expect(readTaste(w).knowledge).toBe("country");
+        expect(placeOf(w, [])).toBeNull();
+        for (const dish of DISH_IDS) {
+          const m = match(w, dish);
+          expect(m.level, dish).not.toBe("great");
+          expect(m.reasons.map((r) => r.code).filter((c) => c !== "colour")).toEqual([]);
+        }
+      }
+    },
+  );
 
   it("the newer engine, as a second opinion, sees no hard clash in any great match", () => {
     const wines = [barolo, bordeaux, malbec, chablis, sancerre, pinot, sauternes, champagne].concat(
@@ -349,6 +456,23 @@ describe("the best bottles of a cellar", () => {
     const [pick] = pairDinner([guess], "steak").picks;
     expect(pick).toMatchObject({ ripeness: "maybe-past", level: "great" });
     expect(pairDinner([item(malbec, null)], "steak").picks[0]!.ripeness).toBe("unknown");
+    // late in a guessed window, and not beyond it: nothing is said
+    const late = item(malbec, [2017, 2028, "estimate"]);
+    expect(late.drink.uncertain).toBe(true);
+    expect(pairDinner([late], "steak").picks[0]!.ripeness).toBe("unknown");
+  });
+
+  it("counts wines, not vintages, and only those with a bottle", () => {
+    const [a, b, gone] = [item(malbec), item(malbec), item(malbec, undefined, { count: 0 })];
+    expect(pairDinner([a!, { ...b!, wineId: a!.wineId }, gone!], "steak").considered).toBe(1);
+  });
+
+  it("reads each wine once, whatever is asked next", () => {
+    const one = item(malbec);
+    pairDinner([one], "steak");
+    expect(readingOf(one)).toBe(readingOf(one));
+    // a changed wine is another object, and is read again
+    expect(readingOf({ ...one, wineName: "Pinot Noir" }).grapes[0]!.name).toBe("Pinot Noir");
   });
 
   it("sets aside a wine of which every bottle is kept, and offers one with a bottle to spare", () => {

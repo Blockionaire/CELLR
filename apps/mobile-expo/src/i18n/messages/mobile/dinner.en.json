@@ -39,18 +39,18 @@
     "too-light": "On the light side for this",
     "too-heavy": "On the heavy side for this",
     "low-acidity": "Could be fresher for this",
-    "unusual-colour": "Another colour is the more usual choice"
+    "unusual-colour": "Another colour is the more usual choice",
+    "no-classic": "No classic with this, but it can be done"
   },
   "ripeness": {
     "best": "At its best now",
     "soon": "Best opened soon",
     "early": "Can be opened, and still gets better",
     "past": "Past its best: taste it before you serve it",
-    "maybe-past": "May be past its best, we can't say for sure",
-    "unknown": "We can't say how ripe it is"
+    "maybe-past": "May be past its best, we can't say for sure"
   },
   "knowledge": {
-    "country": "We don't know its region or grape, so this is a rough guess",
+    "country": "Its record doesn't tell us its grape or style, so this is a rough guess",
     "colour": "We only know its colour. Add its region for a better answer"
   },
   "place": "In {place}",
@@ -63,6 +63,8 @@
     "youngUnknown": "Too young still",
     "reserved": "Kept for {title}"
   },
+  "notTonightTitle": "Your best matches aren't for tonight",
+  "notTonightBody": "What suits this dish is still too young, or kept for an occasion.",
   "noneTitle": "Nothing in your cellar really suits this",
   "noneBody": "{count, plural, one {We looked at # wine.} other {We looked at # wines.}} We would rather say so than name a bottle that doesn't fit.",
   "another": "Choose another dish",
