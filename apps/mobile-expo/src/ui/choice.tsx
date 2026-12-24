@@ -49,10 +49,12 @@ export function Choice({ label, detail, icon, selected, onPress, disabled = fals
           </Text>
         ) : null}
       </View>
+      {/* An empty ring is the control itself: a firmer line than the thin symbols, to be seen at 3:1 or more. */}
       <Icon
-        color={selected ? "accentFg" : "ink3"}
+        color={selected ? "accentFg" : "ink2"}
         name={selected ? "checkmark.circle.fill" : "circle"}
         size={22}
+        weight="regular"
       />
     </Pressable>
   );
