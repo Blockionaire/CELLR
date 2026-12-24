@@ -12,6 +12,7 @@ import { createTokenStore } from "./auth/token-store";
 import { ENVIRONMENTS, readConfig, type AppConfig } from "./config/env";
 import { createInsightAsks, type InsightAsks } from "./features/cellar/insight-asks";
 import { createRecommendings, type Recommendings } from "./features/friends/recommend-store";
+import { entrances } from "./features/home/tonight-motion";
 import { createImportMarks, importMarksKey, type ImportMarks } from "./features/import/marks";
 import { createCamera, type DeviceCamera } from "./device/camera";
 import { imageCache } from "./device/image-cache";
@@ -109,6 +110,7 @@ export function createRuntime(config: AppConfig): Runtime {
       insightAsks,
       recommendings,
       importMarks,
+      entrances,
     }),
   });
   const platformFetch: Fetch = (input, init) => fetch(input, init);

@@ -1,10 +1,14 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
+import { fakeWipeParts } from "../../test/fakes";
+import { wipeCleaners } from "../../wipe";
 import {
   BOTTLE_FROM,
   drawnPicks,
   Entrances,
+  entrances,
   LEAN,
   SET_DOWN,
   shelfStops,
@@ -44,6 +48,19 @@ describe("how a bottle comes onto the Tonight card", () => {
     const entrances = new Entrances();
     expect(entrances.arrive("a", { turned: false, reduced: true })).toBe("still");
     expect(entrances.arrive("b", { turned: true, reduced: true })).toBe("still");
+  });
+});
+
+describe("the one memory of the bottles shown", () => {
+  it("is wiped at sign-out: the next person's bottles are new", async () => {
+    const queryClient = new QueryClient();
+    entrances.arrive("a", { turned: false, reduced: false });
+    // the instance the card uses, as runtime.ts hands it to the wipe
+    const cleaners = wipeCleaners({ ...fakeWipeParts(queryClient).parts, entrances });
+    for (const clean of cleaners) await clean();
+    expect(entrances.seen("a")).toBe(false);
+    expect(read("src", "runtime.ts")).toMatch(/wipeCleaners\(\{[^}]*\bentrances,/);
+    expect(read("src", "features", "home", "tonight.tsx")).not.toContain("new Entrances");
   });
 });
 

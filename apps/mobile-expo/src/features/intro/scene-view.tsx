@@ -1,5 +1,5 @@
 import { LinearGradient } from "expo-linear-gradient";
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import { Animated, Easing, StyleSheet, View } from "react-native";
 import Svg, { Defs, Line, Path, Rect, Stop, LinearGradient as SvgGradient } from "react-native-svg";
 import { useTranslations } from "use-intl";
@@ -56,9 +56,17 @@ export type Follow = (track: Track, unit?: number) => Animated.AnimatedInterpola
 /**
  * The introduction's one drawing, behind the pages (scene.ts has its numbers): the rack, the bottle that comes out of
  * it, the frame that reads its label and the window it is opened in. `follow` ties each part to the swipe; `u` is the
- * size of the scene's unit in points. Made of the app's own bottles and rack. Decoration: the words say it all.
+ * size of the scene's unit in points. Made of the app's own bottles and rack. Decoration: the words say it all. In `memo`: turning a page draws only the words again.
  */
-export function IntroScene({ follow, u, still }: { follow: Follow; u: number; still: boolean }) {
+export const IntroScene = memo(function IntroScene({
+  follow,
+  u,
+  still,
+}: {
+  follow: Follow;
+  u: number;
+  still: boolean;
+}) {
   const { colors } = useTheme();
   const styles = useStyles();
   const pool = useStage("red");
@@ -108,7 +116,7 @@ export function IntroScene({ follow, u, still }: { follow: Follow; u: number; st
       <Label follow={follow} u={u} />
     </View>
   );
-}
+});
 
 /** "−9" as "-9deg", for a rotation that follows. */
 const degrees = (value: Animated.AnimatedInterpolation<number>) =>
