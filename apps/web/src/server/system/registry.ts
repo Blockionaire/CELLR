@@ -434,6 +434,14 @@ const components = [
         detail:
           "PRODUCTION_DATABASE_HOSTS (lib/smart-cellar-write-target.ts) names the production host so the write guard can refuse it whatever is configured; the storage-backup and catalogue tools hard-code the production ref for the same reason, and production-catalog.yml names it as the one target its production route may write (scripts/catalog-tools/production.ts). Deliberate: the host is public in every browser bundle, and a fail-closed guard must know it. Docs no longer repeat it (CLAUDE.md, Hard rules). Whether to keep it in code or move it to configuration with a fail-closed default is the owner's decision, not yet confirmed.",
       },
+      {
+        id: "R-SC-2",
+        severity: "low",
+        title:
+          "A merge whose extra wine was deleted in the meantime reports success with nothing moved",
+        detail:
+          "merge_wines reads the extra wine and then locks it (0089); when another request deletes that wine in between, the lock finds no row and the merge carries on with nothing to move and answers success instead of not found. Nothing is lost (the extra is already gone). For a later migration: check that the lock found the row. Recorded in docs/MIGRATIONS.md §2j.",
+      },
     ],
   },
   {
