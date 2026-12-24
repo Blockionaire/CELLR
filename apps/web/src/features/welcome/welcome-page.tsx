@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { getTranslations } from "next-intl/server";
 import { LegalLinks } from "@/features/legal/legal-links";
 import { LOCALES, type Locale } from "@/i18n/config";
+import { DocumentLanguage } from "@/i18n/document-language";
 import type { PublicSite } from "@/lib/public-site";
 import { SIGN_IN_PATH } from "@/lib/routes";
 import type { SignupTexts } from "@/lib/signup-texts";
@@ -80,6 +81,7 @@ export async function WelcomePage({
 
   return (
     <div lang={locale} className="mx-auto w-full max-w-6xl px-gutter pb-safe pt-safe">
+      <DocumentLanguage lang={locale} />
       <InstalledAppDoor>
         <BootSplash />
       </InstalledAppDoor>

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { LOCALES } from "@/i18n/config";
+import { DocumentLanguage } from "@/i18n/document-language";
 import { pageLocale } from "@/i18n/page-locale";
 import { publicPageMetadata } from "@/lib/public-metadata";
 import type { PublicSite } from "@/lib/public-site";
@@ -88,6 +89,7 @@ export async function LegalPage({
 
   return (
     <article lang={locale} className="mx-auto max-w-2xl px-4 pb-24">
+      <DocumentLanguage lang={locale} />
       {who.draft && (
         <div
           role="note"

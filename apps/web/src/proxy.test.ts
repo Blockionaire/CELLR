@@ -195,6 +195,41 @@ describe("proxy: the front door", () => {
     expect(response.headers.getSetCookie()).toEqual([]);
   });
 
+  it("a public page asked for in a language says so to the layout, for <html lang>; nothing else does", async () => {
+    const language = async (
+      path: string,
+      { cookies = [], sent }: { cookies?: { name: string; value: string }[]; sent?: string } = {},
+    ) => {
+      const asked = request(cookies, "https://cellr.test" + path);
+      if (sent) asked.headers.set("x-cellr-page-language", sent);
+      const { headers } = await proxy(asked);
+      // Next hands the page exactly the request headers named here
+      expect(headers.get("x-middleware-override-headers")).toBeTruthy();
+      return headers.get("x-middleware-request-x-cellr-page-language");
+    };
+    expect(await language("/?lang=nl")).toBe("nl");
+    expect(await language("/privacy?lang=en")).toBe("en");
+    expect(
+      await language("/terms?lang=nl", { cookies: sessionCookies(session(A, NOW() + 3600)) }),
+    ).toBe("nl");
+    // a renewal on the way does not lose it
+    expect(
+      await language("/support?lang=nl", { cookies: sessionCookies(session(A, NOW() + 30)) }),
+    ).toBe("nl");
+    for (const path of [
+      "/",
+      "/privacy",
+      "/privacy?lang=de",
+      "/privacy?lang=nl&lang=en",
+      "/sign-in?lang=nl",
+    ])
+      expect(await language(path, { sent: "nl" }), path).toBeNull();
+    // signed in, "/" is the app, in the person's own language
+    expect(
+      await language("/?lang=nl", { cookies: sessionCookies(session(A, NOW() + 3600)) }),
+    ).toBeNull();
+  });
+
   it("a visitor without a session is answered without asking Supabase anything", async () => {
     await proxy(request([]));
     expect(fetch).not.toHaveBeenCalled();

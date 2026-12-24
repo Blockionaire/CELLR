@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, type ReactNode } from "react";
+import { isInstalledApp } from "@/lib/installed-app";
 import { SIGN_IN_PATH } from "@/lib/routes";
 
 /**
@@ -11,8 +12,7 @@ import { SIGN_IN_PATH } from "@/lib/routes";
  */
 export function InstalledAppDoor({ children }: { children: ReactNode }) {
   useEffect(() => {
-    if (window.matchMedia("(display-mode: standalone)").matches)
-      window.location.replace(SIGN_IN_PATH);
+    if (isInstalledApp()) window.location.replace(SIGN_IN_PATH);
   }, []);
   return <div className="hidden [@media(display-mode:standalone)]:block">{children}</div>;
 }
