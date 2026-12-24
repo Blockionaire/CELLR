@@ -3,7 +3,7 @@ import { memo } from "react";
 import { Pressable, View } from "react-native";
 import { useTranslations } from "use-intl";
 import { Icon } from "../../ui/icon";
-import { useReducedMotion } from "../../ui/motion";
+import { PRESSED, PRESSED_STILL, useReducedMotion } from "../../ui/motion";
 import { Eyebrow, Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { MIN_TOUCH, radii, shadows, space } from "../../ui/tokens";
@@ -253,8 +253,8 @@ const useStyles = makeStyles(({ colors, scheme }) => ({
   card: { paddingBottom: space.lg },
   cardBody: { gap: space.md },
   // the web's active:scale-[0.97]; one Reduce Motion rule for card, heart and spot: dim instead
-  cardPressed: { transform: [{ scale: 0.97 }] },
-  pressedStill: { opacity: 0.7 },
+  cardPressed: PRESSED,
+  pressedStill: PRESSED_STILL,
   // the web's shadow-raised: a lift on paper, none on noir
   lift: { borderRadius: 20, boxShadow: scheme === "dark" ? undefined : shadows.raised },
   picture: {

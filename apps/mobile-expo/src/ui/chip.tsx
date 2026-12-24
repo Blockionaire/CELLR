@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Pressable, View } from "react-native";
 import { Icon } from "./icon";
 import { Text } from "./text";
-import { useReducedMotion } from "./motion";
+import { PRESSED, PRESSED_STILL, useReducedMotion } from "./motion";
 import { makeStyles } from "./theme";
 import { fonts, MIN_TOUCH, radii, space } from "./tokens";
 
@@ -140,8 +140,8 @@ const useStyles = makeStyles(({ colors }) => ({
   chipOn: { backgroundColor: colors.accent, borderColor: "transparent" },
   count: { fontFamily: fonts.sans, fontVariant: ["tabular-nums"] },
   // the web's active:scale-[0.97]
-  pressed: { transform: [{ scale: 0.97 }] },
-  pressedStill: { opacity: 0.75 },
+  pressed: PRESSED,
+  pressedStill: PRESSED_STILL,
   disabled: { opacity: 0.5 },
   dot: { width: 10, height: 10, borderRadius: 5 },
   group: { gap: space.sm },

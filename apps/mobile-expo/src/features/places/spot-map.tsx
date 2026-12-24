@@ -3,7 +3,7 @@ import { memo, useCallback, useLayoutEffect, useMemo, useRef } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import Svg, { Path, Rect } from "react-native-svg";
 import { useStage } from "../../ui/bottle";
-import { useReducedMotion } from "../../ui/motion";
+import { PRESSED, PRESSED_STILL, useReducedMotion } from "../../ui/motion";
 import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { space } from "../../ui/tokens";
@@ -257,8 +257,8 @@ const useStyles = makeStyles(({ colors }) => ({
     backgroundColor: colors.hairline,
   },
   // the card's rule (wine-card.tsx): a little smaller, or dimmed under Reduce Motion
-  pressed: { transform: [{ scale: 0.95 }] },
-  pressedStill: { opacity: 0.7 },
+  pressed: PRESSED,
+  pressedStill: PRESSED_STILL,
   // the legend's swatches: a spot drawn small
   swatch: {
     width: 20,
