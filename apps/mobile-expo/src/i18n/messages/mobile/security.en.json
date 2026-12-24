@@ -5,6 +5,7 @@
     "body": "This build cannot reach {app}. Set the variables below (see the app's README) and start again."
   },
   "signIn": {
+    "checkFailed": "We couldn't check that you're not a robot, so no code was sent. Try again. If it keeps happening, try another network.",
     "or": "or",
     "pinIntro": "Signed in with a code before and set a PIN? Enter your email, then your PIN.",
     "updateRequired": "This version of {app} is too old to ask for a sign-in code. Update {app} in the App Store, then try again."

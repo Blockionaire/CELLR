@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/server/env", () => ({ isOnVercel: () => false }));
+const log = vi.hoisted(() => ({ logWarn: vi.fn() }));
+vi.mock("@/server/log", () => log);
 const { clientSource } = await import("./client-source");
 
 const VERCEL = true;
@@ -41,6 +43,18 @@ describe("clientSource", () => {
       one,
     );
     expect(clientSource(req({ "x-vercel-forwarded-for": "::1" }), VERCEL)).toBe("v6:0:0:0:0::/64");
+  });
+
+  it("says once per server instance that the platform names no usable address, never the value", async () => {
+    vi.resetModules();
+    log.logWarn.mockClear();
+    const fresh = await import("./client-source");
+    fresh.clientSource(req({ "x-vercel-forwarded-for": "192.0.2.1" }), VERCEL);
+    fresh.clientSource(req({}), false);
+    expect(log.logWarn).not.toHaveBeenCalled();
+    fresh.clientSource(req({ "x-vercel-forwarded-for": "hello" }), VERCEL);
+    fresh.clientSource(req({}), VERCEL);
+    expect(log.logWarn.mock.calls).toEqual([["client_source_unusable", { reason: "unreadable" }]]);
   });
 
   it("reads an IPv4-mapped IPv6 address as its IPv4 address", () => {

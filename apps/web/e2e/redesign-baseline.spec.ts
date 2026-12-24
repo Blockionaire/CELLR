@@ -2,7 +2,15 @@ import fs from "node:fs";
 import path from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { test, type BrowserContext, type Page } from "@playwright/test";
-import { APP_URL, INTERACTIVE_URL, MILESTONE1_URL, signIn, sql, uniqueEmail } from "./helpers";
+import {
+  APP_URL,
+  confirmAge,
+  INTERACTIVE_URL,
+  MILESTONE1_URL,
+  signIn,
+  sql,
+  uniqueEmail,
+} from "./helpers";
 import { CELLAR_VIEW_COOKIE } from "../src/features/cellar/view-mode";
 import { seedPrototypeCellar, seedRedesignCellar, type Seeded } from "./redesign-fixtures";
 
@@ -215,6 +223,7 @@ test("photograph every page: en and nl, Maison and Noir, phone and desktop", asy
   const freshPage = await fresh.newPage();
   const freshEmail = uniqueEmail("redesign-empty");
   await signIn(freshPage, freshEmail);
+  await confirmAge(freshPage);
   await freshPage.screenshot({
     path: path.join(OUT, "onboarding--desktop-en-light.jpg"),
     type: "jpeg",

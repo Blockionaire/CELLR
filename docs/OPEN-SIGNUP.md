@@ -39,19 +39,26 @@ All of this can be done, and checked, while CELLR is still invite-only.
 - [ ] **Supabase → Authentication → Rate Limits.** _Emails per hour_ is the one limit that holds whoever asks, so it is
       the brake on abuse as well as on growth: set it to what the e-mail plan can carry in an hour, not higher (SETUP
       suggested 30, enough for a few friends). **Leave the limits per IP address as they are.** Everybody on the web
-      comes from the web server's address and shares them, but a higher number is also a higher number for every
+      comes from the web server's address and shares them (gap 1 has a possible way out), but a higher number is also a higher number for every
       stranger who calls Supabase directly. Raise one only when Supabase's Auth log shows `429` for real people on the
       web, in small steps, and preferably with the robot check on. Write the old value down.
 - [ ] **Supabase → Authentication → Emails:** the minimum interval per user is still 30 seconds or more.
-- [ ] **One rate limit in Vercel's firewall** (gap 1): paths that start with `/api/v1/auth/otp`, counted per IP address,
-      for example 20 requests in 10 minutes, then refuse. It guards only CELLR's own two addresses for codes, so that one
-      script cannot use up the limit the web shares. It does **not** stop anyone who calls Supabase directly. The free
+- [ ] **Migration 0092 is applied, and its clean-up job has run** (`docs/MIGRATIONS.md` §2m, the stop condition), staging first, with the
+      owner's yes. The job can be missing with only a warning: **sign-up stays closed until it is right on both databases.** Until then the app
+      counts no sign-in codes, knows no AI limit per person, and `/admin` has nothing to warn with.
+- [ ] **One rate limit in Vercel's firewall** (optional since 0092): paths that start with `/api/v1/auth/otp`, counted per
+      IP address, for example 100 requests in 10 minutes, then refuse. CELLR counts these itself now, more finely (section
+      4); the rule only keeps a flood away from the server. It does **not** stop anyone who calls Supabase directly. The free
       plan includes
       [one such rule](https://vercel.com/docs/vercel-firewall/vercel-waf/rate-limiting) and a million counted
       requests a month. Try signing in afterwards.
 - [ ] **AI budget.** `AI_BUDGET_DAILY_USD` and `AI_BUDGET_MONTHLY_USD` are set in Production. **Without them nothing
       limits the total.** `/admin/ai` shows them. OpenAI's own monthly limit is set as well.
-- [ ] **Supabase spend cap** is on, or the owner has decided what storage and traffic may cost (gap 5).
+- [ ] **AI limit per person.** `AI_BUDGET_PERSON_DAILY_USD` in Production: the owner decides the amount. Suggested: `2`.
+      A wine profile costs about 1 to 2 cents and a label a twentieth of a cent (`docs/sprints/scanner-2/ENTITLEMENTS-AND-COSTS.md`
+      §9 and §11), so that is roughly 100 new wines in one day for one person, and a day like that is rare. The total
+      per day should be several times higher, or a few busy people still use it up. Unset: no limit per person.
+- [ ] **Supabase spend cap** is on, or the owner has decided what storage and traffic may cost (gap 4).
 - [ ] **Vercel plan.** The free plan is for personal, non-commercial use (`docs/TOOLS.md`). The owner decides before
       the launch.
 - [ ] `/privacy`, `/terms` and `/support` show no "Draft" notice.
@@ -77,9 +84,9 @@ order by entry;` and save the result somewhere private. It holds people's addres
    today's date (`open 2027-01-31`), and redeploy.
 5. **Check the texts** in both languages (`?lang=en`, `?lang=nl`): `/`, `/terms` and `/support` no longer say
    "invite-only", and `/terms` says it was last updated today.
-6. **Watch.** The first day every few hours, the first week daily: `/admin` (new accounts, and how many finish),
-   `/admin/ai` (spend against the budget), the e-mails sent at Resend, and Supabase's Auth log for `429`. Nothing
-   warns you by itself.
+6. **Watch.** The first day every few hours, the first week daily: `/admin` ("Sign-up and spending" warns
+   when something is unusual: section 4), the e-mails sent at Resend, and Supabase's Auth log for `429`. The warnings are
+   on that page only: nothing sends you a message.
 
 Search engines and the App Store button are separate switches: `docs/PUBLIC-WEBSITE.md`.
 
@@ -102,66 +109,105 @@ redeploy; scanning then keeps the photo and the person fills in the wine by hand
 
 Read from the code on 2026-12-24. Hosted settings are not visible from the repository: "hosted" means check it.
 
-| What                            | The limit                                                                                                                                                                                  | Where                                          |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------- |
-| Codes to one e-mail address     | one per 30 seconds                                                                                                                                                                         | hosted: Supabase, minimum interval per user    |
-| Codes and checks per IP address | Supabase's own, by default 30 sign-ins and 30 checks per 5 minutes. On the web everybody shares them (gap 1); the app, and anyone who calls Supabase directly, has an address of their own | hosted: Supabase, Rate Limits                  |
-| E-mails in total                | per hour at Supabase, per day and month at Resend                                                                                                                                          | hosted                                         |
-| A robot check before a code     | off until it is switched on (section 6)                                                                                                                                                    | hosted: Supabase, CAPTCHA, and Vercel          |
-| A code                          | 6 digits, valid 15 minutes                                                                                                                                                                 | hosted: Supabase, as in `docs/SETUP.md` §3     |
-| PIN                             | five wrong tries lock it; per IP address 10 in 15 minutes and 30 a day; 1,000 an hour for everybody                                                                                        | migration 0083                                 |
-| AI per person per hour          | 200 labels (the purchase check's label reading counts as one), 40 wine profiles, 30 value estimates, 60 Sommelier questions                                                                | `server/ratelimit/service.ts`                  |
-| Without AI, per person per hour | 120 purchase check comparisons, 300 answers of the Sommelier's own engines                                                                                                                 | `server/ratelimit/service.ts`                  |
-| AI in total                     | dollars per UTC day and month, held before each call. **No limit while unset**                                                                                                             | `AI_BUDGET_DAILY_USD`, `AI_BUDGET_MONTHLY_USD` |
-| AI without a yes                | nothing goes to the AI before the person allowed it                                                                                                                                        | `server/ai/consent.ts`                         |
-| Photos per person per hour      | 500 uploads                                                                                                                                                                                | `server/ratelimit/service.ts`                  |
-| Households per person per hour  | 5 new, 20 invitations, 10 tries at an invitation code (48 random bits)                                                                                                                     | migrations 0002 and 0085                       |
-| Export, import, feedback        | 10, 6 and 10 per hour                                                                                                                                                                      | `server/ratelimit/service.ts`                  |
-| Finding people, friend requests | 60 and 30 per hour                                                                                                                                                                         | migration 0086                                 |
-| Other people's data             | row-level security: a person sees their own households only                                                                                                                                | the permission suite in `supabase/tests`       |
-| The shared wine list            | nothing is published without the owner's approval                                                                                                                                          | `docs/CATALOG.md`                              |
+| What                             | The limit                                                                                                                                                                                  | Where                                          |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------- |
+| Codes to one e-mail address      | one per 30 seconds                                                                                                                                                                         | hosted: Supabase, minimum interval per user    |
+| Codes and checks per IP address  | Supabase's own, by default 30 sign-ins and 30 checks per 5 minutes. On the web everybody shares them (gap 1); the app, and anyone who calls Supabase directly, has an address of their own | hosted: Supabase, Rate Limits                  |
+| Codes through CELLR's own server | per visitor and address 5 per 15 minutes; per visitor 30 per 15 minutes and 200 a day; per address 100 an hour, from anywhere                                                              | migration 0092                                 |
+| Tries of a code, the same way    | 10 per 15 minutes; 60 per 15 minutes and 400 a day; 300 an hour                                                                                                                            | migration 0092                                 |
+| A robot check before a code      | off until it is switched on (section 6)                                                                                                                                                    | hosted: Supabase, CAPTCHA, and Vercel          |
+| E-mails in total                 | per hour at Supabase, per day and month at Resend                                                                                                                                          | hosted                                         |
+| A code                           | 6 digits, valid 15 minutes                                                                                                                                                                 | hosted: Supabase, as in `docs/SETUP.md` §3     |
+| PIN                              | five wrong tries lock it; per IP address 10 in 15 minutes and 30 a day; 1,000 an hour for everybody                                                                                        | migration 0083                                 |
+| AI per person per hour           | 200 labels (the purchase check's label reading counts as one), 40 wine profiles, 30 value estimates, 60 Sommelier questions                                                                | `server/ratelimit/service.ts`                  |
+| Without AI, per person per hour  | 120 purchase check comparisons, 300 answers of the Sommelier's own engines                                                                                                                 | `server/ratelimit/service.ts`                  |
+| AI in total                      | dollars per UTC day and month, held before each call. **No limit while unset**                                                                                                             | `AI_BUDGET_DAILY_USD`, `AI_BUDGET_MONTHLY_USD` |
+| AI per person                    | dollars per UTC day, inside the total. **No limit while unset**                                                                                                                            | `AI_BUDGET_PERSON_DAILY_USD`, migration 0092   |
+| AI without a yes                 | nothing goes to the AI before the person allowed it                                                                                                                                        | `server/ai/consent.ts`                         |
+| Photos per person per hour       | 500 uploads                                                                                                                                                                                | `server/ratelimit/service.ts`                  |
+| Households per person per hour   | 5 new, 20 invitations, 10 tries at an invitation code (48 random bits)                                                                                                                     | migrations 0002 and 0085                       |
+| Export, import, feedback         | 10, 6 and 10 per hour                                                                                                                                                                      | `server/ratelimit/service.ts`                  |
+| Finding people, friend requests  | 60 and 30 per hour                                                                                                                                                                         | migration 0086                                 |
+| Other people's data              | row-level security: a person sees their own households only                                                                                                                                | the permission suite in `supabase/tests`       |
+| The shared wine list             | nothing is published without the owner's approval                                                                                                                                          | `docs/CATALOG.md`                              |
+| 18 or older                      | asked once of a new person, on the web and in the app. A question, not a check; nothing is kept                                                                                            | onboarding                                     |
+
+**Why these numbers for codes.** Somebody who mistypes needs two or three tries, and a new code perhaps twice: 10 tries and
+5 codes in a quarter of an hour leave room, and after at most a quarter of an hour it goes on. A family, an office or a
+mobile network can share one address on the internet: hence 30 different people in a quarter of an hour.
+
+The limit per e-mail address, wherever the requests come from, is wide on purpose: whoever uses it up keeps that person
+from a code on the web for the rest of the hour. The 100 codes take twenty internet addresses at once, or five that keep
+at it for the hour; the 300 tries take thirty, or eight. `/admin` warns at 25 codes. Before that, a stranger's inbox is
+protected by Supabase's own limit, one code per address per 30 seconds. A PIN, the app and a session that is open keep
+working. The refusal is the same with or without an account.
+
+A visitor's own limits are counted first. Past those, a request writes nothing new and uses up nothing of any address, so
+a script that makes up a new address every time does not fill the database. A request that the robot check refuses counts like any
+other: our server counts before it asks Supabase for a code.
+
+**An open option, not a decision: codes of 8 digits.** At 300 tries an hour somebody can guess one person's 6-digit code
+with a chance of about 0.03% an hour, as long as a code is out. `/admin` warns about codes asked for, and about refusals,
+but not about tries that stay under the limit. And `/verify` at Supabase can be called directly: per IP address it takes
+30 tries per 5 minutes, about the same 0.03% an hour for each, and
+[its code](https://github.com/supabase/auth/blob/master/internal/api/verify.go) shows no limit per e-mail address, so a
+hundred addresses make it about 4%. The robot check does not help here: `/verify` has no check. Two more digits make every one of
+these chances a hundred times smaller, which would settle both. Supabase can send 6 to 10 digits, with one setting for the
+web and the app. CELLR sends six today and already accepts 6 to 8, on the web and in the app (#371). What is left: every version of the app in
+use accepts eight, one line in `packages/domain/src/auth.ts` (`SIGN_IN_CODE.sent`) and in `supabase/config.toml`, and then the setting.
+
+**What does not pass our server, and so is not counted:** every code the iPhone app asks for or tries, and every call a
+script makes to Supabase Auth directly (gap 1). Off Vercel, or when Vercel names no address, only the address counts.
+
+**What `/admin` warns about** ("Sign-up and spending"; `WATCH` in `packages/domain/src/admin.ts`):
+
+| Warning                    | From                                                                             | Why there                                                          |
+| -------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| Many sign-in codes         | 20 in an hour or 70 in 24 hours, on the web alone                                | under the 30 e-mails an hour and 100 a day of the free plan        |
+| Many new accounts          | 10 in an hour, or 20 in 24 hours and three times the week before's daily average | growth is not a warning, a wave is                                 |
+| Many codes for one address | 25 in one hour of the last 24, on the web alone; which address is not kept       | somebody who mistypes asks for two or three                        |
+| Many refusals              | 25 in 24 hours                                                                   | one person gives a few                                             |
+| AI close to its limit      | 80% of the day's or the month's total                                            | time to raise it, or to look who, before everybody goes without AI |
+| No total for the AI set    | always, while the AI is on                                                       | with open sign-up nothing else bounds the bill                     |
 
 ## 5. What is missing
 
-Found while writing this. Only the robot check (gap 4, and part of gap 1) is built, and it is off. Nothing else is: most need
-a migration or a change to the privacy policy. Size: S is up to a day, M a few days.
+Of this only the robot check is built, and it is off (gap 3, and part of gap 1). Closed since the first version of this document: codes
+counted on our own server, an AI limit per person, warnings on `/admin` (section 4; these three work once migration 0092 is
+applied), and the age question on the web. Size: S is up to a day, M a few days.
 
-1. **Anyone can make CELLR send sign-in codes** (register: R-AUTH-1). _Matters most._ There are two ways in:
+1. **Anyone can make CELLR send sign-in codes** (register: R-AUTH-1). _Matters most._ CELLR's own server
+   counts them (section 4), but there is a second way in:
    - **Directly at Supabase Auth.** Its address and the public key are in the iPhone app, for anyone to read; that is how
      Supabase works, and the app needs it. So anyone can ask for codes there, past CELLR's server: no firewall rule
      and no count of CELLR's own sees it. With sign-up open, a script can **use up the hour's e-mails**, and then
      nobody can sign in with a code, and it can **send CELLR's e-mail to strangers**, which also harms how well CELLR's
      e-mail arrives. What limits it: _emails per hour_, one code per address per 30 seconds, and Supabase's limit per IP
      address (section 2). What stops a script: **the robot check** (section 6), once it is on.
-   - **Through CELLR's own server** (`/api/v1/auth/otp`). The PIN has a budget per IP address; asking for a code, and
-     trying one, does not. The server passes both on from its own address, so one script can use up the limit that
-     everybody on the web shares.
 
    While CELLR is invite-only, an address that is not on the list gets no e-mail either way.
-   - **The robot check** (advised, before or on the day). Built, and off: section 6.
-   - The firewall rule in section 2, for CELLR's own server only. No code, no cost.
-   - Properly, for CELLR's own server only, **S**: the PIN's budget per IP address (migration 0083) for codes too. The
-     privacy policy must then say so, because it now names the PIN only.
-   - Or, **M**: Supabase counts per visitor when the server
-     [passes the visitor's address on](https://supabase.com/docs/guides/auth/rate-limits/ip-forwarding). The
-     sign-in path already uses the service role for the question whether an address is on the list; this needs one of
-     Supabase's newer secret keys for the code itself too, and the setting switched on. Also only for CELLR's own server.
+   - **The robot check** (advised, before or on the day). Built, and off: section 6. It stops scripts, not a patient person: the limits
+     stay.
+   - An option, not advised or refused yet, for the limit everybody on the web shares at Supabase: our server
+     [passes the visitor's address on](https://supabase.com/docs/guides/auth/rate-limits/ip-forwarding). The sign-in route would then hold a
+     secret key where it now uses the public one, and such a key may skip the robot check: to be proved on staging first. It does
+     not stop a script that calls Supabase directly.
 
 2. **Accounts that never finish stay for ever** (R-AUTH-2), **S**. Asking for a code makes the account before the code is
-   typed, also for an address somebody else typed in. Nothing removes it. Proposal: a nightly job in the database that
-   deletes accounts that were never confirmed and never signed in after 7 days, and a line in the privacy policy. To
-   count them, read-only:
-   `select count(*) from auth.users where email_confirmed_at is null and last_sign_in_at is null and created_at < now() - interval '7 days';`
-3. **No AI limit in money per person** (R-AUTH-2), **S to M**. The limits per person are per hour, and there is no limit
-   per day. A few busy accounts can use up the day's budget, and then the AI stops for everybody until midnight UTC. The
-   bill stays bounded. Proposal: a limit per person per day beside the total, in the same database function.
-4. **No check that a visitor is a person** until the robot check is switched on (section 6).
-5. **No limit on photos in total**, **M**. 500 uploads an hour per person is generous on purpose, for somebody who
-   digitises a cellar, and nothing limits the sum. It costs storage, not AI. Until then: Supabase's spend cap.
-6. **Nobody is asked whether they are 18**, **S**. The terms and the welcome page say it; signing up does not ask. The
-   owner decides whether it should.
-7. **Nothing warns the owner** about many new accounts, or e-mails running out, **S**. `/admin` shows the numbers when
-   somebody looks.
+   typed, also for an address somebody else typed in. `/admin` counts them ("Unfinished accounts"); nothing removes them.
+   Proposal: a nightly job in the database (one migration, like the other purges) that deletes accounts that were never
+   confirmed and never signed in after 7 days, a line in the privacy policy, and a test that it never touches an account
+   that did sign in. Somebody who comes back later simply starts again. The owner decides, because it deletes accounts.
+3. **No check that a visitor is a person** until the robot check is switched on (section 6).
+4. **No limit on photos in total**, **M**. 500 uploads an hour per person is generous on purpose, for somebody who
+   digitises a cellar, and nothing limits the sum. It costs storage, not AI. Proposal: count bytes per household where a
+   photo is saved (one migration), refuse above a generous total (for example 5 GB, some thousands of photos) with a
+   plain sentence on the web and in the app, and show the largest on `/admin`. The owner decides the total. Until then:
+   Supabase's spend cap.
+5. **Several accounts, several shares.** Somebody who makes ten accounts has ten times the limits per person. The totals
+   (the AI budget, the e-mails per hour) still hold. The robot check makes it more work; nothing prevents it.
+6. **Nobody is told when the page is not open.** The warnings are on `/admin` only. A message by e-mail or push is **S to M**,
+   and asks which channel the owner wants.
 
 ## 6. The robot check (Cloudflare Turnstile)
 

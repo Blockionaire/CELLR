@@ -395,6 +395,90 @@ export function budgetUse(
   };
 }
 
+// ---- Watching an open sign-up ------------------------------------------------------------------------------------
+
+/** public.admin_sign_up_watch() (migration 0092): numbers only. */
+export const AdminSignUpWatchSchema = z.object({
+  accounts_1h: Count,
+  accounts_24h: Count,
+  /** The seven days before those 24 hours. */
+  accounts_week_before: Count,
+  unfinished: Count,
+  codes_1h: Count,
+  codes_24h: Count,
+  refused_24h: Count,
+  /** The most codes asked for in one hour of those 24 for one address, never which address. */
+  code_address_hour: Count,
+  /** The most one person used of the AI today, in micro-USD. */
+  ai_person_day: Count,
+});
+export type AdminSignUpWatch = z.infer<typeof AdminSignUpWatchSchema>;
+
+/**
+ * When /admin warns. The code thresholds sit just under what the free e-mail plan sends (100 a day) and the hour's limit
+ * docs/SETUP.md suggests (30): the app's own codes are not counted, so a warning comes early rather than late.
+ */
+export const WATCH = {
+  accountsHour: 10,
+  accountsDay: 20,
+  /** ...and at least this many times the daily average of the week before. */
+  accountsTimesUsual: 3,
+  codesHour: 20,
+  codesDay: 70,
+  /** For one address in one hour. It is refused at 100 (migration 0092); somebody who mistypes asks for two or three. */
+  codesAddressHour: 25,
+  refusedDay: 25,
+  budgetShare: 0.8,
+} as const;
+
+export type WatchWarning =
+  | { kind: "accounts"; hour: number; day: number; usual: number }
+  | { kind: "codes"; hour: number; day: number }
+  | { kind: "address"; hour: number }
+  | { kind: "refused"; day: number }
+  | { kind: "budget"; period: "day" | "month"; share: number }
+  | { kind: "budget-unset" };
+
+/**
+ * What the admin should look at now: AI spending first, then codes, accounts and refusals. `budget` null:
+ * it could not be read, which its own page says. `ai` false: no AI is configured, so there is nothing to bound.
+ */
+export function watchWarnings(
+  watch: AdminSignUpWatch,
+  budget: ReturnType<typeof budgetUse> | null,
+  ai: boolean,
+): WatchWarning[] {
+  const warnings: WatchWarning[] = [];
+  if (budget && ai) {
+    if (budget.day.limit === null && budget.month.limit === null)
+      warnings.push({ kind: "budget-unset" });
+    for (const period of ["day", "month"] as const) {
+      const share = budget[period].share;
+      if (share !== null && share >= WATCH.budgetShare)
+        warnings.push({ kind: "budget", period, share });
+    }
+  }
+  if (watch.codes_1h >= WATCH.codesHour || watch.codes_24h >= WATCH.codesDay)
+    warnings.push({ kind: "codes", hour: watch.codes_1h, day: watch.codes_24h });
+  if (watch.code_address_hour >= WATCH.codesAddressHour)
+    warnings.push({ kind: "address", hour: watch.code_address_hour });
+  const usual = watch.accounts_week_before / 7;
+  if (
+    watch.accounts_1h >= WATCH.accountsHour ||
+    (watch.accounts_24h >= WATCH.accountsDay &&
+      watch.accounts_24h >= usual * WATCH.accountsTimesUsual)
+  )
+    warnings.push({
+      kind: "accounts",
+      hour: watch.accounts_1h,
+      day: watch.accounts_24h,
+      usual: Math.round(usual),
+    });
+  if (watch.refused_24h >= WATCH.refusedDay)
+    warnings.push({ kind: "refused", day: watch.refused_24h });
+  return warnings;
+}
+
 // ---- Activity ----------------------------------------------------------------------------------------------------
 
 export const AdminActivityDaySchema = z.object({

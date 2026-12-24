@@ -360,12 +360,12 @@
     "VALIDATION": "Er klopt iets niet. Controleer het en probeer opnieuw.",
     "CONFLICT": "Dat kan nu niet.",
     "RATE_LIMITED": "Dat zijn veel pogingen in korte tijd. Wacht even en probeer opnieuw.",
-    "AI_UNAVAILABLE": "Onze sommelier pakt even pauze. Probeer het zo opnieuw.",
+    "AI_UNAVAILABLE": "Onze sommelier pakt even pauze. Probeer het zo opnieuw. Heb je de AI vandaag veel gebruikt, dan kan het morgen weer.",
     "UPLOAD_REJECTED": "We konden die foto niet gebruiken. Probeer een andere.",
     "INVITE_INVALID": "Die uitnodigingscode werkte niet. Controleer hem, of vraag een nieuwe.",
     "OTP_INVALID": "Die code werkte niet. Controleer hem, of vraag een nieuwe.",
     "PIN_INVALID": "Die pincode klopt niet. Na vijf foute pogingen gaat de pincode uit en log je in met een code per e-mail.",
-    "CHECK_FAILED": "We konden niet controleren of je geen robot bent, dus er is geen code verstuurd. Probeer het opnieuw. Blijft het misgaan, zet dan je advertentieblokker uit of probeer een ander netwerk.",
+    "CHECK_FAILED": "We konden niet controleren of je geen robot bent, dus er is geen code verstuurd. Laad de pagina opnieuw en probeer het nog eens. Blijft het misgaan, zet dan je advertentieblokker uit of probeer een ander netwerk.",
     "REAUTH_REQUIRED": "Bevestig eerst dat jij het bent, met een code die we je mailen.",
     "SIGNUP_CLOSED": "CELLR is voorlopig alleen op uitnodiging en dit e-mailadres staat nog niet op de lijst.",
     "CONSENT_REQUIRED": "Hiervoor is de AI nodig, en daarvoor eerst je toestemming. Je kunt die geven, of verder zonder.",
@@ -498,7 +498,9 @@
       "short": {
         "scans": "Je hebt de uurlimiet voor etiketherkenningen bereikt. Binnen een uur kun je verder; wat je al deed, blijft bewaard.",
         "uploads": "Je hebt de uurlimiet voor foto’s bereikt. Binnen een uur kun je verder; wat je al deed, blijft bewaard.",
-        "insights": "Je hebt de uurlimiet voor wijnprofielen bereikt. Binnen een uur kun je verder; wat je al deed, blijft bewaard."
+        "insights": "Je hebt de uurlimiet voor wijnprofielen bereikt. Binnen een uur kun je verder; wat je al deed, blijft bewaard.",
+        "sign_in_code": "Dat zijn veel codes in korte tijd. Wacht minstens een kwartier en vraag dan een nieuwe aan. Heb je een pincode, dan kun je daar nu mee inloggen.",
+        "sign_in_check": "Dat zijn veel pogingen in korte tijd. Wacht minstens een kwartier en vraag dan een nieuwe code aan. Heb je een pincode, dan kun je daar nu mee inloggen."
       }
     }
   },
@@ -1045,6 +1047,15 @@
     "notice": "Je bent offline. Wat je ziet kan verouderd zijn."
   },
   "onboarding": {
+    "age": {
+      "title": "Eerst één vraag",
+      "body": "CELLR gaat over wijn en is daarom alleen voor mensen van 18 jaar en ouder.",
+      "confirm": "Ik ben 18 jaar of ouder",
+      "required": "Bevestig dat je 18 jaar of ouder bent om verder te gaan.",
+      "continue": "Verder",
+      "notKept": "CELLR bewaart dit antwoord nog niet, dus misschien vragen we het later opnieuw.",
+      "under": "Jonger dan 18? Dan is CELLR nog niet voor jou. Je kunt hieronder uitloggen."
+    },
     "householdTitle": "Wie delen deze kelder?",
     "householdSubtitle": "Een huishouden is de groep mensen die één kelder delen. Je kunt altijd anderen uitnodigen.",
     "modeLabel": "Huishouden",
@@ -1560,7 +1571,7 @@
       "ai-down": "We konden dit etiket nu niet lezen. Je foto is bewaard: vul de wijn hieronder in, of probeer een andere foto.",
       "limit": "Je hebt veel gescand in korte tijd. Je foto is bewaard: vul de wijn hieronder in.",
       "not-a-label": "Dit lijkt geen wijnetiket. Probeer een andere foto, of vul de wijn hieronder in.",
-      "budget": "Etiketten lezen is even gepauzeerd. Je foto is bewaard: vul de wijn hieronder in.",
+      "budget": "Etiketten lezen is even gepauzeerd. Je foto is bewaard: vul de wijn hieronder in. Heb je de AI vandaag veel gebruikt, dan kan het morgen weer.",
       "consent": "Voor het lezen van het etiket is je toestemming nodig om de foto naar de AI te sturen. Je foto is bewaard: vul de wijn hieronder in, of geef toestemming."
     },
     "unreadTitle": "Vul het zelf in",
@@ -1585,7 +1596,7 @@
         "done": "Toegevoegd"
       },
       "photoN": "Foto {n}",
-      "paused": "Lezen gestopt: de scanlimiet of het budget is bereikt. {count, plural, one {# foto is} other {# foto’s zijn}} niet verstuurd, en daarvoor is niets gerekend.",
+      "paused": "Lezen gestopt: de scanlimiet of het budget is bereikt. {count, plural, one {# foto is} other {# foto’s zijn}} niet verstuurd, en daarvoor is niets gerekend. Heb je de AI vandaag veel gebruikt, dan kan het morgen weer.",
       "resume": "{count, plural, one {Nu lezen} other {Alle # nu lezen}}",
       "pausedHint": "Wacht tot je verdergaat",
       "notSent": "Nog niet gelezen",

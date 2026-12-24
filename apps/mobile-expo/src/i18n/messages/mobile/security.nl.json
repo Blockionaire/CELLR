@@ -5,6 +5,7 @@
     "body": "Deze build kan {app} niet bereiken. Stel de variabelen hieronder in (zie de README van de app) en start opnieuw."
   },
   "signIn": {
+    "checkFailed": "We konden niet controleren of je geen robot bent, dus er is geen code verstuurd. Probeer het opnieuw. Blijft het misgaan, probeer dan een ander netwerk.",
     "or": "of",
     "pinIntro": "Eerder ingelogd met een code en een pincode ingesteld? Vul je e-mailadres in en daarna je pincode.",
     "updateRequired": "Deze versie van {app} is te oud om een inlogcode aan te vragen. Werk {app} bij in de App Store en probeer het daarna opnieuw."

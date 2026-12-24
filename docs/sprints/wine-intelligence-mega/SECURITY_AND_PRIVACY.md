@@ -79,6 +79,10 @@ Controls and how each fails:
 Update 2026-12-23: the last row is closed by migration 0087. Before a profile or a value is paid for, the server takes a
 claim per household, vintage and kind; it **fails closed** (`docs/MIGRATIONS.md` §2h).
 
+Update 2026-12-24: beside the platform budget, one person's share of the day can be limited in money
+(`AI_BUDGET_PERSON_DAILY_USD`, `ai_budget_hold_for`, migration 0092). It is checked in the same step and fails the same
+way as the platform budget: open for the long-standing tasks, closed for those that need a budget.
+
 **Worst case today, per signed-in person and hour, with the budget service down:** 40 label reads + 40 profiles
 (each ≤ 2 searches, possibly one retry) + 30 valuations (≤ 4 searches) + 60 chat answers. The rate limits still hold,
 because they fail closed; the platform-wide ceiling does not.

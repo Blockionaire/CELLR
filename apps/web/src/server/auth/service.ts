@@ -8,10 +8,16 @@ import {
   type PinStatus,
 } from "@cellr/domain";
 import { checkPin, pinStatus, recordPinProof, spendPinStepUp } from "@/server/privileged/pin";
+import { spendSignInBudget } from "@/server/privileged/sign-in-budget";
 import { isSignupAllowed } from "@/server/privileged/signup";
 import type { AuthGateway } from "./types";
 
 export interface AuthServiceDeps {
+  /**
+   * Counts a request for a code, or a try of one, for this visitor and this address, before either is looked at;
+   * RATE_LIMITED when a budget is used up.
+   */
+  spendSignIn: (step: "code" | "check", email: string, source: string | null) => Promise<void>;
   /** Friendly beta pre-check. The database trigger is the real gate. */
   isSignupAllowed: (email: string) => Promise<boolean>;
   /**
@@ -39,10 +45,19 @@ export interface StepUpCaller {
 
 export function createAuthService(
   gateway: AuthGateway,
-  deps: AuthServiceDeps = { isSignupAllowed, checkPin, pinStatus, spendPinStepUp, recordPinProof },
+  deps: AuthServiceDeps = {
+    spendSignIn: spendSignInBudget,
+    isSignupAllowed,
+    checkPin,
+    pinStatus,
+    spendPinStepUp,
+    recordPinProof,
+  },
 ) {
   return {
-    async requestCode({ email, captchaToken }: OtpRequest): Promise<void> {
+    /** `source`: the caller's address as the platform saw it (`clientSource`), for the budget per visitor. */
+    async requestCode({ email, captchaToken }: OtpRequest, source: string | null): Promise<void> {
+      await deps.spendSignIn("code", email, source);
       if (!(await deps.isSignupAllowed(email))) throw new DomainError("SIGNUP_CLOSED");
       await gateway.sendEmailOtp(email, captchaToken);
     },
@@ -51,7 +66,11 @@ export function createAuthService(
      * verified this code itself, so the session it started may set a PIN for 10 minutes without another code: that
      * proof is recorded for its session id. Best effort: without it the person is asked for a code once more.
      */
-    async verifyCode({ email, code }: OtpVerify): Promise<{ pin: PinStatus }> {
+    async verifyCode(
+      { email, code }: OtpVerify,
+      source: string | null,
+    ): Promise<{ pin: PinStatus }> {
+      await deps.spendSignIn("check", email, source);
       const { userId, sessionId } = await gateway.verifyEmailOtp(email, code);
       const proven = sessionId
         ? await deps.recordPinProof(userId, sessionId).then(

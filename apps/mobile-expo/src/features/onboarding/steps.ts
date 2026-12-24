@@ -11,8 +11,8 @@ import { errorText, type Translate } from "../places/copy";
 
 /**
  * ONBOARDING'S STEPS (WP7), for someone signed in whose `GET /me` names no active household (the root layout's
- * guard). The web asks for a household first and a name second (apps/web/src/features/account/onboarding-flow.tsx);
- * here the household comes last, because the guard moves the person on to Home as soon as there is one:
+ * guard). The web asks the same three things, the age first, in the same words, and then the household before the
+ * name (apps/web/src/features/account/onboarding-flow.tsx); here the household comes last, because the guard moves the person on to Home as soon as there is one:
  *
  * 1. `age`: "I am 18 or older", required to go on. Nothing on the server records it today (`profiles` has no column
  *    for it, and `PATCH /me` takes only a name and a language), and the app keeps nothing of it either: it is asked

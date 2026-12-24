@@ -19,6 +19,8 @@ export default async function OnboardingPage() {
       namespaces={[
         "errors",
         "onboarding",
+        // the way out for someone who is not 18 (features/account/onboarding-flow.tsx)
+        "profile.signOut",
         // the link to delete the account, and its sheet (features/account/delete-account-sheet.tsx)
         "profile.deleteAccount",
         "profile.deleteAccountTitle",

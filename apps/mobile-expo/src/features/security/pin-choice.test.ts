@@ -37,6 +37,9 @@ describe("choosing a PIN", () => {
     expect(
       apiErrorKey(new ApiError("VALIDATION", "Choose a PIN that is harder to guess.", false)),
     ).toBe("errors.VALIDATION");
+    expect(apiErrorKey(new ApiError("CHECK_FAILED", "", false))).toBe(
+      "mobile.security.signIn.checkFailed",
+    );
     expect(apiErrorKey(new Error("x"))).toBe("errors.INTERNAL");
   });
 

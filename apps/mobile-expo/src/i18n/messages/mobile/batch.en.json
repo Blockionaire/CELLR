@@ -56,7 +56,7 @@
   "stop": {
     "limit": "Your household's hourly limit for reading labels is reached. The photos still waiting stay here.",
     "limitUntil": "Your household's hourly limit for reading labels is reached. The photos still waiting stay here; you can go on after {time}.",
-    "budget": "Label reading is paused for now. The photos still waiting stay here; try again later.",
+    "budget": "Label reading is paused for now. The photos still waiting stay here; try again later. If you've used the AI a lot today, it's back tomorrow.",
     "refused": "Scanning several bottles isn't available for this household right now. Leave the photos out, and scan them one at a time.",
     "unreached": "{app} couldn't be reached. The photos still waiting stay here."
   },
