@@ -65,12 +65,18 @@ import { heldTakeOut } from "./take-out";
 import { useTakeOut, useTakenText, type TakenOut } from "./take-out-sheet";
 import { TastingSheet } from "./tasting-sheet";
 import { VintageSheet } from "./vintage-sheet";
-import { WorthSection } from "./worth-section";
+import { ValueSheet, WorthSection } from "./worth-section";
+import { DrinkSheet } from "./drink-sheet";
 import { ReportButton } from "../report/report-button";
 import { useStarsNumber } from "../../i18n/stars";
 
-/** The parts of a wine's page an "at a glance" tile goes to. */
+/** How long the value sheet takes to go before the page scrolls (as the web's 320 ms, plus iOS's slide). */
+const MANAGE_AFTER_MS = 450;
+
+/** What an "at a glance" tile opens: its part further down (the bottles) or its own sheet, as on the web. */
 type GlanceTo = "bottles" | "drink" | "worth";
+/** The parts of the page that are gone to: from a tile, and from the value sheet's "change or look up". */
+type Part = "bottles" | "worth";
 
 /**
  * A wine's name in the display face, sized by its length as the web's `nameSize(name, "page")`
@@ -247,23 +253,26 @@ function Loaded({
   const tMerge = useTranslations("merge");
   const tEdit = useTranslations("editWine");
   const tCellar = useTranslations("mobile.cellar");
-  const tInsights = useTranslations("insights");
+  const tDrinkDetail = useTranslations("drinkDetail");
+  const tValueDetail = useTranslations("valueDetail");
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const reduced = useReducedMotion();
   // "At a glance" tiles that have their own part further down go there when pressed, as the web's tiles open theirs
   const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
-  const below = useRef<Partial<Record<GlanceTo, number>>>({});
-  const mark = (to: GlanceTo, y: number) => {
+  const below = useRef<Partial<Record<Part, number>>>({});
+  const mark = (to: Part, y: number) => {
     below.current[to] = y;
   };
-  const partTitle = (to: GlanceTo) =>
+  const [glance, setGlance] = useState<"drink" | "worth" | null>(null);
+  const openTile = (to: GlanceTo) => (to === "bottles" ? goTo("bottles") : setGlance(to));
+  const tileHint = (to: GlanceTo) =>
     to === "bottles"
-      ? t("bottlesTitle")
+      ? tCellar("glanceGoes", { part: t("bottlesTitle") })
       : to === "drink"
-        ? tDrink("title")
-        : tInsights("valueTitle");
-  const goTo = (to: GlanceTo) => {
+        ? tDrinkDetail("show")
+        : tValueDetail("show");
+  const goTo = (to: Part) => {
     const y = below.current[to];
     if (y === undefined) return;
     scroller.current?.scrollTo({
@@ -605,11 +614,11 @@ function Loaded({
               const to = cell.to;
               return to ? (
                 <Press
-                  accessibilityHint={tCellar("glanceGoes", { part: partTitle(to) })}
+                  accessibilityHint={tileHint(to)}
                   accessibilityLabel={said}
                   accessibilityRole="button"
                   key={cell.key}
-                  onPress={() => goTo(to)}
+                  onPress={() => openTile(to)}
                   style={({ pressed }) => [
                     styles.cell,
                     styles.tile,
@@ -710,9 +719,7 @@ function Loaded({
           />
         </View>
 
-        <View onLayout={(e) => mark("drink", e.nativeEvent.layout.y)}>
-          <DrinkSection detail={detail} facts={facts} />
-        </View>
+        <DrinkSection detail={detail} facts={facts} />
 
         <Section title={t("about")}>
           <WineProfile
@@ -976,6 +983,29 @@ function Loaded({
       </FloatingBar>
       <SavedBanner onGone={() => setSaid(null)} said={bannerOf(said)} />
 
+      {glance === "drink" ? (
+        <DrinkSheet
+          aging={profile?.aging ?? ""}
+          drink={detail.drink}
+          onClose={() => setGlance(null)}
+          opened={detail.opened}
+          title={`${name} ${vintage}`}
+          year={detail.year}
+        />
+      ) : null}
+      {glance === "worth" ? (
+        <ValueSheet
+          averageCents={facts.averageCents}
+          onClose={() => setGlance(null)}
+          onManage={() => {
+            setGlance(null);
+            // once the sheet has gone: to "Worth now" on the page, where the value is changed or looked up
+            setTimeout(() => goTo("worth"), MANAGE_AFTER_MS);
+          }}
+          title={`${name} ${vintage}`}
+          view={insight.data}
+        />
+      ) : null}
       {sheet === "open" ? (
         <OpenSheet
           detail={detail}

@@ -74,3 +74,40 @@ describe("at a glance", () => {
     expect(wine).toContain('accessibilityRole="button"');
   });
 });
+
+describe("the glance sheets, as the web's", () => {
+  const chart = read("features", "cellar", "drink-chart.tsx");
+  const sheet = read("features", "cellar", "drink-sheet.tsx");
+  const worth = read("features", "cellar", "worth-section.tsx");
+
+  it("open from the drinking window and worth tiles; the bottles tile goes to its part", () => {
+    expect(wine).toContain('to === "bottles" ? goTo("bottles") : setGlance(to)');
+    expect(wine).toContain('{glance === "drink" ? (');
+    expect(wine).toContain("<DrinkSheet");
+    expect(wine).toContain('{glance === "worth" ? (');
+    expect(wine).toContain("<ValueSheet");
+    expect(wine).toContain('setTimeout(() => goTo("worth"), MANAGE_AFTER_MS)');
+  });
+
+  it("move through the years on a chart that ticks once per year and holds the sheet while a finger is on it", () => {
+    expect(sheet).toContain(
+      'explore={{ selected, onSelect: setSelected, label: t("chooseYear") }}',
+    );
+    expect(chart).toContain("const next = scrub.to(model.pick, px);");
+    expect(chart).toContain("if (next === null) return;\n    void Haptics.selectionAsync()");
+    expect(chart).toContain("activateAfterLongPress: LONG_PRESS");
+    expect(chart).toContain("failOffsetY: [-SCRUB_SLANT, SCRUB_SLANT]");
+    expect(chart.match(/hold\(true\)/g)).toHaveLength(2);
+    expect(chart.match(/hold\(false\)/g)).toHaveLength(2);
+    // VoiceOver: an adjustable control with the year and its phase
+    expect(chart).toContain('accessibilityRole="adjustable"');
+    expect(chart).toContain(
+      'accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}',
+    );
+  });
+
+  it("the value sheet shows its pages and the way to change or look it up", () => {
+    expect(worth).toContain("<WorthFacts view={view} />");
+    expect(worth).toContain('label={worth === null ? tInsights("valueSet") : t("manage")}');
+  });
+});

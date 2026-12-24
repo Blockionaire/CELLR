@@ -20,7 +20,7 @@ import { Sheet } from "../../ui/sheet";
 import { Notice } from "../../ui/states";
 import { Eyebrow, Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
-import { space } from "../../ui/tokens";
+import { radii, space } from "../../ui/tokens";
 import { AskOutcome, SourceLinks, useInsightAsk } from "./ai-ask";
 import { useWrite, type CellarContext } from "./hooks";
 import { useErrorText } from "./parts";
@@ -249,17 +249,50 @@ function OwnValueSheet({
   );
 }
 
-/** The web's own screen of the value: its kind and how it was reached, what was paid, what a value depends on. */
-function ValueSheet({
+/**
+ * The web's own screen of the value (apps/web/src/features/cellar/value-sheet.tsx), opened from "About this value"
+ * and from the worth tile at a glance: its kind as a chip, the value with its range, what it rests on, its pages as
+ * chips that open the shop, when it was looked up and how it went; then what was paid, kept apart, what a value
+ * depends on, and (with `onManage`) the way to the page's own part, where it is changed or looked up. Looks nothing
+ * up.
+ */
+export function ValueSheet({
   view,
   title,
   averageCents,
   onClose,
+  onManage,
 }: {
-  view: VintageInsightView;
+  view: VintageInsightView | undefined;
   title: string;
   averageCents: number | null;
   onClose: () => void;
+  onManage?: (() => void) | undefined;
+}) {
+  const styles = useStyles();
+  const tInsights = useTranslations("insights");
+  const t = useTranslations("valueDetail");
+  return (
+    <Sheet onClose={onClose} open subtitle={title} title={tInsights("valueTitle")}>
+      {view?.ready ? (
+        <ValueBody averageCents={averageCents} onManage={onManage} view={view} />
+      ) : (
+        <Text style={styles.center} tone="ink2" variant="small">
+          {t("loading")}
+        </Text>
+      )}
+    </Sheet>
+  );
+}
+
+function ValueBody({
+  view,
+  averageCents,
+  onManage,
+}: {
+  view: VintageInsightView;
+  averageCents: number | null;
+  onManage: (() => void) | undefined;
 }) {
   const styles = useStyles();
   const locale = useLocale();
@@ -269,7 +302,6 @@ function ValueSheet({
   const worth = currentValueCents(view);
   // What was paid is in the household's currency, the worth in its own: compared only when they are the same.
   const money = (cents: number) => formatMoney(cents, view.currency, locale);
-  const worthMoney = (cents: number) => formatMoney(cents, currentValueCurrency(view), locale);
   const delta = worthAgainstPaid(
     { cents: worth, currency: currentValueCurrency(view) },
     { cents: averageCents, currency: view.currency },
@@ -280,14 +312,18 @@ function ValueSheet({
     maximumFractionDigits: 0,
   });
   return (
-    <Sheet onClose={onClose} open subtitle={title} title={tInsights("valueTitle")}>
-      {kind && worth !== null ? (
-        <View style={styles.group}>
-          <Eyebrow>{t(`kind.${kind}`)}</Eyebrow>
-          <Text variant="display">{worthMoney(worth)}</Text>
-          <Text tone="ink2">{t(`method.${kind}`)}</Text>
-        </View>
-      ) : null}
+    <View style={styles.sheetBody}>
+      <View style={styles.group}>
+        {kind ? (
+          <View style={styles.kind}>
+            <Text tone={kind === "own" ? "ink2" : "bronze"} variant="caption" weight="medium">
+              {t(`kind.${kind}`)}
+            </Text>
+          </View>
+        ) : null}
+        <WorthFacts view={view} />
+        {kind && worth !== null ? <Text tone="ink2">{t(`method.${kind}`)}</Text> : null}
+      </View>
       {averageCents !== null ? (
         <View style={styles.group}>
           <Eyebrow accessibilityRole="header">{t("paidTitle")}</Eyebrow>
@@ -308,11 +344,30 @@ function ValueSheet({
           {t("notAnOffer")}
         </Text>
       </View>
-    </Sheet>
+      {onManage ? (
+        <Button
+          kind="secondary"
+          label={worth === null ? tInsights("valueSet") : t("manage")}
+          onPress={onManage}
+        />
+      ) : null}
+    </View>
   );
 }
 
-const useStyles = makeStyles(() => ({
+const useStyles = makeStyles(({ colors }) => ({
+  sheetBody: { gap: space.xl },
+  center: { textAlign: "center" },
+  // the web's chip: "Your own value" or how the estimate was reached
+  kind: {
+    alignSelf: "flex-start",
+    borderWidth: 1,
+    borderColor: colors.hairline,
+    borderRadius: radii.pill,
+    paddingHorizontal: space.sm + 2,
+    paddingVertical: 2,
+    marginBottom: space.xs,
+  },
   group: { gap: space.sm },
   worth: { flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", gap: space.sm },
   point: { flexDirection: "row", justifyContent: "space-between", gap: space.md },
