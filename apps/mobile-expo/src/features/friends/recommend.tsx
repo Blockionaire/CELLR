@@ -1,7 +1,7 @@
 import { RECOMMEND_FRIENDS_MAX, RECOMMENDATIONS_PER_HOUR } from "@cellr/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
-import { useCallback, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { View } from "react-native";
 import { ApiError } from "../../api/client";
 import { stillInHousehold } from "../../api/query-cache";
@@ -12,11 +12,12 @@ import { Notice } from "../../ui/states";
 import { Text } from "../../ui/text";
 import { useText } from "../account/hooks";
 import { errorText } from "../places/copy";
-import { namesOf } from "./copy";
+import { refreshFriends } from "./cache";
+import { nameOf, namesOf } from "./copy";
 import { useFriends, type FriendScope } from "./hooks";
-import { toggled } from "./model";
+import { noLongerFriends, toggled } from "./model";
 import { FriendCheck } from "./parts";
-import { underWay } from "./recommend-send";
+import { tried, underWay } from "./recommend-send";
 import { noteFrozen, recommendKey, type Recommendings } from "./recommend-store";
 import { friendsOn } from "./switch";
 
@@ -28,9 +29,10 @@ const PICK_MAX = Math.min(RECOMMEND_FRIENDS_MAX, RECOMMENDATIONS_PER_HOUR);
  * "RECOMMEND TO A FRIEND" on a wine's page, with its sheet, as the web's RecommendButton: only once there is a friend
  * to recommend it to, and only in builds with the friends area. All of it is here, so the wine's page has one line of
  * it. It is sent friend by friend (recommend-send.ts): after a failure the sheet says who has it and who may have it, and
- * keeps the rest and the note. Someone who may have it gets the same again only by the button for that, with the
- * warning in sight, and until then the note cannot be changed. What is not finished is held outside the page
- * (recommend-store.ts), which says so when it opens again.
+ * keeps the rest and the note. Everyone who may have it has a warning of their own: a friend gets the same again only
+ * by the button in it, and someone who is no friend any more is not sent to, but can be left at that. Until all of
+ * that is clear the note cannot be changed. What is not finished is held outside the page (recommend-store.ts),
+ * which says so when it opens again.
  */
 export function RecommendButton({
   scope,
@@ -62,15 +64,24 @@ export function RecommendButton({
   const { submission, picked, note, finished } = now;
   const { delivered, unsure } = submission;
   const unfinished = underWay(submission) || now.write.status === "failed";
+  const busy = now.write.status === "pending";
+  // Whoever is gone from a newly read list is not waited for: also after "not there" for the last one ticked.
+  const list = view?.friends;
+  useEffect(() => {
+    if (list && !busy)
+      recommendings.settle(
+        id,
+        list.map((f) => f.userId),
+      );
+  }, [recommendings, id, list, busy]);
   if (!on || !view?.ready || !householdId) return null;
   // Without friends there is nobody to start one for, but what is unfinished is still told.
   if (view.friends.length === 0 && !unfinished) return null;
 
-  const busy = now.write.status === "pending";
+  const friends = view.friends.map((f) => f.userId);
+  const had = tried(submission);
   // Someone who stopped being a friend while the sheet was open is not sent to, nor counted.
-  const to = picked.filter(
-    (id) => !delivered.includes(id) && view.friends.some((f) => f.userId === id),
-  );
+  const to = picked.filter((id) => !had.includes(id) && friends.includes(id));
   const full = to.length >= PICK_MAX;
   const names = (ids: readonly string[]) =>
     ids.length === 0
@@ -79,7 +90,6 @@ export function RecommendButton({
           t,
           view.friends.filter((f) => ids.includes(f.userId)),
         ) || t("mobile.friends.recommendSomeone");
-  const maybe = names(unsure);
   const got = names(delivered);
 
   const show = () => {
@@ -104,10 +114,19 @@ export function RecommendButton({
         vintageId,
         stillHere: () => stillInHousehold(client, userId, householdId),
         to: friendIds,
+        friends,
       })
       .then(() => {
-        if (recommendings.state(id).finished !== null) setOpen(false);
+        const { finished, write } = recommendings.state(id);
+        if (finished !== null) setOpen(false);
+        // "Not there": someone removed me since the list was read. The new list says who (settle, above).
+        if (write.status === "failed" && noLongerFriends(write.error))
+          void refreshFriends(client, userId, ["friends"]).catch(() => undefined);
       });
+  };
+  const dismiss = (friendId: string) => {
+    recommendings.dismiss(id, friendId, friends);
+    if (recommendings.state(id).finished !== null) setOpen(false);
   };
   const failed = now.write.status === "failed" ? now.write.error : null;
   const shown = open && finished === null;
@@ -115,7 +134,7 @@ export function RecommendButton({
   return (
     <>
       <Button icon="paperplane" kind="secondary" label={t("friends.recommend")} onPress={show} />
-      {finished !== null ? (
+      {finished ? (
         <Notice message={t("friends.recommended", { count: finished })} tone="ok" />
       ) : null}
       {unfinished && !busy && !shown ? (
@@ -151,20 +170,37 @@ export function RecommendButton({
         {got ? (
           <Notice message={t("mobile.friends.recommendGot", { names: got })} tone="ok" />
         ) : null}
-        {maybe ? (
-          <Notice
-            action={{
-              label: t("mobile.friends.recommendAgain", { names: maybe }),
-              onPress: () => send(unsure),
-              busy,
-            }}
-            message={t("mobile.friends.recommendMaybe", { names: maybe })}
-            note={t("mobile.friends.recommendFrozen")}
-          />
-        ) : null}
+        {unsure.map((friendId, i) => {
+          const friend = view.friends.find((f) => f.userId === friendId);
+          const name = friend && nameOf(t, friend);
+          return (
+            <Notice
+              action={
+                name
+                  ? {
+                      label: t("mobile.friends.recommendAgain", { name }),
+                      onPress: () => send([friendId]),
+                      busy,
+                    }
+                  : {
+                      label: t("mobile.friends.recommendDismiss"),
+                      onPress: () => dismiss(friendId),
+                      busy,
+                    }
+              }
+              key={friendId}
+              message={
+                name
+                  ? t("mobile.friends.recommendMaybe", { name })
+                  : t("mobile.friends.recommendGone")
+              }
+              note={i === 0 ? t("mobile.friends.recommendFrozen") : null}
+            />
+          );
+        })}
         <View accessibilityLabel={t("friends.recommendTo")} role="group">
           {view.friends
-            .filter((f) => !delivered.includes(f.userId) && !unsure.includes(f.userId))
+            .filter((f) => !had.includes(f.userId))
             .map((friend) => {
               const checked = to.includes(friend.userId);
               return (
