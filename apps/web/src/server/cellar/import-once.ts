@@ -85,16 +85,28 @@ export interface ImportOnce {
   ): Promise<OnceOutcome | null>;
 }
 
-/** The hash of what is imported: of the slimmed backup, so the same cellar is the same file on the web and the phone. */
-export const backupHash = (backup: WijnkelderBackup): string =>
-  createHash("sha256")
-    .update(JSON.stringify(slimWijnkelderBackup(backup)))
-    .digest("hex");
+/**
+ * The hash of what is imported: of the slimmed backup, so the same cellar is the same file on the web and the phone.
+ * Without its settings: another currency chosen in the old app does not make it another cellar.
+ */
+export function backupHash(backup: WijnkelderBackup): string {
+  const { instellingen: _settings, ...cellar } = slimWijnkelderBackup(backup);
+  return createHash("sha256").update(JSON.stringify(cellar)).digest("hex");
+}
 
 const missingFunction = (error: { code?: string }) =>
   error.code === "PGRST202" || error.code === "42883";
 
-const COUNTS = ["units", "wines", "bottles", "opened", "tastings", "favorites"] as const;
+const COUNTS = [
+  "units",
+  "wines",
+  "bottles",
+  "opened",
+  "tastings",
+  "favorites",
+  "wishes",
+  "values",
+] as const;
 
 /** Reads what the database says of an import; anything not shaped as expected is an error, never guessed at. */
 function importOf(raw: unknown): EarlierImport {

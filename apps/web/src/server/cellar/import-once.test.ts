@@ -4,7 +4,10 @@ import { backupHash, createImportOnce, type ImportOnce } from "./import-once";
 import { createCellarService } from "./service";
 import type { CellarRepository } from "./types";
 
-const counts = { units: 1, wines: 2, bottles: 3, opened: 1, tastings: 1, favorites: 1 };
+const counts = {
+  ...{ units: 1, wines: 2, bottles: 3, opened: 1 },
+  ...{ tastings: 1, favorites: 1, wishes: 1, values: 1 },
+};
 const AT = "2027-01-10T12:00:00.000Z";
 const K1 = "11111111-1111-4111-8111-111111111111";
 const K2 = "22222222-2222-4222-8222-222222222222";
@@ -58,7 +61,7 @@ describe("what the database says of an import", () => {
     key: K1,
     at: "2027-01-10T13:00:00+01:00",
     mine: true,
-    counts: { ...counts, wishes: 0 },
+    counts: { ...counts, another: 0 },
   };
 
   it.each(["PGRST202", "42883"])(
@@ -119,7 +122,9 @@ describe("the hash of a backup", () => {
     };
     expect(backupHash(withMore)).toBe(backupHash(file));
     expect(backupHash(slimWijnkelderBackup(file))).toBe(backupHash(file)); // what the clients send
-    expect(backupHash(backup({ notities: [] }))).not.toBe(backupHash(file));
+    expect(backupHash(backup({ wenslijst: [] }))).toBe(backupHash(file));
+    for (const over of [{ notities: [] }, { wenslijst: [{ naam: "Wens" }] }])
+      expect(backupHash(backup(over))).not.toBe(backupHash(file));
   });
 });
 
@@ -197,6 +202,43 @@ describe("bringing a backup over once", () => {
     expect(plan!.bottles[2]).toMatchObject({ format_ml: 1500, currency: null });
     expect(plan!.tastings).toMatchObject([{ vintage_id: "v:w:Rood:2019", bottle: 3, score: 8 }]);
     expect(plan!.favorites).toEqual(["w:Rood"]);
+  });
+
+  it("the wishlist and own values go in the same call; another currency's prices keep it", async () => {
+    const { repo } = cellar();
+    const { once, plans } = memory();
+    const [red] = backup().flessen;
+    const wenslijst = [{ naam: "Wens", producent: "Verzonnen", kleur: "rood", prijs: 20 }];
+    const flessen = [{ ...red, huidigeWaarde: 30 }];
+    await service(repo, once).importWijnkelder(
+      real({ backup: backup({ flessen, wenslijst }), idempotencyKey: K1 }),
+    );
+    expect(plans[0]).toMatchObject({
+      wines: 1,
+      wishes: [{ wine_id: "w:Wens", year: null, note: null, max_price_cents: 2000 }],
+      values: [{ vintage_id: "v:w:Rood:2019", my_value_cents: 3000 }],
+    });
+    const abroad = backup({ flessen, wenslijst, instellingen: { valuta: "GBP" } });
+    const outcome = await service(repo, once).importWijnkelder(
+      real({ backup: abroad, idempotencyKey: K2, again: K1, language: "nl" }),
+    );
+    expect(plans[1]).toMatchObject({ wishes: [{ max_price_cents: null }], values: [] });
+    expect(plans[1]!.bottles[0]).toMatchObject({
+      purchase_price_cents: 1250,
+      currency: "GBP",
+      notes: "Cadeau\nMijn waarde: GBP 30.00",
+    });
+    expect(outcome.report.warnings.map((w) => w.code)).toEqual(["currency-differs"]);
+  });
+
+  it("only a wishlist is worth bringing over too", async () => {
+    const { repo } = cellar();
+    const { once, plans } = memory();
+    const wishes = { app: "wijnkelder", flessen: [], historie: [], notities: [] };
+    await service(repo, once).importWijnkelder(
+      real({ backup: { ...wishes, wenslijst: [{ naam: "Wens" }] }, idempotencyKey: K1 }),
+    );
+    expect(plans[0]).toMatchObject({ wines: 0, bottles: [], wishes: [{ wine_id: "w:Wens" }] });
   });
 
   it("the same request again gets the first answer: nothing is looked up or made", async () => {
@@ -286,6 +328,18 @@ describe("a server whose database does not have the step yet", () => {
       expect(outcome).not.toHaveProperty("once");
     }
     expect(asked.filter((a) => a === "insertBottles")).toHaveLength(3);
+    // The wishlist and own values stay behind, which the review and the answer both say.
+    for (const dryRun of [true, false]) {
+      const [red] = backup().flessen;
+      const more = { flessen: [{ ...red, huidigeWaarde: 30 }], wenslijst: [{ naam: "Wens" }] };
+      const { report, written } = await s.importWijnkelder(real({ backup: backup(more), dryRun }));
+      expect(report.counts).toMatchObject({ wishes: 0, values: 0 });
+      expect(report.skipped.map((x) => `${x.what}-${x.reason}`)).toEqual([
+        "wish-not-yet",
+        "value-not-yet",
+      ]);
+      if (written) expect(written).toMatchObject({ wines: 1, wishes: 0, values: 0 });
+    }
     expect(await s.importWijnkelder(real({ dryRun: true }))).not.toHaveProperty("once");
     expect(await s.importStatus(K1)).toEqual({ state: "unavailable", import: null });
   });

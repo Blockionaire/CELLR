@@ -1238,6 +1238,8 @@ describe("moving house from Wijnkelder", () => {
       opened: 1,
       tastings: 2,
       favorites: 1,
+      wishes: 0,
+      values: 0,
       tastingsSkipped: false,
     });
     expect(state.storage).toEqual([{ label: "Rack 1", kind: "rack", rows: 1, cols: 2 }]);
