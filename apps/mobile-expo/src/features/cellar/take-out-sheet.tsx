@@ -10,11 +10,12 @@ import { Button } from "../../ui/button";
 import { Chip, ChipGroup } from "../../ui/chip";
 import { Notice } from "../../ui/states";
 import { Text } from "../../ui/text";
-import { bottleToOpen, type CellarWrites } from "./actions";
+import type { CellarWrites } from "./actions";
 import { BottlePicker } from "./bottle-picker";
+import { knownOf } from "./errors";
 import { useWrite, type Write } from "./hooks";
 import { useErrorText } from "./parts";
-import type { OutReason, Taken } from "./take-out";
+import { bottleToTakeOut, heldTakeOut, type OutReason, type Taken } from "./take-out";
 
 /** A bottle that was taken out (or had left already), as the sheet shows it afterwards. */
 export interface TakenOut {
@@ -34,9 +35,22 @@ export interface TakeOut {
   tried: { bottle: BottleView; reason: OutReason } | null;
   done: TakenOut | null;
   setTried: (tried: { bottle: BottleView; reason: OutReason }) => void;
-  setDone: (done: TakenOut) => void;
-  /** For a new sheet. A try that is on its way or may have gone through stays, while its bottle is still listed. */
-  start: (bottles: readonly BottleView[]) => void;
+  setDone: (done: TakenOut | null) => void;
+  /** For a sheet that is opened: a result or a try that is not settled stays (`heldTakeOut`), and the sheet shows it. */
+  start: (bottles: readonly BottleView[], undo: Write<BottleActionResult>["state"]) => void;
+}
+
+/** What happened, in the app's words: on the sheet, and for a page that no longer has it open. */
+export function useTakenText(): (taken: Taken) => string {
+  const t = useTranslations("openBottle");
+  const tBulk = useTranslations("bulk");
+  const tCellar = useTranslations("mobile.cellar");
+  return (taken) =>
+    taken.status === "elsewhere"
+      ? tCellar(taken.was === "opened" ? "out.opened" : "out.elsewhere")
+      : taken.reason === "gifted"
+        ? tBulk("gifted", { count: 1 })
+        : t("removed");
 }
 
 export function useTakeOut(): TakeOut {
@@ -49,11 +63,17 @@ export function useTakeOut(): TakeOut {
     done,
     setTried,
     setDone,
-    start(bottles) {
+    start(bottles, undo) {
+      const held = heldTakeOut({
+        done,
+        undo,
+        write: write.state,
+        tried: tried?.bottle.id ?? null,
+        bottles,
+      });
+      if (held === "result") return;
       setDone(null);
-      if (write.state.status === "pending") return;
-      const open = write.state.status === "failed" && write.state.uncertain;
-      if (open && bottles.some((b) => b.id === tried?.bottle.id)) return;
+      if (held === "try") return;
       write.reset();
       setTried(null);
     },
@@ -77,6 +97,7 @@ export function useTakeOutView({
   undo,
   writes,
   onClose,
+  onBack,
   onTaken,
 }: {
   detail: VintageDetail;
@@ -87,6 +108,8 @@ export function useTakeOutView({
   undo: Write<BottleActionResult>;
   writes: CellarWrites;
   onClose: () => void;
+  /** Back to opening a bottle. A try that may have gone through stays held for when this half is chosen again. */
+  onBack: () => void;
   onTaken: (done: TakenOut) => void;
 }): {
   title: string;
@@ -100,13 +123,14 @@ export function useTakeOutView({
   const tCommon = useTranslations("common");
   const tCellar = useTranslations("mobile.cellar");
   const errorMessage = useErrorText();
+  const takenText = useTakenText();
   const [wanted, setWanted] = useState<OutReason>("removed");
 
   const { state } = out.write;
   const busy = state.status === "pending";
   const locked = state.status === "failed" && state.uncertain;
   const held = busy || locked ? out.tried : null;
-  const selected = bottleToOpen(detail.bottles, chosen, held?.bottle ?? null);
+  const selected = bottleToTakeOut(detail.bottles, chosen, out.tried?.bottle ?? null, state);
   const reason = held?.reason ?? wanted;
   const subtitle = `${detail.wine.name} ${formatVintage(detail.year)}`;
 
@@ -115,6 +139,9 @@ export function useTakeOutView({
     out.setTried({ bottle: selected, reason });
     const left = detail.bottles.filter((b) => b.id !== selected.id).length + detail.opened.length;
     const outcome = await out.write.run(() => writes.takeOut(selected, reason, locked));
+    // It left some other way since this page was fetched: the page shows what the server holds.
+    if (outcome.status === "failed" && knownOf(outcome.error) === "notInCellar")
+      void writes.refresh().catch(() => undefined);
     if (outcome.status !== "done") return;
     const taken = outcome.result;
     const opened = taken.status === "elsewhere" && taken.was === "opened";
@@ -126,7 +153,7 @@ export function useTakeOutView({
     const undone = undo.state.status === "done";
     const failed = undo.state.status === "failed" ? undo.state : null;
     return {
-      title: t("title"),
+      title: tCellar("out.title"),
       subtitle,
       onClose,
       footer: <Button label={tBulk("done")} onPress={onClose} />,
@@ -141,17 +168,7 @@ export function useTakeOutView({
                   busy: undo.state.status === "pending",
                 }
           }
-          message={
-            undone
-              ? t("restored")
-              : failed
-                ? errorMessage(failed.error)
-                : taken.status === "elsewhere"
-                  ? tCellar(taken.was === "opened" ? "out.opened" : "out.elsewhere")
-                  : taken.reason === "gifted"
-                    ? tBulk("gifted", { count: 1 })
-                    : t("removed")
-          }
+          message={undone ? t("restored") : failed ? errorMessage(failed.error) : takenText(taken)}
           note={
             failed?.uncertain
               ? tCellar("open.undoUncertain")
@@ -174,12 +191,15 @@ export function useTakeOutView({
       onClose();
     },
     footer: (
-      <Button
-        busy={busy}
-        disabled={!selected}
-        label={tBulk(gift ? "gaveAway" : "remove")}
-        onPress={() => void submit()}
-      />
+      <>
+        <Button
+          busy={busy}
+          disabled={!selected}
+          label={tBulk(gift ? "gaveAway" : "remove")}
+          onPress={() => void submit()}
+        />
+        <Button disabled={busy} kind="quiet" label={tCommon("back")} onPress={onBack} />
+      </>
     ),
     children: (
       <>
@@ -207,7 +227,7 @@ export function useTakeOutView({
             selected={gift}
           />
         </ChipGroup>
-        <Text tone="ink2">{tBulk(gift ? "gaveAwayBody" : "removeBody")}</Text>
+        <Text tone="ink2">{tCellar(gift ? "out.giftBody" : "out.removeBody")}</Text>
         {state.status === "failed" ? (
           <Notice
             message={errorMessage(state.error)}

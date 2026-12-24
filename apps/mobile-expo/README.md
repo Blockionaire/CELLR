@@ -260,7 +260,8 @@ messages); what only the app says is in `mobile/places.*.json`.
   web: "Remove it from the cellar instead", then why. The server keeps two reasons: `removed` (a mistake, a broken bottle) and
   `gifted`. Neither is an opened bottle, so it does not count as drunk and Home does not ask how it was. The server's refusal
   does not say why a bottle is gone, so after a lost answer History is read before anything is sent again, and nothing is
-  sent when it cannot be read. Undo is the server's own `restore`. When it was the last bottle and none was opened, the
+  sent when it cannot be read. Undo is the server's own `restore`. A result or an unsettled try is the page's, so the sheet opens on it
+  again after it was closed; so is a merge whose answer was lost (`useMerging`). When it was the last bottle and none was opened, the
   page has nothing left to show, so closing the sheet goes back to the cellar.
 - **One bottle's vintage** (`vintage-sheet.tsx`, `PATCH /bottles/:id` with `setYear`) is a sheet of its own too: that
   bottle moves to that year of the same wine, whose page comes in this one's place. The year may be next year's at

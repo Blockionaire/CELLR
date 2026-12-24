@@ -1,5 +1,4 @@
 import {
-  formatVintage,
   mergeCandidates,
   type MergeWineResult,
   type VintageDetail,
@@ -11,6 +10,7 @@ import { Pressable, View } from "react-native";
 import { useTranslations } from "use-intl";
 import { fetchWines } from "../../api/catalog";
 import { winesKey } from "../../api/keys";
+import { unsettled } from "../../api/write-runner";
 import { Button } from "../../ui/button";
 import { Field } from "../../ui/field";
 import { Loading } from "../../ui/loading";
@@ -19,24 +19,55 @@ import { LoadFailed, Notice, StaleNote } from "../../ui/states";
 import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { MIN_TOUCH, radii, space } from "../../ui/tokens";
-import { useWrite, type CellarContext } from "./hooks";
-import { createMerger, type MergeOutcome } from "./merge";
+import { useWrite, type CellarContext, type Write } from "./hooks";
+import { createMerger, type Merger, type MergeOutcome } from "./merge";
 import { useErrorText } from "./parts";
+
+/** The merge as the page holds it, so that a try that may have gone through outlives the sheet. */
+export interface Merging {
+  merger: Merger;
+  write: Write<MergeOutcome>;
+  target: WineSummary | null;
+  setTarget: (target: WineSummary | null) => void;
+  /** For a sheet that is opened: a merge that is on its way, may be done or was found done goes on where it was. */
+  start: () => void;
+}
+
+export function useMerging(context: CellarContext, detail: VintageDetail): Merging {
+  const { api } = context.runtime;
+  const [merger] = useState(() => createMerger(api, detail.wine.id, detail.year));
+  const write = useWrite<MergeOutcome>();
+  const [target, setTarget] = useState<WineSummary | null>(null);
+  return {
+    merger,
+    write,
+    target,
+    setTarget,
+    start() {
+      if (write.state.status === "done" || unsettled(write.state)) return;
+      write.reset();
+      setTarget(null);
+    },
+  };
+}
 
 /**
  * "IN YOUR CELLAR TWICE?", as the web's sheet (`POST /wines/:id/merge`): choose the wine this one really is, read
  * exactly what will move and that it cannot be undone, and only then do it. After a try whose answer was lost the choice
- * is held: trying again is for the same wine, and merge.ts finds out whether the first try went through.
+ * is held, by the page (`useMerging`), so also when the sheet is closed and opened again: trying again is for the same
+ * wine, and merge.ts finds out whether the first try went through. While it is on its way the sheet stays open.
  */
 export function MergeSheet({
   context,
   detail,
+  merging,
   onClose,
   onMerged,
   onGone,
 }: {
   context: CellarContext;
   detail: VintageDetail;
+  merging: Merging;
   onClose: () => void;
   /** The bottles are with the other wine now: this page is of a wine that no longer exists. */
   onMerged: (result: MergeWineResult) => void;
@@ -56,9 +87,7 @@ export function MergeSheet({
     enabled: householdId !== null,
   });
   const [query, setQuery] = useState("");
-  const [target, setTarget] = useState<WineSummary | null>(null);
-  const [merger] = useState(() => createMerger(runtime.api, wine.id, detail.year));
-  const write = useWrite<MergeOutcome>();
+  const { merger, write, target, setTarget } = merging;
   const { state } = write;
   const busy = state.status === "pending";
   const uncertain = state.status === "failed" && state.uncertain;
@@ -70,6 +99,7 @@ export function MergeSheet({
       onMerged(outcome.result.result);
   };
   const close = () => {
+    if (busy) return; // its answer decides where this page goes
     if (already) {
       onGone();
       return;
@@ -115,7 +145,6 @@ export function MergeSheet({
         <>
           <Text>
             {t("confirm", {
-              count: detail.bottles.length + detail.opened.length,
               wine: `${wine.producer} ${wine.name}`,
               target: targetName,
             })}
@@ -132,7 +161,7 @@ export function MergeSheet({
         </>
       ) : (
         <>
-          <Text tone="ink2">{t("body", { year: formatVintage(detail.year) })}</Text>
+          <Text tone="ink2">{t("body")}</Text>
           <Field
             autoComplete="off"
             autoCorrect={false}

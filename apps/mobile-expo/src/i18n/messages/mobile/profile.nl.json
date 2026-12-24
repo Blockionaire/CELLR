@@ -44,7 +44,10 @@
     "shareAgain": "Een nieuwe code delen",
     "deleteBody": "Dit verwijdert meteen elke fles, beoordeling, notitie, foto en plek in {household}, voor iedereen die erin zit. Het kan niet ongedaan worden gemaakt.",
     "deleteUncertain": "Misschien is het al verwijderd. Opnieuw proberen maakt het af, of ziet dat het al weg is.",
-    "deleted": "{household} is verwijderd."
+    "deleted": "{household} is verwijderd.",
+    "ownerOnly": "Alleen een eigenaar van {household} kan de naam en de valuta wijzigen.",
+    "currencyChange": "Er wordt niets omgerekend: bedragen houden hun getal. Al ingevoerde flesprijzen houden de valuta waarin ze zijn ingevoerd. Je eigen waarden, prijzen op je verlanglijst en eerdere waardeschattingen worden in {currency} getoond.",
+    "currencyNew": "Prijzen die je toevoegt, worden in deze valuta bewaard. Een eigenaar kan dit later wijzigen in Profiel."
   },
   "feedback": {
     "uncertain": "Misschien is het toch bij ons aangekomen. Opnieuw versturen kan het dubbel versturen."

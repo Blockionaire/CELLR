@@ -1,10 +1,4 @@
-import {
-  purchaseChanges,
-  purchaseDraftOf,
-  todayLocal,
-  UpdatePurchaseSchema,
-  type VintageDetail,
-} from "@cellr/domain";
+import { purchaseForm, todayLocal, UpdatePurchaseSchema, type VintageDetail } from "@cellr/domain";
 import { useState } from "react";
 import { useLocale, useTranslations } from "use-intl";
 import { Button } from "../../ui/button";
@@ -22,7 +16,8 @@ import { useErrorText, wordError } from "./parts";
 /**
  * WHAT YOU PAID, as the purchase part of the web's edit sheet (`PATCH /cellar/:vintageId/purchase`): price per bottle,
  * the day and the shop, for every bottle of this vintage in the cellar at once. Only what changed is sent, by the
- * domain's own rule (`purchaseChanges`). Apart from the wine's facts, because it is the household's own for a catalogue
+ * domain's own rule (`purchaseForm`): against the bottles the sheet was opened with, so that a price another member saved
+ * meanwhile is not overwritten by one nobody touched. Apart from the wine's facts, because it is the household's own for a catalogue
  * wine too. The shop is written, not read back: the API does not return it.
  */
 export function PurchaseSheet({
@@ -47,8 +42,8 @@ export function PurchaseSheet({
   const locale = useLocale();
   const errorMessage = useErrorText();
   const { bottles } = detail;
-  const [{ draft: start, pricesDiffer }] = useState(() => purchaseDraftOf(bottles));
-  const [draft, setDraft] = useState(start);
+  const [form] = useState(() => purchaseForm(bottles));
+  const [draft, setDraft] = useState(form.draft);
   const [problem, setProblem] = useState<{ field: "price" | "date" | null; text: string } | null>(
     null,
   );
@@ -63,7 +58,7 @@ export function PurchaseSheet({
       setProblem({ field: "date", text: tFields("dateError", { example: today }) });
       return;
     }
-    const changes = purchaseChanges(bottles, { ...draft, date: date ?? "" });
+    const changes = form.changes({ ...draft, date: date ?? "" });
     if (changes === "price") {
       setProblem({ field: "price", text: tAdd("priceError") });
       return;
@@ -97,7 +92,7 @@ export function PurchaseSheet({
       <Field
         autoComplete="off"
         error={problem?.field === "price" ? problem.text : null}
-        hint={pricesDiffer ? t("pricesDiffer") : null}
+        hint={form.pricesDiffer ? t("pricesDiffer") : null}
         inputMode="decimal"
         keyboardType="decimal-pad"
         label={t("priceLabel", { symbol: currencySymbol(detail.currency ?? currency, locale) })}

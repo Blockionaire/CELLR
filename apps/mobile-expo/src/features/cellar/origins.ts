@@ -1,4 +1,5 @@
 import {
+  SOURCES_FRESHNESS,
   wineSourcesView,
   type BottleExtras,
   type VintageDetail,
@@ -82,3 +83,11 @@ export const sourcesOf = (
       photos: (detail.image ? 1 : 0) + (detail.backImage ? 1 : 0),
     },
   });
+
+/** Whether an answer about sources, of `updatedAt`, may still be shown without asking again. */
+export const sourcesTrusted = (updatedAt: number | undefined, now: number): boolean =>
+  updatedAt !== undefined && now - updatedAt <= SOURCES_FRESHNESS.freshMs;
+
+/** How often the sources are asked again: only while they can be read, and never where the server shows none. */
+export const sourcesInterval = (watched: boolean, notShown: boolean): number | false =>
+  watched && !notShown ? SOURCES_FRESHNESS.everyMs : false;

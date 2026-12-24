@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { catalog } from "../../i18n/catalog";
 import { LOCALES } from "../../i18n/locale";
 import { bottle, detail } from "./fixtures";
-import { extrasLine, joinWords, sourcesOf } from "./origins";
+import { extrasLine, joinWords, sourcesOf, sourcesInterval, sourcesTrusted } from "./origins";
 
 const words = (locale: (typeof LOCALES)[number]) =>
   createTranslator({
@@ -89,5 +89,19 @@ describe("where the page's facts come from", () => {
       nextValuationAt: null,
     });
     expect(view.yours).toEqual([{ kind: "own_value", count: 1 }]);
+  });
+});
+
+describe("how long an answer about sources is kept", () => {
+  it("is asked again before it is shown once it is older than 15 seconds", () => {
+    expect(sourcesTrusted(undefined, 100_000)).toBe(false);
+    expect(sourcesTrusted(90_000, 100_000)).toBe(true);
+    expect(sourcesTrusted(84_000, 100_000)).toBe(false);
+  });
+
+  it("is asked again by itself only while it can be read and the server shows sources", () => {
+    expect(sourcesInterval(true, false)).toBe(60_000);
+    expect(sourcesInterval(false, false)).toBe(false);
+    expect(sourcesInterval(true, true)).toBe(false);
   });
 });

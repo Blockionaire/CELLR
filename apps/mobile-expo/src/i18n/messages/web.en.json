@@ -779,12 +779,12 @@
   },
   "merge": {
     "title": "Merge with another wine",
-    "body": "Choose the wine this really is. Your {year} bottles, what you said about them, and this wine's wish and stars move there.",
+    "body": "Choose the wine this really is. Every bottle of this wine, of all vintages, what you said about them, and its wish and stars move there.",
     "searchLabel": "Find the right wine",
     "searchPlaceholder": "Producer or wine name",
     "candidates": "Wines to merge with",
     "none": "No other wines to choose from.",
-    "confirm": "{count, plural, one {The # bottle of {wine} moves} other {The # bottles of {wine} move}} to {target}, with what you said about them. {wine} then disappears from your wines.",
+    "confirm": "Every bottle of {wine}, of all vintages, moves to {target}, with what you said about them. {wine} then disappears from your wines.",
     "permanent": "This can't be undone.",
     "go": "Merge into {target}",
     "done": "{count, plural, one {# bottle moved.} other {# bottles moved.}}"

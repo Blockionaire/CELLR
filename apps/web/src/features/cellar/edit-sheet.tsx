@@ -6,8 +6,7 @@ import { useId, useState, type FormEvent } from "react";
 import {
   countryName,
   ERROR_MESSAGES,
-  purchaseChanges,
-  purchaseDraftOf,
+  purchaseForm,
   todayLocal,
   UpdatePurchaseSchema,
   UpdateWineSchema,
@@ -52,7 +51,9 @@ function EditForm({ detail, onClose }: { detail: VintageDetail; onClose: () => v
   const whichId = useId();
 
   const { wine, bottles } = detail;
-  const { draft: paid, pricesDiffer } = purchaseDraftOf(bottles);
+  // Against the bottles the form opened with: an untouched price never overwrites another member's new one.
+  const [purchase] = useState(() => purchaseForm(bottles));
+  const { draft: paid, pricesDiffer } = purchase;
   const symbol = (() => {
     try {
       return (
@@ -94,7 +95,7 @@ function EditForm({ detail, onClose }: { detail: VintageDetail; onClose: () => v
       winePatch.countryCode = country === "" ? null : country;
     if (appellation.trim() !== (wine.appellation ?? "")) winePatch.appellation = appellation;
 
-    const purchasePatch = purchaseChanges(bottles, { price, date, shop });
+    const purchasePatch = purchase.changes({ price, date, shop });
     if (purchasePatch === "price") return setError(te("addBottle.priceError"));
 
     const nextYear = nonVintage ? null : Number(year.trim());

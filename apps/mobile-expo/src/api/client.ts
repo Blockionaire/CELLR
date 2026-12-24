@@ -106,6 +106,8 @@ export interface ApiSession {
 
 export interface RequestOptions {
   signal?: AbortSignal;
+  /** How long this request may take, for a route that may work longer than most (`REQUEST_TIMEOUT_MS` otherwise). */
+  timeoutMs?: number;
   /**
    * The session generation this request belongs to, when its work began before the call (the scan reads its files
    * first): taken from `generation()` at that moment. The request is refused (SignedOutError) if it has ended.
@@ -275,14 +277,15 @@ export function createApiClient(options: {
     accessToken: string,
     payload: Payload,
     household: string | null | undefined,
-    outer?: AbortSignal,
+    outer: AbortSignal | undefined,
+    withinMs: number,
   ): Promise<Answer> => {
     // From the same session state as the token, looked up by the token itself: a token and a person of two
     // different accounts are never sent together. A session that can name its person and does not know this token
     // has moved on (signed out, or someone else signed in): the request is not sent at all, never sent unnamed.
     const person = session.person?.(accessToken) ?? null;
     if (session.person && person === null) throw new SignedOutError();
-    const { signal, done } = deadline(timeoutMs, outer);
+    const { signal, done } = deadline(withinMs, outer);
     const headers: Record<string, string> = {
       accept: "application/json",
       authorization: bearer(accessToken),
@@ -337,7 +340,7 @@ export function createApiClient(options: {
     payload: Payload,
     options: RequestOptions = {},
   ): Promise<T> {
-    const { signal } = options;
+    const { signal, timeoutMs: withinMs = timeoutMs } = options;
     const started = options.generation ?? session.epoch();
     /** Throws when the generation this request started in has ended. */
     const stillOurs = () => {
@@ -349,14 +352,14 @@ export function createApiClient(options: {
     let accessToken = await token(() => session.accessToken());
     stillOurs();
     options.beforeSend?.();
-    let answer = await send(method, path, accessToken, payload, household, signal);
+    let answer = await send(method, path, accessToken, payload, household, signal, withinMs);
     stillOurs(); // an answer (body included) for someone signed out since: not retried, not used
     if (answer.status === 401) {
       const rejected = accessToken;
       accessToken = await token(() => session.renew(rejected));
       stillOurs();
       options.beforeSend?.(); // cancelled while the token was renewed: no second request
-      answer = await send(method, path, accessToken, payload, household, signal);
+      answer = await send(method, path, accessToken, payload, household, signal, withinMs);
       stillOurs();
     }
 

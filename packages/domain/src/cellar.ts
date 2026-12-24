@@ -628,6 +628,20 @@ export function purchaseChanges(
   return Object.keys(changes).length > 0 ? changes : null;
 }
 
+/**
+ * The purchase form over the bottles it was opened with: what it starts with, and what a draft changes against THOSE
+ * bottles. The page may fetch them again while the form is open; compared with the new ones, a price nobody touched
+ * would count as changed and put the old price back over another member's new one.
+ */
+export function purchaseForm(bottles: readonly PurchasedBottle[]): {
+  draft: PurchaseDraft;
+  pricesDiffer: boolean;
+  changes: (draft: PurchaseDraft) => ReturnType<typeof purchaseChanges>;
+} {
+  const opened = bottles.map(({ priceCents, purchasedAt }) => ({ priceCents, purchasedAt }));
+  return { ...purchaseDraftOf(opened), changes: (draft) => purchaseChanges(opened, draft) };
+}
+
 /** Starring a wine is personal: it is yours alone, even in a shared household. */
 /** Fold a duplicate wine into the right one: everything kept about it moves over, and it disappears. */
 export const MergeWineSchema = z.object({

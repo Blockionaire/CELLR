@@ -36,7 +36,8 @@ export function EditSheet({
   const tCellar = useTranslations("mobile.cellar");
   const locale = useLocale();
   const errorMessage = useErrorText();
-  const wine: WineDetail = detail.wine;
+  // The wine as the form opened with it: what another member changes meanwhile is not put back by an untouched field.
+  const [wine] = useState<WineDetail>(detail.wine);
   const [form, setForm] = useState<WineForm>(() => wineFormOf(wine));
   const [problem, setProblem] = useState<string | null>(null);
   const save = useWrite<WineDetail>();

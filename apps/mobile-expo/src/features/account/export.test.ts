@@ -36,7 +36,7 @@ describe("downloading my data", () => {
     const s = stack();
     await s.run();
     const uri = "file:///cache/DataExport/cellr-2026-12-22.json";
-    expect(s.get).toHaveBeenCalledWith("/export");
+    expect(s.get).toHaveBeenCalledWith("/export", { timeoutMs: 65_000 }); // the route may take 60 s
     expect(s.device.share).toHaveBeenCalledExactlyOnceWith(uri);
     expect(JSON.parse(s.written.get(uri)!)).toEqual(DATA);
     expect(s.disk.files.size).toBe(0);

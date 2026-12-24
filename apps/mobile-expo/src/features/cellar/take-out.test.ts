@@ -4,13 +4,14 @@ import { describe, expect, it, vi } from "vitest";
 import { fetchHistory, fetchVintage } from "../../api/cellar";
 import { createApiClient, type Fetch } from "../../api/client";
 import { withWriteFaults } from "../../api/faults";
+import type { WriteState } from "../../api/write-runner";
 import { createSessionManager } from "../../auth/session";
 import { createTokenStore } from "../../auth/token-store";
 import { ENVIRONMENTS } from "../../config/env";
 import { fakeCellr, type FakeBottle } from "../../test/fake-cellr";
 import { fakeStorage, tokens } from "../../test/fakes";
 import { createCellarWrites } from "./actions";
-import type { OutReason, Taken } from "./take-out";
+import { bottleToTakeOut, heldTakeOut, type OutReason, type Taken } from "./take-out";
 import { createWriteRunner } from "./write";
 
 /**
@@ -171,5 +172,62 @@ describe("taking a bottle out", () => {
     s.bottle.status = "opened";
     expect(await s.tap("removed")).toMatchObject({ status: "failed", uncertain: false });
     expect(s.sent()).toHaveLength(1);
+  });
+});
+
+const IDLE: WriteState<never> = { status: "idle" };
+const PENDING: WriteState<never> = { status: "pending", attempts: 1, uncertain: false };
+const failed = (uncertain: boolean): WriteState<never> => ({
+  status: "failed",
+  attempts: 1,
+  uncertain,
+  error: null,
+});
+const DONE: WriteState<true> = { status: "done", attempts: 1, repeated: false, result: true };
+const [first, second] = [{ id: "first" }, { id: "second" }];
+
+describe("the sheet opened again", () => {
+  const held = (over: Partial<Parameters<typeof heldTakeOut>[0]>) =>
+    heldTakeOut({
+      done: null,
+      undo: IDLE,
+      write: IDLE,
+      tried: null,
+      bottles: [first, second],
+      ...over,
+    });
+
+  it("goes on with a try that is on its way or may have gone through", () => {
+    expect(held({ write: PENDING, tried: "first" })).toBe("try");
+    expect(held({ write: failed(true), tried: "first" })).toBe("try");
+    expect(held({ write: failed(false), tried: "first" })).toBeNull();
+    expect(held({})).toBeNull();
+  });
+
+  it("lets go of a try whose bottle the fetched list no longer has", () => {
+    expect(held({ write: failed(true), tried: "first", bottles: [second] })).toBeNull();
+  });
+
+  it("shows a result that came while it was closed, until its Undo has settled", () => {
+    const out = { done: { bottleId: "first" }, write: DONE, bottles: [second] };
+    expect(held(out)).toBe("result");
+    expect(held({ ...out, undo: PENDING })).toBe("result");
+    expect(held({ ...out, undo: failed(true) })).toBe("result");
+    expect(held({ ...out, undo: DONE })).toBeNull();
+    expect(held({ ...out, undo: failed(true), bottles: [first, second] })).toBeNull();
+  });
+});
+
+describe("which bottle is taken out", () => {
+  it("is the chosen one, else the first; an open try holds its own", () => {
+    expect(bottleToTakeOut([first, second], null, null, IDLE)).toBe(first);
+    expect(bottleToTakeOut([first, second], "second", null, IDLE)).toBe(second);
+    expect(bottleToTakeOut([second], "second", first, failed(true))).toBe(first);
+  });
+
+  it("is never the next one in the list by itself after a refusal", () => {
+    expect(bottleToTakeOut([first, second], null, first, failed(false))).toBe(first);
+    expect(bottleToTakeOut([second], null, first, failed(false))).toBeNull();
+    expect(bottleToTakeOut([second], "second", first, failed(false))).toBe(second);
   });
 });

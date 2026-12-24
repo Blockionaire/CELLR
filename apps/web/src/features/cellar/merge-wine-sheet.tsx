@@ -6,7 +6,6 @@ import { useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 import {
   ERROR_MESSAGES,
-  formatVintage,
   mergeCandidates,
   type MergeWineResult,
   type VintageDetail,
@@ -65,7 +64,6 @@ export function MergeWineSheet({
     onError: (e) => setError(errorMessage(e, (k) => te(k), ERROR_MESSAGES)),
   });
 
-  const bottles = detail.bottles.length + detail.opened.length;
   const close = () => {
     setTarget(null);
     setQuery("");
@@ -86,7 +84,6 @@ export function MergeWineSheet({
           <div className="flex flex-col gap-5">
             <p className="text-body text-ink">
               {t("confirm", {
-                count: bottles,
                 wine: `${detail.wine.producer} ${detail.wine.name}`,
                 target: `${target.producer} ${target.name}`,
               })}
@@ -119,9 +116,7 @@ export function MergeWineSheet({
           </div>
         ) : (
           <div className="flex flex-col gap-4">
-            <p className="text-body text-ink-2">
-              {t("body", { year: formatVintage(detail.year) })}
-            </p>
+            <p className="text-body text-ink-2">{t("body")}</p>
             <Field
               label={t("searchLabel")}
               placeholder={t("searchPlaceholder")}

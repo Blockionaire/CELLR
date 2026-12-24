@@ -33,11 +33,14 @@
   "out": {
     "why": "Why?",
     "mistake": "A mistake or a broken bottle",
-    "uncertain": "It may have left your cellar already. Trying again first looks what became of this bottle.",
+    "uncertain": "It may have left your cellar already. Trying again first looks at what became of this bottle.",
     "already": "It was taken out already: the first try went through.",
     "locked": "Try this bottle again first.",
     "opened": "This bottle was opened in the meantime, so nothing was changed.",
-    "elsewhere": "This bottle had left your cellar already, so nothing was changed. History shows how."
+    "elsewhere": "This bottle had left your cellar already, so nothing was changed. History shows how.",
+    "title": "Take a bottle out",
+    "removeBody": "It leaves your cellar and appears in History, where you can put it back.",
+    "giftBody": "It leaves your cellar as a gift and appears in History, where you can put it back."
   },
   "save": {
     "uncertain": "It may have been saved already. Trying again is safe: the same thing is saved once."

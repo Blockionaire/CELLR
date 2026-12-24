@@ -8,6 +8,7 @@ import {
   mergeCandidates,
   purchaseChanges,
   purchaseDraftOf,
+  purchaseForm,
   ratingVintages,
   vintageFilterOf,
 } from "./index";
@@ -58,6 +59,17 @@ describe("what you paid", () => {
     expect(purchaseChanges(differ, { price: "15", date: "", shop: "" })).toEqual({
       priceCents: 1500,
     });
+  });
+
+  it("never sends an untouched price over the one another member saved while the form was open", () => {
+    const bottles = [paid(1250, "2026-03-01")];
+    const form = purchaseForm(bottles);
+    bottles[0]!.priceCents = 1500; // the page was fetched again: someone else changed it
+    expect(form.changes(form.draft)).toBeNull();
+    expect(form.changes({ ...form.draft, shop: "The shop" })).toEqual({
+      purchasedFrom: "The shop",
+    });
+    expect(form.changes({ ...form.draft, price: "13" })).toEqual({ priceCents: 1300 });
   });
 
   it("says when the price does not read as money", () => {

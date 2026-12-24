@@ -14,11 +14,19 @@ import {
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { Stack, useNavigation, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { Pressable, RefreshControl, ScrollView, useWindowDimensions, View } from "react-native";
+import {
+  AccessibilityInfo,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { useLocale, useTranslations } from "use-intl";
 import { fetchInsight, fetchVintage } from "../../api/cellar";
 import { fetchExtras } from "../../api/extras";
 import { wineExtrasKey, wineInsightKey, wineKey } from "../../api/keys";
+import { unsettled } from "../../api/write-runner";
 import { Button } from "../../ui/button";
 import { Icon } from "../../ui/icon";
 import { Loading } from "../../ui/loading";
@@ -32,7 +40,7 @@ import { EditSheet } from "./edit-sheet";
 import { ExtrasSheet } from "./extras-sheet";
 import { useAccessToken, useCellarContext, useWrite, type CellarContext } from "./hooks";
 import { LabelsSection } from "./label-photos";
-import { MergeSheet } from "./merge-sheet";
+import { MergeSheet, useMerging } from "./merge-sheet";
 import { OpenSheet, type Opened } from "./open-sheet";
 import { extrasLine } from "./origins";
 import { Facts, PhasePill, Stars, useErrorText } from "./parts";
@@ -45,7 +53,7 @@ import { PairsSection, TasteSection, WineProfile } from "./profile-section";
 import { PurchaseSheet } from "./purchase-sheet";
 import { RatingsSection } from "./ratings-section";
 import { SourcesSection } from "./sources-section";
-import { useTakeOut, type TakenOut } from "./take-out-sheet";
+import { useTakeOut, useTakenText, type TakenOut } from "./take-out-sheet";
 import { TastingSheet } from "./tasting-sheet";
 import { VintageSheet } from "./vintage-sheet";
 import { WorthSection } from "./worth-section";
@@ -271,9 +279,11 @@ function Loaded({
   const undo = useWrite<BottleActionResult>();
   const openWrite = useWrite<BottleActionResult | true>();
   const takeOut = useTakeOut();
+  const takenText = useTakenText();
+  const merging = useMerging(context, detail);
   const showOpen = () => {
     openWrite.reset();
-    takeOut.start(detail.bottles);
+    takeOut.start(detail.bottles, undo.state);
     setSheet("open");
   };
 
@@ -307,13 +317,21 @@ function Loaded({
   const onTaken = (done: TakenOut) => {
     setOpened(null);
     undo.reset();
-    // The sheet shows it, with Undo. Closed meanwhile: the page says it, and History has the way back.
-    if (showing.current === "open") takeOut.setDone(done);
-    else if (done.empties) leaveEmpty();
-    else if (done.taken.status === "out") announce(tOpen("removed"), setSaid);
+    // The sheet shows it, with Undo; closed meanwhile, it does when it is opened again, and the page says it now.
+    takeOut.setDone(done);
+    if (showing.current === "open") return;
+    const text = takenText(done.taken);
+    if (done.empties && navigation.isFocused()) {
+      AccessibilityInfo.announceForAccessibility(text); // spoken here: the page that would say it is about to go
+      leaveEmpty();
+    } else announce(text, setSaid);
   };
   const closeOpen = () => {
     const empty = takeOut.done?.empties === true && undo.state.status !== "done";
+    // An Undo that may have gone through: show what the server holds. Once seen and settled, the result is over.
+    if (takeOut.done && unsettled(undo.state)) {
+      if (undo.state.status === "failed") void writes.refresh().catch(() => undefined);
+    } else takeOut.setDone(null);
     if (empty) leaveEmpty();
     else setSheet(null);
   };
@@ -815,7 +833,10 @@ function Loaded({
         <CompleteSection
           context={context}
           detail={detail}
-          onMerge={() => setSheet("merge")}
+          onMerge={() => {
+            merging.start();
+            setSheet("merge");
+          }}
           onSaid={(message) => announce(message, setSaid)}
         />
       </ScrollView>
@@ -870,6 +891,7 @@ function Loaded({
         <MergeSheet
           context={context}
           detail={detail}
+          merging={merging}
           onClose={() => setSheet(null)}
           onGone={() => {
             setSheet(null);

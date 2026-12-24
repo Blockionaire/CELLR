@@ -135,6 +135,22 @@ describe("a call to /api/v1", () => {
     await expect(api.get("/me")).rejects.toMatchObject({ code: "NETWORK" });
   });
 
+  it("waits longer for a request that says so, and only for that one", async () => {
+    const fetch = vi.fn(
+      (_url: string, init: RequestInit) =>
+        new Promise<Response>((resolve, reject) => {
+          const timer = setTimeout(() => resolve(jsonResponse(200, { ok: 1 })), 60);
+          init.signal?.addEventListener("abort", () => {
+            clearTimeout(timer);
+            reject(new Error("aborted"));
+          });
+        }),
+    );
+    const api = createApiClient({ baseUrl: BASE, session: fakeSession(), fetch, timeoutMs: 5 });
+    await expect(api.get("/export", { timeoutMs: 5_000 })).resolves.toEqual({ ok: 1 });
+    await expect(api.get("/me")).rejects.toMatchObject({ code: "NETWORK" });
+  });
+
   it("gives up on a body that never comes after the headers did, and aborts the request", async () => {
     // Expo's fetch resolves at the headers; the body follows. The deadline covers both.
     let signal: AbortSignal | undefined;

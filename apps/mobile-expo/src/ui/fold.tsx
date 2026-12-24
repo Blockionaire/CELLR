@@ -9,23 +9,27 @@ import { MIN_TOUCH, space } from "./tokens";
  * A part of a page that stays folded until it is asked for (the web's <details>): its serif title and one quiet line,
  * the whole row the target, with a chevron that points the way. VoiceOver reads it as one button that says whether it is
  * open. Nothing animates.
+ *
+ * Its content is made at the first opening and then only hidden (from VoiceOver too) while folded: what is under way or
+ * waiting in it, a photo that could not be saved, is still there when it is opened again.
  */
 export function Fold({
   title,
   description,
   initiallyOpen = false,
-  onOpen,
+  onToggle,
   children,
 }: {
   title: string;
   description?: string;
   initiallyOpen?: boolean;
-  /** Told each time it is opened. */
-  onOpen?: () => void;
+  /** Told each time it is opened or folded. */
+  onToggle?: (open: boolean) => void;
   children: ReactNode;
 }) {
   const styles = useStyles();
   const [open, setOpen] = useState(initiallyOpen);
+  const [made, setMade] = useState(initiallyOpen);
   return (
     <View style={styles.fold}>
       <Pressable
@@ -33,8 +37,9 @@ export function Fold({
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
         onPress={() => {
-          if (!open) onOpen?.();
           setOpen(!open);
+          setMade(true);
+          onToggle?.(!open);
         }}
         style={({ pressed }) => [styles.header, pressed ? styles.pressed : null]}
       >
@@ -55,7 +60,7 @@ export function Fold({
           weight="semibold"
         />
       </Pressable>
-      {open ? <View style={styles.content}>{children}</View> : null}
+      {made ? <View style={open ? styles.content : styles.folded}>{children}</View> : null}
     </View>
   );
 }
@@ -66,4 +71,5 @@ const useStyles = makeStyles(({ colors }) => ({
   pressed: { opacity: 0.7 },
   words: { flex: 1, gap: space.xxs },
   content: { gap: space.xl },
+  folded: { display: "none" },
 }));

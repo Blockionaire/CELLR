@@ -37,7 +37,10 @@
     "already": "Hij was er al uit: de eerste poging was gelukt.",
     "locked": "Probeer eerst deze fles opnieuw.",
     "opened": "Deze fles is intussen geopend, dus er is niets veranderd.",
-    "elsewhere": "Deze fles was al uit je kelder, dus er is niets veranderd. Geschiedenis laat zien hoe."
+    "elsewhere": "Deze fles was al uit je kelder, dus er is niets veranderd. Geschiedenis laat zien hoe.",
+    "title": "Een fles uit je kelder halen",
+    "removeBody": "Hij verdwijnt uit je kelder en staat in Geschiedenis, waar je hem terug kunt zetten.",
+    "giftBody": "Hij verlaat je kelder als cadeau en staat in Geschiedenis, waar je hem terug kunt zetten."
   },
   "save": {
     "uncertain": "Misschien is het al opgeslagen. Opnieuw proberen is veilig: hetzelfde wordt één keer opgeslagen."

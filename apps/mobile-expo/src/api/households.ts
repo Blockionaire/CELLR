@@ -4,6 +4,7 @@ import type {
   HouseholdSummary,
   InviteView,
   Me,
+  UpdateHousehold,
 } from "@cellr/domain";
 import type { ApiClient, RequestOptions } from "./client";
 
@@ -24,6 +25,8 @@ import type { ApiClient, RequestOptions } from "./client";
  *   person who already belongs is answered with that household, and no use of the code is spent
  *   (`join_household`). The same check after a lost answer, because a repeat could be refused when the first used
  *   the code's last use.
+ * - `PATCH /households/:id { name?, currency? }` renames it or sets its currency (owner only): the same values twice
+ *   are the same result.
  * - `POST /households/:id/invites` makes a new code (owner only); a lost answer only leaves an unused code.
  * - `DELETE /households/:id/members/:userId`: leave (your own id) or remove someone (owner). A second time answers
  *   404, which means it is done.
@@ -53,6 +56,18 @@ export const createHousehold = (
   input: CreateHousehold,
   options?: RequestOptions,
 ): Promise<HouseholdSummary> => api.post<HouseholdSummary>("/households", input, options);
+
+/**
+ * `PATCH /api/v1/households/:id { name?, currency? }` (`UpdateHouseholdSchema`'s output): renames the household or
+ * sets its currency. Owner only (anyone else is refused). The same values twice are the same result, so a repeat
+ * after a lost answer does no harm. A new currency converts nothing (features/account/household-settings.ts).
+ */
+export const updateHousehold = (
+  api: ApiClient,
+  householdId: string,
+  patch: UpdateHousehold,
+  options?: RequestOptions,
+): Promise<HouseholdSummary> => api.patch<HouseholdSummary>(at(householdId), patch, options);
 
 /** `POST /api/v1/households/join { code }`: joins with an invite code, typed any way. */
 export const joinHousehold = (

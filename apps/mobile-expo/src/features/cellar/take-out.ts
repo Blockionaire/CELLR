@@ -1,5 +1,6 @@
 import type { HistoryItem } from "@cellr/domain";
 import type { Place } from "../../api/cellar";
+import { unsettled, type WriteState } from "../../api/write-runner";
 import { knownOf } from "./errors";
 
 /**
@@ -59,4 +60,42 @@ export async function takeOut(
     }
     throw error;
   }
+}
+
+/**
+ * What the page still holds when the open sheet is opened again: a result to show, a try to go on with, or nothing.
+ * A result is over once its Undo is done, or was tried and the bottle is listed again. A try that may have gone through
+ * is over once its bottle is no longer listed: the list was fetched again and settled it.
+ */
+export function heldTakeOut(held: {
+  done: { bottleId: string } | null;
+  undo: WriteState<unknown>;
+  write: WriteState<unknown>;
+  tried: string | null;
+  bottles: readonly { id: string }[];
+}): "result" | "try" | null {
+  const { done, undo, write, tried, bottles } = held;
+  const listed = (id: string | null) => bottles.some((b) => b.id === id);
+  if (done && undo.status !== "done" && !(undo.status !== "idle" && listed(done.bottleId)))
+    return "result";
+  if (write.status === "pending") return "try";
+  return unsettled(write) && listed(tried) ? "try" : null;
+}
+
+/**
+ * Which bottle the button takes out. While a try is on its way or may have gone through: that try's. After a refusal:
+ * only one the person chose or tried that is still there, never the next in the list, since the list is fetched again
+ * then. Else the chosen one, or the first, the easiest to reach.
+ */
+export function bottleToTakeOut<T extends { id: string }>(
+  bottles: readonly T[],
+  chosen: string | null,
+  tried: T | null,
+  write: WriteState<unknown>,
+): T | null {
+  if (unsettled(write) && tried) return tried;
+  const own = bottles.find((b) => b.id === chosen);
+  if (own) return own;
+  if (write.status === "failed") return bottles.find((b) => b.id === tried?.id) ?? null;
+  return bottles[0] ?? null;
 }

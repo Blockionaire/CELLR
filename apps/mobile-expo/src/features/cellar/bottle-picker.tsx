@@ -11,7 +11,8 @@ type Bottle = VintageDetail["bottles"][number];
 
 /**
  * WHICH BOTTLE, for opening one and for taking one out: where each stands and what it cost, the easiest to reach
- * first. With one bottle there is nothing to choose, so it only says where it is. `locked`: an earlier try may have
+ * first. With one bottle there is nothing to choose, so it only says where it is
+ * (unless none is chosen: after a refusal the last one left is not taken for granted). `locked`: an earlier try may have
  * gone through, so the choice is held to that bottle; `lockedHint` tells VoiceOver why the others are off.
  */
 export function BottlePicker({
@@ -41,7 +42,7 @@ export function BottlePicker({
       : tVintage("notPlaced");
   };
 
-  if (bottles.length <= 1)
+  if (bottles.length === 0 || (bottles.length === 1 && selected))
     return selected ? (
       <View style={styles.single}>
         <Text>{where(selected)}</Text>

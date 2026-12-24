@@ -4,6 +4,7 @@ import { useTranslations } from "use-intl";
 import { Button } from "../../ui/button";
 import { Text } from "../../ui/text";
 import type { Place } from "../../api/cellar";
+import { unsettled } from "../../api/write-runner";
 import { bottleToOpen, settledOpen, type CellarWrites } from "./actions";
 import { BottlePicker } from "./bottle-picker";
 import type { Write } from "./hooks";
@@ -60,7 +61,8 @@ export function OpenSheet({
   const tCellar = useTranslations("mobile.cellar");
   const errorMessage = useErrorText();
   const [chosen, setChosen] = useState<string | null>(null);
-  const [takingOut, setTakingOut] = useState(false);
+  // Opened again with a result or an unsettled try in the page's hands: on with that half.
+  const [takingOut, setTakingOut] = useState(() => out.done !== null || unsettled(out.write.state));
   const takeOut = useTakeOutView({
     detail,
     chosen,
@@ -69,6 +71,7 @@ export function OpenSheet({
     undo,
     writes,
     onClose,
+    onBack: () => setTakingOut(false),
     onTaken,
   });
 

@@ -9,9 +9,10 @@ import {
   type VintageInsightView,
   type WineSourcesView,
 } from "@cellr/domain";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useFocusEffect, useIsFocused } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
-import { useState, type ReactNode } from "react";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
 import { useLocale, useTranslations } from "use-intl";
 import { ApiError } from "../../api/client";
@@ -20,12 +21,13 @@ import { fetchSources } from "../../api/wines";
 import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";
 import { Fold } from "../../ui/fold";
+import { Loading } from "../../ui/loading";
 import { Notice } from "../../ui/states";
 import { Eyebrow, Text } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
 import { MIN_TOUCH, space } from "../../ui/tokens";
 import type { CellarContext } from "./hooks";
-import { joinWords, sourcesOf } from "./origins";
+import { joinWords, sourcesInterval, sourcesOf, sourcesTrusted } from "./origins";
 import { useErrorText } from "./parts";
 
 const notShown = (error: unknown) => error instanceof ApiError && error.code === "NOT_FOUND";
@@ -35,7 +37,9 @@ const notShown = (error: unknown) => error instanceof ApiError && error.code ===
  * (apps/web/src/features/sources/sources-section.tsx): where what the page shows comes from, in at most four groups
  * the domain sorts (`wineSourcesView`). A source is named only while the server credits it, so the answer is kept
  * exactly as briefly as on the web (SOURCES_FRESHNESS), and when it could not be asked again it is not shown from
- * memory. A server that does not show sources answers 404: then there is no section.
+ * memory. It is asked again by itself only while it can be read: the section open and this page on screen. Opened, or
+ * come back to, an answer that has grown too old is asked again before it is shown. A server that does not show sources answers 404:
+ * then there is no section.
  *
  * Links open in the iPhone's own browser sheet; nothing of a source is loaded here.
  */
@@ -53,18 +57,42 @@ export function SourcesSection({
   const tCommon = useTranslations("common");
   const tCellar = useTranslations("mobile.cellar");
   const errorMessage = useErrorText();
+  const client = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [trusted, setTrusted] = useState(false);
+  const watched = useIsFocused() && open;
+  const queryKey = useMemo(
+    () => wineSourcesKey(userId, householdId ?? "none", detail.vintageId),
+    [userId, householdId, detail.vintageId],
+  );
   const sources = useQuery({
-    queryKey: wineSourcesKey(userId, householdId ?? "none", detail.vintageId),
+    queryKey,
     queryFn: ({ signal }) => fetchSources(runtime.api, detail.wine.id, signal),
     enabled: householdId !== null,
     staleTime: SOURCES_FRESHNESS.freshMs,
     gcTime: SOURCES_FRESHNESS.everyMs,
     refetchOnMount: "always",
-    refetchInterval: (query) => (notShown(query.state.error) ? false : SOURCES_FRESHNESS.everyMs),
+    refetchInterval: (query) => sourcesInterval(watched, notShown(query.state.error)),
   });
+  const { refetch } = sources;
+  useFocusEffect(
+    useCallback(() => {
+      if (!open) return;
+      let here = true;
+      const trust = () => {
+        if (here) setTrusted(true);
+      };
+      if (sourcesTrusted(client.getQueryState(queryKey)?.dataUpdatedAt, Date.now())) trust();
+      else void refetch().then(trust, trust);
+      return () => {
+        here = false;
+        setTrusted(false);
+      };
+    }, [open, client, queryKey, refetch]),
+  );
   if (notShown(sources.error) || (!sources.error && !sources.data)) return null;
   return (
-    <Fold description={t("hint")} onOpen={() => void sources.refetch()} title={t("title")}>
+    <Fold description={t("hint")} onToggle={setOpen} title={t("title")}>
       {sources.error || !sources.data ? (
         <Notice
           action={{
@@ -76,6 +104,8 @@ export function SourcesSection({
           note={errorMessage(sources.error)}
           tone="info"
         />
+      ) : !trusted ? (
+        <Loading label={tCommon("loading")} />
       ) : (
         <Sources view={sourcesOf(detail, sources.data, insight)} />
       )}

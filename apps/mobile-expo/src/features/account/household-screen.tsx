@@ -3,7 +3,9 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { AccessibilityInfo, Alert, RefreshControl, Share, View } from "react-native";
 import { ApiError } from "../../api/client";
-import { createInvite, deleteHousehold, removeMember } from "../../api/households";
+import { createInvite, deleteHousehold, removeMember, updateHousehold } from "../../api/households";
+import { AFTER_BOTTLE_CHANGE } from "../../api/keys";
+import { refreshKinds } from "../../api/query-cache";
 import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";
 import { ListRow } from "../../ui/list-row";
@@ -22,14 +24,16 @@ import {
   useText,
   type AccountScope,
 } from "./hooks";
-import { householdNameMatches, leaveBlock, needsSettling } from "./model";
+import { CurrencyChoice } from "./currency-choice";
+import { householdChanges, householdNameMatches, leaveBlock, needsSettling } from "./model";
 import { Field } from "../../ui/field";
 import { Section } from "../../ui/section";
-import { LoadFailed, WriteFailed } from "./parts";
+import { LoadFailed, problemText, WriteFailed } from "./parts";
 import { createRemovals } from "./writes";
 
 /**
- * ONE HOUSEHOLD (`?id=`), as the web's household part of Profile: its members (owners first), and for its owner an
+ * ONE HOUSEHOLD (`?id=`), as the web's household part of Profile: its name and currency (changed by an owner, seen
+ * by everyone, `Settings`), its members (owners first), and for its owner an
  * invite code to share with the iOS share sheet, removing someone, and deleting the household with everything in
  * it (its name typed to confirm). Anyone can leave, unless that would strand it (model.ts `leaveBlock`). It works
  * for any of my households, not only the active one, so deleting the account can lead here to sort one out.
@@ -213,6 +217,8 @@ function Details({
         </Text>
       </View>
 
+      <Settings anyBusy={anyBusy} detail={detail} owner={owner} scope={scope} />
+
       <Section variant="group" title={t("profile.members")}>
         {detail.members.map((m) => (
           <View key={m.userId} style={styles.member}>
@@ -331,6 +337,95 @@ function Details({
         </Section>
       ) : null}
     </Screen>
+  );
+}
+
+/**
+ * The household's name and currency, as the web's household settings (`PATCH /households/:id`): the owner changes
+ * them, anyone else sees them. Before a new currency is saved, the screen says what it does: nothing is converted
+ * (model.ts `householdChanges`; the server only relabels). Once saved, the answers that show amounts are fetched
+ * again, so every price on the phone follows the household's currency.
+ */
+function Settings({
+  scope,
+  detail,
+  owner,
+  anyBusy,
+}: {
+  scope: AccountScope;
+  detail: HouseholdDetail;
+  owner: boolean;
+  anyBusy: boolean;
+}) {
+  const t = useText();
+  const save = useAccountWrite(scope);
+  const [name, setName] = useState(detail.name);
+  const [currency, setCurrency] = useState(detail.currency);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  if (!owner)
+    return (
+      <Section variant="group" title={t("profile.householdSettings")}>
+        <Text>{`${t("profile.householdNameLabel")}: ${detail.name}`}</Text>
+        <Text>{`${t("profile.currencyLabel")}: ${detail.currency}`}</Text>
+        <Text tone="ink2" variant="small">
+          {t("mobile.profile.household.ownerOnly", { household: detail.name })}
+        </Text>
+      </Section>
+    );
+
+  const changes = householdChanges(detail, name, currency);
+  const changed = !changes.ok || changes.value !== null;
+
+  async function submit() {
+    if (save.busy || anyBusy) return;
+    setProblem(null);
+    if (!changes.ok) return setProblem(problemText(t, changes.problem));
+    const patch = changes.value;
+    if (!patch) return;
+    const result = await save.run(() => updateHousehold(scope.api, detail.id, patch));
+    if (result.status !== "done") return;
+    AccessibilityInfo.announceForAccessibility(t("profile.householdSaved"));
+    // Amounts are shown in the household's currency: the answers that carry it are fetched again.
+    if (patch.currency) void refreshKinds(save.client, scope.userId, AFTER_BOTTLE_CHANGE);
+  }
+
+  const busy = save.busy;
+  return (
+    <Section variant="group" title={t("profile.householdSettings")}>
+      <Field
+        autoCapitalize="words"
+        disabled={busy}
+        error={problem}
+        label={t("profile.householdNameLabel")}
+        maxLength={80}
+        onChange={(next) => {
+          setName(next);
+          setProblem(null);
+        }}
+        value={name}
+      />
+      <CurrencyChoice
+        disabled={busy}
+        label={t("profile.currencyLabel")}
+        onChange={setCurrency}
+        value={currency}
+      />
+      {currency !== detail.currency ? (
+        <Text accessibilityLiveRegion="polite" tone="ink2" variant="small">
+          {t("mobile.profile.household.currencyChange", { currency })}
+        </Text>
+      ) : null}
+      {save.error ? <WriteFailed error={save.error} t={t} /> : null}
+      {changed ? (
+        <Button
+          busy={busy}
+          disabled={anyBusy && !busy}
+          label={t("profile.saveHousehold")}
+          onPress={() => void submit()}
+        />
+      ) : null}
+    </Section>
   );
 }
 
