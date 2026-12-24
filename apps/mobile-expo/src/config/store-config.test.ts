@@ -40,6 +40,19 @@ describe("what a build may do", () => {
     }
   });
 
+  it("takes pictures only: the live camera brings no microphone, no sound and no barcode reader", () => {
+    const camera = plugin("expo-camera");
+    expect(camera.cameraPermission).toBe(plugin("expo-image-picker").cameraPermission);
+    // left out, each of these three would be switched on (expo-camera's own plugin)
+    expect(camera.microphonePermission).toBe(false);
+    expect(camera.recordAudioAndroid).toBe(false);
+    expect(camera.barcodeScannerEnabled).toBe(false);
+    const live = readFileSync(new URL("src/device/live-camera.tsx", root), "utf8");
+    expect(live).toContain('mode="picture"');
+    expect(live).toMatch(/^\s+mute$/m);
+    expect(sources).not.toMatch(/recordAsync|useMicrophonePermissions|MicrophonePermissionsAsync/);
+  });
+
   it("asks at run time for nothing else than that", () => {
     const asked = [...sources.matchAll(/request\w*Permissions?\w*/g)].map(([name]) => name);
     expect(new Set(asked)).toEqual(new Set(["requestCameraPermissionsAsync"]));

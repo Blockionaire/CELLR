@@ -605,6 +605,7 @@
     "clsx",
     "expo",
     "expo-blur",
+    "expo-camera",
     "expo-constants",
     "expo-crypto",
     "expo-file-system",

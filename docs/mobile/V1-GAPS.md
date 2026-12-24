@@ -83,6 +83,9 @@ Home moves as on the web, and a little more: "Something else" slides the words i
 foot, the first bottle fades in once, the shelves stop at each bottle, and tonight's bottle leans very slightly as the
 page scrolls (`app/features/home/tonight.tsx`). To look at on a phone; tests cover the rules, not the feel.
 
+Also done: the scanner has the web's own viewfinder, for one label and for Bulk, instead of iOS's camera (#381). No
+iPhone has shown it yet: the steps are in the app's README, "Device test: The viewfinder".
+
 **Migrations 0085, 0086 and 0087** (deleting an account completely, reports and blocking, one payment per question to the
 AI) are applied on staging and production since 2026-12-24.
 
