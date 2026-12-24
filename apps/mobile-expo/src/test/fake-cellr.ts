@@ -1176,15 +1176,21 @@ export function fakeCellr() {
         if (!known) h.wines.push(kept);
         wineIds.set(wine.key, kept.id);
       }
+      const unitIds = new Map<string, string>();
+      for (const { key, label, kind, rows, cols } of plan.units) {
+        const unit = { id: id("unit"), label, kind, rows, cols };
+        h.units.push(unit);
+        unitIds.set(key, unit.id);
+      }
       for (const bottle of plan.bottles)
         h.bottles.push({
           id: id("bottle"),
           wineId: wineIds.get(bottle.wineKey)!,
           year: bottle.year,
           imageId: null,
-          locationId: null,
-          row: null,
-          col: null,
+          locationId: bottle.unitKey ? unitIds.get(bottle.unitKey)! : null,
+          row: bottle.row,
+          col: bottle.col,
           status: bottle.status,
           openedAt: bottle.openedAt,
         });
@@ -1193,7 +1199,7 @@ export function fakeCellr() {
         committed: true,
         report: plan.report,
         written: {
-          units: 0,
+          units: counts.units,
           wines: counts.wines,
           bottles: counts.bottlesInCellar,
           opened: counts.bottlesOpened,

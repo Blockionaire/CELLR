@@ -19,6 +19,8 @@ export function importErrorText(
   error: unknown,
   context: { locale: string; now?: number },
 ): string | null {
+  // refused for its size before it reached our server, so without a sentence of ours
+  if (error instanceof ApiError && error.status === 413) return t("import.tooBig");
   if (error instanceof ApiError && error.code === "RATE_LIMITED") {
     const wait = error.retryAfterSeconds;
     return wait === null
@@ -34,11 +36,15 @@ export function importErrorText(
 export function problemText(t: Translate, problem: Problem, locale: string): string | null {
   switch (problem.kind) {
     case "file":
-      return problem.problem === "fileTooBig" || problem.problem === "unreadable"
+      return problem.problem === "fileTooBig" ||
+        problem.problem === "unreadable" ||
+        problem.problem === "pickerFailed"
         ? t(`mobile.import.${problem.problem}`)
         : t(`import.${problem.problem}`);
     case "failed":
       return importErrorText(t, problem.error, { locale });
+    case "onlyPlaces":
+      return t("mobile.import.onlyPlaces", { count: problem.count });
     default:
       return t(`mobile.import.${problem.kind}`);
   }
@@ -55,6 +61,7 @@ export function cautionLines(t: Translate, caution: Caution, locale: string): st
     );
   if (caution.already > 0)
     lines.push(t("mobile.import.caution.already", { already: caution.already, count: caution.of }));
+  if (caution.places > 0) lines.push(t("mobile.import.caution.places", { count: caution.places }));
   return lines;
 }
 
@@ -63,6 +70,7 @@ export function lookText(t: Translate, look: Look, locale: string): string | nul
   if (look.kind === "failed") return importErrorText(t, look.error, { locale });
   if (look.kind === "partly")
     return t("mobile.import.look.partly", { got: look.got, count: look.of });
+  if (look.kind === "unfinished") return t("mobile.import.look.unfinished", { count: look.count });
   return t(`mobile.import.look.${look.kind}`);
 }
 

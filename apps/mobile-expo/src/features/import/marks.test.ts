@@ -8,6 +8,7 @@ const mark = (over: Partial<ImportMark> = {}): ImportMark => ({
   ...A,
   file: "file-1",
   at: 1_000,
+  settles: 2_000,
   state: "sent",
   ...over,
 });
@@ -74,6 +75,30 @@ describe("which backups this phone sent", () => {
     expect(await marks.of(A)).toEqual([mark()]); // known for this launch
   });
 
+  it("an app closed while it read a backup says so once, in the next launch only", async () => {
+    const storage = fakeStorage();
+    const first = createImportMarks({ storage, key });
+    await first.put(mark());
+    await first.startReading(A);
+    expect(await first.interrupted(A)).toBe(false); // it is being read right now
+    expect((await first.of(A)).map((m) => m.file)).toEqual(["file-1"]);
+
+    const next = createImportMarks({ storage, key });
+    expect(await next.interrupted({ ...A, householdId: "house-2" })).toBe(false);
+    expect(await next.interrupted(A)).toBe(true);
+    expect(await next.interrupted(A)).toBe(false);
+    expect(await next.of(A)).toEqual([mark()]);
+  });
+
+  it("a backup that was read leaves nothing of that", async () => {
+    const storage = fakeStorage();
+    const marks = createImportMarks({ storage, key });
+    await marks.startReading(A);
+    await marks.doneReading(A);
+    expect(storage.items.has(key)).toBe(false);
+    expect(await createImportMarks({ storage, key }).interrupted(A)).toBe(false);
+  });
+
   it("holds nothing of the file but its fingerprint", async () => {
     const storage = fakeStorage();
     await createImportMarks({ storage, key }).put(mark());
@@ -81,6 +106,7 @@ describe("which backups this phone sent", () => {
       "at",
       "file",
       "householdId",
+      "settles",
       "state",
       "userId",
     ]);

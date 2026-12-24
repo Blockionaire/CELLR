@@ -1,11 +1,6 @@
-import type {
-  CellarView,
-  ImportOutcome,
-  ImportReport,
-  ScoreScale,
-  WijnkelderBackup,
-} from "@cellr/domain";
+import type { ImportOutcome, ImportReport, ScoreScale, WijnkelderBackup } from "@cellr/domain";
 import { ApiError, householdChanged } from "../../api/client";
+import { IMPORT_TIMEOUT_MS, type CellarNow } from "../../api/import";
 import { mayHaveHappened, sessionGone } from "../../api/write-runner";
 import type { BackupChoice, BackupProblem, ReadBackup } from "./backup";
 import type { ImportMark, ImportMarks, MarkOwner } from "./marks";
@@ -23,14 +18,25 @@ import { cellarBottles, plannedBottles, present, total, type Tally } from "./ove
  *    files this phone sent before (marks.ts). Anything found is a `caution`: nothing is sent until the person ticks
  *    that it may be there twice; when it is worse than what they saw, they are asked again.
  * 3. When no answer came, the import may have gone through: the step `unsure` offers no second try, only a look in
- *    the cellar. All bottles there: done. Some: said so. None: only once the server can no longer be working on it
- *    (SETTLE_MS) may it be tried again. A backup without bottles in the cellar cannot be looked up: said so.
+ *    the cellar, and that look concludes nothing before the server can no longer be working on it (SETTLE_MS). The
+ *    server writes places, then bottles (the opened ones too, as if they were full), then marks those opened, then
+ *    favourites and ratings; when a later step fails it takes all of it back. So until its time is over, "all bottles
+ *    are there" is no more than that, and "nothing is there" is not true yet. After it: all of it is there: done. A
+ *    part, or opened bottles that stand there as full: said so, never offered again as if nothing happened. Only
+ *    places: said so, and asked first. Nothing at all: it can be tried again. A backup without bottles in the cellar
+ *    cannot be looked up: said so.
  * 4. The mark is kept before the request goes, so an app closed meanwhile still knows.
  *
- * It belongs to the person and household it was started for: `current()` false drops whatever comes back.
+ * It belongs to the person and household it was started for: `current()` false drops whatever comes back, and once
+ * the session has ended (`sameSession()` false) nothing is written to the Keychain or said either: the wipe was first.
  */
 
-/** From sending until the server has certainly stopped (its route may run for 60 seconds), and a little more. */
+/**
+ * How long the server may still be at work once the request is over for the phone: its route may run for 60 seconds from
+ * the moment it has the whole request, and a little more. Counted from the moment the phone gave up or lost the
+ * connection, never from the start: waiting for a token, a renewal with a second send, and the upload itself all come
+ * before the server begins.
+ */
 export const SETTLE_MS = 75_000;
 
 /** Why this backup may be in the cellar already. */
@@ -40,22 +46,36 @@ export interface Caution {
   of: number;
   /** This phone sent this very file before. */
   earlier: Pick<ImportMark, "at" | "state"> | null;
+  /** Places an earlier try left behind without any bottle: they would come a second time. */
+  places: number;
 }
 
 /** Something to say on the step on screen. */
 export type Problem =
   | { kind: "file"; problem: BackupProblem }
   | { kind: "failed"; error: unknown }
-  /** The caution changed between the review and the send: nothing was sent. */
+  /** Bottles of this file came into the cellar between the review and the send: nothing was sent. */
   | { kind: "changed" }
-  /** An import into this household was sent less than SETTLE_MS ago, and no answer came. */
+  /** This phone turns out to have sent this file before; the cellar is as it was. Nothing was sent. */
+  | { kind: "sentBefore" }
+  /** The server may still be working on an import into this household whose answer never came. */
   | { kind: "underWay" }
+  /** Looked after a lost answer: no bottle came over, but these new places did (or someone made them meanwhile). */
+  | { kind: "onlyPlaces"; count: number }
+  /** An earlier launch of the app ended while it was reading a backup: nothing was sent. */
+  | { kind: "stoppedReading" }
   /** Looked after a lost answer: nothing had arrived, so it can be tried again. */
   | { kind: "nothingArrived" };
 
 /** What the last look in the cellar came to, after a lost answer. */
 export type Look =
   | { kind: "wait" }
+  /** The same, for a backup with only opened bottles. */
+  | { kind: "waitOpened" }
+  /** Every bottle is there, but the server may still be at work, and may still take all of it back. */
+  | { kind: "almost" }
+  /** All bottles came over, but this many opened ones stand in the cellar as if they were full. */
+  | { kind: "unfinished"; count: number }
   | { kind: "partly"; got: number; of: number }
   | { kind: "cannotTell" }
   | { kind: "failed"; error: unknown };
@@ -80,20 +100,29 @@ export type ImportState =
   | { step: "done"; outcome: ImportOutcome | null; bottles: number };
 
 export interface ImportFlowDeps {
-  choose(onReading: () => void): Promise<BackupChoice>;
+  choose(onReading: () => Promise<void>): Promise<BackupChoice>;
   /** The dry run (`dryRun: true`): writes nothing. */
   plan(backup: WijnkelderBackup, scoreScale: ScoreScale | null): Promise<ImportOutcome>;
-  /** The import itself. */
-  write(backup: WijnkelderBackup, scoreScale: ScoreScale | null): Promise<ImportOutcome>;
-  /** The cellar as it is now, never an older answer. */
-  cellar(): Promise<CellarView>;
-  marks: Pick<ImportMarks, "of" | "put" | "remove">;
+  /**
+   * The import itself. `onSend` is told right before each time the request really goes: after a wait for a token, and
+   * again when the server refused the token and the client sends it once more with a new one.
+   */
+  write(
+    backup: WijnkelderBackup,
+    scoreScale: ScoreScale | null,
+    onSend: () => void,
+  ): Promise<ImportOutcome>;
+  /** This household's cellar as it is now: never an older answer, never another household's. */
+  look(): Promise<CellarNow>;
+  marks: Omit<ImportMarks, "clear">;
   owner: MarkOwner;
   /** After bottles came in: everything they make out of date is fetched again. Its failure is not the import's. */
   refresh(): Promise<void>;
   /** Whether the person and household it was started for are still there. */
   current(): boolean;
-  /** The server refused because another household is active now (409): nothing was written. */
+  /** Whether the session it was started in still is: false after a sign-out, also when someone signed in again. */
+  sameSession(): boolean;
+  /** Another household is active now, says the server. */
   householdChanged(): void;
   now?: () => number;
 }
@@ -119,13 +148,25 @@ const START: Extract<ImportState, { step: "pick" }> = { step: "pick", busy: null
 export const importLocked = (state: ImportState): boolean =>
   state.step === "review" && state.busy === "sending";
 
-/** Whether `next` says more than the caution the person saw. */
-const worse = (next: Caution | null, seen: Caution | null): boolean =>
-  next !== null &&
-  (seen === null || next.already > seen.already || (next.earlier !== null && !seen.earlier));
+/** What `next` says beyond the caution the person saw; null when that is nothing. */
+function worse(next: Caution | null, seen: Caution | null): "changed" | "sentBefore" | null {
+  if (!next) return null;
+  if (next.already > (seen?.already ?? 0)) return "changed";
+  return next.earlier && !seen?.earlier ? "sentBefore" : null;
+}
+
+/**
+ * Whether the server itself said that it failed: then it has stopped. A gateway that gave up waiting also answers with
+ * an error, but without our own words in it, and the server behind it may still be at work.
+ */
+const serverStopped = (error: unknown): boolean =>
+  error instanceof ApiError && error.status !== null && error.serverMessage !== null;
+
+/** Refused at the door for its size, before it reached our own server: a definite no, whatever its code says. */
+const tooLarge = (error: unknown): boolean => error instanceof ApiError && error.status === 413;
 
 export function createImportFlow(deps: ImportFlowDeps): ImportFlow {
-  const { marks, owner, now = Date.now } = deps;
+  const { marks, owner, sameSession, now = Date.now } = deps;
   let attached = false;
   const current = () => attached && deps.current();
   let state: ImportState = START;
@@ -136,8 +177,13 @@ export function createImportFlow(deps: ImportFlowDeps): ImportFlow {
   };
   /** One step at a time: a second tap does nothing. */
   let working = false;
-  /** What the lost answer's check compares with: the cellar right before the send, and when it went. */
-  let sent: { before: Tally; settledAt: number; earlier: ImportMark | null } | null = null;
+  /** What the lost answer's check compares with: the cellar right before the send, and when the server is done. */
+  let sent: {
+    before: Tally;
+    places: ReadonlySet<string>;
+    settledAt: number;
+    earlier: ImportMark | null;
+  } | null = null;
 
   /** Runs one step. What fails because the person or household is gone says nothing and changes nothing. */
   async function step(work: () => Promise<void>, failed: (error: unknown) => void): Promise<void> {
@@ -146,7 +192,7 @@ export function createImportFlow(deps: ImportFlowDeps): ImportFlow {
     try {
       await work();
     } catch (error) {
-      if (householdChanged(error)) deps.householdChanged();
+      if (householdChanged(error) && sameSession()) deps.householdChanged();
       if (current() && !sessionGone(error)) failed(error);
     } finally {
       working = false;
@@ -155,7 +201,8 @@ export function createImportFlow(deps: ImportFlowDeps): ImportFlow {
 
   /** What is known now of this file being here already, and of an import that may still be on its way. */
   async function look(planned: Tally, file: string) {
-    const here = cellarBottles((await deps.cellar()).items);
+    const cellar = await deps.look();
+    const here = cellarBottles(cellar.items);
     const known = await marks.of(owner);
     const earlier = known.find((m) => m.file === file) ?? null;
     const already = present(planned, here);
@@ -165,18 +212,21 @@ export function createImportFlow(deps: ImportFlowDeps): ImportFlow {
             already,
             of: total(planned),
             earlier: earlier && { at: earlier.at, state: earlier.state },
+            places: 0,
           }
         : null;
-    const underWay = known.some((m) => m.state === "sent" && now() - m.at < SETTLE_MS);
-    return { here, caution, earlier, underWay };
+    const underWay = known.some((m) => m.state === "sent" && now() < m.settles);
+    return { here, places: new Set(cellar.places.map((p) => p.id)), caution, earlier, underWay };
   }
 
   /** This file was certainly not brought over: what was known of it before the send holds again. */
-  const unsent = (file: string, earlier: ImportMark | null) =>
-    earlier ? marks.put(earlier) : marks.remove(owner, file);
+  const unsent = async (file: string, earlier: ImportMark | null) => {
+    if (sameSession()) await (earlier ? marks.put(earlier) : marks.remove(owner, file));
+  };
 
   async function arrived(outcome: ImportOutcome | null, file: string, bottles: number) {
-    await marks.put({ ...owner, file, at: now(), state: "done" });
+    if (!sameSession()) return;
+    await marks.put({ ...owner, file, at: now(), settles: now(), state: "done" });
     await deps.refresh().catch(() => undefined);
     if (current()) set({ step: "done", outcome, bottles });
   }
@@ -191,6 +241,10 @@ export function createImportFlow(deps: ImportFlowDeps): ImportFlow {
     },
     attach() {
       attached = true;
+      void marks.interrupted(owner).then((stopped) => {
+        if (stopped && current() && state === START)
+          set({ ...START, problem: { kind: "stoppedReading" } });
+      });
       return () => {
         attached = false;
       };
@@ -201,9 +255,12 @@ export function createImportFlow(deps: ImportFlowDeps): ImportFlow {
         async () => {
           if (state.step !== "pick") return;
           set({ step: "pick", busy: "choosing", problem: null });
-          const choice = await deps.choose(() => {
-            if (current()) set({ step: "pick", busy: "reading", problem: null });
-          });
+          const choice = await deps
+            .choose(async () => {
+              if (current()) set({ step: "pick", busy: "reading", problem: null });
+              if (sameSession()) await marks.startReading(owner);
+            })
+            .finally(() => marks.doneReading(owner));
           if (!current()) return;
           if (choice.status === "cancelled") return set(START);
           if (choice.status === "refused")
@@ -252,30 +309,38 @@ export function createImportFlow(deps: ImportFlowDeps): ImportFlow {
           const seen = await look(planned, file);
           if (!current()) return;
           if (seen.underWay) return back({ kind: "underWay" });
-          if (worse(seen.caution, caution))
-            return back({ kind: "changed" }, { caution: seen.caution, accepted: false });
+          const more = worse(seen.caution, caution);
+          if (more) return back({ kind: more }, { caution: seen.caution, accepted: false });
 
           const at = now();
-          await marks.put({ ...owner, file, at, state: "sent" });
+          const keep = (settles: number) =>
+            sameSession()
+              ? marks.put({ ...owner, file, at, settles, state: "sent" })
+              : Promise.resolve();
+          // For an app closed from here on: this send may take its own time, and the server's comes after it.
+          const longest = () => now() + IMPORT_TIMEOUT_MS + SETTLE_MS;
+          await keep(longest());
+          // The screen, person or household went away meanwhile: nothing goes, and there is no one to tell.
+          if (!current()) return unsent(file, seen.earlier);
+          let went = false;
           let outcome: ImportOutcome;
           try {
-            if (!current()) throw new ApiError("HOUSEHOLD_CHANGED", "", false);
-            outcome = await deps.write(backup, report.scoreScale);
+            outcome = await deps.write(backup, report.scoreScale, () => {
+              went = true;
+              void keep(longest());
+            });
           } catch (error) {
-            // Signed out or switched while it was on its way: the mark stays (or was wiped), nothing is shown.
-            if (sessionGone(error)) return;
-            if (!mayHaveHappened(error)) {
-              // A definite no: this file is where it was before.
+            // Signed out while it was on its way: the marks were wiped, and nothing is said or kept after that.
+            if (sessionGone(error) || !sameSession()) return;
+            if (!went || !mayHaveHappened(error) || tooLarge(error)) {
+              // A definite no, or it never left the phone: this file is where it was before.
               await unsent(file, seen.earlier);
               throw error;
             }
-            // An answer with an error means the server has stopped; without one it may go on until its time is up.
-            const answered = error instanceof ApiError && error.status !== null;
-            sent = {
-              before: seen.here,
-              settledAt: answered ? now() : at + SETTLE_MS,
-              earlier: seen.earlier,
-            };
+            // Counted from now, which is after the last send, however long that took.
+            const settledAt = serverStopped(error) ? now() : now() + SETTLE_MS;
+            sent = { before: seen.here, places: seen.places, settledAt, earlier: seen.earlier };
+            await keep(settledAt);
             if (current()) set({ step: "unsure", review, busy: false, look: null });
             return;
           }
@@ -288,7 +353,7 @@ export function createImportFlow(deps: ImportFlowDeps): ImportFlow {
     async check() {
       if (state.step !== "unsure" || !sent) return;
       const { review } = state;
-      const { before, settledAt, earlier } = sent;
+      const { before, places, settledAt, earlier } = sent;
       const stay = (result: Look) => set({ step: "unsure", review, busy: false, look: result });
       await step(
         async () => {
@@ -296,20 +361,48 @@ export function createImportFlow(deps: ImportFlowDeps): ImportFlow {
           const over = now() >= settledAt; // before the look: what lands during it is seen the next time
           const planned = plannedBottles(review.backup);
           const of = total(planned);
-          const here = cellarBottles((await deps.cellar()).items);
+          const cellar = await deps.look();
           if (!current()) return;
-          const got = present(planned, here, before);
-          if (of > 0 && got === of) {
+          const here = cellarBottles(cellar.items);
+          const all = of > 0 && present(planned, here, before) === of;
+          if (!over) return stay({ kind: all ? "almost" : of > 0 ? "wait" : "waitOpened" });
+
+          /** Part of it stands there: the cellar on the other screens shows it too, and nothing is sent again. */
+          const part = async (result: Look) => {
+            await deps.refresh().catch(() => undefined);
+            if (current()) stay(result);
+          };
+          // The opened bottles go into the cellar as full ones first: any that stand there now were never marked.
+          const everything = plannedBottles(review.backup, true);
+          const standing = present(everything, here, before);
+          if ((all || of === 0) && standing > of)
+            return part({ kind: "unfinished", count: standing - of });
+          if (all) {
             sent = null;
             return arrived(null, review.file, of);
           }
-          if (!over) return stay({ kind: "wait" });
+          if (standing > 0) return part({ kind: "partly", got: standing, of: total(everything) });
           if (of === 0) return stay({ kind: "cannotTell" });
-          if (got > 0) return stay({ kind: "partly", got, of });
+
+          const fresh = cellar.places.filter((p) => p.empty && !places.has(p.id)).length;
+          const left = Math.min(fresh, review.report.counts.units); // no more than the file has: the rest is someone's
           await unsent(review.file, earlier);
           sent = null;
-          if (current())
-            set({ step: "review", review, busy: null, problem: { kind: "nothingArrived" } });
+          if (!current()) return;
+          if (left === 0)
+            return set({ step: "review", review, busy: null, problem: { kind: "nothingArrived" } });
+          await deps.refresh().catch(() => undefined);
+          if (!current()) return;
+          const caution: Caution = {
+            ...(review.caution ?? { already: 0, of, earlier: null }),
+            places: left,
+          };
+          set({
+            step: "review",
+            review: { ...review, caution, accepted: false },
+            busy: null,
+            problem: { kind: "onlyPlaces", count: left },
+          });
         },
         (error) => stay({ kind: "failed", error }),
       );

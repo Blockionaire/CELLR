@@ -1,13 +1,13 @@
 import {
   planWijnkelderImport,
   type CellarItem,
-  type CellarView,
   type ImportOutcome,
   type ScoreScale,
   type WijnkelderBackup,
 } from "@cellr/domain";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../api/client";
+import { IMPORT_TIMEOUT_MS, type CellarNow } from "../../api/import";
 import { SignedOutError } from "../../auth/tokens";
 import { deferred, fakeStorage, settle } from "../../test/fakes";
 import type { BackupChoice } from "./backup";
@@ -20,6 +20,9 @@ const OWNER = { userId: "user-a", householdId: "house-1" };
 const network = () => new ApiError("NETWORK", "", true);
 const refusal = (code: "RATE_LIMITED" | "FORBIDDEN" | "HOUSEHOLD_CHANGED", status: number) =>
   new ApiError(code, "", false, null, status);
+/** An answer with an error: the server's own (with its sentence), or a gateway's that gave up waiting for it. */
+const failure = (status: number, message = "") =>
+  new ApiError("INTERNAL", message, true, null, status);
 
 /** The bottles a backup puts in the cellar, as `GET /cellar` answers them. */
 const imported = (backup: WijnkelderBackup): CellarItem[] =>
@@ -39,7 +42,13 @@ function setup(
   const file = fingerprint(backup);
   const keychain = options.keychain ?? fakeStorage();
   const marks = createImportMarks({ storage: keychain, key: "imports" });
-  const world = { cellar: [] as CellarItem[], now: 1_000_000, current: true };
+  const world = {
+    cellar: [] as CellarItem[],
+    places: [] as { id: string; empty: boolean }[],
+    now: 1_000_000,
+    current: true,
+    session: true,
+  };
   const outcome = (committed: boolean, scoreScale: ScoreScale | null): ImportOutcome => {
     const { report } = planWijnkelderImport(backup, { scoreScale: scoreScale ?? undefined });
     const { counts } = report;
@@ -60,16 +69,17 @@ function setup(
     };
   };
   const deps = {
-    choose: vi.fn(async (onReading: () => void): Promise<BackupChoice> => {
-      onReading();
+    choose: vi.fn(async (onReading: () => Promise<void>): Promise<BackupChoice> => {
+      await onReading();
       return { status: "read", value: { name: "old.json", backup, file } };
     }),
     plan: vi.fn(async (_: WijnkelderBackup, scale: ScoreScale | null) => outcome(false, scale)),
-    write: vi.fn(async (_: WijnkelderBackup, scale: ScoreScale | null) => {
+    write: vi.fn(async (_: WijnkelderBackup, scale: ScoreScale | null, onSend: () => void) => {
+      onSend();
       world.cellar = [...world.cellar, ...imported(backup)];
       return outcome(true, scale);
     }),
-    cellar: vi.fn(async () => ({ items: world.cellar }) as unknown as CellarView),
+    look: vi.fn(async (): Promise<CellarNow> => ({ items: world.cellar, places: world.places })),
     refresh: vi.fn(async () => undefined),
     householdChanged: vi.fn(),
   };
@@ -78,6 +88,7 @@ function setup(
     marks,
     owner: OWNER,
     current: () => world.current,
+    sameSession: () => world.session,
     now: () => world.now,
   });
   const detach = flow.attach();
@@ -85,6 +96,19 @@ function setup(
   flow.subscribe(() => seen.push(flow.state()));
   return { flow, deps, world, marks, keychain, backup, file, seen, detach };
 }
+
+/** A send whose answer does not come, or says that it failed; `meanwhile` is what happens before that. */
+const lost =
+  (error: unknown = network(), meanwhile: () => void | Promise<void> = () => undefined) =>
+  async (
+    _: WijnkelderBackup,
+    __: ScoreScale | null,
+    onSend: () => void,
+  ): Promise<ImportOutcome> => {
+    onSend();
+    await meanwhile();
+    throw error;
+  };
 
 const reviewed = async (options?: Parameters<typeof setup>[0]) => {
   const s = setup(options);
@@ -125,7 +149,7 @@ describe("from the file to the cellar", () => {
     deps.plan.mockRejectedValueOnce(network());
     await flow.choose();
     expect(flow.state()).toMatchObject({ step: "pick", busy: null, problem: { kind: "failed" } });
-    deps.cellar.mockRejectedValueOnce(network());
+    deps.look.mockRejectedValueOnce(network());
     await flow.choose();
     expect(flow.state()).toMatchObject({ step: "pick", busy: null, problem: { kind: "failed" } });
     expect(deps.write).not.toHaveBeenCalled();
@@ -201,9 +225,21 @@ describe("never twice without asking", () => {
     });
   });
 
+  it("only an earlier send turns up, with the cellar as it was: said as that", async () => {
+    const { flow, deps, marks, file } = await reviewed();
+    await marks.put({ ...OWNER, file, at: 1, settles: 2, state: "sent" });
+    await flow.confirm();
+    expect(deps.write).not.toHaveBeenCalled();
+    expect(flow.state()).toMatchObject({
+      step: "review",
+      problem: { kind: "sentBefore" },
+      review: { caution: { already: 0, earlier: { state: "sent" } }, accepted: false },
+    });
+  });
+
   it("no look in the cellar, no import", async () => {
     const { flow, deps } = await reviewed();
-    deps.cellar.mockRejectedValueOnce(network());
+    deps.look.mockRejectedValueOnce(network());
     await flow.confirm();
     expect(deps.write).not.toHaveBeenCalled();
     expect(flow.state()).toMatchObject({ step: "review", problem: { kind: "failed" } });
@@ -213,7 +249,7 @@ describe("never twice without asking", () => {
     "a definite no (%s) wrote nothing: the review stays, and trying again needs no tick",
     async (code) => {
       const { flow, deps, marks } = await reviewed();
-      deps.write.mockRejectedValueOnce(refusal(code, 429));
+      deps.write.mockImplementationOnce(lost(refusal(code, 429)));
       await flow.confirm();
       expect(flow.state()).toMatchObject({
         step: "review",
@@ -227,13 +263,32 @@ describe("never twice without asking", () => {
   );
 });
 
+describe("a send that never left, or was refused at the door", () => {
+  it("no token, so nothing went: the review stays, nothing is unsure", async () => {
+    const { flow, deps, marks } = await reviewed();
+    deps.write.mockRejectedValueOnce(network()); // before any send
+    await flow.confirm();
+    expect(flow.state()).toMatchObject({ step: "review", problem: { kind: "failed" } });
+    expect(await marks.of(OWNER)).toEqual([]);
+  });
+
+  it("too large for the hosting platform (413, not our own answer)", async () => {
+    const { flow, deps, marks } = await reviewed();
+    deps.write.mockImplementationOnce(lost(failure(413)));
+    await flow.confirm();
+    expect(flow.state()).toMatchObject({ step: "review", problem: { kind: "failed" } });
+    expect(await marks.of(OWNER)).toEqual([]);
+  });
+});
+
 describe("when no answer comes", () => {
   it("offers no second try, and finds the cellar when it did arrive", async () => {
     const { flow, deps, world, backup, marks } = await reviewed();
-    deps.write.mockImplementationOnce(async () => {
-      world.cellar = imported(backup);
-      throw network();
-    });
+    deps.write.mockImplementationOnce(
+      lost(network(), () => {
+        world.cellar = imported(backup);
+      }),
+    );
     await flow.confirm();
     expect(flow.state()).toMatchObject({ step: "unsure", look: null });
     await flow.confirm();
@@ -241,15 +296,62 @@ describe("when no answer comes", () => {
     expect(flow.state().step).toBe("unsure");
     expect(deps.write).toHaveBeenCalledOnce();
 
+    // Every bottle is there, but the server may still fail on what comes after them, and take them back.
+    await flow.check();
+    expect(flow.state()).toMatchObject({ step: "unsure", look: { kind: "almost" } });
+    expect(deps.refresh).not.toHaveBeenCalled();
+    expect(await marks.of(OWNER)).toMatchObject([{ state: "sent" }]);
+    world.now += SETTLE_MS;
     await flow.check();
     expect(flow.state()).toEqual({ step: "done", outcome: null, bottles: 5 });
     expect(deps.refresh).toHaveBeenCalledOnce();
     expect(await marks.of(OWNER)).toMatchObject([{ state: "done" }]);
   });
 
+  it("bottles that were there and were taken back again are not a cellar that came over", async () => {
+    const { flow, deps, world, backup } = await reviewed();
+    deps.write.mockImplementationOnce(lost());
+    await flow.confirm();
+    world.cellar = imported(backup);
+    await flow.check();
+    expect(flow.state()).toMatchObject({ look: { kind: "almost" } });
+    world.cellar = [];
+    world.now += SETTLE_MS;
+    await flow.check();
+    expect(flow.state()).toMatchObject({ step: "review", problem: { kind: "nothingArrived" } });
+  });
+
+  it("the server's time starts when the last send is over, not when the first one began", async () => {
+    const { flow, deps, world, marks } = await reviewed();
+    deps.write.mockImplementationOnce(async (_, __, onSend) => {
+      world.now += 20_000; // waited for a token
+      onSend();
+      world.now += 30_000; // sent all of it, and the token was refused
+      world.now += 20_000; // a new one
+      onSend();
+      await settle();
+      // an app closed now knows that this second send may take its full time, and the server's after it
+      expect(await marks.of(OWNER)).toMatchObject([
+        { settles: world.now + IMPORT_TIMEOUT_MS + SETTLE_MS },
+      ]);
+      world.now += IMPORT_TIMEOUT_MS; // sent again, and no answer in all that time
+      throw network();
+    });
+    await flow.confirm();
+    const over = world.now;
+    await flow.check();
+    expect(flow.state()).toMatchObject({ step: "unsure", look: { kind: "wait" } });
+    world.now = over + SETTLE_MS - 1;
+    await flow.check();
+    expect(flow.state()).toMatchObject({ step: "unsure", look: { kind: "wait" } });
+    world.now = over + SETTLE_MS;
+    await flow.check();
+    expect(flow.state()).toMatchObject({ step: "review", problem: { kind: "nothingArrived" } });
+  });
+
   it("nothing there is only believed once the server can no longer be at work", async () => {
     const { flow, deps, world, marks } = await reviewed();
-    deps.write.mockRejectedValueOnce(network());
+    deps.write.mockImplementationOnce(lost());
     await flow.confirm();
     await flow.check();
     expect(flow.state()).toMatchObject({ step: "unsure", look: { kind: "wait" } });
@@ -261,23 +363,72 @@ describe("when no answer comes", () => {
     expect(flow.state().step).toBe("done");
   });
 
-  it("an error the server answered with means it has stopped: no need to wait", async () => {
+  it("an error in the server's own words means it has stopped: no need to wait", async () => {
     const { flow, deps } = await reviewed();
-    deps.write.mockRejectedValueOnce(new ApiError("INTERNAL", "", true, null, 500));
+    deps.write.mockImplementationOnce(lost(failure(500, "Something went wrong.")));
     await flow.confirm();
     expect(flow.state().step).toBe("unsure");
     await flow.check();
     expect(flow.state()).toMatchObject({ step: "review", problem: { kind: "nothingArrived" } });
   });
 
+  it.each([502, 504])(
+    "a gateway that gave up (%i) does not: the server may go on",
+    async (status) => {
+      const { flow, deps } = await reviewed();
+      deps.write.mockImplementationOnce(lost(failure(status)));
+      await flow.confirm();
+      await flow.check();
+      expect(flow.state()).toMatchObject({ step: "unsure", look: { kind: "wait" } });
+    },
+  );
+
+  it("places without bottles are said, and the next try asks first", async () => {
+    const { flow, deps, world } = await reviewed();
+    world.places = [{ id: "mine", empty: true }];
+    deps.write.mockImplementationOnce(
+      lost(network(), () => {
+        world.places = [...world.places, { id: "left", empty: true }, { id: "full", empty: false }];
+      }),
+    );
+    await flow.confirm();
+    world.now += SETTLE_MS;
+    await flow.check();
+    expect(flow.state()).toMatchObject({
+      step: "review",
+      problem: { kind: "onlyPlaces", count: 1 },
+      review: { caution: { already: 0, places: 1 }, accepted: false },
+    });
+    await flow.confirm();
+    expect(deps.write).toHaveBeenCalledOnce();
+    flow.accept(true);
+    await flow.confirm();
+    expect(flow.state().step).toBe("done");
+  });
+
+  it("opened bottles that stand in the cellar as full ones: it stopped halfway", async () => {
+    const { flow, deps, world, backup } = await reviewed();
+    deps.write.mockImplementationOnce(
+      lost(network(), () => {
+        const [first, ...rest] = imported(backup); // three in the cellar, and the one that was opened
+        world.cellar = [cellarItem(first!.producer, first!.wineName, first!.year, 4), ...rest];
+      }),
+    );
+    await flow.confirm();
+    world.now += SETTLE_MS;
+    await flow.check();
+    expect(flow.state()).toMatchObject({ step: "unsure", look: { kind: "unfinished", count: 1 } });
+    expect(deps.refresh).toHaveBeenCalledOnce();
+  });
+
   it("a part of it is said, and never offered again as if nothing happened", async () => {
     const { flow, deps, world, backup } = await reviewed();
-    deps.write.mockRejectedValueOnce(network());
+    deps.write.mockImplementationOnce(lost());
     await flow.confirm();
     world.cellar = imported(backup).slice(0, 1);
     world.now += SETTLE_MS;
     await flow.check();
-    expect(flow.state()).toMatchObject({ step: "unsure", look: { kind: "partly", got: 3, of: 5 } });
+    expect(flow.state()).toMatchObject({ step: "unsure", look: { kind: "partly", got: 3, of: 6 } });
   });
 
   it("bottles that were there before do not count as arrived", async () => {
@@ -285,7 +436,7 @@ describe("when no answer comes", () => {
     s.world.cellar = imported(s.backup);
     await s.flow.choose();
     s.flow.accept(true);
-    s.deps.write.mockRejectedValueOnce(network());
+    s.deps.write.mockImplementationOnce(lost());
     await s.flow.confirm();
     s.world.now += SETTLE_MS;
     await s.flow.check();
@@ -298,8 +449,10 @@ describe("when no answer comes", () => {
       historie: [{ type: "gedronken", flesId: "f1", aantal: 2, datum: "2025-03-01" }],
     });
     const { flow, deps, world } = await reviewed({ backup });
-    deps.write.mockRejectedValueOnce(network());
+    deps.write.mockImplementationOnce(lost());
     await flow.confirm();
+    await flow.check();
+    expect(flow.state()).toMatchObject({ step: "unsure", look: { kind: "waitOpened" } });
     world.now += SETTLE_MS;
     await flow.check();
     expect(flow.state()).toMatchObject({ step: "unsure", look: { kind: "cannotTell" } });
@@ -317,18 +470,41 @@ describe("when no answer comes", () => {
     again.flow.accept(true);
     await again.flow.confirm();
     expect(again.flow.state()).toMatchObject({ problem: { kind: "underWay" } });
-    again.world.now += SETTLE_MS;
+    again.world.now += SETTLE_MS; // not enough: the send itself may have gone on after the app was closed
+    await again.flow.confirm();
+    expect(again.deps.write).not.toHaveBeenCalled();
+    again.world.now += IMPORT_TIMEOUT_MS;
     await again.flow.confirm();
     expect(again.deps.write).toHaveBeenCalledOnce();
+  });
+});
+
+describe("a backup that made the app stop", () => {
+  it("is said when the import is opened again, and not twice", async () => {
+    const first = setup();
+    first.deps.choose.mockImplementationOnce(async (onReading) => {
+      await onReading();
+      return new Promise(() => undefined); // iOS ends the app
+    });
+    void first.flow.choose();
+    await settle();
+    const again = setup({ keychain: first.keychain });
+    await settle();
+    expect(again.flow.state()).toMatchObject({ step: "pick", problem: { kind: "stoppedReading" } });
+    await again.flow.choose();
+    expect(again.flow.state().step).toBe("review");
+    const third = setup({ keychain: first.keychain });
+    await settle();
+    expect(third.flow.state()).toMatchObject({ step: "pick", problem: null });
   });
 });
 
 describe("another person or household", () => {
   it("before the send: nothing is sent, and nothing is kept as sent", async () => {
     const { flow, deps, world, marks } = await reviewed();
-    deps.cellar.mockImplementationOnce(async () => {
+    deps.look.mockImplementationOnce(async () => {
       world.current = false;
-      return { items: [] } as unknown as CellarView;
+      return { items: [], places: [] };
     });
     await flow.confirm();
     expect(deps.write).not.toHaveBeenCalled();
@@ -337,12 +513,43 @@ describe("another person or household", () => {
 
   it("refused by the server (409): said once, nothing written", async () => {
     const { flow, deps, marks } = await reviewed();
-    deps.write.mockRejectedValueOnce(refusal("HOUSEHOLD_CHANGED", 409));
+    deps.write.mockImplementationOnce(lost(refusal("HOUSEHOLD_CHANGED", 409)));
     await flow.confirm();
     expect(deps.householdChanged).toHaveBeenCalledOnce();
     expect(flow.state()).toMatchObject({ step: "review", problem: { kind: "failed" } });
     expect(await marks.of(OWNER)).toEqual([]);
   });
+
+  it("switched before the look: the cellar of the other household is not compared", async () => {
+    const { flow, deps } = await reviewed();
+    deps.look.mockRejectedValueOnce(new ApiError("HOUSEHOLD_CHANGED", "", false));
+    await flow.confirm();
+    expect(deps.write).not.toHaveBeenCalled();
+    expect(deps.householdChanged).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["no answer", network()],
+    ["a refusal", refusal("HOUSEHOLD_CHANGED", 409)],
+    ["signed out", new SignedOutError()],
+  ])(
+    "the session ended while it was on its way (%s): nothing kept, nothing said",
+    async (_, error) => {
+      const { flow, deps, world, marks, seen } = await reviewed();
+      deps.write.mockImplementationOnce(
+        lost(error, async () => {
+          world.session = false;
+          world.current = false;
+          await marks.clear(); // the wipe
+        }),
+      );
+      await flow.confirm();
+      expect(await marks.of(OWNER)).toEqual([]);
+      expect(deps.householdChanged).not.toHaveBeenCalled();
+      expect(deps.refresh).not.toHaveBeenCalled();
+      expect(seen.at(-1)).toMatchObject({ step: "review", busy: "sending" });
+    },
+  );
 
   it("signed out meanwhile: nothing is shown", async () => {
     const { flow, deps, seen } = await reviewed();

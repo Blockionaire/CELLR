@@ -9,6 +9,7 @@ import {
   ERROR_HTTP_STATUS,
   forOlderClient,
   isDomainError,
+  utf8Bytes,
   type ApiErrorBody,
 } from "@cellr/domain";
 import { createCellarRepository } from "./cellar/repository";
@@ -120,14 +121,15 @@ function isLoopbackHost(host: string): boolean {
 export async function readJson<T>(
   request: Request,
   schema: ZodType<T>,
-  options: { optional?: boolean; maxBytes?: number } = {},
+  options: { optional?: boolean; maxBytes?: number; tooLarge?: string } = {},
 ): Promise<T> {
   const limit = options.maxBytes ?? MAX_BODY_BYTES;
+  const tooLarge = options.tooLarge ?? "That request is too large.";
   const declared = Number(request.headers.get("content-length") ?? "0");
-  if (declared > limit) throw new DomainError("VALIDATION", "That request is too large.");
+  if (declared > limit) throw new DomainError("VALIDATION", tooLarge);
 
   const text = await request.text();
-  if (text.length > limit) throw new DomainError("VALIDATION", "That request is too large.");
+  if (utf8Bytes(text) > limit) throw new DomainError("VALIDATION", tooLarge);
 
   let raw: unknown = {};
   if (text.trim() !== "") {

@@ -4,10 +4,11 @@ import { Stack, useRouter } from "expo-router";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Alert, View } from "react-native";
 import { useLocale } from "use-intl";
-import { fetchCellar } from "../../api/cellar";
 import { ApiError } from "../../api/client";
-import { importWijnkelder } from "../../api/import";
+import { importWijnkelder, lookInCellar } from "../../api/import";
+import { meKey } from "../../api/keys";
 import { refreshAfterChange, stillInHousehold } from "../../api/query-cache";
+import { SignedOutError } from "../../auth/tokens";
 import { backupDevice } from "../../device/backup-file";
 import { useAnnounce } from "../../ui/announce";
 import { Button } from "../../ui/button";
@@ -81,29 +82,43 @@ function useImportFlow(scope: AccountScope, t: Translate): ImportFlow {
   const [flow] = useState(() => {
     const { api, userId, householdId, runtime } = scope;
     const generation = api.generation();
-    const here = () =>
-      api.generation() === generation && stillInHousehold(client, userId, householdId);
-    const options = {
-      generation,
-      household: householdId,
-      // also after a wait for a token: a definite no, in the server's own terms
-      beforeSend: () => {
-        if (!here()) throw new ApiError("HOUSEHOLD_CHANGED", "", false);
-      },
+    const sameSession = () => api.generation() === generation;
+    const here = () => sameSession() && stillInHousehold(client, userId, householdId);
+    /** Also after a wait for a token: a definite no, and the right one of the two. */
+    const beforeSend = () => {
+      if (!sameSession()) throw new SignedOutError();
+      if (!here()) throw new ApiError("HOUSEHOLD_CHANGED", "", false);
     };
+    const options = { generation, household: householdId, beforeSend };
+    const owner = { userId, householdId: householdId ?? "" };
     return createImportFlow({
       choose: (onReading) =>
         chooseBackup({ device: backupDevice, files: runtime.files, onReading }),
       plan: (backup, scoreScale) =>
         importWijnkelder(api, { backup, scoreScale, dryRun: true }, options),
-      write: (backup, scoreScale) =>
-        importWijnkelder(api, { backup, scoreScale, dryRun: false }, options),
-      cellar: () => fetchCellar(api),
+      write: (backup, scoreScale, onSend) =>
+        importWijnkelder(
+          api,
+          { backup, scoreScale, dryRun: false },
+          {
+            ...options,
+            beforeSend: () => {
+              beforeSend();
+              onSend();
+            },
+          },
+        ),
+      look: () => lookInCellar(api, owner.householdId),
       marks: runtime.importMarks,
-      owner: { userId, householdId: householdId ?? "" },
+      owner,
       refresh: () => refreshAfterChange(client, userId),
       current: here,
-      householdChanged: () => Alert.alert(t("import.title"), t("errors.HOUSEHOLD_CHANGED")),
+      sameSession,
+      householdChanged: () => {
+        // our own look may have found it out: this screen, and the others, follow the household that is active now
+        void client.invalidateQueries({ queryKey: meKey(userId) });
+        Alert.alert(t("import.title"), t("errors.HOUSEHOLD_CHANGED"));
+      },
     });
   });
   useEffect(() => flow.attach(), [flow]);
@@ -367,7 +382,7 @@ function Unsure({ flow, state, t }: { flow: ImportFlow; state: Step<"unsure">; t
         label={busy ? t("mobile.import.unsure.checking") : t("mobile.import.unsure.check")}
         onPress={() => void flow.check()}
       />
-      {look?.kind === "partly" ? (
+      {look?.kind === "partly" || look?.kind === "unfinished" ? (
         <Button
           kind="secondary"
           label={t("import.openCellar")}

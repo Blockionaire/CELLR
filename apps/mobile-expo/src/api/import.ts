@@ -1,5 +1,7 @@
-import type { ImportOutcome, ScoreScale, WijnkelderBackup } from "@cellr/domain";
-import type { ApiClient, RequestOptions } from "./client";
+import type { CellarItem, ImportOutcome, ScoreScale, WijnkelderBackup } from "@cellr/domain";
+import { fetchRacks } from "./bottles";
+import { fetchCellar, fetchMe } from "./cellar";
+import { ApiError, type ApiClient, type RequestOptions } from "./client";
 
 /**
  * THE MOVE FROM THE OLD WIJNKELDER APP, on the web's own route (`POST /import/wijnkelder`). The backup is read and
@@ -13,9 +15,6 @@ import type { ApiClient, RequestOptions } from "./client";
 
 /** The route may work for 60 seconds on a big cellar (its `maxDuration`); a little more, for the way back. */
 export const IMPORT_TIMEOUT_MS = 65_000;
-
-/** The most the slimmed backup may come to: the web's own limit (features/import/import-screen.tsx there). */
-export const MAX_IMPORT_LENGTH = 3.5 * 1024 * 1024;
 
 export const importWijnkelder = (
   api: ApiClient,
@@ -31,3 +30,27 @@ export const importWijnkelder = (
     },
     { ...options, timeoutMs: IMPORT_TIMEOUT_MS },
   );
+
+/** What stands in one household's cellar now: its bottles, and its places with whether any bottle is in them. */
+export interface CellarNow {
+  items: readonly CellarItem[];
+  places: readonly { id: string; empty: boolean }[];
+}
+
+/**
+ * The cellar of THIS household, never of another one. A read does not say for which household it is: the server answers
+ * for the person's active one, which may have been switched on the web or another phone since the app last asked. So
+ * `GET /me` is read before and after; when either names another household, the look is refused as the server refuses
+ * such a write (`HOUSEHOLD_CHANGED`), rather than compared with the wrong cellar.
+ */
+export async function lookInCellar(api: ApiClient, householdId: string): Promise<CellarNow> {
+  const sure = async () => {
+    if ((await fetchMe(api)).activeHouseholdId !== householdId)
+      throw new ApiError("HOUSEHOLD_CHANGED", "", false);
+  };
+  await sure();
+  const [cellar, racks] = await Promise.all([fetchCellar(api), fetchRacks(api)]);
+  await sure();
+  const places = racks.units.map(({ id, used }) => ({ id, empty: used === 0 }));
+  return { items: cellar.items, places };
+}

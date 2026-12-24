@@ -39,26 +39,47 @@ describe("what the import says", () => {
       "tooBig",
       "fileTooBig",
       "unreadable",
+      "pickerFailed",
     ] as const)
       expect(problemText(t, { kind: "file", problem }, locale)).toBeTruthy();
-    for (const kind of ["changed", "underWay", "nothingArrived"] as const)
+    for (const kind of [
+      "changed",
+      "sentBefore",
+      "underWay",
+      "nothingArrived",
+      "stoppedReading",
+    ] as const)
       expect(problemText(t, { kind }, locale)).toBeTruthy();
-    for (const kind of ["wait", "cannotTell"] as const)
+    for (const kind of ["wait", "waitOpened", "almost", "cannotTell"] as const)
       expect(lookText(t, { kind }, locale)).toBeTruthy();
     for (const state of ["sent", "done"] as const)
       expect(
-        cautionLines(t, { already: 2, of: 5, earlier: { at: 0, state } }, locale),
-      ).toHaveLength(2);
+        cautionLines(t, { already: 2, of: 5, earlier: { at: 0, state }, places: 1 }, locale),
+      ).toHaveLength(3);
   });
 
   it("counts what is here already, one and more", () => {
-    expect(cautionLines(en, { already: 1, of: 5, earlier: null }, "en")).toEqual([
+    expect(cautionLines(en, { already: 1, of: 5, earlier: null, places: 0 }, "en")).toEqual([
       "1 bottle out of the 5 bottles in this file is already in your cellar.",
     ]);
-    expect(cautionLines(nl, { already: 5, of: 5, earlier: null }, "nl")).toEqual([
+    expect(cautionLines(nl, { already: 5, of: 5, earlier: null, places: 0 }, "nl")).toEqual([
       "5 flessen van de 5 flessen in dit bestand staan al in je kelder.",
     ]);
     expect(lookText(en, { kind: "partly", got: 3, of: 5 }, "en")).toContain("3 of the 5 bottles");
+    expect(lookText(en, { kind: "unfinished", count: 1 }, "en")).toContain(
+      "1 bottle you had opened stands",
+    );
+    expect(problemText(nl, { kind: "onlyPlaces", count: 2 }, "nl")).toContain("2 nieuwe plekken");
+  });
+
+  it("a backup refused for its size says so, also when the answer is not ours", () => {
+    expect(
+      importErrorText(en, new ApiError("INTERNAL", "", false, null, 413), { locale: "en" }),
+    ).toBe(catalog.en.import.tooBig);
+    const ours = "That is more than we can bring in at once. Try a smaller file.";
+    expect(
+      importErrorText(nl, new ApiError("VALIDATION", ours, false, null, 400), { locale: "nl" }),
+    ).toBe(catalog.nl.errors.known.importTooBig);
   });
 
   it("a limit says when it can be tried again, when the server says so", () => {

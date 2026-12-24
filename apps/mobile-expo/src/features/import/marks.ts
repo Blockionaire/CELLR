@@ -7,6 +7,9 @@ import type { SecureStorage } from "../../auth/token-store";
  * Nothing of the file itself. In one Keychain item (the app has no other storage that outlives a restart), wiped with
  * everything else (wipe.ts).
  *
+ * It also holds that a backup is being read right now: iOS ends an app that takes too much memory without a word, and
+ * the next launch can then say what happened (`interrupted`).
+ *
  * Only ever a reason to ask first: when the item cannot be read or written, the comparison with the cellar is what is
  * left, and nothing is stopped or lost by it.
  */
@@ -17,6 +20,8 @@ export interface ImportMark {
   file: string;
   /** When it was sent (epoch milliseconds). */
   at: number;
+  /** When the server can no longer be working on it, whatever became of it (flow.ts, SETTLE_MS). */
+  settles: number;
   /** `sent`: on its way, or no answer came. `done`: the server said it is in. */
   state: "sent" | "done";
 }
@@ -30,6 +35,12 @@ export interface ImportMarks {
   put(mark: ImportMark): Promise<void>;
   /** That file was certainly not brought over. Never rejects. */
   remove(owner: MarkOwner, file: string): Promise<void>;
+  /** A backup is about to be read. Never rejects. */
+  startReading(owner: MarkOwner): Promise<void>;
+  /** It was read, or refused. Never rejects. */
+  doneReading(owner: MarkOwner): Promise<void>;
+  /** Whether an earlier launch ended while it was reading a backup; said once. Never rejects. */
+  interrupted(owner: MarkOwner): Promise<boolean>;
   /** Forgets every one, also in the Keychain (a cleaner): rejects when the item could not be deleted. */
   clear(): Promise<void>;
 }
@@ -40,22 +51,34 @@ const MAX_MARKS = 10;
 /** The Keychain key, per environment, like the session's (auth/token-store.ts). */
 export const importMarksKey = (environment: string): string => `cellr.imports.${environment}`;
 
-const isMark = (value: unknown): value is ImportMark => {
+/** "A backup is being read", kept among the marks. */
+interface Reading extends MarkOwner {
+  state: "reading";
+  at: number;
+}
+type Kept = ImportMark | Reading;
+const isSent = (mark: Kept): mark is ImportMark => mark.state !== "reading";
+
+const isKept = (value: unknown): value is Kept => {
   if (typeof value !== "object" || value === null) return false;
   const m = value as Record<string, unknown>;
   return (
     typeof m.userId === "string" &&
     typeof m.householdId === "string" &&
-    typeof m.file === "string" &&
     typeof m.at === "number" &&
-    (m.state === "sent" || m.state === "done")
+    (m.state === "reading" ||
+      (typeof m.file === "string" &&
+        typeof m.settles === "number" &&
+        (m.state === "sent" || m.state === "done")))
   );
 };
 
 export function createImportMarks(persist: { storage: SecureStorage; key: string }): ImportMarks {
   const { storage, key } = persist;
   /** Null: not read yet in this launch. */
-  let marks: ImportMark[] | null = null;
+  let marks: Kept[] | null = null;
+  /** The readings begun in this launch: those did not end with an earlier one. */
+  const reading = new Set<string>();
   /** One at a time, in the order asked, so a wipe clears what was written before it. */
   let queue: Promise<unknown> = Promise.resolve();
   const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
@@ -63,18 +86,18 @@ export function createImportMarks(persist: { storage: SecureStorage; key: string
     queue = next.catch(() => undefined);
     return next;
   };
-  const load = async (): Promise<ImportMark[]> => {
+  const load = async (): Promise<Kept[]> => {
     if (marks) return marks;
     try {
       const text = await storage.getItem(key);
       const read: unknown = text ? JSON.parse(text) : [];
-      marks = Array.isArray(read) ? read.filter(isMark) : [];
+      marks = Array.isArray(read) ? read.filter(isKept) : [];
     } catch {
       return []; // not remembered as empty: read again the next time
     }
     return marks;
   };
-  const save = async (next: ImportMark[]) => {
+  const save = async (next: Kept[]) => {
     marks = next;
     try {
       if (next.length > 0) await storage.setItem(key, JSON.stringify(next));
@@ -85,22 +108,53 @@ export function createImportMarks(persist: { storage: SecureStorage; key: string
   };
   const same = (a: MarkOwner, b: MarkOwner) =>
     a.userId === b.userId && a.householdId === b.householdId;
+  const nameOf = (owner: MarkOwner) => `${owner.userId}:${owner.householdId}`;
+  /** Forgets that a backup is being read; whether there was anything to forget. */
+  const stopReading = async (owner: MarkOwner): Promise<boolean> => {
+    const all = await load();
+    const left = all.filter((m) => isSent(m) || !same(m, owner));
+    if (left.length === all.length) return false;
+    await save(left);
+    return true;
+  };
   return {
     of: (owner) =>
-      inTurn(async () => (await load()).filter((m) => same(m, owner)).sort((a, b) => b.at - a.at)),
+      inTurn(async () =>
+        (await load())
+          .filter(isSent)
+          .filter((m) => same(m, owner))
+          .sort((a, b) => b.at - a.at),
+      ),
     put: (mark) =>
       inTurn(async () => {
-        const others = (await load()).filter((m) => !(same(m, mark) && m.file === mark.file));
+        const others = (await load()).filter(
+          (m) => !(isSent(m) && same(m, mark) && m.file === mark.file),
+        );
         await save([mark, ...others].sort((a, b) => b.at - a.at).slice(0, MAX_MARKS));
       }),
     remove: (owner, file) =>
       inTurn(async () => {
         const all = await load();
-        const left = all.filter((m) => !(same(m, owner) && m.file === file));
+        const left = all.filter((m) => !(isSent(m) && same(m, owner) && m.file === file));
         if (left.length !== all.length) await save(left);
       }),
+    startReading: (owner) =>
+      inTurn(async () => {
+        reading.add(nameOf(owner));
+        const others = (await load()).filter((m) => isSent(m) || !same(m, owner));
+        const { userId, householdId } = owner;
+        await save([{ userId, householdId, state: "reading", at: Date.now() }, ...others]);
+      }),
+    doneReading: (owner) =>
+      inTurn(async () => {
+        reading.delete(nameOf(owner));
+        await stopReading(owner);
+      }),
+    interrupted: (owner) =>
+      inTurn(async () => !reading.has(nameOf(owner)) && (await stopReading(owner))),
     clear: () =>
       inTurn(async () => {
+        reading.clear();
         marks = [];
         await storage.deleteItem(key);
       }),

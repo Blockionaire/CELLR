@@ -680,18 +680,27 @@ the domain's own parser, on the web's route (`POST /api/v1/import/wijnkelder`).
 - **The file.** The old app is a web page on the home screen; its backup is a `.json` file that the person saves to the
   Files app (the four steps on the first screen). It is chosen with expo-file-system's file picker, so there is no new
   module. iOS gives the app a copy: it is moved to `<caches>/BackupImport`, a folder every wipe and every start empties,
-  read, and deleted at once, whatever comes of it. The label photos in it, most of its size, are dropped on the phone.
-  A file above 150 MB is not read; a slimmed backup above the web's 3.5 MB is not sent.
+  read, and deleted at once, whatever comes of it. It is read a megabyte at a time and the label photos, most of its
+  size, are left out while they pass (`features/import/read.ts`), so no more than the backup without its photos is ever
+  in memory. A file above 150 MB is not read; a slimmed backup above 3.5 MB (bytes, not characters; the web's limit too)
+  is not sent. That a backup is being read is kept in the same Keychain item as below: when iOS ended the app meanwhile,
+  the next visit says so. A picker that fails says so; only closing it is silent. **Not proven**: the time and memory
+  a large file takes on a real iPhone.
 - **Nothing is written before the confirm.** A dry run on the server gives the review: the counts, what was understood
   only partly, what is left out, the scale of the old scores. The app also says what the old app has and CELLR does not
   take: label photos, the wishlist, own drinking dates and values.
 - **Never twice without asking.** The server adds everything again for every import (register: R-IMP-1). So the app sends
-  once and never resends; compares the backup with `GET /cellar` before the review and again right before the send; and
-  remembers in a Keychain item (`cellr.imports.<environment>`: person, household, a fingerprint, the time, whether an
-  answer came) which files this phone sent. Anything found has to be ticked first.
-- **A lost answer** leads to a step without a second try: "Look in my cellar". All bottles there: done. A part: said so.
-  Nothing, and the server can no longer be working on it (75 s after the send): only then may it be tried again. An
-  import may take 65 seconds here, as the route may run for 60.
+  once and never resends (only a refused token is renewed and the request sent again, as everywhere); compares the
+  backup with `GET /cellar` before the review and again right before the send, with `GET /me` before and after each
+  look, so that it is never another household's cellar; and remembers in a Keychain item
+  (`cellr.imports.<environment>`: person, household, a fingerprint, when it was sent, until when the server may be busy
+  with it, whether an answer came) which files this phone sent. Anything found has to be ticked first.
+- **A lost answer** leads to a step without a second try: "Look in my cellar". It concludes nothing while the
+  server may still be working on it: until 75 s after the phone gave up (not after it began: a wait for a token, a
+  renewal and the upload come first), as the route may run for 60. The server can still take everything back until
+  then, so all bottles there is "look again in a minute". After it: all there is done; a part, or opened bottles that
+  stand in the cellar as full, is said so and never offered again; only empty new places is said so and has to be ticked;
+  nothing at all may be tried again. An import may take 65 seconds here.
 - **It belongs to one person and household**: a switch or sign-out starts the screen again, the household is named in the
   request (R-NAT-7), and what comes back for the one before is dropped.
 

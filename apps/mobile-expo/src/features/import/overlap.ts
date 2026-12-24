@@ -20,13 +20,16 @@ export type Tally = ReadonlyMap<string, number>;
 const keyOf = (producer: string, wine: string, year: number | null) =>
   `${normalizeText(producer)}|${normalizeText(wine)}|${year ?? "nv"}`;
 
-/** The bottles a backup would put in the cellar (not the opened ones). */
-export function plannedBottles(backup: WijnkelderBackup): Tally {
+/**
+ * The bottles a backup would put in the cellar: not the opened ones. `all`: those too, as the server first puts every
+ * bottle in the cellar and only then marks the opened ones.
+ */
+export function plannedBottles(backup: WijnkelderBackup, all = false): Tally {
   const plan = planWijnkelderImport(backup);
   const wines = new Map(plan.wines.map((w) => [w.key, w]));
   const tally = new Map<string, number>();
   for (const bottle of plan.bottles) {
-    if (bottle.status !== "in_cellar") continue;
+    if (!all && bottle.status !== "in_cellar") continue;
     const wine = wines.get(bottle.wineKey)!;
     const key = keyOf(wine.producer, wine.name, bottle.year);
     tally.set(key, (tally.get(key) ?? 0) + 1);

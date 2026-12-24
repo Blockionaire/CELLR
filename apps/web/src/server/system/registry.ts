@@ -383,7 +383,7 @@ const components = [
         severity: "medium",
         title: "The server cannot tell a repeated Wijnkelder import from a first one",
         detail:
-          "POST /api/v1/import/wijnkelder has no idempotency key and keeps no trace of a backup: every import adds its places and bottles again (server/cellar/import-run.ts). It writes in several requests, takes its own rows back only when an error is caught, and may run 60 s (maxDuration), so one that is cut off can leave a part. Since 1.62.0 the iPhone app guards itself: one request, never resent; the backup compared with GET /cellar before the review and right before the send (features/import/overlap.ts); the files this phone sent remembered per person and household (features/import/marks.ts); and after a lost answer only a look in the cellar, no second try before the server can have stopped (features/import/flow.ts). Two devices at the same moment, and the web screen, which only says to do it once, are not covered. Closing it needs a key claimed in the database, as add_bottles_once does.",
+          "POST /api/v1/import/wijnkelder has no idempotency key and keeps no trace of a backup: every import adds its places and bottles again (server/cellar/import-run.ts). It writes in several requests, takes its own rows back only when an error is caught, and may run 60 s (maxDuration), so one that is cut off can leave a part. Since 1.62.0 the iPhone app lowers the chance, on that phone only: one import per tap, resent only when the server refused the token (401, before the route does anything); the backup compared with GET /cellar before the review and right before the send, with GET /me read before and after so that it is this household's (api/import.ts, features/import/overlap.ts); the files this phone sent remembered per person and household until a sign-out (features/import/marks.ts); and after a lost answer only a look in the cellar and its places, which concludes nothing until 75 s after the phone gave up (features/import/flow.ts). That rests on maxDuration ending the route, which the hosting platform enforces and no test here shows. Not covered: two devices or members at the same moment; a backup with only opened bottles after a sign-out or on another phone, because GET /cellar does not show those; bottles moved, opened or added by someone else during the wait, which the comparison by wine and vintage cannot tell apart; and the web screen, which only says to do it once. What a cut-off import leaves is named, not cleaned up. Closing it needs a key claimed in the database and one transaction, as add_bottles_once has.",
       },
     ],
   },
@@ -2082,7 +2082,10 @@ const edges: SystemEdge[] = [
     expo("api/cellar.ts", 'action: "remove", reason'),
     expo("api/export.ts", 'api.get<CellrExport>("/export",'),
     expo("api/import.ts", '"/import/wijnkelder",'),
-    expo("features/import/flow.ts", "outcome = await deps.write(backup, report.scoreScale)"),
+    expo(
+      "features/import/flow.ts",
+      "outcome = await deps.write(backup, report.scoreScale, () => {",
+    ),
     expo("api/catalog.ts", "`/catalog/search?${params.toString()}`"),
     expo("api/catalog.ts", 'api.get<WineSummary[]>("/wines"'),
     expo("api/bottles.ts", "quantity: input.quantity,"),

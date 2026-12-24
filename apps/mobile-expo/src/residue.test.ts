@@ -84,10 +84,10 @@ import {
 } from "./features/friends/cache";
 import { createRecommendings, recommendKey } from "./features/friends/recommend-store";
 import { oldBackup } from "./features/import/fixtures";
-import { createImportFlow } from "./features/import/flow";
+import { createImportFlow, SETTLE_MS } from "./features/import/flow";
 import { createImportMarks, importMarksKey } from "./features/import/marks";
 import { fingerprint } from "./features/import/overlap";
-import { importWijnkelder } from "./api/import";
+import { importWijnkelder, lookInCellar } from "./api/import";
 import { createFriendWriter } from "./features/friends/writes";
 import { reportAndRemember, reportedIn } from "./features/report/report";
 import { createHouseholdChooser } from "./features/onboarding/household";
@@ -2259,6 +2259,7 @@ describe("bringing the old Wijnkelder app's cellar over", () => {
     await app.session.adopt(tokens(1));
     await app.openCellar("user-a");
     const backup = oldBackup();
+    const clock = { now: Date.now() };
     const generation = app.api.generation();
     const options = { generation, household: w.a.id };
     const flow = createImportFlow({
@@ -2268,30 +2269,39 @@ describe("bringing the old Wijnkelder app's cellar over", () => {
       }),
       plan: (b, scoreScale) =>
         importWijnkelder(app.api, { backup: b, scoreScale, dryRun: true }, options),
-      write: (b, scoreScale) =>
-        importWijnkelder(app.api, { backup: b, scoreScale, dryRun: false }, options),
-      cellar: () => fetchCellar(app.api),
+      write: (b, scoreScale, onSend) =>
+        importWijnkelder(
+          app.api,
+          { backup: b, scoreScale, dryRun: false },
+          { ...options, beforeSend: onSend },
+        ),
+      look: () => lookInCellar(app.api, w.a.id),
       marks: app.importMarks,
       owner: { userId: "user-a", householdId: w.a.id },
       refresh: () => refreshAfterChange(app.queryClient, "user-a"),
       current: () => app.api.generation() === generation,
+      sameSession: () => app.api.generation() === generation,
       householdChanged: () => undefined,
+      now: () => clock.now,
     });
     flow.attach();
     await flow.choose();
-    return { ...w, app, flow, keychain };
+    return { ...w, app, flow, keychain, clock };
   }
   const imports = (server: FakeCellr) =>
     server.requests.filter((r) => r.path === "/import/wijnkelder");
 
   it("the dry run writes nothing; a lost answer is found in the cellar, and nothing is added twice", async () => {
-    const { a, app, flow, server } = await aWithABackup();
+    const { a, app, clock, flow, server } = await aWithABackup();
     expect(flow.state()).toMatchObject({ step: "review", review: { caution: null } });
     expect(a.bottles).toEqual([]);
 
     app.faults.dropNextWriteResponse();
     await flow.confirm();
     expect(flow.state().step).toBe("unsure");
+    await flow.check();
+    expect(flow.state()).toMatchObject({ step: "unsure", look: { kind: "almost" } });
+    clock.now += SETTLE_MS;
     await flow.check();
     expect(flow.state()).toEqual({ step: "done", outcome: null, bottles: 5 });
     expect(a.bottles).toHaveLength(6); // and the opened one
@@ -2334,5 +2344,6 @@ describe("bringing the old Wijnkelder app's cellar over", () => {
     expect(flow.state()).toMatchObject({ step: "review", problem: { kind: "failed" } });
     expect(a.bottles).toEqual([]);
     expect(second.bottles).toEqual([]);
+    expect(imports(server)).toHaveLength(1); // the dry run: our own look found it out before the send
   });
 });
