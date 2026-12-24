@@ -165,14 +165,42 @@ export const wontFit = (
     .filter((b) => (b.row ?? 0) > size.rows || (b.col ?? 0) > size.cols)
     .sort((a, b) => a.row! - b.row! || a.col! - b.col!);
 
+const PLACE_FIELDS = ["label", "kind", "rows", "cols"] as const satisfies readonly PlaceField[];
+
+/** The form of a place, and the place it is compared with. */
+export interface PlaceEdit {
+  base: PlaceForm & Pick<RackUnit, "id">;
+  form: PlaceForm;
+}
+
 /**
- * The changes to send for a place: only the fields that differ from the place AS THE FORM OPENED WITH IT, so that a
- * change someone else made meanwhile is not put back by a form that never touched it. `unsure` are the fields an
+ * The form after the place was fetched again: a field the person did not change shows the place's new value, one they
+ * did keeps theirs. A field an attempt without an answer may have saved is left alone altogether. The same object when
+ * there is nothing to follow.
+ */
+export function followPlace(
+  edit: PlaceEdit,
+  unit: PlaceEdit["base"],
+  unsure: ReadonlySet<PlaceField>,
+): PlaceEdit {
+  const moved = PLACE_FIELDS.filter((f) => !unsure.has(f) && unit[f] !== edit.base[f]);
+  if (moved.length === 0) return edit;
+  const next = { base: { ...edit.base }, form: { ...edit.form } };
+  const take = <F extends PlaceField>(f: F) => {
+    if (edit.form[f] === edit.base[f]) next.form[f] = unit[f];
+    next.base[f] = unit[f];
+  };
+  moved.forEach(take);
+  return next;
+}
+
+/**
+ * The changes to send for a place: only the fields that differ from the place the form is compared with (`followPlace`),
+ * so that a change someone else made meanwhile is not put back by a form that never touched it. `unsure` are the fields an
  * earlier attempt sent and may have saved: they are sent again whatever they say now. `unchanged`: nothing to send.
  */
 export function checkPlaceEdit(
-  opened: PlaceForm & Pick<RackUnit, "id">,
-  form: PlaceForm,
+  { base, form }: PlaceEdit,
   now: { unit: Pick<RackUnit, "rows" | "cols" | "bottles">; units: readonly RackUnit[] },
   unsure: ReadonlySet<PlaceField> = new Set(),
 ):
@@ -181,10 +209,10 @@ export function checkPlaceEdit(
   | { ok: "wontFit"; bottles: PlacedBottle[] }
   | { ok: "unchanged" } {
   const changed: UpdateStorage = {};
-  if (form.label.trim() !== opened.label || unsure.has("label")) changed.label = form.label;
-  if (form.kind !== opened.kind || unsure.has("kind")) changed.kind = form.kind;
-  if (form.rows !== opened.rows || unsure.has("rows")) changed.rows = form.rows;
-  if (form.cols !== opened.cols || unsure.has("cols")) changed.cols = form.cols;
+  if (form.label.trim() !== base.label || unsure.has("label")) changed.label = form.label;
+  if (form.kind !== base.kind || unsure.has("kind")) changed.kind = form.kind;
+  if (form.rows !== base.rows || unsure.has("rows")) changed.rows = form.rows;
+  if (form.cols !== base.cols || unsure.has("cols")) changed.cols = form.cols;
   if (Object.keys(changed).length === 0) return { ok: "unchanged" };
   const parsed = UpdateStorageSchema.safeParse(changed);
   if (!parsed.success) return { ok: false, problem: problemOf(parsed.error.issues) };
@@ -192,7 +220,7 @@ export function checkPlaceEdit(
   const { label } = patch;
   if (
     label !== undefined &&
-    now.units.some((u) => u.id !== opened.id && fold(u.label) === fold(label))
+    now.units.some((u) => u.id !== base.id && fold(u.label) === fold(label))
   )
     return { ok: false, problem: { kind: "nameTaken", name: label } };
   if (patch.rows !== undefined || patch.cols !== undefined) {

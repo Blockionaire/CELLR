@@ -36,3 +36,39 @@ export const startFromVintage = ({ wine, year }: VintageDetail): AddStart => ({
     ...(year === null ? { nv: true } : { year: String(year) }),
   },
 });
+
+/** What the add was opened from, looked up in the answers the phone still holds. */
+export type AddOrigin =
+  | { kind: "plain" }
+  | { kind: "wish"; wish: WishlistItem }
+  | { kind: "wine"; detail: VintageDetail }
+  /**
+   * Opened for a wine the phone no longer holds for this person and household (the household changed, the answer was
+   * let go). It says so: an empty add would look as if the wine had been filled in, or put it in the wrong cellar.
+   */
+  | { kind: "gone" };
+
+export function originOfAdd(
+  params: { wish?: string | undefined; vintage?: string | undefined },
+  held: {
+    wish(id: string): WishlistItem | undefined;
+    vintage(id: string): VintageDetail | undefined;
+  },
+): AddOrigin {
+  if (params.wish) {
+    const wish = held.wish(params.wish);
+    return wish ? { kind: "wish", wish } : { kind: "gone" };
+  }
+  if (params.vintage) {
+    const detail = held.vintage(params.vintage);
+    return detail ? { kind: "wine", detail } : { kind: "gone" };
+  }
+  return { kind: "plain" };
+}
+
+export const startOf = (origin: AddOrigin): AddStart =>
+  origin.kind === "wish"
+    ? startFromWish(origin.wish)
+    : origin.kind === "wine"
+      ? startFromVintage(origin.detail)
+      : EMPTY_START;

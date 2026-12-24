@@ -4,6 +4,7 @@ import {
   checkNewPlace,
   checkPlaceEdit,
   fillShare,
+  followPlace,
   findBottle,
   holdsBottles,
   placeNamed,
@@ -164,11 +165,17 @@ describe("managing a place", () => {
   });
   const units = [kitchen, unit({ id: "p2", label: "Garage" })];
   const form = { label: "Kitchen", kind: "rack" as const, rows: 3, cols: 4 };
+  const base = { id: "p1", ...form };
   const check = (
     over: Partial<PlaceForm>,
     now: RackUnit = kitchen,
     unsure?: ReadonlySet<PlaceField>,
-  ) => checkPlaceEdit(kitchen, { ...form, ...over }, { unit: now, units }, unsure);
+  ) =>
+    checkPlaceEdit(
+      followPlace({ base, form: { ...form, ...over } }, now, unsure ?? new Set()),
+      { unit: now, units },
+      unsure,
+    );
 
   it("sends nothing for the name it already has, and refuses an empty or taken one", () => {
     expect(check({ label: " Kitchen " })).toEqual({ ok: "unchanged" });
@@ -212,6 +219,30 @@ describe("managing a place", () => {
     const bigger = { ...kitchen, rows: 6, bottles: [bottle("new", 6, 1)] };
     expect(check({ label: "Bar" }, bigger)).toEqual({ ok: true, patch: { label: "Bar" } });
     expect(check({ cols: 5 }, bigger)).toEqual({ ok: true, patch: { cols: 5 } });
+  });
+
+  it("shows what someone else changed in a field the person left alone, and keeps what they did change", () => {
+    const theirs = { ...kitchen, label: "Bar", rows: 6 };
+    const edit = { base, form: { ...form, rows: 4 } };
+    const next = followPlace(edit, theirs, new Set());
+    expect(next.form).toEqual({ ...form, label: "Bar", rows: 4 });
+    expect(followPlace(next, theirs, new Set())).toBe(next); // nothing left to follow
+    expect(checkPlaceEdit(next, { unit: theirs, units })).toEqual({ ok: true, patch: { rows: 4 } });
+    // Back at the size it had when the form opened, which is not the size it has now: that is sent.
+    const back = { ...next, form: { ...next.form, rows: 3 } };
+    expect(checkPlaceEdit(back, { unit: theirs, units })).toEqual({ ok: true, patch: { rows: 3 } });
+  });
+
+  it("leaves a field alone while an attempt without an answer may have saved it", () => {
+    const edit = { base, form: { ...form, rows: 5 } };
+    const unsure = new Set<PlaceField>(["rows"]);
+    expect(followPlace(edit, { ...kitchen, rows: 8 }, unsure)).toBe(edit);
+    const saved = followPlace(edit, { ...kitchen, rows: 5, kind: "cabinet" }, unsure);
+    expect(saved.form).toEqual({ ...form, rows: 5, kind: "cabinet" });
+    expect(checkPlaceEdit(saved, { unit: kitchen, units }, unsure)).toEqual({
+      ok: true,
+      patch: { rows: 5 },
+    });
   });
 
   it("sends a field an unanswered attempt may have saved again, also when it is put back", () => {

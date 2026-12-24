@@ -1,6 +1,6 @@
 import type { PlacedBottle, RackUnit } from "@cellr/domain";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { AccessibilityInfo, Alert, View } from "react-native";
 import { deletePlace, updatePlace } from "../../api/places";
 import { useAnnounce } from "../../ui/announce";
@@ -18,15 +18,17 @@ import { KindPicker, NameField } from "./form";
 import { usePlacesScope, usePlaceWrite, useRacks, useText, type PlacesScope } from "./hooks";
 import {
   checkPlaceEdit,
+  followPlace,
   holdsBottles,
   MAX_POSITIONS,
   MAX_SHELVES,
   wineLine,
+  type PlaceEdit,
   type PlaceField,
   type PlaceForm,
 } from "./model";
 import { LoadFailed, WriteFailed } from "./states";
-import { alreadyDeleted, placeIsStale } from "./writes";
+import { alreadyDeleted, placeIsStale, shownAsBottles } from "./writes";
 
 /**
  * MANAGE A PLACE, as the web's "Manage place": its name, its kind and its size, or delete it. Changing it is open to
@@ -97,22 +99,23 @@ function Form({
   const racks = useRacks(scope);
   const change = usePlaceWrite(scope);
   const remove = usePlaceWrite(scope);
-  // The place as this form opened with it: what is sent is what the person changed, not what was fetched since.
-  const [opened] = useState(() => ({
-    id: unit.id,
-    label: unit.label,
-    kind: unit.kind,
-    rows: unit.rows,
-    cols: unit.cols,
-  }));
-  const [form, setForm] = useState<PlaceForm>(opened);
+  const [edit, setEdit] = useState<PlaceEdit>(() => {
+    const { id, label, kind, rows, cols } = unit;
+    return { base: { id, label, kind, rows, cols }, form: { label, kind, rows, cols } };
+  });
   /** What an attempt without an answer sent: it may be saved, so it is sent again whatever the form says now. */
   const [unsure, setUnsure] = useState<ReadonlySet<PlaceField>>(new Set());
+  // The place was fetched again and differs: what the person did not change shows it. Adjusted while rendering
+  // (React's pattern for state that follows a change); the second time there is nothing left to follow.
+  const followed = followPlace(edit, unit, unsure);
+  if (followed !== edit) setEdit(followed);
+  const { form } = followed;
   const [problem, setProblem] = useState<string | null>(null);
+  const attempts = useRef(0);
   const busy = change.busy || remove.busy;
-  const checked = checkPlaceEdit(opened, form, { unit, units }, unsure);
+  const checked = checkPlaceEdit(followed, { unit, units }, unsure);
   const set = (patch: Partial<PlaceForm>) => {
-    setForm((now) => ({ ...now, ...patch }));
+    setEdit((now) => ({ ...now, form: { ...now.form, ...patch } }));
     setProblem(null);
   };
 
@@ -123,6 +126,7 @@ function Form({
     if (checked.ok === "wontFit") return; // said above the button, which is off
     if (!checked.ok) return setProblem(problemText(t, checked.problem));
     const { patch } = checked;
+    const attempt = ++attempts.current;
     const result = await change.run(() => updatePlace(scope.api, unit.id, patch));
     if (result.status === "done") {
       AccessibilityInfo.announceForAccessibility(t("racks.saved"));
@@ -133,7 +137,12 @@ function Form({
     if (result.uncertain)
       setUnsure((fields) => new Set([...fields, ...(Object.keys(patch) as PlaceField[])]));
     // Refused because a bottle or the place changed meanwhile: shown as they are now, with the bottles in the way.
-    if (placeIsStale(result.error)) void racks.refetch();
+    if (!placeIsStale(result.error)) return;
+    const fresh = await racks.refetch();
+    // Another save may have begun while the places were on their way: what it shows is its own.
+    if (!change.current() || attempt !== attempts.current || !fresh.isSuccess) return;
+    const now = fresh.data.units.find((u) => u.id === unit.id);
+    if (shownAsBottles(result.error, patch, now)) change.clear();
   }
 
   async function destroy() {
@@ -200,7 +209,7 @@ function Form({
       {change.error ? (
         <WriteFailed
           error={change.error}
-          note={change.uncertain ? t("mobile.places.edit.uncertain") : null}
+          note={unsure.size > 0 ? t("mobile.places.edit.uncertain") : null}
           t={t}
         />
       ) : null}

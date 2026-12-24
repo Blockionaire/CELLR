@@ -1,9 +1,4 @@
-import {
-  type AddBottlesResult,
-  type VintageDetail,
-  type WishlistItem,
-  type WishlistView,
-} from "@cellr/domain";
+import { type AddBottlesResult, type VintageDetail, type WishlistView } from "@cellr/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import {
@@ -19,6 +14,7 @@ import { useLocale } from "use-intl";
 import { wineKey, wishlistKey } from "../../api/keys";
 import { refreshAfterChange } from "../../api/query-cache";
 import { Button } from "../../ui/button";
+import { Card } from "../../ui/card";
 import { Loading } from "../../ui/loading";
 import { Screen } from "../../ui/screen";
 import { Text } from "../../ui/text";
@@ -43,7 +39,7 @@ import { AddedDone } from "./done";
 import { YearField } from "./fields";
 import { useAddScope, useMounted, useStore, type AddScope } from "./hooks";
 import { createManualAdd, spotTaken, type ManualAddFlow, type Placement } from "./manual";
-import { EMPTY_START, startFromVintage, startFromWish, type AddStart } from "./start";
+import { originOfAdd, startOf, type AddOrigin, type AddStart } from "./start";
 import { useWhichWine, WhichWine } from "./which-wine";
 
 /**
@@ -62,47 +58,58 @@ import { useWhichWine, WhichWine } from "./which-wine";
 export function AddByHandScreen() {
   const scope = useAddScope();
   if (!scope) return null;
-  return <AddByHand key={scope.key} scope={scope} />;
+  return <Opening key={scope.key} scope={scope} />;
 }
 
 type Step = "choose" | "new" | "details" | "where" | "done";
 
-/** The wish "Bought it" was tapped on, from the wishlist this person was just looking at; null: a plain add. */
-function useBoughtWish(scope: AddScope): WishlistItem | null {
+/** What it was opened from, out of the answers of this person and household only. */
+function Opening({ scope }: { scope: AddScope }) {
   const client = useQueryClient();
-  const { wish } = useLocalSearchParams<{ wish?: string }>();
-  // Read once: the wish leaves the list as soon as its bottles are saved.
-  const [found] = useState(() =>
-    wish && scope.householdId
-      ? (client
-          .getQueryData<WishlistView>(wishlistKey(scope.userId, scope.householdId))
-          ?.items.find((item) => item.id === wish) ?? null)
-      : null,
-  );
-  return found;
+  const params = useLocalSearchParams<{ wish?: string; vintage?: string }>();
+  // Read once: a wish leaves the list, and a wine's page is fetched again, as soon as its bottles are saved.
+  const [origin] = useState<AddOrigin>(() => {
+    const household = scope.householdId;
+    return originOfAdd(params, {
+      wish: (id) =>
+        household
+          ? client
+              .getQueryData<WishlistView>(wishlistKey(scope.userId, household))
+              ?.items.find((item) => item.id === id)
+          : undefined,
+      vintage: (id) =>
+        household
+          ? client.getQueryData<VintageDetail>(wineKey(scope.userId, household, id))
+          : undefined,
+    });
+  });
+  if (origin.kind === "gone") return <WineGone waiting={scope.me.isPending} />;
+  return <AddByHand origin={origin} scope={scope} />;
 }
 
-/** The wine "Add more" was tapped on, from the page this person was just looking at; null: another way in. */
-function useWineToAdd(scope: AddScope): VintageDetail | null {
-  const client = useQueryClient();
-  const { vintage } = useLocalSearchParams<{ vintage?: string }>();
-  // Read once: the page is fetched again as soon as its bottles are saved.
-  const [found] = useState(() =>
-    vintage && scope.householdId
-      ? (client.getQueryData<VintageDetail>(wineKey(scope.userId, scope.householdId, vintage)) ??
-        null)
-      : null,
-  );
-  return found;
-}
-
-function AddByHand({ scope }: { scope: AddScope }) {
+/** Opened for a wine that is not held here any more. Which household is active may still be on its way. */
+function WineGone({ waiting }: { waiting: boolean }) {
   const t = useText();
-  const wish = useBoughtWish(scope);
-  const more = useWineToAdd(scope);
-  const [start] = useState<AddStart>(() =>
-    wish ? startFromWish(wish) : more ? startFromVintage(more) : EMPTY_START,
+  const router = useRouter();
+  return (
+    <Screen edges={["bottom"]}>
+      {waiting ? (
+        <Loading label={t("common.loading")} />
+      ) : (
+        <Card>
+          <Text variant="title">{t("mobile.add.wineGone.title")}</Text>
+          <Text tone="ink2">{t("mobile.add.wineGone.body")}</Text>
+          <Button kind="secondary" label={t("common.back")} onPress={() => router.back()} />
+        </Card>
+      )}
+    </Screen>
   );
+}
+
+function AddByHand({ scope, origin }: { scope: AddScope; origin: AddOrigin }) {
+  const t = useText();
+  const wish = origin.kind === "wish" ? origin.wish : null;
+  const [start] = useState<AddStart>(() => startOf(origin));
   const router = useRouter();
   const navigation = useNavigation();
   const client = useQueryClient();
@@ -214,7 +221,7 @@ function AddByHand({ scope }: { scope: AddScope }) {
           anotherLabel={t("addBottle.addAnother")}
           onAnother={another}
           onCellar={() => router.dismissTo("/cellar")}
-          {...(more ? { onClose: () => router.back() } : {})}
+          {...(origin.kind === "wine" ? { onClose: () => router.back() } : {})}
           saved={add.saved}
           t={t}
         />

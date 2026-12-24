@@ -214,8 +214,8 @@ messages); what only the app says is in `mobile/places.*.json`.
 - **A smaller place never moves a bottle.** The server refuses a size that leaves a bottle without its spot. The phone
   applies the same rule while the size is being chosen: it names those bottles, each a tap away from another spot, and
   **Save changes** stays off until they are moved. A bottle put there meanwhile is the server's refusal, after which
-  the places are read again. Only the fields the person changed are sent, so a form left open puts nothing back; a
-  field that an attempt without an answer may have saved is sent again. A place with a template keeps its kind and
+  the places are read again. Only the fields the person changed are sent, so a form left open puts nothing back, and
+  a field they left alone follows the place when it is fetched again (`followPlace`); a field that an attempt without an answer may have saved is sent again. A place with a template keeps its kind and
   the sizes its template allows, in the server's words.
 - **Deleting**: the server deletes only an empty place, and only for the household's owner. A place with bottles in
   it says so and the button is off. The role is not checked on the phone (it can change on the web): a member who
@@ -396,7 +396,9 @@ TypeScript next to them and in `src/scan/`. The words are the web's (`scan`, `ad
   the places are reloaded and the person picks another. Leaving while a save may have gone through asks first.
 - **Add more** on a wine's page (also when none are left) opens the same screen with `vintage`, the wine and its vintage
   filled in from the page that was just read (`features/add/start.ts`), never the count, price or date of the bottles
-  already there. **Done** goes back to the wine's page.
+  already there. **Done** goes back to the wine's page. When the phone no longer holds that wine (the household changed
+  meanwhile), the screen says so instead of opening an empty add; the same for a wish. A double tap opens it once
+  (`src/ui/open-once.ts`).
 - **Limits and failures, in words:** a limit (429) names the time to try again when the server says how long
   (`error.limit.retryAfterSeconds` or a `Retry-After` header, read by `ApiError.retryAfterSeconds`; PR #273 adds
   them, the app works without them) and else says "in a little while"; the search cools down as long and then asks

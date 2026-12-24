@@ -47,6 +47,7 @@ import { extrasLine } from "./origins";
 import { Facts, PhasePill, Stars, useErrorText } from "./parts";
 import { tintOf } from "../../ui/bottle";
 import { Section } from "../../ui/section";
+import { useOpenOnce } from "../../ui/open-once";
 import { LoadFailed, Notice, StaleNote } from "../../ui/states";
 import { DrinkChart } from "./drink-chart";
 import { BottlePortrait } from "./portrait";
@@ -341,7 +342,9 @@ function Loaded({
     } else announce(text, setSaid);
   };
   /** More bottles of this wine and vintage: add by hand, with both filled in (features/add/start.ts). */
-  const addMore = () => router.push({ pathname: "/add", params: { vintage: detail.vintageId } });
+  const openOnce = useOpenOnce();
+  const addMore = () =>
+    openOnce(() => router.push({ pathname: "/add", params: { vintage: detail.vintageId } }));
   const closeOpen = () => {
     const empty = takeOut.done?.empties === true && undo.state.status !== "done";
     // An Undo that may have gone through: show what the server holds. Once seen and settled, the result is over.

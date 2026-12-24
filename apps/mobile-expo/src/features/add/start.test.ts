@@ -5,7 +5,7 @@ import { withWriteFaults } from "../../api/faults";
 import { fakeCellr } from "../../test/fake-cellr";
 import { checkDetails, EMPTY_DETAILS } from "./details";
 import { createManualAdd } from "./manual";
-import { EMPTY_START, startFromVintage, startFromWish } from "./start";
+import { EMPTY_START, originOfAdd, startFromVintage, startFromWish, startOf } from "./start";
 
 const WINE: WineSummary = {
   id: "wine-fictif",
@@ -52,6 +52,29 @@ describe("where an add by hand begins", () => {
 
   it("otherwise with nothing chosen", () => {
     expect(EMPTY_START).toEqual({ wine: null, details: EMPTY_DETAILS });
+  });
+});
+
+describe("what an add was opened from", () => {
+  const detail = page(2019);
+  const wish = { id: "wish-1", wineId: WINE.id, year: null } as WishlistItem;
+  const held = {
+    wish: (id: string) => (id === "wish-1" ? wish : undefined),
+    vintage: (id: string) => (id === "vintage-1" ? detail : undefined),
+  };
+
+  it("finds the wine's page or the wish, and begins there", () => {
+    expect(originOfAdd({ vintage: "vintage-1" }, held)).toEqual({ kind: "wine", detail });
+    expect(originOfAdd({ wish: "wish-1" }, held)).toEqual({ kind: "wish", wish });
+    expect(startOf({ kind: "wine", detail })).toEqual(startFromVintage(detail));
+  });
+
+  it("says a wine it no longer holds is gone, never an empty add; without one it is a plain add", () => {
+    const nothing = { wish: () => undefined, vintage: () => undefined }; // another household, say
+    expect(originOfAdd({ vintage: "vintage-1" }, nothing)).toEqual({ kind: "gone" });
+    expect(originOfAdd({ wish: "wish-1" }, nothing)).toEqual({ kind: "gone" });
+    expect(originOfAdd({}, nothing)).toEqual({ kind: "plain" });
+    expect(startOf({ kind: "plain" })).toEqual(EMPTY_START);
   });
 });
 

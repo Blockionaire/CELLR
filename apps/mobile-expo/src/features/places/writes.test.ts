@@ -1,3 +1,4 @@
+import type { PlacedBottle } from "@cellr/domain";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../api/client";
 import { SessionEndedError, SignedOutError } from "../../auth/tokens";
@@ -9,6 +10,7 @@ import {
   mayHaveHappened,
   moveFailure,
   placeIsStale,
+  shownAsBottles,
   spotTakenMeanwhile,
 } from "./writes";
 
@@ -152,5 +154,23 @@ describe("a place's change that was refused", () => {
     );
     expect(placeIsStale(offline())).toBe(false);
     expect(placeIsStale(new ApiError("VALIDATION", "", false))).toBe(false);
+  });
+
+  it("gives way to the bottles it is about once those are fetched, and to nothing else", () => {
+    const part = new ApiError(
+      "CONFLICT",
+      "There are still bottles in the part you're removing. Move them first.",
+      false,
+    );
+    const name = new ApiError("CONFLICT", "You already have a place with that name.", false);
+    const place = (row: number) => ({
+      rows: 3,
+      cols: 4,
+      bottles: [{ row, col: 1 } as PlacedBottle],
+    });
+    expect(shownAsBottles(part, { rows: 2 }, place(3))).toBe(true);
+    expect(shownAsBottles(part, { rows: 2 }, place(2))).toBe(false); // moved again meanwhile: the reason stays
+    expect(shownAsBottles(part, { rows: 2 }, undefined)).toBe(false);
+    expect(shownAsBottles(name, { rows: 2 }, place(3))).toBe(false);
   });
 });
