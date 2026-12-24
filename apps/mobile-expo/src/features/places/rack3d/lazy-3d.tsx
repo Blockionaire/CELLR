@@ -3,10 +3,10 @@ import { Loading } from "../../../ui/loading";
 import type { Rack3DProps } from "./rack-3d-view";
 
 /**
- * The 3D view's door. three.js and the GL view are only read when the person first switches a place to 3D: Metro
- * keeps them in the app, but nothing of them runs while the app starts. Anything that goes wrong on the way in, the
- * module that will not load or a drawing that throws, comes out as `onFailed`: the place shows its map again and says
- * so in one sentence (place-screen.tsx).
+ * The 3D view's door. three.js and the GL view are only read when the person first chooses 3D on the Cellar screen:
+ * Metro keeps them in the app, but nothing of them runs while the app starts. Anything that goes wrong on the way in,
+ * the module that will not load or a render that throws, comes out as `onFailed`, as does a frame that throws later
+ * (rack-3d-view.tsx): the Cellar screen shows the list again and says so in one sentence (cellar-screen.tsx).
  */
 const Rack3DView = lazy(() => import("./rack-3d-view"));
 

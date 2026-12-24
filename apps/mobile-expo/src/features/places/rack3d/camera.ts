@@ -273,15 +273,25 @@ export function hitBox(origin: Vec3, dir: Vec3, box: { min: Vec3; max: Vec3 }): 
   return Math.max(0, near);
 }
 
-/** The bottle a tap at (x, y) lands on: the nearest one the ray from the eye goes through; null beside them all. */
-export function pickBottle(
+/** The box a board fills. */
+const boardBox = (b: { at: readonly number[]; size: readonly number[] }) => ({
+  min: [b.at[0]! - b.size[0]! / 2, b.at[1]! - b.size[1]! / 2, b.at[2]! - b.size[2]! / 2] as Vec3,
+  max: [b.at[0]! + b.size[0]! / 2, b.at[1]! + b.size[1]! / 2, b.at[2]! + b.size[2]! / 2] as Vec3,
+});
+
+/**
+ * What a tap at (x, y) lands on first: the nearest bottle the ray from the eye goes through, unless a board of the
+ * furniture is in front of it (a tap on the frame takes nothing out from behind it); with how far along the ray.
+ * The light strip is no obstacle. Null beside them all.
+ */
+export function hitAt(
   scene: RackScene,
   o: Orbit,
   x: number,
   y: number,
   width: number,
   height: number,
-): SceneBottle | null {
+): { bottle: SceneBottle; distance: number } | null {
   const { origin, dir } = rayThrough(o, x, y, width, height);
   let best: SceneBottle | null = null;
   let nearest = Infinity;
@@ -292,5 +302,61 @@ export function pickBottle(
       best = b;
     }
   }
-  return best;
+  if (!best) return null;
+  for (const board of scene.boards) {
+    if (board.material === "glow") continue;
+    const t = hitBox(origin, dir, boardBox(board));
+    if (t !== null && t < nearest) return null;
+  }
+  return { bottle: best, distance: nearest };
+}
+
+/** The bottle a tap at (x, y) lands on (`hitAt`), or null. */
+export function pickBottle(
+  scene: RackScene,
+  o: Orbit,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+): SceneBottle | null {
+  return hitAt(scene, o, x, y, width, height)?.bottle ?? null;
+}
+
+/** A spot smaller than this on the screen (points) is too small to tap one bottle surely: a tap brings it closer. */
+export const MIN_SPOT = 30;
+/** How large a spot is after such a tap. */
+export const CLOSER_SPOT = 52;
+
+/** How large (points) one spot looks at this distance along the view, in a view `height` points tall. */
+export const spotOnScreen = (distance: number, height: number): number =>
+  (rack3d.SLOT * height) / (2 * Math.max(1e-6, distance) * TAN);
+
+/**
+ * What a tap does: take out the bottle it lands on, when its spot is large enough on the screen to be sure which one
+ * was meant; otherwise come closer first, to that bottle, so the next tap can be sure. When the camera is as close as
+ * it may come, the bottle is taken out all the same.
+ */
+export function tapAt(
+  scene: RackScene,
+  o: Orbit,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  l: Limits,
+): { take: SceneBottle } | { closer: Orbit } | null {
+  const hit = hitAt(scene, o, x, y, width, height);
+  if (!hit) return null;
+  const spot = spotOnScreen(hit.distance, height);
+  if (spot >= MIN_SPOT) return { take: hit.bottle };
+  const closer = clampOrbit(
+    {
+      ...o,
+      distance: o.distance * (spot / CLOSER_SPOT),
+      target: [hit.bottle.at[0], hit.bottle.at[1], 0],
+    },
+    l,
+  );
+  return closer.distance < o.distance - 1e-6 ? { closer } : { take: hit.bottle };
 }
