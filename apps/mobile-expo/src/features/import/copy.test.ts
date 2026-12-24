@@ -1,0 +1,111 @@
+import { IMPORT_WARNINGS, type ImportReport } from "@cellr/domain";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { createTranslator, type IntlError } from "use-intl/core";
+import { describe, expect, it } from "vitest";
+import { ApiError } from "../../api/client";
+import { SignedOutError } from "../../auth/tokens";
+import { catalog } from "../../i18n/catalog";
+import { LOCALES, type Locale } from "../../i18n/locale";
+import type { Translate } from "../places/copy";
+import {
+  cautionLines,
+  importErrorText,
+  lookText,
+  problemText,
+  skippedTexts,
+  warningTexts,
+} from "./copy";
+
+/** The real catalogue, failing on any missing or broken message, as the phone would show it. */
+function translator(locale: Locale): Translate {
+  return createTranslator({
+    locale,
+    messages: catalog[locale],
+    onError: (error: IntlError) => {
+      throw error;
+    },
+  }) as unknown as Translate;
+}
+const en = translator("en");
+const nl = translator("nl");
+
+describe("what the import says", () => {
+  it.each(LOCALES)("words every problem, look and caution (%s)", (locale) => {
+    const t = translator(locale);
+    for (const problem of [
+      "notJson",
+      "notWijnkelder",
+      "tooBig",
+      "fileTooBig",
+      "unreadable",
+    ] as const)
+      expect(problemText(t, { kind: "file", problem }, locale)).toBeTruthy();
+    for (const kind of ["changed", "underWay", "nothingArrived"] as const)
+      expect(problemText(t, { kind }, locale)).toBeTruthy();
+    for (const kind of ["wait", "cannotTell"] as const)
+      expect(lookText(t, { kind }, locale)).toBeTruthy();
+    for (const state of ["sent", "done"] as const)
+      expect(
+        cautionLines(t, { already: 2, of: 5, earlier: { at: 0, state } }, locale),
+      ).toHaveLength(2);
+  });
+
+  it("counts what is here already, one and more", () => {
+    expect(cautionLines(en, { already: 1, of: 5, earlier: null }, "en")).toEqual([
+      "1 bottle out of the 5 bottles in this file is already in your cellar.",
+    ]);
+    expect(cautionLines(nl, { already: 5, of: 5, earlier: null }, "nl")).toEqual([
+      "5 flessen van de 5 flessen in dit bestand staan al in je kelder.",
+    ]);
+    expect(lookText(en, { kind: "partly", got: 3, of: 5 }, "en")).toContain("3 of the 5 bottles");
+  });
+
+  it("a limit says when it can be tried again, when the server says so", () => {
+    const limited = (seconds: number | null) =>
+      new ApiError("RATE_LIMITED", "", false, seconds, 429);
+    const now = new Date(2026, 0, 1, 12, 0).getTime();
+    expect(importErrorText(nl, limited(1_800), { locale: "nl", now })).toContain("12:30");
+    expect(importErrorText(en, limited(null), { locale: "en" })).toContain("in a while");
+  });
+
+  it("offline is the app's network sentence, and an ended session says nothing", () => {
+    const failed = { kind: "failed", error: new ApiError("NETWORK", "", true) } as const;
+    expect(problemText(en, failed, "en")).toBe(catalog.en.errors.network);
+    expect(problemText(en, { kind: "failed", error: new SignedOutError() }, "en")).toBeNull();
+  });
+
+  it.each(LOCALES)("words every warning and everything left out (%s)", (locale) => {
+    const report = {
+      warnings: IMPORT_WARNINGS.map((code) => ({ code, count: 2, example: "Fictief" })),
+      skipped: (["bottle", "note", "history"] as const).flatMap((what) =>
+        (["no-name", "unknown-bottle", "no-content"] as const).map((reason) => ({
+          what,
+          reason,
+          example: "Fictief",
+        })),
+      ),
+    } as unknown as ImportReport;
+    expect(warningTexts(translator(locale), report)).toHaveLength(IMPORT_WARNINGS.length);
+    expect(skippedTexts(translator(locale), report)).toHaveLength(9);
+  });
+
+  it("every key the screen uses exists in both languages", () => {
+    const source = readFileSync(join(__dirname, "import-screen.tsx"), "utf8");
+    const keys = [...source.matchAll(/\bt\(\s*"([^"]+)"/g)].map((m) => m[1]!);
+    const steps = ["stepOpen", "stepSave", "stepFiles", "stepChoose"];
+    expect(keys.length).toBeGreaterThan(30);
+    const values = {
+      file: "f",
+      count: 2,
+      max: 5,
+      household: "H",
+      bottles: 2,
+      opened: 1,
+      tastings: 0,
+    };
+    for (const locale of LOCALES)
+      for (const key of [...keys, ...steps.map((step) => `mobile.import.${step}`)])
+        expect(() => translator(locale)(key, values), `${locale}: ${key}`).not.toThrow();
+  });
+});

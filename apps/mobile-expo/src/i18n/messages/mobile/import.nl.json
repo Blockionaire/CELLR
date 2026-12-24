@@ -1,0 +1,45 @@
+{
+  "stepOpen": "Open de Wijnkelder-app vanaf je beginscherm, zoals je altijd doet. In een browser zie je een andere, lege kelder.",
+  "stepSave": "Ga naar Instellingen, dan Back-up, en tik op “Back-up opslaan”.",
+  "stepFiles": "Je iPhone laat het bestand zien. Tik op de deelknop of op “Open in…”, en kies “Bewaar in Bestanden”. Kom je daarna niet terug in de app, sluit hem dan en open hem opnieuw.",
+  "stepChoose": "Kies hieronder het bestand. Eerst lezen we het alleen en laten we zien wat er over zou komen.",
+  "keepOld": "Bewaar de Wijnkelder-app tot je kelder hier staat: verwijder je hem, dan verdwijnt ook de kelder die erin zit.",
+  "notOver": "Etiketfoto's, je verlanglijst, en je eigen drinkdata en fleswaardes komen niet mee.",
+  "notOverTitle": "Blijft achter",
+  "chooseHint": "Opent de bestanden op je iPhone. Er wordt nog niets toegevoegd.",
+  "into": "Alles gaat naar {household}.",
+  "confirmHint": "Voegt alles toe aan {household}",
+  "sending": "Je kelder wordt overgehaald. Dat kan een minuut duren; houd {app} open.",
+  "readOnly": "Je kunt de kelder van dit huishouden bekijken, maar er niets aan toevoegen. Vraag het de eigenaar, of kies een ander huishouden in Profiel.",
+  "unreadable": "Dat bestand ging niet open. Kijk in de app Bestanden of het er staat en gedownload is, en kies het opnieuw.",
+  "fileTooBig": "Dat bestand is te groot om op deze iPhone te lezen. Op een computer kan de website van {app} het overhalen.",
+  "changed": "Je kelder veranderde terwijl je dit las, dus er is niets verstuurd. Kijk wat er nu staat.",
+  "underWay": "Een eerdere poging is misschien nog onderweg. Wacht een minuut en probeer het dan opnieuw.",
+  "nothingArrived": "We hebben gekeken: er was niets overgekomen. Je kunt het opnieuw proberen.",
+  "tastingsSkipped": "Je beoordelingen en notities konden deze keer niet bewaard worden. Al het andere is overgekomen.",
+  "limit": {
+    "until": "Dit is het maximum aantal pogingen voor nu. Na {time} kun je weer een kelder overhalen.",
+    "later": "Dit is het maximum aantal pogingen voor nu. Over een tijdje kun je weer een kelder overhalen."
+  },
+  "caution": {
+    "title": "Dit staat hier misschien al",
+    "done": "Je hebt ditzelfde bestand overgehaald op {date}.",
+    "sent": "Je begon ditzelfde bestand over te halen op {date}, en we hebben nooit gehoord of het gelukt is.",
+    "already": "{already, plural, one {# fles} other {# flessen}} van de {count, plural, one {# fles} other {# flessen}} in dit bestand {already, plural, one {staat} other {staan}} al in je kelder.",
+    "twice": "Er wordt niets vervangen: wat hier al staat, staat er dan twee keer.",
+    "accept": "Voeg toch alles toe"
+  },
+  "unsure": {
+    "title": "We kregen geen antwoord",
+    "body": "Je kelder is misschien toch overgekomen. Haal hem nog niet opnieuw over: kijk eerst.",
+    "check": "Kijk in mijn kelder",
+    "checking": "Kijken in je kelder…"
+  },
+  "look": {
+    "wait": "Nog niet alles staat er, maar het is misschien nog onderweg. Kijk over een minuut opnieuw.",
+    "partly": "{got} van de {count} flessen zijn overgekomen. Haal je het bestand opnieuw over, dan staan die er twee keer. Kijk eerst in je kelder, en laat het ons weten met Feedback geven in Profiel als je hulp nodig hebt.",
+    "cannotTell": "In dit bestand staan geen flessen in de kelder, alleen geopende, dus we kunnen het niet zien. Kijk bij Geschiedenis: staan ze daar, dan is het gelukt."
+  },
+  "found": "Het antwoord raakte onderweg kwijt, maar je kelder staat hier: {count, plural, one {# fles is} other {alle # flessen zijn}} overgekomen. Kijk bij Geschiedenis of je geopende flessen en beoordelingen ook mee zijn.",
+  "openHistory": "Open Geschiedenis"
+}

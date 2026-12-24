@@ -16,7 +16,7 @@ const RACK: readonly { type: WineType; lift: boolean }[] = [
 /**
  * An invitation, never "No records" (the web's EmptyState, apps/web/src/ui/empty-state.tsx): a little rack of three
  * bottles that rise into place (still under Reduce Motion), a title, one line, and one clear next step: the
- * `action`, a primary Button, with at most a quiet second way beside it. `illustration={false}` for an empty result
+ * `action`, a primary Button, with at most quiet other ways under it. `illustration={false}` for an empty result
  * inside a list (no match for a search).
  */
 export function EmptyState({
@@ -27,7 +27,7 @@ export function EmptyState({
 }: {
   title: string;
   body?: string;
-  /** The next step: one primary Button, and at most one secondary or quiet one after it. */
+  /** The next step: one primary Button, and secondary or quiet ones after it. */
   action?: ReactNode;
   illustration?: boolean;
 }) {

@@ -15,7 +15,8 @@ import type { PhotoFiles } from "./flow";
  * (device/photo-file-system.ts). A launch whose last wipe did not finish runs it again (auth/cleanup-record.ts).
  *
  * The one file "Download my data" makes (features/account/export.ts) is registered here too, and its folder is
- * swept with the others, on a wipe and at every start.
+ * swept with the others, on a wipe and at every start. So is the app's copy of a backup of the old Wijnkelder app while
+ * it is read (features/import/backup.ts).
  *
  * AND AT EVERY START (`sweep`, called by runtime.ts once everything is wired, before the first screen): the photo
  * files a killed app left behind are deleted. The list is taken at once, before anything of this launch can take a

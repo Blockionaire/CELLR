@@ -233,9 +233,13 @@ function Profile({ scope }: { scope: AccountScope }) {
   );
 }
 
-/** "Download my data": one readable file through the iOS share sheet (export.ts). */
+/**
+ * Bringing the old Wijnkelder app's cellar over (features/import), and "Download my data": one readable file through the
+ * iOS share sheet (export.ts).
+ */
 function YourData({ scope }: { scope: AccountScope }) {
   const t = useText();
+  const router = useRouter();
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -269,6 +273,12 @@ function YourData({ scope }: { scope: AccountScope }) {
   };
   return (
     <Section variant="group" title={t("profile.dataSection")}>
+      <ListRow
+        icon="square.and.arrow.down"
+        onPress={() => router.push("/import")}
+        subtitle={t("profile.importBody")}
+        title={t("profile.importLink")}
+      />
       <Text tone="ink2">{t("profile.exportBody")}</Text>
       <Button
         accessibilityHint={t("mobile.profile.exportHint")}

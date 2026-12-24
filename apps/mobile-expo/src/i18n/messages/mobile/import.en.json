@@ -1,0 +1,45 @@
+{
+  "stepOpen": "Open the Wijnkelder app from your Home Screen, the way you always do. In a browser you would see another, empty cellar.",
+  "stepSave": "Go to Instellingen, then Back-up, and tap “Back-up opslaan”.",
+  "stepFiles": "Your iPhone shows the file. Tap the share button or “Open in…”, and choose “Save to Files”. If you can't get back to the app after that, close it and open it again.",
+  "stepChoose": "Choose the file below. First we only read it, and show you what would come over.",
+  "keepOld": "Keep the Wijnkelder app until your cellar is here: deleting it also deletes the cellar in it.",
+  "notOver": "Label photos, your wishlist, and your own drinking dates and bottle values don't come over.",
+  "notOverTitle": "Stays behind",
+  "chooseHint": "Opens your iPhone's files. Nothing is added yet.",
+  "into": "Everything goes into {household}.",
+  "confirmHint": "Adds it all to {household}",
+  "sending": "Bringing your cellar over. This can take a minute; keep {app} open.",
+  "readOnly": "You can look in this household's cellar, but not add to it. Ask its owner, or choose another household in Profile.",
+  "unreadable": "That file didn't open. Check in the Files app that it is there and downloaded, and choose it again.",
+  "fileTooBig": "That file is too large to read on this iPhone. On a computer, the {app} website can bring it over.",
+  "changed": "Your cellar changed while you were reading this, so nothing was sent. Look at what is there now.",
+  "underWay": "An earlier try may still be on its way. Wait a minute, then try again.",
+  "nothingArrived": "We looked: nothing had come over. You can try again.",
+  "tastingsSkipped": "Your ratings and notes could not be kept this time. Everything else came over.",
+  "limit": {
+    "until": "That's the most tries for now. You can bring a cellar over again after {time}.",
+    "later": "That's the most tries for now. You can bring a cellar over again in a while."
+  },
+  "caution": {
+    "title": "This may be here already",
+    "done": "You brought this same file over on {date}.",
+    "sent": "You started to bring this same file over on {date}, and we never heard whether it worked.",
+    "already": "{already, plural, one {# bottle} other {# bottles}} out of the {count, plural, one {# bottle} other {# bottles}} in this file {already, plural, one {is} other {are}} already in your cellar.",
+    "twice": "Nothing is replaced: whatever is here already would be here twice.",
+    "accept": "Add everything anyway"
+  },
+  "unsure": {
+    "title": "We didn't hear back",
+    "body": "Your cellar may have come over all the same. Don't bring it over again yet: look first.",
+    "check": "Look in my cellar",
+    "checking": "Looking in your cellar…"
+  },
+  "look": {
+    "wait": "It isn't all there yet, but it may still be on its way. Look again in a minute.",
+    "partly": "{got} of the {count} bottles came over. Bringing the file over again would add those twice. Look in your cellar first, and tell us with Share feedback in Profile if you need help.",
+    "cannotTell": "This file has no bottles in the cellar, only opened ones, so we can't tell. Look in History: if they are there, it worked."
+  },
+  "found": "The answer got lost on the way, but your cellar is here: {count, plural, one {# bottle} other {all # bottles}} came over. Look in History to see that your opened bottles and ratings came along.",
+  "openHistory": "Open History"
+}
