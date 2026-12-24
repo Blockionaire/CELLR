@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { friendsApp, ME } from "../../test/friends-app";
 import { newSubmission, sendToEach, underWay, type Submission } from "./recommend-send";
 
-const WINE = { vintageId: "v1", note: "Try this" };
+const WINE = { vintageId: "v1", note: "Try this", householdId: "house-a", stillHere: () => true };
 const ALL = ["ben", "cas", "dee"];
 
 function setup() {

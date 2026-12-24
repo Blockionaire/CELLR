@@ -471,6 +471,8 @@ function Loaded({
           </View>
           <RecommendButton
             key={detail.vintageId}
+            householdId={context.householdId}
+            recommendings={context.runtime.recommendings}
             scope={{ api: context.runtime.api, userId: context.userId }}
             vintageId={detail.vintageId}
             wine={`${name} ${vintage}`}

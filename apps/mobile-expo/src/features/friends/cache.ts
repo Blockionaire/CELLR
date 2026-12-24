@@ -218,6 +218,26 @@ export async function readFriend(
 }
 
 /**
+ * THE VISITS TO A FRIEND'S PAGE. An answer counts for the visit its request began in, and the app going to the
+ * background ends a visit. So reads on their way are cancelled then, and once more on the way back, which also takes
+ * one that began in between. The mark returned is when the answer still here had come (0: none): model.ts,
+ * `readThisVisit`, shows nothing with that mark.
+ */
+export function leaveVisit(client: QueryClient, userId: string, friendId: string): number {
+  const queryKey = friendKey(userId, friendId);
+  void client.cancelQueries({ queryKey, exact: true });
+  return client.getQueryState(queryKey)?.dataUpdatedAt ?? 0;
+}
+
+/** Back in the app: a new visit, with a read of its own as long as a screen shows the page. */
+export function startVisit(client: QueryClient, userId: string, friendId: string): number {
+  const queryKey = friendKey(userId, friendId);
+  const cancelled = client.cancelQueries({ queryKey, exact: true });
+  void cancelled.then(() => client.refetchQueries({ queryKey, exact: true, type: "active" }));
+  return client.getQueryState(queryKey)?.dataUpdatedAt ?? 0;
+}
+
+/**
  * How a friend's page is asked for: again every time it opens, and nothing is kept once it closed. The screen uses
  * this (hooks.ts), and cache.test.ts runs it.
  */

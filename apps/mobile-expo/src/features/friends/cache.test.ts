@@ -10,8 +10,10 @@ import {
   AFTER_REMOVAL,
   blockAndEvict,
   friendQuery,
+  leaveVisit,
   refreshFriends,
   removeAndEvict,
+  startVisit,
   unblockAndForget,
 } from "./cache";
 import { readThisVisit } from "./model";
@@ -62,13 +64,18 @@ async function world() {
   const visit = () => {
     vi.setSystemTime(Date.now() + 1000);
     const options = friendQuery(api, client, ME, FAY);
-    const before = client.getQueryState(options.queryKey)?.dataUpdatedAt ?? 0;
+    let before = client.getQueryState(options.queryKey)?.dataUpdatedAt ?? 0;
     const observer = new QueryObserver(client, options);
     const close = observer.subscribe(() => undefined);
     return {
       close,
       result: () => observer.getCurrentResult(),
       view: () => readThisVisit(observer.getCurrentResult(), before),
+      background: () => void (before = leaveVisit(client, ME, FAY)),
+      foreground: () => {
+        vi.setSystemTime(Date.now() + 1000);
+        before = startVisit(client, ME, FAY);
+      },
     };
   };
   const held = () =>
@@ -111,6 +118,72 @@ describe("opening a friend's page", () => {
     await settle();
     expect(second.view()).toMatchObject({ access: { ratings: false }, ratings: null });
     expect(first.view()?.ratings).toBeNull();
+  });
+
+  /** The next read's answer is made now and arrives when it is let through. */
+  const slowRead = (app: Awaited<ReturnType<typeof world>>) => {
+    const answer = app.network.getMockImplementation()!;
+    let arrive = () => undefined as void;
+    const waiting = new Promise<void>((resolve) => (arrive = resolve));
+    app.network.mockImplementationOnce(async (input, init) => {
+      const response = await answer(input, init);
+      await waiting;
+      return response;
+    });
+    return async () => {
+      vi.setSystemTime(Date.now() + 1000);
+      arrive();
+      await settle();
+    };
+  };
+
+  it("a read begun before the app went away does not count when it answers there or after", async () => {
+    for (const when of ["away", "back"] as const) {
+      const app = await world();
+      const page = app.visit();
+      await settle();
+      const arrive = slowRead(app);
+      void page.result().refetch();
+      await settle();
+      page.background();
+      if (when === "away") await arrive();
+      app.friends.shares(FAY, { ratings: "none" });
+      app.offline(); // the read of the new visit fails
+      page.foreground();
+      expect(page.view()).toBeUndefined();
+      await settle();
+      if (when === "back") await arrive();
+      expect(page.result().error).toMatchObject({ code: "NETWORK" });
+      expect(page.view()).toBeUndefined();
+      app.online();
+      vi.setSystemTime(Date.now() + 1000);
+      void page.result().refetch();
+      await settle();
+      expect(page.view()).toMatchObject({ ratings: null });
+    }
+  });
+
+  it("nor does the page's first read, nor one begun in the background: coming back asks again", async () => {
+    const app = await world();
+    const first = slowRead(app);
+    const page = app.visit();
+    await settle();
+    page.background();
+    await first();
+    expect(page.view()).toBeUndefined();
+    const second = slowRead(app);
+    void page.result().refetch(); // the connection came back while the app was away
+    await settle();
+    await second();
+    app.offline();
+    page.foreground();
+    await settle();
+    expect(page.view()).toBeUndefined();
+    app.online();
+    page.background();
+    page.foreground();
+    await settle();
+    expect(page.view()?.ratings).toHaveLength(1);
   });
 
   it("keeps nothing once the page is closed", async () => {

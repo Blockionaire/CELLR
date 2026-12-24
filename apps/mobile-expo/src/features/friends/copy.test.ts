@@ -98,7 +98,7 @@ describe("who has a recommendation, and a sharing setting in words", () => {
       "whether it reached Ann and @ben:",
     );
     expect(nl("mobile.friends.recommendAgain", { names: namesOf(nl, friends) })).toContain(
-      "aangekomen bij Ann en @ben.",
+      "versturen naar Ann en @ben",
     );
     expect(namesOf(en, [])).toBe("");
   });
