@@ -36,20 +36,27 @@ test("signed out, / is the welcome page: what CELLR is, and the way in", async (
 });
 
 for (const scheme of ["light", "dark"] as const)
-  test(`it passes the accessibility rules, also on a narrow phone (${scheme})`, async ({
-    page,
-  }) => {
-    await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
-    await page.goto("/");
-    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-    expect(await audit(page)).toEqual([]);
-    await page.setViewportSize({ width: 320, height: 568 });
-    const overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-    );
-    expect(overflow).toBeLessThanOrEqual(0);
-    await page.screenshot({ path: shot(`welcome-320-${scheme}`), fullPage: true });
-  });
+  for (const lang of ["en", "nl"] as const)
+    test(`it passes the accessibility rules and fits a narrow phone (${lang}, ${scheme})`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
+      await page.goto(`/?lang=${lang}`);
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      expect(await audit(page)).toEqual([]);
+      await page.screenshot({ path: shot(`welcome-${lang}-${scheme}`), fullPage: true });
+      await page.setViewportSize({ width: 320, height: 568 });
+      const { overflow, cutOff } = await page.evaluate(() => ({
+        overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        // words that end in dots because they do not fit
+        cutOff: [...document.querySelectorAll<HTMLElement>(".truncate")]
+          .filter((el) => el.scrollWidth > el.clientWidth)
+          .map((el) => el.textContent),
+      }));
+      expect(overflow).toBeLessThanOrEqual(0);
+      expect(cutOff).toEqual([]);
+      await page.screenshot({ path: shot(`welcome-320-${lang}-${scheme}`), fullPage: true });
+    });
 
 test("the language is the browser's, or the one asked for", async ({ page, browser }) => {
   const dutch = await browser.newContext({ locale: "nl-NL" });
