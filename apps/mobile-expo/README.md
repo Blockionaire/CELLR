@@ -1329,6 +1329,13 @@ code under Profile. Do it once in English and once in Dutch, once in light and o
 7. **VoiceOver and text size.** With VoiceOver on, the tick box reads its state, the choice reads "Start one,
    selected"; at the largest text size nothing is cut off and every button can be hit.
 8. **Nothing left behind.** Sign out, sign in as B: Home shows only B's household; nothing of A's or N's.
+9. **How Home moves.** With at least two wines ready to drink: **Something else** a few times, also quickly: the words
+   slide in, the bottle comes down on its foot with a light tap in the hand, the shadow gathers, and the two buttons do
+   not move. A bottle picture is there at once, not first the drawn bottle. Scroll slowly down and up, and pull down:
+   the bottle leans a little and stands straight again at the top. Open a wine and come back: the bottle does not fade
+   in again. Flick "Time to open" and "Recently added": each comes to rest with a bottle in line with the page, and the
+   last one can be seen whole. Tap the bottle itself: its page opens. Then with Reduce Motion on: nothing slides, falls
+   or leans. With VoiceOver on, **Something else** says the new wine's name, and the bottle is not a stop of its own.
 
 ### Device test: Adding a bottle (WP5)
 
