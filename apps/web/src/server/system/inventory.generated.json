@@ -589,6 +589,7 @@
     "class-variance-authority",
     "clsx",
     "expo",
+    "expo-blur",
     "expo-constants",
     "expo-crypto",
     "expo-file-system",

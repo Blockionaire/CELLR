@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AccessibilityInfo, Animated, Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { GlassFill } from "./glass";
 import { Icon } from "./icon";
 import { useDurations, useReducedMotion } from "./motion";
 import { BannerRun, type BannerHost, type Said } from "./said";
@@ -62,6 +63,8 @@ export function SavedBanner({ said, onGone }: { said: Said | null; onGone: () =>
     <View pointerEvents="box-none" style={[styles.place, { bottom: insets.bottom + space.lg }]}>
       <Animated.View style={{ opacity: shown, transform: slide }}>
         <Pressable accessibilityRole="text" onPress={() => run.hide()} style={styles.banner}>
+          {/* frosted, as the web's toast: what scrolls behind it softens (solid under Reduce Transparency) */}
+          <GlassFill radius={radii.pill} tone="raised" />
           <Icon color="readyInk" name="checkmark.circle.fill" size={18} weight="medium" />
           <Text style={styles.words} variant="small" weight="medium">
             {said.text}
@@ -131,7 +134,6 @@ const useStyles = makeStyles(({ colors }) => ({
     paddingHorizontal: space.lg,
     paddingVertical: space.sm + space.xxs,
     borderRadius: radii.pill,
-    backgroundColor: colors.raised,
     borderWidth: 1,
     borderColor: colors.hairline,
     boxShadow: "0 6px 18px rgba(0, 0, 0, 0.12)",
