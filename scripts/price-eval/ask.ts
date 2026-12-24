@@ -41,9 +41,13 @@ export function reservationFor(env: AiEnv, phase: Phase, w: EvalWine): number {
   });
 }
 
-export type Ended = "done" | "ceiling" | "over its reservation" | "failures";
+export type Ended =
+  "done" | "ceiling" | "over its reservation" | "failures" | "the first call failed";
 
-/** These say something about the question; a refused key or a busy provider does not, and that wine is asked again. */
+/**
+ * These are the wine's result, like an answer: it is not asked a second time. A refused key, a busy provider or a lost
+ * connection gave no result at all; that wine can still be asked, and until then counts as nothing found.
+ */
 const SAVED_FAILURES = new Set(["timeout", "invalid", "refused"]);
 
 /** Asks one wine after another, each at most once, until they are done or the money is. */
@@ -58,26 +62,30 @@ export async function ask(options: {
   say: (line: string) => void;
   /** What the last raw answer said (./trace.ts). */
   trace?: () => Trace | null;
+  /** The HTTP status of the last answer, null when none came. */
+  httpStatus?: () => number | null;
   now?: () => Date;
 }): Promise<Ended> {
   const { env, provider, phase, wines, ledger, has, save, say } = options;
-  const { now = () => new Date(), trace = () => null } = options;
+  const { now = () => new Date(), trace = () => null, httpStatus = () => null } = options;
   let failures = 0;
+  let calls = 0;
   for (const w of wines) {
     if (has(phase, w.id)) continue;
     const held = ledger.reserve(`${phase} ${w.id}`, reservationFor(env, phase, w));
     if (!held) return "ceiling";
     const result = await provider.generateObject(requestFor(phase, w));
+    calls += 1;
     const costMicro = costOf(result.usage).usdMicro;
     const within = held.settle(costMicro);
     failures = result.ok ? 0 : failures + 1;
     const seen = trace();
-    // the app fails an answer without a completed search too
+    // the app fails an answer without a completed search, or without a page from one, too
     const failed = !result.ok
       ? [result.kind, seen?.incomplete].filter(Boolean).join(", ")
-      : result.consulted
+      : result.consulted?.length
         ? null
-        : "no completed search";
+        : "no search with a page";
     if (result.ok || SAVED_FAILURES.has(result.kind))
       save({
         id: w.id,
@@ -96,6 +104,11 @@ export async function ask(options: {
       `${w.id}: ${failed === null ? "answered" : `failed (${failed})`} in ${seconds} s; $${(ledger.spent() / 1e6).toFixed(3)} so far`,
     );
     if (!within) return "over its reservation";
+    // a refused key or request looks like this, and the next call would only be refused as well
+    if (calls === 1 && !result.ok) {
+      say(`The first call failed: HTTP ${httpStatus() ?? "no answer"}. Nothing more is sent.`);
+      return "the first call failed";
+    }
     if (failures === FAILURES_IN_A_ROW) return "failures";
   }
   return "done";

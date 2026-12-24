@@ -194,7 +194,10 @@ describe("asking with a web search first", () => {
         {
           type: "web_search_call",
           status: "completed",
-          action: { sources: [{ type: "url", url: "https://shop.example/a" }, { type: "url" }] },
+          action: {
+            type: "search",
+            sources: [{ type: "url", url: "https://shop.example/a" }, { type: "url" }],
+          },
         },
         {
           type: "message",
@@ -357,7 +360,7 @@ describe("gpt-6-luna for scans and valuations", () => {
         {
           type: "web_search_call",
           status: "completed",
-          action: { sources: [{ url: "https://shop.example/margaux" }] },
+          action: { type: "search", sources: [{ url: "https://shop.example/margaux" }] },
         },
         { type: "message", content: [{ type: "output_text", text: '{"producer":"X"}' }] },
       ]),
@@ -463,13 +466,15 @@ describe("gpt-6-luna for scans and valuations", () => {
       );
       return createOpenAiProvider(luna, fetcher).generateObject(valuation);
     };
-    const search = (status: string) => ({
+    const search = (status: string, type = "search") => ({
       type: "web_search_call",
       status,
-      action: { type: "search", sources: [] },
+      action: { type, sources: [] },
     });
     expect(await answered([])).not.toHaveProperty("consulted");
     expect(await answered([search("failed")])).not.toHaveProperty("consulted");
+    for (const type of ["open_page", "find_in_page"])
+      expect(await answered([search("completed", type)])).not.toHaveProperty("consulted");
     expect(await answered([search("completed")])).toMatchObject({ consulted: [] });
   });
 
@@ -498,7 +503,7 @@ describe("gpt-6-luna for scans and valuations", () => {
     expect(logged).toMatchObject({ cut: "max_output_tokens" });
   });
 
-  it("searches as from the country it is given, or from none, not the provider's own default", async () => {
+  it("searches as from the country it is given; without one no place is sent", async () => {
     const located = async (searchCountry: string | null) => {
       const { fetcher, calls } = fakeFetch(searched([]));
       await createOpenAiProvider(luna, fetcher).generateObject({ ...valuation, searchCountry });
@@ -507,9 +512,7 @@ describe("gpt-6-luna for scans and valuations", () => {
     expect(await located("NL")).toEqual([
       { type: "web_search", user_location: { type: "approximate", country: "NL" } },
     ]);
-    expect(await located(null)).toEqual([
-      { type: "web_search", user_location: { type: "approximate" } },
-    ]);
+    expect(await located(null)).toEqual([{ type: "web_search" }]);
   });
 
   it("a bounded research call caps the searches it may run", async () => {

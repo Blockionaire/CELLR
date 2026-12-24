@@ -1,30 +1,45 @@
 /**
- * How often the price look-up finds a sourced price: 30 well-known wines, asked once. See README.md.
+ * How often the price look-up finds a sourced price: 30 well-known wines, asked once per prompt. See README.md.
  *
  *   pnpm price:eval                                  what it would ask and cost; sends nothing
- *   pnpm price:eval replay                           saved answers through the old and the new check; sends nothing
- *   pnpm price:eval ask --phase old|new --owner-approved --max-usd 2 --key-file <file>       PAID
+ *   pnpm price:eval replay                           saved answers through the checks, and PASS or FAIL; sends nothing
+ *   pnpm price:eval ask --phase new|old --owner-approved --max-usd 1.9 --key-file <file>       PAID
  *
  * The paid step talks to OpenAI and to nothing else: no database, no Vercel, no server of CELLR's.
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { createEvaluationOpenAiProvider } from "@/server/ai/evaluation";
 import { getAiEnv } from "@/server/env";
 import { ask, reservationFor, type Saved } from "./ask";
 import { APPROVED_USD_MICRO, openLedger } from "./ledger";
-import { permission } from "./permission";
-import { asReleased, compare, hardest, report } from "./report";
+import { takeLock } from "./lock";
+import { isInside, permission } from "./permission";
+import { readReference } from "./reference";
+import { compare, report, verdict } from "./report";
+import { APP_DEFAULTS as env, shellDiffers } from "./settings";
 import { tracing } from "./trace";
 import type { Phase } from "./versions";
-import { WINES } from "./wines";
+import { IN_ORDER } from "./wines";
 
 /** Ignored by Git. One fixed place, so that no run can start a ledger of its own. */
 const DATA = path.resolve(import.meta.dirname, "../../eval/price");
 const ANSWERS = path.join(DATA, "answers");
 const LEDGER = path.join(DATA, "ledger.jsonl");
-const NEW_WINES = 15;
+/** The reference prices, kept here (./reference.ts). */
+const PRICES = path.join(DATA, "reference.json");
+const LOCK = path.join(DATA, "running.lock");
+/** The addresses found to be about another wine or vintage, as a JSON list; `[]` when someone looked and found none. */
+const WRONG_PAGES = path.join(DATA, "wrong-pages.json");
 
 const fileOf = (phase: Phase, id: string) => path.join(ANSWERS, `${phase}--${id}.json`);
 const savedOf = (phase: Phase): Saved[] =>
@@ -43,36 +58,37 @@ const { values: args, positionals } = parseArgs({
   },
   allowPositionals: true,
 });
-// The shell's own key is never used: only the one in the file that is named on purpose.
-const env = { ...getAiEnv(), apiKey: null };
 const command = positionals[0] ?? "plan";
 
 if (command === "plan") {
-  const most = (phase: Phase, wines = WINES) =>
-    wines.reduce((sum, w) => sum + reservationFor(env, phase, w), 0) / 1e6;
-  for (const w of WINES) console.log(`${w.group}: ${w.producer} ${w.wine} ${w.year ?? "NV"}`);
+  const most = (phase: Phase) =>
+    IN_ORDER.reduce((sum, w) => sum + reservationFor(env, phase, w), 0) / 1e6;
+  for (const w of IN_ORDER)
+    console.log(`${w.id} (${w.group}): ${w.producer} ${w.wine} ${w.year ?? "NV"}`);
   console.log(
-    `\nModel ${env.chatModel}. Held at most: $${most("old").toFixed(2)} for the old prompt on ${WINES.length} wines and ` +
-      `$${most("new", WINES.slice(0, NEW_WINES)).toFixed(2)} for the new one on ${NEW_WINES}; ` +
-      `it stops at $${(APPROVED_USD_MICRO / 1e6).toFixed(2)} for all runs together, failed calls included. ` +
+    `\nModel ${env.chatModel}. Held at most: $${most("new").toFixed(2)} for the new prompt on all ${IN_ORDER.length} wines, asked first; ` +
+      `then the old one on as many as the rest pays for ($${most("old").toFixed(2)} for all). ` +
+      `It stops at $${(APPROVED_USD_MICRO / 1e6).toFixed(2)} for all runs together, failed calls included. ` +
       `Spent so far: $${(openLedger(LEDGER, APPROVED_USD_MICRO).spent() / 1e6).toFixed(3)}. Nothing was sent.`,
   );
 } else if (command === "replay") {
-  const reference = path.join(DATA, "reference.json");
-  const prices = existsSync(reference)
-    ? (JSON.parse(readFileSync(reference, "utf8")) as Record<string, number>)
-    : {};
+  const byHand = (file: string): unknown =>
+    existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : null;
+  const prices = readReference(byHand(PRICES) ?? {});
+  const wrong = byHand(WRONG_PAGES) as string[] | null;
   const [old, fresh] = [savedOf("old"), savedOf("new")];
   const text = [
-    report("Before: old prompt, old check", old, "old", prices),
-    report("Only the check changed: old prompt, new check", old, "new", prices),
-    report("New prompt, new check, on the hardest wines", fresh, "new", prices),
-    report(
-      "PASS MARK: every wine as the new version shows it",
-      asReleased(old, fresh),
-      "new",
+    verdict(
+      fresh,
       prices,
+      wrong,
+      existsSync(PRICES)
+        ? createHash("sha256").update(readFileSync(PRICES)).digest("hex")
+        : undefined,
     ),
+    report("New prompt, new check: every wine", fresh, "new", prices),
+    report("To compare: old prompt, old check", old, "old", prices),
+    report("To compare: old prompt, new check", old, "new", prices),
     compare(old, fresh),
   ].join("\n");
   if (existsSync(DATA)) writeFileSync(path.join(DATA, "report.md"), text);
@@ -82,36 +98,47 @@ if (command === "plan") {
     phase: args.phase,
     ownerApproved: args["owner-approved"],
     maxUsd: args["max-usd"],
+    shellDiffers: shellDiffers(getAiEnv()),
+    keyInRepository:
+      args["key-file"] !== undefined &&
+      isInside(path.resolve(import.meta.dirname, "../.."), realpathSync(args["key-file"])),
+    // the shell's own key is never used: only the one in the file that is named on purpose
     key: args["key-file"] ? readFileSync(args["key-file"], "utf8") : null,
   });
   if (!allowed.ok) {
     console.error(`Nothing was sent. ${allowed.why}`);
     process.exit(1);
   }
-  const old = savedOf("old");
-  if (allowed.phase === "new" && old.length === 0) {
+  const missing = IN_ORDER.length - savedOf("new").length;
+  if (allowed.phase === "old" && missing > 0) {
     console.error(
-      "Nothing was sent. The old prompt goes first: it decides which wines are the hardest.",
+      `Nothing was sent. The new prompt goes first, on every wine: ${missing} still to ask.`,
     );
     process.exit(1);
   }
   mkdirSync(ANSWERS, { recursive: true });
-  const ledger = openLedger(LEDGER, allowed.maxMicro);
-  const traced = tracing(fetch);
-  const ended = await ask({
-    env,
-    provider: createEvaluationOpenAiProvider({ ...env, apiKey: allowed.key }, traced.fetcher),
-    trace: traced.last,
-    phase: allowed.phase,
-    wines: allowed.phase === "old" ? WINES : hardest(old, NEW_WINES),
-    ledger,
-    has: (phase, id) => existsSync(fileOf(phase, id)),
-    save: (s) => writeFileSync(fileOf(s.phase, s.id), JSON.stringify(s, null, 1)),
-    say: (line) => console.log(line),
-  });
-  console.log(
-    `Ended: ${ended}. ${ledger.calls()} calls, $${(ledger.spent() / 1e6).toFixed(3)} in all.`,
-  );
+  const giveBack = takeLock(LOCK);
+  try {
+    const ledger = openLedger(LEDGER, allowed.maxMicro);
+    const traced = tracing(fetch);
+    const ended = await ask({
+      env,
+      provider: createEvaluationOpenAiProvider({ ...env, apiKey: allowed.key }, traced.fetcher),
+      trace: traced.last,
+      httpStatus: traced.status,
+      phase: allowed.phase,
+      wines: IN_ORDER,
+      ledger,
+      has: (phase, id) => existsSync(fileOf(phase, id)),
+      save: (s) => writeFileSync(fileOf(s.phase, s.id), JSON.stringify(s, null, 1)),
+      say: (line) => console.log(line),
+    });
+    console.log(
+      `Ended: ${ended}. ${ledger.calls()} calls, $${(ledger.spent() / 1e6).toFixed(3)} in all.`,
+    );
+  } finally {
+    giveBack();
+  }
 } else {
   console.error(`Unknown command "${command}": plan, ask or replay.`);
   process.exit(1);

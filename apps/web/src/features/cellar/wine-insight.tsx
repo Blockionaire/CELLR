@@ -35,7 +35,7 @@ import { ApiError, errorMessage } from "@/lib/api";
 import { Button } from "@/ui/button";
 import { Field } from "@/ui/field";
 import { useToast } from "@/ui/toast";
-import { useDay, useMoney } from "./bottle-bits";
+import { useDay, useMoney, useOwnDay } from "./bottle-bits";
 import { FLAVOR_COLOUR, FLAVOR_ICON, PAIRING_ICON } from "./profile-icons";
 import { EYEBROW, Section, Tag } from "./vintage-bits";
 
@@ -503,7 +503,7 @@ export function WorthFacts({
 }) {
   const t = useTranslations("insights");
   const locale = useLocale();
-  const day = useDay();
+  const day = useOwnDay();
   // The value, its range and its history in the currency they were made in, never relabelled (money.ts).
   const money = useMoney(view.currency ? currentValueCurrency(view) : currency);
   // The line of looked-up values is in the latest one's currency (the server keeps only those).
@@ -513,9 +513,7 @@ export function WorthFacts({
   const worth = currentValueCents(view);
   const words = valueWordsOf(view);
   const monthLabel = (iso: string) =>
-    new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", timeZone: "UTC" }).format(
-      new Date(iso),
-    );
+    new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" }).format(new Date(iso));
   return (
     <>
       {worth !== null ? (
@@ -621,7 +619,7 @@ function PriceSources({ sources, testId }: { sources: ValuationSource[]; testId?
  */
 function Missed({ miss, testId }: { miss: PriceMiss; testId: string }) {
   const t = useTranslations("insights");
-  const day = useDay();
+  const day = useOwnDay();
   const locale = useLocale();
   const other = miss.otherVintages;
   return (

@@ -61,18 +61,24 @@ export function traceOf(body: unknown): Trace {
 export function tracing(fetcher: typeof fetch): {
   fetcher: typeof fetch;
   last: () => Trace | null;
+  /** The HTTP status of the last answer; null when none came. */
+  status: () => number | null;
 } {
   let last: Trace | null = null;
+  let status: number | null = null;
   return {
     last: () => last,
+    status: () => status,
     fetcher: async (input, init) => {
       last = null;
+      status = null;
       const body = JSON.parse(String(init?.body)) as Raw & { include?: string[] };
       const include = [...(body.include ?? []), "web_search_call.results"];
       const response = await fetcher(input, {
         ...init,
         body: JSON.stringify({ ...body, include }),
       });
+      status = response.status;
       if (response.ok)
         last = await response
           .clone()

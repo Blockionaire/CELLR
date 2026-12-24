@@ -11,6 +11,7 @@ import type {
   CreateWine,
   ImageRef,
   ImageSide,
+  LookUpValue,
   Quad,
   RackView,
   SaveTasting,
@@ -102,7 +103,11 @@ async function profileInBackground(
     // Then what a bottle is worth, looked up on the web with sources (once; after that at most monthly).
     if (view.valuationsReady && !view.valuation && view.nextValuationAt === null) {
       const valued = await api
-        .post<VintageInsightView>(`/cellar/${vintageId}/value`)
+        // nobody tapped: after a look-up without a price the server lets this one wait, also when the profile just
+        // filled in the wine's region or country
+        .post<VintageInsightView>(`/cellar/${vintageId}/value`, {
+          automatic: true,
+        } satisfies LookUpValue)
         .catch(() => null);
       if (valued) {
         queryClient.setQueryData(["insight", vintageId], valued);

@@ -12,8 +12,11 @@ import { isMissingFunction } from "./db-errors";
 export interface PriceLookupCount {
   /** `value`: a price for this vintage; `other_vintages`: only those; `none`: no price; `failed`: no answer. */
   outcome: "value" | "other_vintages" | "none" | "failed";
-  /** Why there is no value: the check that left no page, or how the call failed. Null with a value. */
-  reason: PriceMissReason | AiErrorKind | null;
+  /**
+   * Why there is no value: the check that left no page, or how the lookup failed (`no_search`: an answer, but no search
+   * that completed and reported a page). Null with a value.
+   */
+  reason: PriceMissReason | AiErrorKind | "no_search" | null;
   /** The wine was asked about with a vintage. */
   vintageGiven: boolean;
   /** Web calls the provider ran: searches and opened pages. */

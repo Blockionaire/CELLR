@@ -2,6 +2,7 @@ import {
   currentValueCents,
   currentValueCurrency,
   formatDay,
+  formatOwnDay,
   formatMoney,
   formatRoughMoney,
   myValueText,
@@ -159,7 +160,7 @@ function WorthFacts({ view }: { view: VintageInsightView }) {
             </Text>
           )}
           <Text tone="ink2" variant="caption">
-            {t("valueAsOf", { day: formatDay(looked.valuedAt, locale) })}
+            {t("valueAsOf", { day: formatOwnDay(looked.valuedAt, locale) })}
           </Text>
         </View>
       ) : null}
@@ -169,7 +170,7 @@ function WorthFacts({ view }: { view: VintageInsightView }) {
           {[...view.valueHistory].reverse().map((point) => (
             <View accessible key={point.valuedAt} style={styles.point}>
               <Text tone="ink2" variant="small">
-                {formatDay(point.valuedAt, locale)}
+                {formatOwnDay(point.valuedAt, locale)}
               </Text>
               <Text variant="small">{historyMoney(point.cents)}</Text>
             </View>
@@ -191,7 +192,7 @@ function Missed({ miss }: { miss: PriceMiss }) {
   const other = miss.otherVintages;
   return (
     <View style={styles.group}>
-      <Text tone="ink2">{t("valueMissed", { day: formatDay(miss.lookedUpAt, locale) })}</Text>
+      <Text tone="ink2">{t("valueMissed", { day: formatOwnDay(miss.lookedUpAt, locale) })}</Text>
       {other ? (
         <>
           <Text variant="small">
@@ -262,6 +263,7 @@ function OwnValueSheet({
           ) : null}
         </>
       }
+      locked={busy}
       onClose={onClose}
       open
       subtitle={title}

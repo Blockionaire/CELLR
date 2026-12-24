@@ -1,4 +1,8 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { PRICE_MISS_REASONS } from "@cellr/domain";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { AiErrorKind } from "@/server/ai";
 import { countPriceLookup, type PriceLookupCount } from "./price-lookups";
 import { profileWrites } from "./server-calls";
 
@@ -45,6 +49,39 @@ describe("counting how a price lookup ended (0090)", () => {
       ],
       ["count_price_lookup", expect.objectContaining({ p_outcome: "value", p_reason: "-" })],
     ]);
+  });
+
+  it("the words are the table's own: one that it does not know would lose every such count", () => {
+    const sql = readFileSync(
+      join(
+        import.meta.dirname,
+        "../../../../../supabase/migrations/20270109000090_price_lookup_outcomes.sql",
+      ),
+      "utf8",
+    );
+    const words = (column: string) => {
+      const list = new RegExp(`check \\(${column} in \\(([^)]*)\\)\\)`).exec(sql)?.[1] ?? "";
+      return [...list.matchAll(/'([^']*)'/g)].map((m) => m[1]!).sort();
+    };
+    // a record, so that a new kind of failure does not compile until it is here
+    const failures: Record<AiErrorKind | "no_search", true> = {
+      unavailable: true,
+      timeout: true,
+      rate_limited: true,
+      refused: true,
+      invalid: true,
+      budget: true,
+      consent: true,
+      no_search: true,
+    };
+    const outcomes: Record<PriceLookupCount["outcome"], true> = {
+      value: true,
+      other_vintages: true,
+      none: true,
+      failed: true,
+    };
+    expect(words("reason")).toEqual(["-", ...PRICE_MISS_REASONS, ...Object.keys(failures)].sort());
+    expect(words("outcome")).toEqual(Object.keys(outcomes).sort());
   });
 
   it("never fails: a failed count is logged, a missing database step or client is not even that", async () => {

@@ -1,5 +1,6 @@
 -- What a price lookup that found nothing leaves behind, and how lookups end: EXPAND, additive only. Two tables and two
--- functions for the server's service role. Nothing existing changes, and it needs nothing of 0088 or 0089. The server
+-- functions for the server's service role. Nothing existing changes. It uses nothing of 0088 and 0089, but is applied after
+-- them (an older version would be refused then). The server
 -- works without it as before (no wait after "no price found", no other vintages, no counts), so the order of this and
 -- the server that uses it is free (docs/MIGRATIONS.md, "Release 0090").
 --
@@ -56,11 +57,12 @@ create table private.price_lookup_counts (
   -- UTC
   day           date    not null,
   outcome       text    not null check (outcome in ('value', 'other_vintages', 'none', 'failed')),
-  -- why there is no value: the check that left no page, or how the call failed; '-' with a value
+  -- why there is no value: the check that left no page, or how the lookup failed ('no_search': it answered, but no search
+  -- completed and reported a page); '-' with a value. The server's own list: price-lookups.test.ts holds the two together
   reason        text    not null check (reason in (
                   '-', 'no_source', 'not_opened', 'other_wine', 'no_price', 'other_size', 'other_vintage',
                   'vintage_not_stated', 'price_spread',
-                  'unavailable', 'timeout', 'rate_limited', 'refused', 'invalid', 'budget', 'consent')),
+                  'unavailable', 'timeout', 'rate_limited', 'refused', 'invalid', 'budget', 'consent', 'no_search')),
   vintage_given boolean not null,
   lookups       bigint  not null default 0 check (lookups >= 0),
   -- web calls (searches and opened pages) and pages named in the answers, added up

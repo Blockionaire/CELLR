@@ -4,6 +4,7 @@ import {
   type RawValuation,
   RawValuationSchema,
   samePageKey,
+  sizeUnsure,
 } from "@cellr/domain";
 import { valuationRequest } from "@/server/ai/prompts/valuation";
 import type { GenerateObjectRequest } from "@/server/ai/types";
@@ -89,6 +90,8 @@ export interface Judged {
   highCents: number | null;
   reason: PriceMissReason | null;
   pages: string[];
+  /** No page states the bottle size: shown with a warning, in no total. */
+  sizeUnsure?: boolean;
 }
 
 export const NOTHING: Judged = {
@@ -118,6 +121,7 @@ export function judgeNew(
     highCents: valuation?.highCents ?? cents,
     reason,
     pages: (valuation ?? otherVintages)?.sources.map((s) => s.url) ?? [],
+    sizeUnsure: sizeUnsure(valuation?.sources ?? []),
   };
 }
 

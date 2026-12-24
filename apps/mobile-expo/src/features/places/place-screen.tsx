@@ -1,6 +1,7 @@
 import type { RackUnit } from "@cellr/domain";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { Alert, RefreshControl, View } from "react-native";
+import { useStage } from "../../ui/bottle";
 import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";
 import { Loading } from "../../ui/loading";
@@ -12,7 +13,7 @@ import type { Translate } from "./copy";
 import { usePlacesScope, useRacks, useText, type PlacesScope } from "./hooks";
 import { wineLine, type Cell } from "./model";
 import { SpotList } from "./spot-list";
-import { SpotMap } from "./spot-map";
+import { FlatBottle, SpotMap, useSpotLook } from "./spot-map";
 import { LoadFailed, StaleNote } from "./states";
 import { usePlaceView, ViewToggle } from "./view-toggle";
 
@@ -147,9 +148,14 @@ function Summary({ unit, t }: { unit: RackUnit; t: Translate }) {
   );
 }
 
-/** What the dots mean, for the eye (VoiceOver reads each spot's own label). */
+/**
+ * What the spots mean, for the eye (VoiceOver reads each spot's own label): drawn small with the map's own look, a
+ * free spot's dashed outline and a taken one's stage with its bottle, so that the legend says what the map shows.
+ */
 function Legend({ t }: { t: Translate }) {
   const styles = useStyles();
+  const look = useSpotLook();
+  const stage = useStage("red");
   return (
     <View
       accessibilityElementsHidden
@@ -157,13 +163,15 @@ function Legend({ t }: { t: Translate }) {
       style={styles.legend}
     >
       <View style={styles.legendItem}>
-        <View style={[styles.dot, styles.free]} />
+        <View style={[look.swatch, look.idle]} />
         <Text tone="ink2" variant="caption">
           {t("placement.legend.free")}
         </Text>
       </View>
       <View style={styles.legendItem}>
-        <View style={[styles.dot, styles.taken]} />
+        <View style={[look.swatch, look.taken, { backgroundColor: stage }]}>
+          <FlatBottle height={16} type="red" />
+        </View>
         <Text tone="ink2" variant="caption">
           {t("placement.legend.taken")}
         </Text>
@@ -172,11 +180,8 @@ function Legend({ t }: { t: Translate }) {
   );
 }
 
-const useStyles = makeStyles(({ colors }) => ({
+const useStyles = makeStyles(() => ({
   map: { gap: space.md },
   legend: { flexDirection: "row", gap: space.lg },
   legendItem: { flexDirection: "row", alignItems: "center", gap: space.xs },
-  dot: { width: 12, height: 12, borderRadius: 6 },
-  free: { borderWidth: 1.5, borderColor: colors.ink3 },
-  taken: { backgroundColor: colors.accentFg },
 }));

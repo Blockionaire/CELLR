@@ -24,7 +24,7 @@ grant execute on all functions in schema test to public;
 
 do $$
 declare
-  h1 uuid; h2 uuid; p uuid; a uuid; b uuid; canon uuid; va uuid; va16 uuid; vb uuid; cv uuid; n int;
+  h1 uuid; h2 uuid; p uuid; a uuid; b uuid; canon uuid; va uuid; va16 uuid; vb uuid; cv uuid; cv14 uuid; n int;
   q1 constant text := repeat('a', 64);
   q2 constant text := repeat('b', 64);
   other constant jsonb := '{"cents": 1800, "currency": "EUR", "fromYear": 2018, "toYear": 2020, "sources": []}';
@@ -125,9 +125,16 @@ begin
   perform test.rec('price miss: into the catalogue wine too, which keeps the miss it had',
     test.count_of(format('select 1 from public.valuation_misses where household_id = %L', h1)) = 1
     and test.count_of(format('select 1 from public.valuation_misses where household_id = %L and vintage_id = %L and question = %L', h1, cv, q1)) = 1);
-  -- another year for the same bottles: the row stays with its vintage, the fingerprint tells the server
-  update public.wine_vintages set year = 2014 where id = cv;
-  perform test.rec('price miss: a corrected year is not held up', test.miss_count() = 2);
+  -- A year is corrected by giving the bottles the other vintage: a vintage with bottles keeps its year (0030). The miss
+  -- stays with the vintage it is about.
+  insert into public.wine_vintages (wine_id, year) values (canon, 2014) returning id into cv14;
+  perform test.as_service();
+  perform test.rec('price miss: the year of a vintage with bottles cannot change under it',
+    public.admin_vintage_update(cv, 2013, null, 'typo', test.uid(1)) = 'in_use');
+  perform test.su();
+  update public.bottles set vintage_id = cv14 where vintage_id = cv;
+  perform test.rec('price miss: bottles given another year leave it behind, and are not held up by it',
+    test.miss_count() = 2 and test.count_of(format('select 1 from public.valuation_misses where vintage_id = %L', cv14)) = 0);
   delete from public.households where id = h2;
   perform test.rec('price miss: a deleted household leaves none behind',
     test.count_of(format('select 1 from public.valuation_misses where household_id = %L', h2)) = 0 and test.miss_count() = 1);
@@ -141,9 +148,10 @@ begin
   perform public.count_price_lookup('value', null, true, 2, 1);
   perform public.count_price_lookup('none', 'other_size', false, 4, 1);
   perform public.count_price_lookup('failed', 'timeout', true, null, -5);
+  perform public.count_price_lookup('failed', 'no_search', true, 2, 0);
   perform public.count_price_lookup('none', 'no_source', true, 1000000, 1000000);
   perform test.rec('price counts: added up per day, outcome, reason and vintage given, each lookup within reason',
-    test.price_counts() = 'failed timeout t 1 0 0; none no_source t 1 50 50; none other_size f 1 4 1; value - t 2 5 3');
+    test.price_counts() = 'failed no_search t 1 2 0; failed timeout t 1 0 0; none no_source t 1 50 50; none other_size f 1 4 1; value - t 2 5 3');
   perform test.rec('price counts: only the known words',
     test.denied('select public.count_price_lookup(''Wijn A'', null, true, 1, 1)')
     and test.denied('select public.count_price_lookup(''none'', ''https://shop.example'', true, 1, 1)')

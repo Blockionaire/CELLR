@@ -373,13 +373,19 @@ describe("what a bottle is worth", () => {
     for (const currency of ["EUR", "XYZ"]) expect(searchCountryOf(currency, "English")).toBeNull();
   });
 
-  it("an answer without a completed search is a failure, not a wine without a price", async () => {
-    const s = setup({}, { ok: true, value: found, usage });
-    await expect(s.service.valuate("v1")).rejects.toMatchObject({ code: "AI_UNAVAILABLE" });
-    expect(s.recorded).toEqual(["ok"]);
-    // no wait, and counted as what it is
-    expect(s.repo.savePriceMiss).not.toHaveBeenCalled();
-    expect(s.counted).toMatchObject([{ outcome: "failed", reason: "invalid" }]);
+  it("no completed search, or none that reported a page: a failure, booked as one, not a wine without a price", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const none: Array<{ consulted?: string[] }> = [{}, { consulted: [] }];
+    for (const searched of none) {
+      const s = setup({}, { ok: true, value: found, usage, ...searched });
+      await expect(s.service.valuate("v1")).rejects.toMatchObject({ code: "AI_UNAVAILABLE" });
+      expect(s.recorded).toEqual(["invalid_output"]);
+      // no wait, and counted as what it is
+      expect(s.repo.savePriceMiss).not.toHaveBeenCalled();
+      expect(s.counted).toMatchObject([{ outcome: "failed", reason: "no_search", sources: 0 }]);
+    }
+    expect(warn).toHaveBeenCalledTimes(2);
+    warn.mockRestore();
   });
 
   it("a call that times out or is cut off is paid once: the press ends there", async () => {
@@ -488,7 +494,7 @@ describe("what a bottle is worth", () => {
 
   it("a miss that cannot be kept is still told as no price", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    const s = setup({}, answer([]));
+    const s = setup({}, answer(["https://elsewhere.example/"]));
     vi.mocked(s.repo.savePriceMiss).mockRejectedValueOnce(new Error("database unavailable"));
     await expect(s.service.valuate("v1")).rejects.toMatchObject({ message: NO_PRICE });
     expect(log).toHaveBeenCalled();
@@ -522,12 +528,11 @@ describe("what a bottle is worth", () => {
     expect(old.llm.generateObject).toHaveBeenCalledOnce();
   });
 
-  it("a corrected wine is another question: it may be looked up at once", async () => {
+  it("a corrected wine is another question: a person may look it up at once, nothing does so by itself", async () => {
+    // Not a year: the bottles then go to another vintage, and the miss stays with the one it is about.
     const corrected: Partial<ValuationFacts>[] = [
       { producer: "Palmer" },
       { wine: "Alter Ego" },
-      { year: 2016 },
-      { year: null },
       { region: "Margaux" },
       { country: "IT" },
       { currency: "SEK" },
@@ -537,9 +542,28 @@ describe("what a bottle is worth", () => {
       expect(before, JSON.stringify(change)).not.toBe(question);
       const s = setup(missed("2026-12-19T00:00:00Z", before), answer(["https://shop.example/w"]));
       expect(await s.service.get("v1")).toMatchObject({ priceMiss: null, nextValuationAt: null });
+      await expect(s.service.valuate("v1", { automatic: true })).rejects.toMatchObject({
+        code: "CONFLICT",
+      });
+      expect(s.llm.generateObject).not.toHaveBeenCalled();
       await s.service.valuate("v1");
       expect(s.llm.generateObject).toHaveBeenCalledOnce();
     }
+  });
+
+  it("a profile that fills in the region or country starts no second paid look-up; two weeks later one may", async () => {
+    const before = valuationQuestion({ ...facts, region: null, country: null });
+    const at = async (lookedUpAt: string) => {
+      const s = setup(missed(lookedUpAt, before), answer(["https://shop.example/w"]));
+      const asked = await s.service.valuate("v1", { automatic: true }).then(
+        () => "asked",
+        (e: DomainError) => e.code,
+      );
+      return [asked, vi.mocked(s.llm.generateObject).mock.calls.length];
+    };
+    // now is 2026-12-20T12:00Z
+    expect(await at("2026-12-06T12:01:00Z")).toEqual(["CONFLICT", 0]);
+    expect(await at("2026-12-06T12:00:00Z")).toEqual(["asked", 1]);
   });
 
   it("so is the same wine asked by a better version of the search; the fingerprint names nothing", async () => {

@@ -31,10 +31,10 @@ Each step needs the owner's go. Once 0070 is applied, `db push` refuses any vers
 | 0085      | `20270104000085_account_content_deletion.sql`                                     | #319              | In the release branch; `../MIGRATIONS.md` §2f     |
 | 0086      | `20270105000086_social_safety.sql`                                                | #318              | In the release branch; `../MIGRATIONS.md` §2g     |
 | 0087      | `20270106000087_ai_spend_claim.sql`                                               | #321              | In the release branch; `../MIGRATIONS.md` §2h     |
-| 0090      | `20270109000090_price_lookup_outcomes.sql`                                        | #353              | Draft PR; not applied; `../MIGRATIONS.md` §2i     |
+| 0090      | `20270109000090_price_lookup_outcomes.sql`                                        | #353              | Draft PR; after 0089; `../MIGRATIONS.md` §2k      |
 
-0090 needs neither 0088 (#345) nor 0089 (#347), which are other open work; whichever is applied last must have the highest
-version (`../MIGRATIONS.md` §2i).
+0088 and 0089 are both in #347 (0088 came from #345), which adds their rows here and §2i and §2j of the runbook. They are
+applied before 0090, whose version is higher (`../MIGRATIONS.md` §2k).
 
 SEC-2 (`../MIGRATIONS.md` §2b, 2026-12-20) takes 0076–0078 next. Once any of them is applied, 0064 and 0066–0069 must
 take versions above the newest one applied.

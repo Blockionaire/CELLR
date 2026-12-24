@@ -4,11 +4,13 @@ import {
   checkOrigin,
   checkValuation,
   mergeInsight,
+  missWaits,
   nextValuationAt,
   profileUpgrade,
   profileLanguage,
   reusableInsight,
   shareableInsight,
+  sizeUnsure,
   daysUntil,
   DomainError,
   REMINDER_AHEAD_DAYS,
@@ -21,6 +23,7 @@ import {
   type InsightOutput,
   type PriceMiss,
   type ProfileLanguage,
+  type Valuation,
   type VintageInsightView,
 } from "@cellr/domain";
 import type { AiErrorKind, AiUsage, LlmProvider } from "@/server/ai";
@@ -37,7 +40,7 @@ import {
   valuationRequest,
 } from "@/server/ai/prompts/valuation";
 import type { ActiveHousehold } from "@/server/cellar/types";
-import { logError } from "@/server/log";
+import { logError, logWarn } from "@/server/log";
 import type { AiSpendClaims, AiSpendKey } from "@/server/privileged/ai-spend-claims";
 import type { PriceLookupCount } from "@/server/privileged/price-lookups";
 import type { InsightsRepository } from "./types";
@@ -186,23 +189,27 @@ const valuationFacts = (detail: VintageDetail, currency: string) => ({
   currency,
 });
 
+/** When the last value was looked up that counts. One of an unsure bottle size does not make a person wait. */
+const standing = (history: readonly Valuation[] | null): string | null =>
+  history?.findLast((v) => !sizeUnsure(v.sources))?.valuedAt ?? null;
+
+/**
+ * The last "no price", when it still says something: it was about the wine as it is now, and no value was found since.
+ */
+function standingMiss(
+  kept: (PriceMiss & { question: string }) | null,
+  question: string,
+  lastValuedAt: string | null,
+): PriceMiss | null {
+  if (!kept || kept.question !== question) return null;
+  if (lastValuedAt !== null && Date.parse(kept.lookedUpAt) <= Date.parse(lastValuedAt)) return null;
+  return { lookedUpAt: kept.lookedUpAt, otherVintages: kept.otherVintages };
+}
+
 export function createInsightsService(deps: InsightsDeps) {
   const today = deps.today ?? (() => new Date().toISOString().slice(0, 10));
 
   const now = deps.now ?? (() => new Date());
-
-  /** The last "no price" for the question as it is now; about the wine before a correction it says nothing. */
-  async function missOf(
-    householdId: string,
-    currency: string,
-    vintageId: string,
-    detail: VintageDetail,
-  ): Promise<PriceMiss | null> {
-    const miss = await deps.repo.getPriceMiss(householdId, vintageId);
-    return miss && miss.question === valuationQuestion(valuationFacts(detail, currency))
-      ? { lookedUpAt: miss.lookedUpAt, otherVintages: miss.otherVintages }
-      : null;
-  }
 
   async function view(
     householdId: string,
@@ -210,32 +217,29 @@ export function createInsightsService(deps: InsightsDeps) {
     vintageId: string,
     detail: VintageDetail,
   ) {
-    const [found, valuations, missed] = await Promise.all([
+    const [found, valuations, kept] = await Promise.all([
       deps.repo.getInsight(householdId, vintageId),
       deps.repo.listValuations(householdId, vintageId),
-      missOf(householdId, currency, vintageId, detail),
+      deps.repo.getPriceMiss(householdId, vintageId),
     ]);
     const latest = valuations?.at(-1) ?? null;
-    // A value found since is the answer; the earlier "no" has nothing left to say.
-    const priceMiss =
-      missed && (!latest || Date.parse(missed.lookedUpAt) > Date.parse(latest.valuedAt))
-        ? missed
-        : null;
+    const priceMiss = standingMiss(
+      kept,
+      valuationQuestion(valuationFacts(detail, currency)),
+      latest?.valuedAt ?? null,
+    );
     const history = {
       valuationsReady: valuations !== null,
       valuation: latest,
       // One line in one currency: only the values in the latest one's (never mixed, no conversion; money.ts).
+      // Nor one that may be another bottle size's: that is shown as the latest value, with that said, and nowhere else.
       valueHistory: (valuations ?? [])
-        .filter((v) => v.currency === latest?.currency)
+        .filter((v) => v.currency === latest?.currency && !sizeUnsure(v.sources))
         .map((v) => ({
           cents: Math.round((v.lowCents + v.highCents) / 2),
           valuedAt: v.valuedAt,
         })),
-      nextValuationAt: nextValuationAt(
-        latest?.valuedAt ?? null,
-        now(),
-        priceMiss?.lookedUpAt ?? null,
-      ),
+      nextValuationAt: nextValuationAt(standing(valuations), now(), priceMiss?.lookedUpAt ?? null),
       priceMiss,
     };
     if (found === null)
@@ -593,8 +597,12 @@ export function createInsightsService(deps: InsightsDeps) {
      * Looks up what one bottle sells for today, on the web, and keeps it with its sources. At most once a month
      * per vintage: prices move slowly, and every lookup costs money. Without a real source there is no value:
      * that is kept too, with what other vintages cost if the pages said so, and the next try waits for it.
+     * `automatic`: nobody tapped, a client asks by itself (after a wine is added). It waits longer; see `stored`.
      */
-    async valuate(vintageId: string): Promise<VintageInsightView> {
+    async valuate(
+      vintageId: string,
+      { automatic = false }: { automatic?: boolean } = {},
+    ): Promise<VintageInsightView> {
       const { id, currency } = await deps.household();
       const detail = await deps.vintage(vintageId);
       if (!deps.llm)
@@ -603,28 +611,45 @@ export function createInsightsService(deps: InsightsDeps) {
         });
       if (deps.llm.mayUse && !(await deps.llm.mayUse("wine_valuation"))) throw consentRequired();
       const llm = deps.llm;
-      /** The paid answer that still stands, read afresh: a value, or that there is no price. Null: ask again. */
-      const answered = async (): Promise<"value" | "miss" | null> => {
-        const [history, missed] = await Promise.all([
+      const question = valuationQuestion(valuationFacts(detail, currency));
+      /**
+       * What is stored, read afresh: the last value, and whether a paid answer still stands (`end`), so that no new one
+       * may be asked for. The look-up a client makes by itself also waits after a miss about the wine as it was before a
+       * correction: only a person's own tap may ask the new question within those two weeks.
+       */
+      const stored = async () => {
+        const [history, kept] = await Promise.all([
           deps.repo.listValuations(id, vintageId),
-          missOf(id, currency, vintageId, detail),
+          deps.repo.getPriceMiss(id, vintageId),
         ]);
         if (history === null) throw new DomainError("INTERNAL", NOT_READY);
-        if (nextValuationAt(history.at(-1)?.valuedAt ?? null, now())) return "value";
-        return nextValuationAt(null, now(), missed?.lookedUpAt ?? null) ? "miss" : null;
+        const last = history.at(-1)?.valuedAt ?? null;
+        const missed = standingMiss(kept, question, last);
+        const end = nextValuationAt(standing(history), now())
+          ? ("value" as const)
+          : nextValuationAt(null, now(), missed?.lookedUpAt ?? null) ||
+              (automatic && kept && missWaits(kept.lookedUpAt, now()))
+            ? ("miss" as const)
+            : null;
+        return { last, end };
       };
       // Only for an answer that IS stored, never for one that is still being looked up (`beingAsked`). No sentence of
       // its own: the clients read the wine again, which says from which day it can be (nextValuationAt).
-      if (await answered()) throw new DomainError("CONFLICT");
+      const before = await stored();
+      if (before.end) throw new DomainError("CONFLICT");
       const locale = await deps.locale();
-      // One request per household pays for it; whoever asked at the same moment gets the answer it found.
-      let stored = null as "value" | "miss" | null;
+      // One request per household pays for it; whoever asked at the same moment gets the answer it found, also when that
+      // is a value nobody has to wait for (an unsure bottle size).
+      let found = before;
       await payOnce(
         { householdId: id, vintageId, kind: "value" },
-        async () => (stored = await answered()) !== null,
+        async () => {
+          found = await stored();
+          return found.end !== null || found.last !== before.last;
+        },
         lookUp,
       );
-      if (stored === "miss") throw noPrice();
+      if (found.end === "miss") throw noPrice();
       return view(id, currency, vintageId, detail);
 
       async function lookUp(leftMs: () => number): Promise<void> {
@@ -640,6 +665,10 @@ export function createInsightsService(deps: InsightsDeps) {
           }),
           timeLeftMs: leftMs,
         });
+        // An answer without a completed search, or whose searches reported no page, says nothing about the wine's price: a
+        // failure, and booked as one, so that /admin shows how often it happens.
+        const pages = result.ok && result.consulted?.length ? result.consulted : null;
+        if (result.ok && !pages) logWarn("ai_answer_without_search", { task: "wine_valuation" });
         const count = (lookup: Pick<PriceLookupCount, "outcome" | "reason" | "sources">) => {
           try {
             deps.countPriceLookup?.({
@@ -658,21 +687,21 @@ export function createInsightsService(deps: InsightsDeps) {
             .recordUsage({
               householdId: id,
               task: "wine_valuation",
-              status: result.ok ? "ok" : STATUS[result.kind],
+              status: !result.ok ? STATUS[result.kind] : pages ? "ok" : STATUS.invalid,
               usage: result.usage,
             })
             .catch(() => {});
         if (!result.ok && result.kind === "consent") throw consentRequired();
         if (!result.ok) throw new DomainError("AI_UNAVAILABLE", undefined, { retryable: true });
-        // it answered without a search, or every search failed: that says nothing about the wine's price, so no wait
-        if (!result.consulted) {
-          count({ outcome: "failed", reason: "invalid", sources: 0 });
+        // no wait: it says nothing about the price
+        if (!pages) {
+          count({ outcome: "failed", reason: "no_search", sources: 0 });
           throw aiAway();
         }
         const { valuation, otherVintages, reason } = checkValuation(
           result.value,
           currency,
-          result.consulted,
+          pages,
           detail.year,
         );
         count({
@@ -685,7 +714,7 @@ export function createInsightsService(deps: InsightsDeps) {
           // claim, the person's allowance and the platform's budget go on bounding what is paid.
           await deps.repo
             .savePriceMiss(id, vintageId, {
-              question: valuationQuestion(valuationFacts(detail, currency)),
+              question,
               otherVintages,
             })
             .catch((error: unknown) => logError("price_miss_unsaved", error));

@@ -68,7 +68,7 @@ export interface InsightsRepository {
   ): Promise<boolean>;
   /**
    * Every value looked up in the household, for the value of the cellar over time (null = not switched on), each in
-   * the currency it was looked up in.
+   * the currency it was looked up in. Without those of an unsure bottle size (`sizeUnsure`).
    */
   allValuations(householdId: string): Promise<Array<{
     vintageId: string;
@@ -82,7 +82,8 @@ export interface InsightsRepository {
 
   /**
    * What one bottle of each vintage is worth now, where the household or the AI said so (null = not switched on):
-   * a looked-up value or the AI's in the currency it was made in, the household's own without one (money.ts).
+   * a looked-up value or the AI's in the currency it was made in, the household's own without one (money.ts). A
+   * looked-up value of an unsure bottle size (`sizeUnsure`) is none.
    */
   listValues(
     householdId: string,

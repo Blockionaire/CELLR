@@ -24,7 +24,9 @@ on its own.
 **AI extraction success is not scan success.** It counts whether the provider call for a label photo returned
 output that passed its schema (`ai_usage.status = 'ok'` vs `error` / `timeout` / `invalid_output`). A valid answer
 can still say "this is not a label" or name a wine the person then corrects; whether a scan actually recognised
-the right wine is not stored on the server, so it is not measured here. Calls the budget blocked are excluded.
+the right wine is not stored on the server, so it is not measured here. Calls the budget blocked are excluded. A price
+look-up that was answered without a completed search that reported a page counts as `invalid_output`: it may have passed
+its schema, but it says nothing about the price.
 
 Rates are `null` ("insufficient data") when there is nothing to divide by. First bottle added, account
 created and onboarding completed are taken from the database, not from client events.
@@ -115,12 +117,12 @@ where day > (now() at time zone 'utc')::date - 30
 group by 1, 2, 3 order by lookups desc;
 ```
 
-| `outcome`        | Meaning                                                                                               |
-| ---------------- | ----------------------------------------------------------------------------------------------------- |
-| `value`          | A price for this wine and vintage (`reason` is `-`)                                                   |
-| `other_vintages` | None for this vintage, but one for others: shown as an indication, never as a value                   |
-| `none`           | No price that counts                                                                                  |
-| `failed`         | The call gave no answer: `reason` is how (`timeout`, `rate_limited`, …). The person may try again now |
+| `outcome`        | Meaning                                                                                                                                                                       |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `value`          | A price for this wine and vintage (`reason` is `-`)                                                                                                                           |
+| `other_vintages` | None for this vintage, but one for others: shown as an indication, never as a value                                                                                           |
+| `none`           | No price that counts                                                                                                                                                          |
+| `failed`         | No answer (`reason` is how: `timeout`, `rate_limited`, …) or none that rests on a search (`no_search`: no search completed and reported a page). The person may try again now |
 
 The reason is the check the best page of the answer failed: `no_source` (no page named), `not_opened` (the search
 does not report it; an address the model only says it opened is not enough), `other_wine`, `no_price` (none for one bottle

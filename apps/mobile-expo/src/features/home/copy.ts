@@ -1,5 +1,4 @@
 import {
-  formatStars,
   formatVintage,
   reminderWhen,
   type CellarItem,
@@ -11,6 +10,7 @@ import {
 import type { Translate } from "../places/copy";
 import { daysSince, partOfDay } from "./model";
 import { uncountedLine } from "../insights/copy";
+import { starsNumber, scoreNumber } from "../../i18n/stars";
 
 /**
  * HOME'S WORDS that are built from data (WP7). The web's own (`home`, `drink`) wherever the web has them, the app's
@@ -104,7 +104,7 @@ export function openedWhen(t: Translate, iso: string, now: number, locale: strin
 
 /** What the row of a bottle opened lately says on its right: the stars given, "Rate it", or nothing. */
 export function openedValue(t: Translate, entry: OpenedEntry): string | undefined {
-  if (entry.myScore !== null) return t("home.ratedStars", { stars: formatStars(entry.myScore) });
+  if (entry.myScore !== null) return t("home.ratedStars", { stars: scoreNumber(t, entry.myScore) });
   return entry.rated ? undefined : t("home.rateIt");
 }
 
@@ -124,6 +124,6 @@ export const ratingsLine = (
   ratings.wines > 0
     ? t("home.ratingsSummary", {
         count: ratings.wines,
-        average: ratings.average?.toFixed(1) ?? "—",
+        average: ratings.average === null ? "—" : starsNumber(t, ratings.average),
       })
     : t("home.ratingsStart");

@@ -40,3 +40,14 @@ export function formatDay(iso: string, locale: string): string {
     timeZone: "UTC",
   }).format(new Date(iso.length === 10 ? `${iso}T00:00:00Z` : iso));
 }
+
+/**
+ * The day it was for the person who reads it when something happened, in their device's own time zone: what was looked up
+ * just now was looked up today. For a moment only; a calendar day stays itself, as in `formatDay`.
+ */
+export const formatOwnDay = (iso: string, locale: string): string =>
+  iso.length === 10
+    ? formatDay(iso, locale)
+    : new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric" }).format(
+        new Date(iso),
+      );

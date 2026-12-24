@@ -43,16 +43,20 @@ interface ChatResponse {
   };
 }
 
+type OutputItem = NonNullable<ResponsesResponse["output"]>[number];
+
+/** A web call that searched and completed; one that opened a page or looked through it is none. */
+const isSearch = (o: OutputItem) =>
+  o.type === "web_search_call" && o.status === "completed" && o.action?.type === "search";
+
 /**
  * The pages the provider itself reports: what its completed searches found (`sources`), and the search results it cites
  * under the answer (`url_citation`). NOT the address of an `open_page` or `find_in_page`: the model chose that one, and
  * the documentation does not say that such a call "failed" on a 404, a bot wall or a redirect, only that `status` is the
  * status of the tool call. A page that was opened from a search result is in the list because the search found it.
  */
-function reportedPages(output: NonNullable<ResponsesResponse["output"]>): string[] {
-  const found = output.flatMap((o) =>
-    o.type === "web_search_call" && o.status === "completed" ? (o.action?.sources ?? []) : [],
-  );
+function reportedPages(output: readonly OutputItem[]): string[] {
+  const found = output.flatMap((o) => (isSearch(o) ? (o.action?.sources ?? []) : []));
   const cited = output.flatMap((o) =>
     o.type === "message"
       ? (o.content ?? []).flatMap((c) =>
@@ -190,14 +194,8 @@ export function createOpenAiProvider(
               tools: [
                 {
                   type: "web_search",
-                  // without it the provider searches as if from the United States
-                  ...(request.searchCountry !== undefined
-                    ? {
-                        user_location: {
-                          type: "approximate",
-                          ...(request.searchCountry ? { country: request.searchCountry } : {}),
-                        },
-                      }
+                  ...(request.searchCountry
+                    ? { user_location: { type: "approximate", country: request.searchCountry } }
                     : {}),
                 },
               ],
@@ -252,9 +250,7 @@ export function createOpenAiProvider(
         );
         const items = body.output ?? [];
         usage.webSearchCalls = items.filter((o) => o.type === "web_search_call").length;
-        const searched = items.some(
-          (o) => o.type === "web_search_call" && o.status === "completed",
-        );
+        const searched = items.some(isSearch);
         const parts = items.flatMap((o) => (o.type === "message" ? (o.content ?? []) : []));
         if (parts.some((p) => p.type === "refusal")) return fail("refused");
         // Some models can return more than one message item; the answer is the one that fits the schema (each is

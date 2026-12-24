@@ -28,7 +28,7 @@ Rules:
 - sources: the pages with a price for this wine, at most 5, the asked vintage first: the shop or auction house, the exact address of the page, and what THAT page says:
   - price: for one bottle, what a consumer pays, tax included (a number in the stated currency, not cents); null when it shows none.
   - converted: true when the page has it in another currency than the stated one and you converted it at today's rate.
-  - kind: "shop"; "auction" for what one bottle fetched at an auction; "ex_tax" when it is without tax or duty (in bond, trade); "per_case" when it is only sold as a case or several together (never divide it).
+  - kind: "shop"; "auction" for what one bottle fetched at an auction; "ex_tax" when it is without tax or duty (in bond, trade; a shelf price before sales tax in the United States or Canada); "per_case" when it is only sold as a case or several together (never divide it).
   - vintage: null when the page names none. bottle_ml: null when the page does not state it; never assume 750.
   - same_wine: true for this producer's wine of this name in ANY vintage, false for another cuvée or a second wine.
   Give these as they are, also when they are not what was asked for: the app decides what counts. Never invent an address or a price, and never give one from memory.

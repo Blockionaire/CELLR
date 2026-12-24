@@ -92,12 +92,17 @@ export function TastingSheet({
           onPress={() => void submit()}
         />
       }
+      locked={busy}
       onClose={onClose}
       open
       subtitle={title}
       title={t("title")}
     >
-      <StarsInput onChange={(score) => setForm((f) => ({ ...f, score }))} score={form.score} />
+      <StarsInput
+        disabled={busy}
+        onChange={(score) => setForm((f) => ({ ...f, score }))}
+        score={form.score}
+      />
 
       <ChipGroup title={t("wordsTitle")}>
         {DESCRIPTORS.map((d) => (

@@ -1,42 +1,96 @@
 import { samePageKey } from "@cellr/domain";
 import type { Saved } from "./ask";
+import type { Reference } from "./reference";
 import { type Judged, judgeNew, judgeOld, NOTHING } from "./versions";
-import { type EvalWine, WINES } from "./wines";
+import { WINES } from "./wines";
 
 const wineOf = (id: string) => WINES.find((w) => w.id === id);
 /** A call that timed out or was cut off gave the person nothing. */
 const judged = (s: Saved, year: number | null, judge: typeof judgeNew): Judged =>
   s.failed === null ? judge(s.answer, s.consulted, year) : NOTHING;
 
-/** The wines the new prompt is asked about: those without a price of their own first, then those with one page. */
-export function hardest(old: readonly Saved[], count: number): EvalWine[] {
-  const weight = (w: EvalWine): number => {
-    const saved = old.find((s) => s.id === w.id);
-    if (!saved) return 0;
-    const now = judged(saved, w.year, judgeNew);
-    return now.kind === "none" ? 0 : now.kind === "other vintages" ? 1 : 1 + now.pages.length;
-  };
-  return WINES.map((w, place) => ({ w, place, weight: weight(w) }))
-    .sort((a, b) => a.weight - b.weight || a.place - b.place)
-    .slice(0, count)
-    .map(({ w }) => w);
-}
-
 const euro = (cents: number | null) => (cents === null ? "" : (cents / 100).toFixed(2));
 const share = (part: number, whole: number) =>
   whole === 0 ? "none asked" : `${part} of ${whole} (${Math.round((100 * part) / whole)}%)`;
 
+type Prices = Readonly<Record<string, Reference>>;
+/** Of the wines with a price of their own and a reference price: how many are within 25% of it. */
+function accuracy(rows: ReadonlyArray<{ id: string; j: Judged }>, prices: Prices) {
+  const compared = rows.filter((r) => r.j.kind === "value" && prices[r.id]);
+  const near = compared.filter((r) => {
+    const right = prices[r.id]!.eur * 100;
+    return Math.abs((r.j.lowCents! + r.j.highCents!) / 2 - right) <= 0.25 * right;
+  });
+  return { compared: compared.length, near: near.length };
+}
+
+/** What has to be true before the change may go live: set before the test, and changed only by a commit. */
+export const PASS_MARK = { seen: 0.75, near: 0.8, references: 10 } as const;
+
+/**
+ * PASS or FAIL for the new prompt, over ALL wines: one whose call failed or that was never asked counts as nothing found.
+ * Whether a page is about another wine or vintage shows only on the page itself (`wrongPages`; null: nobody looked yet), and
+ * with too few reference prices how right they are is not judged.
+ */
+export function verdict(
+  fresh: readonly Saved[],
+  prices: Prices,
+  wrongPages: readonly string[] | null,
+  /** The SHA-256 of the reference file, to see that it is the one the README names. */
+  referenceHash = "no file",
+): string {
+  const rows = WINES.map((w) => {
+    const s = fresh.find((f) => f.id === w.id);
+    return { id: w.id, j: s ? judged(s, w.year, judgeNew) : NOTHING };
+  });
+  const own = rows.filter((r) => r.j.kind === "value");
+  const any = rows.filter((r) => r.j.kind !== "none");
+  const { compared, near } = accuracy(rows, prices);
+  const mark = (good: boolean) => (good ? "PASS" : "FAIL");
+  const seen = (count: number) => mark(count >= PASS_MARK.seen * rows.length);
+  const right =
+    compared < PASS_MARK.references
+      ? "not enough to judge"
+      : mark(near >= PASS_MARK.near * compared);
+  const wrong = (of: typeof rows) => {
+    if (wrongPages === null) return "not looked at yet";
+    const keys = new Set(wrongPages.map(samePageKey));
+    return mark(!of.some((r) => r.j.pages.some((page) => keys.has(samePageKey(page)))));
+  };
+  const all = (marks: string[]) => {
+    if (marks.includes("FAIL")) return "FAIL";
+    const open = marks.filter((m) => m !== "PASS");
+    return open.length === 0 ? "PASS" : `PASS on what could be judged (${open.join(", ")})`;
+  };
+  const unsure = own.filter((r) => r.j.sizeUnsure).length;
+  return [
+    `## PASS MARK: the new prompt, over all ${rows.length} wines (${rows.length - fresh.length} not asked)`,
+    "",
+    `- #352 alone, a price for the vintage itself: ${share(own.length, rows.length)}, needs ${100 * PASS_MARK.seen}%: ${seen(own.length)}`,
+    `- with #353 too, that or labelled other vintages: ${share(any.length, rows.length)}, needs ${100 * PASS_MARK.seen}%: ${seen(any.length)}`,
+    `- within 25% of the reference price: ${near} of ${compared}, needs ${100 * PASS_MARK.near}% of at least ${PASS_MARK.references}: ${right}`,
+    `- no page is about another wine or vintage: #352 alone ${wrong(own)}, with #353 ${wrong(any)}`,
+    `- the ${Object.keys(prices).length} reference prices were read on shops' own pages before the test, by an AI agent with web search and page fetches: not by a person in a browser, and not by the service under test (SHA-256 ${referenceHash})`,
+    `- of the prices, ${unsure} without a stated bottle size: shown with a warning, in no total`,
+    "",
+    `**#352 alone: ${all([seen(own.length), right, wrong(own)])}**`,
+    "",
+    `**With #353 too: ${all([seen(any.length), right, wrong(any)])}**`,
+    "",
+  ].join("\n");
+}
+
 /**
  * Saved answers through a check: for how many wines the person sees a price, per version of the app, and how far off. A
  * price for the vintage itself is shown by #352; other vintages, labelled, only with #353 as well, so with #352 alone
- * they are "no price found", as is a call that failed. `reference`: prices looked up by hand, in euro per bottle, by
- * wine id. Whether a page is really about that wine is for a person to see: the pages are listed.
+ * they are "no price found", as is a call that failed. Whether a page is really about that wine is for a person to see: the
+ * pages are listed.
  */
 export function report(
   title: string,
   saved: readonly Saved[],
   check: "old" | "new",
-  reference: Readonly<Record<string, number>> = {},
+  prices: Prices = {},
 ): string {
   const rows = saved.flatMap((s) => {
     const w = wineOf(s.id);
@@ -44,11 +98,10 @@ export function report(
   });
   const own = rows.filter((r) => r.j.kind === "value");
   const any = rows.filter((r) => r.j.kind !== "none");
-  const compared = own.filter((r) => (reference[r.w.id] ?? 0) > 0);
-  const near = compared.filter((r) => {
-    const right = reference[r.w.id]! * 100;
-    return Math.abs((r.j.lowCents! + r.j.highCents!) / 2 - right) <= 0.25 * right;
-  });
+  const { compared, near } = accuracy(
+    rows.map((r) => ({ id: r.w.id, j: r.j })),
+    prices,
+  );
   return [
     `## ${title}`,
     "",
@@ -58,7 +111,7 @@ export function report(
           `- with #352 alone the person sees a price: ${share(own.length, rows.length)}`,
           `- with #353 too, a price or labelled other vintages: ${share(any.length, rows.length)}`,
         ]),
-    `- within 25% of the price looked up by hand: ${near.length} of ${compared.length}`,
+    `- within 25% of the reference price: ${near} of ${compared}`,
     "",
     "| Wine | Group | Result | Low | High | Why not | Web calls | Pages |",
     "| --- | --- | --- | --- | --- | --- | --- | --- |",
@@ -69,12 +122,6 @@ export function report(
     "",
   ].join("\n");
 }
-
-/** Every wine once, as the new version would show it: the new prompt's answer, and the old one's where it was not asked. */
-export const asReleased = (old: readonly Saved[], fresh: readonly Saved[]): Saved[] => [
-  ...fresh,
-  ...old.filter((s) => !fresh.some((f) => f.id === s.id)),
-];
 
 /** What the two prompts really took, on the wines both were asked about. */
 export function compare(old: readonly Saved[], fresh: readonly Saved[]): string {

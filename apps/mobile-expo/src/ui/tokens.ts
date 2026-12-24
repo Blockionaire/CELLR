@@ -177,6 +177,15 @@ export const spacing = {
 } as const;
 export const space = { xxs: 2, xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 } as const;
 
+/**
+ * The web's depth (`--shadow-raised`, `--glow`), for React Native's `boxShadow`: the raised lift is on paper only,
+ * the glow (behind a primary button) on noir only.
+ */
+export const shadows = {
+  raised: "0 1px 0 rgba(60, 36, 20, 0.08), 0 10px 22px -14px rgba(60, 30, 30, 0.3)",
+  glow: "0 0 28px rgba(217, 184, 115, 0.3)",
+} as const;
+
 /** The type scale (`--text-*`): size and line height in points. Both grow with Dynamic Type. */
 export const typeScale = {
   micro: { fontSize: 11, lineHeight: 14 },
