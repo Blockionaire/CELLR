@@ -113,7 +113,7 @@ export interface ImportFlow {
   restart(): void;
 }
 
-const START: ImportState = { step: "pick", busy: null, problem: null };
+const START: Extract<ImportState, { step: "pick" }> = { step: "pick", busy: null, problem: null };
 
 /** Whether the screen should not be left: the import is on its way. */
 export const importLocked = (state: ImportState): boolean =>
