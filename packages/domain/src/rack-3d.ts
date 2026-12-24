@@ -339,3 +339,64 @@ export function showcasePhases(progress: number): { slide: number; rise: number;
 
 /** How far in front of the camera the bottle stands on display (scene units). Its size on screen does not depend on it. */
 export const SHOWCASE_DEPTH = 9;
+
+// ---- The label on a bottle on display ------------------------------------------------------------------------
+
+/** A drawn label, and a photo cropped to fill it, have this shape (width over height): the web's label canvas. */
+export const LABEL_ASPECT = 640 / 760;
+
+/** Where the label band sits on a bottle (along its length, from its foot), and how far out from the glass. */
+export function labelBand(shape: BottleShape): { from: number; to: number; radius: number } {
+  const spec = SHAPES[shape];
+  return {
+    from: 0.16 * BOTTLE_LENGTH,
+    to: Math.min(spec.bodyEnd - 0.04, 0.48) * BOTTLE_LENGTH,
+    radius: spec.radius + 0.008,
+  };
+}
+
+/** A piece of cylinder round the glass: angles as three.js's CylinderGeometry takes them (0 faces +z). */
+export interface LabelWrap {
+  radius: number;
+  thetaStart: number;
+  thetaLength: number;
+  /** Its foot and top along the bottle, from the bottle's foot. */
+  bottom: number;
+  top: number;
+}
+
+/**
+ * How far a printed label wraps round the glass so that its picture keeps its proportions (`aspect`, width over
+ * height): the front one centred on the side that faces the viewer, the back one a little smaller and opposite.
+ */
+export function labelWrap(shape: BottleShape, aspect: number, side: "front" | "back"): LabelWrap {
+  const band = labelBand(shape);
+  const radius = band.radius + 0.004;
+  const height = (band.to - band.from) * (side === "front" ? 1 : 0.84);
+  const thetaLength = Math.min(side === "front" ? 2.6 : 2.2, (aspect * height) / radius);
+  return {
+    radius,
+    thetaStart: (side === "front" ? 0 : Math.PI) - thetaLength / 2,
+    thetaLength,
+    bottom: band.from,
+    top: band.from + height,
+  };
+}
+
+/**
+ * The middle of a picture that fills a frame of another shape, as a texture's repeat and offset (uv × repeat +
+ * offset): the frame's width over height, `frame`; the picture's, `picture`. `flipY`: the picture's first row is at
+ * the top of the frame (a texture uploaded without flipping, as expo-gl does with a file).
+ */
+export function coverCrop(
+  picture: number,
+  frame: number,
+  flipY = false,
+): { repeat: [number, number]; offset: [number, number] } {
+  const x = picture > frame ? frame / picture : 1;
+  const y = picture > frame ? 1 : picture / frame;
+  const offset: [number, number] = [(1 - x) / 2, (1 - y) / 2];
+  return flipY
+    ? { repeat: [x, -y], offset: [offset[0], offset[1] + y] }
+    : { repeat: [x, y], offset };
+}

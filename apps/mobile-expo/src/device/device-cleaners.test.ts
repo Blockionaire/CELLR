@@ -13,6 +13,7 @@ const present = new Set([
   "cache/ImagePicker",
   "cache/ImagePicker/nested",
   "cache/DataExport",
+  "cache/Labels3D",
   "cache",
 ]);
 vi.mock("expo-file-system", () => {
@@ -44,6 +45,7 @@ vi.mock("expo-file-system", () => {
       if (this.uri === "cache/ImagePicker/nested")
         return [new MockFile("cache/ImagePicker/nested/deeper.png")];
       if (this.uri === "cache/DataExport") return [new MockFile("cache/DataExport/mine.json")];
+      if (this.uri === "cache/Labels3D") return [new MockFile("cache/Labels3D/label-photo.jpg")];
       if (this.uri !== "cache") return [];
       return [
         new MockFile("cache/2F1A-original.jpeg"),
@@ -62,7 +64,7 @@ describe("the device's cleaners", () => {
     expect(Image.clearDiskCache).toHaveBeenCalledTimes(1);
   });
 
-  it("delete a photo file, the modules' and the export's folders, and a photo lying loose in the app's cache", () => {
+  it("delete a photo file, the modules', the export's and the 3D labels' folders, and a photo lying loose in the app's cache", () => {
     photoFileSystem.deleteFile("file:///cache/p.jpg");
     photoFileSystem.deleteFile("file:///cache/gone.jpg");
     photoFileSystem.deleteModuleFolders();
@@ -71,16 +73,18 @@ describe("the device's cleaners", () => {
       "file:///cache/p.jpg",
       "cache/ImagePicker",
       "cache/DataExport",
+      "cache/Labels3D",
       "cache/2F1A-original.jpeg",
     ]);
   });
 
-  it("list what a killed launch may have left: the modules' folders (nested too), the export and loose photos", () => {
+  it("list what a killed launch may have left: the modules' folders (nested too), the export, the 3D labels and loose photos", () => {
     // ImageManipulator is not there: nothing is listed for it, and nothing fails
     expect(photoFileSystem.listPhotoFiles()).toEqual([
       "cache/ImagePicker/left.jpg",
       "cache/ImagePicker/nested/deeper.png",
       "cache/DataExport/mine.json",
+      "cache/Labels3D/label-photo.jpg",
       "cache/2F1A-original.jpeg",
     ]);
   });

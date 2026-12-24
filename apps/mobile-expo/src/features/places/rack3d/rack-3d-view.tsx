@@ -18,6 +18,7 @@ import { useReducedMotion } from "../../../ui/motion";
 import { Text } from "../../../ui/text";
 import { makeStyles, useTheme } from "../../../ui/theme";
 import { radii, space } from "../../../ui/tokens";
+import type { PictureToken } from "../../cellar/image-source";
 import type { Translate } from "../copy";
 import {
   coast,
@@ -36,6 +37,8 @@ import {
   type Spin,
 } from "./camera";
 import { createDrawLoop, type DrawLoop } from "./draw-loop";
+import { fetchLabel, forgetLabel } from "./label-file";
+import { labelSource } from "./label-photo";
 import { rackScene, type RackScene } from "./scene-model";
 import {
   displayOf,
@@ -51,8 +54,15 @@ import {
 import { createRackRenderer, type RackRenderer } from "./three-scene";
 import { advance, orbitAt, SWING_SECONDS, tween, type Tween } from "./tween";
 
+/** Where the label photos come from (the API's address), and the token they are fetched with. */
+export interface Pictures {
+  base: string;
+  token: PictureToken | null;
+}
+
 export interface Rack3DProps {
   unit: RackUnit;
+  pictures: Pictures;
   t: Translate;
   /** How many bottles of this vintage are in the cellar, for the card. */
   ofVintage: (vintageId: string) => number;
@@ -121,6 +131,7 @@ export default function Rack3DView({
   onDetails,
   onFailed,
   onTouching,
+  pictures,
 }: Rack3DProps) {
   const locale = useLocale();
   const styles = useStyles();
@@ -149,11 +160,31 @@ export default function Rack3DView({
     size: { width: 1, height: 1 },
   });
   // What a frame or a gesture reads that React holds: the newest values, without new callbacks.
-  const live = useRef({ reduced, scheme, canvas: colors.canvas, onFailed });
+  const live = useRef({ reduced, scheme, canvas: colors.canvas, onFailed, pictures, unit });
   useEffect(() => {
-    live.current = { reduced, scheme, canvas: colors.canvas, onFailed };
+    live.current = { reduced, scheme, canvas: colors.canvas, onFailed, pictures, unit };
   });
   const active = useRef(true);
+  /** Label photos on their way, by bottle. */
+  const fetching = useRef(new Set<string>());
+
+  /**
+   * The bottle taken out puts on its real label once the photo is there (label-photo.ts); until then, and without a
+   * photo, it wears the drawn one. The file goes as soon as the picture is on the GPU.
+   */
+  const wearLabel = (bottleId: string) => {
+    const { pictures: from, unit: place } = live.current;
+    const bottle = place.bottles.find((b) => b.bottleId === bottleId);
+    const source = bottle ? labelSource(bottle.image, from.base, from.token) : null;
+    if (!source || renderer.current?.hasLabel(bottleId) || fetching.current.has(bottleId)) return;
+    fetching.current.add(bottleId);
+    void fetchLabel(source).then((photo) => {
+      fetching.current.delete(bottleId);
+      if (!photo) return;
+      if (renderer.current?.setLabel(bottleId, photo)) loop.current?.invalidate();
+      forgetLabel(photo.uri);
+    });
+  };
 
   const step = (dt: number): boolean => {
     const m = motion.current;
@@ -422,6 +453,7 @@ export default function Rack3DView({
       m.showcase = takeOut(hit.bottleId, live.current.reduced);
       lastTaken.set(m.scene.unitId, hit.bottleId);
       renderer.current?.setRing(hit.bottleId);
+      wearLabel(hit.bottleId);
       setPickedId(hit.bottleId);
       loop.current?.invalidate();
     },

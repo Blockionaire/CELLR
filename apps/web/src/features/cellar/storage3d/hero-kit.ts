@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type { WineType } from "@cellr/domain";
+import { rack3d, type WineType } from "@cellr/domain";
 import type { BottleShape } from "@/ui/bottle-glyph";
 import {
   BOTTLE_LENGTH,
@@ -65,15 +65,9 @@ export interface HeroKit {
 /** Segments round the bottle: it is seen large. */
 const ROUND = { body: 96, liquid: 48, cap: 64, label: 64 };
 
-/** Where the label band sits on a bottle (along its length). */
-export function labelBand(shape: BottleShape): { from: number; to: number; radius: number } {
-  const spec = SHAPES[shape];
-  return {
-    from: 0.16 * BOTTLE_LENGTH,
-    to: Math.min(spec.bodyEnd - 0.04, 0.48) * BOTTLE_LENGTH,
-    radius: spec.radius + 0.008,
-  };
-}
+/** Where the label band sits on a bottle (along its length): shared with the app (@cellr/domain, rack3d). */
+export const labelBand = (shape: BottleShape): { from: number; to: number; radius: number } =>
+  rack3d.labelBand(shape);
 
 export function buildHeroKit(owned: Owned, fidelity: Fidelity = "premium"): HeroKit {
   const premium = fidelity === "premium";
@@ -198,9 +192,7 @@ export function labelWraps(
   backAspect: number,
   owned: Owned,
 ): { front: THREE.BufferGeometry; back: THREE.BufferGeometry } {
-  const band = labelBand(shape);
-  const radius = band.radius + 0.004;
-  const wrap = (thetaStart: number, thetaLength: number, bottom: number, top: number) => {
+  const wrap = ({ radius, thetaStart, thetaLength, bottom, top }: rack3d.LabelWrap) => {
     const g = new THREE.CylinderGeometry(
       radius,
       radius,
@@ -214,13 +206,9 @@ export function labelWraps(
     g.translate(0, (bottom + top) / 2, 0);
     return owned.add(g);
   };
-  const height = band.to - band.from;
-  const arc = Math.min(2.6, (frontAspect * height) / radius);
-  const backHeight = height * 0.84;
-  const backArc = Math.min(2.2, (backAspect * backHeight) / radius);
   return {
-    front: wrap(-arc / 2, arc, band.from, band.to),
-    back: wrap(Math.PI - backArc / 2, backArc, band.from, band.from + backHeight),
+    front: wrap(rack3d.labelWrap(shape, frontAspect, "front")),
+    back: wrap(rack3d.labelWrap(shape, backAspect, "back")),
   };
 }
 

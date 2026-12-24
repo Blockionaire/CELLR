@@ -6,6 +6,7 @@ import type { Scheme } from "../../../ui/theme";
 import { labelPaper } from "../../../ui/tokens";
 import { WINE_TINT } from "../kinds";
 import { eyeOf, type Orbit } from "./camera";
+import { labelFit, type LabelPhoto } from "./label-photo";
 import type { Board, BoardMaterial, RackScene, SceneBottle } from "./scene-model";
 import type { Pose } from "./showcase";
 
@@ -17,13 +18,14 @@ import type { Pose } from "./showcase";
  *   is a handful of draw calls, not 1,800);
  * - one InstancedMesh per kind of board (frame, shelf, back, lip, light strip);
  * - a coarser bottle for a big place (`detail: "light"`), which at that distance looks the same;
- * - no shadows, no textures, no post-processing; it draws only when the view asks (draw-loop.ts).
+ * - no shadows, no post-processing, and one texture only: the label photo of the bottle on display; it draws only when
+ *   the view asks (draw-loop.ts).
  *
  * A bottle lies on its side, neck towards the viewer, so from the front its capsule is what shows: the capsule takes
  * the wine type's colour, as the map's dots do, and the glass the colour of real glass for that wine (`rack3d.GLASS`).
  */
 
-const { BOTTLE_LENGTH, SHAPES, STORAGE_LOOK, GLASS, FOV, lathePoints, capsulePoints } = rack3d;
+const { BOTTLE_LENGTH, STORAGE_LOOK, GLASS, FOV, lathePoints, capsulePoints } = rack3d;
 
 export interface RackRenderer {
   setOrbit: (orbit: Orbit) => void;
@@ -33,6 +35,13 @@ export interface RackRenderer {
   setScheme: (scheme: Scheme, background: string) => void;
   /** The gold ring round a bottle's spot: the last one taken out. */
   setRing: (bottleId: string | null) => void;
+  /**
+   * The bottle's real label (label-photo.ts), put on the GPU at once, so its file can go straight after. False when it
+   * could not be made (the drawn label stays).
+   */
+  setLabel: (bottleId: string, photo: LabelPhoto) => boolean;
+  /** Whether that bottle's label is already on the GPU. */
+  hasLabel: (bottleId: string) => boolean;
   /** A new reading of the place (a bottle added, moved or taken out). */
   setScene: (scene: RackScene) => void;
   /** The view changed size. */
@@ -211,13 +220,22 @@ interface Hero {
 const LIE = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2);
 const UP = new THREE.Vector3(0, 1, 0);
 
+/** A label photo on the GPU, and the proportions it is worn in. */
+interface Label {
+  texture: THREE.Texture;
+  aspect: number;
+}
+
+/** Label photos kept on the GPU, the newest last: taking the same few bottles out again costs no new download. */
+const KEPT_LABELS = 8;
+
 /**
- * The bottle on display, drawn on its own and finely: upright glass, its capsule, and a paper label with a band in the
- * wine's colour, so that a turn of the finger can be seen (the name and vintage are in the card under it).
+ * The bottle on display, drawn on its own and finely: upright glass and its capsule, and its label: the real one,
+ * from the household's photo, once it is there (label-photo.ts), and until then (or without a photo) a paper label
+ * with a band in the wine's colour, so that a turn of the finger can be seen. The name and vintage are in the card.
  */
-function heroOf(b: SceneBottle): Hero {
+function heroOf(b: SceneBottle, label: Label | undefined): Hero {
   const group = new THREE.Group();
-  const spec = SHAPES[b.shape];
   const upright = (pts: [number, number][], segments: number) => {
     const g = new THREE.LatheGeometry(
       pts.map(([r, y]) => new THREE.Vector2(r, y)),
@@ -226,23 +244,31 @@ function heroOf(b: SceneBottle): Hero {
     g.translate(0, -BOTTLE_LENGTH / 2, 0);
     return g;
   };
-  const heel = b.shape === "champagne" ? 0.045 : 0.035;
-  const labelHeight = (spec.bodyEnd - heel) * BOTTLE_LENGTH * 0.62;
-  const labelMiddle = ((heel + spec.bodyEnd) / 2) * BOTTLE_LENGTH - BOTTLE_LENGTH / 2;
-  // centred on +z: the side that faces the camera on display
-  const band = (radius: number, height: number) =>
-    new THREE.CylinderGeometry(radius, radius, height, 40, 1, true, -1.25, 2.5);
-  const geometries = [
-    upright(lathePoints(b.shape), 32),
-    upright(capsulePoints(b.shape), 24),
-    band(spec.radius + 0.006, labelHeight),
-    band(spec.radius + 0.009, labelHeight * 0.09),
-  ];
+  /** A piece of cylinder round the glass, centred on +z: the side that faces the camera on display. */
+  const wrap = (w: rack3d.LabelWrap) => {
+    const g = new THREE.CylinderGeometry(
+      w.radius,
+      w.radius,
+      w.top - w.bottom,
+      48,
+      1,
+      true,
+      w.thetaStart,
+      w.thetaLength,
+    );
+    g.translate(0, (w.bottom + w.top) / 2 - BOTTLE_LENGTH / 2, 0);
+    return g;
+  };
+  const band = rack3d.labelBand(b.shape);
   const tint = WINE_TINT[b.type];
   // drawn with the see-through things, after the veil (opacity 1: nothing of them is see-through), so that the veil
   // darkens the place behind the bottle and not the bottle
   const solid = { transparent: true, opacity: 1 } as const;
-  const materials = [
+  const geometries: THREE.BufferGeometry[] = [
+    upright(lathePoints(b.shape), 32),
+    upright(capsulePoints(b.shape), 24),
+  ];
+  const materials: THREE.Material[] = [
     new THREE.MeshStandardMaterial({
       color: GLASS[b.type],
       roughness: 0.16,
@@ -250,31 +276,90 @@ function heroOf(b: SceneBottle): Hero {
       ...solid,
     }),
     new THREE.MeshStandardMaterial({ color: tint, roughness: 0.34, metalness: 0.36, ...solid }),
-    new THREE.MeshStandardMaterial({
-      color: labelPaper.paper,
-      roughness: 0.92,
-      metalness: 0,
-      ...solid,
-    }),
-    new THREE.MeshStandardMaterial({ color: tint, roughness: 0.6, metalness: 0, ...solid }),
   ];
+  if (label) {
+    geometries.push(wrap(rack3d.labelWrap(b.shape, label.aspect, "front")));
+    // a little light of its own, as the website's label has, so the print reads in the dimmed place
+    materials.push(
+      new THREE.MeshStandardMaterial({
+        map: label.texture,
+        emissive: "#ffffff",
+        emissiveMap: label.texture,
+        emissiveIntensity: 0.16,
+        roughness: 0.72,
+        metalness: 0,
+        ...solid,
+      }),
+    );
+  } else {
+    const height = band.to - band.from;
+    const paper = { radius: band.radius, thetaStart: -1.25, thetaLength: 2.5 };
+    geometries.push(
+      wrap({ ...paper, bottom: band.from, top: band.to }),
+      wrap({
+        ...paper,
+        radius: band.radius + 0.003,
+        bottom: band.to - height * 0.25,
+        top: band.to - height * 0.16,
+      }),
+    );
+    materials.push(
+      new THREE.MeshStandardMaterial({
+        color: labelPaper.paper,
+        roughness: 0.92,
+        metalness: 0,
+        ...solid,
+      }),
+      new THREE.MeshStandardMaterial({ color: tint, roughness: 0.6, metalness: 0, ...solid }),
+    );
+  }
   const meshes = geometries.map((g, i) => {
     const mesh = new THREE.Mesh(g, materials[i]);
     mesh.renderOrder = 2;
     return mesh;
   });
-  meshes[2]!.position.y = labelMiddle;
-  meshes[3]!.position.y = labelMiddle + labelHeight * 0.3;
   group.add(...meshes);
   return {
     bottleId: b.bottleId,
     group,
+    // the label's texture is the renderer's (kept for the next time)
     dispose: () => {
       for (const g of geometries) g.dispose();
       for (const m of materials) m.dispose();
     },
   };
 }
+
+/** The place behind a bottle on display, out of focus: drawn this many times smaller, then softened and enlarged. */
+const BLUR_SCALE = 8;
+
+const BLUR_VERTEX = `
+varying vec2 vUv;
+void main() {
+  vUv = uv;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}
+`;
+
+/** A 3 by 3 tent over the small picture, then the renderer's own tone mapping and colour space. */
+const BLUR_FRAGMENT = `
+uniform sampler2D map;
+uniform vec2 texel;
+uniform float opacity;
+varying vec2 vUv;
+void main() {
+  vec3 sum = vec3(0.0);
+  for (int x = -1; x <= 1; x++) {
+    for (int y = -1; y <= 1; y++) {
+      float w = (x == 0 ? 2.0 : 1.0) * (y == 0 ? 2.0 : 1.0);
+      sum += w * texture2D(map, vUv + vec2(float(x), float(y)) * texel * 1.2).rgb;
+    }
+  }
+  gl_FragColor = vec4(sum / 16.0, opacity);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}
+`;
 
 /**
  * Sets up three.js on the context and builds the place. Throws when the graphics cannot start (the view then falls
@@ -348,6 +433,58 @@ export function createRackRenderer(
   veil.renderOrder = 1;
   veil.visible = false;
   camera.add(veil);
+
+  // And it goes out of focus, as on the website: the place drawn small once (it holds still while a bottle is out),
+  // softened and laid over the view, just behind the veil.
+  const floatTarget = (() => {
+    try {
+      return renderer.extensions.has("EXT_color_buffer_half_float") ||
+        renderer.extensions.has("EXT_color_buffer_float")
+        ? THREE.HalfFloatType
+        : THREE.UnsignedByteType;
+    } catch {
+      return THREE.UnsignedByteType;
+    }
+  })();
+  const backdrop = new THREE.WebGLRenderTarget(1, 1, {
+    type: floatTarget,
+    depthBuffer: true,
+    generateMipmaps: false,
+    minFilter: THREE.LinearFilter,
+    magFilter: THREE.LinearFilter,
+  });
+  const blurMaterial = new THREE.ShaderMaterial({
+    uniforms: {
+      map: { value: backdrop.texture },
+      texel: { value: new THREE.Vector2(1, 1) },
+      opacity: { value: 0 },
+    },
+    vertexShader: BLUR_VERTEX,
+    fragmentShader: BLUR_FRAGMENT,
+    transparent: true,
+    depthTest: false,
+    depthWrite: false,
+  });
+  const blur = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), blurMaterial);
+  blur.position.set(0, 0, -0.21);
+  blur.renderOrder = 0.5;
+  blur.visible = false;
+  camera.add(blur);
+  /** The small picture no longer shows the place as it is: drawn again before the next frame with a bottle out. */
+  let backdropStale = true;
+  const fitBackdrop = () => {
+    const w = Math.max(1, gl.drawingBufferWidth);
+    const h = Math.max(1, gl.drawingBufferHeight);
+    const sw = Math.max(1, Math.ceil(w / BLUR_SCALE));
+    const sh = Math.max(1, Math.ceil(h / BLUR_SCALE));
+    backdrop.setSize(sw, sh);
+    blurMaterial.uniforms.texel!.value.set(1 / sw, 1 / sh);
+    // just covering the view at its distance from the camera
+    const high = 2 * 0.21 * Math.tan((FOV * Math.PI) / 360) * 1.02;
+    blur.scale.set((high * w) / h, high, 1);
+    backdropStale = true;
+  };
+  fitBackdrop();
   world.add(camera);
 
   // The ring round the last bottle taken out, at the mouth of its spot.
@@ -360,6 +497,7 @@ export function createRackRenderer(
   const applyScheme = (next: Scheme, behind: string) => {
     world.background = new THREE.Color(behind);
     hemi.intensity = SKY[next];
+    backdropStale = true;
   };
   applyScheme(scheme, background);
 
@@ -376,6 +514,8 @@ export function createRackRenderer(
   world.add(built.group);
   let hero: Hero | null = null;
   let pose: Pose | null = null;
+  const labels = new Map<string, Label>();
+  let seen = "";
   const m = new THREE.Matrix4();
   const shown = new THREE.Quaternion();
   const turned = new THREE.Quaternion();
@@ -408,8 +548,11 @@ export function createRackRenderer(
 
   /** Where the hero stands this frame: between lying in its spot and upright, square to the camera, turned. */
   const placeHero = () => {
-    veil.visible = hero !== null && pose !== null && pose.rise > 0;
-    veilMaterial.opacity = 0.5 * (pose?.rise ?? 0);
+    const rise = hero && pose ? pose.rise : 0;
+    veil.visible = rise > 0;
+    veilMaterial.opacity = 0.5 * rise;
+    blur.visible = rise > 0;
+    blurMaterial.uniforms.opacity!.value = rise;
     if (!hero || !pose) return;
     turned.setFromAxisAngle(UP, pose.turn);
     shown.copy(camera.quaternion).multiply(turned);
@@ -420,6 +563,9 @@ export function createRackRenderer(
 
   return {
     setOrbit: (orbit) => {
+      const key = `${orbit.azimuth} ${orbit.elevation} ${orbit.distance} ${orbit.target.join(" ")}`;
+      if (key !== seen) backdropStale = true;
+      seen = key;
       camera.position.set(...eyeOf(orbit));
       camera.lookAt(...orbit.target);
       camera.far = orbit.distance * 4 + 40;
@@ -434,19 +580,61 @@ export function createRackRenderer(
         return;
       }
       if (!hero) {
-        hero = heroOf(bottle);
+        hero = heroOf(bottle, labels.get(bottleId));
         world.add(hero.group);
         inRack(bottleId, false);
+        backdropStale = true;
       }
       pose = next;
     },
     setScheme: applyScheme,
+    setLabel: (bottleId, photo) => {
+      const fit = labelFit(photo);
+      const texture = new THREE.DataTexture(null, photo.width, photo.height);
+      // expo-gl reads the picture from the file itself (the way expo-three hands it a file)
+      (texture.image as unknown as { data: unknown }).data = { localUri: photo.uri };
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.flipY = false; // labelFit turns it the right way up
+      texture.generateMipmaps = true;
+      texture.minFilter = THREE.LinearMipmapLinearFilter;
+      texture.magFilter = THREE.LinearFilter;
+      texture.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+      texture.repeat.set(...fit.repeat);
+      texture.offset.set(...fit.offset);
+      texture.needsUpdate = true;
+      try {
+        renderer.initTexture(texture);
+      } catch {
+        texture.dispose();
+        return false;
+      }
+      labels.get(bottleId)?.texture.dispose();
+      labels.delete(bottleId);
+      labels.set(bottleId, { texture, aspect: fit.aspect });
+      for (const [id, kept] of labels) {
+        if (labels.size <= KEPT_LABELS) break;
+        if (id === hero?.bottleId) continue;
+        kept.texture.dispose();
+        labels.delete(id);
+      }
+      // the bottle on display puts it on at once
+      const bottle = built.bottles.get(bottleId);
+      if (hero?.bottleId === bottleId && bottle) {
+        world.remove(hero.group);
+        hero.dispose();
+        hero = heroOf(bottle, labels.get(bottleId));
+        world.add(hero.group);
+      }
+      return true;
+    },
+    hasLabel: (bottleId) => labels.has(bottleId),
     setScene: (scene) => {
       world.remove(built.group);
       built.dispose();
       built = build(scene);
       world.add(built.group);
       lightInside(scene);
+      backdropStale = true;
       // a bottle on display that is no longer in the place (opened, moved elsewhere) goes; one still there stays out
       if (hero && !built.bottles.has(hero.bottleId)) {
         world.remove(hero.group);
@@ -459,6 +647,7 @@ export function createRackRenderer(
       renderer.setSize(gl.drawingBufferWidth, gl.drawingBufferHeight, false);
       camera.aspect = gl.drawingBufferWidth / Math.max(1, gl.drawingBufferHeight);
       camera.updateProjectionMatrix();
+      fitBackdrop();
     },
     setRing: (bottleId) => {
       ringOn = bottleId;
@@ -466,12 +655,37 @@ export function createRackRenderer(
     render: () => {
       placeHero();
       placeRing();
+      if (blur.visible) {
+        if (backdropStale) {
+          // the place alone, without the bottle on display or anything laid over it
+          const was = { hero: hero?.group.visible ?? false, ring: ring.visible };
+          if (hero) hero.group.visible = false;
+          veil.visible = blur.visible = false;
+          built.group.visible = true;
+          renderer.setRenderTarget(backdrop);
+          renderer.render(world, camera);
+          renderer.setRenderTarget(null);
+          if (hero) hero.group.visible = was.hero;
+          veil.visible = blur.visible = true;
+          ring.visible = was.ring;
+          backdropStale = false;
+        }
+        // once the blur covers it all, the sharp place underneath need not be drawn
+        const covered = (blurMaterial.uniforms.opacity!.value as number) >= 0.999;
+        built.group.visible = !covered;
+        if (covered) ring.visible = false;
+      } else built.group.visible = true;
       renderer.render(world, camera);
       gl.endFrameEXP();
     },
     dispose: () => {
       dropHero();
       built.dispose();
+      for (const kept of labels.values()) kept.texture.dispose();
+      labels.clear();
+      backdrop.dispose();
+      blur.geometry.dispose();
+      blurMaterial.dispose();
       room?.dispose();
       veil.geometry.dispose();
       veilMaterial.dispose();
