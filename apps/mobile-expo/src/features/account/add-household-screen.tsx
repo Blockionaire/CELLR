@@ -1,10 +1,11 @@
-import type { Me } from "@cellr/domain";
+import { startingCurrency, type Me } from "@cellr/domain";
 import { useState } from "react";
 import { AccessibilityInfo } from "react-native";
 import { Button } from "../../ui/button";
 import { Screen } from "../../ui/screen";
 import { Text } from "../../ui/text";
 import { afterSwitch } from "./cache";
+import { CurrencyChoice, useDeviceCurrency } from "./currency-choice";
 import { useAccountScope, useAccountWrite, useText, type AccountScope } from "./hooks";
 import { checkHouseholdName, checkInviteCode } from "./model";
 import { Segmented } from "../../ui/choice";
@@ -34,6 +35,8 @@ function AddHousehold({ scope, me }: { scope: AccountScope; me: Me }) {
   const [mode, setMode] = useState<Mode>("create");
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
+  const device = useDeviceCurrency();
+  const [currency, setCurrency] = useState(() => startingCurrency(device));
   const [problem, setProblem] = useState<string | null>(null);
 
   async function submit() {
@@ -42,7 +45,7 @@ function AddHousehold({ scope, me }: { scope: AccountScope; me: Me }) {
     const checked = mode === "create" ? checkHouseholdName(name) : checkInviteCode(code);
     if (!checked.ok) return setProblem(problemText(t, checked.problem));
     await write.run(async () => {
-      const { household, me: next } = await adder.add(mode, checked.value);
+      const { household, me: next } = await adder.add(mode, checked.value, currency);
       AccessibilityInfo.announceForAccessibility(
         t("mobile.profile.households.switched", { household: household.name }),
       );
@@ -69,18 +72,29 @@ function AddHousehold({ scope, me }: { scope: AccountScope; me: Me }) {
         value={mode}
       />
       {mode === "create" ? (
-        <Field
-          autoFocus
-          disabled={busy}
-          label={t("onboarding.householdNameLabel")}
-          maxLength={80}
-          onChange={setName}
-          onSubmitEditing={() => void submit()}
-          placeholder={t("onboarding.householdNamePlaceholder")}
-          error={problem}
-          returnKeyType="done"
-          value={name}
-        />
+        <>
+          <Field
+            autoFocus
+            disabled={busy}
+            label={t("onboarding.householdNameLabel")}
+            maxLength={80}
+            onChange={setName}
+            onSubmitEditing={() => void submit()}
+            placeholder={t("onboarding.householdNamePlaceholder")}
+            error={problem}
+            returnKeyType="done"
+            value={name}
+          />
+          <CurrencyChoice
+            disabled={busy}
+            label={t("profile.currencyLabel")}
+            onChange={setCurrency}
+            value={currency}
+          />
+          <Text tone="ink2" variant="small">
+            {t("mobile.profile.household.currencyNew")}
+          </Text>
+        </>
       ) : (
         <Field
           autoCapitalize="none"

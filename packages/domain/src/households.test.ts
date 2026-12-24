@@ -2,11 +2,14 @@ import { describe, expect, it } from "vitest";
 import {
   CreateHouseholdSchema,
   CreateInviteSchema,
+  CurrencySchema,
   formatInviteCode,
+  HOUSEHOLD_CURRENCIES,
   InviteCodeSchema,
   JoinHouseholdSchema,
   nextOnboardingStep,
   normalizeInviteCode,
+  startingCurrency,
   UpdateHouseholdSchema,
   UpdateProfileSchema,
 } from "./households";
@@ -39,6 +42,16 @@ describe("household input", () => {
     expect(CreateHouseholdSchema.safeParse({ name: "   " }).success).toBe(false);
     expect(CreateHouseholdSchema.safeParse({ name: "x", currency: "euro" }).success).toBe(false);
     expect(CreateHouseholdSchema.safeParse({ name: "x".repeat(81) }).success).toBe(false);
+  });
+  it("starts a household in the device's currency when it is offered, otherwise in euros", () => {
+    expect(startingCurrency("SEK")).toBe("SEK");
+    expect(startingCurrency("pln")).toBe("PLN");
+    expect(startingCurrency("BRL")).toBe("EUR"); // a real currency, but not offered
+    expect(startingCurrency(null)).toBe("EUR");
+    expect(startingCurrency(undefined)).toBe("EUR");
+    expect(startingCurrency("")).toBe("EUR");
+    for (const code of HOUSEHOLD_CURRENCIES) expect(CurrencySchema.parse(code)).toBe(code);
+    expect(new Set(HOUSEHOLD_CURRENCIES).size).toBe(HOUSEHOLD_CURRENCIES.length);
   });
   it("update needs at least one field", () => {
     expect(UpdateHouseholdSchema.safeParse({}).success).toBe(false);

@@ -39,7 +39,10 @@
     "shareAgain": "Share a new code",
     "deleteBody": "This removes every bottle, rating, note, photo and place in {household}, for everyone in it, at once. It cannot be undone.",
     "deleteUncertain": "It may have been deleted already. Trying again finishes it, or finds it gone.",
-    "deleted": "{household} was deleted."
+    "deleted": "{household} was deleted.",
+    "ownerOnly": "Only an owner of {household} can change its name and currency.",
+    "currencyChange": "Nothing is converted: amounts keep their numbers. Bottle prices already entered keep the currency they were entered in. Your own values, wishlist prices and earlier value estimates will be shown in {currency}.",
+    "currencyNew": "Prices you add are kept in this currency. An owner can change it later in Profile."
   },
   "feedback": {
     "uncertain": "It may have reached us anyway. Sending it again could send it twice."
