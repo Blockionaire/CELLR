@@ -554,6 +554,12 @@ export function mergeInsight(stored: InsightOutput, fresh: InsightOutput): Insig
 /** A new value may be looked up at most this often per vintage: prices move slowly, and a lookup costs money. */
 export const VALUATION_INTERVAL_DAYS = 30;
 
+/**
+ * What kind of price a page shows. `shop`: one bottle, as a consumer pays it, tax included. `auction`: one bottle at an
+ * auction. `ex_tax`: without tax or duty (in bond, trade). `per_case`: only for several bottles together.
+ */
+export const PRICE_KINDS = ["shop", "auction", "ex_tax", "per_case"] as const;
+
 /** What the AI read on the pages it found. A range of its own, which older answers have, is not read. */
 export const RawValuationSchema = z.object({
   basis: z.string(),
@@ -569,6 +575,10 @@ export const RawValuationSchema = z.object({
       bottle_ml: z.number().nullable(),
       /** The page is about this producer's wine of this name (not another cuvée or a second wine). */
       same_wine: z.boolean(),
+      /** Always asked for; absent only in answers from before it was (a shop's price then). */
+      kind: z.enum(PRICE_KINDS).optional(),
+      /** The page has the price in another currency; the AI converted it. Asked for like `kind`. */
+      converted: z.boolean().optional(),
     }),
   ),
 });
@@ -579,6 +589,10 @@ export interface ValuationSource {
   url: string;
   /** The page does not say which bottle size its price is for; absent when it says 750 ml. */
   sizeUnknown?: true;
+  /** An auction's price, not a shop's. */
+  auction?: true;
+  /** The page has its price in another currency: the amount was converted, so it is about right. */
+  converted?: true;
 }
 
 export interface Valuation {
@@ -606,8 +620,9 @@ export interface OtherVintages {
 }
 
 /**
- * Why no page counted: the check, in this order, after which none was left. `price_spread`: pages did fit, but their
- * prices were too far apart to be one bottle's.
+ * Why no page counted: the check, in this order, after which none was left. `not_opened`: the search provider does not
+ * report the page. `no_price`: none for one bottle as a consumer pays it. `price_spread`: pages did fit, but their prices
+ * were too far apart to be one bottle's.
  */
 export const PRICE_MISS_REASONS = [
   "no_source",
@@ -649,23 +664,41 @@ export function samePageKey(value: string): string | null {
   return `${host}${path}${url.search}`;
 }
 
+/** What a source says about its price, only what is true: as it is checked, stored and read back. */
+export const sourceMarks = (s: {
+  sizeUnknown?: unknown;
+  auction?: unknown;
+  converted?: unknown;
+}): Pick<ValuationSource, "sizeUnknown" | "auction" | "converted"> => ({
+  ...(s.sizeUnknown === true ? { sizeUnknown: true as const } : {}),
+  ...(s.auction === true ? { auction: true as const } : {}),
+  ...(s.converted === true ? { converted: true as const } : {}),
+});
+
+/** Those marks as the words beside a source (`insights.<key>`). */
+export const sourceNotes = (s: ValuationSource) => [
+  ...(s.auction ? (["valueAuctionNote"] as const) : []),
+  ...(s.converted ? (["valueConverted"] as const) : []),
+  ...(s.sizeUnknown ? (["valueSizeUnknown"] as const) : []),
+];
+
 const hostOf = (key: string) => key.slice(0, key.indexOf("/"));
 
 /**
- * The named pages that are among the pages the search provider reports it consulted (exactly, not merely on the
- * same site). This proves the page was in the search, not that every detail read from it is right.
+ * The named pages that are among the pages the search provider itself reports (exactly, not merely on the same site; an
+ * address the model chose to open is not among them by that alone, server/ai/openai.ts). This proves the page was in the search, not that every detail read from it is right.
  */
 function verifiedSources(
   claimed: ReadonlyArray<{ name: string; url: string }>,
   consulted: readonly string[],
 ): ValuationSource[] {
-  const opened = new Set(consulted.flatMap((u) => samePageKey(u) ?? []));
+  const reported = new Set(consulted.flatMap((u) => samePageKey(u) ?? []));
   const seen = new Set<string>();
   const out: ValuationSource[] = [];
   for (const s of claimed) {
     const key = samePageKey(s.url);
     const url = cleanUrl(s.url);
-    if (!key || !url || !opened.has(key) || seen.has(key)) continue;
+    if (!key || !url || !reported.has(key) || seen.has(key)) continue;
     seen.add(key);
     out.push({ name: clean(s.name, 80) || url.hostname, url: url.href.slice(0, 500) });
     if (out.length === 5) break;
@@ -676,21 +709,48 @@ function verifiedSources(
 type RawOffer = RawValuation["sources"][number];
 const BOTTLE_ML = 750;
 
-/** The pages of these offers and the prices read on them, low to high; null when they cannot be one bottle's. */
+/**
+ * How close a price without a bottle size must be to the middle one of the prices for a stated 750 ml, to count beside
+ * them. A half bottle costs a little over half a bottle and a magnum about double, a case far more: all of them outside.
+ */
+export const SIZE_UNKNOWN_WITHIN = 0.25;
+
+const centsOf = (s: RawOffer) => Math.round(s.price! * 100);
+
+/** The middle one of these amounts (of the two in the middle, their mean). */
+function middleOf(cents: readonly number[]): number {
+  const sorted = [...cents].sort((a, b) => a - b);
+  const middle = (sorted.length - 1) / 2;
+  return Math.round((sorted[Math.floor(middle)]! + sorted[Math.ceil(middle)]!) / 2);
+}
+
+/**
+ * The pages of these offers and the prices read on them, low to high; null when they cannot be one bottle's. A price
+ * whose page does not state the size counts only near those that do (`SIZE_UNKNOWN_WITHIN`); when none does, only near
+ * the middle one of them all, so that a case or a half bottle among them is not averaged in.
+ */
 function pricesOn(
   offers: readonly RawOffer[],
   consulted: readonly string[],
 ): { cents: number[]; offers: RawOffer[]; sources: ValuationSource[] } | null {
-  const pages = verifiedSources(offers, consulted);
-  const keys = new Set(pages.map((s) => samePageKey(s.url)));
-  const read = offers.filter((s) => keys.has(samePageKey(s.url)));
-  const sizeUnknown = new Set(
-    read.filter((s) => s.bottle_ml === null).map((s) => samePageKey(s.url)),
+  const stated = offers.filter((s) => s.bottle_ml !== null);
+  const middle = middleOf((stated.length > 0 ? stated : offers).map(centsOf));
+  const near = offers.filter(
+    (s) => s.bottle_ml !== null || Math.abs(centsOf(s) - middle) <= SIZE_UNKNOWN_WITHIN * middle,
   );
-  const sources = pages.map((s) =>
-    sizeUnknown.has(samePageKey(s.url)) ? { ...s, sizeUnknown: true as const } : s,
-  );
-  const cents = read.map((s) => Math.round(s.price! * 100)).sort((a, b) => a - b);
+  const pages = verifiedSources(near, consulted);
+  const on = (page: ValuationSource) =>
+    near.filter((s) => samePageKey(s.url) === samePageKey(page.url));
+  const read = pages.flatMap(on);
+  const sources = pages.map((page) => ({
+    ...page,
+    ...sourceMarks({
+      sizeUnknown: on(page).some((s) => s.bottle_ml === null),
+      auction: on(page).some((s) => s.kind === "auction"),
+      converted: on(page).some((s) => s.converted),
+    }),
+  }));
+  const cents = read.map(centsOf).sort((a, b) => a - b);
   const low = cents[0];
   const high = cents.at(-1);
   if (low === undefined || high === undefined) return null;
@@ -718,11 +778,13 @@ export interface ValuationCheck {
 }
 
 /**
- * What the AI found a bottle sells for, checked in code. A page counts only when the search provider reports that exact
- * page among the ones it found or opened, and the AI read it as this producer's wine, the same vintage, with a price,
- * and not of another bottle size. A page that does not state the size counts and says so (`sizeUnknown`). The range is
- * the lowest and highest of those prices: one site is that shop's asking price, two or more a market range. That the
- * page was in the search is proven; the price, vintage and size are what the AI read there. No such page, no value.
+ * What the AI found a bottle sells for, checked in code. A page counts only when the search provider itself reports that
+ * exact page, and the AI read it as this producer's wine, the same vintage, with a price for one bottle as a consumer or
+ * a bidder pays it (never without tax or per case), and not of another bottle size. A page that does not state the size
+ * counts only near the others (`pricesOn`) and says so (`sizeUnknown`), as an auction and a converted amount do. The
+ * range is the lowest and highest of those prices: one site is that shop's asking price, two or more a market range.
+ * That the page was in the search is proven; the price, vintage and size are what the AI read there. No such page, no
+ * value.
  *
  * Without one, pages that pass everything but the vintage give `otherVintages`. A page that names no vintage gives
  * nothing: it may be any.
@@ -730,7 +792,7 @@ export interface ValuationCheck {
 export function checkValuation(
   raw: RawValuation,
   currency: string,
-  /** The pages the search provider reports it found or opened. */
+  /** The pages the search provider itself reports (`AiResult.consulted`). */
   consulted: readonly string[],
   /** The vintage asked about (null = non-vintage). */
   year: number | null = null,
@@ -743,7 +805,10 @@ export function checkValuation(
   const checks: ReadonlyArray<[PriceMissReason, (s: RawOffer) => boolean]> = [
     ["not_opened", (s) => seen.has(samePageKey(s.url) ?? "")],
     ["other_wine", (s) => s.same_wine],
-    ["no_price", (s) => s.price !== null && s.price > 0],
+    [
+      "no_price",
+      (s) => s.price !== null && s.price > 0 && s.kind !== "ex_tax" && s.kind !== "per_case",
+    ],
     ["other_size", (s) => s.bottle_ml === null || s.bottle_ml === BOTTLE_ML],
   ];
   let left: readonly RawOffer[] = raw.sources;
@@ -775,9 +840,8 @@ export function checkValuation(
   const found = pricesOn(others, consulted);
   if (!found) return miss("other_vintage");
   const years = found.offers.map((s) => s.vintage!);
-  const middle = (found.cents.length - 1) / 2;
   return miss("other_vintage", {
-    cents: Math.round((found.cents[Math.floor(middle)]! + found.cents[Math.ceil(middle)]!) / 2),
+    cents: middleOf(found.cents),
     currency,
     fromYear: Math.min(...years),
     toYear: Math.max(...years),
@@ -862,19 +926,34 @@ export function profileAction(
 }
 
 /** What the value shown rests on, in the same order of trust as `currentValueCents` picks it; null without one. */
-export type ValueBasis = "own" | "market" | "offer" | "ai";
+export type ValueBasis = "own" | "market" | "offer" | "auction" | "ai";
 export function valueBasisOf(view: VintageInsightView): ValueBasis | null {
   if (view.myValueCents !== null) return "own";
-  if (view.valuation) return valuationKind(view.valuation) === "market" ? "market" : "offer";
+  if (view.valuation) {
+    const { sources } = view.valuation;
+    if (sources.length > 0 && sources.every((s) => s.auction)) return "auction";
+    return valuationKind(view.valuation) === "market" ? "market" : "offer";
+  }
   return view.insight?.output.value ? "ai" : null;
+}
+
+/**
+ * The value shown rests only on pages that do not state the bottle size: said at the amount itself, because it may be a
+ * half bottle's, a magnum's or a case's.
+ */
+export function valueSizeUnsure(
+  view: Pick<VintageInsightView, "myValueCents" | "valuation">,
+): boolean {
+  const sources = view.myValueCents === null ? (view.valuation?.sources ?? []) : [];
+  return sources.length > 0 && sources.every((s) => s.sizeUnknown);
 }
 
 /** The sentence under the value (`insights.<key>`) and its amounts; null without a value. */
 export type ValueWords =
   | { key: "valueMine" }
-  | { key: "valueSingleOffer"; priceCents: number }
+  | { key: "valueSingleOffer" | "valueAuctionOffer"; priceCents: number }
   | {
-      key: "valueRangeSourced" | "valueSingleShop" | "valueRange";
+      key: "valueRangeSourced" | "valueSingleShop" | "valueAuctionRange" | "valueRange";
       lowCents: number;
       highCents: number;
     };
@@ -886,9 +965,10 @@ export function valueWordsOf(view: VintageInsightView): ValueWords | null {
   const { lowCents, highCents } = range;
   if (basis === "market") return { key: "valueRangeSourced", lowCents, highCents };
   if (basis === "ai") return { key: "valueRange", lowCents, highCents };
+  const auction = basis === "auction";
   return lowCents === highCents
-    ? { key: "valueSingleOffer", priceCents: lowCents }
-    : { key: "valueSingleShop", lowCents, highCents };
+    ? { key: auction ? "valueAuctionOffer" : "valueSingleOffer", priceCents: lowCents }
+    : { key: auction ? "valueAuctionRange" : "valueSingleShop", lowCents, highCents };
 }
 
 /** The household's own value as its form starts with it: "24,50" in Dutch, "" for none. */

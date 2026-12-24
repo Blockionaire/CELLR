@@ -30,13 +30,7 @@ import {
   insightUserMessage,
   parseInsight,
 } from "@/server/ai/prompts/insight";
-import {
-  parseValuation,
-  VALUATION_LIMITS,
-  VALUATION_SCHEMA,
-  VALUATION_SYSTEM,
-  valuationUserMessage,
-} from "@/server/ai/prompts/valuation";
+import { VALUATION_LIMITS, valuationRequest } from "@/server/ai/prompts/valuation";
 import type { ActiveHousehold } from "@/server/cellar/types";
 import type { AiSpendClaims, AiSpendKey } from "@/server/privileged/ai-spend-claims";
 import type { InsightsRepository } from "./types";
@@ -113,7 +107,11 @@ export interface InsightsDeps {
 export const CLAIM_WAIT = { everyMs: 2_000, forMs: 44_000 } as const;
 
 /** How long one call to the model may take. With web search it is one attempt; without, there may be one repair. */
-export const PAID_CALL_MS = { research: 60_000, plain: 40_000, valuation: 60_000 } as const;
+export const PAID_CALL_MS = {
+  research: 60_000,
+  plain: 40_000,
+  valuation: VALUATION_LIMITS.timeoutMs,
+} as const;
 
 /**
  * What is kept free at the end of a claim, for writing the answer down. No paid call is started that could still be
@@ -574,10 +572,7 @@ export function createInsightsService(deps: InsightsDeps) {
         if (leftMs() < PAID_CALL_MS.valuation) throw aiAway();
 
         const result = await llm.generateObject({
-          task: "wine_valuation",
-          model: "chat",
-          system: VALUATION_SYSTEM,
-          user: valuationUserMessage({
+          ...valuationRequest({
             producer: detail.wine.producer,
             wine: detail.wine.name,
             year: detail.year,
@@ -586,16 +581,7 @@ export function createInsightsService(deps: InsightsDeps) {
             currency,
             language: locale === "nl" ? "Dutch" : "English",
           }),
-          schemaName: "wine_valuation",
-          jsonSchema: VALUATION_SCHEMA,
-          parse: parseValuation,
-          ...VALUATION_LIMITS,
-          timeoutMs: PAID_CALL_MS.valuation,
           timeLeftMs: leftMs,
-          temperature: 0,
-          webSearch: true,
-          // never an answer from what the model remembers
-          requireSearch: true,
         });
         if (!sentNothing(result))
           await deps
@@ -608,6 +594,8 @@ export function createInsightsService(deps: InsightsDeps) {
             .catch(() => {});
         if (!result.ok && result.kind === "consent") throw consentRequired();
         if (!result.ok) throw new DomainError("AI_UNAVAILABLE", undefined, { retryable: true });
+        // it answered without looking: that says nothing about the wine's price
+        if (!result.usage.webSearchCalls) throw aiAway();
         const { valuation } = checkValuation(
           result.value,
           currency,

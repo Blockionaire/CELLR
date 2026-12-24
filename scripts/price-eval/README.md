@@ -12,8 +12,17 @@ sends nothing.
 5. `pnpm price:eval replay` again. Read the pages it lists: whether a page is really about that wine is for a person to see.
    Prices looked up by hand go in `eval/price/reference.json` (`{ "<wine id>": 12.5 }`, euro per bottle).
 
-**It passes** with a sourced price (its own vintage, or labelled other vintages) for at least 75% of the wines, no wrong
-wine, and 80% of the prices within 25% of the ones looked up by hand.
+**It passes** when the person sees a price for at least 75% of all 30 wines, no page is about another wine, and 80% of the
+prices are within 25% of the ones looked up by hand. "Sees" is per version: #352 alone shows a price for the vintage itself
+and nothing else; with #353 also other vintages, labelled. A call that timed out or was cut off shows nothing. The section
+PASS MARK counts this over all 30 wines: the new prompt's answer where it was asked (the 15 hardest wines), and for the
+others the old prompt's answer through the new check, which stands in for an answer that was not paid for.
+
+**What it took** compares both prompts on the same wines: the web calls, cost and time that were really used. It asks the
+app's own question with the app's own limits (`valuationRequest`); the old prompt has the limits it had. Each answer is kept
+with what the provider's raw answer said (`trace.ts`): the status and address of every web call, which pages the search
+reported, and how much text came back per page. That shows what a page that would not open looks like, which the provider's
+documentation does not say. For it the test also asks for the results of each web call, which the app does not.
 
 **The money.** $2.00 for all runs together, in `ledger.ts`: no option raises it. Before each call the most it is expected to
 cost is written to the ledger; if that does not fit, the call is not sent. A call that fails or never comes back counts

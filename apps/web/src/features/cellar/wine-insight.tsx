@@ -11,6 +11,8 @@ import {
   parseMoneyToCents,
   PROFILE_SCALES,
   profileAction,
+  sourceNotes,
+  valueSizeUnsure,
   valueWordsOf,
   type InsightOutput,
   type VintageInsightView,
@@ -523,10 +525,18 @@ export function WorthFacts({
               ? ""
               : words.key === "valueMine"
                 ? t("valueMine")
-                : words.key === "valueSingleOffer"
-                  ? t("valueSingleOffer", { price: money(words.priceCents) })
+                : "priceCents" in words
+                  ? t(words.key, { price: money(words.priceCents) })
                   : t(words.key, { low: money(words.lowCents), high: money(words.highCents) })}
           </p>
+          {valueSizeUnsure(view) && (
+            <p
+              className="mt-1 text-small font-medium text-ink"
+              data-testid={`${testIdPrefix}value-size-unsure`}
+            >
+              {t("valueSizeUnsure")}
+            </p>
+          )}
           {view.myValueCents === null && v && (
             <div className="mt-4 flex flex-col gap-2">
               {v.basis && <p className="text-small text-ink">{v.basis}</p>}
@@ -547,8 +557,14 @@ export function WorthFacts({
                           className="inline-flex min-h-9 items-center gap-1 rounded-full bg-raised px-3 text-small text-ink underline-offset-2 hover:underline"
                         >
                           {s.name}
-                          {s.sizeUnknown && (
-                            <span className="text-ink-2">({t("valueSizeUnknown")})</span>
+                          {sourceNotes(s).length > 0 && (
+                            <span className="text-ink-2">
+                              (
+                              {sourceNotes(s)
+                                .map((key) => t(key))
+                                .join(", ")}
+                              )
+                            </span>
                           )}
                           <span aria-hidden="true">↗</span>
                         </a>

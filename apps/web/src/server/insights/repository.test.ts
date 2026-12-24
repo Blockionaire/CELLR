@@ -57,7 +57,7 @@ describe("the values looked up for a vintage", () => {
     expect((await repo.listValuations("h1", "v1"))?.map((v) => v.lowCents)).toEqual([0, 1, 2]);
   });
 
-  it("a page that did not state the bottle size comes back saying so", async () => {
+  it("what was said about a page's price comes back: size not stated, an auction, converted", async () => {
     const [row] = history(1);
     const page = { name: "Shop", url: "https://shop.example/w" };
     const repo = createInsightsRepository(
@@ -67,7 +67,8 @@ describe("the values looked up for a vintage", () => {
             ...row,
             sources: [
               { ...page, sizeUnknown: true },
-              { ...page, sizeUnknown: "x" },
+              { ...page, auction: true, converted: true },
+              { ...page, sizeUnknown: "x", auction: false, other: true },
             ],
           },
         ],
@@ -75,6 +76,7 @@ describe("the values looked up for a vintage", () => {
     );
     expect((await repo.listValuations("h1", "v1"))![0]!.sources).toEqual([
       { ...page, sizeUnknown: true },
+      { ...page, auction: true, converted: true },
       page,
     ]);
   });

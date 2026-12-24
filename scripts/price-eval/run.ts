@@ -15,7 +15,8 @@ import { getAiEnv } from "@/server/env";
 import { ask, reservationFor, type Saved } from "./ask";
 import { APPROVED_USD_MICRO, openLedger } from "./ledger";
 import { permission } from "./permission";
-import { hardest, report } from "./report";
+import { asReleased, compare, hardest, report } from "./report";
+import { tracing } from "./trace";
 import type { Phase } from "./versions";
 import { WINES } from "./wines";
 
@@ -61,10 +62,18 @@ if (command === "plan") {
   const prices = existsSync(reference)
     ? (JSON.parse(readFileSync(reference, "utf8")) as Record<string, number>)
     : {};
+  const [old, fresh] = [savedOf("old"), savedOf("new")];
   const text = [
-    report("Old prompt, old check", savedOf("old"), "old", prices),
-    report("Old prompt, new check", savedOf("old"), "new", prices),
-    report("New prompt, new check (the hardest wines)", savedOf("new"), "new", prices),
+    report("Before: old prompt, old check", old, "old", prices),
+    report("Only the check changed: old prompt, new check", old, "new", prices),
+    report("New prompt, new check, on the hardest wines", fresh, "new", prices),
+    report(
+      "PASS MARK: every wine as the new version shows it",
+      asReleased(old, fresh),
+      "new",
+      prices,
+    ),
+    compare(old, fresh),
   ].join("\n");
   if (existsSync(DATA)) writeFileSync(path.join(DATA, "report.md"), text);
   console.log(text);
@@ -88,9 +97,11 @@ if (command === "plan") {
   }
   mkdirSync(ANSWERS, { recursive: true });
   const ledger = openLedger(LEDGER, allowed.maxMicro);
+  const traced = tracing(fetch);
   const ended = await ask({
     env,
-    provider: createEvaluationOpenAiProvider({ ...env, apiKey: allowed.key }),
+    provider: createEvaluationOpenAiProvider({ ...env, apiKey: allowed.key }, traced.fetcher),
+    trace: traced.last,
     phase: allowed.phase,
     wines: allowed.phase === "old" ? WINES : hardest(old, NEW_WINES),
     ledger,

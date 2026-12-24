@@ -1853,7 +1853,12 @@
     "research": "Opnieuw opzoeken",
     "researchHint": "Dit profiel is geschreven zonder zoekactie op het web (die lukte niet). Het kan nog een keer proberen.",
     "valueSourcesNote": "Prijzen zoals de AI ze op deze pagina's las; kijk bij de winkel voor de details.",
-    "valueSizeUnknown": "flesformaat niet vermeld"
+    "valueSizeUnknown": "flesformaat niet vermeld",
+    "valueSizeUnsure": "Geen pagina zegt voor welk flesformaat deze prijs is: het kan een halve fles, een magnum of een doos zijn.",
+    "valueConverted": "omgerekend uit een andere munt",
+    "valueAuctionNote": "veiling",
+    "valueAuctionOffer": "Prijs op één veiling: {price}.",
+    "valueAuctionRange": "Prijzen op veilingen: {low} tot {high}."
   },
   "framer": {
     "title": "Wijs aan waar het etiket zit",
@@ -2700,12 +2705,14 @@
       "own": "Je eigen waarde",
       "market": "Schatting uit gevonden prijzen",
       "offer": "Vraagprijs van één winkel",
+      "auction": "Veilingprijs",
       "ai": "AI-schatting"
     },
     "method": {
       "own": "Deze waarde heb je zelf ingevuld; hij is niet opgezocht.",
       "market": "De AI las vraagprijzen voor deze wijn en jaargang op de pagina's hierboven; de waarde is het midden van die prijzen.",
       "offer": "Gebaseerd op de vraagprijs van één winkel: één aanbod, geen marktprijs.",
+      "auction": "Alleen gebaseerd op veilingen, zoals de AI ze las; er is geen winkelprijs gevonden. De koper betaalt vaak nog kosten bovenop.",
       "ai": "Geschat door de AI op basis van wat die van deze wijn weet, zonder gecontroleerde bronnen."
     },
     "paidTitle": "Wat je betaalde",

@@ -920,7 +920,7 @@ const components = [
     status: "implemented",
     summary: "AI drink windows, notes, values; shared profiles",
     responsibility:
-      "Asks the model (optionally with web research) for a vintage's insight or value, stores it, reuses what is stored and publishes shared wine profiles through a claimed research slot. Before the allowance and the money are spent it takes the claim of this household, vintage and kind (value or profile; migration 0087, five minutes, given back by its holder only) and reads again what is stored; a request that does not get the claim waits for that answer (a few at a time per server process; the rest hear at once that it is being looked up) and never pays, and without an answer from either claim nothing is spent. PATCH on the insight route is the free way (reuse): the household's own stored profile, or the shared profile of this exact wine and vintage, which is then kept for the household; it never asks the model, spends no allowance and takes no research claim, and answers without a profile when there is nothing to reuse. Bulk Scan's profile queue asks it for every added wine before anything is paid for. The insight and value routes may run 300 s, the plan's limit, so that a paid answer is kept. A value lookup must search the web, starts in the person's market (derived from currency and language, which it sends anyway), and may use four web calls in one attempt. A page counts when a search found it or the model opened it, for this wine and vintage; a page that does not state the bottle size counts and is shown as such, another size never does.",
+      "Asks the model (optionally with web research) for a vintage's insight or value, stores it, reuses what is stored and publishes shared wine profiles through a claimed research slot. Before the allowance and the money are spent it takes the claim of this household, vintage and kind (value or profile; migration 0087, five minutes, given back by its holder only) and reads again what is stored; a request that does not get the claim waits for that answer (a few at a time per server process; the rest hear at once that it is being looked up) and never pays, and without an answer from either claim nothing is spent. PATCH on the insight route is the free way (reuse): the household's own stored profile, or the shared profile of this exact wine and vintage, which is then kept for the household; it never asks the model, spends no allowance and takes no research claim, and answers without a profile when there is nothing to reuse. Bulk Scan's profile queue asks it for every added wine before anything is paid for. The insight and value routes may run 300 s, the plan's limit, so that a paid answer is kept. A value lookup is told to search the web first and to stop when that is enough; it searches from the person's market (a country derived from currency and language, which it sends anyway) and may use three web calls in one attempt of at most 55 s. An answer without a search is a failure. A page counts only when the provider itself reports it (found by a search or cited), never because the model says it opened it, and only for this wine and vintage, one bottle, tax included; auction prices and converted amounts are marked. A page that does not state the bottle size counts only near the prices for 75 cl and is shown as such, also at the amount when no page states one; another size never does.",
     inputs: ["Vintage", "Stored insights"],
     outputs: ["vintage_insights / valuations", "Shared wine profiles", "Reminders data"],
     sources: [
@@ -2953,7 +2953,7 @@ const edges: SystemEdge[] = [
     "insight and valuation (+ web research)",
     web("server/insights/service.ts", 'from "@/server/ai"'),
     web("server/insights/service.ts", "webSearch: true"),
-    web("server/insights/service.ts", "...VALUATION_LIMITS"),
+    web("server/insights/service.ts", "...valuationRequest({"),
   ),
   edge(
     "svc-insights",
@@ -4094,7 +4094,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.61.0",
+  version: "1.61.1",
   reviewedOn: "2026-12-24",
   repository: "Blockionaire/CELLR",
   components,

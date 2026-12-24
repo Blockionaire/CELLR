@@ -87,10 +87,14 @@ export function costOf(usage: AiUsage): CostEstimate {
 /** The most a model is priced at, for budgeting a model we have no price for (never cheaper than a known one). */
 const DEAREST: ModelPrice = Object.values(MODELS).reduce((a, b) => (b.input > a.input ? b : a));
 
+/** With web search: room for pages that turn out longer than the ~8 000 tokens a call counted below. */
+const LONG_PAGES = 1.25;
+
 /**
  * A deliberately high guess of what a call will cost, before it is made, for the platform budget: the prompt at
  * ~3 characters a token, ~2 500 tokens per high-detail image (newer models count image patches, which can cost more than GPT-4.1's tiles), the full output allowance, every attempt (a
- * repair doubles a chat call), and up to three web searches with ~8 000 tokens of results each.
+ * repair doubles a chat call), and up to three web searches with ~8 000 tokens of results each. A call with web search
+ * is held at `LONG_PAGES` times that. An estimate, not a cap: how long the pages are is not ours to say.
  */
 export function estimateCost(input: {
   model: string;
@@ -110,5 +114,5 @@ export function estimateCost(input: {
   const micro =
     attempts * perAttempt +
     searches * (WEB_SEARCH_CALL_MICRO + (price.searchContentTokens ?? 8000) * price.input);
-  return Math.max(1, Math.ceil(micro));
+  return Math.max(1, Math.ceil(micro * (input.webSearch ? LONG_PAGES : 1)));
 }

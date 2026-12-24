@@ -435,7 +435,8 @@ describe.each(KINDS)("a $kind is paid for once", ({ kind, ask, rows }) => {
   });
 
   it("too little of the claim is left for a paid call: none is started", async () => {
-    const seconds = (CLAIM_RESERVE_MS + PAID_CALL_MS.research) / 1_000 - 1;
+    const seconds =
+      (CLAIM_RESERVE_MS + PAID_CALL_MS[kind === "value" ? "valuation" : "research"]) / 1_000 - 1;
     const w = world({ seconds });
     await expect(w.request()[ask]("v1")).rejects.toMatchObject({ code: "AI_UNAVAILABLE" });
     expect(w.calls).toHaveLength(0);

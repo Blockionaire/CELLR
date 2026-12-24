@@ -1,5 +1,10 @@
 import "server-only";
-import { type AiConsentPurpose, DomainError, type ValuationSource } from "@cellr/domain";
+import {
+  type AiConsentPurpose,
+  DomainError,
+  sourceMarks,
+  type ValuationSource,
+} from "@cellr/domain";
 import type { RequestContext } from "@/server/context";
 import type { Database, Json } from "@/server/db/database.types";
 import { isMissingTable, mapDbError } from "@/server/db/errors";
@@ -199,11 +204,7 @@ export function profileWrites(userId: string) {
         high_cents: valuation.highCents,
         currency: valuation.currency,
         basis: valuation.basis,
-        sources: valuation.sources.map((s) => ({
-          name: s.name,
-          url: s.url,
-          ...(s.sizeUnknown ? { sizeUnknown: true } : {}),
-        })),
+        sources: valuation.sources.map((s) => ({ name: s.name, url: s.url, ...sourceMarks(s) })),
         model,
       });
       if (error && isMissingTable(error)) return false;

@@ -11,8 +11,10 @@ import {
   profileAction,
   profileUpgrade,
   samePageKey,
+  sourceNotes,
   valuationKind,
   valueBasisOf,
+  valueSizeUnsure,
   valueWordsOf,
   checkOrigin,
   currentValueCents,
@@ -385,6 +387,88 @@ describe("what a bottle is worth, with sources", () => {
       { name: "Cave", url: "https://cave.example/margaux-2015" },
     ]);
   });
+  it("a price without a size counts only near those for 75 cl; a case or a half bottle is never averaged in", () => {
+    const at = ["a", "b", "c", "d"].map((x) => `https://${x}.example/w`);
+    const pages = (prices: Array<[number, number | null]>) =>
+      checkValuation(
+        {
+          ...found,
+          sources: prices.map(([price, bottle_ml], i) => offer({ url: at[i]!, price, bottle_ml })),
+        },
+        "EUR",
+        at,
+        2015,
+      );
+    const range = (prices: Array<[number, number | null]>) => {
+      const v = pages(prices).valuation;
+      return v && [v.lowCents / 100, v.highCents / 100, v.sources.length];
+    };
+    // 25% around the middle one of the stated prices: 30 to 50
+    expect(
+      range([
+        [40, 750],
+        [50, null],
+        [30, null],
+      ]),
+    ).toEqual([30, 50, 3]);
+    expect(
+      range([
+        [40, 750],
+        [51, null],
+        [29, null],
+      ]),
+    ).toEqual([40, 40, 1]);
+    // a half bottle and a case of six beside it
+    expect(
+      range([
+        [36, 750],
+        [44, 750],
+        [22, null],
+        [240, null],
+      ]),
+    ).toEqual([36, 44, 2]);
+    // none states a size: near the middle one of them all, and nothing when they do not agree
+    expect(
+      range([
+        [40, null],
+        [42, null],
+        [240, null],
+      ]),
+    ).toEqual([40, 42, 2]);
+    expect(
+      pages([
+        [40, null],
+        [240, null],
+      ]),
+    ).toMatchObject({
+      valuation: null,
+      reason: "price_spread",
+    });
+    // one page alone may be any size: it counts, and is said at the amount
+    const alone = { ...pages([[240, null]]).valuation!, valuedAt: "2026-12-24T00:00:00Z" };
+    expect(valueSizeUnsure({ myValueCents: null, valuation: alone })).toBe(true);
+    expect(valueSizeUnsure({ myValueCents: 100, valuation: alone })).toBe(false);
+    const mixed = pages([
+      [40, 750],
+      [42, null],
+    ]).valuation!;
+    expect(
+      valueSizeUnsure({ myValueCents: null, valuation: { ...mixed, valuedAt: alone.valuedAt } }),
+    ).toBe(false);
+  });
+  it("a price without tax or per case never counts; an auction's and a converted one say so", () => {
+    for (const kind of ["ex_tax", "per_case"] as const)
+      expect(miss([offer({ kind })])).toEqual({ reason: "no_price", otherVintages: null });
+    const { valuation } = checkValuation(
+      { ...found, sources: [offer({ kind: "auction", converted: true })] },
+      "EUR",
+      consulted,
+      2015,
+    );
+    const [source] = valuation!.sources;
+    expect(source).toMatchObject({ auction: true, converted: true });
+    expect(sourceNotes(source!)).toEqual(["valueAuctionNote", "valueConverted"]);
+  });
   it("other vintages are an indication with their years and pages, only when the own vintage has no price", () => {
     const others = [
       offer({ vintage: 2018, price: 20 }),
@@ -517,6 +601,16 @@ describe("current value", () => {
         page({ valuation: { ...shop, highCents: 8000 } }),
         "offer",
         { key: "valueSingleOffer", priceCents: 8000 },
+      ],
+      [
+        page({
+          valuation: {
+            ...market,
+            sources: market.sources.map((s) => ({ ...s, auction: true as const })),
+          },
+        }),
+        "auction",
+        { key: "valueAuctionRange", ...range },
       ],
       [page(view), "ai", { key: "valueRange", lowCents: 4000, highCents: 6000 }],
       [page({}), null, null],
