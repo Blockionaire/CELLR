@@ -18,9 +18,12 @@ export const savePin = (api: ApiClient, pin: string): Promise<PinStatus> =>
 /** Switches the PIN off: signing in is by e-mailed code again. */
 export const removePin = (api: ApiClient): Promise<PinStatus> => api.delete<PinStatus>("/me/pin");
 
-/** E-mails the signed-in person a code, to confirm it is them before the PIN is set or changed (3 per 15 minutes). */
-export const sendStepUpCode = (api: ApiClient): Promise<{ ok: true }> =>
-  api.post<{ ok: true }>("/me/pin/code", {});
+/**
+ * E-mails the signed-in person a code, to confirm it is them before the PIN is set or changed (3 per 15 minutes), with
+ * the robot check's token if there is one (auth/robot-check.ts).
+ */
+export const sendStepUpCode = (api: ApiClient, captchaToken?: string): Promise<{ ok: true }> =>
+  api.post<{ ok: true }>("/me/pin/code", captchaToken ? { captchaToken } : {});
 
 /** Checks that code: this session may then set or change the PIN for 10 minutes (`confirmed: true`). */
 export const confirmStepUpCode = (api: ApiClient, code: string): Promise<PinStatus> =>

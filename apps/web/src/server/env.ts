@@ -22,6 +22,7 @@ import { getPublicEnv, type PublicEnv } from "@/lib/public-env";
 import { environmentLabelIn } from "@/lib/database-isolation";
 import { publicSiteIn, type PublicSite } from "@/lib/public-site";
 import { signupTextsIn, type SignupTexts } from "@/lib/signup-texts";
+import { turnstileSiteKeyIn } from "@/lib/turnstile-site-key";
 import { APPROVED_STAGING_DATABASE_HOSTS } from "@/lib/staging-databases";
 import { logWarn } from "./log";
 
@@ -202,6 +203,14 @@ export function getPushEnv(): PushEnv | null {
   const subject = clean(process.env.VAPID_SUBJECT);
   if (!publicKey || !privateKey || !subject) return null;
   return { publicKey, privateKey, subject };
+}
+
+/**
+ * The robot check before a code is e-mailed (docs/OPEN-SIGNUP.md): Cloudflare Turnstile's site key
+ * (CELLR_TURNSTILE_SITE_KEY), or null when there is no check. Null: nothing of Cloudflare is loaded or named anywhere, and a code is asked for without it.
+ */
+export function getTurnstileSiteKey(): string | null {
+  return turnstileSiteKeyIn(process.env);
 }
 
 /** What a scheduled job must show to run (Vercel sends it as "Authorization: Bearer …"). Null = no scheduled jobs. */

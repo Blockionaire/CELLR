@@ -4,6 +4,7 @@ import { DomainError } from "@cellr/domain";
 import { createBearerClient, createCookieClient } from "@/server/db/clients";
 import { signInFactsFromClaims } from "@/server/db/session";
 import { getServerEnv } from "@/server/env";
+import { logWarn } from "@/server/log";
 import type { AuthGateway } from "./types";
 
 /** Keep upstream text and nested causes out of the API error path. */
@@ -22,6 +23,8 @@ export function mapAuthError(error: AuthError, step: "send" | "verify"): DomainE
   ) {
     return new DomainError("RATE_LIMITED", undefined, { retryable: true });
   }
+  // The robot check is on in Supabase, and the token was missing, already used, too old or not Cloudflare's.
+  if (step === "send" && code === "captcha_failed") return new DomainError("CHECK_FAILED");
   // A real 4xx answer from Auth means the code was wrong/expired. Status 0 / missing means we never
   // got an answer (network down) — that is OUR problem, retryable, and must not be blamed on the user.
   const status = error.status ?? 0;
@@ -32,6 +35,20 @@ export function mapAuthError(error: AuthError, step: "send" | "verify"): DomainE
     return new DomainError("OTP_INVALID");
   }
   return authFailure(error, true);
+}
+
+/** The options of a request for a code: the robot check's token only when there is one. */
+const withToken = (captchaToken: string | undefined) => (captchaToken ? { captchaToken } : {});
+
+/**
+ * A request for a code that Auth refused. A refused robot check is logged, without the address: many of them, with a
+ * token, mean that the two Turnstile keys do not belong together (docs/OPEN-SIGNUP.md).
+ */
+function notSent(error: AuthError, captchaToken: string | undefined): DomainError {
+  const mapped = mapAuthError(error, "send");
+  if (mapped.code === "CHECK_FAILED")
+    logWarn("robot_check_refused", { token: captchaToken ? "sent" : "missing" });
+  return mapped;
 }
 
 /**
@@ -106,10 +123,13 @@ async function exchangeFor(tokenHash: string, userId: string) {
 
 export async function createAuthGateway(): Promise<AuthGateway> {
   return {
-    async sendEmailOtp(email) {
+    async sendEmailOtp(email, captchaToken) {
       const db = await createCookieClient();
-      const { error } = await db.auth.signInWithOtp({ email, options: { shouldCreateUser: true } });
-      if (error) throw mapAuthError(error, "send");
+      const { error } = await db.auth.signInWithOtp({
+        email,
+        options: { shouldCreateUser: true, ...withToken(captchaToken) },
+      });
+      if (error) throw notSent(error, captchaToken);
     },
     async verifyEmailOtp(email, code) {
       const db = await createCookieClient();
@@ -130,12 +150,12 @@ export async function createAuthGateway(): Promise<AuthGateway> {
       // which renews it with Supabase Auth itself.
       return exchangeFor(tokenHash, userId);
     },
-    async sendStepUpCode(email) {
+    async sendStepUpCode(email, captchaToken) {
       const { error } = await statelessClient().auth.signInWithOtp({
         email,
-        options: { shouldCreateUser: false },
+        options: { shouldCreateUser: false, ...withToken(captchaToken) },
       });
-      if (error) throw mapAuthError(error, "send");
+      if (error) throw notSent(error, captchaToken);
     },
     async confirmStepUpCode(email, code) {
       const db = statelessClient();
