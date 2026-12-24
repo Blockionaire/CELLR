@@ -731,11 +731,19 @@ does, its read-only checks, the checks after the deployment, rolling back.
    `20270104000085`, `20270105000086`, `20270106000087`. Then `db push --linked --skip-vault`, `migration list` again,
    `pnpm db:types:check`, and the read-only checks of §2f, §2g and §2h. Until this is done, previews of the release
    branch (they run on staging) refuse account deletion and paid profiles and values.
-3. **Production: the same, before the merge,** with the owner's go. A merge deploys production, and the new server
+3. **Production: the same, minutes before the merge, not hours,** with the owner's go and the release pull request ready
+   to merge (checks green, no conflict). The server that is live until then still deletes an account its old way: from
+   a list of households it read first, so someone who joins in between can lose the household they just joined. That is
+   so today and none of the three changes it; a short step 3 to step 4 keeps it from lasting longer than it has to. A merge deploys production, and the new server
    refuses every account deletion without 0085 and pays for no profile or value without 0087. The server that is live
    keeps working against all three.
-4. **Merge the release pull request,** soon after step 3, with the owner's go. Then the checks after the deployment of
+4. **Merge the release pull request,** right after step 3, with the owner's go. Then the checks after the deployment of
    §2f, §2g and §2h, the ones that write on staging only.
+5. **Once the new server is live and the old one's last requests have ended** (a few minutes), read-only on production:
+   `select count(*) from private.storage_deletions where user_id is null;`. It must be 0. An old request that finished
+   deleting a sign-in while the new server was working on the same account can leave files listed that no later request
+   takes. **Not 0:** nothing is lost and nothing is shown to anyone, but the files are still in storage: remove them by
+   hand with the owner's go, or in a later release.
 
 **If one of the three stops.** Each file is applied in a transaction of its own with its history row, so the ones before
 it stay and it and the ones after it are not there. Nothing breaks in between: the live server works against any of
@@ -995,9 +1003,10 @@ tables are on those two, for the foreign keys of the new table. Rerun at a quiet
 migrations, and 0088 is not in its checkout. The pull request of 0088 has `release/social-and-deletion` as its base only
 to show its own difference. The order, each step with the owner's go for that step:
 
-1. `release/social-and-deletion` is merged, so 0085, 0086 and 0087 are on both databases and on `main`;
+1. `release/social-and-deletion` is merged, so 0085, 0086 and 0087 are on both databases and on `main`, and step 5 of
+   §2f–2h is done;
 2. the pull request of 0088 gets `main` as its base, and its checks are green again;
-3. 0088 is applied on staging, then on production (step 1 below);
+3. 0088 is applied on staging, then on production minutes before the merge, not hours (step 1 below);
 4. the pull request of 0088 is merged into `main` (step 2 below). Never into the release branch.
 
 **What it does.** `20270107000088_deleted_people_in_feedback_reports.sql` adds one index and two private functions, and replaces
@@ -1070,7 +1079,9 @@ right. With the owner's go for that database:
 If pg_cron cannot be used on a database at all, 0088 is not released: another daily schedule comes first, in a pull
 request of its own.
 
-**Step 1. Apply 0088, staging first, then production,** from a checkout of the pull request's head, as in §2:
+**Step 1. Apply 0088, staging first, then production minutes before the merge,** with the pull request ready to merge
+(checks green, no conflict): from then on the database deletes these reports, and until the merge the live texts still
+describe the older, longer time. Nothing breaks in between. Both from a checkout of the pull request's head, as in §2:
 `migration list`, `db push --linked --dry-run --skip-vault` (exactly `20270107000088_deleted_people_in_feedback_reports.sql`),
 `db push --linked --skip-vault`, then `migration list` again and `pnpm db:types:check` (nothing changes there). Then,
 read-only:
@@ -1089,7 +1100,7 @@ select has_function_privilege('service_role', p.oid, 'execute') as server,
 
 The day after, the newest run of the job is `succeeded` (the second query of the stop condition, or System › Health).
 
-**Step 2. Merge the pull request** into `main` (Vercel deploys it), once 0088 is on production. Then check with two test
+**Step 2. Merge the pull request** into `main` (Vercel deploys it), right after 0088 is on production. Then check with two test
 accounts of one household on staging: one reports the other's label photo on the page of a wine, and the other deletes
 their account. The report is gone from `/admin/feedback` after the next run of the job.
 

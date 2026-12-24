@@ -82,7 +82,7 @@
     "signOutHere": "Sign out of this iPhone",
     "stillThere": "Your account is still there: it was not deleted. If deleting stopped halfway, trying again finishes it.",
     "deletedTitle": "Your account has been deleted",
-    "deletedBody": "Your account and your photos and notes are gone, and nothing of your account is left on this iPhone.",
+    "deletedBody": "Your account and what the deletion screen listed have been deleted (reports about you can take about a day more), and nothing of your account is left on this iPhone.",
     "endedTitle": "You've been signed out",
     "endedBody": "Your account was deleted, or its sign-in ended. Nothing of it is left on this iPhone. If you sign in again and your cellar is still there, it was not deleted: you can delete it from Profile."
   },

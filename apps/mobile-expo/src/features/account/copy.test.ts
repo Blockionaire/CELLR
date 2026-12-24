@@ -70,7 +70,7 @@ describe("what the delete screen says", () => {
   it("once the device is wiped: deleted, or signed out because the sign-in ended", () => {
     expect(deletionOutcome(en, { step: "deleted", wipeIncomplete: false })).toEqual({
       title: "Your account has been deleted",
-      body: "Your account and your photos and notes are gone, and nothing of your account is left on this iPhone.",
+      body: "Your account and what the deletion screen listed have been deleted (reports about you can take about a day more), and nothing of your account is left on this iPhone.",
     });
     expect(deletionOutcome(nl, { step: "ended", wipeIncomplete: false })?.title).toBe(
       "Je bent uitgelogd",
