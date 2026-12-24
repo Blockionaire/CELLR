@@ -43,6 +43,7 @@ export default async function VintagePage({ params, searchParams }: Props) {
     <VintageScreen
       initial={detail}
       currency={currency}
+      viewer={me && { userId: me.userId, householdId: me.activeHouseholdId }}
       initialRate={rate}
       initialPick={pick === "1"}
       initialWhere={where === "1"}

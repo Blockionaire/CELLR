@@ -11,6 +11,7 @@ import type { Write } from "./hooks";
 import { Sheet } from "../../ui/sheet";
 import { Notice } from "../../ui/states";
 import { useErrorText } from "./parts";
+import { failureShown } from "./take-out";
 import { useTakeOutView, type TakeOut, type TakenOut } from "./take-out-sheet";
 
 export interface Opened {
@@ -123,7 +124,7 @@ export function OpenSheet({
           {held || busy ? null : (
             <>
               <Button
-                disabled={!selected}
+                disabled={!selected && !unsettled(out.write.state)} // back to a held try, also of the last bottle
                 kind="quiet"
                 label={t("remove")}
                 onPress={() => setTakingOut(true)}
@@ -149,7 +150,8 @@ export function OpenSheet({
         selected={selected}
       />
 
-      {write.state.status === "failed" ? (
+      {write.state.status === "failed" &&
+      failureShown(write.state, attempted?.id ?? null, chosen, selected?.id ?? null) ? (
         <Notice
           message={errorMessage(write.state.error)}
           note={write.state.uncertain ? tCellar("open.uncertain") : null}
