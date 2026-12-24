@@ -29,8 +29,9 @@ Builds with the friends area ("Friends", below) also have `friends/**` above the
 The tabs (`src/app/(tabs)/_layout.tsx`): Home, Cellar, Scan, Places, Profile. Scan is not a screen of its own: tapping
 it opens the `scan` modal. The offline line stands in the tab bar, under the tabs (`src/ui/tab-bar.tsx`). The
 tabs' pages run on under the bar's glass: a page made of `Screen` leaves the room at its end by itself, one with a
-list of its own asks `useTabBarSpace` (`src/ui/tab-bar-space.ts`) or stands in `AboveTabBar`. On dark, `PageLight`
-(`src/ui/page-light.tsx`) is the web's light at the top of the page; `Screen` has it, another page puts it first.
+list of its own asks `useTabBarSpace` (`src/ui/tab-bar-space.ts`) or stands in `AboveTabBar`. On dark,
+`usePageLight` (`src/ui/page-light.tsx`) is the web's light at the top of the page: `Screen` has it, another page adds
+it to the style that carries its colour.
 
 Who builds what (`docs/mobile/NATIVE-APP-PLAN.md` §3), each in its own files, so packages can run in parallel without
 touching one another's:
@@ -1006,6 +1007,7 @@ iPhone, `eas go`, builds Expo Go through EAS and needs the paid Apple membership
 | `expo-localization`                                                                                                        | 58.0.5                    | The phone's languages and time zone. MIT.                                                                                                                                                                       |
 | `expo-network`                                                                                                             | 58.0.6                    | Whether the phone is online, for the offline banner. MIT.                                                                                                                                                       |
 | `react-native-svg`                                                                                                         | 15.16.0                   | The web's bottle (`ui/bottle.tsx`) and soft radial light (`ui/glow.tsx`), drawn with the web's own paths. The version SDK 58 names; in Expo Go. MIT.                                                            |
+| `react-native-webview`                                                                                                     | 14.0.1                    | The robot check before a sign-in code (`ui/robot-check-view.tsx`), and nothing else: a lint rule keeps every other file from importing it. The version SDK 58 names; in Expo Go. MIT.                           |
 | `expo-linear-gradient`                                                                                                     | 58.0.4                    | The deep-wine gradient of the Tonight card. The version SDK 58 names; in Expo Go. MIT.                                                                                                                          |
 | `expo-blur`                                                                                                                | 58.0.7                    | Frosted glass behind the round floating buttons and the saved banner (`ui/glass.tsx`), solid under Reduce Transparency. The version SDK 58 names; in Expo Go. No privacy manifest, no required-reason API. MIT. |
 | `expo-web-browser`                                                                                                         | 58.1.0                    | Opens web pages (privacy, terms, support) in an in-app browser. MIT.                                                                                                                                            |

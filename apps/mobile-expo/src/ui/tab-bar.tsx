@@ -70,6 +70,9 @@ export const CLEAR_BAR = {
   elevation: 0,
 } as const;
 
+/** How far above the bar a press on Scan still counts: its disc and ring, and iOS's usual room beyond. */
+const RAISED_KEEPS = { top: DISC_LIFT + RING - PILL_TOP + 20 } as const;
+
 /** The soft pill behind the chosen tab's symbol. Decoration: the tab itself says that it is selected. */
 function Pill({ index, count }: { index: number; count: number }) {
   const styles = useStyles();
@@ -128,6 +131,8 @@ export function TabButton({
       onPress={button.onPress}
       onPressIn={give.pressIn}
       onPressOut={give.pressOut}
+      // the raised disc takes taps by itself (nothing clips it); this keeps one that shifts a little up there
+      pressRetentionOffset={raised ? RAISED_KEEPS : undefined}
       role={button.role}
       style={styles.tab}
       testID={button.testID}

@@ -54,6 +54,22 @@ describe("the Supabase Auth gateway", () => {
     });
   });
 
+  it("sends the robot check's token along when there is one, and says when Auth refuses it", async () => {
+    const { auth, gateway } = setup();
+    await gateway.sendCode("native-a@cellr.test", "token-1");
+    expect(auth.signInWithOtp).toHaveBeenCalledWith({
+      email: "native-a@cellr.test",
+      options: { shouldCreateUser: true, captchaToken: "token-1" },
+    });
+    auth.signInWithOtp.mockResolvedValueOnce({
+      data: {},
+      error: { name: "AuthApiError", status: 400, code: "captcha_failed" },
+    });
+    await expect(gateway.sendCode("native-a@cellr.test")).rejects.toMatchObject({
+      failure: "CHECK_FAILED",
+    });
+  });
+
   it("exchanges the code for the four fields the client keeps, and nothing else of the session", async () => {
     const { auth, gateway } = setup();
     expect(await gateway.verifyCode("native-a@cellr.test", "123456")).toEqual({
