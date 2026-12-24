@@ -41,7 +41,7 @@ const components = [
     status: "implemented",
     summary: "Installable Next.js app: cellar, scan, Tonight, sommelier, insights",
     responsibility:
-      "Every screen people use: pages are server components, interactive screens are client components that call /api/v1 through one fetch helper. Holds no secrets and no data access of its own. Two stores on the device, both per person and household, deleted when stale and at sign-out, and the scanner works without either. (1) An unfinished Bulk Scan batch (its readings and the photos still to be read) in the browser's IndexedDB (features/scan/session-store.ts), never sent anywhere from there; one tab at a time writes it: a Web Lock per scope where the browser has them, otherwise a lease record in the same store, and the tabs of a scope tell each other over a BroadcastChannel (features/scan/use-series.ts). A batch that is picked up again first asks the server which answers it still keeps (GET /scan-sessions/[id]/items) and which adds already went through (POST /bottles/lookup), before any photo is read or added a second time. (2) The profile queue of a finished batch in localStorage (features/scan/enrichment-store.ts): vintage ids, states and counters only. That queue is driven by the client from the completion screen (features/scan/enrichment.ts, use-enrichment.ts, bulk-profiles.tsx): every added wine is first checked for free (PATCH on the insight route, no model), and only what is still missing is written through the same paid POST the wine page uses, one at a time, a bounded number without asking and the rest only when the person asks. Since 1.44.7 every write that depends on the active household names the household the page was rendered for (x-cellr-household, lib/api.ts, bound by ui/household-of-screens.tsx from the signed-in layout; the domain's sendsHousehold rule, the same as the app's); on a 409 HOUSEHOLD_CHANGED it reads GET /me and the page again (router.refresh: what was typed stays, nothing is resent, no reload), and the scan page moves to the active household's batch in the same render (risk R-NAT-7).",
+      "Every screen people use: pages are server components, interactive screens are client components that call /api/v1 through one fetch helper. Holds no secrets and no data access of its own. Two stores on the device, both per person and household, deleted when stale and at sign-out, and the scanner works without either. (1) An unfinished Bulk Scan batch (its readings and the photos still to be read) in the browser's IndexedDB (features/scan/session-store.ts), never sent anywhere from there; one tab at a time writes it: a Web Lock per scope where the browser has them, otherwise a lease record in the same store, and the tabs of a scope tell each other over a BroadcastChannel (features/scan/use-series.ts). A batch that is picked up again first asks the server which answers it still keeps (GET /scan-sessions/[id]/items) and which adds already went through (POST /bottles/lookup), before any photo is read or added a second time. (2) The profile queue of a finished batch in localStorage (features/scan/enrichment-store.ts): vintage ids, states and counters only. That queue is driven by the client from the completion screen (features/scan/enrichment.ts, use-enrichment.ts, bulk-profiles.tsx): every added wine is first checked for free (PATCH on the insight route, no model), and only what is still missing is written through the same paid POST the wine page uses, one at a time, a bounded number without asking and the rest only when the person asks. Since 1.44.7 every write that depends on the active household names the household the page was rendered for (x-cellr-household, lib/api.ts, bound by ui/household-of-screens.tsx from the signed-in layout; the domain's sendsHousehold rule, the same as the app's); on a 409 HOUSEHOLD_CHANGED it reads GET /me and the page again (router.refresh: what was typed stays, nothing is resent, no reload), and the scan page moves to the active household's batch in the same render (risk R-NAT-7). Since 1.63.0 a visitor without a session sees a public welcome page at \"/\" (features/welcome/, app/(public)/welcome/; the proxy rewrites the request, and sends every other protected page to sign-in as before): rendered from the translations alone, without a database, a session or a cookie of its own; in the installed app it goes on to sign-in. robots.txt and the sitemap name public pages only.",
     inputs: ["Taps, photos, text", "JSON from /api/v1", "Server-rendered page data"],
     outputs: [
       "HTTP requests to /api/v1",
@@ -60,6 +60,8 @@ const components = [
       W + "app/loading.tsx",
       W + "app/not-found.tsx",
       W + "app/manifest.ts",
+      W + "app/robots.ts",
+      W + "app/sitemap.ts",
       W + "app/splash-screens.ts",
       W + "features/",
       W + "lib/api.ts",
@@ -69,11 +71,25 @@ const components = [
     // who runs CELLR, shown on the public privacy, terms and support pages (features/legal/); while the name or
     // the contact e-mail is missing those pages say they are a draft and are not indexed (the registration
     // number is optional, and left out when unset); no postal address or phone number is shown
-    env: ["DESIGN_GALLERY", "CELLR_LEGAL_NAME", "CELLR_CONTACT_EMAIL", "CELLR_LEGAL_REGISTRATION"],
+    // the public website: its own address (canonical links, Open Graph, the sitemap) and the app's page in the App
+    // Store (no button until it is set); the switch for search engines is a gate below
+    env: [
+      "DESIGN_GALLERY",
+      "CELLR_LEGAL_NAME",
+      "CELLR_CONTACT_EMAIL",
+      "CELLR_LEGAL_REGISTRATION",
+      "CELLR_SITE_URL",
+      "CELLR_APP_STORE_URL",
+    ],
     // a plain link on the ratings page (the X-Wines paper's DOI); nothing is fetched from it
     hosts: ["doi.org"],
     packages: ["@tanstack/react-query", "three", "@react-three/fiber", "tesseract.js"],
     gates: [
+      {
+        name: "CELLR_PUBLIC_INDEXING",
+        kind: "env",
+        note: "Search engines may index the four public pages (welcome, privacy, terms, support) only when this is on, the site's own address is set, and the deployment is Vercel production on production's own database (lib/public-site.ts). Otherwise, and for every other path always, next.config.ts answers X-Robots-Tag: noindex. Whether it is on in production is hosted configuration, unknown here.",
+      },
       {
         name: "wine_search",
         kind: "feature",
@@ -243,11 +259,11 @@ const components = [
     name: "Request proxy",
     layer: "edge",
     status: "implemented",
-    summary: "Session refresh, sign-in redirects, admin 404, CSP nonce",
+    summary: "Session refresh, front door, sign-in redirects, admin 404, CSP nonce",
     responsibility:
-      "Runs before every page request: refreshes the Supabase session cookie (HttpOnly, and once written again with the same value for a browser whose cookies were written before they were HttpOnly), redirects signed-out visitors, answers /admin with a real 404 for non-admins and attaches a nonce-based Content-Security-Policy. A first layer, never the only check.",
+      "Runs before every page request: refreshes the Supabase session cookie (HttpOnly, and once written again with the same value for a browser whose cookies were written before they were HttpOnly), shows a signed-out visitor the welcome page at / (a rewrite to /welcome; the address stays /) and leads /welcome itself back to /, redirects signed-out visitors from every other page to sign-in, tells the root layout in which language a public page was asked for (?lang=), answers /admin with a real 404 for non-admins and attaches a nonce-based Content-Security-Policy. A first layer, never the only check.",
     inputs: ["Every page request", "Session cookie"],
-    outputs: ["Refreshed cookies", "CSP header", "Redirect or 404"],
+    outputs: ["Refreshed cookies", "CSP header", "Welcome page at /", "Redirect or 404"],
     sources: [W + "proxy.ts", W + "lib/csp.ts", W + "lib/routes.ts"],
   },
   {
@@ -1250,7 +1266,7 @@ const components = [
     status: "implemented",
     summary: "Design system, app shell, translations, small pure helpers",
     responsibility:
-      "Plumbing every screen shares: the design tokens (globals.css, and design-system-2.css: the additive tokens of Design System 2.0; root.css is the sheet every route loads: globals.css without the classes only the screen prototypes use), UI primitives, a chart kit drawn in SVG and HTML (ui/charts, no chart library) and the app shell, theming, translations (next-intl; i18n/client-messages.ts decides which of them go to the browser: the frame's in the root layout, what Home and the page of a wine use in the layout of the signed-in app, and a page's own list on top), and small helpers and switch readers without data access of their own. Imports into it need no edge; it holds no routes, tables or jobs.",
+      "Plumbing every screen shares: the design tokens (globals.css, and design-system-2.css: the additive tokens of Design System 2.0; root.css is the sheet every route loads: globals.css without the classes only the screen prototypes use), UI primitives, a chart kit drawn in SVG and HTML (ui/charts, no chart library) and the app shell, theming, translations (next-intl; i18n/client-messages.ts decides which of them go to the browser: the frame's in the root layout, what Home and the page of a wine use in the layout of the signed-in app, and a page's own list on top; i18n/page-language.ts and document-language.tsx keep <html lang> on a public page the language it was asked for in), and small helpers and switch readers without data access of their own. Imports into it need no edge; it holds no routes, tables or jobs.",
     inputs: ["Props", "Messages", "Public configuration"],
     outputs: ["Rendered UI", "Formatted values"],
     sources: [
@@ -4094,7 +4110,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.61.0",
+  version: "1.63.0",
   reviewedOn: "2026-12-24",
   repository: "Blockionaire/CELLR",
   components,

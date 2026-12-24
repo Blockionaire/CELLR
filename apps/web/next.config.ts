@@ -3,6 +3,7 @@ import type { NextConfig } from "next";
 import { PHASE_DEVELOPMENT_SERVER } from "next/constants";
 import createNextIntlPlugin from "next-intl/plugin";
 import { assertConfigIsolation } from "./src/lib/database-isolation";
+import { robotsHeaderRules } from "./src/lib/public-site";
 import { APPROVED_STAGING_DATABASE_HOSTS } from "./src/lib/staging-databases";
 
 const securityHeaders = [
@@ -28,6 +29,9 @@ const config: NextConfig = {
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },
+      // Search engines: nothing is indexed, except the public pages once the owner opens them (lib/public-site.ts).
+      // Read when the app is built: a changed variable counts from the next deployment.
+      ...robotsHeaderRules(process.env),
       // The internal admin dashboard: never stored by a shared cache or a browser, never indexed.
       ...["/admin", "/admin/:path*"].map((source) => ({
         source,
