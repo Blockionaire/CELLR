@@ -1,6 +1,6 @@
 import type { PlacedBottle, RackUnit } from "@cellr/domain";
 import { describe, expect, it } from "vitest";
-import { NO_CHANGE, rackChange } from "./arrivals";
+import { MOST_MOVING, NO_CHANGE, QUIET, rackChange, RackMotion } from "./arrivals";
 
 const bottle = (bottleId: string, row: number | null, col: number | null): PlacedBottle => ({
   bottleId,
@@ -57,5 +57,79 @@ describe("what changed in a place", () => {
 
   it("ignores bottles without a spot", () => {
     expect(rackChange(unit([]), unit([bottle("1", null, null)]))).toBe(NO_CHANGE);
+  });
+});
+
+describe("a map's motion, reading by reading", () => {
+  const on = { shown: true, dropped: () => false };
+
+  it("moves a spot once for its change, and never again for a later one into it", () => {
+    // placed by a tap at 2:3, dragged on to 1:1, then a bottle dragged back into 2:3, then one moved there by the list
+    const motion = new RackMotion(unit([bottle("a", 3, 3)]));
+    const placed = motion.read(unit([bottle("a", 3, 3), bottle("b", 2, 3)]), on);
+    expect([...placed.what.arrived]).toEqual(["2:3"]);
+    expect(placed.tick).toBe(true);
+    // every later reading replaces the marks: the map holds QUIET, so 2:3 is marked no more
+    expect(motion.read(unit([bottle("a", 3, 3), bottle("b", 1, 1)]), on)).toBe(QUIET);
+    expect(motion.read(unit([bottle("a", 2, 3), bottle("b", 1, 1)]), on)).toBe(QUIET);
+    expect(motion.read(unit([bottle("a", 3, 3), bottle("b", 2, 3)]), on)).toBe(QUIET);
+  });
+
+  it("leaves a bottle a drag let go to the drag, however soon its glide ended (Reduce Motion)", () => {
+    const dropped = new Set(["b"]);
+    const motion = new RackMotion(unit([bottle("a", 1, 1)]));
+    const read = motion.read(unit([bottle("a", 1, 1), bottle("b", 2, 2)]), {
+      shown: true,
+      dropped: (id) => dropped.delete(id),
+    });
+    expect(read).toBe(QUIET); // no settle, and no second tick
+    expect(dropped.size).toBe(0); // asked once
+  });
+
+  it("moves and ticks for nothing while the map is not on screen, and does not catch up later", () => {
+    const motion = new RackMotion(unit([]));
+    expect(motion.read(unit([bottle("b", 2, 2)]), { ...on, shown: false })).toBe(QUIET);
+    expect(motion.read(unit([bottle("b", 2, 2)]), on)).toBe(QUIET);
+  });
+
+  it("only ticks when a whole batch comes in at once", () => {
+    const many = Array.from({ length: MOST_MOVING + 1 }, (_, i) =>
+      bottle(`n${i}`, 1 + Math.floor(i / 5), 1 + (i % 5)),
+    );
+    const motion = new RackMotion(unit([]));
+    const read = motion.read(unit(many), on);
+    expect(read.what).toBe(NO_CHANGE);
+    expect(read.tick).toBe(true);
+  });
+
+  it("marks each change with a turn of its own", () => {
+    const motion = new RackMotion(unit([]));
+    const first = motion.read(unit([bottle("a", 1, 1)]), on);
+    const second = motion.read(unit([bottle("a", 1, 1), bottle("b", 2, 2)]), on);
+    expect(second.turn).toBeGreaterThan(first.turn);
+    expect(first.turn).toBeGreaterThan(0);
+  });
+});
+
+describe("the marks a map shows", () => {
+  const on = { shown: true, dropped: () => false };
+
+  it("are the last moving reading's, until a quiet reading or forget, and each change is told", () => {
+    const motion = new RackMotion(unit([]));
+    let told = 0;
+    const stop = motion.subscribe(() => (told += 1));
+    motion.read(unit([bottle("a", 1, 1)]), on);
+    expect([...motion.current().what.arrived]).toEqual(["1:1"]);
+    expect(told).toBe(1);
+    motion.read(unit([bottle("a", 2, 2)]), on); // a drag within the place
+    expect(motion.current()).toBe(QUIET);
+    expect(told).toBe(2);
+    motion.read(unit([bottle("a", 2, 2)]), on); // quiet stays quiet: nobody is told
+    expect(told).toBe(2);
+    motion.read(unit([bottle("a", 2, 2), bottle("b", 3, 3)]), on);
+    motion.forget();
+    expect(motion.current()).toBe(QUIET);
+    expect(told).toBe(4);
+    stop();
   });
 });

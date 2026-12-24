@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Animated, Easing, View } from "react-native";
 import { useReducedMotion } from "./motion";
 import { rollingParts, rollOffset } from "./rolling";
@@ -15,6 +15,9 @@ const EASE = Easing.bezier(0.2, 0.8, 0.2, 1);
  * CHANGES (a bottle added, a price filled in). It always shows the real value and ends exactly on it; it never counts
  * for show, and it does not roll in when it first appears. Each digit keeps its own width, as the type sets it.
  * Transforms only, on the native driver; under Reduce Motion the value simply changes. VoiceOver reads `text` once.
+ *
+ * The number is laid out as plain text, which wraps as any other (a long amount at the largest text sizes); the
+ * rolling digits are laid over it only while it fits on one line, so a number never runs out of its tile.
  */
 export function RollingNumber({
   text,
@@ -27,17 +30,33 @@ export function RollingNumber({
   tone?: Tone;
 }) {
   const styles = useStyles();
+  const [oneLine, setOneLine] = useState(false);
   return (
-    <View accessibilityLabel={text} accessibilityRole="text" accessible style={styles.row}>
-      {rollingParts(text).map((part) =>
-        part.kind === "digit" ? (
-          <Digit digit={part.digit} key={part.key} tone={tone} variant={variant} />
-        ) : (
-          <Text key={part.key} tone={tone} variant={variant}>
-            {part.text}
-          </Text>
-        ),
-      )}
+    <View accessibilityLabel={text} accessibilityRole="text" accessible>
+      <Text
+        onTextLayout={(e) => {
+          const one = e.nativeEvent.lines.length <= 1;
+          setOneLine((was) => (was === one ? was : one));
+        }}
+        style={oneLine ? styles.under : null}
+        tone={tone}
+        variant={variant}
+      >
+        {text}
+      </Text>
+      {oneLine ? (
+        <View style={styles.over}>
+          {rollingParts(text).map((part) =>
+            part.kind === "digit" ? (
+              <Digit digit={part.digit} key={part.key} tone={tone} variant={variant} />
+            ) : (
+              <Text key={part.key} tone={tone} variant={variant}>
+                {part.text}
+              </Text>
+            ),
+          )}
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -52,10 +71,11 @@ function Digit({ digit, variant, tone }: { digit: number; variant: TypeVariant; 
   const reduced = useReducedMotion();
   const [line, setLine] = useState(0);
   const [y] = useState(() => new Animated.Value(0));
-  // the line height the strip was last placed for: a new one (first layout, another text size) places it at once
+  // the line height the strip was last placed for: a new one (first layout, another text size) places it at once,
+  // before it is painted, so no frame shows the strip's zero
   const placedFor = useRef(0);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (line <= 0) return;
     const toValue = rollOffset(digit, line);
     if (reduced || placedFor.current !== line) {
@@ -100,7 +120,9 @@ function Digit({ digit, variant, tone }: { digit: number; variant: TypeVariant; 
 }
 
 const useStyles = makeStyles(() => ({
-  row: { flexDirection: "row", alignItems: "flex-start" },
+  // the plain number keeps the layout; the rolling digits lie over it
+  under: { opacity: 0 },
+  over: { position: "absolute", left: 0, top: 0, flexDirection: "row", alignItems: "flex-start" },
   column: { overflow: "hidden" },
   sizer: { opacity: 0 },
   strip: { position: "absolute", left: 0, right: 0, top: 0 },

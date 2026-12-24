@@ -10,6 +10,7 @@ const read = (...path: string[]) => readFileSync(join(__dirname, "..", ...path),
 const press = read("ui", "press.tsx");
 const rolling = read("ui", "rolling-number.tsx");
 const spots = read("features", "places", "spot-map.tsx");
+const drag = read("features", "places", "drag.tsx");
 
 describe("a press", () => {
   it("springs on the native driver, and only dims under Reduce Motion", () => {
@@ -35,15 +36,35 @@ describe("a rolling number", () => {
   it("is read once by VoiceOver and moves only under motion", () => {
     expect(rolling).toContain("accessibilityLabel={text}");
     expect(rolling).toContain("if (reduced || placedFor.current !== line)");
+    // placed before the first paint, and laid over plain text only while that fits on one line
+    expect(rolling).toContain("useLayoutEffect(() => {");
+    expect(rolling).not.toMatch(/\buseEffect\(/);
+    expect(rolling).toContain("const one = e.nativeEvent.lines.length <= 1;");
+    expect(rolling).toContain("{oneLine ? (");
     expect(read("features", "insights", "insights-screen.tsx")).toContain("<RollingNumber");
   });
 });
 
 describe("the rack's spots", () => {
   it("leave a dragged bottle's landing to the drag, and move nothing under Reduce Motion", () => {
-    expect(spots).toContain("if (drag?.shown()) return;");
+    expect(spots).toContain("dropped: (bottleId) => drag?.landed(bottleId) ?? false,");
+    expect(drag).toMatch(
+      /this\.dropped\.add\(plan\.bottle\.bottleId\);\s*this\.show\(\{ \.\.\.lifted, held: false \}\);\s*now\.onDrop\(plan\);/,
+    );
+    expect(drag).toContain(
+      "readonly landed = (bottleId: string): boolean => this.dropped.delete(bottleId);",
+    );
     expect(spots).toContain("arrived > 0 && !reduced ?");
     expect(spots).toContain("left && leftTurn > 0 && !reduced ?");
-    expect(spots).toContain('if (change.what.arrived.size > 0) feel("land");');
+    expect(spots).toContain('if (next.tick) feel("land");');
+  });
+
+  it("only on screen, and forgets every mark at the next reading or once the motion is over", () => {
+    expect(spots).toContain("shown: focused,");
+    expect(spots).toContain("const focused = useIsFocused();");
+    expect(spots).toContain(
+      "const moment = useSyncExternalStore(motion.subscribe, motion.current);",
+    );
+    expect(spots).toContain("const over = setTimeout(motion.forget, MOVING_FOR);");
   });
 });

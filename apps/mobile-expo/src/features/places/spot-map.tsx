@@ -7,8 +7,10 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
+import { useIsFocused } from "expo-router";
 import { Animated, Easing, Pressable, View } from "react-native";
 import Svg, { Path, Rect } from "react-native-svg";
 import { useStage } from "../../ui/bottle";
@@ -16,13 +18,16 @@ import { PRESSED, PRESSED_STILL, useReducedMotion } from "../../ui/motion";
 import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { durations, space } from "../../ui/tokens";
-import { NO_CHANGE, rackChange, spotKey, type RackChange } from "./arrivals";
+import { NO_CHANGE, RackMotion, spotKey } from "./arrivals";
 import { spotLabel, type Translate } from "./copy";
 import { WINE_TINT } from "./kinds";
 import { DragGrid, RackScroll, type RackDrag } from "./drag";
 import { BOARD, COL_NUMBER, GAP, PITCH, sameCell, SHELF_NUMBER, SPOT } from "./drag-model";
 import { feel } from "./feel";
 import { shelvesOf, type Cell } from "./model";
+
+/** How long the marks of a change stay: longer than a bottle takes to settle or to lift away. */
+const MOVING_FOR = 1500;
 
 /** The bottle standing in a taken slot (the web's h-9). */
 const BOTTLE = 36;
@@ -56,8 +61,9 @@ export interface SpotMapProps {
  * hundreds of spots stays light: each spot is drawn again only when it changes, and its bottle is one flat shape. With
  * `drag` a held bottle lifts and goes where it is let go; what that shows lies over the spots and redraws none. A
  * bottle that comes into the place settles into its spot with a soft tick, and one that leaves it (taken out, or to
- * another place) lifts up and away (arrivals.ts); only those spots are drawn again, never while a dragged bottle glides
- * home (it shows its own landing), and nothing moves under Reduce Motion.
+ * another place) lifts up and away (arrivals.ts): only those spots are drawn again, at most MOST_MOVING at once (more
+ * only tick), only while the map is on screen, never for a bottle a drag let go (it shows its own landing), and nothing
+ * moves under Reduce Motion.
  */
 export function SpotMap({
   unit,
@@ -80,23 +86,25 @@ export function SpotMap({
     latest.current = onTap;
   }, [onTap]);
   const tap = useCallback((cell: Cell) => latest.current?.(cell), []);
-  // What came into the place and what left it since the last reading. Before the first paint, so a bottle that comes
-  // in is never seen standing before it settles.
-  const before = useRef(unit);
-  const [change, setChange] = useState<{ turn: number; what: RackChange }>({
-    turn: 0,
-    what: NO_CHANGE,
-  });
+  // What came into the place and what left it since the last reading (arrivals.ts), before the first paint so a
+  // bottle that comes in is never seen standing before it settles. Only on screen; a bottle a drag let go is the
+  // drag's to show. Each reading replaces the last one's marks, and they are forgotten once the motion had its time.
+  const focused = useIsFocused();
+  const [motion] = useState(() => new RackMotion(unit));
+  const moment = useSyncExternalStore(motion.subscribe, motion.current);
   useLayoutEffect(() => {
-    const was = before.current;
-    before.current = unit;
-    if (drag?.shown()) return;
-    const what = rackChange(was, unit);
-    if (what !== NO_CHANGE) setChange((c) => ({ turn: c.turn + 1, what }));
-  }, [unit, drag]);
+    const next = motion.read(unit, {
+      shown: focused,
+      dropped: (bottleId) => drag?.landed(bottleId) ?? false,
+    });
+    if (next.tick) feel("land");
+  }, [motion, unit, focused, drag]);
   useEffect(() => {
-    if (change.what.arrived.size > 0) feel("land");
-  }, [change]);
+    if (moment.what === NO_CHANGE) return;
+    const over = setTimeout(motion.forget, MOVING_FOR);
+    return () => clearTimeout(over);
+  }, [moment, motion]);
+  const marks = moment.what === NO_CHANGE ? null : moment;
   return (
     <RackScroll
       contentStyle={styles.scroller}
@@ -130,21 +138,25 @@ export function SpotMap({
                   {i + 1}
                 </Text>
               </View>
-              {cells.map((cell) => (
-                <Spot
-                  arrived={change.what.arrived.has(spotKey(cell.row, cell.col)) ? change.turn : 0}
-                  cell={cell}
-                  current={cell.bottle !== null && cell.bottle.bottleId === currentBottleId}
-                  disabled={disabled}
-                  hint={hint}
-                  key={cell.col}
-                  left={change.what.left.get(spotKey(cell.row, cell.col)) ?? null}
-                  leftTurn={change.what.left.has(spotKey(cell.row, cell.col)) ? change.turn : 0}
-                  onTap={onTap && canTap(cell) ? tap : undefined}
-                  reduced={reduced}
-                  t={t}
-                />
-              ))}
+              {cells.map((cell) => {
+                // only while something moves is a spot looked up in the marks
+                const at = marks ? spotKey(cell.row, cell.col) : "";
+                return (
+                  <Spot
+                    arrived={marks?.what.arrived.has(at) ? marks.turn : 0}
+                    cell={cell}
+                    current={cell.bottle !== null && cell.bottle.bottleId === currentBottleId}
+                    disabled={disabled}
+                    hint={hint}
+                    key={cell.col}
+                    left={marks?.what.left.get(at) ?? null}
+                    leftTurn={marks?.what.left.has(at) ? marks.turn : 0}
+                    onTap={onTap && canTap(cell) ? tap : undefined}
+                    reduced={reduced}
+                    t={t}
+                  />
+                );
+              })}
             </View>
             <View
               accessibilityElementsHidden
