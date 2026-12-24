@@ -164,7 +164,7 @@ on a device first):
 - "asks for your permission first": `src/scan/consent-gate.ts` before a photo, `src/features/cellar/ai-ask.tsx` before a
   profile or a value. One permission covers all three (`aiConsent.wine`).
 - "write a tasting note with a star rating": `src/features/cellar/tasting-sheet.tsx`; stars go in tenths (#349).
-- "move bottles between spots": `src/features/places/move-screen.tsx`, by choosing the new spot.
+- "move bottles between spots": by choosing the new spot (`src/features/places/move-screen.tsx`) or by dragging (#363).
 - "you can delete your account in the app": Profile > Delete my account, and during onboarding (#343).
 - "sign in with a code sent to your e-mail address": true for a stranger only when sign-up is open. The owner has
   decided that it opens at the public release ([OPEN-SIGNUP.md](../OPEN-SIGNUP.md)). Until that day the app says that

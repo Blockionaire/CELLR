@@ -1,7 +1,7 @@
 # Version 1: what the iPhone app still lacks
 
 **Status:** read from the code on `origin/main` at `98027217`, 2026-12-24, feature by feature, and brought
-up to #351 (`9f79e1b1`). It approves nothing: "needed for v1" is a recommendation. A pull request that is not merged
+up to #351 and #363 (`d4a4de83`). It approves nothing: "needed for v1" is a recommendation. A pull request that is not merged
 counts as **open**, whatever it already does.
 
 **Scope:** what the web can do and whether the app can. Not here: how it looks ([WEB-LOOK.md](WEB-LOOK.md)), and the
@@ -40,7 +40,7 @@ because code comments point to them.
 | **Scan one label**: read, review, count, price, date, place (`app/features/add`)               | done  | Open: searching one's own wines when the suggestions are wrong (5), saving to the wishlist instead (10), a back label during the scan (on the wine's page it works)                                                     | no            |
 | **Bulk Scan** (`app/scan/batch.ts`)                                                            | done  | Every photo is confirmed and every bottle gets its own place (#350). Open: an unfinished batch is gone when the app closes, and the screen says so; the web keeps it for days (17)                                      | no            |
 | **Add by hand**, from the catalogue or a new wine                                              | done  | Open: making a new place halfway. With no places yet the scanner has a button for it; adding by hand only says so                                                                                                       | no            |
-| **Places**: list, map, new, change, delete, move, bottles without a place                      | done  | Changing a place's kind and size (14, #340); the web's look of the rack (#341). Open: swapping two bottles (7) and dragging a bottle, both in #363 (open); adding a bottle on a free spot that is tapped                | no            |
+| **Places**: list, map, new, change, delete, move, bottles without a place                      | done  | Changing a place's kind and size (14, #340); the web's look of the rack (#341). dragging a bottle to another spot, and swapping two (7, #363). Open: adding a bottle on a free spot that is tapped                      | no            |
 | **Wishlist, my ratings, taste profile, Insights**                                              | done  | #313                                                                                                                                                                                                                    | —             |
 | **Profile**: name, photo, language, PIN, AI consent, feedback, download my data                | done  | The photo: #312                                                                                                                                                                                                         | —             |
 | **Household**: name, currency, members, invite, leave, delete, switch, join                    | done  | Name and currency: #325                                                                                                                                                                                                 | —             |
@@ -68,12 +68,11 @@ Whether a reviewer asks for more in a household app is a judgement, not somethin
 
 Everything else is a **no** above and can follow version 1: search one's own wines from a scan (5, M), move from the
 wine's page (6, S), several bottles at once (8, M), "Where is it?" (9, S), scan to wishlist and shortcuts from the cellar
-(10, S), profiles after an add or a batch (16, M), a batch that survives closing the app (17, L). Swapping two bottles
-(7) is built in #363 (open). Wishes that are not web gaps: a rating shown as a bottle that fills, built in #366 (open), and
+(10, S), profiles after an add or a batch (16, M), a batch that survives closing the app (17, L). Wishes that are not web gaps: a rating shown as a bottle that fills, built in #366 (open), and
 short introduction screens in the app, not built.
 
 Done since the first version of this list: 1 (take a bottle out, #312 and #326), 2 (several bottles from one scan, #322),
-3 (rename the household and its currency, #325), 4 (correct a vintage, #312), 11 (profile photo, #312), 13 (send the code
+3 (rename the household and its currency, #325), 4 (correct a vintage, #312), 7 (swap two bottles, #363), 11 (profile photo, #312), 13 (send the code
 again), 14 (a place's kind and size), 15 (add more from the wine's page), 18 (the privacy policy and support page speak
 of the iPhone app) and 19 (version `1.0.0`), the last five in #340.
 
@@ -90,7 +89,7 @@ full run of any of them.
 | What                                                                                                                         | Why tests cannot show it                                                |
 | ---------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
 | The ten scripts, in Expo Go or on the first build                                                                            | Camera, VoiceOver, large type, lost connections and two members at once |
-| The vibration of the stars and other touches (#349), the thin symbols and floating buttons (#359)                            | They are felt and seen, not computed                                    |
+| The vibration of the stars and other touches (#349), the thin symbols and floating buttons (#359), dragging a bottle (#363)  | They are felt and seen, not computed                                    |
 | A signed build: cold start, a reinstall that is signed out, the icon in its three states, permission texts in both languages | Expo Go is another app with its own icon and permissions                |
 
 ## What only the owner can do
@@ -110,7 +109,6 @@ full run of any of them.
 | Pull request        | What it brings                                                     | Waits for                       |
 | ------------------- | ------------------------------------------------------------------ | ------------------------------- |
 | #357, #364 (drafts) | One backup comes over once; the wishlist and own values too        | Review, migration 0091          |
-| #363                | Dragging a bottle to another spot, and swapping two                | Review                          |
 | #366                | Rating with a bottle that fills above the stars                    | Review                          |
 | #347 (draft)        | Reports about deleted people go; a profile photo during a deletion | Migrations 0088, 0089           |
 | #361 (draft)        | Protections for an open sign-up                                    | Review, migration 0092          |
