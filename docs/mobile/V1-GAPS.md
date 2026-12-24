@@ -69,7 +69,9 @@ Everything else is a **no** above and can follow version 1: search one's own win
 wine's page (6, S), several bottles at once (8, M), "Where is it?" (9, S), scan to wishlist and shortcuts from the cellar
 (10, S), profiles after an add or a batch (16, M), a batch that survives closing the app (17, L).
 
-Wishes that are not web gaps: short introduction screens in the app, not built.
+Wishes that are not web gaps: the short introduction before the first sign-in is built (`app/features/intro`): your cellar
+in your pocket, scan a label, know when to open it. Its words still need the owner's agreement, and it has to be seen on
+a phone.
 
 Done since the first version of this list: 1 (take a bottle out, #312 and #326), 2 (several bottles from one scan, #322),
 3 (rename the household and its currency, #325), 4 (correct a vintage, #312), 7 (swap two bottles, #363),

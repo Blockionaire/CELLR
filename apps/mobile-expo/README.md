@@ -317,6 +317,22 @@ messages); what only the app says is in `mobile/places.*.json`.
 - **Simpler than the web:** the history of values is a list, not a line chart, and aromas and dishes are words,
   without the web's icons and colours.
 
+### The introduction, before the first sign-in
+
+Three quick pages at the very first start (`src/app/intro.tsx`, `src/features/intro/`): your cellar in your pocket, scan
+a label, know when to open it. **Skip** is always there; the last button leads to sign-in.
+
+- **Once per installation.** An empty file in the app's documents directory (`src/device/intro-marker.ts`) says it was
+  seen; iOS deletes it with the app, nothing is sent, and signing out leaves it. The root layout's guard shows it only
+  when it is certain that nobody is signed in, and someone who is signed in never gets it, also not after signing out.
+  A phone that cannot say counts as "seen": the introduction never stands between someone and signing in.
+- **One drawing under the finger.** `scene.ts` ties every part to how far the pages are swiped, in plain numbers that
+  `scene.test.ts` checks: one bottle leaves its spot in the rack, stands large while its label is scanned, and ends
+  under its drinking window (the domain's own curve) at its best. Swiping back plays it backwards. It is made of the
+  app's own bottles and rack, on the native driver, without a new package.
+- Under Reduce Motion each page shows the drawing at rest. VoiceOver has the words of the page that is shown; the
+  drawing is decoration. At the largest text the words take the room and the drawing gives way.
+
 ### Home and onboarding (WP7)
 
 Home is the first tab (`src/app/(tabs)/index.tsx`), onboarding the screen the root layout's guard shows to someone
@@ -1300,6 +1316,22 @@ with at least three wines, one with two bottles in a place, and one wine from th
     Give a value of your own, then remove it: the estimate is back.
 
 Write down per step: worked or not, and anything unexpected, as for Phase 0.
+
+### Device test: the introduction
+
+Not run yet. Delete the app and install it again (in Expo Go its files stay: clear Expo Go's data instead).
+
+1. **The first start.** The introduction comes, not sign-in; the rack's bottles settle in. Swipe slowly to the second
+   page and hold halfway: the bottle hangs between the rack and the middle, and goes back when you go back. On to the
+   third: the mark climbs the curve and "At its best" appears. The gold dot goes along.
+2. **The ways on.** **Next**, **Next**, **Sign in**: sign-in comes. Close the app and open it: sign-in at once. After
+   another fresh install, **Skip** on the first page does the same.
+3. **Signed in.** Sign in, close and open the app: Home, without the introduction passing by. Sign out: sign-in, not the
+   introduction.
+4. **Both languages, dark and light**, and the largest text size: every word can be read (scroll up if it must), and
+   Skip, the dots and the button can be hit.
+5. **Reduce Motion:** the drawing changes per page and nothing travels. **VoiceOver:** Skip, the page's title and text,
+   "Page 1 of 3" (swipe up for the next one) and the button; the next page's words are said when it comes.
 
 ### Device test: Home and onboarding (WP7)
 
