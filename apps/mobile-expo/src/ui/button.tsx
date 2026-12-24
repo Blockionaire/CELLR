@@ -1,7 +1,7 @@
-import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
+import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { Icon, type IconProps } from "./icon";
+import { Press } from "./press";
 import { Text } from "./text";
-import { useReducedMotion } from "./motion";
 import { makeStyles, useTheme } from "./theme";
 import { MIN_TOUCH, radii, shadows, space } from "./tokens";
 
@@ -38,12 +38,11 @@ export function Button({
 }: ButtonProps) {
   const styles = useStyles();
   const { colors } = useTheme();
-  const reduced = useReducedMotion();
   const inactive = disabled || busy;
   const tone = INK[kind];
   const ink = colors[tone];
   return (
-    <Pressable
+    <Press
       accessibilityHint={accessibilityHint}
       accessibilityLabel={label}
       accessibilityRole="button"
@@ -51,12 +50,9 @@ export function Button({
       disabled={inactive}
       hitSlop={kind === "quiet" ? 8 : 0}
       onPress={onPress}
-      style={({ pressed }) => [
-        styles.base,
-        styles[kind],
-        pressed && !inactive ? (reduced ? styles.pressedStill : styles.pressed) : null,
-        disabled && !busy ? styles.disabled : null,
-      ]}
+      // the web's active:scale-[0.98]
+      scale={0.98}
+      style={[styles.base, styles[kind], disabled && !busy ? styles.disabled : null]}
       testID={testID}
     >
       {icon ? <Icon color={tone} name={icon} size={18} weight="medium" /> : null}
@@ -71,7 +67,7 @@ export function Button({
           <ActivityIndicator color={ink} />
         </View>
       ) : null}
-    </Pressable>
+    </Press>
   );
 }
 
@@ -104,9 +100,6 @@ const useStyles = makeStyles(({ colors, scheme }) => ({
   secondary: { backgroundColor: colors.raised },
   quiet: { minHeight: MIN_TOUCH, paddingHorizontal: space.md },
   danger: {},
-  // the web's active:scale-[0.98]
-  pressed: { transform: [{ scale: 0.98 }] },
-  pressedStill: { opacity: 0.8 },
   disabled: { opacity: 0.45 },
   // The label keeps the button's size while the spinner shows over it; VoiceOver reads the button's own label.
   hidden: { opacity: 0 },

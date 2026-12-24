@@ -192,6 +192,12 @@ export class RackDrag {
     };
   };
   readonly shown = (): Lifted | null => this.lifted;
+  /**
+   * Whether `bottleId` was just let go on a spot by this drag, asked once (the map's motion, arrivals.ts): its landing
+   * is the drag's own glide, so the spot does not settle it again, whether the glide is still going or already over.
+   */
+  readonly landed = (bottleId: string): boolean => this.dropped.delete(bottleId);
+  private readonly dropped = new Set<string>();
   private show(next: Lifted | null) {
     this.lifted = next;
     this.lit = this.partLit();
@@ -372,6 +378,7 @@ export class RackDrag {
       rackAt: this.rack.at,
     };
     feel("lift");
+    this.dropped.clear();
     this.grow.setValue(1);
     this.raise.setValue(0);
     this.follow();
@@ -479,6 +486,7 @@ export class RackDrag {
     const plan = this.plan(to);
     if (canLand(plan)) {
       feel("land");
+      this.dropped.add(plan.bottle.bottleId);
       this.show({ ...lifted, held: false });
       now.onDrop(plan);
       this.glide(plus(this.gridNow(ground), middleOf(plan.to)), ground);
