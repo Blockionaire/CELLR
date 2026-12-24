@@ -620,6 +620,7 @@
       "cellar": "{name} does not share their cellar with you."
     },
     "statRatings": "Ratings",
+    "ratingsWord": "{count, plural, one {rating} other {ratings}}",
     "statAverage": "Average",
     "statBottles": "Bottles",
     "tasteTitle": "Their taste",

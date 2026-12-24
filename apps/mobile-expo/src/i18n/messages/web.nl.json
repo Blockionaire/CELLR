@@ -620,6 +620,7 @@
       "cellar": "{name} deelt de kelder niet met jou."
     },
     "statRatings": "Beoordelingen",
+    "ratingsWord": "{count, plural, one {beoordeling} other {beoordelingen}}",
     "statAverage": "Gemiddeld",
     "statBottles": "Flessen",
     "tasteTitle": "Hun smaak",

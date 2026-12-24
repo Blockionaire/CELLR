@@ -1081,7 +1081,7 @@ const components = [
     status: "implemented",
     summary: "Bug reports and ideas from testers",
     responsibility:
-      "Stores a tester's feedback, rate-limited, for the admin's feedback page. A report of another member's tasting or label photo (the page of a wine, on the web and in the app) comes in here too: its kind and ids, never its words or picture.",
+      "Stores a tester's feedback, rate-limited, for the admin's feedback page. A report of another member's tasting or label photo (the page of a wine, on the web and in the app) comes in here too: its kind and ids, never its words or picture. From the app, a written tasting goes to the reports queue instead (svc-safety) when the server has migration 0086, and a report here also holds the reason and the reporter's own words.",
     inputs: ["Feedback form", "Reports of another member's tasting or photo"],
     outputs: ["beta_feedback"],
     sources: [W + "server/feedback/"],

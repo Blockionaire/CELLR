@@ -716,6 +716,40 @@ With `canceling statement due to lock timeout` `auth.users` was busy: 0083's onl
 `auth.users`, for the foreign keys of its two new tables (`pin_proofs` and `pin_reservations`). Rerun at a quieter
 moment.
 
+## 2f–2h. Releases 0085, 0086 and 0087 go together: all three migrations first, then one merge
+
+The pull requests #319 (0085), #318 with the app's #314 and #329 (0086) and #321 (0087) are merged and released as one,
+from the branch `release/social-and-deletion`. **Where the sections below speak of a pull request or a merge of their own,
+or of which version is applied first, this section goes before them.** Everything else in them holds: what each migration
+does, its read-only checks, the checks after the deployment, rolling back.
+
+1. **Before you start.** The release pull request is approved and its checks are green; the last review of 0085 is done;
+   a recent production backup is checked (`BACKUP-RECOVERY.md`); `pnpm exec supabase migration list --linked` shows
+   `20270102000083` as the last version applied remotely. **Anything else: stop**, and compare with §5.
+2. **Staging: apply the three,** from a checkout of the release pull request's head, as in §2: `migration list`,
+   `db push --linked --dry-run --skip-vault`, which must show exactly these three, in this order:
+   `20270104000085`, `20270105000086`, `20270106000087`. Then `db push --linked --skip-vault`, `migration list` again,
+   `pnpm db:types:check`, and the read-only checks of §2f, §2g and §2h. Until this is done, previews of the release
+   branch (they run on staging) refuse account deletion and paid profiles and values.
+3. **Production: the same, before the merge,** with the owner's go. A merge deploys production, and the new server
+   refuses every account deletion without 0085 and pays for no profile or value without 0087. The server that is live
+   keeps working against all three.
+4. **Merge the release pull request,** soon after step 3, with the owner's go. Then the checks after the deployment of
+   §2f, §2g and §2h, the ones that write on staging only.
+
+**If one of the three stops.** Each file is applied in a transaction of its own with its history row, so the ones before
+it stay and it and the ones after it are not there. Nothing breaks in between: the live server works against any of
+these states. Look up the reason in that migration's section, and run step 2 or 3 again; the dry run then shows only the
+ones that are left. **Do not merge until all three are on production.**
+
+**The three against each other** (checked on 2026-12-24): they replace no function in common and none needs an object of
+another. What 0086 keeps about a person follows their sign-in by foreign key: blocks both ways, delivery notes and
+reports about them go; a report they made stays without their id. 0087 keeps no person at all. So 0085's last check
+(`account_deletion_ready`) does not have to know the tables of the other two.
+
+**0084** (the postponed Sommelier) is not in this release. Once 0087 is applied it needs a version above
+`20270106000087`.
+
 ## 2f. Release 0085 (deleting an account takes the person's own content too): migration first, then the server
 
 One pull request (App Store guideline 5.1.1(v)) and two steps, each with the owner's go for that step, staging first,
@@ -851,7 +885,7 @@ its general "something went wrong" answer until step 2 brings the wording. The s
 0086: the friends page then shows no blocked people, and blocking or reporting answers "not available yet".
 
 **Together with 0085.** 0085 (what a deleted account leaves behind) is written on another branch and goes to the databases
-together with this one, 0085 first. Before that, check the two against each other: **0085 must not redefine a function
+together with this one, 0085 first. The two were checked against each other (above): **0085 must not redefine a function
 of the table above**, because 0086 would silently put its own version back. If it does, 0086 starts from 0085's version.
 Check too that a deletion clears what 0086 stores: its tables follow `auth.users` by foreign key.
 

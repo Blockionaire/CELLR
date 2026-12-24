@@ -104,13 +104,21 @@ that was lifted, or lose one made since.
 ### Adding a kind: household content
 
 The iPhone app reports a household member's written tasting here, as `note`. A label photo, and a tasting with stars or
-words only, have no kind yet: the app sends those through the feedback route, with the reason and the ids. To move them:
+words only, have no kind yet: the app sends those through the feedback route, with the reason and the ids. The website's
+Report on a wine's page sends every tasting and label photo of another member that way, with the ids only.
+
+**Those reports are feedback, not reports,** also in how long they stay, and the privacy page says so: they are on
+`/admin/feedback`, the purge does not touch them, and they go when the account of the person who sent them is deleted. The
+reported person's id stays in them until then, also after that person deleted their account.
+
+To move them here:
 
 1. a new migration that adds the value to `content_reports_kind` and a branch to `submit_content_report`. The branch
    answers three questions: whose words are these, may this reporter see them now, and what is copied;
 2. the value in `CONTENT_REPORT_KINDS` (`packages/domain/src/safety.ts`) and its label on `/admin/reports`;
 3. the app sends `{ kind, id, reason, detail }` to `/api/v1/reports` in place of the feedback: `sendReport` in
-   `apps/mobile-expo/src/features/report/report.ts` is the one place that decides.
+   `apps/mobile-expo/src/features/report/report.ts` is the one place that decides. The website's is `reportFeedback` in
+   `apps/web/src/features/report/report.ts`; a written tasting could go to `/api/v1/reports` as `note` today.
 
 ## 3. The word filter
 
