@@ -60,7 +60,15 @@ export function Fold({
           weight="semibold"
         />
       </Pressable>
-      {made ? <View style={open ? styles.content : styles.folded}>{children}</View> : null}
+      {made ? (
+        <View
+          accessibilityElementsHidden={!open}
+          importantForAccessibility={open ? "auto" : "no-hide-descendants"}
+          style={open ? styles.content : styles.folded}
+        >
+          {children}
+        </View>
+      ) : null}
     </View>
   );
 }

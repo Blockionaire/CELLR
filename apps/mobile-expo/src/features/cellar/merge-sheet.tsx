@@ -10,7 +10,6 @@ import { Pressable, View } from "react-native";
 import { useTranslations } from "use-intl";
 import { fetchWines } from "../../api/catalog";
 import { winesKey } from "../../api/keys";
-import { unsettled } from "../../api/write-runner";
 import { Button } from "../../ui/button";
 import { Field } from "../../ui/field";
 import { Loading } from "../../ui/loading";
@@ -20,7 +19,7 @@ import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { MIN_TOUCH, radii, space } from "../../ui/tokens";
 import { useWrite, type CellarContext, type Write } from "./hooks";
-import { createMerger, type Merger, type MergeOutcome } from "./merge";
+import { createMerger, mergeHeld, mergeRefusal, type Merger, type MergeOutcome } from "./merge";
 import { useErrorText } from "./parts";
 
 /** The merge as the page holds it, so that a try that may have gone through outlives the sheet. */
@@ -44,7 +43,7 @@ export function useMerging(context: CellarContext, detail: VintageDetail): Mergi
     target,
     setTarget,
     start() {
-      if (write.state.status === "done" || unsettled(write.state)) return;
+      if (mergeHeld(write.state)) return;
       write.reset();
       setTarget(null);
     },
@@ -55,7 +54,8 @@ export function useMerging(context: CellarContext, detail: VintageDetail): Mergi
  * "IN YOUR CELLAR TWICE?", as the web's sheet (`POST /wines/:id/merge`): choose the wine this one really is, read
  * exactly what will move and that it cannot be undone, and only then do it. After a try whose answer was lost the choice
  * is held, by the page (`useMerging`), so also when the sheet is closed and opened again: trying again is for the same
- * wine, and merge.ts finds out whether the first try went through. While it is on its way the sheet stays open.
+ * wine, and merge.ts finds out whether the first try went through. When it finds that it cannot have (the other wine is
+ * gone), the way back to another choice is open again. While it is on its way the sheet stays open.
  */
 export function MergeSheet({
   context,
@@ -92,11 +92,14 @@ export function MergeSheet({
   const busy = state.status === "pending";
   const uncertain = state.status === "failed" && state.uncertain;
   const already = state.status === "done" && state.result.kind === "already";
+  const failure = uncertain ? state.error : mergeRefusal(state);
 
   const go = async (into: WineSummary) => {
     const outcome = await write.run(() => merger.merge(into.id));
-    if (outcome.status === "done" && outcome.result.kind === "merged")
-      onMerged(outcome.result.result);
+    if (outcome.status !== "done") return;
+    if (outcome.result.kind === "merged") onMerged(outcome.result.result);
+    // The wine that is gone leaves the list to choose from.
+    if (outcome.result.kind === "refused") void writes.refresh().catch(() => undefined);
   };
   const close = () => {
     if (busy) return; // its answer decides where this page goes
@@ -152,10 +155,16 @@ export function MergeSheet({
           <Text tone="ink2" weight="medium">
             {t("permanent")}
           </Text>
-          {state.status === "failed" ? (
+          {failure !== null ? (
             <Notice
-              message={errorMessage(state.error)}
-              note={uncertain ? tCellar("merge.uncertain") : null}
+              message={errorMessage(failure)}
+              note={
+                uncertain
+                  ? tCellar("merge.uncertain")
+                  : state.status === "done"
+                    ? tCellar("merge.targetGone", { target: targetName })
+                    : null
+              }
             />
           ) : null}
         </>
