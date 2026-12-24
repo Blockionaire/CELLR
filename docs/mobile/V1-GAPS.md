@@ -77,6 +77,10 @@ Done since the first version of this list: 1 (take a bottle out, #312 and #326),
 (the privacy policy and support page speak of the iPhone app) and 19 (version `1.0.0`), the last five in #340; and 21 (the
 privacy manifest names the file picker's reason, 3B52.1).
 
+Home moves as on the web, and a little more: "Something else" slides the words in and sets the next bottle down on its
+foot, the first bottle fades in once, the shelves stop at each bottle, and tonight's bottle leans very slightly as the
+page scrolls (`app/features/home/tonight.tsx`). To look at on a phone; tests cover the rules, not the feel.
+
 **Migrations 0085, 0086 and 0087** (deleting an account completely, reports and blocking, one payment per question to the
 AI) are applied on staging and production since 2026-12-24.
 
