@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { PAID_CALL_MS, SHARED_WAIT } from "@/server/insights/service";
+import { CLAIM_WAIT, PAID_CALL_MS } from "@/server/insights/service";
 
 vi.mock("server-only", () => ({}));
 
@@ -27,7 +27,7 @@ describe("the time of the routes that pay for an AI answer", () => {
   });
 
   it("a profile: the wait for another household, the research, and one without search with its repair", () => {
-    const longest = SHARED_WAIT.forMs + PAID_CALL_MS.research + 2 * PAID_CALL_MS.plain;
+    const longest = CLAIM_WAIT.forMs + PAID_CALL_MS.research + 2 * PAID_CALL_MS.plain;
     expect(longest + AROUND_MS).toBeLessThanOrEqual(limitMs("insight"));
   });
 

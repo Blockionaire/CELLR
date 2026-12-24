@@ -50,6 +50,7 @@ export const KNOWN_MESSAGES = {
   "New accounts can share and report reviews after a day, once their e-mail address is confirmed.":
     "reviewTooNew",
   "Choose one of your friends.": "chooseOneFriend",
+  "Some of these words can offend people. Choose others.": "offensiveWords",
   "Create or join a household first.": "householdFirst",
   "Only the household's owner can delete a place.": "ownerDeletePlace",
   "Only the household's owner can do that.": "ownerOnly",
@@ -83,6 +84,11 @@ export const KNOWN_MESSAGES = {
   "We couldn't find that place.": "placeMissing",
   "We couldn't find that wine.": "wineMissing",
   "We couldn't finish deleting your account. Try again.": "deleteAccountFailed",
+  "Deleting your account isn't finished yet: part of it is done. Try again to finish it.":
+    "deleteAccountUnfinished",
+  "Your account is being deleted, so nothing can be added to it right now. Finish deleting it, or try again in 15 minutes.":
+    "accountDeleting",
+  "That household is being deleted, so it can't be joined.": "householdClosing",
   "We couldn't save that.": "saveFailed",
   "You already have a place with that name.": "placeExists",
   "You already have a wine with that name from this producer.": "wineExists",
@@ -90,6 +96,7 @@ export const KNOWN_MESSAGES = {
   "You have already rated this bottle.": "alreadyRated",
   "You're the last owner. Delete the household instead, or hand it over first.": "lastOwner",
   "No price with a trustworthy source was found.": "noPrice",
+  "This is already being looked up. Look again in a minute.": "beingAsked",
   "The import came out uneven, so it was taken back.": "importUneven",
   "Not allowed.": "notAllowed",
   "Tick the box to let CELLR use your photo.": "consentRequired",

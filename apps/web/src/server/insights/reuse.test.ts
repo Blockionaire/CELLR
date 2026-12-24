@@ -8,6 +8,7 @@ import {
 import type { LlmProvider } from "@/server/ai";
 import { toTasteTastings } from "@/server/taste/service";
 import { createInsightsService } from "./service";
+import { memorySpendClaims } from "./spend-claims.testkit";
 import type { InsightRow, InsightsRepository } from "./types";
 
 vi.mock("server-only", () => ({}));
@@ -113,6 +114,7 @@ function world(options: { sharedDown?: boolean; notSetUp?: boolean; saveFails?: 
         }) as unknown as VintageDetail,
       locale: async () => locale,
       llm,
+      spendClaims: memorySpendClaims().claims,
       spend: async () => void (counts.spent += 1),
       recordUsage: async () => void (counts.usage += 1),
       publishShared: async (entry) => {
@@ -243,6 +245,7 @@ describe("reuse: a profile from what already exists", () => {
       },
       locale: async () => "en",
       llm: null,
+      spendClaims: memorySpendClaims().claims,
       spend: async () => void (w.counts.spent += 1),
       recordUsage: async () => {},
     });
@@ -264,6 +267,7 @@ describe("reuse: a profile from what already exists", () => {
         ({ year: 2019, wine: { countryCode: "FR" } }) as unknown as VintageDetail,
       locale: async () => "en",
       llm: null,
+      spendClaims: memorySpendClaims().claims,
       spend: async () => {},
       recordUsage: async () => {},
     });

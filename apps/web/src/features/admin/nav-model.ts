@@ -34,6 +34,7 @@ export const ADMIN_NAV: ReadonlyArray<AdminNavGroup> = [
       { href: "/admin/product", label: "Product analytics" },
       { href: "/admin/ai", label: "AI & costs" },
       { href: "/admin/feedback", label: "Beta feedback" },
+      { href: "/admin/reports", label: "Reports" },
     ],
   },
   {

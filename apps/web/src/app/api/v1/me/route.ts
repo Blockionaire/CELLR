@@ -2,6 +2,9 @@ import { DeleteAccountSchema, UpdateProfileSchema } from "@cellr/domain";
 import { authed, readJson, verifiedBearer } from "@/server/http";
 import { getAuthService, servicesFor } from "@/server/services";
 
+/** Deleting an account spends at most ACCOUNT_CONTENT_BUDGET_MS on the person's content, then the rest (services.ts). */
+export const maxDuration = 30;
+
 /**
  * GET → who am I, my households, which one is active, and my AI consent per purpose (`aiConsent.wine`,
  * `aiConsent.sommelier`: mine alone, each with its `revision`).

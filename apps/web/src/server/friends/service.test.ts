@@ -38,7 +38,7 @@ function setup(over: Partial<FriendsRepository> = {}) {
     taste: vi.fn(async () => null),
     cellar: vi.fn(async () => []),
     racks: vi.fn(async () => null),
-    recommend: vi.fn(async () => "r-new"),
+    recommend: vi.fn(async () => ({ id: "r-new", repeated: false })),
     recommendations: vi.fn(async () => [
       {
         id: "r1",
@@ -154,6 +154,18 @@ describe("friends service", () => {
     await expect(
       service.recommend({ vintageId: "v1", friendIds: ["u4"], note: "" }),
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+
+  it("sent again after a lost answer: the friend who has it gets no second notice, and it counts as sent", async () => {
+    const { service, repo, notify } = setup({
+      list: vi.fn(async () => [entry({}), entry({ friendshipId: "f2", userId: "u3" })]),
+      recommend: vi.fn(async (friendId: string) => ({ id: "r1", repeated: friendId === "u2" })),
+    });
+    const input = { vintageId: "v1", friendIds: ["u2", "u3"], note: "Try", key: "k1" };
+    expect(await service.recommend(input)).toEqual({ sent: 2 });
+    expect(repo.recommend).toHaveBeenCalledWith("u2", "v1", "Try", "k1");
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify).toHaveBeenCalledWith(expect.objectContaining({ to: "u3" }));
   });
 
   it("counts what is new, and puts a recommendation on the wishlist with who sent it", async () => {

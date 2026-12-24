@@ -18,6 +18,7 @@ import { makeStyles, useTheme } from "../../ui/theme";
 import { space } from "../../ui/tokens";
 import { consentStatusText } from "../consent/copy";
 import { useUnsureWithdrawal } from "../consent/hooks";
+import { FriendsEntry } from "../friends/entry";
 import { errorText } from "../places/copy";
 import { sessionGone } from "../places/writes";
 import { AvatarEditor } from "./avatar-editor";
@@ -105,6 +106,7 @@ function Profile({ scope }: { scope: AccountScope }) {
           title={data.displayName ?? t("profile.unnamed")}
         />
         <ListRow icon="envelope" subtitle={t("profile.emailLabel")} title={data.email ?? "—"} />
+        <FriendsEntry scope={scope} />
       </Section>
 
       <Section variant="group" title={t("profile.householdSection")}>

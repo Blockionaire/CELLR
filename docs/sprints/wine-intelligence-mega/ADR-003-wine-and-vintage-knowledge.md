@@ -54,6 +54,12 @@ nobody could see on the screen.
 
 ## Research once (single flight)
 
+> **Update 2026-12-23 (migration 0087).** Three things below changed. A household now takes a claim of its own first,
+> per vintage and kind (`claim_ai_spend`), also for its own wines and for valuations. A request whose wait runs out no
+> longer researches anyway: it says that the wine is being looked up and pays nothing (`CLAIM_WAIT`, was
+> `SHARED_WAIT`). A claim that cannot be asked means that nothing is spent; it no longer lets research go ahead. The
+> server also asks this claim for 300 s instead of the 120 s default, and starts no paid call that could outlive it.
+
 Two first requests for the same catalogue vintage, seconds apart, both paid for the research (R-22). Migration
 `20261116000039` adds a **claim**: `claim_shared_profile_research(vintage, language)` and
 `release_shared_profile_research(vintage, language)` (service role only).
