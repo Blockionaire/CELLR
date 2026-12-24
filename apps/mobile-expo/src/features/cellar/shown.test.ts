@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { createTranslator } from "use-intl/core";
 import { describe, expect, it } from "vitest";
 import { catalog } from "../../i18n/catalog";
@@ -72,5 +74,28 @@ describe("the line above the list", () => {
     expect(worthWords(words("en"), 36000, at)).toBe("€360");
     expect(worthWords(words("nl"), null, { ...at, locale: "nl" })).toBe("Waarde onbekend");
     expect(worthWords(words("en"), undefined, at)).toBe("Value not known");
+  });
+});
+
+/** What the screen does with these words, read from its source: a screen cannot be rendered in these tests. */
+describe("the ripeness strip and the line on screen", () => {
+  const read = (name: string) => readFileSync(join(__dirname, name), "utf8");
+  const screen = read("cellar-screen.tsx");
+  const line = read("shown-line.tsx");
+
+  it("are on the list itself, and a change is said once it has settled", () => {
+    expect(screen).toContain("<RipenessStrip");
+    expect(screen).toContain("<ShownLine words={shown} />");
+    expect(screen).toContain("useAnnounceSettled(");
+  });
+
+  it("roll the amount to its new value, and read as one sentence", () => {
+    expect(line).toContain('<RollingNumber text={words.amount} variant="headline" />');
+    expect(line).toContain("words.amount ? `${words.title}: ${words.amount}` : null,");
+    expect(line).toContain("...words.notes,");
+  });
+
+  it("never hide a stage that has nothing to show now: it stays, and says so", () => {
+    expect(line).toContain("disabled={count === 0 && !selected}");
   });
 });
