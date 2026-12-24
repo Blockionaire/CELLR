@@ -1,5 +1,6 @@
 export * from "./errors";
 export * from "./auth";
+export * from "./robot-check";
 export * from "./households";
 export * from "./ai-consent";
 export * from "./client-person";

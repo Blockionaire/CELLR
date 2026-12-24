@@ -77,6 +77,10 @@ Done since the first version of this list: 1 (take a bottle out, #312 and #326),
 (the privacy policy and support page speak of the iPhone app) and 19 (version `1.0.0`), the last five in #340; and 21 (the
 privacy manifest names the file picker's reason, 3B52.1).
 
+Home moves as on the web, and a little more: "Something else" slides the words in and sets the next bottle down on its
+foot, the first bottle fades in once, the shelves stop at each bottle, and tonight's bottle leans very slightly as the
+page scrolls (`app/features/home/tonight.tsx`). To look at on a phone; tests cover the rules, not the feel.
+
 **Migrations 0085, 0086 and 0087** (deleting an account completely, reports and blocking, one payment per question to the
 AI) are applied on staging and production since 2026-12-24.
 
@@ -107,17 +111,18 @@ full run of any of them.
 
 ## Open pull requests that touch this list
 
-| Pull request        | What it brings                                                                            | Waits for                          |
-| ------------------- | ----------------------------------------------------------------------------------------- | ---------------------------------- |
-| #357, #364 (drafts) | One backup comes over once; the wishlist and own values too                               | Review, migration 0091             |
-| #368                | Cards and buttons that spring when pressed, rolling figures, bottles settling in the rack | Review, and a conflict with `main` |
-| #369                | The app made ready for the first TestFlight build, up to the owner's own steps            | Review                             |
-| #347 (draft)        | Reports about deleted people go; a profile photo during a deletion                        | Migrations 0088, 0089              |
-| #361 (draft)        | Protections for an open sign-up                                                           | Review, migration 0092             |
-| #352, #353 (drafts) | A better price look-up                                                                    | Review; migration 0090 for #353    |
-| #335                | The design pass, prepared (documents only)                                                | Review                             |
+| Pull request        | What it brings                                                                            | Waits for                               |
+| ------------------- | ----------------------------------------------------------------------------------------- | --------------------------------------- |
+| #357, #364 (drafts) | One backup comes over once; the wishlist and own values too                               | Review, migration 0091                  |
+| #368                | Cards and buttons that spring when pressed, rolling figures, bottles settling in the rack | Review, and a conflict with `main`      |
+| #369                | The app made ready for the first TestFlight build, up to the owner's own steps            | Review                                  |
+| #347 (draft)        | Reports about deleted people go; a profile photo during a deletion                        | Migrations 0088, 0089                   |
+| #361 (draft)        | Protections for an open sign-up                                                           | Review, migration 0092                  |
+| #372 (draft)        | The robot check at sign-in (Cloudflare Turnstile), off                                    | **Before build 1**: it adds native code |
+| #352, #353 (drafts) | A better price look-up                                                                    | Review; migration 0090 for #353         |
+| #335                | The design pass, prepared (documents only)                                                | Review                                  |
 
-Only #369 is needed for the first TestFlight build. #361 belongs before the day sign-up opens.
+#372 must be on `main` before the first TestFlight build is made. #361 belongs before the day sign-up opens.
 
 ## Known limits that are not web gaps
 

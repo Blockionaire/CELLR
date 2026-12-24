@@ -22,6 +22,10 @@ export type SignInFailure =
    * Auth gives for it, and for no other.
    */
   | "SIGNUP_CLOSED"
+  /** Auth wanted a robot check that was missing or did not hold (auth/robot-check.ts): no code was sent. Retryable. */
+  | "CHECK_FAILED"
+  /** There is a robot check that this version of the app does not know: only a newer app can ask for a code. */
+  | "UPDATE_REQUIRED"
   /** Anything else on our side. Retryable. */
   | "INTERNAL";
 
@@ -74,6 +78,7 @@ export function mapSignInError(error: AuthFailure, step: "send" | "verify"): Sig
       return new SignInError("OTP_INVALID");
     return new SignInError("INTERNAL");
   }
+  if (error.code === "captcha_failed") return new SignInError("CHECK_FAILED");
   return new SignInError(isAllowListRefusal(error) ? "SIGNUP_CLOSED" : "INTERNAL");
 }
 
