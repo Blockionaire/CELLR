@@ -31,6 +31,7 @@ import { useAccessToken } from "../cellar/hooks";
 import { Stars } from "../cellar/parts";
 import { WinePicture } from "../cellar/picture";
 import { BottlePortrait } from "../cellar/portrait";
+import { DinnerOnHome } from "../dinner/entry";
 import { FriendsOnHome, useFriendsWaiting } from "../friends/entry";
 import { errorText } from "../places/copy";
 import {
@@ -187,6 +188,8 @@ function HomeBody({
       {model.tonight.length > 0 ? (
         <Tonight picks={model.tonight} pictures={pictures} t={t} />
       ) : null}
+
+      {model.empty ? null : <DinnerOnHome />}
 
       {toRate ? (
         <RateNudge

@@ -3,8 +3,9 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 /**
- * @cellr/domain has two doors. "." is what screens and servers share: contracts, small pure rules. "./intelligence"
- * is the engines with their knowledge (hundreds of dishes, appellations, grapes), for servers only. This test
+ * @cellr/domain has three doors. "." is what screens and servers share: contracts, small pure rules. "./intelligence"
+ * is the engines with their knowledge (hundreds of dishes, appellations, grapes), for servers only. "./dinner" is the
+ * old app's own pairing with dinner, for a client that shows it. This test
  * walks the imports from the first door and proves it never reaches the knowledge, so a screen cannot ship it to
  * a browser by importing something innocent. (The lint rule in eslint.config.mjs forbids the second door to client code; architecture.test.ts proves that rule.)
  */
@@ -30,7 +31,7 @@ function reachable(entry: string): Set<string> {
 }
 const relative = (files: Iterable<string>) => [...files].map((f) => path.relative(src, f));
 
-describe("the package's two entries", () => {
+describe("the package's entries", () => {
   it("the shared entry never reaches the engines' knowledge", () => {
     const files = relative(reachable("index.ts"));
     expect(files.length).toBeGreaterThan(40);
@@ -38,6 +39,13 @@ describe("the package's two entries", () => {
     // The catalogue of styles to buy is knowledge too.
     expect(files).not.toContain(path.join("buying", "styles.ts"));
     expect(files).not.toContain(path.join("buying", "recommend.ts"));
+  });
+  it("the dinner entry, which a phone carries, never reaches it either, and the shared entry leaves dinner out", () => {
+    const files = relative(reachable(path.join("dinner", "index.ts")));
+    expect(files).toContain(path.join("dinner", "pair.ts"));
+    expect(files.filter((f) => f.split(path.sep).includes("knowledge"))).toEqual([]);
+    expect(files.filter((f) => f.startsWith("pairing-engine"))).toEqual([]);
+    expect(relative(reachable("index.ts")).filter((f) => f.startsWith("dinner"))).toEqual([]);
   });
   it("the server entry does", () => {
     const files = relative(reachable("intelligence.ts"));

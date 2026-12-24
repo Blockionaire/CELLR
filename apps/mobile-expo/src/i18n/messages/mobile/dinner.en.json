@@ -1,0 +1,72 @@
+{
+  "title": "What are you eating?",
+  "intro": "Pick a dish and see which bottles in your cellar suit it best.",
+  "searchLabel": "Search for a dish",
+  "searchPlaceholder": "Steak, sushi, lasagne…",
+  "found": "{count, plural, one {# dish} other {# dishes}}",
+  "notFoundTitle": "We don't know that dish",
+  "notFoundBody": "Pick the one that comes closest from the list below.",
+  "allDishes": "All dishes",
+  "allDishesHint": "Shows every dish, with a search",
+  "dishHint": "Shows which bottles in your cellar suit it",
+  "loading": "Looking through your cellar…",
+  "failed": "Your cellar couldn't be loaded",
+  "stale": "What you see may be out of date. Pull down to try again.",
+  "best": "From your cellar",
+  "first": "First choice",
+  "level": {
+    "great": "Great match",
+    "good": "Good match",
+    "could-work": "Could work"
+  },
+  "reason": {
+    "grape": "{grape} is a classic with this",
+    "region": "{region} is a classic choice here",
+    "regionUnnamed": "Its region is a classic choice here",
+    "tannin": "Firm enough for a dish this rich",
+    "sweetness": "Sweet enough to keep up with the dessert",
+    "salty": "Sweet against salt",
+    "off-dry": "A touch of sweetness suits this",
+    "acidity": "Fresh acidity lifts the dish",
+    "body": "As full as the dish itself",
+    "colour": "The right colour for this"
+  },
+  "caution": {
+    "tannin-clash": "Its tannin turns hard with this",
+    "too-dry": "Drier than the dish",
+    "too-sweet": "On the sweet side for this",
+    "tannin-firm": "Its tannin is on the firm side for this",
+    "too-light": "On the light side for this",
+    "too-heavy": "On the heavy side for this",
+    "low-acidity": "Could be fresher for this",
+    "unusual-colour": "Not the usual colour with this"
+  },
+  "ripeness": {
+    "best": "At its best now",
+    "soon": "Best opened soon",
+    "early": "Can be opened, and still gets better",
+    "past": "Past its best: taste it before you serve it",
+    "maybe-past": "May be past its best, we can't say for sure",
+    "unknown": "We can't say how ripe it is"
+  },
+  "knowledge": {
+    "country": "We don't know its region or grape, so this is a rough guess",
+    "colour": "We only know its colour. Add its region for a better answer"
+  },
+  "place": "In {place}",
+  "placeMore": "In {place} and {count, plural, one {# other place} other {# other places}}",
+  "someKept": "{count, plural, one {# bottle is} other {# bottles are}} kept for {title}",
+  "wineHint": "Opens this wine",
+  "asideTitle": "Would suit, but not tonight",
+  "aside": {
+    "young": "Too young still: from {year}",
+    "youngUnknown": "Too young still",
+    "reserved": "Kept for {title}"
+  },
+  "noneTitle": "Nothing in your cellar really suits this",
+  "noneBody": "{count, plural, one {We looked at # wine.} other {We looked at # wines.}} We would rather say so than name a bottle that doesn't fit.",
+  "another": "Choose another dish",
+  "emptyTitle": "Your cellar is still empty",
+  "emptyBody": "Add your bottles and see here which one goes with dinner.",
+  "about": "{count, plural, one {# wine} other {# wines}} looked at, by rules of thumb about taste. No AI, and a suggestion only."
+}
