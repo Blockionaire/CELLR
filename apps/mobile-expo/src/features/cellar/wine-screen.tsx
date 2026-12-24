@@ -9,8 +9,9 @@ import {
   type BottleView,
   type TastingView,
   type VintageDetail,
+  type VintageInsightView,
 } from "@cellr/domain";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { Stack } from "expo-router";
 import { useState } from "react";
 import { Pressable, RefreshControl, ScrollView, useWindowDimensions, View } from "react-native";
@@ -34,7 +35,9 @@ import { Section } from "../../ui/section";
 import { LoadFailed, Notice, StaleNote } from "../../ui/states";
 import { DrinkChart } from "./drink-chart";
 import { BottlePortrait } from "./portrait";
+import { PairsSection, TasteSection, WineProfile } from "./profile-section";
 import { TastingSheet } from "./tasting-sheet";
+import { WorthSection } from "./worth-section";
 import { ReportButton } from "../report/report-button";
 
 /**
@@ -52,8 +55,8 @@ function nameSize(name: string): { fontSize: number; lineHeight: number } {
  * ONE WINE (WP4): `GET /api/v1/cellar/:vintageId`, as the web's page shows it
  * (apps/web/src/features/cellar/vintage-screen.tsx): the picture, the facts, when to drink it, the bottles and where
  * each one is, what was paid and (when stored) what it is worth, what was said about it, and its history. Open a
- * bottle, say how it was, star it, correct the wine. The stored value is read only (`GET …/insight`), never asked
- * of the AI.
+ * bottle, say how it was, star it, correct the wine. The stored profile and value are read with the page
+ * (`GET …/insight`); the AI is asked only for a tap, with the person's consent (insight-ask.ts).
  */
 export function WineScreen({ vintageId }: { vintageId: string }) {
   const context = useCellarContext();
@@ -77,7 +80,7 @@ function Wine({ context, vintageId }: { context: CellarContext; vintageId: strin
     queryFn: ({ signal }) => fetchVintage(runtime.api, vintageId, signal),
     enabled: householdId !== null,
   });
-  // The stored value, for "worth now": nice to have, so a failure only leaves it out.
+  // The stored profile and value: the profile's part of the page says so when they cannot be read.
   const insight = useQuery({
     queryKey: wineInsightKey(userId, household, vintageId),
     queryFn: ({ signal }) => fetchInsight(runtime.api, vintageId, signal),
@@ -122,6 +125,7 @@ function Wine({ context, vintageId }: { context: CellarContext; vintageId: strin
       context={context}
       detail={wine.data}
       facts={wineFacts(wine.data, insight.data)}
+      insight={insight}
       refreshControl={
         <RefreshControl
           onRefresh={() => void refresh()}
@@ -139,6 +143,7 @@ function Loaded({
   context,
   detail,
   facts,
+  insight,
   accessToken,
   refreshControl,
   stale,
@@ -147,6 +152,7 @@ function Loaded({
   context: CellarContext;
   detail: VintageDetail;
   facts: WineFacts;
+  insight: UseQueryResult<VintageInsightView>;
   accessToken: PictureToken | null;
   refreshControl: React.ReactElement<React.ComponentProps<typeof RefreshControl>>;
   stale: unknown;
@@ -165,6 +171,7 @@ function Loaded({
   const errorMessage = useErrorText();
   const { wine } = detail;
   const vintage = formatVintage(detail.year);
+  const profile = insight.data?.ready ? (insight.data.insight?.output ?? null) : null;
   const where = placeLine(wine.region, wine.countryCode, locale);
   const money = (cents: number) => formatMoney(cents, detail.currency, locale);
   const day = (iso: string) => formatDay(iso, locale);
@@ -466,6 +473,12 @@ function Loaded({
         <DrinkSection detail={detail} facts={facts} />
 
         <Section title={t("about")}>
+          <WineProfile
+            context={context}
+            insight={insight}
+            key={detail.vintageId}
+            vintageId={detail.vintageId}
+          />
           <Facts
             rows={[
               [t("style"), tTypes(wine.type)],
@@ -482,6 +495,9 @@ function Loaded({
             </Text>
           ) : null}
         </Section>
+
+        <TasteSection out={profile} />
+        <PairsSection out={profile} />
 
         <Section title={t("bottlesTitle")}>
           {facts.count > 0 ? (
@@ -533,6 +549,16 @@ function Loaded({
             <Text tone="ink2">{t("noneLeftBody")}</Text>
           )}
         </Section>
+
+        <WorthSection
+          averageCents={facts.averageCents}
+          context={context}
+          key={`worth-${detail.vintageId}`}
+          onSaid={(message) => announce(message, setSaid)}
+          title={`${wine.name} ${vintage}`}
+          view={insight.data}
+          vintageId={detail.vintageId}
+        />
 
         {detail.opened.length > 0 || detail.tastings.length > 0 ? (
           <Section title={tTasting("sectionTitle")}>

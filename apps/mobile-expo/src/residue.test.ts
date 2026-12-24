@@ -64,6 +64,7 @@ import { fetchPinStatus, savePin } from "./features/security/api";
 import { createScanFlow, type Camera } from "./scan/flow";
 import { bindScanToScope, scopeOf } from "./scan/scope";
 import { createPhotoFileRegistry } from "./scan/photo-files";
+import { createInsightAsks } from "./features/cellar/insight-asks";
 import { createBatchStore } from "./scan/batch";
 import { createScanStore } from "./scan/store";
 import { fakeCellr, type FakeCellr } from "./test/fake-cellr";
@@ -137,6 +138,7 @@ function launch(
     defaultOptions: { queries: { retry: false, gcTime: Infinity } },
   });
   const scans = createScanStore();
+  const insightAsks = createInsightAsks();
   const photoFiles = createPhotoFileRegistry(disk.fs);
   const imageCache = { cleared: 0, clear: async () => void (imageCache.cleared += 1) };
   // As runtime.ts keeps them: in the Keychain, across a restart, wiped with everything else.
@@ -154,6 +156,7 @@ function launch(
       photoFiles,
       imageCache,
       unsureWithdrawals,
+      insightAsks,
     }),
   });
   const network = vi.fn<Fetch>((input, init) => server.fetch(input, init));
@@ -699,7 +702,9 @@ describe("the cellar and the wine's page (WP4): nothing of A is left", () => {
   const VINTAGE_A = "vintage-wine-a:2019";
   const NOTE = "Notes of A, tasted with friends";
 
-  /** A has opened a bottle, written a note, starred the wine, and has the list, the wine and History open. */
+  const OWN_VALUE = 98_765;
+
+  /** A has opened a bottle, written a note, starred and valued the wine, and has the list, the wine and History open. */
   async function aWithAWine() {
     const w = world();
     for (const n of [1, 2])
@@ -721,10 +726,12 @@ describe("the cellar and the wine's page (WP4): nothing of A is left", () => {
     await writes.open("bottle-a1");
     await writes.saveTasting("bottle-a1", { score: 8, descriptors: ["fruity"], note: NOTE });
     await writes.setFavorite(WINE_A.id, true);
+    await writes.saveMyValue(VINTAGE_A, OWN_VALUE);
     await app.openWine("user-a", w.a.id, VINTAGE_A);
     const held = everything(app);
     expect(held).toContain(NOTE);
     expect(held).toContain("bottle-a1");
+    expect(held).toContain(String(OWN_VALUE));
     return { ...w, keychain, app };
   }
 
@@ -737,6 +744,7 @@ describe("the cellar and the wine's page (WP4): nothing of A is left", () => {
     "Rack A",
     "bottle-a",
     "Notes of A",
+    String(OWN_VALUE),
   ];
 
   it("after A signs out and B signs in, B's cellar and History hold nothing of A's", async () => {
@@ -764,7 +772,7 @@ describe("the cellar and the wine's page (WP4): nothing of A is left", () => {
       .map((q) => q.queryKey[0]);
     expect(kinds).toEqual(["me"]);
     const held = everything(app);
-    for (const trace of [NOTE, "bottle-a1", "Cuvée Alpha", "Rack A"])
+    for (const trace of [NOTE, "bottle-a1", "Cuvée Alpha", "Rack A", String(OWN_VALUE)])
       expect(held).not.toContain(trace);
     expect(a.id).toBeTruthy(); // only /me, the person's own list of households, still names it
   });

@@ -528,6 +528,130 @@
     "pickCount": "Je hebt er {count}.",
     "pairingHint": "bij wat je eet"
   },
+  "insights": {
+    "title": "Over deze wijn",
+    "intro": "Vraag een AI wat die van deze wijn weet: hoe hij smaakt, wat je erbij eet, hoe hij kan rijpen. Het wordt één keer geschreven en blijft zo staan.",
+    "ask": "Vertel me over deze wijn",
+    "thinking": "Even opzoeken…",
+    "refresh": "Opnieuw schrijven",
+    "notReady": "Hiervoor is nog één databasestap nodig. Al het andere werkt.",
+    "style": "Stijl",
+    "grapes": "Druiven",
+    "tasting": "In het glas",
+    "serving": "Serveren op",
+    "servingValue": "{min}–{max} °C",
+    "decant": "Karaferen",
+    "decantNone": "Niet nodig",
+    "decantValue": "Ongeveer {minutes} minuten",
+    "pairings": "Past goed bij",
+    "aging": "Hoe hij zich kan ontwikkelen",
+    "estimateNote": "Geschreven door een AI op basis van wat die van deze wijn weet: een schatting, geen feit. Zekerheid: {level}.",
+    "writtenOn": "geschreven op {day}",
+    "confidence": {
+      "low": "laag",
+      "medium": "gemiddeld",
+      "high": "hoog"
+    },
+    "valueTitle": "Waarde nu",
+    "perBottle": "per fles",
+    "valueMine": "Je eigen waarde.",
+    "valueRange": "AI-schatting: tussen {low} en {high}.",
+    "valueNone": "Nog geen waarde. Zoek hem op, of vul je eigen waarde in.",
+    "valueSet": "Mijn eigen waarde invullen",
+    "valueChange": "Mijn waarde wijzigen",
+    "valueSave": "Opslaan",
+    "valueCancel": "Annuleren",
+    "valueClear": "Gebruik de schatting",
+    "myValueLabel": "Wat is één fles nu waard? ({currency})",
+    "myValueHint": "Je eigen getal telt zwaarder dan elke schatting. Laat leeg om te wissen.",
+    "valueError": "Dat lijkt geen prijs.",
+    "valueSaved": "Waarde opgeslagen.",
+    "abv": "Alcohol",
+    "abvValue": "{abv}% alcohol",
+    "complete": "Vul aan wat ontbreekt",
+    "completeHint": "Dit profiel komt uit een oudere versie: nieuwe onderdelen (smaak, aroma's, gerechten) kunnen worden aangevuld. Wat er staat, blijft.",
+    "tasteTitle": "Smaakprofiel",
+    "tasteNote": "Hoe hij aanvoelt, als schatting. Op elke schaal 1 tot 5.",
+    "scales": {
+      "body": {
+        "name": "Body",
+        "low": "Licht",
+        "high": "Vol"
+      },
+      "tannin": {
+        "name": "Tannine",
+        "low": "Zacht",
+        "high": "Stevig"
+      },
+      "sweetness": {
+        "name": "Zoetheid",
+        "low": "Droog",
+        "high": "Zoet"
+      },
+      "acidity": {
+        "name": "Zuurgraad",
+        "low": "Zacht",
+        "high": "Fris"
+      }
+    },
+    "scaleValue": "{name}: {value} van 5",
+    "aromasTitle": "Aroma's",
+    "flavor": {
+      "red_fruit": "Rood fruit",
+      "black_fruit": "Donker fruit",
+      "citrus": "Citrus",
+      "tree_fruit": "Boomgaardfruit",
+      "tropical": "Tropisch fruit",
+      "dried_fruit": "Gedroogd fruit",
+      "floral": "Bloemen",
+      "herbal": "Kruiden",
+      "spice": "Specerijen",
+      "oak": "Eikenhout",
+      "earth": "Aards",
+      "mineral": "Mineraal",
+      "nutty": "Noten",
+      "sweet": "Honing & zoet"
+    },
+    "pairsTitle": "Past bij",
+    "pairKind": {
+      "beef": "Rundvlees",
+      "lamb": "Lam",
+      "pork": "Varkensvlees",
+      "poultry": "Gevogelte",
+      "game": "Wild",
+      "fish": "Vis",
+      "shellfish": "Schaal- en schelpdieren",
+      "cheese": "Kaas",
+      "pasta": "Pasta",
+      "vegetarian": "Vegetarisch",
+      "spicy": "Pittig eten",
+      "dessert": "Dessert",
+      "aperitif": "Aperitief"
+    },
+    "details": "Details",
+    "valueSources": "Bronnen",
+    "valueAsOf": "Opgezocht op {day}",
+    "valueLookup": "Zoek de waarde op",
+    "valueLooking": "Prijzen opzoeken…",
+    "valueAgain": "Opnieuw opzoeken",
+    "valueAgainFrom": "Opnieuw opzoeken kan vanaf {day}",
+    "valueNotFound": "Geen prijs met een betrouwbare bron gevonden. Probeer het later nog eens, of vul je eigen waarde in.",
+    "valueHistory": "Verloop",
+    "valueNoSources": "Geschat zonder bronnen (oudere waarde).",
+    "valueRangeSourced": "Tussen {low} en {high} bij winkels en veilingen.",
+    "refreshHint": "Dit profiel komt uit een oudere versie en was niet zeker van zichzelf. Het kan één keer opnieuw worden geschreven, nu met een korte zoektocht naar precies deze wijn.",
+    "evidence": {
+      "exact_wine": "Op basis van gevonden pagina's over deze wijn.",
+      "producer": "Op basis van wat bekend is over de producent.",
+      "appellation_rules": "Op basis van de regels van de appellation.",
+      "style_estimate": "Een stijlschatting voor de regio en kleur."
+    },
+    "valueSingleOffer": "Vraagprijs van één winkel: {price}.",
+    "valueSingleShop": "Vraagprijzen van één winkel: {low} tot {high}.",
+    "research": "Opnieuw opzoeken",
+    "researchHint": "Dit profiel is geschreven zonder zoekactie op het web (die lukte niet). Het kan nog een keer proberen.",
+    "valueSourcesNote": "Prijzen zoals de AI ze op deze pagina's las; kijk bij de winkel voor de details."
+  },
   "insightsPage": {
     "title": "Inzichten",
     "subtitle": "Je kelder in cijfers, berekend uit wat je al bijhoudt.",
@@ -535,6 +659,7 @@
     "emptyBody": "Voeg een paar flessen toe en dit vult zichzelf: wat je hebt, wat het kostte, wanneer het klaar is en wat je dronk.",
     "emptyAction": "Fles toevoegen",
     "bottles": "Flessen",
+    "bottlesWord": "{count, plural, one {fles} other {flessen}}",
     "wines": "Wijnen",
     "spent": "Gekocht voor",
     "worth": "Waarde nu",
@@ -1471,6 +1596,36 @@
     "removeConfirm": "Ja, alles verwijderen",
     "notRated": "Geen beoordeling",
     "saveReview": "Beoordeling opslaan"
+  },
+  "valueDetail": {
+    "show": "Toon de waarde",
+    "loading": "Waarde laden…",
+    "kind": {
+      "own": "Je eigen waarde",
+      "market": "Schatting uit gevonden prijzen",
+      "offer": "Vraagprijs van één winkel",
+      "ai": "AI-schatting"
+    },
+    "method": {
+      "own": "Deze waarde heb je zelf ingevuld; hij is niet opgezocht.",
+      "market": "De AI las vraagprijzen voor deze wijn en jaargang op de pagina's hierboven; de waarde is het midden van die prijzen.",
+      "offer": "Gebaseerd op de vraagprijs van één winkel: één aanbod, geen marktprijs.",
+      "ai": "Geschat door de AI op basis van wat die van deze wijn weet, zonder gecontroleerde bronnen."
+    },
+    "paidTitle": "Wat je betaalde",
+    "paidAverage": "Gemiddeld {price} per fles",
+    "diffOwn": "ten opzichte van wat je betaalde",
+    "diffEstimate": "ten opzichte van wat je betaalde (tegenover een schatting)",
+    "factorsTitle": "Waar de waarde van een fles van afhangt",
+    "factors": {
+      "producer": "De producent, en hoe gewild de wijn is.",
+      "vintage": "De jaargang, en waar hij staat in zijn drinkvenster.",
+      "rarity": "Hoe zeldzaam hij is: minder flessen, hogere prijzen.",
+      "condition": "Staat en bewaring: een goed bewaarde fles met een schoon etiket is meer waard.",
+      "channel": "Waar hij verkocht wordt: de vraagprijs van een winkel is niet wat een koper of veiling betaalt."
+    },
+    "notAnOffer": "Een schatting is geen bod: wat je echt zou krijgen hangt af van de koper, de staat van de fles en waar je verkoopt.",
+    "manage": "Waarde wijzigen of opzoeken"
   },
   "vintage": {
     "back": "Kelder",

@@ -10,13 +10,19 @@ import { createServerSignOut, signOut, type SignOutResult } from "./auth/sign-ou
 import { createSupabaseAuthGateway, type AuthGateway } from "./auth/supabase-gateway";
 import { createTokenStore } from "./auth/token-store";
 import { ENVIRONMENTS, readConfig, type AppConfig } from "./config/env";
+import { createInsightAsks, type InsightAsks } from "./features/cellar/insight-asks";
 import { createCamera } from "./device/camera";
 import { imageCache } from "./device/image-cache";
 import { cleanedMarkerFile, installMarkerFile } from "./device/install-marker-file";
 import { photoFileSystem } from "./device/photo-file-system";
 import { keychainStorage } from "./device/secure-storage";
 import { createBatchFlow, createBatchStore, type BatchFlow, type BatchStore } from "./scan/batch";
-import { createAiConsentGate, meReader, settleFromAnswers } from "./scan/consent-gate";
+import {
+  createAiConsentGate,
+  meReader,
+  settleFromAnswers,
+  type AiConsentGate,
+} from "./scan/consent-gate";
 import { createScanFlow, type ScanFlow } from "./scan/flow";
 import { createPhotoFileRegistry } from "./scan/photo-files";
 import { bindScanToScope, scopeOf } from "./scan/scope";
@@ -39,6 +45,10 @@ export interface Runtime {
   batch: BatchFlow;
   /** Withdrawals of AI consent that got no answer, per person (api/consent.ts): until settled, no photo goes. */
   unsureWithdrawals: UnsureWithdrawals;
+  /** The one gate before anything of a wine goes to the AI: a label photo, a wine profile, a value (WP3). */
+  consentGate: AiConsentGate;
+  /** The asks for a wine's profile or value under way: one per wine, whichever page shows it. */
+  insightAsks: InsightAsks;
   /** A production build: there a GET /me without `aiConsent` is no consent (api/consent.ts). */
   production: boolean;
   /** The debug switch "drop the next write's answer" (protocol T6): development builds only, else null. */
@@ -61,6 +71,7 @@ export function createRuntime(config: AppConfig): Runtime {
   });
   const scans = createScanStore();
   const batches = createBatchStore();
+  const insightAsks = createInsightAsks();
   // AI consent withdrawals that got no answer, kept in the Keychain across a restart and wiped with everything else.
   const unsureWithdrawals = createUnsureWithdrawals({
     storage: keychainStorage,
@@ -81,6 +92,7 @@ export function createRuntime(config: AppConfig): Runtime {
       photoFiles,
       imageCache,
       unsureWithdrawals,
+      insightAsks,
     }),
   });
   const platformFetch: Fetch = (input, init) => fetch(input, init);
@@ -103,9 +115,9 @@ export function createRuntime(config: AppConfig): Runtime {
     onHouseholdChanged: () => void recoverPerson.household(),
   });
   const endServerSession = createServerSignOut({ baseUrl: config.apiBaseUrl });
-  // The one gate before a label photo is sent to be read: a current AI consent, read afresh every time (WP3). The
-  // single scan and the batch scan share it, so a withdrawal stops both.
-  const consent = createAiConsentGate({
+  // The one gate before anything of a wine goes to the AI, read afresh every time (WP3). The single scan and the
+  // batch scan share it, so a withdrawal stops both.
+  const consentGate = createAiConsentGate({
     readMe: meReader({
       api,
       client: queryClient,
@@ -128,7 +140,7 @@ export function createRuntime(config: AppConfig): Runtime {
     newKey: randomUUID,
     currentUser,
     currentHousehold,
-    consent,
+    consent: consentGate,
     changed,
   });
   const batch = createBatchFlow({
@@ -139,7 +151,7 @@ export function createRuntime(config: AppConfig): Runtime {
     newKey: randomUUID,
     currentUser,
     currentHousehold,
-    consent,
+    consent: consentGate,
     changed,
   });
   recoverPerson = createPersonRecovery({
@@ -147,6 +159,7 @@ export function createRuntime(config: AppConfig): Runtime {
     session,
     client: queryClient,
     dropScan: async (userId) => {
+      insightAsks.clear();
       if (scans.get()?.userId === userId) await scan.discard();
       if (batches.get()?.userId === userId) await batch.end();
     },
@@ -169,6 +182,11 @@ export function createRuntime(config: AppConfig): Runtime {
         };
       },
     });
+  // The photo files a killed launch left behind go now, before the first screen, in the background: the list is
+  // taken at once (nothing of this launch has a photo yet), what cannot go stays for the next start, and every file
+  // a keeper names is left (scan/photo-files.ts; a registry user that keeps files across a restart calls `keep`
+  // above this line). The batch scan keeps none: it lives in memory only.
+  void photoFiles.sweep();
   return {
     config,
     session,
@@ -179,6 +197,8 @@ export function createRuntime(config: AppConfig): Runtime {
     batches,
     batch,
     unsureWithdrawals,
+    consentGate,
+    insightAsks,
     production,
     faults: debug?.faults ?? null,
     signOut: () => signOut({ session, endServerSession }),
