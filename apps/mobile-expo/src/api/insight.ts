@@ -8,6 +8,18 @@ import type { ApiClient, RequestOptions } from "./client";
  * value is looked up at most once a month, an hourly allowance) and keeps every answer.
  */
 
+/**
+ * How long the app waits for the answer of a paid ask: one AI call of the server (at most 60 s) and what goes with it,
+ * so that the app hears the outcome itself ("no trustworthy price", a failure, the answer). With the usual 20 s it gave
+ * up first, and an outcome that stores nothing then looked like no answer at all: the next tap paid again. A profile
+ * can take longer than this; features/cellar/insight-ask.ts then reads what the server stored.
+ */
+export const PAID_ASK_TIMEOUT_MS = 70_000;
+const paid = (options?: RequestOptions): RequestOptions => ({
+  timeoutMs: PAID_ASK_TIMEOUT_MS,
+  ...options,
+});
+
 const at = (id: string) => encodeURIComponent(id);
 
 /** `POST /cellar/:vintageId/insight`: a profile written by the AI, or the stored one when that is final. */
@@ -16,7 +28,7 @@ export const askProfile = (
   vintageId: string,
   options?: RequestOptions,
 ): Promise<VintageInsightView> =>
-  api.post<VintageInsightView>(`/cellar/${at(vintageId)}/insight`, {}, options);
+  api.post<VintageInsightView>(`/cellar/${at(vintageId)}/insight`, {}, paid(options));
 
 /** `POST /cellar/:vintageId/value`: what a bottle sells for, looked up on the web. 404: no trustworthy source. */
 export const askValue = (
@@ -24,7 +36,7 @@ export const askValue = (
   vintageId: string,
   options?: RequestOptions,
 ): Promise<VintageInsightView> =>
-  api.post<VintageInsightView>(`/cellar/${at(vintageId)}/value`, {}, options);
+  api.post<VintageInsightView>(`/cellar/${at(vintageId)}/value`, {}, paid(options));
 
 /** `PUT /cellar/:vintageId/insight { myValueCents }`: the household's own value per bottle; null clears it. No AI. */
 export const saveMyValue = async (

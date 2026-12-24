@@ -103,12 +103,13 @@ export interface InsightsDeps {
 }
 
 /**
- * How long a request waits for the answer another request is paying for: as long as one research call may take (its
- * timeout), checked every two seconds. It stops waiting at once when the answer is there or when the other request gave
- * its claim back; it never waits for ever, and it never pays because its wait ran out. Only a few requests wait for one
- * answer at a time (./waiters.ts).
+ * How long a request waits for the answer another request is paying for, checked every two seconds. Each check also asks
+ * the database twice, so this many seconds of sleep are about 50 in all: the person hears "being looked up" before a
+ * phone that gives up after 60 s would have cut it off. It stops waiting at once when the answer is there or when the
+ * other request gave its claim back; it never waits for ever, and it never pays because its wait ran out. Only a few
+ * requests wait for one answer at a time (./waiters.ts).
  */
-export const CLAIM_WAIT = { everyMs: 2_000, forMs: 60_000 } as const;
+export const CLAIM_WAIT = { everyMs: 2_000, forMs: 44_000 } as const;
 
 /** How long one call to the model may take. With web search it is one attempt; without, there may be one repair. */
 export const PAID_CALL_MS = { research: 60_000, plain: 40_000, valuation: 60_000 } as const;

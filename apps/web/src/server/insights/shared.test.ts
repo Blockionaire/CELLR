@@ -8,7 +8,7 @@ import {
 } from "@cellr/domain";
 import type { LlmProvider } from "@/server/ai";
 import type { GenerateObjectRequest } from "@/server/ai/types";
-import { createInsightsService } from "./service";
+import { CLAIM_WAIT, createInsightsService } from "./service";
 import { memorySpendClaims } from "./spend-claims.testkit";
 import type { InsightRow, InsightsRepository } from "./types";
 
@@ -485,7 +485,7 @@ describe("two households ask for the same uncached vintage at the same moment (W
       retryable: true,
       message: "This is already being looked up. Look again in a minute.",
     });
-    expect(w.sleeps.reduce((x, y) => x + y, 0)).toBe(60_000);
+    expect(w.sleeps.reduce((x, y) => x + y, 0)).toBe(CLAIM_WAIT.forMs);
     expect(w.calls).toHaveLength(0);
     expect(w.spent()).toBe(0);
     expect(w.spend.held.size).toBe(0); // B's own claim is given back all the same

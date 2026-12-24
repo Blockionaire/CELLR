@@ -520,6 +520,11 @@ describe("what one claim covers", () => {
     expect(w.calls).toHaveLength(1);
   });
 
+  it("the whole wait, with its questions to the database, ends before a phone that gives up after 60 s", () => {
+    const questions = (CLAIM_WAIT.forMs / CLAIM_WAIT.everyMs) * 300; // two per look, slowly
+    expect(CLAIM_WAIT.forMs + questions).toBeLessThanOrEqual(55_000);
+  });
+
   it("the longest possible run fits in one claim (300 s, supabase/migrations/20270106000087)", () => {
     // waiting for another household's research, then the research, then the plain call and its one repair
     const longest = CLAIM_WAIT.forMs + PAID_CALL_MS.research + 2 * PAID_CALL_MS.plain;
