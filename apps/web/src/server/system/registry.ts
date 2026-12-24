@@ -455,11 +455,27 @@ const components = [
     status: "implemented",
     summary: "Who am I, account deletion with all files",
     responsibility:
-      "The signed-in person's account view and deleting an account: households, photos, avatar, bottle photos and finally the auth user (service role). Since 1.44.1 the last step tells a certain refusal (Supabase Auth answered one of an allowlist of refusals that delete nothing, 400, 401, 403 or 429: 409 ACCOUNT_NOT_DELETED) from an unknown outcome (no answer, any 5xx, a 404, any other status: the plain server error, which promises nothing), so a client restores a session only when the sign-in certainly still exists.",
+      "The signed-in person's account view and deleting an account: households, photos, avatar, bottle photos and finally the auth user (service role). Since 1.44.1 the last step tells a certain refusal (Supabase Auth answered one of an allowlist of refusals that delete nothing, 400, 401, 403 or 429: 409 ACCOUNT_NOT_DELETED) from an unknown outcome (no answer, any 5xx, a 404, any other status: the plain server error, which promises nothing), so a client restores a session only when the sign-in certainly still exists. Since 1.52.0 (migration 0085, App Store guideline 5.1.1(v)) the person's own content is taken out of every household by their verified user id through service-role functions, also households they left or were removed from: their label photos (rows, and through the durable list private.storage_deletions every file no surviving row names), the notes they alone wrote on bottles and wishes (bottles.notes_by, wishlist_items.note_by, kept by a trigger: a note someone else also wrote in, or whose writer is unknown, has no single author and stays; older notes get no author and stay, as the texts say; a wish copied by merging two wines locks its source and takes no note of a person whose deletion runs; the rows' updated_at is kept, also when deleting the sign-in at the end clears who added, opened or wrote them), and the catalogue pictures made from their library photos (private.bottle_art_sources; others' photos in a mixed picture go back to review; admin_publish_bottle_art locks the photos before checking them and refuses a contributor whose deletion runs). Files are locked per path, so two deletions sharing one file list it once, and no row may name a file on the clean-up list. A household only they are in is claimed first (private.household_closures, against a join at that moment, which join_household then answers as an unknown code, still counted against its rate limit; a claim left by someone no longer in it is taken over) and then deleted in batches. While a deletion runs (private.account_deletions, a 15-minute lease) no new content of theirs is accepted, and the sign-in goes only after account_deletion_ready finds nothing left. Each request works for at most 10 seconds (server/account/content.ts, ACCOUNT_CONTENT_BUDGET_MS) in bounded steps; work left is the certain ACCOUNT_NOT_DELETED with its own sentence, and trying again carries on.",
     inputs: ["Verified user"],
     outputs: ["Deleted rows and files", "Deleted auth user"],
     sources: [W + "server/account/"],
     routes: ["/api/v1/me"],
+    risks: [
+      {
+        id: "R-DEL-1",
+        severity: "low",
+        title: "Files of a deletion given up stay listed, with no periodic sweep",
+        detail:
+          "A deletion that is never tried again leaves its listed label photo files in private.storage_deletions (known, not lost), and picture files wait in bottle_art_orphans until the next purge; nothing removes either on a schedule yet. Planned: a periodic sweep of both.",
+      },
+      {
+        id: "R-DEL-2",
+        severity: "low",
+        title: "A deletion step and a change of a bottle's photo can deadlock",
+        detail:
+          "A step locks the person's photos and then the bottles wearing them; changing a bottle's photo locks the bottle and then the photo it names. Postgres then aborts one of the two; the step is certain and tried again, and the change can be sent again. Not seen yet; noted for later.",
+      },
+    ],
   },
   {
     id: "svc-auth",
@@ -1297,7 +1313,7 @@ const components = [
     status: "implemented",
     summary: "Bottles, cellars, locations, zones, favourites, wishlist",
     responsibility:
-      "Physical bottles, where they are (cellars, locations, zones), extras, favourites and the wishlist.",
+      "Physical bottles, where they are (cellars, locations, zones), extras, favourites and the wishlist. Since migration 0085 a bottle's note and a wish's note record who wrote the current text (bottles.notes_by, wishlist_items.note_by), kept by a trigger when the text changes and not writable by a client, so an account deletion clears only that person's notes.",
     inputs: [],
     outputs: [],
     sources: [M + "20261120000043_smart_cellar_structure.sql"],
@@ -1318,7 +1334,7 @@ const components = [
     status: "implemented",
     summary: "Label photos, contributions, 2D art, catalogue labels",
     responsibility:
-      "Metadata of every picture; the files themselves are in Supabase Storage. Since migration 0061 a contributed photo has an optional place (bottle_photo_images.role) and a hash of its bytes (.content_sha256), a contribution records when its raw photos were purged (bottle_photo_submissions.photos_purged_at), and the retention periods of raw photos are in private.bottle_photo_settings (outside the generated types; both unset as shipped, writable by neither a person nor the service role).",
+      "Metadata of every picture; the files themselves are in Supabase Storage. Since migration 0061 a contributed photo has an optional place (bottle_photo_images.role) and a hash of its bytes (.content_sha256), a contribution records when its raw photos were purged (bottle_photo_submissions.photos_purged_at), and the retention periods of raw photos are in private.bottle_photo_settings (outside the generated types; both unset as shipped, writable by neither a person nor the service role). Since migration 0085 an account deletion lists every label photo file it frees in private.storage_deletions in the same transaction (removed and crossed off by the server, so a crash forgets none), and private.bottle_art_sources keeps which contributions a published picture was made from, history included.",
     inputs: [],
     outputs: [],
     sources: [
@@ -2469,11 +2485,22 @@ const edges: SystemEdge[] = [
   wired(
     "svc-account",
     "svc-households",
-    "delete or leave households",
-    "deleteHousehold: (id) => households.deleteHousehold(id)",
+    "read and leave households",
+    "leaveHousehold: (id) => households.removeMember(id, ctx.userId)",
   ),
-  wired("svc-account", "svc-images", "purge photos", "purgePhotos: (id) => images.purge(id)"),
-  wired("svc-account", "privileged-ops", "delete the auth user", "deleteUser: deleteAuthUser"),
+  edge(
+    "svc-account",
+    "privileged-ops",
+    "request",
+    "delete the auth user; take the person's own content out by their id and check that nothing is left (0085)",
+    web(SERVICES, "deleteUser: deleteAuthUser"),
+    web(SERVICES, "const store = createAccountContentStore();"),
+    web(SERVICES, "createAccountContentStore()?.ready(ctx.userId)"),
+    web(
+      "server/account/content.ts",
+      'import type { AccountContentStore } from "@/server/privileged/account-content";',
+    ),
+  ),
   edge(
     "svc-auth",
     "supabase-auth",
@@ -3076,6 +3103,20 @@ const edges: SystemEdge[] = [
     web("server/privileged/wine-master.ts", 'LABELS = "catalog-labels"'),
     // account purge: lists and removes what is left in the person's own folder of bottle-submissions
     web("server/privileged/bottle-library.ts", "sweepPhotoFolder(db.storage.from(PHOTOS), userId)"),
+    // account deletion (0085): the label photo files the database listed as freed
+    web("server/privileged/account-content.ts", 'BUCKET = "bottle-images"'),
+    web("server/privileged/account-content.ts", "db.storage.from(BUCKET).remove(paths)"),
+  ),
+  edge(
+    "privileged-ops",
+    "data-cellar",
+    "data-write",
+    "an account deletion clears the notes the person wrote, also on other people's bottles and wishes, by their recorded author (0085)",
+    web("server/privileged/account-content.ts", 'db.rpc("account_deletion_step"'),
+    ev(
+      M + "20270104000085_account_content_deletion.sql",
+      "add column if not exists notes_by uuid references auth.users on delete set null",
+    ),
   ),
   // The RPC name is a variable there (`db.rpc(name, …)`): the inventory cannot see these calls.
   edge(
@@ -3141,12 +3182,24 @@ const edges: SystemEdge[] = [
     "privileged-ops",
     "data-media",
     "data-write",
-    "photo review, bottle art, contributions as the verified person, a scan photo's measurements",
+    "photo review, bottle art, contributions as the verified person, a scan photo's measurements; an account deletion by the person's id (0085): households only they are in claimed and deleted, their label photos, the pictures made from their library photos (others' photos back to review), the durable list of freed files, and the last check",
     web("server/privileged/bottle-library.ts", '.from("bottle_art_orphans")'),
     web("server/privileged/server-calls.ts", 'writer().rpc("submit_bottle_photos_as_user"'),
     web("server/privileged/server-calls.ts", 'writer().rpc("withdraw_bottle_photos_as_user"'),
     web("server/privileged/server-calls.ts", '.from("bottle_images")'),
     web("server/privileged/bottle-library.ts", "admin_review_bottle_photo"),
+    web("server/privileged/account-content.ts", 'db.rpc("account_deletion_step"'),
+    web("server/privileged/account-content.ts", 'db.rpc("account_files_take"'),
+    web("server/privileged/account-content.ts", 'db.rpc("account_files_done"'),
+    web("server/privileged/account-content.ts", 'db.rpc("account_deletion_ready"'),
+    ev(
+      M + "20270104000085_account_content_deletion.sql",
+      "create table if not exists private.storage_deletions",
+    ),
+    ev(
+      M + "20270104000085_account_content_deletion.sql",
+      "create table if not exists private.bottle_art_sources",
+    ),
   ),
   edge(
     "privileged-ops",
@@ -3340,6 +3393,16 @@ const edges: SystemEdge[] = [
     ev(".github/workflows/ci.yml", "bash scripts/db-add-once-concurrency.sh"),
     ev("package.json", '"db:test:add-once": "bash scripts/db-add-once-concurrency.sh"'),
     ev("scripts/db-add-once-concurrency.sh", "add_bottles_once"),
+  ),
+  edge(
+    "github-actions",
+    "svc-account",
+    "verifies",
+    "an account deletion under real concurrency, on a throwaway database, on every PR: a join while a household is claimed, content added during the last check, two deletions at once and one run twice, a wish copied and a picture published at the moment of a deletion, two deletions sharing a file (0085); and 0085 on a database already holding households of every history: no existing note gets an author, every row as it was, updated_at included, also after a member's sign-in is deleted",
+    ev(".github/workflows/ci.yml", "bash scripts/db-account-deletion-concurrency.sh"),
+    ev("scripts/db-account-deletion-concurrency.sh", "account_deletion_step"),
+    ev(".github/workflows/ci.yml", "bash scripts/db-account-deletion-upgrade.sh"),
+    ev("scripts/db-account-deletion-upgrade.sh", "account_content_deletion.sql"),
   ),
   edge(
     "github-actions",
@@ -3929,7 +3992,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.51.0",
+  version: "1.52.0",
   reviewedOn: "2026-12-24",
   repository: "Blockionaire/CELLR",
   components,

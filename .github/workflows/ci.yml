@@ -215,6 +215,16 @@ jobs:
       # or removed during a check finishes nothing.
       - name: PIN attempts under concurrency (0083)
         run: bash scripts/db-pin-concurrency.sh
+      # Account deletion (0085): a join at the moment a household is claimed is either seen or refused, never lost; the
+      # last check before the sign-in goes waits for a write under way and counts it; two deletions at once, and one
+      # deletion run twice at once, finish without a deadlock or an error; a wish copied, or a picture published, at
+      # the moment of a deletion is waited for and taken, never left behind; a file two deletions share is listed once.
+      - name: Account deletion under concurrency (0085)
+        run: bash scripts/db-account-deletion-concurrency.sh
+      # 0085 on a database that already holds households of every history: no note from before gets an author, every
+      # bottle and wish as it was (updated_at included), also after a member's sign-in is deleted.
+      - name: Upgrade rehearsal · 0085 leaves every existing note without an author
+        run: bash scripts/db-account-deletion-upgrade.sh
       # Paid AI calls (0087): many requests at once for one household's wine give one holder of the claim, one payment and
       # one row; only the holder gives it back; an expired claim is taken over by one.
       - name: Paid AI calls under concurrency · one holder (0087)

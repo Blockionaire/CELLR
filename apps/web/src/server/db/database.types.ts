@@ -604,6 +604,7 @@ export type Database = {
           loc_row: number | null;
           location_id: string | null;
           notes: string | null;
+          notes_by: string | null;
           opened_at: string | null;
           opened_by: string | null;
           purchase_price_cents: number | null;
@@ -629,6 +630,7 @@ export type Database = {
           loc_row?: number | null;
           location_id?: string | null;
           notes?: string | null;
+          notes_by?: string | null;
           opened_at?: string | null;
           opened_by?: string | null;
           purchase_price_cents?: number | null;
@@ -653,6 +655,7 @@ export type Database = {
           loc_row?: number | null;
           location_id?: string | null;
           notes?: string | null;
+          notes_by?: string | null;
           opened_at?: string | null;
           opened_by?: string | null;
           purchase_price_cents?: number | null;
@@ -3260,6 +3263,7 @@ export type Database = {
           id: string;
           max_price_cents: number | null;
           note: string | null;
+          note_by: string | null;
           updated_at: string;
           wine_id: string;
           year: number | null;
@@ -3272,6 +3276,7 @@ export type Database = {
           id?: string;
           max_price_cents?: number | null;
           note?: string | null;
+          note_by?: string | null;
           updated_at?: string;
           wine_id: string;
           year?: number | null;
@@ -3283,6 +3288,7 @@ export type Database = {
           id?: string;
           max_price_cents?: number | null;
           note?: string | null;
+          note_by?: string | null;
           updated_at?: string;
           wine_id?: string;
           year?: number | null;
@@ -3309,6 +3315,10 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
+      account_deletion_ready: { Args: { p_user: string }; Returns: Json };
+      account_deletion_step: { Args: { p_limit?: number; p_user: string }; Returns: Json };
+      account_files_done: { Args: { p_paths: string[]; p_user: string }; Returns: number };
+      account_files_take: { Args: { p_limit?: number; p_user: string }; Returns: string[] };
       add_bottles_once: {
         Args: {
           p_household: string;

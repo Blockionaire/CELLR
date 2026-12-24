@@ -281,6 +281,14 @@ Supabase Auth refusals that delete nothing (400, 401, 403, 429; `server/privileg
 its sentence, a 404, any other code or status, and no answer at all may mean it was deleted: the client checks by
 renewing the session (`apps/mobile-expo/src/features/account/delete-account.ts`).
 
+Since migration 0085 the server first takes the person's own content out of every household (label photos and their
+files, the notes they wrote, pictures made from their library photos), in bounded steps of at most 10 seconds a
+request. When work is left it answers the same certain **409 `ACCOUNT_NOT_DELETED`**, with the sentence "Deleting your
+account isn't finished yet: part of it is done. Try again to finish it." (`deleteAccountUnfinished` in the known
+messages): the sign-in is still there, and trying again carries on where it stopped. A failure on the way (the
+database or storage) is that same refusal rather than the plain server error, because the sign-in is deleted only after the database finds
+nothing of the person left.
+
 ### 3.7 Switch household
 
 `PUT /api/v1/households/active { householdId }`. The client clears every household-scoped cache before it shows the

@@ -90,6 +90,10 @@
     { "name": "wishlist_items", "references": ["households", "wines"] }
   ],
   "functions": [
+    "account_deletion_ready",
+    "account_deletion_step",
+    "account_files_done",
+    "account_files_take",
     "add_bottles_once",
     "admin_activity_series",
     "admin_add_bottle_art",
@@ -280,7 +284,7 @@
     "withdraw_bottle_photos",
     "withdraw_bottle_photos_as_user"
   ],
-  "migrations": { "count": 72, "latest": "20270106000087_ai_spend_claim.sql" },
+  "migrations": { "count": 73, "latest": "20270106000087_ai_spend_claim.sql" },
   "buckets": [
     "bottle-art",
     "bottle-images",
@@ -1055,6 +1059,8 @@
     { "from": "proxy.ts", "to": "lib/routes.ts" },
     { "from": "proxy.ts", "to": "lib/session-cookies.ts" },
     { "from": "proxy.ts", "to": "server/env.ts" },
+    { "from": "server/account/", "to": "server/log.ts" },
+    { "from": "server/account/", "to": "server/privileged/" },
     { "from": "server/admin/", "to": "server/context.ts" },
     { "from": "server/admin/", "to": "server/env.ts" },
     { "from": "server/admin/", "to": "server/health/" },

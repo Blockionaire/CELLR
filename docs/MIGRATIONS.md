@@ -716,7 +716,118 @@ With `canceling statement due to lock timeout` `auth.users` was busy: 0083's onl
 `auth.users`, for the foreign keys of its two new tables (`pin_proofs` and `pin_reservations`). Rerun at a quieter
 moment.
 
-## 2f. Release 0087 (one paid AI call at a time per household and wine): migration first, then the app
+## 2f. Release 0085 (deleting an account takes the person's own content too): migration first, then the server
+
+One pull request (App Store guideline 5.1.1(v)) and two steps, each with the owner's go for that step, staging first,
+then production. `20270104000085_account_content_deletion.sql` only adds (0084 is the postponed Sommelier, 0086 social
+safety; neither is needed here):
+
+- two columns, `bottles.notes_by` and `wishlist_items.note_by` (who alone wrote the current note; `on delete set null`),
+  kept by a trigger when the text changes; clients have no grant on them. A note is one person's only while nobody else
+  has written in it: changed by someone else (or where its writer is unknown) it has no single author any more and is
+  never deleted for anyone; emptied and written anew, it is the new writer's. Existing notes get no author, anywhere,
+  and are never deleted for anyone: nothing in the database proves who wrote them (an owner can delete a used invite,
+  a member can leave and a note can be edited, so a household that looks as if only its creator was ever in it may
+  hold someone else's words). The deletion screens and the privacy text say that such notes stay, that a note on a
+  wish can be removed by the person, and that an older note on a bottle is removed on request before the deletion, by
+  hand (`docs/BETA-OPERATIONS.md` §9);
+- four tables in `private` (no client role, not the service role either): `account_deletions` (a deletion under way,
+  a 15-minute lease), `household_closures` (a household claimed because only the person is in it),
+  `storage_deletions` (the durable list of label photo files to remove) and `bottle_art_sources` (which contributions a
+  published picture was made from, history included, backfilled from `bottle_photo_submissions.art_id`);
+- triggers that refuse new content of a person while their deletion runs (`bottle_images`, `bottle_photo_submissions`,
+  `household_invites`, `household_members`, and the note triggers), and a join into a household being closed;
+- `merge_wines` again, the text of 0076 with two changes: the wishes it copies are locked first, and a copy keeps its
+  note's author, except that it takes no note of a person whose account deletion runs (that deletion takes the
+  original; the copy holds the deletion's lock, so the last check waits for it);
+- `admin_publish_bottle_art` again, the text of 0035 with three changes: the wine's pictures and then the photos named
+  are locked (in id order) before they are checked, a photo whose contributor's deletion runs is refused
+  (`bad_source`), and every photo named must be updated, else nothing is published;
+- a trigger `bottle_images_listed_path`: no row names a file on `private.storage_deletions` again (the server may be
+  removing it); and a lock per storage path, so two deletions of rows naming one file at once list it exactly once;
+- `join_household` again, the text of 0002 with two changes: a household claimed by a running deletion answers as an
+  unknown code (null, so the attempt still counts against its rate limit), and a person whose own deletion runs is
+  refused before anything is counted;
+- triggers `bottles_updated_kept` and `wishlist_items_updated_kept`: a change the deletion's own functions make to
+  someone else's row keeps its `updated_at`, which is when a gifted or removed bottle left. Only the
+  database's own functions set the switch for it, and it is ignored for a client role. Without any switch, an update
+  whose only change is that references to people (`added_by`, `opened_by`, the note's author) went to null keeps it
+  too: what `on delete set null` does when the sign-in is deleted at the end, so other members' bottles and wishes
+  do not show the deletion day as the day they last changed. Any other change still moves it;
+- four functions for the service role only: `account_deletion_step`, `account_files_take`, `account_files_done` and
+  `account_deletion_ready`.
+
+It waits at most 5 seconds for a table lock (`set local lock_timeout`). Its locks on existing tables: `bottles` and
+`wishlist_items` (a new column, no backfill), `bottle_images` (four indexes, built in the transaction, so writes
+to it wait while they are built), `bottle_photo_submissions`, `household_invites`, `household_members`, `households`,
+`wine_bottle_art` and `auth.users` (triggers and foreign keys).
+
+**Why this order.** The server live before the release never calls the new functions and keeps working against 0085:
+its writes get a note author from the trigger, and the refusals only apply while a deletion runs, which only the new
+server starts. It is not worse than today against the new schema: its own account deletion (households from a list it
+read first, without a claim) works as it does now; a join into a household it is deleting is handled as today; no
+lease runs, so nothing of anyone's is refused; nothing is on the clean-up list, so no photo is refused; and when it
+deletes a sign-in, other members' bottles and wishes keep their `updated_at` (better than today). Requests that are
+already running on that server when the new one is deployed can still delete an account its way, without the claim,
+until they end; that is today's behaviour, for those minutes. The new server without 0085 refuses every account deletion with the certain `ACCOUNT_NOT_DELETED`
+(the functions are missing), so nothing is half done, but nobody can delete an account until step 1. So the migration
+goes first, the usual order of §2.
+
+What CI proves before the release, on throwaway databases: the permission suite with
+`supabase/tests/99_account_content_deletion.test.sql`; `scripts/db-account-deletion-concurrency.sh` (a join against a
+claim, both orders; content written during the last check; two people deleting at once; one deletion run twice at
+once; a wish copied while its note's writer deletes, both orders; a picture published while its contributor deletes,
+the publishing first, the sign-in deleted between its check and its update, and after the last check; two deletions
+of photos naming one file); and `scripts/db-account-deletion-upgrade.sh`: 0085 on a database built with every
+migration before it and filled with households of every history (also one whose used invite its owner deleted), where
+no note gets an author, every bottle and wish keeps every column, `updated_at` included, and a member's sign-in
+deleted afterwards leaves every bottle's and wish's `updated_at` as it was.
+
+**Before you start.** The pull request is approved; a recent production backup is checked (`BACKUP-RECOVERY.md`). On
+each target `pnpm exec supabase migration list --linked` shows `20270102000083` (§2e) as the last version applied
+remotely. **Anything else: stop**, and compare with §5 (a later version, such as 0086, applied first needs the owner's
+decision, never `--include-all` on a guess).
+
+**Step 1. Apply 0085, staging first, then production** (each `db push` commits its migrations on its own), from a checkout of the pull request's head (or `main` once it
+is merged and no migration file after 0085 is in `supabase/migrations` (0086, social safety, follows it: they replace no
+function in common and are applied together, 0085 first); otherwise check out its merge commit,
+detached), as in §2: `migration list`, `db push --linked --dry-run --skip-vault` (exactly 0085),
+`db push --linked --skip-vault`, then `migration list` again and `pnpm db:types:check`. Then, read-only:
+`select count(*) from private.account_deletions;` gives 0, and
+`select count(*) from public.bottles where notes_by is not null;` gives 0 (no existing note got an author; counts
+only, nothing of a person is read).
+
+**Step 2. Merge the pull request right after step 1** (Vercel deploys it; until then the old server runs against
+0085, as above). Then check on staging only, with test accounts: a person in a
+shared household, with a label photo and a note on another member's bottle, deletes their account; the photo and its
+files and the note are gone, the bottle stays with the drawn bottle, and the other member's own note on it stays.
+An account with many photos may answer "isn't finished yet" once or more; each try makes progress.
+
+**Rolling the app back** (to the server from before 0085) works against 0085 without a step: that server never reads
+the new objects. Two things to know. A deletion the new server left unfinished stays as it is: that person's label
+photos already deleted stay deleted, and the old server deletes the rest of the account its own way (a household
+only they are in is deleted as before). Files the new server listed and had not yet removed stay listed in
+`private.storage_deletions` (known, not lost) until the new server runs again. A lease that is still running refuses
+that person's new content for at most 15 minutes; to end every lease at once:
+
+```sql
+delete from private.account_deletions;
+```
+
+**Taking 0085 out** is never an edit of this file (§1): it is a new migration, and in this order: `merge_wines` back
+to the text of 0076, `join_household` back to the text of 0002 and `admin_publish_bottle_art` back to the text of 0035
+first (they name `note_by`, the closures and the deletion's lock), then the triggers (`bottles_note_author`,
+`wishlist_items_note_author`, `bottles_updated_kept`, `wishlist_items_updated_kept`, `bottle_images_while_deleting`,
+`bottle_images_listed_path`, `bottle_photo_submissions_while_deleting`,
+`household_invites_while_deleting`, `household_members_while_deleting`, `bottle_photo_submissions_art_source`), then
+the four public functions, then the private functions and tables, then the two columns and the indexes. Only after
+the server from before 0085 is live, and only with `private.storage_deletions` empty (otherwise those files are no
+longer known to anyone).
+
+**If step 1 aborts.** `db push` applies the file with its history row in one transaction: nothing of 0085 is applied.
+With `canceling statement due to lock timeout` one of the tables above was busy: rerun at a quieter moment.
+
+## 2h. Release 0087 (one paid AI call at a time per household and wine): migration first, then the app
 
 One pull request ("feat/ai-spend-claim") and two steps, each with the owner's go for that step.
 `20270106000087_ai_spend_claim.sql` only adds: one private table (`private.ai_spend_claims`, no client role, not even
