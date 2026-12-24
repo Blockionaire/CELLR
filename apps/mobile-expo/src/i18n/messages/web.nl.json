@@ -939,6 +939,10 @@
     "researchHint": "Dit profiel is geschreven zonder zoekactie op het web (die lukte niet). Het kan nog een keer proberen.",
     "valueSourcesNote": "Prijzen zoals de AI ze op deze pagina's las; kijk bij de winkel voor de details."
   },
+  "insightsEntry": {
+    "title": "Inzichten",
+    "cta": "Bekijk inzichten"
+  },
   "insightsPage": {
     "title": "Inzichten",
     "subtitle": "Je kelder in cijfers, berekend uit wat je al bijhoudt.",

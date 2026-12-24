@@ -939,6 +939,10 @@
     "researchHint": "This profile was written without its web search (the search did not go through). It can try once more.",
     "valueSourcesNote": "Prices as the AI read them on these pages; check the shop for the details."
   },
+  "insightsEntry": {
+    "title": "Insights",
+    "cta": "View insights"
+  },
   "insightsPage": {
     "title": "Insights",
     "subtitle": "Your cellar in numbers, worked out from what you already keep.",

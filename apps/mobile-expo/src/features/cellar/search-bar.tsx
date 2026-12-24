@@ -1,0 +1,147 @@
+import type { ReactNode } from "react";
+import { Animated, Pressable, TextInput, View } from "react-native";
+import { useTranslations } from "use-intl";
+import { GlassFill } from "../../ui/glass";
+import { Icon } from "../../ui/icon";
+import { Text } from "../../ui/text";
+import { makeStyles, useTheme } from "../../ui/theme";
+import { fonts, MIN_TOUCH, radii, space, spacing, typeScale } from "../../ui/tokens";
+
+/** Over how many points of scrolling the glass comes, once the wines are about to go under the bar. */
+const FROST_OVER = 24;
+
+/**
+ * The search with the filter button in it, as on the web: it sticks to the top while the wines go under it. Clear
+ * where it rests; frosted glass with a hairline under it as soon as there is something behind it. What must be seen
+ * however far the list scrolled (an old list, a heart that did not go through) sits under the field (`children`).
+ */
+export function SearchBar({
+  query,
+  onQuery,
+  active,
+  onFilters,
+  scrolled,
+  rest,
+  children,
+}: {
+  query: string;
+  onQuery: (text: string) => void;
+  /** How many filters and orders are on. */
+  active: number;
+  onFilters: () => void;
+  scrolled: Animated.Value;
+  /** How far the page scrolls before the bar sticks; null until that is measured. */
+  rest: number | null;
+  children?: ReactNode;
+}) {
+  const styles = useStyles();
+  const { colors } = useTheme();
+  const t = useTranslations("cellar");
+  const tFilters = useTranslations("cellarFilters");
+  const tCellar = useTranslations("mobile.cellar");
+  return (
+    <View style={styles.bar}>
+      {rest === null ? null : (
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.glass,
+            {
+              opacity: scrolled.interpolate({
+                inputRange: [rest, rest + FROST_OVER],
+                outputRange: [0, 1],
+                extrapolate: "clamp",
+              }),
+            },
+          ]}
+        >
+          <GlassFill radius={0} tone="canvas" />
+        </Animated.View>
+      )}
+      <View style={styles.field}>
+        <Icon color="ink3" name="magnifyingglass" size={16} />
+        <TextInput
+          accessibilityLabel={t("searchLabel")}
+          autoCorrect={false}
+          clearButtonMode="while-editing"
+          enterKeyHint="search"
+          onChangeText={onQuery}
+          placeholder={t("searchPlaceholder")}
+          placeholderTextColor={colors.ink3}
+          returnKeyType="search"
+          style={styles.input}
+          value={query}
+        />
+        <Pressable
+          accessibilityLabel={
+            active > 0 ? tFilters("buttonActive", { count: active }) : tCellar("filters")
+          }
+          accessibilityRole="button"
+          onPress={onFilters}
+          style={({ pressed }) => [styles.filter, pressed ? styles.pressed : null]}
+        >
+          <Icon color={active > 0 ? "accentFg" : "ink"} name="slider.horizontal.3" size={20} />
+          {active > 0 ? (
+            <View style={styles.badge}>
+              <Text tone="onAccent" variant="micro" weight="semibold">
+                {active}
+              </Text>
+            </View>
+          ) : null}
+        </Pressable>
+      </View>
+      {children}
+    </View>
+  );
+}
+
+const useStyles = makeStyles(({ colors }) => ({
+  bar: { gap: space.sm, paddingHorizontal: spacing.gutter, paddingVertical: space.sm },
+  glass: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.hairline,
+  },
+  field: {
+    minHeight: MIN_TOUCH,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.sm,
+    paddingLeft: space.lg,
+    borderRadius: radii.pill,
+    borderWidth: 1,
+    borderColor: colors.hairline,
+    backgroundColor: colors.surface,
+  },
+  input: {
+    flex: 1,
+    minHeight: MIN_TOUCH,
+    color: colors.ink,
+    fontFamily: fonts.sans,
+    fontSize: typeScale.body.fontSize,
+  },
+  filter: {
+    minWidth: MIN_TOUCH,
+    minHeight: MIN_TOUCH,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: radii.pill,
+  },
+  pressed: { opacity: 0.75 },
+  badge: {
+    position: "absolute",
+    top: 2,
+    right: 2,
+    minWidth: 18,
+    height: 18,
+    paddingHorizontal: 4,
+    borderRadius: 9,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.accent,
+  },
+}));

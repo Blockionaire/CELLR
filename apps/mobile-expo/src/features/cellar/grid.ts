@@ -78,3 +78,40 @@ export function linesOf<T extends { vintageId: string }>(
   }
   return lines;
 }
+
+/** Up to this many wines the cards glide to their new places when the search, a filter or the order changes (the web's). */
+export const GLIDE_UP_TO = 60;
+/** How many cards rise in one after another; the web's `--i` counts to the ninth. */
+export const RISE_UP_TO = 9;
+
+/** One part of the cellar's page under its title, top to bottom; the first is the bar that sticks. */
+export type PagePart<T> =
+  | { kind: "bar"; key: string }
+  | { kind: "choices"; key: string }
+  | { kind: "none"; key: string }
+  /** Every wine in one part, so that each card keeps its parent and can glide to another place in it. */
+  | { kind: "wall"; key: string; items: readonly T[] }
+  | { kind: "line"; key: string; at: number; items: readonly T[] };
+
+/**
+ * The page as one list draws it: the search bar, the chips and the value line, and the wines. A small cellar's wines
+ * are one wall; a larger one's come a line at a time, drawn only near the screen, and change places at once. Which of
+ * the two follows the whole cellar (`total`), not what a filter leaves: a card must not change parents on the way.
+ */
+export function pageParts<T extends { vintageId: string }>(
+  items: readonly T[],
+  total: number,
+  view: CellarView,
+  columns: 1 | 2,
+): PagePart<T>[] {
+  const top: PagePart<T>[] = [
+    { kind: "bar", key: "bar" },
+    { kind: "choices", key: "choices" },
+  ];
+  if (items.length === 0) return [...top, { kind: "none", key: "none" }];
+  if (total <= GLIDE_UP_TO) return [...top, { kind: "wall", key: `wall:${view}`, items }];
+  return [
+    ...top,
+    ...linesOf(items, view, columns).map((line, at) => ({ kind: "line" as const, at, ...line })),
+  ];
+}
