@@ -1,4 +1,4 @@
-import { Children, isValidElement, type ReactNode } from "react";
+import { Children, isValidElement, type ComponentRef, type ReactNode, type Ref } from "react";
 import { Text as NativeText, type TextProps as NativeTextProps } from "react-native";
 import { useAnnounce } from "./announce";
 import { useTheme } from "./theme";
@@ -14,6 +14,8 @@ export interface TextProps extends NativeTextProps {
   weight?: Weight;
   /** The serif (Instrument Serif) for any step; the large steps use it by default. */
   serif?: boolean;
+  /** The native text, for moving VoiceOver's focus to it (AccessibilityInfo.sendAccessibilityEvent). */
+  ref?: Ref<ComponentRef<typeof NativeText>> | undefined;
 }
 
 const SERIF: ReadonlySet<TypeVariant> = new Set(["headline", "display", "hero"]);

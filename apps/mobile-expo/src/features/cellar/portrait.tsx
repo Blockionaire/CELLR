@@ -8,7 +8,7 @@ import { useReducedMotion } from "../../ui/motion";
 import { makeStyles, useTheme } from "../../ui/theme";
 import { pictureSource, type PictureToken } from "./image-source";
 import type { PictureWine } from "./picture";
-import { drawnGlass, pictureGlass } from "./tilt";
+import { drawnGlass, pictureBox } from "./tilt";
 import { Sheen } from "./tilt-stage";
 
 /**
@@ -21,8 +21,8 @@ import { Sheen } from "./tilt-stage";
  * With `printAlt`, the household's own label photo (when the wine has one and no bottle picture) leans against the
  * bottle as a print, as on the web; then the photo is content and VoiceOver reads `printAlt`. Otherwise the portrait
  * is decoration: the name is written beside it. With `turn` (features/cellar/tilt-stage.tsx), light glides over the
- * bottle's glass as it turns. Not taken over: the web wraps a straightened label onto the drawn
- * bottle; the app leans it against the bottle instead.
+ * drawn bottle's glass as it turns; on a library picture only the shade lies, kept to the picture as it is fitted. Not
+ * taken over: the web wraps a straightened label onto the drawn bottle; the app leans it against the bottle instead.
  */
 export function BottlePortrait({
   wine,
@@ -121,7 +121,7 @@ export function BottlePortrait({
         />
       ) : null}
       {turn && showing && loaded === source.cacheKey ? (
-        <Sheen glass={pictureGlass(box, height * aspect, height)} turn={turn} />
+        <Sheen glass={pictureBox(box, height, aspect)} light={false} turn={turn} />
       ) : null}
       {print ? (
         <View

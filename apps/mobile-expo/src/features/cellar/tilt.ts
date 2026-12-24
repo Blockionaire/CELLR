@@ -34,25 +34,38 @@ export function reachOf(angle: number): number {
 }
 
 /**
- * One turn by one finger. `start` with the angle the bottle has (0 at rest, else where a swing was caught) and the
- * finger's translation at that moment; `at` gives the angle for the finger's translation since the touch began, so
- * the bottle follows from where it was, without a jump; `release` gives the speed to swing back with, in degrees a
- * second, from the finger's speed in points a second.
+ * One turn by one finger. `catch` when the finger takes the bottle: where it stands is not known yet (a swing runs on
+ * the native side and reports its angle a moment later), so `at` gives null and the bottle stays where it is. `caught`
+ * with that angle, and the finger's translation from then on turns it from there, without a jump: `at` gives the
+ * angle for the finger's translation. `release` gives the speed to swing back with, in degrees a second, from the
+ * finger's speed in points a second (0 while the angle is still unknown).
  */
 export class Grip {
   private from = 0;
   private reach = 0;
+  private holding = false;
+  private last = 0;
 
-  start(angle: number, translationX: number): void {
-    this.from = translationX;
-    this.reach = reachOf(angle);
+  catch(translationX: number): void {
+    this.holding = false;
+    this.last = translationX;
   }
 
-  at(translationX: number): number {
+  /** The bottle's angle when the finger took it, as the native side reports it. */
+  caught(angle: number): void {
+    this.from = this.last;
+    this.reach = reachOf(angle);
+    this.holding = true;
+  }
+
+  at(translationX: number): number | null {
+    this.last = translationX;
+    if (!this.holding) return null;
     return tiltOf(this.reach + translationX - this.from);
   }
 
   release(translationX: number, velocityX: number): number {
+    if (!this.holding) return 0;
     const dx = this.reach + translationX - this.from;
     const slope = (TILT_MAX / TILT_REACH) * (1 - Math.tanh(dx / TILT_REACH) ** 2);
     const speed = slope * velocityX;
@@ -95,18 +108,14 @@ export function drawnGlass(type: WineType, height: number): Glass {
 }
 
 /**
- * Where light may glide on a library bottle picture `pictureWidth` × `height` points, centred in a box `boxWidth`
- * wide: its photograph's outline is not known, so only the middle of its body, where any bottle is glass.
+ * A library bottle picture as it is drawn in a box `boxWidth` × `height` points: fitted whole (`contain`) and centred,
+ * so a wide or square picture is less tall than the box. Its outline is not known, and it may have a background of
+ * its own, so no light glides over it: only the shade of the side turning away lies on it, kept to the picture.
  */
-export function pictureGlass(boxWidth: number, pictureWidth: number, height: number): Glass {
-  const width = Math.min(boxWidth, pictureWidth);
-  return {
-    left: (boxWidth - width) / 2 + width * 0.24,
-    top: height * 0.44,
-    width: width * 0.52,
-    height: height * 0.46,
-    radius: width * 0.06,
-  };
+export function pictureBox(boxWidth: number, height: number, aspect: number): Glass {
+  const width = Math.min(boxWidth, height * aspect);
+  const tall = width / aspect;
+  return { left: (boxWidth - width) / 2, top: (height - tall) / 2, width, height: tall, radius: 0 };
 }
 
 /** How dark the side turning away gets at the end of a turn. */

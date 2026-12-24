@@ -13,11 +13,12 @@ import {
 } from "@cellr/domain";
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { Stack, useNavigation, useRouter } from "expo-router";
-import { useEffect, useRef, useState, type ComponentRef } from "react";
+import { useEffect, useRef, useState, type ComponentRef, type Ref } from "react";
 import {
   AccessibilityInfo,
   RefreshControl,
   ScrollView,
+  type Text as NativeText,
   useWindowDimensions,
   View,
 } from "react-native";
@@ -53,6 +54,7 @@ import { Facts, PhasePill, Stars, useErrorText } from "./parts";
 import { tintOf } from "../../ui/bottle";
 import { Section } from "../../ui/section";
 import { useOpenOnce } from "../../ui/open-once";
+import { useScreenReader } from "../../ui/screen-reader";
 import { LoadFailed, Notice, StaleNote } from "../../ui/states";
 import { DrinkChart } from "./drink-chart";
 import { BottlePortrait } from "./portrait";
@@ -255,6 +257,7 @@ function Loaded({
   const tCellar = useTranslations("mobile.cellar");
   const tDrinkDetail = useTranslations("drinkDetail");
   const tValueDetail = useTranslations("valueDetail");
+  const tInsights = useTranslations("insights");
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const reduced = useReducedMotion();
@@ -264,6 +267,12 @@ function Loaded({
   const mark = (to: Part, y: number) => {
     below.current[to] = y;
   };
+  // and VoiceOver goes there too: to the part's title
+  const [headings] = useState(() => new Map<Part, ComponentRef<typeof NativeText> | null>());
+  const heading = (to: Part) => (title: ComponentRef<typeof NativeText> | null) => {
+    headings.set(to, title);
+  };
+  const screenReader = useScreenReader();
   const [glance, setGlance] = useState<"drink" | "worth" | null>(null);
   const openTile = (to: GlanceTo) => (to === "bottles" ? goTo("bottles") : setGlance(to));
   const tileHint = (to: GlanceTo) =>
@@ -277,8 +286,10 @@ function Loaded({
     if (y === undefined) return;
     scroller.current?.scrollTo({
       y: Math.max(0, y - insets.top - FLOATING_BAR),
-      animated: !reduced,
+      animated: !reduced && !screenReader,
     });
+    const title = headings.get(to);
+    if (screenReader && title) AccessibilityInfo.sendAccessibilityEvent(title, "focus");
   };
   const tCommon = useTranslations("common");
   const errorMessage = useErrorText();
@@ -464,10 +475,11 @@ function Loaded({
             maximumFractionDigits: 0,
           }).format(facts.delta)
         : null;
+    const label = delta ? `${tCellar("worth")} ${delta}` : tCellar("worth");
     cells.push({
       key: "worth",
       value: formatMoney(facts.worthCents, facts.worthCurrency, locale),
-      label: delta ? `${tCellar("worth")} ${delta}` : tCellar("worth"),
+      label: facts.worthSizeUnsure ? `${label}\n${tInsights("valueSizeUnknown")}` : label,
       to: "worth",
     });
   }
@@ -610,7 +622,7 @@ function Loaded({
                   {cell.label}
                 </Text>
               );
-              const said = `${cell.label}: ${cell.value.replace("\n", ", ")}`;
+              const said = `${cell.label.replace("\n", ", ")}: ${cell.value.replace("\n", ", ")}`;
               const to = cell.to;
               return to ? (
                 <Press
@@ -749,7 +761,7 @@ function Loaded({
         <PairsSection out={profile} />
 
         <View onLayout={(e) => mark("bottles", e.nativeEvent.layout.y)}>
-          <Section title={t("bottlesTitle")}>
+          <Section headingRef={heading("bottles")} title={t("bottlesTitle")}>
             {facts.count > 0 ? (
               <>
                 {facts.groups.map((group) => (
@@ -852,17 +864,21 @@ function Loaded({
           </Section>
         </View>
 
-        <View onLayout={(e) => mark("worth", e.nativeEvent.layout.y)}>
-          <WorthSection
-            averageCents={facts.averageCents}
-            context={context}
-            key={`worth-${detail.vintageId}`}
-            onSaid={(message) => setSaid(success(message))}
-            title={`${wine.name} ${vintage}`}
-            view={insight.data}
-            vintageId={detail.vintageId}
-          />
-        </View>
+        {/* only when it has something to show: an empty wrapper would add a gap of its own */}
+        {insight.data?.ready ? (
+          <View onLayout={(e) => mark("worth", e.nativeEvent.layout.y)}>
+            <WorthSection
+              averageCents={facts.averageCents}
+              context={context}
+              headingRef={heading("worth")}
+              key={`worth-${detail.vintageId}`}
+              onSaid={(message) => setSaid(success(message))}
+              title={`${wine.name} ${vintage}`}
+              view={insight.data}
+              vintageId={detail.vintageId}
+            />
+          </View>
+        ) : null}
 
         {detail.opened.length > 0 || detail.tastings.length > 0 ? (
           <Section title={tTasting("sectionTitle")}>
@@ -1087,13 +1103,22 @@ function Loaded({
 
 /** Shows it on the page until the next one; the notice says it for VoiceOver (ui/states.tsx). */
 /** When to drink it: the phase, the years left, the window as a bar with today on it, and what that means. */
-function DrinkSection({ detail, facts }: { detail: VintageDetail; facts: WineFacts }) {
+function DrinkSection({
+  detail,
+  facts,
+  headingRef,
+}: {
+  detail: VintageDetail;
+  facts: WineFacts;
+  headingRef?: Ref<ComponentRef<typeof NativeText>> | undefined;
+}) {
   const styles = useStyles();
   const tDrink = useTranslations("drink");
   const { drink } = detail;
   const phase = drink.phase;
   return (
     <Section
+      headingRef={headingRef}
       action={
         <View style={styles.basis}>
           <Text tone="bronze" variant="caption" weight="medium">

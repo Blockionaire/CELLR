@@ -10,13 +10,16 @@ import { Text } from "./text";
 import { makeStyles } from "./theme";
 import { radii, space, spacing } from "./tokens";
 
+/** How far below the screen's edge the banner waits: more than its own height, its shadow included. */
+const BELOW_EDGE = 96;
+
 /** VoiceOver is told once the sheet that caused the outcome has finished closing, so its own words do not drown it. */
 const ANNOUNCE_AFTER_MS = 600;
 
 /**
  * "Saved", as a small banner floating at the foot of the page, as the web's toast does, instead of a block in it: a
- * check and the words on the raised surface, rising into view and sinking again after a few seconds, or at a tap
- * (under Reduce Motion it appears and goes without moving). Only a real save: a failure, "nothing has changed", or
+ * check and the words on frosted glass of the raised surface, rising into view from the screen's edge and sinking
+ * again after a few seconds, or at a tap (under Reduce Motion it appears and goes without moving). Only a real save: a failure, "nothing has changed", or
  * anything with a button (Undo) stays a Notice in the page (`said.ts`). VoiceOver hears the words once the sheet has
  * closed, and with VoiceOver on the banner stays until it is tapped or replaced. The pages that use it are pushed
  * over the tabs, so it floats just above the home indicator.
@@ -56,12 +59,24 @@ export function SavedBanner({ said, onGone }: { said: Said | null; onGone: () =>
 
   if (!said) return null;
   const { shown } = host;
-  const slide = reduced
-    ? []
-    : [{ translateY: shown.interpolate({ inputRange: [0, 1], outputRange: [12, 0] }) }];
+  const bottom = insets.bottom + space.lg;
+  // It rises from below the screen's edge and sinks back there: its glass is never under a fading parent, where a
+  // blur may not draw. Under Reduce Motion the change takes no time, so it simply appears and goes.
+  const move = reduced
+    ? { opacity: shown }
+    : {
+        transform: [
+          {
+            translateY: shown.interpolate({
+              inputRange: [0, 1],
+              outputRange: [bottom + BELOW_EDGE, 0],
+            }),
+          },
+        ],
+      };
   return (
-    <View pointerEvents="box-none" style={[styles.place, { bottom: insets.bottom + space.lg }]}>
-      <Animated.View style={{ opacity: shown, transform: slide }}>
+    <View pointerEvents="box-none" style={[styles.place, { bottom }]}>
+      <Animated.View style={move}>
         <Pressable accessibilityRole="text" onPress={() => run.hide()} style={styles.banner}>
           {/* frosted, as the web's toast: what scrolls behind it softens (solid under Reduce Transparency) */}
           <GlassFill radius={radii.pill} tone="raised" />
