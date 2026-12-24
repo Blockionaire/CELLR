@@ -32,6 +32,25 @@ export function over(top: string, under: string, share = 1): string {
   return `#${mixed.map((c) => c.toString(16).padStart(2, "0")).join("")}`;
 }
 
+type Lit = { canvas: string; pageGlow: string };
+
+/**
+ * The light as a view's own background, or null on paper. `top`: the page starts at the top of the screen, and the
+ * light is the web's radial one. `bar`: it starts below a navigation bar that wears `barColour`; the light goes on from
+ * that same colour, the same across the page, so no edge shows between them.
+ */
+export function pageLight(colors: Lit, under: "top" | "bar"): { backgroundImage: string } | null {
+  const { rgb, alpha } = read(colors.pageGlow);
+  if (alpha === 0) return null;
+  if (under === "bar")
+    return {
+      backgroundImage: `linear-gradient(180deg, ${barColour(colors)} 0px, ${colors.canvas} ${LIGHT_REACH * UNDER_BAR}px)`,
+    };
+  const none = `rgba(${rgb.join(", ")}, 0)`;
+  return {
+    backgroundImage: `radial-gradient(120% ${LIGHT_REACH}px at 50% 0px, ${colors.pageGlow}, ${none} 100%)`,
+  };
+}
+
 /** The colour of a navigation bar in the page's light: on paper the canvas itself. */
-export const barColour = (colors: { canvas: string; pageGlow: string }): string =>
-  over(colors.pageGlow, colors.canvas, UNDER_BAR);
+export const barColour = (colors: Lit): string => over(colors.pageGlow, colors.canvas, UNDER_BAR);

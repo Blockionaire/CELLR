@@ -18,7 +18,7 @@ import { Segmented } from "../../ui/choice";
 import { Field } from "../../ui/field";
 import { Loading } from "../../ui/loading";
 import { OfflineBanner } from "../../ui/offline-banner";
-import { PageLight } from "../../ui/page-light";
+import { usePageLight } from "../../ui/page-light";
 import { Screen } from "../../ui/screen";
 import { Section } from "../../ui/section";
 import { LoadFailed, Notice, StaleNote } from "../../ui/states";
@@ -157,6 +157,7 @@ function Page({
   const t = useText();
   const locale = useLocale();
   const styles = useStyles();
+  const light = usePageLight("bar");
   const { colors } = useTheme();
   const client = useQueryClient();
   const [tab, setTab] = useState<ShareItem>(firstShared(view.access) ?? "taste");
@@ -314,30 +315,28 @@ function Page({
   );
 
   return (
-    <View style={styles.screen}>
-      <PageLight under="bar" />
-      <FlatList
-        ListFooterComponent={footer}
-        ListHeaderComponent={header}
-        automaticallyAdjustKeyboardInsets
-        contentContainerStyle={styles.content}
-        contentInsetAdjustmentBehavior="automatic"
-        data={rows}
-        keyExtractor={(row) => row.key}
-        keyboardDismissMode="interactive"
-        keyboardShouldPersistTaps="handled"
-        refreshControl={
-          <RefreshControl onRefresh={refetch} refreshing={refreshing} tintColor={colors.accentFg} />
-        }
-        renderItem={({ item }) =>
-          item.kind === "rating" ? (
-            <RatingCard onSafety={onSafety} person={person} rating={item.rating} />
-          ) : (
-            <CellarRow wine={item.wine} />
-          )
-        }
-      />
-    </View>
+    <FlatList
+      ListFooterComponent={footer}
+      ListHeaderComponent={header}
+      automaticallyAdjustKeyboardInsets
+      contentContainerStyle={styles.content}
+      contentInsetAdjustmentBehavior="automatic"
+      data={rows}
+      keyExtractor={(row) => row.key}
+      keyboardDismissMode="interactive"
+      keyboardShouldPersistTaps="handled"
+      refreshControl={
+        <RefreshControl onRefresh={refetch} refreshing={refreshing} tintColor={colors.accentFg} />
+      }
+      renderItem={({ item }) =>
+        item.kind === "rating" ? (
+          <RatingCard onSafety={onSafety} person={person} rating={item.rating} />
+        ) : (
+          <CellarRow wine={item.wine} />
+        )
+      }
+      style={[styles.screen, light]}
+    />
   );
 }
 

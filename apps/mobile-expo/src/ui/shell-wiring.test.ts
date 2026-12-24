@@ -62,6 +62,15 @@ describe("the tab bar", () => {
   });
 });
 
+describe("the light on a dark page", () => {
+  it("is the page's background, so the scroll view stays its first view and a large title still folds", () => {
+    expect(screen).toContain(
+      "style={[styles.screen, light]}>\n      {scroll ? (\n        <ScrollView",
+    );
+    expect(read("ui", "header.ts").match(/backgroundColor: barColour\(colors\)/g)).toHaveLength(2);
+  });
+});
+
 describe("the gliding pill", () => {
   it("glides only to another choice, on the native driver, and never under Reduce Motion", () => {
     expect(glide).toContain("const glides = was.current !== chosen && !reduced;");

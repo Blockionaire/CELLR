@@ -27,7 +27,10 @@ session, reads `GET /api/v1/me` and chooses one of three guarded groups (`Stack.
 Builds with the friends area ("Friends", below) also have `friends/**` above the tabs.
 
 The tabs (`src/app/(tabs)/_layout.tsx`): Home, Cellar, Scan, Places, Profile. Scan is not a screen of its own: tapping
-it opens the `scan` modal. The offline banner sits above the tab bar.
+it opens the `scan` modal. The offline line stands in the tab bar, under the tabs (`src/ui/tab-bar.tsx`). The
+tabs' pages run on under the bar's glass: a page made of `Screen` leaves the room at its end by itself, one with a
+list of its own asks `useTabBarSpace` (`src/ui/tab-bar-space.ts`) or stands in `AboveTabBar`. On dark, `PageLight`
+(`src/ui/page-light.tsx`) is the web's light at the top of the page; `Screen` has it, another page puts it first.
 
 Who builds what (`docs/mobile/NATIVE-APP-PLAN.md` §3), each in its own files, so packages can run in parallel without
 touching one another's:

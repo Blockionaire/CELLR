@@ -10,7 +10,7 @@ import {
   type ViewStyle,
 } from "react-native";
 import { SafeAreaView, useSafeAreaInsets, type Edge } from "react-native-safe-area-context";
-import { PageLight } from "./page-light";
+import { usePageLight } from "./page-light";
 import { clearOf, useTabBarSpace } from "./tab-bar-space";
 import { makeStyles } from "./theme";
 import { space, spacing } from "./tokens";
@@ -46,6 +46,7 @@ export function Screen({
   scroller,
 }: ScreenProps) {
   const styles = useStyles();
+  const light = usePageLight(edges.includes("top") ? "top" : "bar");
   const bar = useTabBarSpace();
   // A page that scrolls gets the home indicator's part of the bar from iOS itself (contentInsetAdjustmentBehavior).
   const home = useSafeAreaInsets().bottom;
@@ -53,8 +54,7 @@ export function Screen({
   const inside = [styles.content, scroll ? null : styles.fill, contentStyle];
   const content = space > 0 ? [inside, clearOf(StyleSheet.flatten(inside), space)] : inside;
   return (
-    <SafeAreaView edges={edges} style={styles.screen}>
-      <PageLight under={edges.includes("top") ? "top" : "bar"} />
+    <SafeAreaView edges={edges} style={[styles.screen, light]}>
       {scroll ? (
         <ScrollView
           // The keyboard never covers the field being typed in: iOS insets the scroll view by the keyboard's

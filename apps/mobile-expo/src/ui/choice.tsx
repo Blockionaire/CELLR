@@ -235,7 +235,8 @@ const useStyles = makeStyles(({ colors, scheme }) => ({
     rowGap: space.xs,
     borderCurve: "continuous",
     padding: space.xs,
-    borderRadius: radii.pill,
+    // a pill on one line; on two (large type, three choices) the ends keep the same round corners
+    borderRadius: MIN_TOUCH / 2,
     backgroundColor: colors.raised,
   },
   segment: {

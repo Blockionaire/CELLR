@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { barColour, LIGHT_REACH, over, read } from "./page-light-model";
+import { barColour, LIGHT_REACH, over, pageLight, read } from "./page-light-model";
 import { maison, noir } from "./tokens";
 
 describe("the page's light", () => {
@@ -24,6 +24,20 @@ describe("the page's light", () => {
   it("mixes one colour over another", () => {
     expect(over("rgba(255, 255, 255, 0.5)", "#000000")).toBe("#808080");
     expect(over("rgba(255, 255, 255, 0.5)", "#000000", 0)).toBe("#000000");
+  });
+
+  it("is a background, on dark only", () => {
+    expect(pageLight(maison, "top")).toBeNull();
+    expect(pageLight(maison, "bar")).toBeNull();
+    expect(pageLight(noir, "top")?.backgroundImage).toBe(
+      "radial-gradient(120% 520px at 50% 0px, rgba(122, 38, 56, 0.42), rgba(122, 38, 56, 0) 100%)",
+    );
+  });
+
+  it("goes on below a navigation bar from the bar's own colour, into the canvas", () => {
+    expect(pageLight(noir, "bar")?.backgroundImage).toBe(
+      `linear-gradient(180deg, ${barColour(noir)} 0px, ${noir.canvas} 364px)`,
+    );
   });
 
   it("leaves a navigation bar on paper in the canvas, and warms it on dark", () => {

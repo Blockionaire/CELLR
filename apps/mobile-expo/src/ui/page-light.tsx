@@ -1,46 +1,25 @@
-import { LinearGradient } from "expo-linear-gradient";
-import { View } from "react-native";
-import { Glow } from "./glow";
-import { barColour, LIGHT_REACH, read, UNDER_BAR } from "./page-light-model";
-import { makeStyles, useTheme } from "./theme";
+import { StyleSheet, View } from "react-native";
+import { pageLight } from "./page-light-model";
+import { useTheme } from "./theme";
 
 /**
- * The wine-coloured light that falls from the top of every dark page, the web's `--page-glow` behind its body. Put it
- * first on a page: it lies behind everything, takes no touches and is never read. It stays where it is while the page
- * scrolls. Maison has none (paper is light enough), so there nothing is drawn.
+ * The wine-coloured light that falls from the top of every dark page, the web's `--page-glow` behind its body: the style
+ * for the view that carries the page's colour. `Screen` has it; a page that is not made of `Screen` adds it to its own.
+ * Maison has none (paper is light enough). `under="bar"`: the page starts below a navigation bar (ui/header.ts).
  *
- * `under="bar"`: the page starts below a navigation bar, which wears the light's colour (ui/header.ts); the light goes on
- * from that same colour, the same across the page, so no edge shows between them.
+ * It is a background and not a view of its own on purpose: iOS folds a large title only for a scroll view that is the
+ * first view of its page.
  */
-export function PageLight({ under = "top" }: { under?: "top" | "bar" }) {
-  const styles = useStyles();
-  const { colors, scheme } = useTheme();
-  if (scheme !== "dark") return null;
-  if (under === "bar")
-    return (
-      <View pointerEvents="none" style={[styles.light, { height: LIGHT_REACH * UNDER_BAR }]}>
-        <LinearGradient colors={[barColour(colors), colors.canvas]} style={styles.fill} />
-      </View>
-    );
-  const { rgb, alpha } = read(colors.pageGlow);
-  const color = `rgb(${rgb.join(", ")})`;
-  return (
-    <View pointerEvents="none" style={[styles.light, { height: LIGHT_REACH }]}>
-      <Glow
-        cx={0.5}
-        cy={0}
-        rx={1.2}
-        ry={1}
-        stops={[
-          { offset: 0, color, opacity: alpha },
-          { offset: 1, color, opacity: 0 },
-        ]}
-      />
-    </View>
-  );
+export function usePageLight(under: "top" | "bar" = "top") {
+  const { colors } = useTheme();
+  return pageLight(colors, under);
 }
 
-const useStyles = makeStyles(() => ({
-  light: { position: "absolute", top: 0, left: 0, right: 0 },
-  fill: { flex: 1 },
-}));
+/**
+ * The same light as a layer, for a page whose own views cover its background: put it first, where nothing depends on
+ * being the first view. It takes no touches and has nothing to read. In a scrolling page it goes along, as on the web.
+ */
+export function PageLight() {
+  const light = usePageLight();
+  return light ? <View pointerEvents="none" style={[StyleSheet.absoluteFill, light]} /> : null;
+}

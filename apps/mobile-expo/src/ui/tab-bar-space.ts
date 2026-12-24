@@ -9,14 +9,14 @@ import { createContext, useContext } from "react";
 export const TabBarSpace = createContext(0);
 export const useTabBarSpace = (): number => useContext(TabBarSpace);
 
-type Padded = {
-  padding?: unknown;
-  paddingVertical?: unknown;
-  paddingBottom?: unknown;
-};
+type Padded = { padding?: unknown; paddingVertical?: unknown; paddingBottom?: unknown };
 
 /** The padding a page needs at its end to keep what it had there above `space`. */
-export function clearOf(style: Padded | null | undefined, space: number): { paddingBottom: number } {
-  const own = style?.paddingBottom ?? style?.paddingVertical ?? style?.padding;
+export function clearOf(
+  style: object | null | undefined,
+  space: number,
+): { paddingBottom: number } {
+  const padded = (style ?? {}) as Padded;
+  const own = padded.paddingBottom ?? padded.paddingVertical ?? padded.padding;
   return { paddingBottom: (typeof own === "number" ? own : 0) + space };
 }

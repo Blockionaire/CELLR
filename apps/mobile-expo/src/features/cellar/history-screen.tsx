@@ -9,7 +9,7 @@ import { historyKey } from "../../api/keys";
 import { Button } from "../../ui/button";
 import { Loading } from "../../ui/loading";
 import { OfflineBanner } from "../../ui/offline-banner";
-import { PageLight } from "../../ui/page-light";
+import { usePageLight } from "../../ui/page-light";
 import { Eyebrow, Text } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
 import { MIN_TOUCH, space, spacing } from "../../ui/tokens";
@@ -58,6 +58,7 @@ function History({ context }: { context: CellarContext }) {
     }
   };
 
+  const light = usePageLight("bar");
   // One put-back at a time; the first tap asks, the second (within a few seconds) puts it back.
   const putBack = useWrite<BottleActionResult>();
   const [target, setTarget] = useState<string | null>(null);
@@ -77,8 +78,7 @@ function History({ context }: { context: CellarContext }) {
 
   if (!history.data) {
     return (
-      <View style={styles.screen}>
-        <PageLight under="bar" />
+      <View style={[styles.screen, light]}>
         <OfflineBanner />
         {history.error ? (
           <View style={styles.centered}>
@@ -103,8 +103,7 @@ function History({ context }: { context: CellarContext }) {
   }));
 
   return (
-    <View style={styles.screen}>
-      <PageLight under="bar" />
+    <View style={[styles.screen, light]}>
       <OfflineBanner />
       <SectionList
         contentContainerStyle={styles.content}

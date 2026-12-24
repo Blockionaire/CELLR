@@ -25,6 +25,7 @@ const REVIEWED: Record<string, Reasons> = {
   "@expo/log-box": NONE,
   expo: NONE,
   "expo-asset": NONE,
+  "expo-blur": NONE,
   "expo-constants": { UserDefaults: ["CA92.1"] },
   "expo-crypto": NONE,
   "expo-file-system": {
