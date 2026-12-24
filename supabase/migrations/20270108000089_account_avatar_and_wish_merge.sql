@@ -13,12 +13,17 @@
 --       removes the files and crosses them off (account_avatar_done); the last check of 0085 already counts every
 --       file still listed for the person, so the sign-in goes only when they are gone;
 --    c. an upload whose assignment is refused or fails, and that the server then could not remove, is listed too
---       (avatar_file_unassigned): never a file nobody knows of.
+--       (avatar_file_unassigned): never a file nobody knows of;
+--    d. a photo replaced or taken off (by the person, or by the deletion) is listed by a trigger, in the transaction
+--       that changes the profile: a server that stops before it removes the file, or two devices replacing at the same
+--       moment, leave no file that no list knows. The server removes what is listed for the person and crosses it
+--       off (avatar_files_listed, account_avatar_done) after each change of photo, and the deletion takes the rest.
 -- 2. Merging two wines that are both wished for the same year: the extra's wish was skipped and went with the extra,
 --    with its note. Now the merge is refused (wish_notes_differ) when that note has words the wish that stays does
---    not hold; empty notes and the same words merge as before. A wish added to either wine at the moment of the
---    merge is waited for, or undoes the merge (40001, to be tried again). merge_wines is replaced with 0085's text and
---    these checks; its signature, grants and settings stay.
+--    not hold; empty notes and the same words merge as before. Both wines are locked, in the order of their ids, and
+--    read and checked again: a wish being added to either is waited for and seen, none can be added until the merge
+--    ends, and a wine deleted or changed in the meantime is "not found" or "not yours". merge_wines is replaced with
+--    0085's text and these checks; its signature, grants and settings stay.
 -- No function of 0085 to 0088 is replaced except merge_wines.
 set local lock_timeout = '5s';
 
@@ -41,10 +46,27 @@ create trigger profiles_avatar_while_deleting before update of avatar_path on pu
   for each row when (new.avatar_path is not null and new.avatar_path is distinct from old.avatar_path)
   execute function private.refuse_avatar_while_deleting();
 
+-- A photo replaced or taken off is listed, in the same transaction: whatever happens after (the server stops before it
+-- removes the file, a second device replaces it at the same moment), the file is on the clean-up list, for the person.
+-- Only a photo of the server's own form ({user}/{uuid}.jpg): the files on the list are removed with the service role.
+create or replace function private.list_replaced_avatar() returns trigger
+  language plpgsql security definer set search_path = '' as $$
+begin
+  insert into private.storage_deletions (bucket, path, user_id) values ('user-avatars', old.avatar_path, old.id)
+  on conflict (bucket, path) do update set user_id = excluded.user_id;
+  return null;
+end $$;
+drop trigger if exists profiles_avatar_replaced on public.profiles;
+create trigger profiles_avatar_replaced after update of avatar_path on public.profiles
+  for each row when (old.avatar_path is distinct from new.avatar_path
+                     and old.avatar_path ~ ('^' || old.id::text || '/[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}\.jpg$'))
+  execute function private.list_replaced_avatar();
+
 -- The deletion takes the person's profile photo: only while their deletion runs (a step was taken in the last 15
 -- minutes, so every new photo is refused from now on). The profile row is locked first: an assignment under way holds
 -- it, so it is waited for and its photo is the one read here. The photo goes off the profile and its file onto the
--- clean-up list, in this transaction. Answers every profile-photo file listed for the person, to remove and cross off.
+-- clean-up list, in this transaction (the trigger above lists it). Answers every profile-photo file listed for the
+-- person, to remove and cross off.
 create or replace function public.account_avatar_take(p_user uuid) returns text[]
   language plpgsql volatile security definer set search_path = '' set lock_timeout = '5s' as $$
 declare p text;
@@ -57,15 +79,26 @@ begin
     raise exception 'account_not_deleting' using errcode = 'P0001';
   end if;
   if p is not null then
-    insert into private.storage_deletions (bucket, path, user_id) values ('user-avatars', p, p_user)
-    on conflict (bucket, path) do update set user_id = excluded.user_id;
     update public.profiles x set avatar_path = null where x.id = p_user;
   end if;
   return coalesce((select array_agg(q.path order by q.path) from private.storage_deletions q
                     where q.user_id = p_user and q.bucket = 'user-avatars'), '{}');
 end $$;
 
--- Crosses off profile-photo files the server removed from storage. Returns how many.
+-- The profile-photo files listed for the person that their profile does not name: the server removes them after a
+-- change of photo and crosses them off. Also what an older server left listed, or a removal that failed. Reads only.
+create or replace function public.avatar_files_listed(p_user uuid) returns text[]
+  language plpgsql stable security definer set search_path = '' as $$
+begin
+  if p_user is null then raise exception 'invalid_arguments' using errcode = '22023'; end if;
+  return coalesce((select array_agg(q.path order by q.path) from private.storage_deletions q
+                    where q.user_id = p_user and q.bucket = 'user-avatars'
+                      and q.path is distinct from (select x.avatar_path from public.profiles x where x.id = p_user)),
+                  '{}');
+end $$;
+
+-- Crosses off profile-photo files the server removed from storage (a file that was already gone counts as removed).
+-- Returns how many.
 create or replace function public.account_avatar_done(p_user uuid, p_paths text[]) returns int
   language plpgsql volatile security definer set search_path = '' set lock_timeout = '5s' as $$
 declare n int;
@@ -136,9 +169,22 @@ begin
   if tgt.status = 'provisional' and tgt.owner_household_id is distinct from hid then
     raise exception 'not_yours' using errcode = '42501';
   end if;
-  -- The extra itself is locked (0089): a wish being added to it right now finishes first and is seen below, and one
-  -- added later waits and then finds the extra gone. Without this, such a wish went with the extra, note and all.
-  perform 1 from public.wines w where w.id = p_source for update;
+  -- Both wines are locked (0089), in the order of their ids, so that two merges of the same two wines, in either
+  -- direction, wait for each other and never deadlock. A wish being added to either right now holds its wine and
+  -- finishes first, so the wishes read below are all of them; one added later waits until the merge has ended. Then
+  -- both are read and checked again: one deleted in the meantime is not found, and one that changed must still pass.
+  perform 1 from public.wines w where w.id in (p_source, p_target) order by w.id for update;
+  select * into src from public.wines
+   where id = p_source and (status = 'canonical' or owner_household_id = any (mine));
+  select * into tgt from public.wines
+   where id = p_target and (status = 'canonical' or owner_household_id = any (mine));
+  if src.id is null or tgt.id is null then raise exception 'not_found' using errcode = '22023'; end if;
+  if src.status <> 'provisional' or src.owner_household_id is distinct from hid then
+    raise exception 'not_yours' using errcode = '42501';
+  end if;
+  if tgt.status = 'provisional' and tgt.owner_household_id is distinct from hid then
+    raise exception 'not_yours' using errcode = '42501';
+  end if;
 
   for sv in select id, year from public.wine_vintages where wine_id = p_source loop
     select id into tv from public.wine_vintages where wine_id = p_target and year is not distinct from sv.year;
@@ -166,12 +212,10 @@ begin
   -- when its note has words that the wish that stays does not hold, the merge is refused (0089), never a note lost
   -- unseen and never two people's words joined. An empty note, or the same words, merge as before.
   perform 1 from public.wishlist_items where household_id = hid and wine_id in (p_source, p_target) order by id for update;
-  -- The other wine's wishes that are not there yet cannot be locked: one being added to it right now, for a year the
-  -- extra is wished for, is not seen by the check below, and the copy then waits for it and skips the extra's wish.
-  -- So the extra's wishes without a counterpart are counted first, before the check: a wish of the other wine that
-  -- is there by the count is seen by the check too, and when fewer are copied than counted the merge is undone as a
-  -- whole (40001, nothing changed); trying again sees the new wish and gives the right answer (0089). The extra's own
-  -- wishes cannot change in between: they are locked, and a new one waits for the extra's lock above.
+  -- With both wines and all their wishes locked, the wishes cannot change until the merge ends. The extra's wishes
+  -- without a counterpart are still counted, and when fewer are copied the merge is undone as a whole (40001,
+  -- nothing changed, to be tried again): a guard, so that anything not foreseen here undoes the merge rather than
+  -- dropping a note.
   select count(*) into uncopied from public.wishlist_items s
    where s.household_id = hid and s.wine_id = p_source
      and not exists (select 1 from public.wishlist_items t
@@ -218,10 +262,11 @@ begin
 end $$;
 
 -- ---- 3. Privileges --------------------------------------------------------------------------------------------------
-revoke all on function private.refuse_avatar_while_deleting() from public, anon, authenticated, service_role;
+revoke all on function private.refuse_avatar_while_deleting(), private.list_replaced_avatar()
+  from public, anon, authenticated, service_role;
 revoke all on function public.account_avatar_take(uuid), public.account_avatar_done(uuid, text[]),
-  public.avatar_file_unassigned(uuid, text)
+  public.avatar_file_unassigned(uuid, text), public.avatar_files_listed(uuid)
   from public, anon, authenticated;
 grant execute on function public.account_avatar_take(uuid), public.account_avatar_done(uuid, text[]),
-  public.avatar_file_unassigned(uuid, text)
+  public.avatar_file_unassigned(uuid, text), public.avatar_files_listed(uuid)
   to service_role;

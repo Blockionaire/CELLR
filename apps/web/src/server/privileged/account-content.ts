@@ -126,6 +126,35 @@ export function createAccountAvatarStore(): AccountAvatarStore | null {
   };
 }
 
+const AVATAR_REMOVE_CHUNK = 100;
+
+/**
+ * After a change of profile photo (0089): the database listed the photo that is gone when the profile changed, so this
+ * removes every file listed for the person that their profile does not name, and crosses them off. That is the photo
+ * just replaced or taken off, and also what an older server or a failed removal left listed; a file that is already
+ * gone counts as removed. False when this cannot be done here (0089 not applied, or no service role): the caller then
+ * removes the old file itself, as before. Never throws: what is not removed stays listed, for the next change of photo
+ * or for the account's deletion.
+ */
+export async function settleListedAvatars(userId: string): Promise<boolean> {
+  const db = createServiceClient();
+  if (!db) return false;
+  try {
+    const { data, error } = await db.rpc("avatar_files_listed", { p_user: userId });
+    if (error) return !isMissingStep(error, "avatar_files_listed");
+    const paths = Array.isArray(data) ? data.map(String) : [];
+    for (let i = 0; i < paths.length; i += AVATAR_REMOVE_CHUNK) {
+      const chunk = paths.slice(i, i + AVATAR_REMOVE_CHUNK);
+      if ((await db.storage.from(AVATAR_BUCKET).remove(chunk)).error) return true;
+      if ((await db.rpc("account_avatar_done", { p_user: userId, p_paths: chunk })).error)
+        return true;
+    }
+  } catch {
+    // left listed
+  }
+  return true;
+}
+
 /**
  * Lists a profile photo the server uploaded for this person and could neither put on their profile nor remove, so
  * that it goes with their account at the latest (0089). Never throws: before 0089, or when it fails, the file stays

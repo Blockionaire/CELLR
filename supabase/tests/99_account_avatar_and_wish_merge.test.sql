@@ -1,6 +1,6 @@
 -- Migration 0089: a profile photo cannot be put on a profile while its owner's account deletion runs, the deletion
 -- takes the photo off the profile and lists its file (waiting for an assignment under way), and an upload that could
--- not be assigned nor removed is listed too; merging two wines both wished for the same year never drops a wish's
+-- not be assigned nor removed is listed too, and so is a photo replaced or taken off; merging two wines both wished for the same year never drops a wish's
 -- note unseen. One transaction. Races between sessions: scripts/db-avatar-and-merge-concurrency.sh.
 begin;
 create function test.m_wine(h uuid, name text) returns uuid language plpgsql as $$
@@ -18,19 +18,35 @@ grant execute on function test.m_wine(uuid, text), test.m_photo(int) to public;
 do $$
 declare
   p1 text; p2 text; p3 text; got text[]; r jsonb; e text; n int;
-  h uuid; code text; a uuid; b uuid; va uuid; bt uuid;
+  h uuid; code text; a uuid; b uuid; va uuid; bt uuid; q1 text; q2 text; q3 text; fn regprocedure;
 begin
-  perform test.mk_users(5);
+  perform test.mk_users(6);
 
   -- ---- who may call the new functions ------------------------------------------------------------------------
+  -- each one, per role: the server may, a signed-in session and a visitor may not
+  perform test.su();
+  foreach fn in array array['public.account_avatar_take(uuid)', 'public.account_avatar_done(uuid, text[])',
+                            'public.avatar_file_unassigned(uuid, text)', 'public.avatar_files_listed(uuid)']::regprocedure[] loop
+    perform test.rec(fn::text || ': the server may call it',
+      has_function_privilege('service_role', fn, 'execute'));
+    perform test.rec(fn::text || ': a signed-in session may not',
+      not has_function_privilege('authenticated', fn, 'execute'));
+    perform test.rec(fn::text || ': a visitor may not',
+      not has_function_privilege('anon', fn, 'execute'));
+  end loop;
+  perform test.rec('the two trigger functions are no one''s to call',
+    not has_function_privilege('service_role', 'private.list_replaced_avatar()', 'execute')
+    and not has_function_privilege('authenticated', 'private.list_replaced_avatar()', 'execute')
+    and not has_function_privilege('service_role', 'private.refuse_avatar_while_deleting()', 'execute'));
+  -- and a call is refused for its rights (42501), not for its arguments
   perform test.as_user(3);
-  perform test.rec('a session cannot take a profile photo for a deletion',
-    test.denied(format('select public.account_avatar_take(%L)', test.uid(3))));
-  perform test.rec('...nor cross one off', test.denied(format('select public.account_avatar_done(%L, array[%L])', test.uid(3), 'x')));
-  perform test.rec('...nor list one', test.denied(format('select public.avatar_file_unassigned(%L, %L)', test.uid(3), test.m_photo(3))));
+  perform test.rec('a session that takes a profile photo for a deletion is refused: 42501',
+    test.error_of(format('select public.account_avatar_take(%L)', test.uid(3))) like '42501:%');
+  perform test.rec('...that lists what is listed for me: 42501',
+    test.error_of(format('select public.avatar_files_listed(%L)', test.uid(3))) like '42501:%');
   perform test.as_anon();
-  perform test.rec('anon cannot take a profile photo either',
-    test.denied(format('select public.account_avatar_take(%L)', test.uid(3))));
+  perform test.rec('a visitor: 42501 too',
+    test.error_of(format('select public.account_avatar_take(%L)', test.uid(3))) like '42501:%');
 
   -- ---- a new photo while the deletion runs ---------------------------------------------------------------------
   -- user 3 (in no household) has a photo; their deletion starts
@@ -89,8 +105,9 @@ begin
   perform test.rec('while it runs, taking my photo off myself is still allowed',
     test.affected(format('update public.profiles set avatar_path = null where id = %L', test.uid(4))) = 1);
   perform test.as_service();
-  perform test.rec('an unknown person is refused', test.denied(format('select public.account_avatar_take(%L)', gen_random_uuid())));
-  perform test.rec('...and so is none', test.denied('select public.account_avatar_take(null)'));
+  perform test.rec('an unknown person is refused (22023)',
+    test.error_of(format('select public.account_avatar_take(%L)', gen_random_uuid())) like '22023:%');
+  perform test.rec('...and so is none', test.error_of('select public.account_avatar_take(null)') like '22023:%');
 
   -- ---- an upload that could not be assigned nor removed ------------------------------------------------------------
   p2 := test.m_photo(5);
@@ -104,11 +121,11 @@ begin
   perform test.rec('the photo my profile names is not listed',
     not public.avatar_file_unassigned(test.uid(5), (select avatar_path from public.profiles where id = test.uid(5))));
   perform test.rec('a file in someone else''s folder is refused',
-    test.denied(format('select public.avatar_file_unassigned(%L, %L)', test.uid(5), test.m_photo(4))));
+    test.error_of(format('select public.avatar_file_unassigned(%L, %L)', test.uid(5), test.m_photo(4))) like '22023:%');
   perform test.rec('...and so is a name the server never makes',
-    test.denied(format('select public.avatar_file_unassigned(%L, %L)', test.uid(5), test.uid(5) || '/x.jpg')));
+    test.error_of(format('select public.avatar_file_unassigned(%L, %L)', test.uid(5), test.uid(5) || '/x.jpg')) like '22023:%');
   perform test.rec('...and a path that only ends like one',
-    test.denied(format('select public.avatar_file_unassigned(%L, %L)', test.uid(5), 'x/' || test.m_photo(5))));
+    test.error_of(format('select public.avatar_file_unassigned(%L, %L)', test.uid(5), 'x/' || test.m_photo(5))) like '22023:%');
   -- a listed upload is taken with the account: the last check waits until it is gone
   perform test.su();
   insert into private.account_deletions (user_id) values (test.uid(5));
@@ -124,7 +141,58 @@ begin
   -- ---- the list itself --------------------------------------------------------------------------------------------
   perform test.su();
   perform test.rec('the clean-up list takes profile photos and bottle photos, nothing else',
-    test.denied(format('insert into private.storage_deletions (bucket, path) values (%L, %L)', 'wine-art', 'x/y.png')));
+    test.error_of(format('insert into private.storage_deletions (bucket, path) values (%L, %L)', 'wine-art', 'x/y.png')) like '23514:%');
+
+  -- ---- a photo replaced or taken off is listed, in the same transaction --------------------------------------------
+  -- user 6 keeps their account: replacing lists the old photo, taking it off lists that one too
+  q1 := test.m_photo(6); q2 := test.m_photo(6); q3 := test.m_photo(6);
+  perform test.as_user(6);
+  update public.profiles set avatar_path = q1 where id = test.uid(6);
+  update public.profiles set avatar_path = q2 where id = test.uid(6);
+  perform test.su();
+  perform test.rec('a replaced photo is listed, for its owner',
+    exists (select 1 from private.storage_deletions where bucket = 'user-avatars' and path = q1 and user_id = test.uid(6)));
+  perform test.rec('...the photo on the profile is not',
+    not exists (select 1 from private.storage_deletions where path = q2));
+  perform test.as_service();
+  perform test.rec('the server is told what to remove: the replaced photo, never the one on the profile',
+    public.avatar_files_listed(test.uid(6)) = array[q1]);
+  perform test.rec('...and crosses it off once removed', public.account_avatar_done(test.uid(6), array[q1]) = 1
+    and public.avatar_files_listed(test.uid(6)) = '{}'::text[]);
+  perform test.as_user(6);
+  update public.profiles set avatar_path = null where id = test.uid(6);
+  perform test.as_service();
+  perform test.rec('a photo taken off is listed too', public.avatar_files_listed(test.uid(6)) = array[q2]);
+  -- the person's deletion takes what is listed, though the profile names no photo any more (a stop in between)
+  perform test.su();
+  insert into private.account_deletions (user_id) values (test.uid(6));
+  perform test.as_service();
+  perform test.rec('the deletion answers the photo taken off before it, still listed',
+    public.account_avatar_take(test.uid(6)) = array[q2]);
+  perform test.rec('...and the last check waits for it', ((public.account_deletion_ready(test.uid(6))) -> 'left' ->> 'files')::int = 1);
+  perform public.account_avatar_done(test.uid(6), array[q2]);
+  perform test.rec('...until it is crossed off', (public.account_deletion_ready(test.uid(6)) ->> 'ready')::boolean);
+  -- while the deletion runs, taking a photo off is still allowed, and lists it: the server stopping right after leaves it on the list
+  perform test.su();
+  delete from private.account_deletions where user_id = test.uid(6);
+  update public.profiles set avatar_path = q3 where id = test.uid(6);
+  insert into private.account_deletions (user_id) values (test.uid(6));
+  perform test.as_user(6);
+  perform test.rec('during the deletion I take my photo off',
+    test.affected(format('update public.profiles set avatar_path = null where id = %L', test.uid(6))) = 1);
+  perform test.as_service();
+  perform test.rec('...the server stops before it removes the file: the deletion still answers it',
+    public.account_avatar_take(test.uid(6)) = array[q3]);
+  perform test.rec('...and is not ready until it is crossed off',
+    not (public.account_deletion_ready(test.uid(6)) ->> 'ready')::boolean);
+  -- only the server's own form is listed: the files on the list are removed with the service role
+  perform test.su();
+  delete from private.account_deletions where user_id = test.uid(6);
+  delete from private.storage_deletions where user_id = test.uid(6);
+  update public.profiles set avatar_path = test.uid(6) || '/older-name.jpg' where id = test.uid(6);
+  update public.profiles set avatar_path = null where id = test.uid(6);
+  perform test.rec('a photo path of another form is not listed when it is replaced',
+    not exists (select 1 from private.storage_deletions where user_id = test.uid(6)));
 
   -- ---- merging two wines both wished for the same year ---------------------------------------------------------------
   perform test.as_user(1); h := public.create_household('Merging'); code := public.create_invite(h);

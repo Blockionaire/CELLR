@@ -1142,21 +1142,41 @@ its base until that is merged, only to show its own difference. The order, each 
   counts every file still listed for the person, so the sign-in goes only when they are gone. A third function,
   `avatar_file_unassigned`, lists an upload the server could neither put on the profile nor remove. No function of 0085
   changes; 0085's file steps name their bucket and do not see these entries.
+- **A profile photo replaced or taken off.** The server cleared or replaced the photo first and removed the old file
+  after; when it stopped in between, or two devices replaced the photo at the same moment, no list knew the old file,
+  and it stayed after an account deletion. Now a second trigger on `profiles` lists the photo that is gone whenever
+  the photo changes (also to none), in the same transaction, for its owner. Only the server's own form
+  (`{user}/{uuid}.jpg`) is listed, because the files on the list are removed with the service role. After each change
+  of photo the new server removes every file listed for the person that their profile does not name
+  (`avatar_files_listed`) and crosses them off (`account_avatar_done`); a file that is already gone counts as removed.
+  The deletion's `account_avatar_take` answers whatever is still listed, so the last check waits for it.
 - **Merging two wines that are both wished for the same year.** The extra's wish was not copied and went with the extra,
   with its note. `merge_wines` (0085's text, one check added; same signature, grants and settings) now refuses the merge
   (`wish_notes_differ`, a sentence of its own in English and Dutch that names no person and no note) when that note has
-  words the wish that stays does not hold. Empty notes and the same words merge as before. A wish added at the moment
-  of the merge no longer slips past either: the extra wine is locked, so a wish being added to it is waited for and
-  copied (one added later is refused, its wine gone); and when a wish being added to the other wine, for a year the
-  extra is wished for, keeps one of the extra's wishes from being copied, the whole merge is undone
-  (`merge_wishes_changed`, SQLSTATE 40001, nothing changed). The server answers that with a sentence of its own
-  ("try again"), and trying again gives the right answer.
+  words the wish that stays does not hold. Empty notes and the same words merge as before. A wish added or edited at
+  the moment of the merge no longer slips past either: both wines are locked, in the order of their ids, and read and
+  checked again (a wine deleted in the meantime is "not found", one that no longer belongs is "not yours"). A wish
+  being added to either wine is waited for and seen; until the merge ends none can be added and no wish of either
+  wine can change. Two merges of the same two wines in opposite directions wait for each other and never deadlock.
+  While a merge runs (a moment), adding a bottle or a wish of either wine waits for it, also in other households when
+  the wine that stays is in the shared catalogue. The count of the extra's wishes without a counterpart stays, as a
+  guard: should one still not be copied, the whole merge is undone (`merge_wishes_changed`, SQLSTATE 40001, nothing
+  changed), which the server answers with a sentence of its own ("try again").
+
+**What clears the list for people who keep their account.** The new server, after each change of their photo:
+it removes and crosses off everything listed for them that their profile does not name. Nothing else does: the only
+sweep (`lib/bottle-photo-maintenance.ts`, run by hand) is for raw bottle photos. An entry the server could not settle
+(storage refused), or that a server from before this release left, stays until the person's next change of photo or
+their account's deletion. Its file is by then usually gone already, and removing it again counts as done.
 
 **The server works on both sides of it, and the order above still matters.** Without 0089 the new server takes the
 profile photo off as before (it removes the file the profile names), and an upload it cannot assign nor remove stays as
 before. A server from before this release, against 0089, has a new photo refused while a deletion runs, and a merge
 refused (`wish_notes_differ`) or undone (`merge_wishes_changed`): it knows neither, so the person gets the generic
-failure, with nothing changed. Otherwise it works unchanged. 0089 goes before the code for the guarantee, and because
+failure, with nothing changed. A photo it replaces or takes off is listed by the trigger; it removes the file but does
+not cross the entry off. That entry is harmless for someone who keeps their account (see above), but an account
+deletion handled by such a server cannot finish while one is listed: a new server finishes it at the next try.
+Otherwise it works unchanged. 0089 goes before the code for the guarantee, and because
 the new merge dialog says that differing notes are to be sorted out first: against a database without 0089 such a merge
 drops the wish silently, and the dialog would be untrue.
 
@@ -1164,22 +1184,35 @@ drops the wish silently, and the dialog would be untrue.
 target `pnpm exec supabase migration list --linked` shows `20270107000088` as the last version applied remotely.
 **Anything else: stop**, and compare with §5.
 
+**The bucket check is replaced under a lock.** 0089 drops and adds the check on `private.storage_deletions`; adding it
+reads every row of the table, and while it does nobody can read or write that table (0089 waits at most 5 s for the
+lock, then stops). The table is small: it holds only files waiting to be removed while an account is deleted. See that
+on each target first, read-only:
+
+```sql
+-- a few rows and a few kilobytes: go on. Many thousands of rows: find out why first (deletions that did not finish)
+select count(*) as entries, pg_size_pretty(pg_total_relation_size('private.storage_deletions')) as size
+  from private.storage_deletions;
+```
+
 **Step 1. Apply 0089, staging first, then production,** from a checkout of the pull request's head, as in §2:
 `migration list`, `db push --linked --dry-run --skip-vault` (exactly `20270108000089_account_avatar_and_wish_merge.sql`),
 `db push --linked --skip-vault`, then `migration list` again and `pnpm db:types:check`. Then, read-only:
 
 ```sql
--- three rows, each t, f, f
+-- four rows, each t, f, f
 select p.proname,
        has_function_privilege('service_role', p.oid, 'execute')  as server,
        has_function_privilege('authenticated', p.oid, 'execute') as signed_in,
        has_function_privilege('anon', p.oid, 'execute')          as visitor
 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-where n.nspname = 'public' and p.proname in ('account_avatar_take', 'account_avatar_done', 'avatar_file_unassigned');
+where n.nspname = 'public'
+  and p.proname in ('account_avatar_take', 'account_avatar_done', 'avatar_file_unassigned', 'avatar_files_listed');
 -- one row: CHECK ((bucket = ANY (ARRAY['bottle-images'::text, 'user-avatars'::text])))
 select pg_get_constraintdef(oid) from pg_constraint where conname = 'storage_deletions_bucket_check';
--- one row: profiles_avatar_while_deleting
-select tgname from pg_trigger where tgrelid = 'public.profiles'::regclass and tgname = 'profiles_avatar_while_deleting';
+-- two rows: profiles_avatar_replaced, profiles_avatar_while_deleting
+select tgname from pg_trigger where tgrelid = 'public.profiles'::regclass
+   and tgname in ('profiles_avatar_while_deleting', 'profiles_avatar_replaced') order by tgname;
 -- f: merge_wines is still for the server only
 select has_function_privilege('authenticated', 'public.merge_wines(uuid, uuid)', 'execute');
 ```
@@ -1187,14 +1220,16 @@ select has_function_privilege('authenticated', 'public.merge_wines(uuid, uuid)',
 **Step 2. Merge the pull request** into `main` (Vercel deploys it), once 0089 is on production. Then check on staging
 with a test account that has a profile photo: delete the account; afterwards
 `select count(*) from private.storage_deletions where bucket = 'user-avatars';` is 0, and the account's folder in the
-`user-avatars` bucket is empty. And with two test wines of one household that are both on its wishlist for the same year
+`user-avatars` bucket is empty. With another test account, replace its profile photo, then take it off: afterwards
+no entry is listed for that account and its folder in the bucket is empty. And with two test wines of one household that are both on its wishlist for the same year
 with different notes: merging them is refused with the new sentence, and nothing moves; with one of the notes cleared it
 merges.
 
 **Rolling the app back** needs no step in the database: the server from before works against 0089. One thing waits for
-the new server, though: someone whose deletion has a profile photo file listed (a photo whose file the new server could not
-remove, or an upload it could neither assign nor remove) cannot finish deleting their account until a new server is back, because the
-last check counts that file and only the new server removes it. Do not drop the new functions while a server that calls
+the new server, though: someone whose deletion has a profile photo file listed cannot finish deleting their account
+until a new server is back, because the last check counts that file and only the new server removes it. After a
+rollback that includes everyone who changes or takes off their photo (the trigger lists the old one, and the server
+from before never crosses it off) and then deletes their account. Do not drop the new functions while a server that calls
 them is live; removing them is a later forward migration.
 
 **If step 1 aborts.** `db push` applies the file with its history row in one transaction: nothing of 0089 is applied.
@@ -1217,13 +1252,12 @@ check) was busy. Rerun later.
 - A listed profile photo file whose owner's sign-in is deleted outside this flow (by hand in Supabase, or by anything
   other than the account deletion of `server/account/content.ts`): its list entry loses its person (`user_id` becomes
   null) and nothing takes it again, so the file stays. As with 0085's bottle photos (R-DEL-1).
-- A profile photo path that is not the server's own form (`{user}/{uuid}.jpg`) is not listed by
-  `avatar_file_unassigned`. Every upload of the apps has that form.
+- A profile photo path that is not the server's own form (`{user}/{uuid}.jpg`) is not listed, neither by
+  `avatar_file_unassigned` nor when it is replaced or taken off. Every upload of the apps has that form.
+- An entry listed for someone who keeps their account and never changes their photo again stays until their account
+  is deleted (see "What clears the list"). Its file is usually already gone.
 - A wish of the extra that is not copied because the other wine is wished for that year too goes with the extra, with
   its maximum price, as before; only its note is guarded. The merge dialog does not say so.
-- Low, for a later migration: a merge whose extra wine was deleted in the meantime (by another request, after the merge
-  read it and before it locked it) reports success with nothing moved. Nothing is lost, as the extra is already gone,
-  but the answer should be "not found". `merge_wines` would then check that the lock of the extra found its row.
 
 **0084** (the postponed Sommelier) needs a version above `20270108000089`.
 

@@ -33,6 +33,9 @@ function fake(me = "me", others: Record<string, string | null> = {}) {
     listed: [] as string[],
     failSet: false,
     failRemove: false,
+    /** The database has 0089: a change of photo lists the photo that is gone (its trigger), in `dbList`. */
+    db0089: false,
+    dbList: [] as string[],
   };
   const repo: Repo = {
     async getPath(id) {
@@ -41,7 +44,10 @@ function fake(me = "me", others: Record<string, string | null> = {}) {
     async setPath(id, path) {
       if (state.failSet) throw new Error("db down");
       if (id !== me) return false; // RLS: only my own profile
+      const old = state.paths.get(id) ?? null;
       state.paths.set(id, path);
+      if (state.db0089 && old && old !== path && !state.dbList.includes(old))
+        state.dbList.push(old);
       return true;
     },
     async upload(path, bytes) {
@@ -60,6 +66,17 @@ function fake(me = "me", others: Record<string, string | null> = {}) {
     },
     async listUnassigned(path) {
       state.listed.push(path);
+    },
+    async settleListed() {
+      if (!state.db0089) return false;
+      const paths = state.dbList.filter((p) => p !== state.paths.get(me));
+      try {
+        if (paths.length) await repo.remove(paths); // a file already gone is no error, as in storage
+        state.dbList = state.dbList.filter((p) => !paths.includes(p));
+      } catch {
+        // stays listed
+      }
+      return true;
     },
   };
   return { service: createAvatarService(repo, me), state };
@@ -158,5 +175,46 @@ describe("a profile photo", () => {
     const path = state.paths.get("me")!;
     await service.purge();
     expect(state.removed).toContain(path);
+  });
+});
+
+describe("a profile photo, with migration 0089 (the database lists the photo that is gone)", () => {
+  it("replacing or removing it: the server removes the listed file and crosses it off, never the one on my profile", async () => {
+    const { service, state } = fake();
+    state.db0089 = true;
+    await service.set(jpeg(512, 512));
+    const first = state.paths.get("me")!;
+    await service.set(jpeg(400, 400));
+    const second = state.paths.get("me")!;
+    expect(state.removed).toEqual([first]);
+    expect(state.dbList).toEqual([]);
+    await service.remove();
+    expect(state.removed).toEqual([first, second]);
+    expect(state.dbList).toEqual([]);
+    expect(state.listed).toEqual([]);
+  });
+
+  it("when the removal fails, the file stays on the database's list, and the next change removes it", async () => {
+    const { service, state } = fake();
+    state.db0089 = true;
+    await service.set(jpeg(512, 512));
+    const first = state.paths.get("me")!;
+    state.failRemove = true;
+    await service.set(jpeg(400, 400));
+    const second = state.paths.get("me")!;
+    expect(state.dbList).toEqual([first]);
+    expect(state.listed).toEqual([]);
+    state.failRemove = false;
+    await service.remove();
+    expect(state.removed).toEqual([first, second]);
+    expect(state.dbList).toEqual([]);
+  });
+
+  it("what an older server left listed (its file already removed) is crossed off at my next change", async () => {
+    const { service, state } = fake();
+    state.db0089 = true;
+    state.dbList = ["me/left-by-an-older-server.jpg"];
+    await service.set(jpeg(512, 512));
+    expect(state.dbList).toEqual([]);
   });
 });
