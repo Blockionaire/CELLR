@@ -80,11 +80,16 @@ test("every page of a filled household passes the accessibility rules in Maison 
   expect(await sweep(page, pagesOf(seeded))).toEqual([]);
 });
 
-test("the signed-out page and every empty state pass them too, in both themes", async ({
+test("the signed-out pages and every empty state pass them too, in both themes", async ({
   page,
 }) => {
   test.setTimeout(300_000);
-  expect(await sweep(page, [{ name: "sign-in", url: "/sign-in" }])).toEqual([]);
+  expect(
+    await sweep(page, [
+      { name: "welcome", url: "/" },
+      { name: "sign-in", url: "/sign-in" },
+    ]),
+  ).toEqual([]);
   await signIn(page, uniqueEmail("a11y-empty"));
   await onboardCreate(page, "Huis aan de gracht", "Sanne");
   expect(await sweep(page, EMPTY)).toEqual([]);

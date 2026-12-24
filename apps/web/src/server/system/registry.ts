@@ -41,7 +41,7 @@ const components = [
     status: "implemented",
     summary: "Installable Next.js app: cellar, scan, Tonight, sommelier, insights",
     responsibility:
-      "Every screen people use: pages are server components, interactive screens are client components that call /api/v1 through one fetch helper. Holds no secrets and no data access of its own. Two stores on the device, both per person and household, deleted when stale and at sign-out, and the scanner works without either. (1) An unfinished Bulk Scan batch (its readings and the photos still to be read) in the browser's IndexedDB (features/scan/session-store.ts), never sent anywhere from there; one tab at a time writes it: a Web Lock per scope where the browser has them, otherwise a lease record in the same store, and the tabs of a scope tell each other over a BroadcastChannel (features/scan/use-series.ts). A batch that is picked up again first asks the server which answers it still keeps (GET /scan-sessions/[id]/items) and which adds already went through (POST /bottles/lookup), before any photo is read or added a second time. (2) The profile queue of a finished batch in localStorage (features/scan/enrichment-store.ts): vintage ids, states and counters only. That queue is driven by the client from the completion screen (features/scan/enrichment.ts, use-enrichment.ts, bulk-profiles.tsx): every added wine is first checked for free (PATCH on the insight route, no model), and only what is still missing is written through the same paid POST the wine page uses, one at a time, a bounded number without asking and the rest only when the person asks. Since 1.44.7 every write that depends on the active household names the household the page was rendered for (x-cellr-household, lib/api.ts, bound by ui/household-of-screens.tsx from the signed-in layout; the domain's sendsHousehold rule, the same as the app's); on a 409 HOUSEHOLD_CHANGED it reads GET /me and the page again (router.refresh: what was typed stays, nothing is resent, no reload), and the scan page moves to the active household's batch in the same render (risk R-NAT-7).",
+      "Every screen people use: pages are server components, interactive screens are client components that call /api/v1 through one fetch helper. Holds no secrets and no data access of its own. Two stores on the device, both per person and household, deleted when stale and at sign-out, and the scanner works without either. (1) An unfinished Bulk Scan batch (its readings and the photos still to be read) in the browser's IndexedDB (features/scan/session-store.ts), never sent anywhere from there; one tab at a time writes it: a Web Lock per scope where the browser has them, otherwise a lease record in the same store, and the tabs of a scope tell each other over a BroadcastChannel (features/scan/use-series.ts). A batch that is picked up again first asks the server which answers it still keeps (GET /scan-sessions/[id]/items) and which adds already went through (POST /bottles/lookup), before any photo is read or added a second time. (2) The profile queue of a finished batch in localStorage (features/scan/enrichment-store.ts): vintage ids, states and counters only. That queue is driven by the client from the completion screen (features/scan/enrichment.ts, use-enrichment.ts, bulk-profiles.tsx): every added wine is first checked for free (PATCH on the insight route, no model), and only what is still missing is written through the same paid POST the wine page uses, one at a time, a bounded number without asking and the rest only when the person asks. Since 1.44.7 every write that depends on the active household names the household the page was rendered for (x-cellr-household, lib/api.ts, bound by ui/household-of-screens.tsx from the signed-in layout; the domain's sendsHousehold rule, the same as the app's); on a 409 HOUSEHOLD_CHANGED it reads GET /me and the page again (router.refresh: what was typed stays, nothing is resent, no reload), and the scan page moves to the active household's batch in the same render (risk R-NAT-7). Since 1.63.0 a visitor without a session sees a public welcome page at \"/\" (features/welcome/, app/(public)/welcome/; the proxy rewrites the request, and sends every other protected page to sign-in as before): rendered from the translations alone, without a database, a session or a cookie of its own; in the installed app it goes on to sign-in. robots.txt and the sitemap name public pages only.",
     inputs: ["Taps, photos, text", "JSON from /api/v1", "Server-rendered page data"],
     outputs: [
       "HTTP requests to /api/v1",
@@ -60,6 +60,8 @@ const components = [
       W + "app/loading.tsx",
       W + "app/not-found.tsx",
       W + "app/manifest.ts",
+      W + "app/robots.ts",
+      W + "app/sitemap.ts",
       W + "app/splash-screens.ts",
       W + "features/",
       W + "lib/api.ts",
@@ -69,11 +71,28 @@ const components = [
     // who runs CELLR, shown on the public privacy, terms and support pages (features/legal/); while the name or
     // the contact e-mail is missing those pages say they are a draft and are not indexed (the registration
     // number is optional, and left out when unset); no postal address or phone number is shown
-    env: ["DESIGN_GALLERY", "CELLR_LEGAL_NAME", "CELLR_CONTACT_EMAIL", "CELLR_LEGAL_REGISTRATION"],
+    // CELLR_SIGNUP_TEXTS only chooses what the welcome, terms and support pages say about creating an account; who may
+    // is the database's sign-up list (docs/OPEN-SIGNUP.md)
+    // the public website: its own address (canonical links, Open Graph, the sitemap) and the app's page in the App
+    // Store (no button until it is set); the switch for search engines is a gate below
+    env: [
+      "DESIGN_GALLERY",
+      "CELLR_LEGAL_NAME",
+      "CELLR_CONTACT_EMAIL",
+      "CELLR_LEGAL_REGISTRATION",
+      "CELLR_SITE_URL",
+      "CELLR_APP_STORE_URL",
+      "CELLR_SIGNUP_TEXTS",
+    ],
     // a plain link on the ratings page (the X-Wines paper's DOI); nothing is fetched from it
     hosts: ["doi.org"],
     packages: ["@tanstack/react-query", "three", "@react-three/fiber", "tesseract.js"],
     gates: [
+      {
+        name: "CELLR_PUBLIC_INDEXING",
+        kind: "env",
+        note: "Search engines may index the four public pages (welcome, privacy, terms, support) only when this is on, the site's own address is set, and the deployment is Vercel production on production's own database (lib/public-site.ts). Otherwise, and for every other path always, next.config.ts answers X-Robots-Tag: noindex. Whether it is on in production is hosted configuration, unknown here.",
+      },
       {
         name: "wine_search",
         kind: "feature",
@@ -243,11 +262,11 @@ const components = [
     name: "Request proxy",
     layer: "edge",
     status: "implemented",
-    summary: "Session refresh, sign-in redirects, admin 404, CSP nonce",
+    summary: "Session refresh, front door, sign-in redirects, admin 404, CSP nonce",
     responsibility:
-      "Runs before every page request: refreshes the Supabase session cookie (HttpOnly, and once written again with the same value for a browser whose cookies were written before they were HttpOnly), redirects signed-out visitors, answers /admin with a real 404 for non-admins and attaches a nonce-based Content-Security-Policy. A first layer, never the only check.",
+      "Runs before every page request: refreshes the Supabase session cookie (HttpOnly, and once written again with the same value for a browser whose cookies were written before they were HttpOnly), shows a signed-out visitor the welcome page at / (a rewrite to /welcome; the address stays /) and leads /welcome itself back to /, redirects signed-out visitors from every other page to sign-in, tells the root layout in which language a public page was asked for (?lang=), answers /admin with a real 404 for non-admins and attaches a nonce-based Content-Security-Policy. A first layer, never the only check.",
     inputs: ["Every page request", "Session cookie"],
-    outputs: ["Refreshed cookies", "CSP header", "Redirect or 404"],
+    outputs: ["Refreshed cookies", "CSP header", "Welcome page at /", "Redirect or 404"],
     sources: [W + "proxy.ts", W + "lib/csp.ts", W + "lib/routes.ts"],
   },
   {
@@ -505,6 +524,22 @@ const components = [
     ],
     outputs: ["Session cookies", "Native session in the body (PIN)", "Ended native session"],
     risks: [
+      {
+        id: "R-AUTH-1",
+        severity: "medium",
+        title:
+          "Open sign-up: anyone can have sign-in codes sent, at Supabase Auth directly or through CELLR",
+        detail:
+          "Applies from the day the sign-up list is emptied; until then an unknown address is refused before an e-mail is sent. Supabase Auth can be called directly with the public key (the native app does), past any firewall rule or count on CELLR's own routes: a script can then use up the project's e-mails of the hour, so that nobody can sign in with a code, and send mail to strangers. Only Supabase's own limits hold there, and CAPTCHA, which is advised before or on the day and is not built (web, native app, PIN step-up codes). On CELLR's own routes, POST /api/v1/auth/otp/request and /otp/verify count nothing themselves, unlike the PIN (migration 0083). Supabase Auth limits codes per address (minimum interval), per caller address and per project (e-mails an hour), but a browser's request reaches it from the web server's address, so the per-caller limit is shared by everybody who signs in on the web, and one script can use it, or the hour's e-mails, up. The native app calls Supabase Auth itself and has the caller's own address. The settings that day, CAPTCHA with its size, and the fix for the own routes (a per-source budget in the database, or forwarding the caller's address): docs/OPEN-SIGNUP.md.",
+      },
+      {
+        id: "R-AUTH-2",
+        severity: "medium",
+        title:
+          "Open sign-up: accounts that never finish are kept, and one person can use up the AI budget",
+        detail:
+          "Asking for a code creates the auth user and its profile before the code is typed (shouldCreateUser), and no job removes one that was never confirmed. AI is limited per person per hour in calls and for everybody together in money per day and month; there is no money limit per person, so a few accounts can spend the day's budget, after which everybody gets the no-AI path until the next UTC day. Both, with their size: docs/OPEN-SIGNUP.md.",
+      },
       {
         id: "R-NAT-9",
         severity: "low",
@@ -1250,7 +1285,7 @@ const components = [
     status: "implemented",
     summary: "Design system, app shell, translations, small pure helpers",
     responsibility:
-      "Plumbing every screen shares: the design tokens (globals.css, and design-system-2.css: the additive tokens of Design System 2.0; root.css is the sheet every route loads: globals.css without the classes only the screen prototypes use), UI primitives, a chart kit drawn in SVG and HTML (ui/charts, no chart library) and the app shell, theming, translations (next-intl; i18n/client-messages.ts decides which of them go to the browser: the frame's in the root layout, what Home and the page of a wine use in the layout of the signed-in app, and a page's own list on top), and small helpers and switch readers without data access of their own. Imports into it need no edge; it holds no routes, tables or jobs.",
+      "Plumbing every screen shares: the design tokens (globals.css, and design-system-2.css: the additive tokens of Design System 2.0; root.css is the sheet every route loads: globals.css without the classes only the screen prototypes use), UI primitives, a chart kit drawn in SVG and HTML (ui/charts, no chart library) and the app shell, theming, translations (next-intl; i18n/client-messages.ts decides which of them go to the browser: the frame's in the root layout, what Home and the page of a wine use in the layout of the signed-in app, and a page's own list on top; i18n/page-language.ts and document-language.tsx keep <html lang> on a public page the language it was asked for in), and small helpers and switch readers without data access of their own. Imports into it need no edge; it holds no routes, tables or jobs.",
     inputs: ["Props", "Messages", "Public configuration"],
     outputs: ["Rendered UI", "Formatted values"],
     sources: [
@@ -1934,7 +1969,7 @@ const components = [
         severity: "low",
         title: "Anyone can learn whether an address is on the guest list",
         detail:
-          "POST /api/v1/auth/otp/request answers SIGNUP_CLOSED for an address that is neither on the list nor registered, before Supabase Auth is called, so no budget applies: CELLR has no rate limit for anonymous callers, and a caller outside a browser sets the Origin header the origin check wants. Once the publishable key is distributed (contract §1.1), Supabase Auth itself answers a refused address's code request with a server error, within its own per-IP limits; the native client turns that answer into 'not on the list yet' (contract S5). The owner accepted that this message reveals list membership. A dedicated, silent pre-check route was specified, not built: it would need a budget for anonymous callers first.",
+          "POST /api/v1/auth/otp/request answers SIGNUP_CLOSED for an address that is neither on the list nor registered, before Supabase Auth is called, so no budget applies: CELLR has no rate limit for anonymous callers, and a caller outside a browser sets the Origin header the origin check wants. Once the publishable key is distributed (contract §1.1), Supabase Auth itself answers a refused address's code request with a server error, within its own per-IP limits; the native client turns that answer into 'not on the list yet' (contract S5). The owner accepted that this message reveals list membership. A dedicated, silent pre-check route was specified, not built: it would need a budget for anonymous callers first. The list stops telling anything once it is empty (open sign-up).",
       },
       {
         id: "R-NAT-3",
@@ -4095,7 +4130,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.61.3",
+  version: "1.64.4",
   reviewedOn: "2026-12-24",
   repository: "Blockionaire/CELLR",
   components,

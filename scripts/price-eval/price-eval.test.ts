@@ -226,16 +226,15 @@ describe("the wines and the checks", () => {
     expect(text).toContain("with #353 too, a price or labelled other vintages: 29 of 30 (97%)");
     expect(text).toContain("by hand: 1 of 2");
 
-    const ten = (eur: number) =>
-      Object.fromEntries(WINES.slice(10, 20).map((w) => [w.id, byHand(eur)]));
+    const ten = (eur: number, count = 10) =>
+      Object.fromEntries(WINES.slice(10, 10 + count).map((w) => [w.id, byHand(eur)]));
     const good = verdict(saved, ten(11), []);
     expect(good).toContain("**#352 alone: PASS**");
     expect(good).toContain("**With #353 too: PASS**");
     expect(verdict(saved, ten(50), [])).toContain("**#352 alone: FAIL**");
     expect(verdict(saved, ten(11), ["https://shop.example/a"])).toContain("**#352 alone: FAIL**");
     // too few prices by hand, and nobody looked at the pages: said, not passed over
-    const { [WINES[10]!.id]: _, ...nine } = ten(11);
-    expect(verdict(saved, nine, null)).toContain(
+    expect(verdict(saved, ten(11, 9), null)).toContain(
       "**#352 alone: PASS on what could be judged (not enough to judge, not looked at yet)**",
     );
     // failed and unasked wines count as nothing found: 22 of 30 is less than 75%

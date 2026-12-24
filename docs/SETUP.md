@@ -156,6 +156,9 @@ delete from private.allowed_signups where entry = 'tom@example.com';
 are never locked out by changes to the list. Someone not on the list sees: _"CELLR is invite-only for now,
 and this email isn't on the list yet."_ (no email is sent to them).
 
+Do not empty the list to "try it": opening sign-up for everybody has its own runbook, with what to set and check
+first and how to go back: [OPEN-SIGNUP.md](OPEN-SIGNUP.md).
+
 ## 5. Deploy on Vercel
 
 The free **Hobby** plan is meant for personal, non-commercial use, which fits a friends-and-family project.
@@ -323,6 +326,12 @@ While the name or the e-mail address is missing, the pages carry a "Draft" notic
 them. The registration number is left out while it is not set. Only the name and the contact e-mail are shown
 publicly: no postal address and no phone number on the website (the owner's decision, 2026-12-23).
 The texts are in `apps/web/messages/{en,nl}.json` (`legal`); they have not been reviewed by a lawyer.
+
+### The public website and search engines
+
+A visitor who is not signed in sees a welcome page at `/`. The whole site asks search engines not to index it until you
+open the public pages. The three variables, how to switch it on, how to check and how to go back:
+[PUBLIC-WEBSITE.md](PUBLIC-WEBSITE.md).
 
 ### Bringing your old Wijnkelder cellar over
 

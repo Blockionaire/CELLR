@@ -341,7 +341,8 @@ describe("what a bottle is worth", () => {
 
   it("no completed search, or none that reported a page: a failure, booked as one, not a wine without a price", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    for (const searched of [{}, { consulted: [] }]) {
+    const none: Array<{ consulted?: string[] }> = [{}, { consulted: [] }];
+    for (const searched of none) {
       const s = setup({}, { ok: true, value: found, usage, ...searched });
       await expect(s.service.valuate("v1")).rejects.toMatchObject({ code: "AI_UNAVAILABLE" });
       expect(s.recorded).toEqual(["invalid_output"]);
