@@ -93,7 +93,7 @@ so 160 are stored.)
 
 ## 3. Configure sign-in (email code)
 
-CELLR signs people in with a **6-digit code typed into the app**, not a magic link. (On iPhone a link tapped in
+CELLR signs people in with a **code typed into the app** (6 digits), not a magic link. (On iPhone a link tapped in
 Mail opens Safari instead of the installed app, so the session lands in the wrong place.)
 
 **Order matters: Supabase only lets you edit the email templates after custom SMTP is switched on.**
@@ -131,6 +131,22 @@ Mail opens Safari instead of the installed app, so the session lands in the wron
 4. _Authentication → Rate Limits_: raise **emails per hour** (e.g. 30).
 5. _Authentication → URL Configuration_: set **Site URL** to your Vercel URL (step 5). Codes don't use it,
    but Supabase requires one.
+
+**Changing the length of the code later.** The web, the server and the iPhone app accept 6 to 8 digits
+(`SIGN_IN_CODE` in `packages/domain/src/auth.ts`, the one place that says so). In this order, and only with the
+owner's yes:
+
+1. **Every version of the app in use accepts it.** A version from before this was built takes six digits only: with
+   a longer code its people could then sign in with their PIN only.
+2. **The web first.** Set `SIGN_IN_CODE.sent` and `otp_length` under `[auth.email]` in `supabase/config.toml` to the new
+   number (a test keeps the two equal), and deploy. The web's form then sends a code by itself only at that length, and
+   a 6-digit code still works with the button.
+3. **Then Supabase**, staging before production: _Authentication → Sign In / Providers → Email → Email OTP length_. Try
+   a code on the web and in the app, for a new and an existing account, and setting a PIN.
+
+Going back is the other way round: Supabase first, then the web. If Supabase is changed first by mistake, nobody is
+locked out: the web tries a typed code once too early and says it is wrong, but takes the whole code after that.
+Do not choose more than 8: that needs `SIGN_IN_CODE.max`, and an app that knows it, first.
 
 ## 4. Private beta: who may create an account
 
@@ -208,7 +224,7 @@ The free **Hobby** plan is meant for personal, non-commercial use, which fits a 
 
 ## 6. First run — and installing it on your phone
 
-1. Open the deployed URL → enter your email → type the 6-digit code.
+1. Open the deployed URL → enter your email → type the code from the e-mail.
 2. Create your household, enter your name. You land on Home.
 3. _Profile → Invite someone_ → send the code to a second person → they sign in, choose **Join with a code**.
 4. **iPhone:** Safari → Share → **Add to Home Screen**. Open it from the icon: it runs full-screen.
