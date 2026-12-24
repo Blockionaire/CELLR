@@ -1,0 +1,250 @@
+import { formatVintage, placeLine, type CellarItem } from "@cellr/domain";
+import { memo } from "react";
+import { Pressable, View } from "react-native";
+import { useTranslations } from "use-intl";
+import { Icon } from "../../ui/icon";
+import { Eyebrow, Text } from "../../ui/text";
+import { makeStyles } from "../../ui/theme";
+import { radii, shadows, space } from "../../ui/tokens";
+import type { PictureToken } from "./image-source";
+import { placeLineOf } from "./list";
+import { PhaseLabel } from "./parts";
+import { WinePicture } from "./picture";
+
+/**
+ * One wine of the cellar, in the web's two ways (apps/web/src/features/cellar/wine-card.tsx): a card of the grid, its
+ * picture on the wine stage with how many and its rating on it, and under it who made it, the name in full, the year
+ * and where it is from, how ready it is and where it lies; or a compact row with the same words. Either is one button
+ * for VoiceOver that says all of it, and opens the wine's page. The heart only shows a favourite: it is set on the
+ * wine's page, as before.
+ */
+
+interface WineProps {
+  item: CellarItem;
+  locale: string;
+  base: string;
+  accessToken: PictureToken | null;
+  onOpen: (vintageId: string) => void;
+}
+
+/** "Wine fridge", "Wine fridge +1" or "No place yet": one short line, as the web's card. */
+function usePlaces(item: CellarItem): string {
+  const t = useTranslations("cellar");
+  const { first, more } = placeLineOf(item);
+  return `${first ?? t("noPlace")}${more > 0 ? ` +${more}` : ""}`;
+}
+
+/** Everything a card or row shows, in one sentence for VoiceOver. */
+function useWineLabel(item: CellarItem, from: string | null, lies: string): string {
+  const t = useTranslations("cellar");
+  const tDrink = useTranslations("drink");
+  const tCellar = useTranslations("mobile.cellar");
+  const tTasting = useTranslations("tasting");
+  return [
+    `${item.wineName} ${formatVintage(item.year)}`,
+    item.producer,
+    from,
+    t("bottlesLabel", { count: item.count }),
+    lies,
+    item.drink.phase === "unknown" ? null : tDrink(`phase.${item.drink.phase}`),
+    item.rating ? tTasting("rated", { stars: item.rating.average }) : null,
+    item.favorite ? tCellar("favoriteMark") : null,
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
+
+/** The grid's card. `width` is the column's width in points; the picture is 4:5 of it, as on the web. */
+export const WineCard = memo(function WineCard({
+  item,
+  locale,
+  base,
+  accessToken,
+  onOpen,
+  width,
+}: WineProps & { width: number }) {
+  const styles = useStyles();
+  const lies = usePlaces(item);
+  const from = item.region ?? placeLine(null, item.countryCode, locale);
+  const label = useWineLabel(item, from, lies);
+  const year = formatVintage(item.year);
+  const height = (width * 5) / 4;
+  return (
+    <Pressable
+      accessibilityLabel={label}
+      accessibilityRole="button"
+      onPress={() => onOpen(item.vintageId)}
+      style={({ pressed }) => [styles.card, { width }, pressed ? styles.cardPressed : null]}
+    >
+      <View style={styles.lift}>
+        <WinePicture
+          accessToken={accessToken}
+          base={base}
+          bottle={Math.round(height * 0.8)}
+          size="thumb"
+          stage="wine"
+          style={[styles.picture, { width, height }]}
+          wine={item}
+        />
+        <View style={styles.badges}>
+          <View style={styles.badge}>
+            <Text variant="caption" weight="semibold">
+              ×{item.count}
+            </Text>
+          </View>
+          {item.rating ? (
+            <View style={[styles.badge, styles.rating]}>
+              <Icon color="accentFg" name="star.fill" size={12} />
+              <Text variant="caption" weight="medium">
+                {item.rating.average}
+              </Text>
+            </View>
+          ) : null}
+        </View>
+        {item.favorite ? (
+          <View style={styles.heart}>
+            <Icon name="heart.fill" size={16} />
+          </View>
+        ) : null}
+      </View>
+      <View style={styles.words}>
+        <Eyebrow numberOfLines={2}>{item.producer}</Eyebrow>
+        <Text numberOfLines={3} serif variant="title">
+          {item.wineName}
+        </Text>
+        <Text style={styles.year} tone="ink2" variant="small">
+          {from ? `${year} · ${from}` : year}
+        </Text>
+        <View style={styles.phase}>
+          <PhaseLabel phase={item.drink.phase} />
+        </View>
+        <Text numberOfLines={1} style={styles.year} tone="ink3" variant="caption">
+          {lies}
+        </Text>
+      </View>
+    </Pressable>
+  );
+});
+
+/** The list's row: the picture on the wine stage, the same words, and the heart and how many at the end. */
+export const WineRow = memo(function WineRow({
+  item,
+  locale,
+  base,
+  accessToken,
+  onOpen,
+}: WineProps) {
+  const styles = useStyles();
+  const lies = usePlaces(item);
+  const from = placeLine(item.region, item.countryCode, locale);
+  const label = useWineLabel(item, from, lies);
+  const year = formatVintage(item.year);
+  return (
+    <Pressable
+      accessibilityLabel={label}
+      accessibilityRole="button"
+      onPress={() => onOpen(item.vintageId)}
+      style={({ pressed }) => [styles.row, pressed ? styles.rowPressed : null]}
+    >
+      <WinePicture
+        accessToken={accessToken}
+        base={base}
+        bottle={80}
+        size="thumb"
+        stage="wine"
+        style={styles.thumb}
+        wine={item}
+      />
+      <View style={styles.rowText}>
+        <Eyebrow numberOfLines={1}>{item.producer}</Eyebrow>
+        <Text numberOfLines={2} serif variant="title">
+          {item.wineName}
+        </Text>
+        <Text numberOfLines={1} tone="ink2" variant="small">
+          {from ? `${year} · ${from}` : year}
+          {item.rating ? `  ★ ${item.rating.average}` : ""}
+        </Text>
+        <View style={styles.rowMeta}>
+          <Text numberOfLines={1} tone="ink3" variant="caption">
+            {lies}
+          </Text>
+          <PhaseLabel phase={item.drink.phase} />
+        </View>
+      </View>
+      <View style={styles.rowEnd}>
+        {item.favorite ? <Icon name="heart.fill" size={16} /> : null}
+        <View style={styles.badge}>
+          <Text variant="caption" weight="semibold">
+            ×{item.count}
+          </Text>
+        </View>
+      </View>
+    </Pressable>
+  );
+});
+
+const useStyles = makeStyles(({ colors, scheme }) => ({
+  card: { gap: space.md, paddingBottom: space.lg },
+  cardPressed: { transform: [{ scale: 0.97 }] },
+  // the web's shadow-raised: a lift on paper, none on noir
+  lift: { borderRadius: 20, boxShadow: scheme === "dark" ? undefined : shadows.raised },
+  picture: {
+    borderRadius: 20,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    borderColor: colors.hairline,
+  },
+  badges: {
+    position: "absolute",
+    left: 10,
+    bottom: 10,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  badge: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: radii.pill,
+    backgroundColor: colors.surface,
+    boxShadow: scheme === "dark" ? undefined : shadows.raised,
+  },
+  rating: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 8 },
+  heart: {
+    position: "absolute",
+    top: 8,
+    right: 8,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.surface,
+    opacity: 0.92,
+  },
+  // the web's mt-0.5, mt-1, mt-1.5 and mt-1 between the lines
+  words: { gap: space.xxs, paddingHorizontal: 2 },
+  year: { marginTop: space.xxs },
+  phase: { marginTop: space.xs },
+  row: {
+    minHeight: 88,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.lg,
+    paddingVertical: space.md,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.hairline,
+  },
+  rowPressed: { opacity: 0.7 },
+  thumb: {
+    width: 72,
+    height: 96,
+    borderRadius: 14,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    borderColor: colors.hairline,
+  },
+  rowText: { flex: 1, gap: space.xxs },
+  rowMeta: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.md },
+  rowEnd: { alignItems: "flex-end", gap: space.sm },
+}));

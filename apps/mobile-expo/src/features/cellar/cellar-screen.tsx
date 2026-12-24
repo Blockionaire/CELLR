@@ -1,21 +1,22 @@
-import type { PictureToken } from "./image-source";
-import {
-  countryName,
-  facetsOf,
-  formatVintage,
-  NO_FILTERS,
-  placeLine,
-  type CellarItem,
-} from "@cellr/domain";
+import { countryName, facetsOf, NO_FILTERS, type CellarItem } from "@cellr/domain";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
-import { memo, useCallback, useDeferredValue, useMemo, useState } from "react";
-import { FlatList, Pressable, RefreshControl, ScrollView, TextInput, View } from "react-native";
+import { useCallback, useDeferredValue, useMemo, useState } from "react";
+import {
+  FlatList,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  TextInput,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocale, useTranslations } from "use-intl";
 import { fetchCellar } from "../../api/cellar";
 import { cellarKey } from "../../api/keys";
 import { Button } from "../../ui/button";
+import { Segmented } from "../../ui/choice";
 import { Icon } from "../../ui/icon";
 import { Loading } from "../../ui/loading";
 import { Eyebrow, Text } from "../../ui/text";
@@ -27,7 +28,6 @@ import {
   activeChoices,
   filterChips,
   isNarrowed,
-  placeLineOf,
   searchIndex,
   START,
   toggle,
@@ -40,8 +40,13 @@ import { tintOf } from "../../ui/bottle";
 import { Chip } from "../../ui/chip";
 import { EmptyState } from "../../ui/empty-state";
 import { LoadFailed, StaleNote } from "../../ui/states";
-import { PhaseLabel, useErrorText } from "./parts";
-import { WinePicture } from "./picture";
+import { useErrorText } from "./parts";
+import { WineCard, WineRow } from "./wine-card";
+
+type CellarView = "grid" | "list";
+
+/** From this text size on, one card a row: two columns would leave each name a word a line. */
+const ONE_COLUMN_SCALE = 1.4;
 
 /**
  * THE CELLAR (WP4): `GET /api/v1/cellar` for the active household, searched, filtered and sorted on the phone with
@@ -76,6 +81,13 @@ function CellarList({ context }: { context: CellarContext }) {
 
   const [choice, setChoice] = useState<ListChoice>(START);
   const [sheet, setSheet] = useState(false);
+  // The web's first view, the grid; the list for those who like to see more at once. Kept while the tab lives.
+  const [view, setView] = useState<CellarView>("grid");
+  const { width: screenWidth, fontScale } = useWindowDimensions();
+  const columns = fontScale >= ONE_COLUMN_SCALE ? 1 : 2;
+  const cardWidth = Math.floor(
+    (screenWidth - spacing.gutter * 2 - space.lg * (columns - 1)) / columns,
+  );
   const [pulling, setPulling] = useState(false);
   // Typing stays quick with hundreds of wines: the list follows the field a moment later when it must.
   const query = useDeferredValue(choice.query);
@@ -228,6 +240,18 @@ function CellarList({ context }: { context: CellarContext }) {
         </Pressable>
       </View>
 
+      <View style={styles.viewRow}>
+        <Segmented
+          label={t("viewLabel")}
+          onChange={setView}
+          options={[
+            { value: "grid", label: t("viewGrid") },
+            { value: "list", label: t("viewList") },
+          ]}
+          value={view}
+        />
+      </View>
+
       {typeFacets.length > 1 ? (
         <ScrollView
           accessibilityLabel={tFilters("type")}
@@ -284,11 +308,15 @@ function CellarList({ context }: { context: CellarContext }) {
       ) : null}
 
       <FlatList
+        columnWrapperStyle={view === "grid" && columns > 1 ? styles.columns : undefined}
         contentContainerStyle={styles.list}
         data={items}
         initialNumToRender={12}
         keyboardDismissMode="on-drag"
         keyExtractor={(item) => item.vintageId}
+        // A FlatList cannot change its columns in place: a new layout is a new list.
+        key={view === "grid" ? `grid-${columns}` : "list"}
+        numColumns={view === "grid" ? columns : 1}
         ListEmptyComponent={
           isNarrowed(choice) ? (
             <EmptyState
@@ -308,15 +336,26 @@ function CellarList({ context }: { context: CellarContext }) {
         maxToRenderPerBatch={10}
         refreshControl={refreshControl}
         removeClippedSubviews
-        renderItem={({ item }) => (
-          <Row
-            accessToken={accessToken}
-            base={runtime.config.apiBaseUrl}
-            item={item}
-            locale={locale}
-            onOpen={openWine}
-          />
-        )}
+        renderItem={({ item }) =>
+          view === "grid" ? (
+            <WineCard
+              accessToken={accessToken}
+              base={runtime.config.apiBaseUrl}
+              item={item}
+              locale={locale}
+              onOpen={openWine}
+              width={cardWidth}
+            />
+          ) : (
+            <WineRow
+              accessToken={accessToken}
+              base={runtime.config.apiBaseUrl}
+              item={item}
+              locale={locale}
+              onOpen={openWine}
+            />
+          )
+        }
         windowSize={7}
       />
 
@@ -331,88 +370,6 @@ function CellarList({ context }: { context: CellarContext }) {
     </SafeAreaView>
   );
 }
-
-/** One wine of the list: its picture, who made it, its name and year, where it is from and lies, and how many. */
-const Row = memo(function Row({
-  item,
-  locale,
-  base,
-  accessToken,
-  onOpen,
-}: {
-  item: CellarItem;
-  locale: string;
-  base: string;
-  accessToken: PictureToken | null;
-  onOpen: (vintageId: string) => void;
-}) {
-  const styles = useStyles();
-  const t = useTranslations("cellar");
-  const tDrink = useTranslations("drink");
-  const tCellar = useTranslations("mobile.cellar");
-  const tTasting = useTranslations("tasting");
-  const from = placeLine(item.region, item.countryCode, locale);
-  const { first, more } = placeLineOf(item);
-  const lies = `${first ?? t("noPlace")}${more > 0 ? ` +${more}` : ""}`;
-  const year = formatVintage(item.year);
-  const label = [
-    `${item.wineName} ${year}`,
-    item.producer,
-    from,
-    t("bottlesLabel", { count: item.count }),
-    lies,
-    item.drink.phase === "unknown" ? null : tDrink(`phase.${item.drink.phase}`),
-    item.rating ? tTasting("rated", { stars: item.rating.average }) : null,
-    item.favorite ? tCellar("favoriteMark") : null,
-  ]
-    .filter(Boolean)
-    .join(", ");
-  return (
-    <Pressable
-      accessibilityLabel={label}
-      accessibilityRole="button"
-      onPress={() => onOpen(item.vintageId)}
-      style={({ pressed }) => [styles.row, pressed ? styles.rowPressed : null]}
-    >
-      <WinePicture
-        accessToken={accessToken}
-        base={base}
-        size="thumb"
-        style={styles.thumb}
-        wine={item}
-      />
-      <View style={styles.rowText}>
-        <Eyebrow numberOfLines={1}>{item.producer}</Eyebrow>
-        <Text numberOfLines={2} variant="title" serif>
-          {item.wineName}
-        </Text>
-        <Text numberOfLines={1} tone="ink2" variant="small">
-          {from ? `${year} · ${from}` : year}
-        </Text>
-        <View style={styles.rowMeta}>
-          <Text numberOfLines={1} tone="ink3" variant="caption">
-            {lies}
-          </Text>
-          <PhaseLabel phase={item.drink.phase} />
-        </View>
-      </View>
-      <View style={styles.rowEnd}>
-        {item.favorite ? <Icon name="heart.fill" size={16} /> : null}
-        <Text tone="accent" variant="title" weight="semibold">
-          ×{item.count}
-        </Text>
-        {item.rating ? (
-          <View style={styles.rating}>
-            <Icon name="star.fill" size={12} />
-            <Text tone="ink2" variant="caption">
-              {item.rating.average}
-            </Text>
-          </View>
-        ) : null}
-      </View>
-    </Pressable>
-  );
-});
 
 const useStyles = makeStyles(({ colors }) => ({
   screen: { flex: 1, backgroundColor: colors.canvas },
@@ -485,20 +442,12 @@ const useStyles = makeStyles(({ colors }) => ({
     paddingTop: space.sm,
   },
   stale: { paddingHorizontal: spacing.gutter, paddingTop: space.sm },
-  list: { flexGrow: 1, paddingHorizontal: spacing.gutter, paddingBottom: space.xl },
-  row: {
-    minHeight: MIN_TOUCH + 44,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: space.md,
-    paddingVertical: space.md,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.hairline,
+  viewRow: { paddingHorizontal: spacing.gutter, paddingBottom: space.sm },
+  columns: { gap: space.lg },
+  list: {
+    flexGrow: 1,
+    paddingHorizontal: spacing.gutter,
+    paddingTop: space.sm,
+    paddingBottom: space.xl,
   },
-  rowPressed: { opacity: 0.7 },
-  thumb: { width: 56, height: 74 },
-  rowText: { flex: 1, gap: space.xxs },
-  rowMeta: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.md },
-  rowEnd: { alignItems: "flex-end", gap: space.xs },
-  rating: { flexDirection: "row", alignItems: "center", gap: 2 },
 }));
