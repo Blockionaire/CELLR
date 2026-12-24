@@ -3,12 +3,11 @@ import { Segmented } from "../../ui/choice";
 import type { Translate } from "./copy";
 import { useScreenReader } from "./hooks";
 
-export type PlaceView = "map" | "list" | "3d";
+export type PlaceView = "map" | "list";
 
 /**
- * Map, list or 3D. The list is the default while VoiceOver is on (a grid of dots reads one spot at a time); the person
- * can switch any way. The choice lives as long as the screen. 3D is never the default: it is the one to look at, the
- * map and the list are the ones to read.
+ * Map or list. The list is the default while VoiceOver is on (a grid of dots reads one spot at a time); the person
+ * can switch either way. The choice lives as long as the screen.
  */
 export function usePlaceView(): [PlaceView, (view: PlaceView) => void] {
   const screenReader = useScreenReader();
@@ -17,7 +16,7 @@ export function usePlaceView(): [PlaceView, (view: PlaceView) => void] {
 }
 
 /**
- * Map, list or 3D, with the same segmented switch as the cellar's Grid/List (ui/choice.tsx): one kind of view switch
+ * Map or list, with the same segmented switch as the cellar's Grid/List (ui/choice.tsx): one kind of view switch
  * in the app, a radio group for VoiceOver.
  */
 export function ViewToggle({
@@ -36,7 +35,6 @@ export function ViewToggle({
       options={[
         { value: "map", label: t("mobile.places.view.map") },
         { value: "list", label: t("mobile.places.view.list") },
-        { value: "3d", label: t("cellar.view3d") },
       ]}
       value={value}
     />

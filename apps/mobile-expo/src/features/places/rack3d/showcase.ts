@@ -60,15 +60,16 @@ export const turnedBy = (from: number, dx: number, width: number): number =>
 
 /** The spin a flick leaves behind, from the finger's speed in points a second (none under Reduce Motion). */
 export const flickSpin = (vx: number, width: number, reduced: boolean): number =>
-  reduced
-    ? 0
-    : Math.max(-TURN_MAX, Math.min(TURN_MAX, (vx / Math.max(1, width)) * TURN_PER_WIDTH));
+  reduced ? 0 : Math.max(-TURN_MAX, Math.min(TURN_MAX, (vx / Math.max(1, width)) * TURN_PER_WIDTH));
 
 /**
  * The showcase `dt` seconds on: further out or home, and turning on while it spins. Null once it is home: the bottle
  * lies in its spot again and is drawn with the others. `moving`: whether another frame is needed.
  */
-export function stepShowcase(s: Showcase, dt: number): { showcase: Showcase | null; moving: boolean } {
+export function stepShowcase(
+  s: Showcase,
+  dt: number,
+): { showcase: Showcase | null; moving: boolean } {
   const seconds = s.heading === "out" ? SHOWCASE_SECONDS.out : SHOWCASE_SECONDS.home;
   const target = s.heading === "out" ? 1 : 0;
   const delta = dt / seconds;
@@ -124,7 +125,11 @@ export function displayOf(
     eye[2] + forward[2] * depth + up[2] * y * halfH,
   ];
   const scale = ((tall / h) * 2 * halfH) / BOTTLE_LENGTH;
-  return { at, scale, screen: { x: w / 2, y: (top + bottom) / 2, width: tall * SLENDER, height: tall } };
+  return {
+    at,
+    scale,
+    screen: { x: w / 2, y: (top + bottom) / 2, width: tall * SLENDER, height: tall },
+  };
 }
 
 export interface Pose {

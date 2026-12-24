@@ -12,7 +12,7 @@ import {
   type VintageInsightView,
 } from "@cellr/domain";
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
-import { Stack, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
+import { Stack, useNavigation, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import {
   AccessibilityInfo,
@@ -313,16 +313,6 @@ function Loaded({
     takeOut.start(detail.bottles, undo.state);
     setSheet("open");
   };
-  // Come from a place's 3D view with "Open" (`open`: that bottle): the Open sheet is up for it, once.
-  const { open: openFor } = useLocalSearchParams<{ open?: string }>();
-  const [openFirst, setOpenFirst] = useState<string | null>(null);
-  useEffect(() => {
-    if (typeof openFor !== "string" || !detail.bottles.some((b) => b.id === openFor)) return;
-    router.setParams({ open: undefined });
-    setOpenFirst(openFor);
-    showOpen();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, for the bottle that was asked for
-  }, [openFor]);
 
   // A favourite is shown as asked at once; the server's answer (or a failure) settles it.
   const favorite = useWrite<{ wineId: string; favorite: boolean }>();
@@ -903,7 +893,6 @@ function Loaded({
       {sheet === "open" ? (
         <OpenSheet
           detail={detail}
-          initial={openFirst}
           onClose={closeOpen}
           onOpened={onOpened}
           onTaken={onTaken}

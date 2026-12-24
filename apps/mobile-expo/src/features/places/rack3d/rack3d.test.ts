@@ -7,6 +7,7 @@ import {
   hitBox,
   limitsFor,
   MAX_AZIMUTH,
+  moveBy,
   pickBottle,
   project,
   rayThrough,
@@ -41,7 +42,12 @@ import {
 } from "./showcase";
 import { advance, easeOut, orbitAt, tween } from "./tween";
 
-const bottle = (id: string, row: number | null, col: number | null, over: Partial<PlacedBottle> = {}) =>
+const bottle = (
+  id: string,
+  row: number | null,
+  col: number | null,
+  over: Partial<PlacedBottle> = {},
+) =>
   ({
     bottleId: id,
     vintageId: `v-${id}`,
@@ -79,12 +85,16 @@ const KINDS: StorageKind[] = ["rack", "cabinet", "shelving", "fridge", "wall", "
 
 const overlaps = (a: Board, box: { min: number[]; max: number[] }) =>
   [0, 1, 2].every(
-    (i) => a.at[i]! - a.size[i]! / 2 < box.max[i]! - 1e-9 && a.at[i]! + a.size[i]! / 2 > box.min[i]! + 1e-9,
+    (i) =>
+      a.at[i]! - a.size[i]! / 2 < box.max[i]! - 1e-9 &&
+      a.at[i]! + a.size[i]! / 2 > box.min[i]! + 1e-9,
   );
 
 describe("a place as a 3D scene", () => {
   it("puts every bottle in its own spot, where the web's 3D view puts it", () => {
-    const scene = rackScene(unit({ bottles: [bottle("a", 1, 1), bottle("b", 3, 4, { type: "sparkling" })] }));
+    const scene = rackScene(
+      unit({ bottles: [bottle("a", 1, 1), bottle("b", 3, 4, { type: "sparkling" })] }),
+    );
     expect(scene.bottles.map((b) => [b.bottleId, b.at])).toEqual([
       ["a", rack3d.slotPosition(1, 1, 3, 4)],
       ["b", rack3d.slotPosition(3, 4, 3, 4)],
@@ -170,14 +180,17 @@ describe("a place as a 3D scene", () => {
 });
 
 describe("the camera", () => {
-  const scene = rackScene(unit({ rows: 3, cols: 4, bottles: [bottle("a", 1, 1), bottle("b", 2, 3)] }));
+  const scene = rackScene(
+    unit({ rows: 3, cols: 4, bottles: [bottle("a", 1, 1), bottle("b", 2, 3)] }),
+  );
   const limits = limitsFor(scene, 0.75);
   const start = startOrbit(limits.fit);
 
   it("starts where the whole front is in view", () => {
-    const corners: Array<[number, number, number]> = [];
+    const corners: [number, number, number][] = [];
     for (const x of [scene.bounds.min[0], scene.bounds.max[0]])
-      for (const y of [scene.bounds.min[1], scene.bounds.max[1]]) corners.push([x, y, rack3d.RACK_DEPTH / 2]);
+      for (const y of [scene.bounds.min[1], scene.bounds.max[1]])
+        corners.push([x, y, rack3d.RACK_DEPTH / 2]);
     for (const c of corners) {
       const p = project(start, c, 300, 400)!;
       expect(p.x).toBeGreaterThanOrEqual(0);
@@ -188,7 +201,7 @@ describe("the camera", () => {
   });
 
   it("looks at the middle of the front from straight ahead when not turned", () => {
-    const front: Orbit = { azimuth: 0, elevation: 0, distance: 10 };
+    const front: Orbit = { azimuth: 0, elevation: 0, distance: 10, target: [0, 0, 0] };
     expect(eyeOf(front)).toEqual([0, 0, 10]);
     expect(project(front, [0, 0, 0], 300, 400)).toEqual({ x: 150, y: 200 });
   });
@@ -209,6 +222,22 @@ describe("the camera", () => {
     expect(zoom(start, 100, limits).distance).toBe(limits.near);
     expect(zoom(start, 0.01, limits).distance).toBe(limits.far);
     expect(limits.near).toBeLessThanOrEqual(limits.fit);
+  });
+
+  it("moves with two fingers, as far as the place goes", () => {
+    const before = project(start, [0, 0, 0], 300, 400)!;
+    const moved = moveBy(start, 60, -40, 400, limits);
+    const after = project(moved, [0, 0, 0], 300, 400)!;
+    expect(after.x - before.x).toBeCloseTo(60, 0);
+    expect(after.y - before.y).toBeCloseTo(-40, 0);
+    expect(moveBy(start, -1e6, 0, 400, limits).target[0]).toBe(limits.reach.x);
+    expect(moveBy(start, 0, -1e6, 400, limits).target[1]).toBe(-limits.reach.y);
+  });
+
+  it("can be tipped up to look down onto the place", () => {
+    const above = turn(start, 0, 4000, 300, 400, limits);
+    expect(above.elevation).toBeGreaterThan(1);
+    expect(eyeOf(above)[1]).toBeGreaterThan(above.distance * 0.85);
   });
 
   it("keeps a flick turning for a moment and then stops", () => {
@@ -362,7 +391,11 @@ describe("the camera swinging in", () => {
   });
 
   it("swing the camera in and finish exactly where it should be", () => {
-    let t = tween<Orbit>({ azimuth: 0, elevation: 0, distance: 12 }, { azimuth: 0.22, elevation: 0.11, distance: 10 }, 0.7);
+    let t = tween<Orbit>(
+      { azimuth: 0, elevation: 0, distance: 12, target: [0, 0, 0] },
+      { azimuth: 0.22, elevation: 0.11, distance: 10, target: [0, 0, 0] },
+      0.7,
+    );
     let done = false;
     let frames = 0;
     while (!done) {
@@ -371,7 +404,7 @@ describe("the camera swinging in", () => {
     }
     expect(frames).toBeGreaterThanOrEqual(42);
     expect(frames).toBeLessThanOrEqual(43);
-    expect(orbitAt(t)).toEqual({ azimuth: 0.22, elevation: 0.11, distance: 10 });
+    expect(orbitAt(t)).toEqual({ azimuth: 0.22, elevation: 0.11, distance: 10, target: [0, 0, 0] });
   });
 });
 
@@ -466,8 +499,18 @@ describe("a bottle taken out of the rack", () => {
     const far = startOrbit(limitsFor(big, 0.85).fit);
     const there = displayOf(far, W, H, 300);
     const size = (o: typeof orbit, d: typeof display) => {
-      const top = project(o, [d.at[0], d.at[1] + (d.scale * rack3d.BOTTLE_LENGTH) / 2, d.at[2]], W, H)!;
-      const bottom = project(o, [d.at[0], d.at[1] - (d.scale * rack3d.BOTTLE_LENGTH) / 2, d.at[2]], W, H)!;
+      const top = project(
+        o,
+        [d.at[0], d.at[1] + (d.scale * rack3d.BOTTLE_LENGTH) / 2, d.at[2]],
+        W,
+        H,
+      )!;
+      const bottom = project(
+        o,
+        [d.at[0], d.at[1] - (d.scale * rack3d.BOTTLE_LENGTH) / 2, d.at[2]],
+        W,
+        H,
+      )!;
       return bottom.y - top.y;
     };
     expect(size(far, there)).toBeCloseTo(size(orbit, display), 0);

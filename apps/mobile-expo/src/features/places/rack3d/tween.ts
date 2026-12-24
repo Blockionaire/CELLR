@@ -42,5 +42,10 @@ export function orbitAt(t: Tween<Orbit>): Orbit {
     azimuth: mix(t.from.azimuth, t.to.azimuth, p),
     elevation: mix(t.from.elevation, t.to.elevation, p),
     distance: mix(t.from.distance, t.to.distance, p),
+    target: [
+      mix(t.from.target[0], t.to.target[0], p),
+      mix(t.from.target[1], t.to.target[1], p),
+      mix(t.from.target[2], t.to.target[2], p),
+    ],
   };
 }

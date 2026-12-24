@@ -57,7 +57,11 @@ export const detailFor = (rows: number, cols: number): Detail =>
   rows * cols <= FULL_DETAIL_SPOTS ? "full" : "light";
 
 /** A bottle's spot is drawn only when it is one of the place's own spots. */
-const onPlace = (b: PlacedBottle, rows: number, cols: number): b is PlacedBottle & {
+const onPlace = (
+  b: PlacedBottle,
+  rows: number,
+  cols: number,
+): b is PlacedBottle & {
   row: number;
   col: number;
 } =>

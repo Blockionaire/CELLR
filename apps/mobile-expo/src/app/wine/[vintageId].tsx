@@ -3,8 +3,7 @@ import { WineScreen } from "../../features/cellar/wine-screen";
 
 /**
  * One wine (WP4), over the tabs: features/cellar/wine-screen.tsx. `merged`: how many bottles a merge just moved here;
- * `corrected`: a bottle's vintage was just corrected to this one. `open` (a bottle): the Open sheet comes up for it, as a
- * place's 3D view asks (read by the page itself, features/cellar/wine-screen.tsx).
+ * `corrected`: a bottle's vintage was just corrected to this one.
  */
 export default function WineRoute() {
   const { vintageId, merged, corrected } = useLocalSearchParams<{

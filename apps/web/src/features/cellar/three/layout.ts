@@ -49,7 +49,6 @@ export const PANEL = {
   topShare: 0.46,
 } as const;
 
-
 /** The bottle's height to its widest diameter (the widest of the three shapes), to keep a tall bottle in a narrow space. */
 const BOTTLE_SLENDERNESS = (2 * 0.46) / BOTTLE_LENGTH;
 

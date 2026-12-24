@@ -42,7 +42,6 @@ export function OpenSheet({
   out,
   undo,
   onTaken,
-  initial = null,
 }: {
   onClose: () => void;
   detail: VintageDetail;
@@ -58,13 +57,11 @@ export function OpenSheet({
   out: TakeOut;
   undo: Write<BottleActionResult>;
   onTaken: (done: TakenOut) => void;
-  /** The bottle to open, when the sheet was asked for one (a place's 3D view, "Open"). */
-  initial?: string | null;
 }) {
   const t = useTranslations("openBottle");
   const tCellar = useTranslations("mobile.cellar");
   const errorMessage = useErrorText();
-  const [chosen, setChosen] = useState<string | null>(initial);
+  const [chosen, setChosen] = useState<string | null>(null);
   // Opened again with a result or an unsettled try in the page's hands: on with that half.
   const [takingOut, setTakingOut] = useState(() => out.done !== null || unsettled(out.write.state));
   const takeOut = useTakeOutView({

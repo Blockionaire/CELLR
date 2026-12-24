@@ -27,14 +27,11 @@ export function DragPage({
   drag,
   floating,
   refreshControl,
-  still = false,
 }: {
   children: ReactNode;
   drag: RackDrag;
   floating?: ReactNode;
   refreshControl: ReactElement<RefreshControlProps>;
-  /** A finger is turning something on the page (the 3D view): the page does not scroll under it. */
-  still?: boolean;
 }) {
   const styles = useStyles();
   const held = useLifted(drag)?.held ?? false;
@@ -50,7 +47,7 @@ export function DragPage({
             ref: page,
             onScroll: (e) => drag.pageScrolled(e.nativeEvent.contentOffset.y),
             onContentSizeChange: (width, height) => drag.pageSized(width, height),
-            scrollEnabled: !held && !still,
+            scrollEnabled: !held,
             scrollEventThrottle: 1,
           }}
         >

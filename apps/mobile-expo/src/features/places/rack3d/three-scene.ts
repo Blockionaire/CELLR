@@ -1,6 +1,7 @@
 import { rack3d, type WineType } from "@cellr/domain";
 import type { ExpoWebGLRenderingContext } from "expo-gl";
 import * as THREE from "three";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import type { Scheme } from "../../../ui/theme";
 import { labelPaper } from "../../../ui/tokens";
 import { WINE_TINT } from "../kinds";
@@ -30,6 +31,8 @@ export interface RackRenderer {
   setShowcase: (bottleId: string | null, pose: Pose | null) => void;
   /** Light or dark, with the page's background colour behind the place. */
   setScheme: (scheme: Scheme, background: string) => void;
+  /** The gold ring round a bottle's spot: the last one taken out. */
+  setRing: (bottleId: string | null) => void;
   /** A new reading of the place (a bottle added, moved or taken out). */
   setScene: (scene: RackScene) => void;
   /** The view changed size. */
@@ -38,11 +41,16 @@ export interface RackRenderer {
   dispose: () => void;
 }
 
-/** How the lights stand in each scheme: a warm key light from the upper left, a soft fill from the sky. */
-const LIGHTS: Record<Scheme, { sky: string; ground: string; hemi: number; key: number; fill: number }> = {
-  light: { sky: "#fff6ea", ground: "#6b5544", hemi: 1.25, key: 1.9, fill: 0.5 },
-  dark: { sky: "#f5e6d3", ground: "#2a1c16", hemi: 0.95, key: 1.7, fill: 0.45 },
-};
+/**
+ * The website's studio (storage3d/template-scene.tsx, Lighting): a warm key from the upper left, a cool rim from
+ * behind, a warm low light from the right, a soft sky, and a warm light inside the place at the top. On a light page
+ * the sky is a little brighter.
+ */
+const SKY: Record<Scheme, number> = { light: 0.75, dark: 0.5 };
+/** The warm light inside the place, at the top: the website's warm strip (palette.ts, LIGHT_TONES.warm). */
+const INSIDE = "#ffd7a3";
+/** The ring round the last bottle taken out: the app's gold (ui/tokens, hero.gold). */
+const RING = "#e3c285";
 
 const SURFACE: Record<"wood" | "brushed" | "steel", { roughness: number; metalness: number }> = {
   wood: { roughness: 0.82, metalness: 0 },
@@ -73,11 +81,11 @@ function canvasFor(gl: ExpoWebGLRenderingContext) {
 }
 
 /** A profile with every `every`-th point kept, the first and last always. */
-const thin = (pts: Array<[number, number]>, every: number) =>
+const thin = (pts: [number, number][], every: number) =>
   every <= 1 ? pts : pts.filter((_, i) => i === 0 || i === pts.length - 1 || i % every === 0);
 
 /** A lathe from a [radius, height] profile, laid on its side with the neck towards +z and its middle at 0. */
-function bottleGeometry(profile: Array<[number, number]>, segments: number): THREE.BufferGeometry {
+function bottleGeometry(profile: [number, number][], segments: number): THREE.BufferGeometry {
   const geometry = new THREE.LatheGeometry(
     profile.map(([r, y]) => new THREE.Vector2(r, y)),
     segments,
@@ -90,7 +98,10 @@ function bottleGeometry(profile: Array<[number, number]>, segments: number): THR
 interface Built {
   group: THREE.Group;
   /** Where each bottle is in its shape's meshes. */
-  index: Map<string, { meshes: THREE.InstancedMesh[]; i: number; at: readonly [number, number, number] }>;
+  index: Map<
+    string,
+    { meshes: THREE.InstancedMesh[]; i: number; at: readonly [number, number, number] }
+  >;
   bottles: Map<string, SceneBottle>;
   dispose: () => void;
 }
@@ -99,9 +110,16 @@ function boardMaterial(scene: RackScene, material: BoardMaterial): THREE.Materia
   const look = STORAGE_LOOK[scene.kind];
   switch (material) {
     case "frame":
-      return new THREE.MeshStandardMaterial({ color: look.frame.tone, ...SURFACE[look.frame.material] });
+      return new THREE.MeshStandardMaterial({
+        color: look.frame.tone,
+        ...SURFACE[look.frame.material],
+      });
     case "shelf":
-      return new THREE.MeshStandardMaterial({ color: look.shelf.tone, ...SURFACE[look.shelf.material] });
+      // the inside a step darker than the frame, as the light falls into it (the website's palette.ts, shade)
+      return new THREE.MeshStandardMaterial({
+        color: new THREE.Color(look.shelf.tone).multiplyScalar(0.72),
+        ...SURFACE[look.shelf.material],
+      });
     case "back":
       return new THREE.MeshStandardMaterial({ color: look.back, roughness: 0.95, metalness: 0 });
     case "lip":
@@ -124,7 +142,8 @@ function build(scene: RackScene): Built {
   const box = new THREE.BoxGeometry(1, 1, 1);
   geometries.push(box);
   const byMaterial = new Map<BoardMaterial, Board[]>();
-  for (const b of scene.boards) byMaterial.set(b.material, [...(byMaterial.get(b.material) ?? []), b]);
+  for (const b of scene.boards)
+    byMaterial.set(b.material, [...(byMaterial.get(b.material) ?? []), b]);
   for (const [material, boards] of byMaterial) {
     const mat = boardMaterial(scene, material);
     materials.push(mat);
@@ -199,7 +218,7 @@ const UP = new THREE.Vector3(0, 1, 0);
 function heroOf(b: SceneBottle): Hero {
   const group = new THREE.Group();
   const spec = SHAPES[b.shape];
-  const upright = (pts: Array<[number, number]>, segments: number) => {
+  const upright = (pts: [number, number][], segments: number) => {
     const g = new THREE.LatheGeometry(
       pts.map(([r, y]) => new THREE.Vector2(r, y)),
       segments,
@@ -220,13 +239,30 @@ function heroOf(b: SceneBottle): Hero {
     band(spec.radius + 0.009, labelHeight * 0.09),
   ];
   const tint = WINE_TINT[b.type];
+  // drawn with the see-through things, after the veil (opacity 1: nothing of them is see-through), so that the veil
+  // darkens the place behind the bottle and not the bottle
+  const solid = { transparent: true, opacity: 1 } as const;
   const materials = [
-    new THREE.MeshStandardMaterial({ color: GLASS[b.type], roughness: 0.16, metalness: 0.1 }),
-    new THREE.MeshStandardMaterial({ color: tint, roughness: 0.34, metalness: 0.36 }),
-    new THREE.MeshStandardMaterial({ color: labelPaper.paper, roughness: 0.92, metalness: 0 }),
-    new THREE.MeshStandardMaterial({ color: tint, roughness: 0.6, metalness: 0 }),
+    new THREE.MeshStandardMaterial({
+      color: GLASS[b.type],
+      roughness: 0.16,
+      metalness: 0.1,
+      ...solid,
+    }),
+    new THREE.MeshStandardMaterial({ color: tint, roughness: 0.34, metalness: 0.36, ...solid }),
+    new THREE.MeshStandardMaterial({
+      color: labelPaper.paper,
+      roughness: 0.92,
+      metalness: 0,
+      ...solid,
+    }),
+    new THREE.MeshStandardMaterial({ color: tint, roughness: 0.6, metalness: 0, ...solid }),
   ];
-  const meshes = geometries.map((g, i) => new THREE.Mesh(g, materials[i]));
+  const meshes = geometries.map((g, i) => {
+    const mesh = new THREE.Mesh(g, materials[i]);
+    mesh.renderOrder = 2;
+    return mesh;
+  });
   meshes[2]!.position.y = labelMiddle;
   meshes[3]!.position.y = labelMiddle + labelHeight * 0.3;
   group.add(...meshes);
@@ -259,8 +295,8 @@ export function createRackRenderer(
   renderer.setPixelRatio(1);
   renderer.setSize(gl.drawingBufferWidth, gl.drawingBufferHeight, false);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
+  renderer.toneMapping = THREE.NeutralToneMapping;
+  renderer.toneMappingExposure = 1.0;
 
   const world = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(
@@ -269,23 +305,72 @@ export function createRackRenderer(
     0.1,
     400,
   );
-  const hemi = new THREE.HemisphereLight();
-  const key = new THREE.DirectionalLight();
-  key.position.set(-6, 9, 12);
-  const fill = new THREE.DirectionalLight();
-  fill.position.set(8, -2, 6);
-  world.add(hemi, key, fill);
+  const hemi = new THREE.HemisphereLight("#fff3e2", "#2b1d16", SKY[scheme]);
+  const key = new THREE.DirectionalLight("#fff0da", 2.1);
+  key.position.set(-7, 10, 12);
+  const rim = new THREE.DirectionalLight("#dfe8ff", 0.9);
+  rim.position.set(8, 3, -6);
+  // the website's warm low light, softer: without the website's shading inside the place it would light the boards
+  // too evenly
+  const low = new THREE.PointLight("#ffc394", 16, 40, 2);
+  low.position.set(6, -3, 9);
+  const inside = new THREE.PointLight(INSIDE, 0, 6, 1.6);
+  world.add(hemi, key, rim, low, inside);
+
+  // A room mirrored in the glass and the metal, as on the website, where the phone can draw it (it needs a
+  // floating-point picture to draw into); without it the lights above still give the place its shape.
+  let room: THREE.Texture | null = null;
+  try {
+    const ext = renderer.extensions;
+    if (ext.has("EXT_color_buffer_float") || ext.has("EXT_color_buffer_half_float")) {
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      const studio = new RoomEnvironment();
+      room = pmrem.fromScene(studio, 0.04).texture;
+      studio.dispose();
+      pmrem.dispose();
+      world.environment = room;
+      world.environmentIntensity = 0.65;
+    }
+  } catch {
+    room = null;
+  }
+
+  // Behind a bottle on display the place goes dark, as the website's does: a veil just in front of the camera.
+  const veilMaterial = new THREE.MeshBasicMaterial({
+    color: "#000000",
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    depthTest: false,
+  });
+  const veil = new THREE.Mesh(new THREE.PlaneGeometry(4, 4), veilMaterial);
+  veil.position.set(0, 0, -0.2);
+  veil.renderOrder = 1;
+  veil.visible = false;
+  camera.add(veil);
+  world.add(camera);
+
+  // The ring round the last bottle taken out, at the mouth of its spot.
+  const ringMaterial = new THREE.MeshBasicMaterial({ color: RING, toneMapped: false });
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.47, 0.035, 8, 48), ringMaterial);
+  ring.visible = false;
+  world.add(ring);
+  let ringOn: string | null = null;
 
   const applyScheme = (next: Scheme, behind: string) => {
-    const l = LIGHTS[next];
     world.background = new THREE.Color(behind);
-    hemi.color.set(l.sky);
-    hemi.groundColor.set(l.ground);
-    hemi.intensity = l.hemi;
-    key.intensity = l.key;
-    fill.intensity = l.fill;
+    hemi.intensity = SKY[next];
   };
   applyScheme(scheme, background);
+
+  /** The warm light inside, at the top front of the place, as strong as the place is large. */
+  const lightInside = (scene: RackScene) => {
+    const size = Math.max(scene.cols, scene.rows) * rack3d.SLOT;
+    inside.position.set(0, (scene.rows * rack3d.SLOT) / 2 - 0.35, rack3d.RACK_DEPTH / 2 + 0.4);
+    inside.intensity = 0.6 * (6 + size * 1.5);
+    inside.distance = Math.max(6, size * 1.4);
+  };
+  lightInside(first);
 
   let built = build(first);
   world.add(built.group);
@@ -315,8 +400,16 @@ export function createRackRenderer(
     hero = null;
   };
 
+  const placeRing = () => {
+    const b = ringOn ? built.bottles.get(ringOn) : undefined;
+    ring.visible = b !== undefined && hero?.bottleId !== ringOn;
+    if (b) ring.position.set(b.at[0], b.at[1], rack3d.BOTTLE_LENGTH / 2 + 0.02);
+  };
+
   /** Where the hero stands this frame: between lying in its spot and upright, square to the camera, turned. */
   const placeHero = () => {
+    veil.visible = hero !== null && pose !== null && pose.rise > 0;
+    veilMaterial.opacity = 0.5 * (pose?.rise ?? 0);
     if (!hero || !pose) return;
     turned.setFromAxisAngle(UP, pose.turn);
     shown.copy(camera.quaternion).multiply(turned);
@@ -328,7 +421,7 @@ export function createRackRenderer(
   return {
     setOrbit: (orbit) => {
       camera.position.set(...eyeOf(orbit));
-      camera.lookAt(0, 0, 0);
+      camera.lookAt(...orbit.target);
       camera.far = orbit.distance * 4 + 40;
       camera.updateProjectionMatrix();
     },
@@ -353,6 +446,7 @@ export function createRackRenderer(
       built.dispose();
       built = build(scene);
       world.add(built.group);
+      lightInside(scene);
       // a bottle on display that is no longer in the place (opened, moved elsewhere) goes; one still there stays out
       if (hero && !built.bottles.has(hero.bottleId)) {
         world.remove(hero.group);
@@ -366,14 +460,23 @@ export function createRackRenderer(
       camera.aspect = gl.drawingBufferWidth / Math.max(1, gl.drawingBufferHeight);
       camera.updateProjectionMatrix();
     },
+    setRing: (bottleId) => {
+      ringOn = bottleId;
+    },
     render: () => {
       placeHero();
+      placeRing();
       renderer.render(world, camera);
       gl.endFrameEXP();
     },
     dispose: () => {
       dropHero();
       built.dispose();
+      room?.dispose();
+      veil.geometry.dispose();
+      veilMaterial.dispose();
+      ring.geometry.dispose();
+      ringMaterial.dispose();
       renderer.dispose();
     },
   };

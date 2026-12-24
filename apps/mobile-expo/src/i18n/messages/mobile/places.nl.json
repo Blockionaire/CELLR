@@ -15,15 +15,12 @@
     "list": "Lijst"
   },
   "rack3d": {
-    "label": "{kind} in 3D, {count, plural, one {# fles} other {# flessen}}",
-    "voiceOver": "Met VoiceOver leest de weergave Kaart of Lijst elke plek voor.",
-    "hint": "Draai met één vinger, zoom met twee, tik op een fles om hem eruit te halen.",
-    "turnHint": "Draai de fles met je vinger. Tik ernaast om hem terug te leggen.",
-    "putBack": "Terugleggen",
+    "voiceOver": "Met VoiceOver leest de weergave Raster of Lijst elke wijn voor, en Plekken elke plek.",
+    "places": "Plekken",
     "front": "Vooraanzicht",
     "nonVintage": "Zonder jaartal",
-    "loading": "3D-weergave laden…",
-    "failed": "De 3D-weergave kon op deze iPhone niet starten, daarom zie je de kaart."
+    "failed": "De 3D-weergave kon op deze iPhone niet starten, daarom zie je de lijst.",
+    "noPlaces": "Voeg onder Plekken een koelkast, rek of kast toe en leg er flessen in; kom dan terug om hem in 3D te zien."
   },
   "list": {
     "shelf": "Plank {row}",

@@ -1,7 +1,8 @@
-import type { PlacedBottle, RackUnit } from "@cellr/domain";
+import { placeLine, type PlacedBottle, type RackUnit } from "@cellr/domain";
 import { GLView, type ExpoWebGLRenderingContext } from "expo-gl";
 import { useIsFocused } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useLocale } from "use-intl";
 import { AppState, Pressable, View, type LayoutChangeEvent } from "react-native";
 import {
   GestureDetector,
@@ -12,16 +13,17 @@ import {
   useTapGesture,
 } from "react-native-gesture-handler";
 import { Button } from "../../../ui/button";
+import { Icon } from "../../../ui/icon";
 import { useReducedMotion } from "../../../ui/motion";
 import { Text } from "../../../ui/text";
 import { makeStyles, useTheme } from "../../../ui/theme";
 import { radii, space } from "../../../ui/tokens";
 import type { Translate } from "../copy";
-import { wineLine } from "../model";
 import {
   coast,
   frontOrbit,
   limitsFor,
+  moveBy,
   pickBottle,
   spinOf,
   spinning,
@@ -52,17 +54,20 @@ import { advance, orbitAt, SWING_SECONDS, tween, type Tween } from "./tween";
 export interface Rack3DProps {
   unit: RackUnit;
   t: Translate;
-  /** Open this bottle: the wine's page, with its Open sheet up for it. */
-  onOpen: (bottle: PlacedBottle) => void;
-  /** Choose another spot for it. */
-  onMove: (bottle: PlacedBottle) => void;
+  /** How many bottles of this vintage are in the cellar, for the card. */
+  ofVintage: (vintageId: string) => number;
   /** The wine's page. */
   onDetails: (bottle: PlacedBottle) => void;
-  /** The graphics could not start: the screen shows the map again, with a sentence. */
+  /** Choose another spot for it. */
+  onMove: (bottle: PlacedBottle) => void;
+  /** The graphics could not start: the screen shows another view, with a sentence. */
   onFailed: () => void;
   /** A finger is on the view: the page holds still under it. */
   onTouching: (touching: boolean) => void;
 }
+
+/** The last bottle taken out of each place, for the gold ring round its spot (as long as the app runs). */
+const lastTaken = new Map<string, string>();
 
 /** The view's height: tall enough to turn a rack in and stand a bottle up, short enough to see the page around it. */
 const HEIGHT = 460;
@@ -81,18 +86,27 @@ interface Motion {
   turnFrom: Orbit | null;
   bottleFrom: number | null;
   zoomFrom: Orbit | null;
+  moveFrom: Orbit | null;
   size: { width: number; height: number };
-  /** Where the card begins, from the top of the view: the bottle on display stands above it. */
-  cardTop: number;
 }
 
-const NO_LIMITS = { fit: 1, azimuth: 0, elevationMin: 0, elevationMax: 0, near: 1, far: 1 };
+const NO_LIMITS = {
+  fit: 1,
+  azimuth: 0,
+  elevationMin: 0,
+  elevationMax: 0,
+  near: 1,
+  far: 1,
+  reach: { x: 0, y: 0 },
+};
 
 /**
- * THE PLACE IN 3D: the rack, cabinet or fridge as it stands, every bottle in its own spot, its glass and capsule in
- * the wine's colours. One finger turns the place, two bring it closer. A tap on a bottle takes it out, as on the
- * website: it slides out of its spot, stands up and comes forward, a finger turns it, and the card under it says which
- * wine it is with Open, Move and Details. A tap beside it, or Put back, plays the same movement home.
+ * THE PLACE IN 3D, as the website's 3D cellar: the rack, cabinet or fridge as it stands in warm light, every bottle
+ * lying neck forward in its own spot with its capsule in the wine's colour, and a gold ring round the last one taken
+ * out. One finger turns it (up to looking from above), two fingers pinch to zoom and slide it. A tap on a bottle takes
+ * it out: it slides out of its spot, stands up and comes forward while the place goes dark behind it, a finger turns
+ * it, and the card under it ("Taken out of its place") says which wine it is, with Wine details, Move and Put back.
+ * A tap beside it, or Put back, plays the same movement home.
  *
  * It draws only while something moves, and nothing at all while the screen is out of view or the app is in the
  * background (draw-loop.ts). Under Reduce Motion nothing moves by itself: no swing in, no spin after a flick, and the
@@ -102,12 +116,13 @@ const NO_LIMITS = { fit: 1, azimuth: 0, elevationMin: 0, elevationMax: 0, near: 
 export default function Rack3DView({
   unit,
   t,
-  onOpen,
+  ofVintage,
   onMove,
   onDetails,
   onFailed,
   onTouching,
 }: Rack3DProps) {
+  const locale = useLocale();
   const styles = useStyles();
   const { scheme, colors } = useTheme();
   const reduced = useReducedMotion();
@@ -122,7 +137,7 @@ export default function Rack3DView({
   const loop = useRef<DrawLoop | null>(null);
   const motion = useRef<Motion>({
     scene,
-    orbit: { azimuth: 0, elevation: 0, distance: 1 },
+    orbit: { azimuth: 0, elevation: 0, distance: 1, target: [0, 0, 0] },
     limits: NO_LIMITS,
     spin: STILL,
     swing: null,
@@ -130,12 +145,14 @@ export default function Rack3DView({
     turnFrom: null,
     bottleFrom: null,
     zoomFrom: null,
+    moveFrom: null,
     size: { width: 1, height: 1 },
-    cardTop: HEIGHT * 0.62,
   });
   // What a frame or a gesture reads that React holds: the newest values, without new callbacks.
   const live = useRef({ reduced, scheme, canvas: colors.canvas, onFailed });
-  live.current = { reduced, scheme, canvas: colors.canvas, onFailed };
+  useEffect(() => {
+    live.current = { reduced, scheme, canvas: colors.canvas, onFailed };
+  });
   const active = useRef(true);
 
   const step = (dt: number): boolean => {
@@ -171,7 +188,7 @@ export default function Rack3DView({
     r.setShowcase(
       s && home ? s.bottleId : null,
       s && home
-        ? poseOf(home.at, s, displayOf(m.orbit, m.size.width, m.size.height, m.cardTop))
+        ? poseOf(home.at, s, displayOf(m.orbit, m.size.width, m.size.height, m.size.height))
         : null,
     );
     r.render();
@@ -189,6 +206,7 @@ export default function Rack3DView({
         m.swing = tween(m.orbit, rest, SWING_SECONDS);
       }
       renderer.current = createRackRenderer(gl, m.scene, look, canvas);
+      renderer.current.setRing(lastTaken.get(m.scene.unitId) ?? null);
       loop.current = createDrawLoop({
         requestFrame: (cb) => requestAnimationFrame(cb),
         cancelFrame: (h) => cancelAnimationFrame(h),
@@ -215,6 +233,7 @@ export default function Rack3DView({
     if (!r) return;
     m.limits = limitsFor(scene, m.size.width / Math.max(1, m.size.height));
     r.setScene(scene);
+    r.setRing(lastTaken.get(scene.unitId) ?? null);
     loop.current?.invalidate();
   }, [scene]);
 
@@ -351,6 +370,38 @@ export default function Rack3DView({
     onFinalize: () => onTouching(false),
   });
 
+  const slide = usePanGesture({
+    runOnJS: true,
+    minPointers: 2,
+    maxPointers: 2,
+    onBegin: () => onTouching(true),
+    onActivate: () => {
+      const m = motion.current;
+      if (m.showcase) return;
+      settle();
+      m.moveFrom = m.orbit;
+      setTurned(true);
+    },
+    onUpdate: (event) => {
+      const m = motion.current;
+      if (!m.moveFrom) return;
+      // moving keeps what the pinch does to the distance
+      const moved = moveBy(
+        m.moveFrom,
+        event.translationX,
+        event.translationY,
+        m.size.height,
+        m.limits,
+      );
+      m.orbit = { ...m.orbit, target: moved.target };
+      loop.current?.invalidate();
+    },
+    onDeactivate: () => {
+      motion.current.moveFrom = null;
+    },
+    onFinalize: () => onTouching(false),
+  });
+
   const tap = useTapGesture({
     runOnJS: true,
     maxDistance: TAP_SLOP,
@@ -359,7 +410,7 @@ export default function Rack3DView({
       settle();
       if (m.showcase) {
         // a tap on the bottle on display leaves it there; a tap beside it puts it back
-        const shown = displayOf(m.orbit, m.size.width, m.size.height, m.cardTop).screen;
+        const shown = displayOf(m.orbit, m.size.width, m.size.height, m.size.height).screen;
         const onIt =
           Math.abs(event.x - shown.x) <= shown.width / 2 + TAP_SLOP &&
           Math.abs(event.y - shown.y) <= shown.height / 2 + TAP_SLOP;
@@ -369,12 +420,14 @@ export default function Rack3DView({
       const hit = pickBottle(m.scene, m.orbit, event.x, event.y, m.size.width, m.size.height);
       if (!hit) return;
       m.showcase = takeOut(hit.bottleId, live.current.reduced);
+      lastTaken.set(m.scene.unitId, hit.bottleId);
+      renderer.current?.setRing(hit.bottleId);
       setPickedId(hit.bottleId);
       loop.current?.invalidate();
     },
   });
 
-  const gesture = useExclusiveGestures(useSimultaneousGestures(pan, pinch), tap);
+  const gesture = useExclusiveGestures(useSimultaneousGestures(pan, pinch, slide), tap);
 
   const frontAgain = () => {
     const m = motion.current;
@@ -386,9 +439,8 @@ export default function Rack3DView({
     loop.current?.invalidate();
   };
 
-  const spot = picked
-    ? t("placement.where.spot", { unit: unit.label, row: picked.row ?? 0, col: picked.col ?? 0 })
-    : "";
+  const year = (b: PlacedBottle) =>
+    b.year === null ? t("mobile.places.rack3d.nonVintage") : String(b.year);
 
   return (
     <View style={styles.group}>
@@ -396,10 +448,7 @@ export default function Rack3DView({
         <GestureDetector gesture={gesture}>
           <View
             accessibilityHint={t("mobile.places.rack3d.voiceOver")}
-            accessibilityLabel={t("mobile.places.rack3d.label", {
-              kind: t(`storageKinds.${unit.kind}`),
-              count: scene.bottles.length,
-            })}
+            accessibilityLabel={t("cellar3d.canvasLabel", { unit: unit.label })}
             accessibilityRole="image"
             accessible
             collapsable={false}
@@ -420,46 +469,74 @@ export default function Rack3DView({
           </Pressable>
         ) : null}
         {picked ? (
-          <View
-            onLayout={(e) => {
-              motion.current.cardTop = e.nativeEvent.layout.y;
-              loop.current?.invalidate();
-            }}
-            style={styles.card}
+          <Pressable
+            accessibilityLabel={t("showcase.putBack")}
+            accessibilityRole="button"
+            hitSlop={8}
+            onPress={goHome}
+            style={({ pressed }) => [styles.close, pressed ? styles.pressed : null]}
           >
-            <View accessible style={styles.cardText}>
-              <Text numberOfLines={2} variant="body">
-                {wineLine(picked)}
-              </Text>
-              <Text tone="ink2" variant="small">
-                {[picked.year ?? t("mobile.places.rack3d.nonVintage"), spot].join(" · ")}
-              </Text>
-            </View>
-            <View style={styles.actions}>
-              <View style={styles.action}>
-                <Button label={t("racks.peekOpen")} onPress={() => onOpen(picked)} />
-              </View>
-              <View style={styles.action}>
-                <Button
-                  kind="secondary"
-                  label={t("racks.peekMove")}
-                  onPress={() => onMove(picked)}
-                />
-              </View>
-              <View style={styles.action}>
-                <Button
-                  kind="secondary"
-                  label={t("racks.peekDetails")}
-                  onPress={() => onDetails(picked)}
-                />
-              </View>
-            </View>
-            <Button kind="quiet" label={t("mobile.places.rack3d.putBack")} onPress={goHome} />
-          </View>
+            <Icon color="ink" name="xmark" size={14} />
+          </Pressable>
         ) : null}
       </View>
-      <Text tone="ink3" variant="caption">
-        {picked ? t("mobile.places.rack3d.turnHint") : t("mobile.places.rack3d.hint")}
+      {picked ? (
+        <View style={styles.card}>
+          <View accessible style={styles.cardText}>
+            <Text tone="bronze" variant="micro" weight="semibold">
+              {t("smart3d.how.clear_path").toUpperCase()}
+            </Text>
+            <Text variant="title">{picked.wineName}</Text>
+            <Text tone="ink2" variant="small">
+              {t("smart3d.subtitle", { producer: picked.producer, year: year(picked) })}
+            </Text>
+          </View>
+          <View style={styles.facts}>
+            <Fact label={t("smart3d.facts.kind")} value={t(`wineTypes.${picked.type}`)} />
+            <Fact
+              label={t("smart3d.facts.origin")}
+              value={placeLine(picked.region, picked.countryCode, locale)}
+            />
+            <Fact label={t("smart3d.facts.vintage")} value={year(picked)} />
+            <Fact
+              label={t("smart3d.facts.inCellar")}
+              value={t("smart3d.facts.inCellarCount", { count: ofVintage(picked.vintageId) })}
+            />
+          </View>
+          <Text tone="ink2" variant="small">
+            {t("smart3d.where.spot", {
+              unit: unit.label,
+              row: picked.row ?? 0,
+              col: picked.col ?? 0,
+            })}
+          </Text>
+          <Text tone="ink3" variant="caption">
+            {t("showcase.spin")}
+          </Text>
+          <Button label={t("smart3d.wineDetails")} onPress={() => onDetails(picked)} />
+          <Button kind="secondary" label={t("showcase.move")} onPress={() => onMove(picked)} />
+          <Button kind="quiet" label={t("showcase.putBack")} onPress={goHome} />
+        </View>
+      ) : (
+        <Text tone="ink3" variant="caption">
+          {t("cellar3d.hint")}
+        </Text>
+      )}
+    </View>
+  );
+}
+
+/** One line of the card: what, and its value. Nothing when the value is not known. */
+function Fact({ label, value }: { label: string; value: string }) {
+  const styles = useStyles();
+  if (!value) return null;
+  return (
+    <View style={styles.fact}>
+      <Text style={styles.factLabel} tone="ink3" variant="small">
+        {label}
+      </Text>
+      <Text style={styles.factValue} variant="small">
+        {value}
       </Text>
     </View>
   );
@@ -488,19 +565,30 @@ const useStyles = makeStyles(({ colors }) => ({
     boxShadow: "0 2px 8px rgba(0, 0, 0, 0.16)",
   },
   pressed: { opacity: 0.7 },
-  card: {
+  close: {
     position: "absolute",
+    top: space.sm,
     left: space.sm,
-    right: space.sm,
-    bottom: space.sm,
-    padding: space.md,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.surface,
+    boxShadow: "0 2px 8px rgba(0, 0, 0, 0.16)",
+  },
+  card: {
+    padding: space.lg,
     gap: space.sm,
-    borderRadius: radii.tile,
+    borderRadius: radii.card,
     borderCurve: "continuous",
     backgroundColor: colors.surface,
-    boxShadow: "0 6px 18px rgba(0, 0, 0, 0.2)",
+    borderWidth: 1,
+    borderColor: colors.hairline,
   },
   cardText: { gap: space.xxs },
-  actions: { flexDirection: "row", gap: space.sm },
-  action: { flex: 1 },
+  facts: { gap: space.xs, paddingVertical: space.xs },
+  fact: { flexDirection: "row", gap: space.md },
+  factLabel: { width: 112 },
+  factValue: { flex: 1 },
 }));

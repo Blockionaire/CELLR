@@ -2,9 +2,10 @@ import { rack3d } from "@cellr/domain";
 import { bottleBox, type RackScene, type SceneBottle } from "./scene-model";
 
 /**
- * THE CAMERA AROUND A PLACE, in plain numbers: it looks at the middle of the front from `distance` away, turned
- * `azimuth` round to the side and `elevation` up. One finger turns it, two fingers bring it closer or further, and a
- * tap is a ray from the eye through the finger, tested against each bottle's box. The scene (three-scene.ts) places
+ * THE CAMERA AROUND A PLACE, in plain numbers: it looks at `target` (at first the middle of the front) from `distance`
+ * away, turned `azimuth` round to the side and `elevation` up. One finger turns it (up to looking from above), two
+ * fingers bring it closer or further and move it, and a tap is a ray from the eye through the finger, tested against
+ * each bottle's box. The scene (three-scene.ts) places
  * its camera with `eyeOf`, so what is drawn and what a tap finds are worked out from the same numbers.
  */
 
@@ -14,7 +15,11 @@ export interface Orbit {
   azimuth: number;
   elevation: number;
   distance: number;
+  /** The point looked at. */
+  target: Vec3;
 }
+
+const ORIGIN: Vec3 = [0, 0, 0];
 
 export interface Limits {
   azimuth: number;
@@ -22,6 +27,8 @@ export interface Limits {
   elevationMax: number;
   near: number;
   far: number;
+  /** How far two fingers may move the point looked at from the middle of the front, sideways and up or down. */
+  reach: { x: number; y: number };
 }
 
 /** Vertical field of view, as the web's. */
@@ -31,7 +38,8 @@ const TAN = Math.tan((FOV_DEGREES * Math.PI) / 360);
 /** As far round as a rack can be turned: past this its sides hide its bottles. */
 export const MAX_AZIMUTH = 1.15;
 export const MIN_ELEVATION = -0.35;
-export const MAX_ELEVATION = 0.8;
+/** Far enough up to look down onto the top of the place, as the website lets you. */
+export const MAX_ELEVATION = 1.15;
 
 /** The distance at which the whole front is in view, and how near and far two fingers may take it. */
 export function limitsFor(scene: RackScene, aspect: number): Limits & { fit: number } {
@@ -45,6 +53,7 @@ export function limitsFor(scene: RackScene, aspect: number): Limits & { fit: num
     elevationMax: MAX_ELEVATION,
     near: Math.min(nearest, fit),
     far: fit * 1.5,
+    reach: { x: (scene.cols * rack3d.SLOT) / 2, y: (scene.rows * rack3d.SLOT) / 2 },
   };
 }
 
@@ -53,10 +62,16 @@ export const startOrbit = (fit: number): Orbit => ({
   azimuth: rack3d.CAMERA_AZIMUTH,
   elevation: rack3d.CAMERA_ELEVATION,
   distance: fit,
+  target: ORIGIN,
 });
 
 /** Straight from the front: where the camera comes from when the view opens (not under Reduce Motion). */
-export const frontOrbit = (fit: number): Orbit => ({ azimuth: 0, elevation: 0, distance: fit * 1.08 });
+export const frontOrbit = (fit: number): Orbit => ({
+  azimuth: 0,
+  elevation: 0,
+  distance: fit * 1.08,
+  target: ORIGIN,
+});
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
@@ -65,6 +80,11 @@ export function clampOrbit(o: Orbit, l: Limits): Orbit {
     azimuth: clamp(o.azimuth, -l.azimuth, l.azimuth),
     elevation: clamp(o.elevation, l.elevationMin, l.elevationMax),
     distance: clamp(o.distance, l.near, l.far),
+    target: [
+      clamp(o.target[0], -l.reach.x, l.reach.x),
+      clamp(o.target[1], -l.reach.y, l.reach.y),
+      clamp(o.target[2], -rack3d.RACK_DEPTH, rack3d.RACK_DEPTH),
+    ],
   };
 }
 
@@ -73,7 +93,14 @@ export const TURN_PER_WIDTH = Math.PI;
 export const TILT_PER_HEIGHT = Math.PI / 2;
 
 /** One finger moved by (dx, dy) points over a view of `width` by `height`: the rack turns with the finger. */
-export function turn(o: Orbit, dx: number, dy: number, width: number, height: number, l: Limits): Orbit {
+export function turn(
+  o: Orbit,
+  dx: number,
+  dy: number,
+  width: number,
+  height: number,
+  l: Limits,
+): Orbit {
   return clampOrbit(
     {
       ...o,
@@ -87,6 +114,27 @@ export function turn(o: Orbit, dx: number, dy: number, width: number, height: nu
 /** Two fingers spread to `scale` times the distance they started at: the camera comes that much closer. */
 export function zoom(start: Orbit, scale: number, l: Limits): Orbit {
   return clampOrbit({ ...start, distance: start.distance / Math.max(0.05, scale) }, l);
+}
+
+/**
+ * Two fingers moved by (dx, dy) points from where they began (`start`): what is looked at moves with them, by as much
+ * as the place moves under them at that distance.
+ */
+export function moveBy(start: Orbit, dx: number, dy: number, height: number, l: Limits): Orbit {
+  const { right, up } = axes(start);
+  const perPoint = (2 * start.distance * TAN) / Math.max(1, height);
+  const t = start.target;
+  return clampOrbit(
+    {
+      ...start,
+      target: [
+        t[0] - right[0] * dx * perPoint + up[0] * dy * perPoint,
+        t[1] - right[1] * dx * perPoint + up[1] * dy * perPoint,
+        t[2] - right[2] * dx * perPoint + up[2] * dy * perPoint,
+      ],
+    },
+    l,
+  );
 }
 
 /** The turn's speed when the finger lets go, in radians a second, from the finger's speed in points a second. */
@@ -133,10 +181,14 @@ export function coast(o: Orbit, spin: Spin, dt: number, l: Limits): { orbit: Orb
 export const spinning = (s: Spin): boolean =>
   Math.abs(s.azimuth) >= SPIN_STOP || Math.abs(s.elevation) >= SPIN_STOP;
 
-/** The camera's eye for an orbit around the middle of the front. */
+/** The camera's eye for an orbit around what it looks at. */
 export function eyeOf(o: Orbit): Vec3 {
   const c = Math.cos(o.elevation);
-  return [o.distance * c * Math.sin(o.azimuth), o.distance * Math.sin(o.elevation), o.distance * c * Math.cos(o.azimuth)];
+  return [
+    o.target[0] + o.distance * c * Math.sin(o.azimuth),
+    o.target[1] + o.distance * Math.sin(o.elevation),
+    o.target[2] + o.distance * c * Math.cos(o.azimuth),
+  ];
 }
 
 const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -154,7 +206,7 @@ const norm = (a: Vec3): Vec3 => {
 /** The camera's three directions: forward (to the middle of the front), right and up on the screen. */
 export function axes(o: Orbit): { eye: Vec3; forward: Vec3; right: Vec3; up: Vec3 } {
   const eye = eyeOf(o);
-  const forward = norm(sub([0, 0, 0], eye));
+  const forward = norm(sub(o.target, eye));
   const right = norm(cross(forward, [0, 1, 0]));
   const up = cross(right, forward);
   return { eye, forward, right, up };
@@ -198,11 +250,7 @@ export function project(
 }
 
 /** Where a ray enters a box, or null when it misses it (the slab test). */
-export function hitBox(
-  origin: Vec3,
-  dir: Vec3,
-  box: { min: Vec3; max: Vec3 },
-): number | null {
+export function hitBox(origin: Vec3, dir: Vec3, box: { min: Vec3; max: Vec3 }): number | null {
   let near = -Infinity;
   let far = Infinity;
   for (let i = 0; i < 3; i += 1) {

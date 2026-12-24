@@ -15,15 +15,12 @@
     "list": "List"
   },
   "rack3d": {
-    "label": "{kind} in 3D, {count, plural, one {# bottle} other {# bottles}}",
-    "voiceOver": "With VoiceOver, the Map or List view reads every spot.",
-    "hint": "Turn with one finger, zoom with two, tap a bottle to take it out.",
-    "turnHint": "Turn the bottle with your finger. Tap beside it to put it back.",
-    "putBack": "Put back",
+    "voiceOver": "With VoiceOver, the Grid or List view reads every wine, and Places every spot.",
+    "places": "Places",
     "front": "Front view",
     "nonVintage": "Non-vintage",
-    "loading": "Loading the 3D view…",
-    "failed": "The 3D view couldn't start on this iPhone, so the map is shown."
+    "failed": "The 3D view couldn't start on this iPhone, so the list is shown.",
+    "noPlaces": "Add a fridge, rack or cabinet under Places and put some bottles in it, then come back to see it in 3D."
   },
   "list": {
     "shelf": "Shelf {row}",

@@ -21,7 +21,10 @@ export function Rack3D(props: Rack3DProps & { loading: string }) {
   );
 }
 
-class Failsafe extends Component<{ children: ReactNode; onFailed: () => void }, { failed: boolean }> {
+class Failsafe extends Component<
+  { children: ReactNode; onFailed: () => void },
+  { failed: boolean }
+> {
   override state = { failed: false };
 
   static getDerivedStateFromError() {

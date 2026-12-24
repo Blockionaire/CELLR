@@ -213,6 +213,21 @@
     "emptyScan": "Scan je eerste fles",
     "ratings": "Mijn beoordelingen"
   },
+  "cellar3d": {
+    "hint": "Sleep om te draaien · knijp om in te zoomen waar je wijst · twee vingers om te schuiven · tik op een fles",
+    "canvasLabel": "3D-weergave van {unit}",
+    "listLabel": "Flessen in {unit}",
+    "bottleLabel": "{wine}, plank {row}, positie {col}",
+    "noWebglTitle": "3D is niet beschikbaar op dit apparaat",
+    "noWebglBody": "Deze browser kan geen 3D-scènes tekenen. De rekweergave toont dezelfde kelder in 2D.",
+    "showRacks": "Toon rekken",
+    "emptyTitle": "Bouw eerst je kelder",
+    "emptyBody": "Voeg een koelkast, rek of kast toe en leg er flessen in, en kom dan terug om erdoorheen te lopen.",
+    "loading": "Je kelder openen…",
+    "lostTitle": "De 3D-weergave is gepauzeerd",
+    "lostBody": "Je telefoon had het grafische geheugen even nodig. Je flessen staan allemaal waar ze stonden.",
+    "lostRetry": "3D opnieuw tonen"
+  },
   "cellarFilters": {
     "button": "Filter",
     "buttonActive": "Filter en sorteer, {count} actief",
@@ -1792,6 +1807,21 @@
     "alreadyAdded": "Deze flessen waren al eerder toegevoegd. Je ziet ze zoals ze toen zijn opgeslagen; er is niets dubbel toegevoegd.",
     "unreadLimitHint": "Of vul de wijn hieronder in."
   },
+  "showcase": {
+    "label": "{wine} {year}",
+    "putBack": "Terugleggen",
+    "where": "Waar hij ligt",
+    "ofThisVintage": "{count, plural, one {# fles van deze jaargang in je kelder} other {# flessen van deze jaargang in je kelder}}",
+    "open": "Deze fles openen",
+    "move": "Verplaatsen",
+    "details": "Volledige pagina",
+    "loading": "Details laden…",
+    "thisBottle": "Deze fles",
+    "spin": "Sleep om de fles te draaien",
+    "pricePerBottle": "{price} per fles",
+    "boughtOn": "gekocht {day}",
+    "more": "Over deze fles"
+  },
   "signIn": {
     "title": "Welkom bij CELLR",
     "subtitle": "Je persoonlijke, slimme wijnkelder.",
@@ -1809,6 +1839,45 @@
     "changeEmail": "Ander e-mailadres gebruiken",
     "invalidEmail": "Vul een geldig e-mailadres in.",
     "pageTitle": "Inloggen"
+  },
+  "smart3d": {
+    "hint": "Sleep om te draaien · knijp of scrol om te zoomen · tik op een fles om hem eruit te nemen",
+    "hintShort": "Sleep om te draaien · knijp om te zoomen · tik op een fles",
+    "where": {
+      "spot": "{unit} · Plank {row} · Positie {col}",
+      "front": "{unit} · Plank {row} · Positie {col}, vooraan",
+      "behind": "{unit} · Plank {row} · Positie {col}, plek {index} van voren",
+      "compartment": "{unit} · Vak op plank {row}, positie {col}. Waar hij in het vak ligt, wordt niet bijgehouden.",
+      "unknown": "{unit} · Plank {row} · Positie {col}. CELLR weet niet hoe deze plek is ingedeeld."
+    },
+    "how": {
+      "clear_path": "Uit zijn plek genomen.",
+      "behind_bottle": "Getoond zonder hem eruit te trekken: er ligt een andere fles voor.",
+      "behind_door": "Getoond zonder hem eruit te trekken: de deur ervoor blijft dicht.",
+      "blocked": "Getoond zonder hem eruit te trekken: de plank houdt hem tegen.",
+      "pile": "Uit het beeld van zijn stapel getild. Waar hij in de stapel ligt, wordt niet bijgehouden.",
+      "unknown_arrangement": "Getoond, niet van een plek genomen: CELLR weet niet hoe deze plek is ingedeeld."
+    },
+    "facts": {
+      "kind": "Soort",
+      "origin": "Herkomst",
+      "vintage": "Jaargang",
+      "appellation": "Appellatie",
+      "inCellar": "In je kelder",
+      "inCellarCount": "{count, plural, one {# fles van deze jaargang} other {# flessen van deze jaargang}}",
+      "zone": "Zone"
+    },
+    "subtitle": "{producer} · {year}",
+    "wineDetails": "Wijndetails",
+    "notKnown": "CELLR weet niet hoe deze plek is ingedeeld en toont daarom de posities en hoe vol ze zijn, geen meubel.",
+    "stranded": "{count, plural, one {# fles ligt op een plek die deze opslag niet meer heeft. Hij is niet verplaatst.} other {# flessen liggen op plekken die deze opslag niet meer heeft. Ze zijn niet verplaatst.}}",
+    "strandedList": "Flessen op een plek die deze opslag niet meer heeft",
+    "strandedBottle": "{wine}, plank {row}, positie {col}, plek {index}",
+    "loadFailedTitle": "De nieuwe 3D-weergave kon niet laden",
+    "loadFailedBody": "{reason} Intussen zie je hieronder de klassieke 3D-weergave.",
+    "unitFailedTitle": "Deze plek kon niet worden geladen",
+    "refreshFailed": "Verversen lukte nu niet. Je ziet wat het laatst bekend was.",
+    "empty": "Nog geen flessen op deze plek."
   },
   "sources": {
     "title": "Bronnen & betrouwbaarheid",
