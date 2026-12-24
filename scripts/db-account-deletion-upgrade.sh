@@ -25,7 +25,7 @@ source "$ROOT/scripts/lib/temp-cluster.sh"
 WORK="$(mktemp -d)"
 cleanup() { stop_temp_cluster; rm -rf "$WORK"; }
 trap cleanup EXIT
-fail() { echo "✗ $1"; exit 1; }
+fail() { echo "✗ $1" >&2; exit 1; }   # stderr: seen also where stdout is discarded
 su() { psql "$PGURL" -X -qtA -v ON_ERROR_STOP=1 -c "$1"; }
 apply() { "${PSQL[@]}" -X -q -v ON_ERROR_STOP=1 -f "$1" >/dev/null 2>"$WORK/apply.err"; }
 # as N "SQL": one transaction as member N; the last line of output
@@ -114,15 +114,15 @@ su "update public.bottles set opened_by = test.uid(9) where household_id = '$H_T
 read -r H_NOADDER V_NOADDER _ <<<"$(household "Nobody knows who added" 6)"
 bottles 6 "$H_NOADDER" "$V_NOADDER" >/dev/null
 su "update public.bottles set added_by = null where household_id = '$H_NOADDER' and notes = 'note 4 by 6'" >/dev/null
-read -r H_PHOTO V_PHOTO _ <<<"$(household "Someone else's photo" 7)"
+read -r H_PHOTO V_PHOTO _ <<<"$(household "Photo by another" 7)"
 bottles 7 "$H_PHOTO" "$V_PHOTO" >/dev/null
 su "insert into public.bottle_images (household_id, side, original_path, created_by)
       values ('$H_PHOTO', 'front', '$H_PHOTO/other.jpg', test.uid(2))" >/dev/null
-read -r H_WISH V_WISH W_WISH <<<"$(household "Someone else's wish" 8)"
+read -r H_WISH V_WISH W_WISH <<<"$(household "Wish by another" 8)"
 bottles 8 "$H_WISH" "$V_WISH" >/dev/null
 su "insert into public.wishlist_items (household_id, wine_id, year, note, added_by)
       values ('$H_WISH', '$W_WISH', 1990, 'wish by someone else', test.uid(2))" >/dev/null
-read -r H_TASTING V_TASTING _ <<<"$(household "Someone else's tasting" 9)"
+read -r H_TASTING V_TASTING _ <<<"$(household "Tasting by another" 9)"
 bottles 9 "$H_TASTING" "$V_TASTING" >/dev/null
 su "insert into public.tastings (household_id, vintage_id, user_id, score, note)
       values ('$H_TASTING', '$V_TASTING', test.uid(2), 8, 'tasted by someone else')" >/dev/null
@@ -139,6 +139,11 @@ su "with i as (insert into public.bottle_images (household_id, side, original_pa
 su "insert into public.tastings (household_id, vintage_id, bottle_id, user_id, score, note)
       select '$H_SHARED', '$V_SHARED', id, test.uid(3), 8, 'three tasted' from public.bottles
        where household_id = '$H_SHARED' and notes = 'note 4 by 2'" >/dev/null
+
+# every household was made (a failure inside $(...) cannot stop the script itself)
+for h in "$H_ALONE" "$H_SHARED" "$H_LEFT" "$H_UNUSED" "$H_EXPIRED" "$H_USEDEXP" "$H_TRACE" "$H_NOADDER" "$H_PHOTO" "$H_WISH" "$H_TASTING"; do
+  [[ "$h" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] || fail "a household was not made: $h"
+done
 
 # library photos used for pictures: one alone, one mixed
 # (three statements: an update in the same statement as the inserts would not see their rows)
