@@ -5,6 +5,20 @@ export type PathKind = "public" | "auth-only" | "protected";
 const PUBLIC_PREFIXES = ["/design", "/privacy", "/terms", "/support"];
 const AUTH_ONLY_PREFIXES = ["/sign-in"];
 
+/** Where signing in starts. */
+export const SIGN_IN_PATH = "/sign-in";
+
+/**
+ * The public welcome page's own route. It has no address of its own: "/" shows it to a visitor who is signed out (the
+ * proxy rewrites the request), and this path itself leads back to "/". So the app keeps one front door, and the
+ * installed app and every link to "/" stay as they are.
+ */
+export const WELCOME_PATH = "/welcome";
+
+/** What "/" is for this request: the welcome page for a signed-out visitor who asks for a page, otherwise the app. */
+export const showsWelcome = (pathname: string, method: string, signedIn: boolean): boolean =>
+  pathname === "/" && !signedIn && (method === "GET" || method === "HEAD");
+
 const matches = (pathname: string, prefix: string) =>
   pathname === prefix || pathname.startsWith(prefix + "/");
 
