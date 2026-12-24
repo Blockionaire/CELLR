@@ -961,6 +961,7 @@ function Loaded({
             setSaid(success(message));
           }}
           title={`${wine.name} ${vintage}`}
+          type={wine.type}
           writes={writes}
         />
       ) : null}

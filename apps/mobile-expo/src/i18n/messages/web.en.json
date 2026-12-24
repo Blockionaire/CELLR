@@ -439,6 +439,7 @@
       "noPrice": "No price with a trustworthy source was found.",
       "beingAsked": "This is already being looked up. Look again in a minute.",
       "importUneven": "The import came out uneven, so it was taken back.",
+      "importsToday": "A lot has been brought into this cellar today. You can bring over more tomorrow.",
       "notAllowed": "That isn't allowed.",
       "notReady": "This part isn't quite ready yet. Please try again later.",
       "notSwitchedOn": "This isn't switched on yet.",
@@ -797,6 +798,11 @@
       "other": "Someone else here brought it over on {date}: {count, plural, one {# bottle} other {# bottles}}.",
       "twice": "Nothing is replaced: whatever is still here would be here twice.",
       "accept": "Add everything once more"
+    },
+    "here": {
+      "title": "This may be here already",
+      "already": "{already, plural, one {# bottle} other {# bottles}} out of the {count, plural, one {# bottle} other {# bottles}} in this file {already, plural, one {is} other {are}} already in your cellar.",
+      "accept": "Add everything anyway"
     },
     "safeAgain": "If the connection drops, press the button again. Nothing comes in twice.",
     "onlyOnce": "Do this once. Doing it again would add everything a second time.",

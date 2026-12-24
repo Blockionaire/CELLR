@@ -112,6 +112,7 @@ function Ratings({ scope }: { scope: AccountScope }) {
             setSaid(saved(message));
           }}
           title={`${rating.wineName} ${formatVintage(rating.year)}`}
+          type={rating.type}
           writes={cellar.writes}
         />
       ) : null}

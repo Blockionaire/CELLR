@@ -283,6 +283,10 @@ const FORMAT_ML: Record<string, number> = {
 const MAX_NOTE = 2000;
 const MAX_WISH_NOTE = 500;
 const MAX_SHOP = 120;
+const MAX_PRODUCER = 120;
+const MAX_NAME = 160;
+const MAX_REGION = 120;
+const MAX_APPELLATION = 160;
 
 /** The languages a note can be written in: the person's own, since these words are kept as text. */
 export const IMPORT_LANGUAGES = ["en", "nl"] as const;
@@ -643,10 +647,11 @@ export function planWijnkelderImport(
 
   /** Facts about a wine, from a bottle record or from the snapshot an old note or history entry kept. */
   const factsOf = (r: Record<string, unknown>, label: string): WineFacts | null => {
-    const name = text(r.naam);
-    if (name === "") return null;
-    let producer = text(r.producent);
-    if (producer === "") {
+    const whole = text(r.naam);
+    const name = fitted(whole, MAX_NAME, firstPart(whole, MAX_NAME));
+    if (name === null) return null;
+    let producer = fitted(text(r.producent), MAX_PRODUCER, name);
+    if (producer === null) {
       producer = "Unknown producer";
       warn("producer-missing", name);
     }
@@ -668,8 +673,8 @@ export function planWijnkelderImport(
       producer,
       type: type ?? "red",
       countryCode,
-      region: text(r.regio) || null,
-      appellation: text(r.appellatie) || null,
+      region: fitted(text(r.regio), MAX_REGION, name),
+      appellation: fitted(text(r.appellatie), MAX_APPELLATION, name),
       year,
     };
   };

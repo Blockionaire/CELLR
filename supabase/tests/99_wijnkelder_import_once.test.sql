@@ -35,7 +35,7 @@ declare
   k1 uuid := gen_random_uuid(); k2 uuid := gen_random_uuid(); k3 uuid := gen_random_uuid(); k4 uuid := gen_random_uuid();
   k5 uuid := gen_random_uuid(); k6 uuid := gen_random_uuid();
   hash_a text := repeat('a', 64); hash_b text := repeat('b', 64); hash_c text := repeat('c', 64);
-  started timestamptz; took interval; ask text; look text;
+  started timestamptz; took interval; ask text; look text; before text;
   nil constant jsonb := '{"wines":0,"units":[],"bottles":[],"tastings":[],"favorites":[],"wishes":[],"values":[]}';
 begin
   perform test.mk_users(4);
@@ -234,15 +234,50 @@ begin
         and b.notes = 'Fles ' || ((substr(l.label, 7)::int - 1) * 900 + (b.loc_row - 1) * 30 + b.loc_col)) = 4000
     and (select count(*) from public.tastings t join public.bottles b on b.id = t.bottle_id
           where b.status = 'opened' and t.note = b.notes) = 1000);
+  before := test.in_household(h1);
 
-  -- ---- it goes with the account, and with the household -------------------------------------------------------------
+  -- ---- at most twenty in 24 hours, per household ---------------------------------------------------------------------
+  perform test.su();
+  update private.wijnkelder_imports set created_at = created_at - interval '25 hours' where household_id = h1;
+  perform test.as_user(1);
+  for n in 1..20 loop
+    j := public.import_wijnkelder_once(h1, gen_random_uuid(), encode(sha256(('many ' || n)::bytea), 'hex'), null, nil);
+    exit when j->>'status' <> 'added';
+  end loop;
+  perform test.rec('import once: twenty files in a day come in, older ones do not count', j->>'status' = 'added' and test.imports(h1) = 24);
+  ask := format('select public.import_wijnkelder_once(%L, %L, %L, null, %L::jsonb)', h1, gen_random_uuid(), repeat('e', 64), plan);
+  perform test.rec('import once: the next one is refused, and nothing of it is there',
+    test.error_of(ask) = '54000:too_many_imports' and test.imports(h1) = 24 and test.in_household(h1) = before);
+  perform test.as_user(2);
+  perform test.rec('import once: for another member of the household too', test.error_of(ask) = '54000:too_many_imports');
+  j := public.import_wijnkelder_once(h1, k1, hash_a, null, nil);
+  perform test.rec('import once: a request that was answered before still gets its answer', j->>'status' = 'replayed');
+  perform test.as_user(3);
+  j := public.import_wijnkelder_once(h2, k2, hash_b, null, nil);
+  perform test.rec('import once: another household has its own twenty', j->>'status' = 'added');
+  perform test.su();
+  delete from private.wijnkelder_imports where household_id = h1 and created_at > now() - interval '24 hours';
+  delete from private.wijnkelder_imports where household_id = h2 and key = k2;
+
+  -- ---- it stays without the person whose account goes, and goes with the household ----------------------------------
   perform test.as_user(2);
   j := public.import_wijnkelder_once(h1, k6, repeat('d', 64), null, nil);
   perform test.su();
-  perform test.rec('import once: (before) three imports of one person, two of the other', test.imports(h1) = 5);
+  perform test.rec('import once: (before) three imports of one person, two of the other',
+    test.imports(h1) = 5 and test.import_row(h1, k6) like '%' || test.uid(2) || '%');
   delete from auth.users where id = test.uid(2);
-  perform test.rec('import once: a deleted account takes its imports along, and no one else''s',
-    test.imports(h1) = 3 and test.import_row(h1, k6) is null and test.import_row(h1, k1) is not null);
+  perform test.rec('import once: a deleted account leaves the imports, with nothing of the person in them',
+    test.imports(h1) = 5
+    and not exists (select 1 from private.wijnkelder_imports r where r::text like '%' || test.uid(2) || '%')
+    and test.import_row(h1, k6) is not null and test.import_row(h1, k1) like '%' || test.uid(1) || '%');
+  perform test.as_user(1);
+  j := public.wijnkelder_import_lookup(h1, k6, hash_a);
+  perform test.rec('import once: so the household still knows the file, as someone else''s',
+    (j->'key'->>'mine')::boolean is false and j->'file'->>'key' = k2::text and (j->'file'->>'mine')::boolean is false);
+  j := public.import_wijnkelder_once(h1, gen_random_uuid(), repeat('d', 64), null, nil);
+  perform test.rec('import once: and still asks before that file comes in again',
+    j->>'status' = 'same_file' and (j->'import'->>'mine')::boolean is false);
+  perform test.su();
   delete from public.households where id = h1;
   perform test.rec('import once: a deleted household takes the rest', test.imports(h1) = 0 and test.imports(h2) = 1);
 end $$;

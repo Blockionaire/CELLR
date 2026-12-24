@@ -997,7 +997,7 @@ minutes; then the next one takes it over. Nothing has to be cleaned by hand.
 With `canceling statement due to lock timeout` `households` or `wine_vintages` was busy: 0087's only locks on existing
 tables are on those two, for the foreign keys of the new table. Rerun at a quieter moment.
 
-## 2i. Release 0091 (a Wijnkelder backup comes over once): in either order, the migration first by preference
+## 2l. Release 0091 (a Wijnkelder backup comes over once): after 0088–0090 and before 0092, migration first by preference
 
 One pull request (#357) and two steps, each with the owner's go for that step. `20270110000091_wijnkelder_import_once.sql`
 only adds: one private table (`private.wijnkelder_imports`, no client role, not even the service role), three private
@@ -1007,8 +1007,10 @@ changes, so the server that is live before the release keeps working against it 
 
 What it does: an import is one transaction with a claimed key. The same request again gets the first answer; the same file
 into the same household is refused until the person was shown the earlier import and chose to add it once more; an import
-that is cut off leaves nothing and holds nothing. Kept per import: a SHA-256 of what was imported, eight counts, who and
-when. Nothing of the backup itself. It goes with the household and with the account.
+that is cut off leaves nothing and holds nothing. At most 20 imports into one household in 24 hours. Kept per import: a
+SHA-256 of what was imported, eight counts, who and when. Nothing of the backup itself. It goes with the household. When
+the person who imported deletes their account only "who" goes (it becomes null), so a household that stays still knows
+the file.
 
 **It does not fail closed.** Without the functions the new server imports as the old one did, and the website and the
 iPhone app say and do what they did (risk R-IMP-1). So a merge before the migration breaks nothing; it only protects
@@ -1018,13 +1020,14 @@ nobody yet.
 applied. Until then the server leaves them behind and the review says so. Someone who brought a cellar over before that
 step can add the wishlist by hand; bringing the file over again would add the bottles a second time.
 
-**Version order.** `db push` refuses a version older than the newest applied one. 0088, 0089 and 0090 are numbers of open
-work; 0091 needs none of them. Once 0091 is applied, whichever of them is not applied yet must take a version above
-`20270110000091` before it ships. The owner decides which goes first.
+**Version order.** `db push` refuses a version older than the newest applied one, so the numbers are the order: 0088 and
+0089 (§2i–2j), 0090 (§2k), **0091**, and only then 0092 (§2m). 0091 needs nothing of the three before it, and 0092 nothing
+of 0091. When one of 0088–0090 is dropped or must wait, it takes a version above the newest applied one before it ships;
+0092 waits for 0091 or 0091 takes a version above it.
 
 **Before you start.** The pull request is approved; a recent production backup is checked (`BACKUP-RECOVERY.md`). On
-each target `pnpm exec supabase migration list --linked` shows `20270106000087` (0087) as the last version applied
-remotely, or one of 0088–0090 when the owner let that go first. **Anything else: stop**, and compare with §5.
+each target `pnpm exec supabase migration list --linked` shows `20270109000090` (0090) as the last version applied
+remotely, and 0092 not applied. **Anything else: stop**, and compare with §5.
 
 **Step 1. Apply 0091, staging first, then production,** from a checkout of the pull request's head, as in §2:
 `migration list`, `db push --linked --dry-run --skip-vault` (exactly `20270110000091_wijnkelder_import_once.sql`),
@@ -1047,8 +1050,29 @@ from pg_class where oid = 'private.wijnkelder_imports'::regclass;
 
 gives `import_wijnkelder_once, f, t, f, f` and `wijnkelder_import_lookup, t, t, f, f`, and then `t, f, f, f`.
 
-**Step 2. Merge the pull request** (Vercel deploys it). Then, with a test household and an invented backup on staging:
-bring it over, and choose the same file again. The review says when it came over and asks for a tick.
+**Step 2. Merge the pull request** (Vercel deploys it).
+
+**Step 3. The largest import, on staging, with invented data.** The time a call may take is set by the function itself
+(45 seconds) and honoured by PostgREST; CI proves that on the real Supabase stack (`scripts/real-stack-smoke.mjs`), where
+5000 bottles also go in through the API. The hosted project's own speed and gateway are only seen here:
+
+1. `node scripts/invented-wijnkelder-backup.mjs > invented-backup.json` (outside the checkout, or delete it afterwards):
+   5000 bottles of 500 wines nobody makes, 1000 of them opened.
+2. On staging, sign in as a test account made for this, with a household of its own and nobody else in it. Profile →
+   Bring your cellar over → that file. The review says 4000 bottles, 1000 opened, 500 wines and 5 racks.
+3. Confirm. It must end in "Your cellar is here", within 60 seconds (the route's own limit). Write down how long it took.
+   An error: look whether the cellar is empty (it must be: all or nothing), keep the message, and do not go on to
+   production before it is understood.
+4. Choose the same file again. The review says when it came over and asks for a tick. Do not tick.
+5. Remove it: delete that test account in the app (Profile → Delete account). Its household goes with it, with the
+   bottles, places, wines and the record of the import. Then, read-only, both must be 0:
+
+```sql
+select (select count(*) from public.wines where name like 'Invented Cuvée %') as wines,
+       (select count(*) from public.producers where name like 'Invented Estate %') as producers;
+```
+
+Never on production.
 
 **Rolling back: the app only.** The server from before ignores the functions and works against 0091 unchanged (and can add
 twice again), so the migration stays. Removing it is a later forward migration, after no deployment uses it.

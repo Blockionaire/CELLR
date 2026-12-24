@@ -1,7 +1,14 @@
-import { PHASE_TONE, starsOf, type DrinkPhase, type PhaseTone } from "@cellr/domain";
+import { PHASE_TONE, starsOf, type DrinkPhase, type PhaseTone, type WineType } from "@cellr/domain";
 import * as Haptics from "expo-haptics";
 import { useEffect, useState } from "react";
-import { Animated, Pressable, View, type AccessibilityActionEvent } from "react-native";
+import {
+  Animated,
+  Easing,
+  Pressable,
+  useWindowDimensions,
+  View,
+  type AccessibilityActionEvent,
+} from "react-native";
 import {
   GestureDetector,
   useExclusiveGestures,
@@ -16,20 +23,31 @@ import { useReducedMotion } from "../../ui/motion";
 import { useSheetHold } from "../../ui/sheet";
 import { Text } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
-import { MIN_TOUCH, radii, space, type Palette } from "../../ui/tokens";
+import { MIN_TOUCH, radii, space, spacing, type Palette } from "../../ui/tokens";
+import {
+  Calm,
+  corkChange,
+  fillWidth,
+  FULL,
+  starRow,
+  surfaceAtRest,
+  surfaceOf,
+  type StarRow,
+} from "./bottle-fill";
 import { errorText, type ErrorText } from "./errors";
 import {
+  BOTTLE_SLIDE_START,
   scoreAtX,
   SentScore,
   SLIDE_SLANT,
   SLIDE_START,
   slideEnd,
-  STAR_GAP,
   starAtX,
   starFeel,
   stepStars,
   tapStar,
 } from "./forms";
+import { RatingBottle, type BottleMotion } from "./rating-bottle";
 
 /**
  * The small pieces only the cellar's screens use: the drinking phase, stars and facts. Sheets, chips, notices,
@@ -167,17 +185,18 @@ export function Stars({
   );
 }
 
-/** The slider's stars, in points, the narrowest the number above them is, and the room the − and + take. */
-const STAR = 40;
-const ROW = STAR * 5 + STAR_GAP * 4;
+/** The narrowest the number above the stars is, and the room the − and + take. */
 const NUMBER = 72;
 const NUDGES = MIN_TOUCH * 2 + space.sm;
 
 /** Haptics are a nicety: a phone without them (or the simulator) says nothing and nothing fails. */
-function feel(kind: "none" | "tick" | "whole") {
+function feel(kind: "none" | "tick" | "whole" | "cork") {
   if (kind === "tick") void Haptics.selectionAsync().catch(() => undefined);
   if (kind === "whole")
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
+  // the cork popping at five stars: the firmest of the three
+  if (kind === "cork")
+    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
 }
 
 const nothing = () => undefined;
@@ -188,19 +207,37 @@ const nothing = () => undefined;
  * Positions are taken on the still row around the stars, never on the stars that spring, so a spring does not
  * move where a finger lands.
  */
-class StarSlider {
+class StarSlider implements BottleMotion {
   readonly follow = new Animated.Value(0);
   readonly pop = new Animated.Value(1);
+  // the rating bottle (rating-bottle.tsx): how far the wine reaches, its surface, the surface's wave and the cork
+  readonly fill: Animated.Value;
+  readonly surface = new Animated.Value(surfaceAtRest(false));
+  readonly drift = new Animated.Value(0);
+  readonly cork: Animated.Value;
+  private sliding = false;
+  private waving: Animated.CompositeAnimation | null = null;
+  /** Which coming to rest may stop the wave (bottle-fill.ts `Calm`). */
+  private readonly calm = new Calm();
+  /** The score the bottle shows, its wine and its cork. */
+  private drawn: number | null;
   private readonly score: SentScore;
   private onChange: (score: number | null) => void = nothing;
   private hold: (held: boolean) => void = nothing;
   private reduced = false;
-  private reach = ROW - NUMBER;
+  /** The stars' size and spacing, across the sheet's width (bottle-fill.ts `starRow`). */
+  private row: StarRow;
+  private reach = 0;
   private numberWidth = NUMBER;
   private before: number | null = null;
 
-  constructor(score: number | null) {
+  /** `rowWidth`: the room for the stars as far as it is known before the first layout. */
+  constructor(score: number | null, rowWidth: number) {
     this.score = new SentScore(score);
+    this.drawn = score;
+    this.row = starRow(rowWidth);
+    this.fill = new Animated.Value(this.fillOf(score));
+    this.cork = new Animated.Value(score !== null && score >= FULL ? 1 : 0);
   }
 
   update(
@@ -211,8 +248,23 @@ class StarSlider {
   ) {
     this.score.rendered(score);
     this.onChange = onChange;
+    if (reduced && !this.reduced) {
+      // Reduce Motion came on: no wave, a straight, still surface and the cork in
+      this.calm.end();
+      this.stopWave();
+      this.surface.setValue(surfaceAtRest(true));
+      this.cork.setValue(0);
+    }
     this.reduced = reduced;
     this.hold = hold;
+    // a score set from outside (a failed save put back, a newer one loaded): the wine and the cork go there too
+    if (!this.sliding && this.score.shown !== this.drawn) this.draw(this.score.shown);
+  }
+
+  /** The control went away: nothing keeps moving. */
+  stop() {
+    this.calm.end();
+    this.stopWave();
   }
 
   /**
@@ -223,15 +275,28 @@ class StarSlider {
     const besideNudges = numberWidth + NUDGES + space.md <= rowWidth;
     const room = rowWidth - numberWidth - (besideNudges ? NUDGES + space.md : 0);
     this.numberWidth = numberWidth;
-    this.reach = Math.max(0, Math.min(ROW - numberWidth, room));
+    this.row = starRow(rowWidth);
+    this.reach = Math.max(0, Math.min(this.row.width - numberWidth, room));
+    if (!this.sliding) this.fill.setValue(this.fillOf(this.score.shown));
   }
 
   /** `quiet`: no haptics, for VoiceOver, which says the new value itself. */
   emit(next: number | null, quiet = false) {
     const before = this.score.shown;
     if (!this.score.send(next)) return;
-    if (!quiet) feel(starFeel(before, next));
+    const cork = corkChange(before, next, this.reduced);
+    if (!quiet) feel(cork === "out" ? "cork" : starFeel(before, next));
+    this.draw(next);
     this.onChange(next);
+  }
+
+  /** The bottle shows `score`: the cork comes out or goes in as it changes, and the wine goes there. */
+  private draw(score: number | null) {
+    const cork = corkChange(this.drawn, score, this.reduced);
+    if (cork) this.popCork(cork === "out");
+    this.drawn = score;
+    // while a finger slides, the wine follows the finger itself (move)
+    if (!this.sliding) this.fillTo(score);
   }
 
   nudge(direction: 1 | -1, by: "half" | "tenth" = "tenth", quiet = false) {
@@ -240,24 +305,28 @@ class StarSlider {
   }
 
   tap(x: number) {
-    this.emit(tapStar(this.score.shown, starAtX(x, STAR)));
+    this.emit(tapStar(this.score.shown, starAtX(x, this.row.size, this.row.gap)));
     this.settle(true);
   }
 
   slideStart(x: number) {
     this.before = this.score.shown;
     this.hold(true);
-    this.move(x);
+    this.sliding = true;
+    this.startWave();
+    this.move(x, 0);
   }
 
-  slideMove(x: number) {
-    this.move(x);
+  slideMove(x: number, velocity: number) {
+    this.move(x, velocity);
   }
 
   /** The finger let go (`canceled` false) or something else took the touch: back to what it was, as on the web. */
   slideEnd(x: number, canceled: boolean) {
-    if (!canceled) this.move(x);
+    if (!canceled) this.move(x, 0);
+    this.sliding = false;
     this.emit(slideEnd(this.before, this.score.shown, canceled), canceled);
+    this.fillTo(this.score.shown);
     this.settle(!canceled);
   }
 
@@ -272,6 +341,7 @@ class StarSlider {
       return;
     }
     Animated.spring(this.follow, { toValue: 0, useNativeDriver: true, speed: 14 }).start();
+    this.rest();
     if (!spring) return;
     this.pop.setValue(1.06);
     Animated.spring(this.pop, {
@@ -282,10 +352,94 @@ class StarSlider {
     }).start();
   }
 
-  private move(x: number) {
-    if (!this.reduced)
-      this.follow.setValue(Math.max(0, Math.min(this.reach, x - this.numberWidth / 2)));
-    this.emit(scoreAtX(x, STAR));
+  /**
+   * The wine's surface rocks a little (from `kick`, when given) and comes to rest, then its wave stops. Whatever cuts
+   * the spring short, the newest rest still stops the wave, and an older one never does (Calm).
+   */
+  private rest(kick?: number) {
+    if (this.reduced) return;
+    const turn = this.calm.begin();
+    if (kick !== undefined) this.surface.setValue(kick);
+    this.startWave();
+    Animated.spring(this.surface, {
+      toValue: surfaceAtRest(false),
+      useNativeDriver: true,
+      friction: 3,
+      tension: 50,
+    }).start(() => {
+      if (this.calm.stops(turn, this.sliding)) this.stopWave();
+    });
+  }
+
+  private move(x: number, velocity: number) {
+    this.emit(scoreAtX(x, this.row.size, this.row.gap));
+    if (this.reduced) {
+      // under Reduce Motion the wine steps with the score, its surface straight
+      this.fill.setValue(this.fillOf(this.score.shown));
+      return;
+    }
+    this.follow.setValue(Math.max(0, Math.min(this.reach, x - this.numberWidth / 2)));
+    // the wine under the finger, never below one star (the lowest score) nor out of the bottle
+    this.fill.setValue(Math.max(this.fillOf(2), Math.min(this.row.width, x)));
+    this.surface.setValue(surfaceOf(velocity, false));
+  }
+
+  /** The wine goes to where the score says: at once under Reduce Motion, with a short glide otherwise. */
+  private fillTo(score: number | null) {
+    const toValue = this.fillOf(score);
+    if (this.reduced) {
+      this.fill.setValue(toValue);
+      return;
+    }
+    Animated.spring(this.fill, {
+      toValue,
+      useNativeDriver: true,
+      speed: 16,
+      bounciness: 3,
+    }).start();
+    if (!this.sliding) this.rest(surfaceOf(600, false));
+  }
+
+  /** How far the wine reaches for a score, on the row as it is now. */
+  private fillOf(score: number | null) {
+    return fillWidth(score, this.row.size, this.row.gap);
+  }
+
+  /** Out in an arc, up and over (rating-bottle.tsx draws the arc); back in with a short spring. */
+  private popCork(out: boolean) {
+    if (out)
+      Animated.timing(this.cork, {
+        toValue: 1,
+        duration: 620,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }).start();
+    else
+      Animated.spring(this.cork, {
+        toValue: 0,
+        useNativeDriver: true,
+        friction: 8,
+        tension: 90,
+      }).start();
+  }
+
+  private startWave() {
+    if (this.reduced || this.waving) return;
+    this.drift.setValue(0);
+    this.waving = Animated.loop(
+      Animated.timing(this.drift, {
+        toValue: 1,
+        duration: 900,
+        easing: Easing.linear,
+        useNativeDriver: true,
+      }),
+    );
+    this.waving.start();
+  }
+
+  private stopWave() {
+    this.waving?.stop();
+    this.waving = null;
   }
 }
 
@@ -299,15 +453,25 @@ class StarSlider {
  * move a tenth. For VoiceOver it is one adjustable element: a swipe up or down moves half a star, its actions "a
  * tenth more" and "a tenth less" a tenth, and a double tap changes nothing. Under Reduce Motion nothing springs and
  * the number stays in its place. `disabled` while the rating is being saved.
+ *
+ * With the wine's `type`, a bottle lies on its side above the stars and fills as they do (rating-bottle.tsx): the
+ * wine follows the finger, its surface swings with the finger's speed and settles when it lets go, sparkling wine
+ * has bubbles, and at five stars the cork pops with a firmer tap and lands on the neck. The bottle can be slid too, but
+ * only once a touch on it is clearly sideways (BOTTLE_SLIDE_START), and a tap on it sets nothing: a scroll begun there
+ * never changes a score. Under Reduce Motion the wine steps with the score, its surface straight with a line along
+ * it, without bubbles, and the cork stays in.
  */
 export function StarsInput({
   score,
   onChange,
   disabled = false,
+  type,
 }: {
   score: number | null;
   onChange: (score: number | null) => void;
   disabled?: boolean;
+  /** The wine's kind, for the rating bottle; without it, the stars alone. */
+  type?: WineType | undefined;
 }) {
   const styles = useStyles();
   const t = useTranslations("tasting");
@@ -318,17 +482,22 @@ export function StarsInput({
   const stars = score === null ? null : starsOf(score);
   const value = score === null ? tCellar("noStars") : t("rated", { stars: number.score(score) });
 
+  // Before the first layout the row is the screen less the sheet's margins, so nothing jumps when it is measured.
+  const screen = useWindowDimensions().width;
+  const estimate = Math.max(0, screen - spacing.gutter * 2);
   // The slider is made once and lives as long as the control; it gets the newest props after each render.
-  const [slider] = useState(() => new StarSlider(score));
+  const [slider] = useState(() => new StarSlider(score, estimate));
   useEffect(() => {
     slider.update(score, onChange, reduced, hold);
   }, [slider, score, onChange, reduced, hold]);
-  const [widths, setWidths] = useState({ row: 0, number: NUMBER });
+  const [widths, setWidths] = useState(() => ({ row: estimate, number: NUMBER }));
+  const row = starRow(widths.row);
   useEffect(() => {
     if (widths.row > 0) slider.measure(widths.row, widths.number);
   }, [slider, widths]);
   // A touch that ends in the middle of a slide still lets the sheet go.
   useEffect(() => () => hold(false), [hold]);
+  useEffect(() => () => slider.stop(), [slider]);
 
   const slide = usePanGesture({
     runOnJS: true,
@@ -337,7 +506,7 @@ export function StarsInput({
     activeOffsetX: [-SLIDE_START, SLIDE_START],
     failOffsetY: [-SLIDE_SLANT, SLIDE_SLANT],
     onActivate: (event) => slider.slideStart(event.x),
-    onUpdate: (event) => slider.slideMove(event.x),
+    onUpdate: (event) => slider.slideMove(event.x, event.velocityX),
     onDeactivate: (event) => slider.slideEnd(event.x, event.canceled),
     onFinalize: () => slider.release(),
   });
@@ -348,6 +517,19 @@ export function StarsInput({
     onActivate: (event) => slider.tap(event.x),
   });
   const touch = useExclusiveGestures(slide, tap);
+  // On the bottle a touch only slides, and only once it is clearly sideways: a tap there or a scroll begun there sets
+  // nothing.
+  const bottleSlide = usePanGesture({
+    runOnJS: true,
+    enabled: !disabled,
+    maxPointers: 1,
+    activeOffsetX: [-BOTTLE_SLIDE_START, BOTTLE_SLIDE_START],
+    failOffsetY: [-SLIDE_SLANT, SLIDE_SLANT],
+    onActivate: (event) => slider.slideStart(event.x),
+    onUpdate: (event) => slider.slideMove(event.x, event.velocityX),
+    onDeactivate: (event) => slider.slideEnd(event.x, event.canceled),
+    onFinalize: () => slider.release(),
+  });
 
   const onAction = (event: AccessibilityActionEvent) => {
     if (disabled) return;
@@ -411,35 +593,51 @@ export function StarsInput({
           ))}
         </View>
       </View>
-      <GestureDetector gesture={touch}>
-        <View
-          // Only the custom actions are named: every name given here is read in the rotor; VoiceOver's swipes come as
-          // increment and decrement without one.
-          accessibilityActions={[
-            { name: "tenthMore", label: tCellar("tenthMore") },
-            { name: "tenthLess", label: tCellar("tenthLess") },
-          ]}
-          accessibilityHint={tCellar("starsHint")}
-          accessibilityLabel={t("ratingLabel")}
-          accessibilityRole="adjustable"
-          accessibilityState={{ disabled }}
-          accessibilityValue={{ text: value }}
-          accessible
-          onAccessibilityAction={onAction}
-          // A double tap would land in the middle of the stars as a tap (3 stars): taking it here changes nothing.
-          onAccessibilityTap={() => undefined}
-          style={[styles.slider, disabled ? styles.nudgeOff : null]}
-        >
-          <Animated.View
-            pointerEvents="none"
-            style={[styles.sliderStars, { transform: [{ scale: slider.pop }] }]}
-          >
-            {[0, 1, 2, 3, 4].map((i) => (
-              <StarGlyph fill={(stars ?? 0) - i} key={i} size={STAR} />
-            ))}
-          </Animated.View>
-        </View>
-      </GestureDetector>
+      <View
+        // Only the custom actions are named: every name given here is read in the rotor; VoiceOver's swipes come as
+        // increment and decrement without one.
+        accessibilityActions={[
+          { name: "tenthMore", label: tCellar("tenthMore") },
+          { name: "tenthLess", label: tCellar("tenthLess") },
+        ]}
+        accessibilityHint={tCellar("starsHint")}
+        accessibilityLabel={t("ratingLabel")}
+        accessibilityRole="adjustable"
+        accessibilityState={{ disabled }}
+        accessibilityValue={{ text: value }}
+        accessible
+        onAccessibilityAction={onAction}
+        // A double tap would land in the middle of the stars as a tap (3 stars): taking it here changes nothing.
+        onAccessibilityTap={() => undefined}
+        style={[styles.slider, disabled ? styles.nudgeOff : null]}
+      >
+        {type ? (
+          <GestureDetector gesture={bottleSlide}>
+            <View collapsable={false}>
+              <RatingBottle
+                motion={slider}
+                rated={score !== null}
+                reduced={reduced}
+                type={type}
+                width={row.width}
+              />
+            </View>
+          </GestureDetector>
+        ) : null}
+        {/* a tap sets stars only here, on the stars' own row */}
+        <GestureDetector gesture={touch}>
+          <View collapsable={false} style={styles.starsTouch}>
+            <Animated.View
+              pointerEvents="none"
+              style={[styles.sliderStars, { gap: row.gap, transform: [{ scale: slider.pop }] }]}
+            >
+              {[0, 1, 2, 3, 4].map((i) => (
+                <StarGlyph fill={(stars ?? 0) - i} key={i} size={row.size} />
+              ))}
+            </Animated.View>
+          </View>
+        </GestureDetector>
+      </View>
       {score !== null ? (
         <View style={styles.clear}>
           <Button
@@ -503,8 +701,9 @@ const useStyles = makeStyles(({ colors }) => ({
   nudgePressed: { opacity: 0.7 },
   nudgeOff: { opacity: 0.4 },
   // the stars take the whole touch: 40-point stars with room above and below to make a 56-point strip
-  slider: { alignSelf: "flex-start", paddingVertical: space.sm },
-  sliderStars: { flexDirection: "row", gap: STAR_GAP },
+  slider: { alignSelf: "flex-start", paddingVertical: space.sm, gap: space.md },
+  sliderStars: { flexDirection: "row" },
+  starsTouch: { minHeight: MIN_TOUCH, justifyContent: "center" },
   clear: { alignItems: "flex-start" },
   between: {
     flexDirection: "row",

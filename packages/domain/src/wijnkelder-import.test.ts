@@ -547,6 +547,53 @@ describe("a server that cannot keep the extras yet", () => {
   });
 });
 
+describe("texts longer than CELLR keeps", () => {
+  const plan = planWijnkelderImport(
+    backup({
+      flessen: [
+        fles({ notitie: `${"n".repeat(1999)}🍷 and more`, leverancier: "s".repeat(121) }),
+        fles({
+          id: "f2",
+          locatie: {},
+          naam: "w".repeat(200),
+          producent: "p".repeat(130),
+          regio: "r".repeat(130),
+          appellatie: "a".repeat(170),
+        }),
+        fles({
+          id: "f3",
+          locatie: {},
+          naam: "Fits",
+          notitie: "n".repeat(2000),
+          leverancier: "s".repeat(120),
+        }),
+      ],
+      notities: [{ flesId: "f3", datum: "2021-01-01", tekst: "t".repeat(2500) }],
+    }),
+  );
+
+  it("are cut to what fits, so that the rest still comes over", () => {
+    expect(plan.bottles[0]).toMatchObject({
+      notes: "n".repeat(1999), // never half an emoji
+      purchasedFrom: "s".repeat(120),
+    });
+    expect(plan.wines[1]).toMatchObject({
+      name: "w".repeat(160),
+      producer: "p".repeat(120),
+      region: "r".repeat(120),
+      appellation: "a".repeat(160),
+    });
+    expect(plan.bottles.at(-1)!.notes).toHaveLength(2000);
+    expect(plan.tastings[0]!.note).toHaveLength(2000);
+  });
+
+  it("and the report says so, once per wine", () => {
+    expect(plan.report.warnings).toEqual([
+      { code: "text-cut", count: 3, example: "Pavillon Rouge" },
+    ]);
+  });
+});
+
 describe("sending it over", () => {
   it("drops the heavy extras (label photos) but changes nothing about the plan", () => {
     const full = backup({
