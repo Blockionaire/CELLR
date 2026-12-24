@@ -1,0 +1,45 @@
+{
+  "loading": "Fetching your friends",
+  "loadFailed": "Your friends could not be loaded",
+  "stale": "What you see may be out of date.",
+  "answered": "That request was dealt with already. This is how it stands now.",
+  "safeAgain": "It may have gone through already. Trying again changes nothing twice.",
+  "recommendAgain": "Send the same to {names} again",
+  "recommendMaybe": "We don't know whether it reached {names}: no answer came. Sending it again could deliver it twice.",
+  "recommendFrozen": "Until that is clear, the text stays as you sent it. To write something else, stop this recommendation and start a new one.",
+  "recommendStop": "Stop this recommendation",
+  "recommendOpen": "Your recommendation of this wine is not finished. Open it to see who has it.",
+  "recommendSomeone": "someone who is no longer your friend",
+  "recommendGot": "Sent to {names}.",
+  "recommendMax": "You can choose {max} friends at most: that is how many recommendations you can send in an hour.",
+  "recommendHour": "You can send {max} recommendations an hour, and you have reached that. Within an hour there is room for the rest.",
+  "sharingChanged": "This was changed somewhere else in the meantime. Now: {now}. Your choice here: {mine}.",
+  "sharingKeepNow": "Keep what it is now",
+  "sharingUseMine": "Use my choice",
+  "recommendationsFailed": "We couldn't load what friends recommended to you.",
+  "friendLoading": "Fetching what they share",
+  "friendFailed": "This friend could not be loaded",
+  "openHint": "Opens what they share with you",
+  "rowHint": "Opens your friends",
+  "listTwo": "{rest} and {last}",
+  "listMore": "{rest}, and {last}",
+  "report": {
+    "action": "Report",
+    "title": "Report to {app}",
+    "subtitle": "Tell the {app} team what is wrong. {name} isn't told.",
+    "words": "What is wrong?",
+    "with": "These lines go with it, so that we know who it is about:",
+    "send": "Send report",
+    "sent": "Thank you. Your report reached the {app} team.",
+    "kind": {
+      "person": "Report about a person",
+      "request": "Report about a friend request",
+      "recommendation": "Report about a recommendation"
+    },
+    "next": {
+      "person": "Reporting doesn't remove anyone. To stop sharing with each other, remove them as a friend.",
+      "request": "Reporting doesn't answer the request. Decline it if you don't want it.",
+      "recommendation": "Reporting doesn't remove anyone. To stop getting recommendations from them, remove them as a friend."
+    }
+  }
+}

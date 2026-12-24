@@ -6,6 +6,7 @@ import { useState, type FormEvent } from "react";
 import {
   FindPersonSchema,
   HandleSchema,
+  spacedCode,
   type FoundPerson,
   type FriendEntry,
   type FriendsView,
@@ -31,9 +32,6 @@ import { Card, personName, PersonRow } from "./person";
 import { RecommendationsCard } from "./recommendations-card";
 import { BlockedCard, SafetyButton } from "./safety";
 import { SharingCard } from "./sharing-card";
-
-/** "ABCD2345" → "ABCD 2345": easier to read out loud. */
-export const spacedCode = (code: string) => `${code.slice(0, 4)} ${code.slice(4)}`;
 
 /** Friends: who I am to them (account name and code), finding someone, requests both ways, and what I share. */
 export function FriendsScreen({

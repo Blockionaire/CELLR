@@ -43,6 +43,7 @@ describe("which requests name the household they are meant for (R-NAT-7)", () =>
       ["POST", "/events"],
       ["POST", "/push"],
       ["POST", "/friends"],
+      ["PUT", "/sharing"],
       ["POST", "/blocks"],
       ["DELETE", "/blocks/u2"],
       ["POST", "/reports"],

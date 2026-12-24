@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import eas from "../../eas.json";
 import { describe, expect, it, vi } from "vitest";
 import { PRODUCTION_HOST_SHA256, parseConfig, type RawEnv } from "./env";
 import { sha256Hex } from "./sha256";
@@ -33,6 +34,7 @@ describe("build-time configuration", () => {
         supabaseUrl: "http://192.168.1.20:54321",
         supabasePublishableKey: "sb_publishable_localstack_0000000000",
         binding: "local|http://192.168.1.20:3000|http://192.168.1.20:54321",
+        friends: true,
       },
     });
   });
@@ -145,6 +147,7 @@ describe("the production-host guard", () => {
         supabaseUrl: "https://auth.forbidden.test",
         supabasePublishableKey: "sb_publishable_production_0000000000",
         binding: "production|https://api.forbidden.test|https://auth.forbidden.test",
+        friends: false,
       },
     });
   });
@@ -313,6 +316,55 @@ describe("the production-host guard", () => {
     "café.test",
   ])("hashes like node:crypto (%#)", (text) => {
     expect(sha256Hex(text)).toBe(hashOf(text));
+  });
+});
+
+describe("the friends area's switch (guideline 1.2, STORE-SUBMISSION.md §7)", () => {
+  const production: RawEnv = {
+    EXPO_PUBLIC_CELLR_ENV: "production",
+    EXPO_PUBLIC_API_BASE_URL: "https://api.forbidden.test",
+    EXPO_PUBLIC_SUPABASE_URL: "https://auth.forbidden.test",
+    EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_production_0000000000",
+  };
+  const hash = (host: string) => createHash("sha256").update(host).digest("hex");
+  const hosts = { api: hash("api.forbidden.test"), supabase: hash("auth.forbidden.test") };
+  const friends = (raw: RawEnv, value?: string) => {
+    const result = parseConfig(
+      { ...raw, EXPO_PUBLIC_CELLR_FRIENDS: value },
+      raw === production ? { production: hosts } : {},
+    );
+    return result.ok ? result.config.friends : result.problems;
+  };
+
+  it("is off in a production build that says nothing, and on in every other build", () => {
+    expect(friends(production)).toBe(false);
+    expect(friends(production, " ")).toBe(false);
+    expect(friends(STAGING)).toBe(true);
+    expect(friends(LOCAL)).toBe(true);
+  });
+
+  it("does what it says, in every build", () => {
+    expect(friends(production, "on")).toBe(true);
+    expect(friends(production, "off")).toBe(false);
+    expect(friends(STAGING, "off")).toBe(false);
+    expect(friends(LOCAL, "on")).toBe(true);
+  });
+
+  it("in production anything but exactly 'on' is off, and the app still starts", () => {
+    for (const value of ["true", "1", "ON", "On", " on", "on ", "yes", "off,on"])
+      expect(friends(production, value)).toBe(false);
+  });
+
+  it("refuses any other value elsewhere, rather than guess", () => {
+    for (const value of ["true", "1", "ON"])
+      expect(friends(STAGING, value)).toEqual([
+        "EXPO_PUBLIC_CELLR_FRIENDS must be one of: on, off.",
+      ]);
+  });
+
+  it("is off in the production build profile and on in the preview one (eas.json)", () => {
+    expect(eas.build.production.env.EXPO_PUBLIC_CELLR_FRIENDS).toBe("off");
+    expect(eas.build.preview.env.EXPO_PUBLIC_CELLR_FRIENDS).toBe("on");
   });
 });
 

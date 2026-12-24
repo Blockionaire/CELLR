@@ -33,8 +33,8 @@ export const CLIENT_HOUSEHOLD_HEADER = "x-cellr-household";
  * - `/me`: the person's profile, consent, avatar, handle, PIN, export and account deletion;
  * - `/households`: making, joining, renaming, leaving and inviting to a household, and choosing the active one (a
  *   switch on purpose must never be refused for being one);
- * - `/feedback`, `/events`, `/push`, `/friends`: the person's own messages, product events, notifications and
- *   friends;
+ * - `/feedback`, `/events`, `/push`, `/friends`, `/sharing`: the person's own messages, product events, notifications,
+ *   friends and what those may see;
  * - `/blocks`, `/reports`: whom a person blocks, and a report of a person or their words. They are about two people,
  *   whichever household is active, and must work at once.
  */
@@ -46,6 +46,7 @@ export const PERSON_WRITES = [
   "/events",
   "/push",
   "/friends",
+  "/sharing",
   "/blocks",
   "/reports",
 ] as const;

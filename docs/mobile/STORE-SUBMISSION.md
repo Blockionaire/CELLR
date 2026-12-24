@@ -214,6 +214,9 @@ question in App Store Connect is **unverified** until the owner opens the form.
 | Violence                | All                                                | None                            | —                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | Chance-Based Activities | Gambling; Simulated Gambling; Contests; Loot Boxes | No / None                       | None                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 
+The User-Generated Content answer is for a build without the friends area, as production is today (§7, gate 28). With
+it on, people see what others wrote, and the answer is Yes.
+
 Expected rating: **18+** (frequent alcohol references). The plan's note stands: the Dutch legal reading is
 **unverified**.
 
@@ -317,6 +320,29 @@ One row per step from this file and plan §4 to §6. Owner: **A** = agent, **O**
 | 25  | EAS project and each build                                             | needs owner                    | O         | Plan §5, steps 5 to 8; every build approved beforehand                                                                                                                                                                                                                                                                                                            |
 | 26  | Device run on the build                                                | needs build                    | O         | Plan §5, step 9                                                                                                                                                                                                                                                                                                                                                   |
 | 27  | Production reads no `aiConsent` as no consent, and the server sends it | done (code, #298), needs build | A, then O | A production build (`EXPO_PUBLIC_CELLR_ENV=production`) sends no label photo when `GET /me` has no or an unreadable `aiConsent`, and offers adding by hand (`apps/mobile-expo/src/api/consent.ts`, `wineConsentOf`); only other builds keep the pre-#294 behaviour. Before a release: #294 deployed to production, and on build 1 the first scan asks for consent |
+| 28  | Friends area off in production until guideline 1.2 is met              | done (off), needs owner        | O, then A | Decide on the server part ("Friends", below); build it; then switch the area on                                                                                                                                                                                                                                                                                   |
+
+### Friends (gate 28): why it is off, and what turns it on
+
+The friends area (`apps/mobile-expo/src/features/friends`) shows a person what other people wrote: account names,
+display names, tasting notes and a word with a recommendation. That is user-generated content, for which
+[guideline 1.2](https://developer.apple.com/app-store/review/guidelines/#user-generated-content) asks four things.
+State of the code on 2026-12-24. The server's half is built (migration 0086, `docs/SOCIAL-SAFETY.md`) and works once
+that migration is applied; the app does not use it yet:
+
+| Guideline 1.2 asks for                                | Today                                                                                                                                                                                                       | Missing                                                                                                              |
+| ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| A method for filtering objectionable material         | The server refuses slurs and clearly abusive words in account names, display names and the text with a recommendation. The app shows its sentence for a refusal                                             | Nothing in the app. Tasting notes are not filtered, on purpose (`docs/SOCIAL-SAFETY.md`, section 3)                  |
+| A way to report offensive content, and timely answers | The app's **Report** on a person, a request and a recommendation sends `POST /feedback` with who and what it is about, for `/admin/feedback`. The server has `POST /reports` and the queue `/admin/reports` | The app's Report on `POST /reports`, also on a friend's tasting note; someone who looks at the queue within 24 hours |
+| The ability to block abusive users                    | The server has `/blocks`: a blocked person can neither find, ask nor recommend to the other. In the app: removing a friend stops all sharing both ways                                                      | **Block** in the app on a person, a request and a recommendation, and the list of blocked people                     |
+| Published contact information                         | The web's support page, linked from Profile                                                                                                                                                                 | Live, with contact details (gate 13)                                                                                 |
+
+The switch is `EXPO_PUBLIC_CELLR_FRIENDS` (`apps/mobile-expo/src/config/env.ts`): unset, it is off in a production
+build and on in every other; `eas.json` writes `off` in the production profile and `on` in the preview one, and
+`src/config/env.test.ts` fails when either changes. Off, the screens are not in the app's stack, nothing leads to
+them and none of their requests is made. Before it goes on: the missing column is built and tested, the age rating's
+User-Generated Content (§4) and App Privacy (§3: other user content now reaches friends) are answered again, and the
+review notes (§5) say where reporting and blocking are.
 
 ## 8. What only a build or the owner can settle
 

@@ -10,6 +10,10 @@ const BUILT: readonly (readonly unknown[])[] = [
   keys.meKey(U),
   keys.householdsKey(U),
   keys.pinKey(U),
+  keys.friendsKey(U),
+  keys.friendKey(U, "friend-1"),
+  keys.sharingKey(U),
+  keys.recommendationsKey(U),
   keys.homeKey(U, H),
   keys.remindersKey(U, H),
   keys.cellarKey(U, H),
@@ -45,7 +49,8 @@ describe("the query keys", () => {
       expect([...USER_KINDS, ...HOUSEHOLD_KINDS]).toContain(kind);
       expect(user).toBe(U);
       if (keys.isHouseholdKind(kind)) expect(household).toBe(H);
-      else expect(key).toHaveLength(2);
+      // Nothing follows the person, but in the one kind that is about someone else: that friend.
+      else expect(key.slice(2)).toEqual(kind === "friend" ? ["friend-1"] : []);
     }
   });
 

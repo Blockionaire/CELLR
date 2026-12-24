@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { HandleSchema, tasteHeadline, type FriendTaste } from "./friends";
+import {
+  HandleSchema,
+  matchesFriendFilter,
+  personHue,
+  personName,
+  sameSharing,
+  spacedCode,
+  tasteHeadline,
+  type FriendTaste,
+  type SharingView,
+} from "./friends";
 
 describe("an account name", () => {
   it("is tidied: no @, lowercase", () => {
@@ -35,5 +45,42 @@ describe("a taste profile in a few words", () => {
       favouriteType: null,
       leanings: [],
     });
+  });
+});
+
+describe("what both screens say about a person", () => {
+  const ann = { displayName: "Ann", handle: "ann", friendCode: "ABCD2345" };
+  it("their name, else @handle, else the code they were found by, else someone", () => {
+    expect(personName(ann, "Someone")).toBe("Ann");
+    expect(personName({ ...ann, displayName: " " }, "Someone")).toBe("@ann");
+    expect(personName({ ...ann, displayName: null, handle: null }, "Someone")).toBe("ABCD2345");
+    expect(personName({ displayName: null, handle: null, friendCode: null }, "Someone")).toBe(
+      "Someone",
+    );
+  });
+  it("a code in two halves, and a hue that follows the person", () => {
+    expect(spacedCode("ABCD2345")).toBe("ABCD 2345");
+    expect(personHue("user-a")).toBe(personHue("user-a"));
+    expect(personHue("user-a")).not.toBe(personHue("user-b"));
+  });
+});
+
+describe("sharing and the filter", () => {
+  const base: SharingView = {
+    modes: { ratings: "friends", taste: "chosen", cellar: "none" },
+    picks: { ratings: [], taste: ["a", "b"], cellar: [] },
+  };
+  it("is the same whatever the order of the picks, and whatever is picked where picks do not count", () => {
+    expect(
+      sameSharing(base, { ...base, picks: { ratings: ["x"], taste: ["b", "a"], cellar: [] } }),
+    ).toBe(true);
+    expect(sameSharing(base, { ...base, picks: { ...base.picks, taste: ["a"] } })).toBe(false);
+    expect(sameSharing(base, { ...base, modes: { ...base.modes, cellar: "friends" } })).toBe(false);
+  });
+  it("matches any part, ignoring case; an empty filter matches everything", () => {
+    expect(matchesFriendFilter(" CHAB ", "Domaine Test", "Chablis", 2019)).toBe(true);
+    expect(matchesFriendFilter("2019", "Chablis", 2019, null)).toBe(true);
+    expect(matchesFriendFilter("rioja", "Chablis", 2019, null)).toBe(false);
+    expect(matchesFriendFilter("  ", null)).toBe(true);
   });
 });

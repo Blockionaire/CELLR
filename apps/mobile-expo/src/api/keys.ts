@@ -15,7 +15,15 @@
  */
 
 /** Kinds that belong to the person, whatever household is active. */
-export const USER_KINDS = ["me", "households", "pin"] as const;
+export const USER_KINDS = [
+  "me",
+  "households",
+  "pin",
+  "friends",
+  "friend",
+  "sharing",
+  "recommendations",
+] as const;
 
 /** Kinds that belong to one household. */
 export const HOUSEHOLD_KINDS = [
@@ -65,6 +73,16 @@ export const meKey = (userId: string) => ["me", userId] as const;
 export const householdsKey = (userId: string) => ["households", userId] as const;
 /** `GET /me/pin`: whether a PIN is set (WP1). */
 export const pinKey = (userId: string) => ["pin", userId] as const;
+
+/** `GET /friends`: who I am to friends, my friends, and requests both ways (features/friends). */
+export const friendsKey = (userId: string) => ["friends", userId] as const;
+/** `GET /friends/:userId`: one friend, and what they share with me. The friend comes after the person, never before. */
+export const friendKey = (userId: string, friendId: string) =>
+  ["friend", userId, friendId] as const;
+/** `GET /sharing`: what I share with my friends. */
+export const sharingKey = (userId: string) => ["sharing", userId] as const;
+/** `GET /recommendations`: the wines friends recommended to me. */
+export const recommendationsKey = (userId: string) => ["recommendations", userId] as const;
 
 // ---- the active household ----
 

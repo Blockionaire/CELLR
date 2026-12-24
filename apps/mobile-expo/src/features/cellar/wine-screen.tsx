@@ -35,6 +35,7 @@ import { OfflineBanner } from "../../ui/offline-banner";
 import { Eyebrow, Text } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
 import { MIN_TOUCH, fonts, radii, space, spacing } from "../../ui/tokens";
+import { RecommendButton } from "../friends/recommend";
 import { CompleteSection } from "./complete-section";
 import { mineFor, spotOf, wineFacts, type WineFacts } from "./detail";
 import { EditSheet } from "./edit-sheet";
@@ -615,6 +616,14 @@ function Loaded({
               </View>
             )}
           </View>
+          <RecommendButton
+            key={detail.vintageId}
+            householdId={context.householdId}
+            recommendings={context.runtime.recommendings}
+            scope={{ api: context.runtime.api, userId: context.userId }}
+            vintageId={detail.vintageId}
+            wine={`${name} ${vintage}`}
+          />
         </View>
 
         <DrinkSection detail={detail} facts={facts} />
