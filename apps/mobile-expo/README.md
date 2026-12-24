@@ -22,7 +22,7 @@ session, reads `GET /api/v1/me` and chooses one of three guarded groups (`Stack.
 | Signed out                              | `sign-in`                                                                                                                                                                        |
 | Signed in, no household yet             | `onboarding` (WP7: the 18+ confirmation, a name and a household; "Home and onboarding" below)                                                                                    |
 | Signed in, with a household             | The tabs, and above them `scan`, `scan-batch` and `consent` (modal), `add`, `wine/[vintageId]`, `history`, `wishlist`, `wishlist/add`, `ratings`, `taste-profile` and `insights` |
-| Session being restored, `me` being read | A cover, so no guarded screen flashes                                                                                                                                            |
+| Session being restored, `me` being read | The launch scene (`src/ui/boot.tsx`), over the page that is built underneath, so no guarded screen flashes and nobody waits for it                                               |
 
 Builds with the friends area ("Friends", below) also have `friends/**` above the tabs.
 
@@ -31,6 +31,9 @@ it opens the `scan` modal. The offline line stands in the tab bar, under the tab
 tabs' pages run on under the bar's glass: a page made of `Screen` leaves the room at its end by itself, one with a
 list of its own asks `useTabBarSpace` (`src/ui/tab-bar-space.ts`) or stands in `AboveTabBar`. On dark, `PageLight`
 (`src/ui/page-light.tsx`) is the web's light at the top of the page; `Screen` has it, another page puts it first.
+
+`Loading` draws what is coming in soft blocks (`src/ui/skeleton.tsx`): give it the `shape` of the page or part, or wrap
+the route in `LoadingAs`. `shape="working"` is a spinner with words, for something being done.
 
 Who builds what (`docs/mobile/NATIVE-APP-PLAN.md` §3), each in its own files, so packages can run in parallel without
 touching one another's:
