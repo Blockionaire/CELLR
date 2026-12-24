@@ -1,21 +1,23 @@
-import type { PictureToken } from "./image-source";
-import {
-  countryName,
-  facetsOf,
-  formatVintage,
-  NO_FILTERS,
-  placeLine,
-  type CellarItem,
-} from "@cellr/domain";
+import { countryName, facetsOf, NO_FILTERS, type CellarItem } from "@cellr/domain";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
-import { memo, useCallback, useDeferredValue, useMemo, useState } from "react";
-import { FlatList, Pressable, RefreshControl, ScrollView, TextInput, View } from "react-native";
+import { useCallback, useDeferredValue, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  AccessibilityInfo,
+  FlatList,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  TextInput,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocale, useTranslations } from "use-intl";
 import { fetchCellar } from "../../api/cellar";
 import { cellarKey } from "../../api/keys";
 import { Button } from "../../ui/button";
+import { Segmented } from "../../ui/choice";
 import { Icon } from "../../ui/icon";
 import { Loading } from "../../ui/loading";
 import { Eyebrow, Text } from "../../ui/text";
@@ -27,7 +29,6 @@ import {
   activeChoices,
   filterChips,
   isNarrowed,
-  placeLineOf,
   searchIndex,
   START,
   toggle,
@@ -39,10 +40,13 @@ import {
 import { tintOf } from "../../ui/bottle";
 import { Chip } from "../../ui/chip";
 import { EmptyState } from "../../ui/empty-state";
-import { LoadFailed, StaleNote } from "../../ui/states";
-import { PhaseLabel, useErrorText } from "./parts";
-import { WinePicture } from "./picture";
-import { useStarsNumber } from "../../i18n/stars";
+import { useReducedMotion } from "../../ui/motion";
+import { LoadFailed, Notice, StaleNote, useOffline } from "../../ui/states";
+import { heartOf, heartTaps, type HeartWish } from "./favorite";
+import { gridLayout, linesOf, renderCounts, startView, type CellarView } from "./grid";
+import { useWrite } from "./hooks";
+import { useErrorText } from "./parts";
+import { WineCard, WineRow } from "./wine-card";
 
 /**
  * THE CELLAR (WP4): `GET /api/v1/cellar` for the active household, searched, filtered and sorted on the phone with
@@ -57,7 +61,7 @@ export function CellarScreen() {
 }
 
 function CellarList({ context }: { context: CellarContext }) {
-  const { runtime, userId, householdId, householdName, me } = context;
+  const { runtime, userId, householdId, householdName, me, writes } = context;
   const styles = useStyles();
   const { colors } = useTheme();
   const router = useRouter();
@@ -66,8 +70,13 @@ function CellarList({ context }: { context: CellarContext }) {
   const tFilters = useTranslations("cellarFilters");
   const tTypes = useTranslations("wineTypes");
   const tCellar = useTranslations("mobile.cellar");
+  const tFavorite = useTranslations("favorite");
+  const tCommon = useTranslations("common");
   const errorMessage = useErrorText();
+  // Read once for every card and row (each heart and press uses it).
+  const reduced = useReducedMotion();
   const accessToken = useAccessToken(runtime.session, userId);
+  const offline = useOffline();
 
   const cellar = useQuery({
     queryKey: cellarKey(userId, householdId ?? "none"),
@@ -77,6 +86,12 @@ function CellarList({ context }: { context: CellarContext }) {
 
   const [choice, setChoice] = useState<ListChoice>(START);
   const [sheet, setSheet] = useState(false);
+  const { width: screenWidth, fontScale } = useWindowDimensions();
+  // The web's first view, the grid (the list from the largest text sizes on); the list for those who like to see more
+  // at once. Kept while the tab lives.
+  const [view, setView] = useState<CellarView>(() => startView(fontScale));
+  const { columns, cardWidth, pictureHeight } = gridLayout(screenWidth, fontScale);
+  const counts = renderCounts(view, columns);
   const [pulling, setPulling] = useState(false);
   // Typing stays quick with hundreds of wines: the list follows the field a moment later when it must.
   const query = useDeferredValue(choice.query);
@@ -88,6 +103,7 @@ function CellarList({ context }: { context: CellarContext }) {
     () => visibleItems(all ?? [], index, { ...choice, query }),
     [all, index, choice, query],
   );
+  const lines = useMemo(() => linesOf(items, view, columns), [items, view, columns]);
   const typeFacets = useMemo(() => facetsOf(all ?? []).types, [all]);
   const chips = filterChips(choice.filters);
 
@@ -103,6 +119,31 @@ function CellarList({ context }: { context: CellarContext }) {
     (vintageId: string) => router.push(`/wine/${encodeURIComponent(vintageId)}`),
     [router],
   );
+
+  // The heart on a card or row, through the wine page's own write (useWrite): shown as asked at once, the cellar
+  // read again before it answers; a failure puts the heart back and says why above the list, with a way to try
+  // again; a write a sign-out or a household switch dropped shows nothing (write.ts). One toggle for every card,
+  // the same across renders (it reads the newest state), so a card is drawn again only when its own heart changes.
+  const favorite = useWrite<{ wineId: string; favorite: boolean }>();
+  const [wish, setWish] = useState<HeartWish | null>(null);
+  const latest = useRef({ favorite, writes, offline, tFavorite });
+  useLayoutEffect(() => {
+    latest.current = { favorite, writes, offline, tFavorite };
+  });
+  const toggleFavorite = useCallback((wineId: string, next: boolean) => {
+    const now = latest.current;
+    if (!heartTaps(now.offline, now.favorite.state.status)) return;
+    setWish({ wineId, on: next });
+    void now.favorite
+      .run(() => now.writes.setFavorite(wineId, next))
+      .then((outcome) => {
+        if (outcome.status === "done")
+          AccessibilityInfo.announceForAccessibility(
+            next ? now.tFavorite("add") : now.tFavorite("removed"),
+          );
+      });
+  }, []);
+  const onToggleFavorite = offline ? undefined : toggleFavorite;
 
   const header = (
     <View style={styles.header}>
@@ -229,67 +270,101 @@ function CellarList({ context }: { context: CellarContext }) {
         </Pressable>
       </View>
 
-      {typeFacets.length > 1 ? (
-        <ScrollView
-          accessibilityLabel={tFilters("type")}
-          contentContainerStyle={styles.chips}
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={styles.chipStrip}
-        >
-          <Chip
-            label={t("typeAll")}
-            onPress={() => setChoice((c) => ({ ...c, filters: { ...c.filters, types: [] } }))}
-            selected={choice.filters.types.length === 0}
+      {favorite.state.status === "failed" && wish ? (
+        <View style={styles.above}>
+          <Notice
+            action={{
+              label: tCommon("retry"),
+              onPress: () => toggleFavorite(wish.wineId, wish.on),
+            }}
+            message={errorMessage(favorite.state.error)}
+            note={favorite.state.uncertain ? tCellar("save.uncertain") : null}
           />
-          {typeFacets.map((facet) => (
-            <Chip
-              count={facet.count}
-              dot={tintOf(facet.value)}
-              key={facet.value}
-              label={tTypes(facet.value)}
-              onPress={() =>
-                setChoice((c) => ({
-                  ...c,
-                  filters: { ...c.filters, types: toggle(c.filters.types, facet.value) },
-                }))
-              }
-              selected={choice.filters.types.includes(facet.value)}
-            />
-          ))}
-        </ScrollView>
-      ) : null}
-
-      {chips.length > 0 ? (
-        <View accessibilityLabel={tFilters("activeLabel")} style={styles.activeChips}>
-          {chips.map((chip) => {
-            const name = chipName(chip);
-            return (
-              <Chip
-                accessibilityLabel={tFilters("remove", { name })}
-                key={`${chip.group}:${"value" in chip ? chip.value : ""}`}
-                label={name}
-                onPress={() => setChoice((c) => ({ ...c, filters: withoutChip(c.filters, chip) }))}
-                role="remove"
-                selected
-              />
-            );
-          })}
-        </View>
-      ) : null}
-
-      {cellar.error ? (
-        <View style={styles.stale}>
-          <StaleNote message={errorMessage(cellar.error)} stale={tCellar("stale")} />
         </View>
       ) : null}
 
       <FlatList
         contentContainerStyle={styles.list}
-        data={items}
-        initialNumToRender={12}
+        data={lines}
+        initialNumToRender={counts.initial}
         keyboardDismissMode="on-drag"
-        keyExtractor={(item) => item.vintageId}
+        keyboardShouldPersistTaps="handled"
+        // One list for both views (grid.ts, linesOf): the header and its switch stay as they are when it changes.
+        keyExtractor={(line) => line.key}
+        // The switch and the chips scroll away with the wines, so that a small phone shows more than one row of
+        // cards; the search field stays above the list and keeps the keyboard.
+        ListHeaderComponent={
+          <View style={styles.listHeader}>
+            <View style={styles.viewRow}>
+              <Segmented
+                label={t("viewLabel")}
+                onChange={setView}
+                options={[
+                  { value: "grid", label: t("viewGrid") },
+                  { value: "list", label: t("viewList") },
+                ]}
+                value={view}
+              />
+            </View>
+
+            {typeFacets.length > 1 ? (
+              <ScrollView
+                accessibilityLabel={tFilters("type")}
+                contentContainerStyle={styles.chips}
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                style={styles.chipStrip}
+              >
+                <Chip
+                  label={t("typeAll")}
+                  onPress={() => setChoice((c) => ({ ...c, filters: { ...c.filters, types: [] } }))}
+                  selected={choice.filters.types.length === 0}
+                />
+                {typeFacets.map((facet) => (
+                  <Chip
+                    count={facet.count}
+                    dot={tintOf(facet.value)}
+                    key={facet.value}
+                    label={tTypes(facet.value)}
+                    onPress={() =>
+                      setChoice((c) => ({
+                        ...c,
+                        filters: { ...c.filters, types: toggle(c.filters.types, facet.value) },
+                      }))
+                    }
+                    selected={choice.filters.types.includes(facet.value)}
+                  />
+                ))}
+              </ScrollView>
+            ) : null}
+
+            {chips.length > 0 ? (
+              <View accessibilityLabel={tFilters("activeLabel")} style={styles.activeChips}>
+                {chips.map((chip) => {
+                  const name = chipName(chip);
+                  return (
+                    <Chip
+                      accessibilityLabel={tFilters("remove", { name })}
+                      key={`${chip.group}:${"value" in chip ? chip.value : ""}`}
+                      label={name}
+                      onPress={() =>
+                        setChoice((c) => ({ ...c, filters: withoutChip(c.filters, chip) }))
+                      }
+                      role="remove"
+                      selected
+                    />
+                  );
+                })}
+              </View>
+            ) : null}
+
+            {cellar.error ? (
+              <View style={styles.stale}>
+                <StaleNote message={errorMessage(cellar.error)} stale={tCellar("stale")} />
+              </View>
+            ) : null}
+          </View>
+        }
         ListEmptyComponent={
           isNarrowed(choice) ? (
             <EmptyState
@@ -306,18 +381,46 @@ function CellarList({ context }: { context: CellarContext }) {
             />
           ) : undefined
         }
-        maxToRenderPerBatch={10}
+        maxToRenderPerBatch={counts.batch}
         refreshControl={refreshControl}
         removeClippedSubviews
-        renderItem={({ item }) => (
-          <Row
-            accessToken={accessToken}
-            base={runtime.config.apiBaseUrl}
-            item={item}
-            locale={locale}
-            onOpen={openWine}
-          />
-        )}
+        renderItem={({ item: line }) =>
+          view === "grid" ? (
+            <View style={styles.columns}>
+              {line.items.map((item) => {
+                const heart = heartOf(item, wish, favorite.state.status);
+                return (
+                  <WineCard
+                    accessToken={accessToken}
+                    base={runtime.config.apiBaseUrl}
+                    favoriteBusy={heart.busy}
+                    favoriteOn={heart.on}
+                    item={item}
+                    key={item.vintageId}
+                    locale={locale}
+                    onOpen={openWine}
+                    onToggleFavorite={onToggleFavorite}
+                    pictureHeight={pictureHeight}
+                    reduced={reduced}
+                    width={cardWidth}
+                  />
+                );
+              })}
+            </View>
+          ) : (
+            <WineRow
+              accessToken={accessToken}
+              base={runtime.config.apiBaseUrl}
+              favoriteBusy={heartOf(line.items[0]!, wish, favorite.state.status).busy}
+              favoriteOn={heartOf(line.items[0]!, wish, favorite.state.status).on}
+              item={line.items[0]!}
+              locale={locale}
+              onOpen={openWine}
+              onToggleFavorite={onToggleFavorite}
+              reduced={reduced}
+            />
+          )
+        }
         windowSize={7}
       />
 
@@ -332,89 +435,6 @@ function CellarList({ context }: { context: CellarContext }) {
     </SafeAreaView>
   );
 }
-
-/** One wine of the list: its picture, who made it, its name and year, where it is from and lies, and how many. */
-const Row = memo(function Row({
-  item,
-  locale,
-  base,
-  accessToken,
-  onOpen,
-}: {
-  item: CellarItem;
-  locale: string;
-  base: string;
-  accessToken: PictureToken | null;
-  onOpen: (vintageId: string) => void;
-}) {
-  const styles = useStyles();
-  const t = useTranslations("cellar");
-  const tDrink = useTranslations("drink");
-  const tCellar = useTranslations("mobile.cellar");
-  const tTasting = useTranslations("tasting");
-  const number = useStarsNumber();
-  const from = placeLine(item.region, item.countryCode, locale);
-  const { first, more } = placeLineOf(item);
-  const lies = `${first ?? t("noPlace")}${more > 0 ? ` +${more}` : ""}`;
-  const year = formatVintage(item.year);
-  const label = [
-    `${item.wineName} ${year}`,
-    item.producer,
-    from,
-    t("bottlesLabel", { count: item.count }),
-    lies,
-    item.drink.phase === "unknown" ? null : tDrink(`phase.${item.drink.phase}`),
-    item.rating ? tTasting("rated", { stars: number.stars(item.rating.average) }) : null,
-    item.favorite ? tCellar("favoriteMark") : null,
-  ]
-    .filter(Boolean)
-    .join(", ");
-  return (
-    <Pressable
-      accessibilityLabel={label}
-      accessibilityRole="button"
-      onPress={() => onOpen(item.vintageId)}
-      style={({ pressed }) => [styles.row, pressed ? styles.rowPressed : null]}
-    >
-      <WinePicture
-        accessToken={accessToken}
-        base={base}
-        size="thumb"
-        style={styles.thumb}
-        wine={item}
-      />
-      <View style={styles.rowText}>
-        <Eyebrow numberOfLines={1}>{item.producer}</Eyebrow>
-        <Text numberOfLines={2} variant="title" serif>
-          {item.wineName}
-        </Text>
-        <Text numberOfLines={1} tone="ink2" variant="small">
-          {from ? `${year} · ${from}` : year}
-        </Text>
-        <View style={styles.rowMeta}>
-          <Text numberOfLines={1} tone="ink3" variant="caption">
-            {lies}
-          </Text>
-          <PhaseLabel phase={item.drink.phase} />
-        </View>
-      </View>
-      <View style={styles.rowEnd}>
-        {item.favorite ? <Icon name="heart.fill" size={16} /> : null}
-        <Text tone="accent" variant="title" weight="semibold">
-          ×{item.count}
-        </Text>
-        {item.rating ? (
-          <View style={styles.rating}>
-            <Icon name="star.fill" size={12} />
-            <Text tone="ink2" variant="caption">
-              {item.rating.average}
-            </Text>
-          </View>
-        ) : null}
-      </View>
-    </Pressable>
-  );
-});
 
 const useStyles = makeStyles(({ colors }) => ({
   screen: { flex: 1, backgroundColor: colors.canvas },
@@ -477,30 +497,26 @@ const useStyles = makeStyles(({ colors }) => ({
     justifyContent: "center",
     backgroundColor: colors.accent,
   },
+  // inside the list's own gutter: the strip of chips reaches the screen's edges, as before
+  listHeader: { marginHorizontal: -spacing.gutter, paddingBottom: space.sm },
   chipStrip: { flexGrow: 0 },
-  chips: { gap: space.sm, paddingHorizontal: spacing.gutter, paddingVertical: space.xs },
+  // each chip's 44-point target holds 4 points above and below its pill
+  chips: { gap: space.sm, paddingHorizontal: spacing.gutter },
   activeChips: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: space.sm,
+    columnGap: space.sm,
     paddingHorizontal: spacing.gutter,
-    paddingTop: space.sm,
+    paddingTop: space.xs,
   },
   stale: { paddingHorizontal: spacing.gutter, paddingTop: space.sm },
-  list: { flexGrow: 1, paddingHorizontal: spacing.gutter, paddingBottom: space.xl },
-  row: {
-    minHeight: MIN_TOUCH + 44,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: space.md,
-    paddingVertical: space.md,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.hairline,
+  viewRow: { paddingHorizontal: spacing.gutter, paddingBottom: space.sm },
+  columns: { flexDirection: "row", gap: space.lg },
+  above: { paddingHorizontal: spacing.gutter, paddingBottom: space.sm },
+  list: {
+    flexGrow: 1,
+    paddingHorizontal: spacing.gutter,
+    paddingTop: space.sm,
+    paddingBottom: space.xl,
   },
-  rowPressed: { opacity: 0.7 },
-  thumb: { width: 56, height: 74 },
-  rowText: { flex: 1, gap: space.xxs },
-  rowMeta: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.md },
-  rowEnd: { alignItems: "flex-end", gap: space.xs },
-  rating: { flexDirection: "row", alignItems: "center", gap: 2 },
 }));
