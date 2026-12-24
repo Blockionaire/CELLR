@@ -94,3 +94,21 @@ export function createDrawLoop(deps: DrawLoopDeps): DrawLoop {
     },
   };
 }
+
+/**
+ * Giving up on the graphics: the loop stops and the GPU's things are freed, each in its own try (freeing a context
+ * that is already lost can throw too), and then, always, the screen is told, so that it falls back.
+ */
+export function giveUp(steps: { stop: () => void; dispose: () => void; report: () => void }): void {
+  try {
+    steps.stop();
+  } catch {
+    // stopped anyway: nothing more is drawn
+  }
+  try {
+    steps.dispose();
+  } catch {
+    // what could not be freed goes with the view
+  }
+  steps.report();
+}

@@ -35,7 +35,7 @@ import {
   type Orbit,
   type Spin,
 } from "./camera";
-import { createDrawLoop, type DrawLoop } from "./draw-loop";
+import { createDrawLoop, giveUp, type DrawLoop } from "./draw-loop";
 import { rackScene, type RackScene } from "./scene-model";
 import {
   displayOf,
@@ -175,10 +175,15 @@ export default function Rack3DView({
 
   /** The graphics gave out (at the start or in a frame): everything stops, and the screen shows another view. */
   const fail = () => {
-    loop.current?.stop();
-    renderer.current?.dispose();
+    const r = renderer.current;
     renderer.current = null;
-    if (!gone.current) live.current.onFailed();
+    giveUp({
+      stop: () => loop.current?.stop(),
+      dispose: () => r?.dispose(),
+      report: () => {
+        if (!gone.current) live.current.onFailed();
+      },
+    });
   };
 
   const step = (dt: number): boolean => {

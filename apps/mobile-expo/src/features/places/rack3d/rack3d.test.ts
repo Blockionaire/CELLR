@@ -23,7 +23,7 @@ import {
   zoom,
   type Orbit,
 } from "./camera";
-import { createDrawLoop, MAX_STEP } from "./draw-loop";
+import { createDrawLoop, giveUp, MAX_STEP } from "./draw-loop";
 import {
   boardsOf,
   bottleBox,
@@ -446,6 +446,25 @@ describe("drawing only while something moves", () => {
     loop.invalidate();
     loop.resume();
     expect(asked).toBe(1);
+  });
+
+  it("always lets the screen fall back when it gives up, even when freeing the GPU throws", () => {
+    const done: string[] = [];
+    giveUp({
+      stop: () => done.push("stop"),
+      dispose: () => {
+        throw new Error("context lost");
+      },
+      report: () => done.push("report"),
+    });
+    giveUp({
+      stop: () => {
+        throw new Error("gone");
+      },
+      dispose: () => done.push("dispose"),
+      report: () => done.push("report"),
+    });
+    expect(done).toEqual(["stop", "report", "dispose", "report"]);
   });
 
   it("never moves things on by more than a short step after a gap", () => {
