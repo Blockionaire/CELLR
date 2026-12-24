@@ -87,7 +87,7 @@ begin
   perform test.rec('price miss: the other vintages are one object, and not a large one',
     test.denied(format('select public.record_valuation_miss(%L, %L, %L, %L, ''[1]'')', test.uid(1), h1, va, q1))
     and test.denied(format('select public.record_valuation_miss(%L, %L, %L, %L, %L)', test.uid(1), h1, va, q1,
-      (select jsonb_object_agg(i, md5(i::text)) from generate_series(1, 400) i))));
+      (select jsonb_object_agg(i, md5(i::text)) from generate_series(1, 1000) i))));
   perform test.rec('price miss: no refusal left anything behind', test.miss_count() = 0);
 
   -- ---- one per household and vintage ------------------------------------------------------------------------------------

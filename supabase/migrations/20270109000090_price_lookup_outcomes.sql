@@ -21,7 +21,7 @@ create table public.valuation_misses (
   question       text        not null check (question ~ '^[0-9a-f]{64}$'),
   looked_up_at   timestamptz not null default now(),
   -- {"cents", "currency", "fromYear", "toYear", "sources": [{"name", "url"}]}, or null when no page had any price
-  other_vintages jsonb       check (jsonb_typeof(other_vintages) = 'object' and pg_column_size(other_vintages) < 4096),
+  other_vintages jsonb       check (jsonb_typeof(other_vintages) = 'object' and pg_column_size(other_vintages) < 16384),
   primary key (household_id, vintage_id)
 );
 create index valuation_misses_vintage_idx on public.valuation_misses (vintage_id);

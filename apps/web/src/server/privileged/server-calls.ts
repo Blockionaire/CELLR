@@ -133,6 +133,14 @@ async function assertMember(db: ReturnType<typeof writer>, userId: string, house
   if (!count) throw new DomainError("FORBIDDEN");
 }
 
+/** The pages a price came from, as they are stored: these fields and nothing else. */
+const storedSources = (sources: readonly ValuationSource[]) =>
+  sources.map((s) => ({
+    name: s.name,
+    url: s.url,
+    ...(s.sizeUnknown ? { sizeUnknown: true } : {}),
+  }));
+
 /**
  * What the AI found about a household's wine, after the server checked it and spent the budget for it: written by the
  * server only (0079), for this request's person, in a household they belong to now (the database also keeps the
@@ -205,11 +213,7 @@ export function profileWrites(userId: string) {
         high_cents: valuation.highCents,
         currency: valuation.currency,
         basis: valuation.basis,
-        sources: valuation.sources.map((s) => ({
-          name: s.name,
-          url: s.url,
-          ...(s.sizeUnknown ? { sizeUnknown: true } : {}),
-        })),
+        sources: storedSources(valuation.sources),
         model,
       });
       if (error && isMissingTable(error)) return false;
@@ -226,11 +230,14 @@ export function profileWrites(userId: string) {
       vintageId: string,
       miss: { question: string; otherVintages: OtherVintages | null },
     ): Promise<boolean> {
+      const other = miss.otherVintages;
       const { error } = await writer().rpc("record_valuation_miss", {
         p_household_id: householdId,
         p_vintage_id: vintageId,
         p_question: miss.question,
-        ...(miss.otherVintages ? { p_other_vintages: { ...miss.otherVintages } as Json } : {}),
+        ...(other
+          ? { p_other_vintages: { ...other, sources: storedSources(other.sources) } }
+          : {}),
         p_actor: userId,
       });
       if (error && isMissingFunction(error)) return false;

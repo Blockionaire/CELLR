@@ -78,6 +78,24 @@ describe("keeping that a lookup found no price (0090)", () => {
     });
   });
 
+  it("with what other vintages cost, and the pages that said so", async () => {
+    const otherVintages = {
+      cents: 1800,
+      currency: "EUR",
+      fromYear: 2018,
+      toYear: 2020,
+      sources: [
+        { name: "A", url: "https://a.example/w" },
+        { name: "B", url: "https://b.example/w", sizeUnknown: true as const },
+      ],
+    };
+    await profileWrites(me).recordPriceMiss("h", "v", { question, otherVintages });
+    expect(rpc).toHaveBeenCalledWith(
+      "record_valuation_miss",
+      expect.objectContaining({ p_other_vintages: otherVintages }),
+    );
+  });
+
   it("before the database step it is not kept, and any other failure is one", async () => {
     const write = () =>
       profileWrites(me).recordPriceMiss("h", "v", { question, otherVintages: null });
