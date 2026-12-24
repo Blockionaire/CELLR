@@ -1,19 +1,22 @@
 {
   "action": "Melden",
-  "hint": "Stuurt het {app}-team om welk item het gaat, zonder de woorden of de foto",
-  "confirmTitle": {
-    "tasting": "Deze proefnotitie melden?",
-    "photo": "Deze foto melden?",
-    "note": "Deze notitie melden?",
-    "review": "Deze recensie melden?",
-    "profile": "Dit profiel melden?"
-  },
-  "confirmBody": "Het {app}-team ontvangt om welk item het gaat en wie het toevoegde, niet de woorden of de foto.",
-  "send": "Melden",
-  "sentTitle": "Melding verstuurd",
-  "sentBody": "Dank je. Je melding is ontvangen.",
-  "household": "In een huishouden kan een eigenaar een lid verwijderen, en kan een lid het verlaten. Ben je de enige eigenaar en zitten er nog anderen in, dan verwijder je eerst hen, of het huishouden zelf, voordat je kunt vertrekken.",
   "reported": "Gemeld",
-  "failedTitle": "Melding niet verstuurd",
-  "failedBody": "De melding is misschien niet aangekomen. Controleer je verbinding en probeer het opnieuw; komt een melding twee keer aan, dan is dat geen probleem."
+  "title": {
+    "tasting": "De proefnotitie van een ander lid",
+    "photo": "De etiketfoto van een ander lid"
+  },
+  "body": {
+    "tasting": "De mensen die {app} beheren, krijgen te zien om welke proefnotitie het gaat en wie die toevoegde. Die persoon krijgt er geen bericht van.",
+    "photo": "De mensen die {app} beheren, krijgen te zien om welke foto het gaat en wie die toevoegde, niet de foto zelf. Die persoon krijgt er geen bericht van."
+  },
+  "household": "In een huishouden kan een eigenaar een lid verwijderen, en kan een lid het verlaten. Ben je de enige eigenaar en zitten er nog anderen in, dan verwijder je eerst hen, of het huishouden zelf, voordat je kunt vertrekken.",
+  "pickReason": "Kies eerst wat er mis is",
+  "already": "Je hebt dit al gemeld. We hebben je melding en kijken ernaar.",
+  "uncertain": "De melding is misschien al aangekomen. Komt een melding twee keer aan, dan is dat geen probleem.",
+  "limit": "Je hebt het hoogste aantal meldingen voor een dag bereikt. Probeer het morgen opnieuw.",
+  "gone": "Dit is er niet meer, of wordt niet meer met je gedeeld. Daarom kun je het niet melden.",
+  "notReady": "Melden en blokkeren kan nog niet. Probeer het later opnieuw.",
+  "blockedNote": "Je vindt deze persoon onder Vrienden, bij Geblokkeerde mensen. Daar kun je ook deblokkeren.",
+  "blockedFailed": "De mensen die je hebt geblokkeerd, konden niet worden geladen.",
+  "unblockTitle": "{name} deblokkeren?"
 }

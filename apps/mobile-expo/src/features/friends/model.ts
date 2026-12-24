@@ -1,12 +1,10 @@
 import {
   SHARE_ITEMS,
-  FEEDBACK_MESSAGE_MIN,
   FindPersonSchema,
   HandleSchema,
   personHue,
   personName,
   STORAGE_KINDS,
-  SubmitFeedbackSchema,
   type FoundPerson,
   type FriendRack,
   type FriendsView,
@@ -18,7 +16,6 @@ import {
   type ShareItem,
   type SharingView,
   type ShareMode,
-  type SubmitFeedback,
   type WineType,
 } from "@cellr/domain";
 import { ApiError } from "../../api/client";
@@ -232,54 +229,6 @@ export function settleConflict(
 
 export const toggled = (ids: readonly string[], id: string): string[] =>
   ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id];
-
-// ---- Reporting -------------------------------------------------------------------------------------------------------
-
-/** What a report is about, and the id the CELLR team finds it by. */
-export interface ReportAbout {
-  kind: "person" | "request" | "recommendation";
-  id: string;
-  person: PersonCard;
-}
-
-/** Room for the words in the feedback's 2000 characters, with who it is about under them. */
-export const REPORT_WORDS_MAX = 1500;
-export { FEEDBACK_MESSAGE_MIN as REPORT_WORDS_MIN };
-
-/**
- * The lines that go with the person's words, shown to them before they send: what it is about with its id, and who.
- * Nothing else is added (the promise of packages/domain/src/feedback.ts).
- */
-export function reportLines(
-  about: ReportAbout,
-  words: { what: string; someone: string },
-): { location: string; who: string } {
-  const name = personName(about.person, words.someone);
-  const handle = about.person.handle;
-  return {
-    location: `${words.what} ${about.id}`,
-    who: handle && name !== `@${handle}` ? `${name} (@${handle})` : name,
-  };
-}
-
-/**
- * A report as the server takes it today: feedback (`POST /feedback`), because it has no route to report a person or
- * what they wrote (docs/mobile/STORE-SUBMISSION.md §7). Null when the words are too short.
- */
-export function reportFeedback(
-  typed: string,
-  lines: { location: string; who: string },
-): SubmitFeedback | null {
-  const words = typed.trim();
-  if (words.length < FEEDBACK_MESSAGE_MIN) return null;
-  const parsed = SubmitFeedbackSchema.safeParse({
-    category: "other",
-    message: `${words}\n\n${lines.who}`,
-    location: lines.location,
-    device: null,
-  });
-  return parsed.success ? parsed.data : null;
-}
 
 // ---- A monogram's colours --------------------------------------------------------------------------------------------
 

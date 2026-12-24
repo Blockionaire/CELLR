@@ -1,5 +1,4 @@
 import {
-  SubmitFeedbackSchema,
   type FriendsView,
   type FriendTaste,
   type PersonCard,
@@ -20,9 +19,6 @@ import {
   regionBars,
   relationIn,
   relationNow,
-  reportFeedback,
-  reportLines,
-  REPORT_WORDS_MAX,
   typeBars,
   editConflicts,
   editSetting,
@@ -189,43 +185,6 @@ describe("what I share", () => {
     const mine = settleConflict(edits, now("friends"), "cellar", "mine");
     expect(editConflicts(mine, now("friends"))).toEqual([]);
     expect(withEdits(now("friends"), mine).picks.cellar).toEqual(["ann", "ben"]);
-  });
-});
-
-describe("a report", () => {
-  const ann = { ...person("ann-id", "ann"), displayName: "Ann" };
-  const lines = reportLines(
-    { kind: "recommendation", id: "44444444-4444-4444-8444-444444444444", person: ann },
-    { what: "Melding over een vriendschapsverzoek", someone: "Someone" },
-  );
-
-  it("carries the person's words and exactly the lines they were shown", () => {
-    expect(lines.who).toBe("Ann (@ann)");
-    expect(reportFeedback("  Rude note, twice.  ", lines)).toEqual({
-      category: "other",
-      message: "Rude note, twice.\n\nAnn (@ann)",
-      location: lines.location,
-      device: null,
-    });
-    expect(lines.location).toContain("44444444-4444-4444-8444-444444444444");
-  });
-
-  it("is refused here when it is too short, and fits what the server takes when it is as long as it may be", () => {
-    expect(reportFeedback("rude", lines)).toBeNull();
-    const long = reportFeedback("x".repeat(REPORT_WORDS_MAX), {
-      ...lines,
-      who: `${"n".repeat(80)} (@${"h".repeat(20)})`,
-    });
-    expect(long).not.toBeNull();
-    expect(SubmitFeedbackSchema.safeParse(long).success).toBe(true);
-  });
-
-  it("says the account name once when there is no other name", () => {
-    const only = reportLines(
-      { kind: "person", id: "x", person: person("ben") },
-      { what: "W", someone: "S" },
-    );
-    expect(only.who).toBe("@ben");
   });
 });
 

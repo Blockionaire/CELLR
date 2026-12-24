@@ -1215,6 +1215,36 @@
       "method": "One point per wine (the same wine tasted again counts once), and only with at least three different wines behind it. Worked out from your own ratings; nothing is guessed."
     }
   },
+  "safety": {
+    "open": "Report or block",
+    "title": "Report or block {name}",
+    "reportTitle": "Report to CELLR",
+    "reportBody": {
+      "person": "The people who run CELLR look at it. The other person is not told.",
+      "recommendation": "The people who run CELLR get this recommendation with its note. The sender is not told.",
+      "review": "The people who run CELLR get this review. Its writer is not told.",
+      "note": "The people who run CELLR get this note. Its writer is not told."
+    },
+    "reasonLabel": "What is wrong?",
+    "reason": {
+      "offensive": "Offensive",
+      "harassment": "Harassment",
+      "impersonation": "Pretends to be someone else",
+      "spam": "Spam",
+      "other": "Something else"
+    },
+    "detailLabel": "Anything to add? (optional)",
+    "send": "Send report",
+    "reported": "Thank you. We will look at it.",
+    "blockTitle": "Block {name}",
+    "blockBody": "You can no longer find each other, send requests or recommend wines. If you are friends, that ends, and the recommendations between you go. They are not told. If you share a household, that stays as it is: the owner can remove someone, and anyone can leave.",
+    "block": "Block",
+    "blocked": "Blocked.",
+    "unblocked": "No longer blocked.",
+    "listTitle": "Blocked people",
+    "unblock": "Unblock",
+    "listNote": "After unblocking you can find each other again. You are not friends until one of you asks and the other accepts."
+  },
   "scan": {
     "title": "Scan a label",
     "intro": "Point your camera at the front label. We read it and fill the wine in for you.",

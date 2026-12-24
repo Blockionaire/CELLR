@@ -1,10 +1,19 @@
 import { QueryObserver } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fetchFriends, fetchRecommendations, fetchSharing } from "../../api/friends";
-import { friendKey, friendsKey, recommendationsKey, sharingKey } from "../../api/keys";
+import { blocksKey, friendKey, friendsKey, recommendationsKey, sharingKey } from "../../api/keys";
+import { fetchBlocks, SafetyNotReadyError } from "../../api/safety";
 import { settle } from "../../test/fakes";
 import { friendsApp, ME } from "../../test/friends-app";
-import { AFTER_REMOVAL, friendQuery, refreshFriends, removeAndEvict } from "./cache";
+import {
+  AFTER_BLOCK,
+  AFTER_REMOVAL,
+  blockAndEvict,
+  friendQuery,
+  refreshFriends,
+  removeAndEvict,
+  unblockAndForget,
+} from "./cache";
 import { readThisVisit } from "./model";
 import { createFriendWriter } from "./writes";
 
@@ -71,6 +80,7 @@ async function world() {
     );
   return { ...app, visit, held };
 }
+const fay = { userId: FAY, handle: "fay", displayName: "Fay Fictief", friendCode: "FFFF2345" };
 const FAYS = ["Fay", "fay-id", "Shared Riesling", "Try this"];
 
 describe("opening a friend's page", () => {
@@ -182,5 +192,117 @@ describe("removing a friend", () => {
     await late;
     await settle();
     expect(held()).not.toContain(FAY);
+  });
+});
+
+describe("blocking someone", () => {
+  /** What is held of Fay besides the list of people I block. */
+  const heldElsewhere = (app: Awaited<ReturnType<typeof world>>) => {
+    const blocks = JSON.stringify(app.client.getQueryData(blocksKey(ME)));
+    return app.held().replace(blocks, "");
+  };
+
+  it("forgets them when the server said yes, though the screen is gone and nothing can be read", async () => {
+    const app = await world();
+    const { api, client, friends, onlyMethod, visit } = app;
+    const page = visit();
+    await settle();
+    page.close();
+    let here = true;
+    const write = createFriendWriter<{ ok: true }>({
+      refresh: () => refreshFriends(client, ME, AFTER_BLOCK),
+      current: () => here,
+    });
+    onlyMethod("POST");
+    const blocking = write.run(FAY, () => blockAndEvict(api, client, ME, fay));
+    here = false; // back, before the answer
+    expect(await blocking).toEqual({ status: "dropped" });
+    for (const trace of FAYS) expect(heldElsewhere(app)).not.toContain(trace);
+    expect(client.getQueryData(sharingKey(ME))).toMatchObject({ picks: { cellar: [GUS] } });
+    expect(client.getQueryData(recommendationsKey(ME))).toMatchObject({ unseen: 1 });
+    // they stand in the list of people I block, by name and without the code they were found by
+    expect(client.getQueryData(blocksKey(ME))).toMatchObject({
+      ready: true,
+      people: [{ userId: FAY, displayName: "Fay Fictief", friendCode: null }],
+    });
+    expect(friends.blocks).toHaveLength(1);
+    expect(friends.recommendationsTo(ME)).toHaveLength(1);
+  });
+
+  it("after a lost answer reads whom I block, and with them in it the block is there", async () => {
+    const app = await world();
+    const { api, client, friends, loseAnswer, sent } = app;
+    loseAnswer();
+    expect(await blockAndEvict(api, client, ME, fay)).toEqual({ ok: true });
+    expect(sent().slice(-2)).toEqual(["POST /blocks", "GET /blocks"]);
+    expect(friends.blocks).toHaveLength(1);
+    for (const trace of FAYS) expect(heldElsewhere(app)).not.toContain(trace);
+  });
+
+  it("keeps them, unsure, when the list could not be read either; trying again blocks once", async () => {
+    const { api, client, friends, held, loseAnswer, offline, online, network } = await world();
+    const write = createFriendWriter<{ ok: true }>({
+      refresh: () => refreshFriends(client, ME, AFTER_BLOCK),
+      current: () => true,
+    });
+    const run = () => write.run(FAY, () => blockAndEvict(api, client, ME, fay));
+    offline();
+    loseAnswer(); // the block arrives, its answer and everything after it do not
+    expect(await run()).toMatchObject({ status: "failed", uncertain: true });
+    expect(held()).toContain("Try this");
+    online();
+    network.mockClear();
+    expect(await run()).toMatchObject({ status: "done" });
+    expect(friends.blocks).toHaveLength(1);
+    expect(held()).not.toContain("Try this");
+  });
+
+  it("does not take a refusal for a block: nobody there, or a server that cannot block", async () => {
+    const { api, client, friends, held } = await world();
+    const nobody = { ...fay, userId: "nobody" };
+    await expect(blockAndEvict(api, client, ME, nobody)).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+    friends.rules.safety = false;
+    expect(await fetchBlocks(api)).toEqual({ ready: false, people: [] });
+    const refused = await blockAndEvict(api, client, ME, fay).catch((e: unknown) => e);
+    expect(refused).toBeInstanceOf(SafetyNotReadyError);
+    expect(held()).toContain("Try this");
+    expect(client.getQueryData(blocksKey(ME))).toBeUndefined();
+    // a definite no: the screen does not say that it may have happened
+    const write = createFriendWriter({ refresh: async () => undefined, current: () => true });
+    expect(await write.run(FAY, () => blockAndEvict(api, client, ME, fay))).toMatchObject({
+      status: "failed",
+      uncertain: false,
+    });
+  });
+
+  it("asks and touches nothing once someone else signed in", async () => {
+    const { api, client, held, network, sent, session } = await world();
+    const answer = network.getMockImplementation()!;
+    network.mockImplementationOnce(async (input, init) => {
+      await answer(input, init);
+      session.epoch += 1;
+      throw new TypeError("Network request failed");
+    });
+    await expect(blockAndEvict(api, client, ME, fay)).rejects.toBeInstanceOf(Error);
+    expect(sent().at(-1)).toBe("POST /blocks");
+    expect(held()).toContain("Try this");
+  });
+
+  it("unblocking takes them off the list and brings nothing else back", async () => {
+    const app = await world();
+    const { api, client, friends, loseAnswer, offline } = app;
+    await blockAndEvict(api, client, ME, fay);
+    offline();
+    await expect(unblockAndForget(api, client, ME, FAY)).rejects.toMatchObject({ code: "NETWORK" });
+    expect(client.getQueryData(blocksKey(ME))).toMatchObject({ people: [{ userId: FAY }] });
+    app.online();
+    loseAnswer();
+    await expect(unblockAndForget(api, client, ME, FAY)).rejects.toMatchObject({ code: "NETWORK" });
+    await unblockAndForget(api, client, ME, FAY); // the same again is fine
+    expect(friends.blocks).toEqual([]);
+    expect(client.getQueryData(blocksKey(ME))).toEqual({ ready: true, people: [] });
+    expect((await fetchFriends(api)).friends.map((f) => f.userId)).toEqual([GUS]);
   });
 });

@@ -1,4 +1,5 @@
 import type {
+  BlocksView,
   FriendEntry,
   FriendsView,
   FriendView,
@@ -16,7 +17,8 @@ import {
   markRecommendationsSeen,
   respondToRequest,
 } from "../../api/friends";
-import { friendsKey, recommendationsKey, sharingKey } from "../../api/keys";
+import { blocksKey, friendsKey, recommendationsKey, sharingKey } from "../../api/keys";
+import { fetchBlocks } from "../../api/safety";
 import type { WriteState } from "../../api/write-runner";
 import { useText } from "../account/hooks";
 import { friendQuery, refreshFriends } from "./cache";
@@ -53,6 +55,13 @@ export const useSharing = (scope: FriendScope): UseQueryResult<SharingView> =>
   useQuery({
     queryKey: sharingKey(scope.userId),
     queryFn: ({ signal }) => fetchSharing(scope.api, signal),
+  });
+
+/** `GET /blocks`: whom I block, and whether this server can block and take reports at all. */
+export const useBlocks = (scope: FriendScope): UseQueryResult<BlocksView> =>
+  useQuery({
+    queryKey: blocksKey(scope.userId),
+    queryFn: ({ signal }) => fetchBlocks(scope.api, { signal }),
   });
 
 /**

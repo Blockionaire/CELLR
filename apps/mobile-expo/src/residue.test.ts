@@ -25,6 +25,7 @@ import { fetchHome, fetchReminders } from "./api/home";
 import { fetchJournal } from "./api/journal";
 import {
   cellarKey,
+  blocksKey,
   friendKey,
   friendsKey,
   historyKey,
@@ -49,6 +50,7 @@ import { deleteAccount } from "./api/me";
 import { withWriteFaults } from "./api/faults";
 import { createPlace, deletePlace, moveBottleTo, renamePlace } from "./api/places";
 import { dropOtherHouseholds, refreshAfterChange, refreshKinds } from "./api/query-cache";
+import { fetchBlocks } from "./api/safety";
 import { createPersonRecovery, type PersonRecovery } from "./auth/person-recovery";
 import type { LocalPhoto } from "./api/scan";
 import { fetchStats } from "./api/stats";
@@ -68,11 +70,13 @@ import { deletionPlan } from "./features/account/model";
 import { createCellarWrites } from "./features/cellar/actions";
 import {
   AFTER_REMOVAL,
+  blockAndEvict,
   refreshAfterSave,
   refreshFriends,
   removeAndEvict,
 } from "./features/friends/cache";
 import { createFriendWriter } from "./features/friends/writes";
+import { reportAndRemember, reportedIn } from "./features/report/report";
 import { createHouseholdChooser } from "./features/onboarding/household";
 import { createWriteRunner } from "./features/places/writes";
 import { createManualAdd } from "./features/add/manual";
@@ -2049,6 +2053,32 @@ describe("friends: what friends share is the person's own, and goes with them", 
     const held = everything(app);
     for (const trace of TRACES) expect(held).not.toContain(trace);
     expect(held).toContain("BBBB2345");
+  });
+
+  it("a sign-out forgets whom A blocked and what A reported, and a late answer brings neither back", async () => {
+    const { app, server } = await aWithAFriend();
+    const { api, queryClient: client } = app;
+    const words = { reason: "offensive", detail: "" } as const;
+    const fay = { userId: FRIEND, handle: "fay", displayName: "Fay Fictief", friendCode: null };
+    await reportAndRemember(api, client, "user-a", { kind: "person", id: FRIEND }, words);
+    await blockAndEvict(api, client, "user-a", fay);
+    expect(client.getQueryData(blocksKey("user-a"))).toMatchObject({ people: [fay] });
+    expect(reportedIn(client, "user-a")).toHaveLength(1);
+
+    const late = deferred<void>();
+    app.network.mockImplementationOnce(async (input, init) => {
+      const response = await server.fetch(input, init);
+      await late.promise;
+      return response;
+    });
+    const again = blockAndEvict(api, client, "user-a", fay).catch((e: unknown) => e);
+    await settle();
+    await app.signOut();
+    await app.session.adopt(tokens(9, { accessToken: "access-b", userId: "user-b" }));
+    late.resolve();
+    expect(await again).toBeInstanceOf(Error);
+    expect(client.getQueryCache().getAll()).toEqual([]);
+    expect(await fetchBlocks(api)).toEqual({ ready: true, people: [] }); // B's own
   });
 
   it("another household keeps them: they belong to the person", async () => {

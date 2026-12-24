@@ -1,20 +1,25 @@
 import {
   SHARE_ITEMS,
+  type BlocksView,
   type FriendsView,
   type FriendView,
+  type PersonCard,
   type RecommendationsView,
   type SharingView,
 } from "@cellr/domain";
 import { queryOptions, type QueryClient } from "@tanstack/react-query";
-import type { ApiClient } from "../../api/client";
+import { ApiError, type ApiClient } from "../../api/client";
 import { fetchFriend, removeFriend } from "../../api/friends";
 import {
+  blocksKey,
   friendKey,
   friendsKey,
   recommendationsKey,
   sharingKey,
   type UserKind,
 } from "../../api/keys";
+import { blockPerson, fetchBlocks, SafetyNotReadyError, unblockPerson } from "../../api/safety";
+import { mayHaveHappened } from "../../api/write-runner";
 import { noLongerFriends } from "./model";
 
 /**
@@ -27,6 +32,8 @@ import { noLongerFriends } from "./model";
 export const LISTS = ["friends", "recommendations"] as const satisfies readonly UserKind[];
 /** After removing a friend: the picks they were in are gone too, on the server. */
 export const AFTER_REMOVAL = [...LISTS, "sharing"] as const satisfies readonly UserKind[];
+/** After blocking someone: all of that, and whom I block. */
+export const AFTER_BLOCK = [...AFTER_REMOVAL, "blocks"] as const satisfies readonly UserKind[];
 
 /** Fetches these answers again. What is on its way is cancelled first: it may be from before the write. */
 export async function refreshFriends(
@@ -122,6 +129,69 @@ export async function removeAndEvict(
   const done = await removeFriend(api, friendId);
   await evictFriend(client, userId, friendId);
   return done;
+}
+
+/**
+ * Blocks someone and evicts them as part of the same write, as `removeAndEvict` does: a block ends the friendship, a
+ * request, the picks and the recommendations between the two. They then stand in the list of people I block, which is
+ * also what hides someone found by search (find-card.tsx).
+ *
+ * When no answer came, or "not there", the server's own list is read before anything is concluded: with them in it,
+ * the block is there. Every request is of the person who blocks (`generation`): once someone else signed in, nothing
+ * more is asked and nothing is touched.
+ */
+export async function blockAndEvict(
+  api: ApiClient,
+  client: QueryClient,
+  userId: string,
+  person: PersonCard,
+): Promise<{ ok: true }> {
+  const session = { generation: api.generation() };
+  try {
+    await blockPerson(api, person.userId, session);
+  } catch (error) {
+    const unsure =
+      mayHaveHappened(error) || (error instanceof ApiError && error.code === "NOT_FOUND");
+    const now = unsure ? await fetchBlocks(api, session).catch(() => null) : null;
+    if (now?.ready === false) throw new SafetyNotReadyError();
+    if (!now?.people.some((p) => p.userId === person.userId)) throw error;
+  }
+  await evictFriend(client, userId, person.userId);
+  await changeBlocked(client, userId, (people) => [
+    {
+      userId: person.userId,
+      handle: person.handle,
+      displayName: person.displayName,
+      friendCode: null,
+      blockedAt: new Date().toISOString(),
+    },
+    ...people.filter((p) => p.userId !== person.userId),
+  ]);
+  return { ok: true };
+}
+
+/** Lifts my block and takes them off the list. Nothing else comes back: the friendship ended with the block. */
+export async function unblockAndForget(
+  api: ApiClient,
+  client: QueryClient,
+  userId: string,
+  otherId: string,
+): Promise<{ ok: true }> {
+  const done = await unblockPerson(api, otherId);
+  await changeBlocked(client, userId, (people) => people.filter((p) => p.userId !== otherId));
+  return done;
+}
+
+async function changeBlocked(
+  client: QueryClient,
+  userId: string,
+  change: (people: BlocksView["people"]) => BlocksView["people"],
+): Promise<void> {
+  await client.cancelQueries({ queryKey: blocksKey(userId) });
+  client.setQueryData<BlocksView>(blocksKey(userId), (view) => ({
+    ready: true,
+    people: change(view?.people ?? []),
+  }));
 }
 
 /**

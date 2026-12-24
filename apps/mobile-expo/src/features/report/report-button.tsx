@@ -1,17 +1,17 @@
 import { useState } from "react";
-import { Alert } from "react-native";
-import { useTranslations } from "use-intl";
 import type { ApiClient } from "../../api/client";
 import { Button } from "../../ui/button";
-import { canReport, reportKey, sendReport, type ReportTarget } from "./report";
+import { Sheet } from "../../ui/sheet";
+import { useText } from "../account/hooks";
+import { canReport, reportKey, type HouseholdItem } from "./report";
+import { ReportForm, useReported } from "./report-form";
 
 /**
- * "Report", on someone else's content (report.ts): asks once, sends the item's kind and ids through the feedback
- * endpoint, and says that it was received. In a household it also says what the person can do themselves: an owner
- * can remove a member, and a member can leave (the only owner of a household others are still in only after removing
- * them, or by deleting it: household-screen.tsx). Nothing is shown for one's own content, or when the author is not known.
- * Any screen can use it (friends' screens too): give it the API, the signed-in person and the item. It is keyed by
- * the item (reportKey): when the screen shows another item in its place, "Reported" is not carried over to it.
+ * "Report", on what another member added to the household (report.ts): opens the app's report form, and says once it was
+ * received what the person can do themselves: an owner can remove a member, and a member can leave (the only owner of a
+ * household others are still in only after removing them, or by deleting it: household-screen.tsx). Nothing is shown for
+ * one's own content, or when the author is not known. It does not depend on the friends switch. It is keyed by the item
+ * (reportKey): when the screen shows another item in its place, nothing typed or sent is carried over to it.
  */
 export function ReportButton(props: ReportButtonProps) {
   return <ReportAction key={reportKey(props.target)} {...props} />;
@@ -20,44 +20,45 @@ export function ReportButton(props: ReportButtonProps) {
 interface ReportButtonProps {
   api: ApiClient;
   userId: string;
-  target: ReportTarget;
-  /** What the item belongs to: decides the line about what the person can do themselves. */
-  where?: "household" | "other";
+  target: HouseholdItem;
 }
 
-function ReportAction({ api, userId, target, where = "household" }: ReportButtonProps) {
-  const t = useTranslations("mobile.report");
-  const tc = useTranslations("common");
-  const [state, setState] = useState<"idle" | "sending" | "sent">("idle");
+function ReportAction({ api, userId, target }: ReportButtonProps) {
+  const t = useText();
+  const [open, setOpen] = useState(false);
+  const reported = useReported(userId).includes(reportKey(target));
   if (!canReport(target, userId)) return null;
-
-  async function send() {
-    setState("sending");
-    const outcome = await sendReport(api, target);
-    setState(outcome === "sent" ? "sent" : "idle");
-    if (outcome === "sent")
-      Alert.alert(
-        t("sentTitle"),
-        where === "household" ? `${t("sentBody")}\n\n${t("household")}` : t("sentBody"),
-      );
-    else Alert.alert(t("failedTitle"), t("failedBody"));
-  }
-
-  function ask() {
-    Alert.alert(t(`confirmTitle.${target.kind}`), t("confirmBody"), [
-      { text: tc("cancel"), style: "cancel" },
-      { text: t("send"), style: "destructive", onPress: () => void send() },
-    ]);
-  }
-
+  const close = () => setOpen(false);
+  // A written note goes to the reports queue with its text (safety.reportBody.note); the rest as ids only.
+  const body =
+    target.kind === "tasting" && target.written
+      ? t("safety.reportBody.note")
+      : t(`mobile.report.body.${target.kind}`);
   return (
-    <Button
-      accessibilityHint={t("hint")}
-      busy={state === "sending"}
-      disabled={state === "sent"}
-      kind="quiet"
-      label={state === "sent" ? t("reported") : t("action")}
-      onPress={ask}
-    />
+    <>
+      <Button
+        accessibilityHint={t(`mobile.report.title.${target.kind}`)}
+        kind="quiet"
+        label={reported ? t("mobile.report.reported") : t("mobile.report.action")}
+        onPress={() => setOpen(true)}
+      />
+      {open ? (
+        <Sheet
+          onClose={close}
+          open
+          subtitle={t(`mobile.report.title.${target.kind}`)}
+          title={t("safety.reportTitle")}
+          {...(reported ? { footer: <Button label={t("feedback.done")} onPress={close} /> } : {})}
+        >
+          <ReportForm
+            after={t("mobile.report.household")}
+            api={api}
+            body={body}
+            subject={target}
+            userId={userId}
+          />
+        </Sheet>
+      ) : null}
+    </>
   );
 }

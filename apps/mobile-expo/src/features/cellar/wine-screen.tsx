@@ -796,6 +796,7 @@ function TastingItem({
           target={{
             kind: "tasting",
             id: tasting.id,
+            written: Boolean(tasting.note?.trim()),
             authorId: tasting.mine ? context.userId : tasting.userId,
             householdId: context.householdId,
             refs: { vintage: tasting.vintageId, bottle: tasting.bottleId },
