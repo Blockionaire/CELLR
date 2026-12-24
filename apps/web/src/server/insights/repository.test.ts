@@ -174,7 +174,7 @@ describe("a lookup that found no price (0090)", () => {
 
   const reading = (code: string) => {
     const generateObject = vi.fn();
-    const claim = vi.fn(async () => ({ token: "t" }));
+    const claim = vi.fn(async () => ({ token: "t", seconds: 300 }));
     const service = createInsightsService({
       repo: createInsightsRepository(database({}, { valuation_misses: { code, message: "" } })),
       household: async () => ({ id: "h1", currency: "EUR" }),
@@ -182,7 +182,7 @@ describe("a lookup that found no price (0090)", () => {
         ({ vintageId, year: 2015, wine: { id: "w" } }) as unknown as VintageDetail,
       locale: async () => "en",
       llm: { generateObject },
-      spendClaims: { claim, running: vi.fn(), release: vi.fn() },
+      spendClaims: { claim, running: vi.fn(), release: async () => {} },
       spend: async () => {},
       now: () => new Date(NOW),
       recordUsage: async () => {},

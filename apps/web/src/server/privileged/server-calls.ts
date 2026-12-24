@@ -235,9 +235,7 @@ export function profileWrites(userId: string) {
         p_household_id: householdId,
         p_vintage_id: vintageId,
         p_question: miss.question,
-        ...(other
-          ? { p_other_vintages: { ...other, sources: storedSources(other.sources) } }
-          : {}),
+        ...(other ? { p_other_vintages: { ...other, sources: storedSources(other.sources) } } : {}),
         p_actor: userId,
       });
       if (error && isMissingFunction(error)) return false;
