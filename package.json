@@ -36,6 +36,7 @@
     "db:test:placement": "bash scripts/db-placement-concurrency.sh",
     "db:test:layout-cas": "bash scripts/db-layout-cas-concurrency.sh",
     "db:test:add-once": "bash scripts/db-add-once-concurrency.sh",
+    "db:test:wijnkelder": "bash scripts/db-wijnkelder-import-concurrency.sh",
     "db:test:refusals": "bash scripts/db-scan-refusal-concurrency.sh",
     "db:test:upgrade": "bash scripts/db-smart-cellar-upgrade.sh",
     "migrations:check": "bash scripts/check-migration-immutability.sh origin/main",

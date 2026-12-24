@@ -110,7 +110,6 @@ K=$(uuid)
 gate_close
 held 1 "$(bring "$H" "$K" three "" D)" >"$OUT/d-1" & h=$!
 parked "$h"
-grep -q '"status": "added"' "$OUT/d-1" || fail "the import that is to die did not run: $(cat "$OUT/d-1")"
 # ---- 5. (while it is held) a look says so, and does not wait
 look() { echo "select public.wijnkelder_import_lookup('$H', '$1', null)::text"; }
 r=$(as 2 "set local statement_timeout = '5s'; $(look "$K")")
@@ -119,6 +118,8 @@ echo "$r" | grep -q '"key": null' || fail "a look during an import finds it befo
 su "select pg_terminate_backend(pid) from pg_stat_activity where application_name = 'cellr_held'" >/dev/null
 wait "$h" || true
 gate_open
+# only now: what a session writes may stay in a buffer until it ends
+grep -q '"status": "added"' "$OUT/d-1" || fail "the import that was to die did not run: $(cat "$OUT/d-1")"
 [ "$(there "$H")" = 18/3/3/3/3 ] || fail "an import that died left $(there "$H")"
 r=$(as 1 "$(look "$K")")
 echo "$r" | grep -q '"running": false' && echo "$r" | grep -q '"key": null' || fail "after an import died: $r"

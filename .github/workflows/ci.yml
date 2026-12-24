@@ -229,6 +229,10 @@ jobs:
       # one row; only the holder gives it back; an expired claim is taken over by one.
       - name: Paid AI calls under concurrency · one holder (0087)
         run: bash scripts/db-ai-spend-claim-concurrency.sh
+      # A Wijnkelder backup comes over once (0091): one request, one file from many phones, and "again" from many at
+      # once each add one time; an import that dies in the middle leaves nothing, and its key works the next time.
+      - name: Bringing a backup over exactly once under concurrency (0091)
+        run: bash scripts/db-wijnkelder-import-concurrency.sh
       # Social safety (0086): a block and a friend request or recommendation at once leave nothing between the two.
       - name: Blocking a person under concurrency (0086)
         run: bash scripts/db-block-concurrency.sh
