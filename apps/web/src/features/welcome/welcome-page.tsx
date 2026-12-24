@@ -112,7 +112,7 @@ export async function WelcomePage({
                 </a>
               )}
             </div>
-            <p className="mt-5 max-w-md text-small text-ink-2">{t(`status.${signup}`)}</p>
+            <p className="mt-5 max-w-md text-small text-ink-2">{t(`status.${signup.say}`)}</p>
           </div>
           <RackScene
             title={t("example.title")}

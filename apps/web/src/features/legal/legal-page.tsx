@@ -8,7 +8,7 @@ import { publicPageMetadata } from "@/lib/public-metadata";
 import type { PublicSite } from "@/lib/public-site";
 import type { SignupTexts } from "@/lib/signup-texts";
 import { PageHeader } from "@/ui/page-header";
-import { LEGAL_DOCS, LEGAL_PATHS, LEGAL_TEXT_DATE, parseLegalBody, type LegalDoc } from "./body";
+import { LEGAL_DOCS, LEGAL_PATHS, legalTextDate, parseLegalBody, type LegalDoc } from "./body";
 
 /**
  * Who runs CELLR, as the page (app/) reads it from the server's environment: only the name and the contact e-mail
@@ -79,13 +79,13 @@ export async function LegalPage({
   const raw = (key: string) => t.raw(key as never) as string;
   const bodyOf = (section: string) => {
     const open = `${doc}.${section}.bodyOpen`;
-    return raw(signup === "open" && t.has(open as never) ? open : `${doc}.${section}.body`);
+    return raw(signup.say === "open" && t.has(open as never) ? open : `${doc}.${section}.body`);
   };
   const missing = <span className="italic text-ink-3">{t("common.missing")}</span>;
   const date = new Intl.DateTimeFormat(locale === "nl" ? "nl-NL" : "en-GB", {
     dateStyle: "long",
     timeZone: "UTC",
-  }).format(new Date(LEGAL_TEXT_DATE + "T00:00:00Z"));
+  }).format(new Date(legalTextDate(doc, signup) + "T00:00:00Z"));
 
   return (
     <article lang={locale} className="mx-auto max-w-2xl px-4 pb-24">

@@ -3,15 +3,34 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import en from "../../messages/en.json";
 import nl from "../../messages/nl.json";
+import {
+  DOCS_THAT_CHANGE,
+  LEGAL_PATHS,
+  LEGAL_TEXT_DATE,
+  legalTextDate,
+  type LegalDoc,
+} from "@/features/legal/body";
 import { signupTextsIn } from "./signup-texts";
 
 describe("signupTextsIn (CELLR_SIGNUP_TEXTS)", () => {
-  it.each([undefined, "", " ", "on", "true", "1", "OPEN", "invite", "opened"])(
-    "%j keeps the invite-only texts",
-    (value) => expect(signupTextsIn({ CELLR_SIGNUP_TEXTS: value })).toBe("invite"),
+  it.each([
+    ...[undefined, "", " ", "on", "true", "1", "invite", "2027-01-31", "OPEN 2027-01-31"],
+    ...[
+      "open",
+      "open today",
+      "open 31-01-2027",
+      "open 2027-02-31",
+      "open 2027-13-01",
+      "opened 2027-01-31",
+    ],
+  ])("%j keeps the invite-only texts", (value) =>
+    expect(signupTextsIn({ CELLR_SIGNUP_TEXTS: value })).toEqual({ say: "invite" }),
   );
-  it("only open says that sign-up is open", () =>
-    expect(signupTextsIn({ CELLR_SIGNUP_TEXTS: " open " })).toBe("open"));
+  it("only open with its day says that sign-up is open, and since when", () =>
+    expect(signupTextsIn({ CELLR_SIGNUP_TEXTS: " open 2027-01-31 " })).toEqual({
+      say: "open",
+      since: "2027-01-31",
+    }));
 });
 
 const INVITE = /invite-only|still being built|alleen op uitnodiging|nog in ontwikkeling/i;
@@ -41,6 +60,26 @@ describe("the texts are true before and after opening", () => {
     expect(messages.legal.support.signIn.bodyOpen).toBeTruthy();
     expect(messages.legal.terms.what.bodyOpen).toBeTruthy();
     expect(messages.welcome.status.open).toBeTruthy();
+  });
+});
+
+describe("legalTextDate: when a legal page was last updated", () => {
+  const open = { say: "open", since: "2999-01-31" } as const;
+  it("moves with the texts that change when sign-up opens, and only with those", () => {
+    expect(legalTextDate("terms", open)).toBe("2999-01-31");
+    expect(legalTextDate("support", open)).toBe("2999-01-31");
+    expect(legalTextDate("privacy", open)).toBe(LEGAL_TEXT_DATE);
+    for (const doc of ["terms", "support", "privacy"] as const)
+      expect(legalTextDate(doc, { say: "invite" })).toBe(LEGAL_TEXT_DATE);
+  });
+  it("a later change of the texts counts again", () =>
+    expect(legalTextDate("terms", { say: "open", since: "2000-01-01" })).toBe(LEGAL_TEXT_DATE));
+  it("names exactly the pages that have a text for open sign-up", () => {
+    for (const messages of [en, nl])
+      for (const doc of Object.keys(LEGAL_PATHS) as LegalDoc[])
+        expect(JSON.stringify(messages.legal[doc]).includes('"bodyOpen"'), doc).toBe(
+          DOCS_THAT_CHANGE.includes(doc),
+        );
   });
 });
 

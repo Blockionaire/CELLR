@@ -377,7 +377,7 @@ export function getPublicSite(): PublicSite {
 }
 
 /**
- * What the public pages say about creating an account (CELLR_SIGNUP_TEXTS: "open", or the invite-only texts). Texts
+ * What the public pages say about creating an account (CELLR_SIGNUP_TEXTS: "open" and the day, or the invite-only texts). Texts
  * only: access is the database's sign-up list, and nothing here opens or closes it (docs/OPEN-SIGNUP.md).
  */
 export function getSignupTexts(): SignupTexts {

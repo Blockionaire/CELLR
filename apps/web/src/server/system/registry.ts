@@ -526,9 +526,10 @@ const components = [
       {
         id: "R-AUTH-1",
         severity: "medium",
-        title: "Open sign-up: asking for a sign-in code has no budget of CELLR's own",
+        title:
+          "Open sign-up: anyone can have sign-in codes sent, at Supabase Auth directly or through CELLR",
         detail:
-          "Applies from the day the sign-up list is emptied; until then an unknown address is refused before an e-mail is sent. POST /api/v1/auth/otp/request and /otp/verify count nothing themselves, unlike the PIN (migration 0083). Supabase Auth limits codes per address (minimum interval), per caller address and per project (e-mails an hour), but a browser's request reaches it from the web server's address, so the per-caller limit is shared by everybody who signs in on the web, and one script can use it, or the hour's e-mails, up. The native app calls Supabase Auth itself and has the caller's own address. The setting that day and the fix (a per-source budget in the database, or forwarding the caller's address): docs/OPEN-SIGNUP.md.",
+          "Applies from the day the sign-up list is emptied; until then an unknown address is refused before an e-mail is sent. Supabase Auth can be called directly with the public key (the native app does), past any firewall rule or count on CELLR's own routes: a script can then use up the project's e-mails of the hour, so that nobody can sign in with a code, and send mail to strangers. Only Supabase's own limits hold there, and CAPTCHA, which is advised before or on the day and is not built (web, native app, PIN step-up codes). On CELLR's own routes, POST /api/v1/auth/otp/request and /otp/verify count nothing themselves, unlike the PIN (migration 0083). Supabase Auth limits codes per address (minimum interval), per caller address and per project (e-mails an hour), but a browser's request reaches it from the web server's address, so the per-caller limit is shared by everybody who signs in on the web, and one script can use it, or the hour's e-mails, up. The native app calls Supabase Auth itself and has the caller's own address. The settings that day, CAPTCHA with its size, and the fix for the own routes (a per-source budget in the database, or forwarding the caller's address): docs/OPEN-SIGNUP.md.",
       },
       {
         id: "R-AUTH-2",
