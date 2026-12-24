@@ -17,12 +17,12 @@ import { Stack, useNavigation, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import {
   AccessibilityInfo,
-  Pressable,
   RefreshControl,
   ScrollView,
   useWindowDimensions,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLocale, useTranslations } from "use-intl";
 import { fetchInsight, fetchVintage } from "../../api/cellar";
 import { fetchExtras } from "../../api/extras";
@@ -31,7 +31,8 @@ import { unsettled } from "../../api/write-runner";
 import { Button } from "../../ui/button";
 import { Icon } from "../../ui/icon";
 import { Loading } from "../../ui/loading";
-import { OfflineBanner } from "../../ui/offline-banner";
+import { SavedBanner } from "../../ui/banner";
+import { FLOATING_BAR, FloatingBar, RoundButton } from "../../ui/floating";
 import { Eyebrow, Text } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
 import { MIN_TOUCH, fonts, radii, space, spacing } from "../../ui/tokens";
@@ -125,6 +126,7 @@ function Wine({
   const queryClient = useQueryClient();
   const styles = useStyles();
   const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
   const tCellar = useTranslations("mobile.cellar");
   const errorMessage = useErrorText();
   const accessToken = useAccessToken(runtime.session, userId);
@@ -159,10 +161,9 @@ function Wine({
   if (!wine.data) {
     return (
       <View style={styles.screen}>
-        <Stack.Screen options={{ title: "" }} />
-        <OfflineBanner />
+        <Stack.Screen options={{ title: "", headerShown: false }} />
         {wine.error ? (
-          <View style={styles.centered}>
+          <View style={[styles.centered, { paddingTop: insets.top + FLOATING_BAR }]}>
             <LoadFailed
               error={wine.error}
               message={errorMessage(wine.error)}
@@ -174,6 +175,7 @@ function Wine({
         ) : (
           <Loading label={tCellar("loadingWine")} />
         )}
+        <FloatingBar />
       </View>
     );
   }
@@ -236,6 +238,7 @@ function Loaded({
   const tEdit = useTranslations("editWine");
   const tCellar = useTranslations("mobile.cellar");
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const tCommon = useTranslations("common");
   const errorMessage = useErrorText();
   const { wine } = detail;
@@ -411,28 +414,12 @@ function Loaded({
 
   return (
     <View style={styles.screen}>
-      <Stack.Screen
-        options={{
-          title: vintage,
-          headerRight: () => (
-            <Pressable
-              accessibilityLabel={tFavorite("label", { wine: name })}
-              accessibilityRole="togglebutton"
-              accessibilityState={{
-                checked: shownFavorite,
-                busy: favorite.state.status === "pending",
-              }}
-              hitSlop={8}
-              onPress={() => void toggleFavorite(!shownFavorite)}
-              style={styles.headerButton}
-            >
-              <Icon name={shownFavorite ? "heart.fill" : "heart"} size={22} />
-            </Pressable>
-          ),
-        }}
-      />
-      <OfflineBanner />
-      <ScrollView contentContainerStyle={styles.content} refreshControl={refreshControl}>
+      {/* No bar over the wine: its stage reaches the top, with round buttons floating over it (FloatingBar). */}
+      <Stack.Screen options={{ title: vintage, headerShown: false }} />
+      <ScrollView
+        contentContainerStyle={[styles.content, { paddingTop: insets.top + spacing.gutter }]}
+        refreshControl={refreshControl}
+      >
         {/* The web's stage: the bottle standing on the page, the year large and faint behind it. */}
         <View style={styles.stage}>
           <Text
@@ -582,7 +569,6 @@ function Loaded({
             tone={undo.state.status === "failed" ? "danger" : "ok"}
           />
         ) : null}
-        {said ? <Notice message={said} tone="ok" /> : null}
 
         <View style={styles.actions}>
           {facts.count > 0 ? (
@@ -881,6 +867,20 @@ function Loaded({
           onSaid={(message) => announce(message, setSaid)}
         />
       </ScrollView>
+      <FloatingBar>
+        <RoundButton
+          icon={shownFavorite ? "heart.fill" : "heart"}
+          label={tFavorite("label", { wine: name })}
+          onPress={() => void toggleFavorite(!shownFavorite)}
+          role="togglebutton"
+          state={{ checked: shownFavorite, busy: favorite.state.status === "pending" }}
+        />
+      </FloatingBar>
+      <SavedBanner
+        message={said}
+        onGone={() => setSaid(null)}
+        top={insets.top + FLOATING_BAR + space.xs}
+      />
 
       {sheet === "open" ? (
         <OpenSheet
@@ -1085,12 +1085,6 @@ const useStyles = makeStyles(({ colors }) => ({
   screen: { flex: 1, backgroundColor: colors.canvas },
   centered: { flex: 1, justifyContent: "center", padding: spacing.gutter },
   content: { padding: spacing.gutter, gap: space.lg, paddingBottom: space.xxl },
-  headerButton: {
-    minWidth: MIN_TOUCH,
-    minHeight: MIN_TOUCH,
-    alignItems: "center",
-    justifyContent: "center",
-  },
   // the web's stage: 21rem tall, the full width of the screen, the bottle on its floor
   stage: {
     height: 336,
