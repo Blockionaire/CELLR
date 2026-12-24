@@ -1,4 +1,9 @@
-import { SHARE_ITEMS, type FriendTaste } from "@cellr/domain";
+import {
+  CONTENT_REPORT_KINDS,
+  CONTENT_REPORT_REASONS,
+  SHARE_ITEMS,
+  type FriendTaste,
+} from "@cellr/domain";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createTranslator, type IntlError } from "use-intl/core";
@@ -122,8 +127,13 @@ describe("the ways in", () => {
 });
 
 describe("every word the friends screens use is there in both languages", () => {
-  const files = readdirSync(__dirname).filter((f) => /\.tsx?$/.test(f) && !f.includes(".test."));
-  const source = files.map((f) => readFileSync(join(__dirname, f), "utf8")).join("\n");
+  // The report form is the app's, with words of its own (mobile.report): it is checked here with its sheet.
+  const files = [__dirname, join(__dirname, "..", "report")].flatMap((dir) =>
+    readdirSync(dir)
+      .filter((f) => /\.tsx?$/.test(f) && !f.includes(".test."))
+      .map((f) => join(dir, f)),
+  );
+  const source = files.map((f) => readFileSync(f, "utf8")).join("\n");
   const literal = [...source.matchAll(/\bt\(\s*"([\w.]+)"/g)].map((m) => m[1]!);
   const either = [...source.matchAll(/"((?:mobile\.)?friends\.[\w.]+)"/g)].map((m) => m[1]!);
   // Keys built from data: every value they can take.
@@ -133,10 +143,9 @@ describe("every word the friends screens use is there in both languages", () => 
       `friends.share.${i}.body`,
       `friends.notShared.${i}`,
     ]),
-    ...["person", "request", "recommendation"].flatMap((k) => [
-      `mobile.friends.report.kind.${k}`,
-      `mobile.friends.report.next.${k}`,
-    ]),
+    ...CONTENT_REPORT_KINDS.map((k) => `safety.reportBody.${k}`),
+    ...CONTENT_REPORT_REASONS.map((r) => `safety.reason.${r}`),
+    ...["tasting", "photo"].flatMap((k) => [`mobile.report.title.${k}`, `mobile.report.body.${k}`]),
     ...["full", "light", "firm", "soft", "dry", "sweet", "fresh"].map(
       (w) => `friends.leaning.${w}`,
     ),
@@ -163,7 +172,11 @@ describe("every word the friends screens use is there in both languages", () => 
       typeof node === "string"
         ? [path]
         : Object.entries(node as object).flatMap(([k, v]) => own(v, `${path}.${k}`));
-    const mine = own(catalog.en.mobile.friends, "mobile.friends");
+    const mine = [
+      ...own(catalog.en.mobile.friends, "mobile.friends"),
+      ...own(catalog.en.mobile.report, "mobile.report"),
+      ...own(catalog.en.safety, "safety"),
+    ];
     expect(mine.filter((key) => !keys.includes(key))).toEqual([]);
   });
 });

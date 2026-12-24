@@ -38,15 +38,14 @@ import {
   leaveFriend,
   noLongerFriends,
   rackUnit,
-  type ReportAbout,
 } from "./model";
 import { PersonAvatar, Quiet, WineRow, Words } from "./parts";
-import { ReportSheet } from "./report";
+import { SafetyButton, SafetySheet, type SafetyAbout } from "./safety-sheet";
 import { Taste } from "./taste";
 
 /**
  * A FRIEND'S PAGE (`/friends/:userId`), as the web's (apps/web/src/features/friends/friend-screen.tsx): their taste,
- * their ratings and their cellar, as far as they share each with me, and removing them. The server decides what is in
+ * their ratings and their cellar, as far as they share each with me; removing them, and reporting or blocking. The server decides what is in
  * the answer. Only an answer of this visit is shown, never an earlier one, and nothing once we are no longer friends.
  */
 export function FriendScreen({ friendId }: { friendId: string }) {
@@ -63,14 +62,25 @@ function Friend({ scope, friendId }: { scope: FriendScope; friendId: string }) {
   const { query: friend, view } = useFriend(scope, friendId);
   const [removed, setRemoved] = useState(false);
   // Here and not in the page: what is typed in it stays when the page has to be read again.
-  const [report, setReport] = useState<ReportAbout | null>(null);
-  const reporting = <ReportSheet about={report} onClose={() => setReport(null)} scope={scope} />;
+  const [safety, setSafety] = useState<SafetyAbout | null>(null);
   const over = removed || noLongerFriends(friend.error);
   /** I removed them: this page closes, unless something else is on screen by now. */
   const onRemoved = () => {
     setRemoved(true);
     if (navigation.isFocused()) leaveFriend(router);
   };
+  // After a block nothing of them is on the page any more. It closes with the sheet, which first says what happened.
+  const sheet = (
+    <SafetySheet
+      about={safety}
+      onBlocked={() => setRemoved(true)}
+      onClose={() => {
+        setSafety(null);
+        if (removed) onRemoved();
+      }}
+      scope={scope}
+    />
+  );
 
   if (view && !over)
     return (
@@ -78,14 +88,14 @@ function Friend({ scope, friendId }: { scope: FriendScope; friendId: string }) {
         <OfflineBanner />
         <Page
           onRemoved={onRemoved}
-          onReport={setReport}
+          onSafety={setSafety}
           refetch={() => void friend.refetch()}
           refreshing={friend.isRefetching}
           scope={scope}
           stale={friend.error}
           view={view}
         />
-        {reporting}
+        {sheet}
       </View>
     );
   return (
@@ -113,7 +123,7 @@ function Friend({ scope, friendId }: { scope: FriendScope; friendId: string }) {
           <Loading label={t("mobile.friends.friendLoading")} />
         )}
       </Screen>
-      {reporting}
+      {sheet}
     </View>
   );
 }
@@ -132,7 +142,7 @@ function Page({
   refetch,
   refreshing,
   onRemoved,
-  onReport,
+  onSafety,
 }: {
   scope: FriendScope;
   view: FriendView;
@@ -140,7 +150,7 @@ function Page({
   refetch: () => void;
   refreshing: boolean;
   onRemoved: () => void;
-  onReport: (about: ReportAbout) => void;
+  onSafety: (about: SafetyAbout) => void;
 }) {
   const t = useText();
   const locale = useLocale();
@@ -297,11 +307,7 @@ function Page({
         label={t("friends.unfriend")}
         onPress={confirmRemove}
       />
-      <Button
-        kind="quiet"
-        label={t("mobile.friends.report.action")}
-        onPress={() => onReport({ kind: "person", id: person.userId, person })}
-      />
+      <SafetyButton about={{ kind: "person", id: person.userId, person }} onOpen={onSafety} />
     </View>
   );
 
@@ -321,7 +327,7 @@ function Page({
       }
       renderItem={({ item }) =>
         item.kind === "rating" ? (
-          <RatingCard rating={item.rating} />
+          <RatingCard onSafety={onSafety} person={person} rating={item.rating} />
         ) : (
           <CellarRow wine={item.wine} />
         )
@@ -366,7 +372,16 @@ function Numbers({ view }: { view: FriendView }) {
   );
 }
 
-function RatingCard({ rating }: { rating: FriendRating }) {
+/** One rating of theirs. The words they wrote with it can be reported. */
+function RatingCard({
+  rating,
+  person,
+  onSafety,
+}: {
+  rating: FriendRating;
+  person: FriendView["person"];
+  onSafety: (about: SafetyAbout) => void;
+}) {
   const t = useText();
   const locale = useLocale();
   const styles = useStyles();
@@ -387,9 +402,19 @@ function RatingCard({ rating }: { rating: FriendRating }) {
       </WineRow>
       {rating.words.length > 0 ? <Words words={rating.words.map((word) => ({ word }))} /> : null}
       {rating.note ? (
-        <View style={styles.note}>
-          <Text>{rating.note}</Text>
-        </View>
+        <>
+          <View style={styles.note}>
+            <Text>{rating.note}</Text>
+          </View>
+          <SafetyButton
+            about={{ kind: "note", id: rating.id, person }}
+            hint={t("mobile.report.noteHint", {
+              name: nameOf(t, person),
+              wine: [rating.producer, rating.wine, rating.year].filter(Boolean).join(" "),
+            })}
+            onOpen={onSafety}
+          />
+        </>
       ) : null}
     </Card>
   );

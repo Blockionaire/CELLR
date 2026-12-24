@@ -1,6 +1,7 @@
 import {
   DEFAULT_SHARING,
   SHARE_ITEMS,
+  type ContentReport,
   type FriendEntry,
   type FriendRating,
   type FriendsView,
@@ -15,8 +16,8 @@ import {
 import { jsonResponse } from "./fakes";
 
 /**
- * THE FRIENDS PART OF THE STAND-IN (fake-cellr.ts): `/friends/*`, `/sharing`, `/recommendations/*`, `/me/handle` and
- * `/feedback`, with the server's rules the app depends on (apps/web/src/server/friends/, migrations 0015 and 0016):
+ * THE FRIENDS PART OF THE STAND-IN (fake-cellr.ts): `/friends/*`, `/sharing`, `/recommendations/*`, `/me/handle`,
+ * `/blocks/*`, `/reports` and `/feedback`, with the server's rules the app depends on (apps/web/src/server/friends/, migrations 0015 and 0016):
  *
  * - a person is found by their exact account name or friend code only;
  * - asking someone who asked me accepts; asking twice answers `already`;
@@ -27,6 +28,11 @@ import { jsonResponse } from "./fakes";
  *   not say who has it. Every send makes a new one, unless the server knows the submission's `key` (`knowsKeys`, as
  *   from migration 0086). And those of someone who is no friend any more are
  *   not listed; dismissing one that is gone is 404.
+ * - a block (server/safety/, migration 0086) ends the friendship, a request, the picks and the recommendations between
+ *   the two, and neither finds or asks the other; to whom I am blocked by I cannot answer with a block of my own;
+ * - a report counts towards the day's limit (`reportsLeft`) whatever comes of it, is refused when nothing of someone
+ *   else's is visible under that id, and is kept once while it is open. A second is answered the same;
+ * - without 0086 (`safety`) reading blocks says `ready: false` and every write is refused in the server's words.
  */
 
 interface Friendship {
@@ -50,7 +56,10 @@ export function fakeFriends(newId: (prefix: string) => string) {
   let pairs: Friendship[] = [];
   let sent: Sent[] = [];
   const feedback: unknown[] = [];
-  const rules = { hourLeft: 40, knowsKeys: false };
+  const rules = { hourLeft: 40, knowsKeys: false, safety: true, reportsLeft: 20 };
+  const blocks: { by: string; whom: string; at: string }[] = [];
+  const reports: (ContentReport & { by: string })[] = [];
+  const householdNotes = new Map<string, string>();
   const delivered = new Set<string>();
 
   const error = (status: number, code: string, message = "") =>
@@ -63,6 +72,36 @@ export function fakeFriends(newId: (prefix: string) => string) {
   });
   const between = (a: string, b: string) =>
     pairs.find((p) => (p.from === a && p.to === b) || (p.from === b && p.to === a));
+  const apart = (a: string, b: string) =>
+    blocks.some((x) => (x.by === a && x.whom === b) || (x.by === b && x.whom === a));
+  /** Ends what is between two people, and takes them out of each other's picks. */
+  const part = (a: string, b: string) => {
+    pairs = pairs.filter((p) => p !== between(a, b));
+    for (const [owner, gone] of [
+      [a, b],
+      [b, a],
+    ] as const) {
+      const view = sharingOf(owner);
+      const picks = { ...view.picks };
+      for (const item of SHARE_ITEMS) picks[item] = picks[item].filter((id) => id !== gone);
+      sharing.set(owner, { ...view, picks });
+    }
+  };
+  /** Whether `me` can report this: someone else's, and visible to me. */
+  const reportable = (me: string, { kind, id }: ContentReport): boolean => {
+    if (kind === "person") return id !== me;
+    if (kind === "recommendation")
+      return sent.some((r) => r.id === id && r.to === me && areFriends(me, r.from));
+    if (kind !== "note") return false;
+    const member = householdNotes.get(id);
+    if (member) return member !== me;
+    return [...ratings].some(
+      ([owner, list]) =>
+        areFriends(me, owner) &&
+        shares(owner, "ratings", me) &&
+        list.some((r) => r.id === id && r.note?.trim()),
+    );
+  };
   const areFriends = (a: string, b: string) => between(a, b)?.status === "accepted";
   const relation = (me: string, other: string): Relation => {
     const pair = between(me, other);
@@ -129,7 +168,10 @@ export function fakeFriends(newId: (prefix: string) => string) {
     if (called === "GET /friends/search") {
       const q = (query.get("q") ?? "").trim().replace(/^@/, "");
       const hit = [...people].find(
-        ([id, p]) => id !== me && (p.handle === q.toLowerCase() || p.code === q.toUpperCase()),
+        ([id, p]) =>
+          id !== me &&
+          !apart(me, id) &&
+          (p.handle === q.toLowerCase() || p.code === q.toUpperCase()),
       )?.[0];
       return jsonResponse(200, {
         person: hit ? { ...card(hit), relation: relation(me, hit) } : null,
@@ -137,7 +179,7 @@ export function fakeFriends(newId: (prefix: string) => string) {
     }
     if (called === "POST /friends") {
       const { userId } = body as { userId: string };
-      if (!people.has(userId) || userId === me) return error(404, "NOT_FOUND");
+      if (!people.has(userId) || userId === me || apart(me, userId)) return error(404, "NOT_FOUND");
       const pair = between(me, userId);
       if (!pair) {
         pairs.push({ id: newId("friendship"), from: me, to: userId, status: "pending" });
@@ -164,17 +206,52 @@ export function fakeFriends(newId: (prefix: string) => string) {
       return areFriends(me, friend) ? jsonResponse(200, page(me, friend)) : error(404, "NOT_FOUND");
     }
     if (one && method === "DELETE") {
-      const other = decodeURIComponent(one[1]!);
-      pairs = pairs.filter((p) => p !== between(me, other));
-      for (const [owner, gone] of [
-        [me, other],
-        [other, me],
-      ] as const) {
-        const view = sharingOf(owner);
-        const picks = { ...view.picks };
-        for (const item of SHARE_ITEMS) picks[item] = picks[item].filter((id) => id !== gone);
-        sharing.set(owner, { ...view, picks });
+      part(me, decodeURIComponent(one[1]!));
+      return ok();
+    }
+    if (called === "GET /blocks")
+      return jsonResponse(200, {
+        ready: rules.safety,
+        people: blocks
+          .filter((b) => rules.safety && b.by === me)
+          .map((b) => ({ ...card(b.whom), blockedAt: b.at })),
+      });
+    const lifted = /^\/blocks\/([^/]+)$/.exec(path);
+    if (
+      called === "POST /blocks" ||
+      called === "POST /reports" ||
+      (lifted && method === "DELETE")
+    ) {
+      if (!rules.safety)
+        return error(
+          500,
+          "INTERNAL",
+          "Blocking and reporting need one more database step before they work.",
+        );
+      if (lifted) {
+        const whom = decodeURIComponent(lifted[1]!);
+        const mine = blocks.findIndex((b) => b.by === me && b.whom === whom);
+        if (mine >= 0) blocks.splice(mine, 1);
+        return ok();
       }
+      if (called === "POST /blocks") {
+        const { userId } = body as { userId: string };
+        if (blocks.some((b) => b.by === me && b.whom === userId)) return ok();
+        if (!people.has(userId) || userId === me || apart(me, userId))
+          return error(404, "NOT_FOUND");
+        blocks.unshift({ by: me, whom: userId, at: AT });
+        part(me, userId);
+        sent = sent.filter(
+          (r) => !((r.from === me && r.to === userId) || (r.from === userId && r.to === me)),
+        );
+        return ok();
+      }
+      const report = body as ContentReport;
+      if (rules.reportsLeft === 0) return error(429, "RATE_LIMITED");
+      rules.reportsLeft -= 1;
+      if (!reportable(me, report)) return error(404, "NOT_FOUND");
+      if (!reports.some((r) => r.by === me && r.kind === report.kind && r.id === report.id))
+        reports.push({ ...report, by: me });
       return ok();
     }
     if (called === "PUT /me/handle") {
@@ -290,6 +367,12 @@ export function fakeFriends(newId: (prefix: string) => string) {
       ratings.set(userId, list);
     },
     recommendationsTo: (userId: string) => sent.filter((r) => r.to === userId),
+    /** A written tasting of a member of the asker's household. */
+    householdNote(id: string, author: string) {
+      householdNotes.set(id, author);
+    },
+    blocks,
+    reports,
     feedback,
   };
 }

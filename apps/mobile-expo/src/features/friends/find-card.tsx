@@ -1,4 +1,4 @@
-import type { FoundPerson, FriendsView, Relation } from "@cellr/domain";
+import type { BlockedPerson, FoundPerson, FriendsView, Relation } from "@cellr/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
@@ -17,6 +17,7 @@ import { refreshFriends } from "./cache";
 import { useFriendWrite, type FriendScope } from "./hooks";
 import { findQuery, relationNow } from "./model";
 import { PersonRow } from "./parts";
+import { SafetyButton, type SafetyAbout } from "./safety-sheet";
 
 type Found =
   | { status: "idle" | "busy" | "nobody" }
@@ -25,17 +26,23 @@ type Found =
 
 /**
  * Someone by their exact account name or code: nobody can browse the list of people. Who was found stays in this
- * card's state and never in the query cache: it goes with the screen.
+ * card's state and never in the query cache: it goes with the screen,
+ * and when I block them, here or on their page.
  */
 export function FindCard({
   scope,
   view,
   viewAt,
+  blocked,
+  onSafety,
 }: {
   scope: FriendScope;
   view: FriendsView;
   /** When the lists were last fetched (model.ts, `relationNow`). */
   viewAt: number;
+  /** Whom I block: nobody among them is shown as found. */
+  blocked: readonly BlockedPerson[];
+  onSafety: (about: SafetyAbout) => void;
 }) {
   const t = useText();
   const styles = useStyles();
@@ -92,9 +99,11 @@ export function FindCard({
           <Notice message={t("friends.findNobody")} tone="info" />
         ) : null}
         {found.status === "failed" ? <Notice message={errorText(t, found.error)} /> : null}
-        {found.status === "found" ? (
+        {found.status === "found" &&
+        !blocked.some((person) => person.userId === found.person.userId) ? (
           <FoundRow
             key={found.person.userId}
+            onSafety={onSafety}
             person={found.person}
             relation={relationNow(found, view, viewAt)}
             scope={scope}
@@ -110,10 +119,12 @@ function FoundRow({
   scope,
   person,
   relation,
+  onSafety,
 }: {
   scope: FriendScope;
   person: FoundPerson;
   relation: Relation;
+  onSafety: (about: SafetyAbout) => void;
 }) {
   const t = useText();
   const client = useQueryClient();
@@ -148,6 +159,7 @@ function FoundRow({
             onPress={ask}
           />
         )}
+        <SafetyButton about={{ kind: "person", id: person.userId, person }} onOpen={onSafety} />
       </PersonRow>
       {relation === "incoming" ? (
         <Text tone="ink3" variant="small">

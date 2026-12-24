@@ -279,6 +279,7 @@ export type FriendActivityItem =
       key: string;
       actionable: false;
       from: PersonCard;
+      recommendationId: string;
       wine: string;
       since: string;
     };
@@ -319,6 +320,7 @@ export function buildFriendActivity(
             key: `rec:${r.id}`,
             actionable: false as const,
             from: r.from,
+            recommendationId: r.id,
             wine: [r.producer, r.wine, r.year ?? null].filter(Boolean).join(" "),
             since: r.createdAt,
           }))

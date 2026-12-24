@@ -1,19 +1,23 @@
 {
   "action": "Report",
-  "hint": "Sends the {app} team which item it is, without its words or picture",
-  "confirmTitle": {
-    "tasting": "Report this tasting?",
-    "photo": "Report this photo?",
-    "note": "Report this note?",
-    "review": "Report this review?",
-    "profile": "Report this profile?"
-  },
-  "confirmBody": "The {app} team receives which item it is and who added it, not its words or picture.",
-  "send": "Report",
-  "sentTitle": "Report sent",
-  "sentBody": "Thank you. Your report was received.",
-  "household": "In a household, an owner can remove a member, and a member can leave it. The only owner of a household that others are still in can leave only after removing them, or by deleting the household.",
   "reported": "Reported",
-  "failedTitle": "Report not sent",
-  "failedBody": "It may not have arrived. Check your connection and try again; a report that arrives twice is no problem."
+  "title": {
+    "tasting": "Another member's tasting",
+    "photo": "Another member's label photo"
+  },
+  "body": {
+    "tasting": "The people who run {app} get which tasting this is and who added it. That person is not told.",
+    "photo": "The people who run {app} get which photo this is and who added it, not the photo itself. That person is not told."
+  },
+  "household": "In a household, an owner can remove a member, and a member can leave it. The only owner of a household that others are still in can leave only after removing them, or by deleting the household.",
+  "noteHint": "About the note {name} wrote with {wine}",
+  "pickReason": "First choose what is wrong",
+  "already": "You reported this already. We have it and will look at it.",
+  "uncertain": "It may have arrived already. A report that arrives twice is no problem.",
+  "limit": "You have reached the most reports you can send in a day. Try again tomorrow.",
+  "gone": "This is no longer there, or no longer shared with you, so it can't be reported.",
+  "notReady": "Reporting and blocking are not available yet. Please try again later.",
+  "blockedNote": "They are listed under Friends, at Blocked people. There you can unblock them.",
+  "blockedFailed": "The people you blocked could not be loaded.",
+  "unblockTitle": "Unblock {name}?"
 }

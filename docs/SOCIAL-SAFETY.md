@@ -7,8 +7,9 @@ the iPhone app until its screens use this. Database: `20270105000086_social_safe
 
 ## 1. Blocking
 
-`GET` and `POST /api/v1/blocks`, `DELETE /api/v1/blocks/{userId}`. On the web: on a friend's page, on a received
-request or recommendation, and a list of blocked people on the friends page.
+`GET` and `POST /api/v1/blocks`, `DELETE /api/v1/blocks/{userId}`. On the web and in the iPhone
+app: on a friend's page, on a received request or recommendation, and a list of blocked people on the friends page. The
+app also has it on a person found by search and under each note a friend shares.
 
 While either of two people blocks the other, for both:
 
@@ -102,14 +103,14 @@ that was lifted, or lose one made since.
 
 ### Adding a kind: household content
 
-The iPhone app's report action for household content goes through the feedback route for now. To move it here:
+The iPhone app reports a household member's written tasting here, as `note`. A label photo, and a tasting with stars or
+words only, have no kind yet: the app sends those through the feedback route, with the reason and the ids. To move them:
 
 1. a new migration that adds the value to `content_reports_kind` and a branch to `submit_content_report`. The branch
    answers three questions: whose words are these, may this reporter see them now, and what is copied;
 2. the value in `CONTENT_REPORT_KINDS` (`packages/domain/src/safety.ts`) and its label on `/admin/reports`;
-3. the app sends `{ kind, id, reason, detail }` to `/api/v1/reports` in place of the feedback form.
-
-A tasting note of a household member can already be reported as `note`.
+3. the app sends `{ kind, id, reason, detail }` to `/api/v1/reports` in place of the feedback: `sendReport` in
+   `apps/mobile-expo/src/features/report/report.ts` is the one place that decides.
 
 ## 3. The word filter
 
@@ -170,8 +171,9 @@ To decide before the community opens:
 And, whatever happens to the community:
 
 - After A blocks B, the recommendations between them are gone, so B can no longer report one; reporting the person still
-  works. The dialog on the web lets someone report first.
-- The iPhone app has no screens for this yet.
+  works. The dialog, on the web and in the app, lets someone report first.
+- The iPhone app has all of this in its friends area, which is off in the App Store build until the owner switches it
+  on (`docs/mobile/STORE-SUBMISSION.md`, gate 28).
 
 ## 5. A recommendation arrives once
 

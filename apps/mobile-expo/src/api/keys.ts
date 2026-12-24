@@ -23,6 +23,8 @@ export const USER_KINDS = [
   "friend",
   "sharing",
   "recommendations",
+  "blocks",
+  "reported",
 ] as const;
 
 /** Kinds that belong to one household. */
@@ -83,6 +85,10 @@ export const friendKey = (userId: string, friendId: string) =>
 export const sharingKey = (userId: string) => ["sharing", userId] as const;
 /** `GET /recommendations`: the wines friends recommended to me. */
 export const recommendationsKey = (userId: string) => ["recommendations", userId] as const;
+/** `GET /blocks`: whom I block. */
+export const blocksKey = (userId: string) => ["blocks", userId] as const;
+/** What I reported in this session (features/report/report.ts): kept here to go at sign-out, never fetched. */
+export const reportedKey = (userId: string) => ["reported", userId] as const;
 
 // ---- the active household ----
 

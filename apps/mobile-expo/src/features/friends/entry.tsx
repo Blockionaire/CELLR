@@ -1,5 +1,6 @@
 import { buildFriendActivity, type FriendActivity } from "@cellr/domain";
 import { useRouter } from "expo-router";
+import { useState } from "react";
 import { Pressable, View } from "react-native";
 import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";
@@ -13,6 +14,7 @@ import { useText } from "../account/hooks";
 import { errorText } from "../places/copy";
 import { entryLine, nameOf } from "./copy";
 import { useFriends, useRecommendations, useRespond, type FriendScope } from "./hooks";
+import { SafetyButton, SafetySheet, type SafetyAbout } from "./safety-sheet";
 import { friendsOn } from "./switch";
 
 /**
@@ -69,7 +71,7 @@ const SHOWN = 3;
 
 /**
  * On Home, whenever friends wait on me or sent me something: requests to answer right here, and wines recommended
- * that I have not seen, each with who sent it. With nothing waiting, nothing shows.
+ * that I have not seen, each with who sent it and with Report or block. With nothing waiting, nothing shows.
  */
 export function FriendsOnHome({ scope, waiting }: { scope: FriendScope; waiting: FriendsWaiting }) {
   const t = useText();
@@ -78,89 +80,114 @@ export function FriendsOnHome({ scope, waiting }: { scope: FriendScope; waiting:
   const { write, said, respond } = useRespond(scope);
   const { items, requests, recommendations } = waiting.activity;
   const failed = write.state.status === "failed" ? write.state : null;
-  if (items.length === 0 && !said && !failed) return null;
+  const [safety, setSafety] = useState<SafetyAbout | null>(null);
+  // Beside the card, not in it: a block takes away what the card showed, and the sheet still says what happened.
+  const sheet = <SafetySheet about={safety} onClose={() => setSafety(null)} scope={scope} />;
+  // In the same place either way: anywhere else React would start it again, without its outcome.
+  if (items.length === 0 && !said && !failed)
+    return (
+      <>
+        {null}
+        {sheet}
+      </>
+    );
   const open = () => router.push("/friends");
   const invites = items.filter((i) => i.kind === "invite").slice(0, SHOWN);
   const wines = items.filter((i) => i.kind === "recommendation").slice(0, SHOWN);
   const total = requests + recommendations;
   return (
-    <Card>
-      <View
-        accessibilityLabel={
-          total > 0
-            ? `${t("friends.activityTitle")}, ${t("friends.activityCount", { count: total })}`
-            : t("friends.activityTitle")
-        }
-        accessibilityRole="header"
-        accessible
-        style={styles.head}
-      >
-        <Text serif style={styles.fill} variant="title">
-          {t("friends.activityTitle")}
-        </Text>
-        {total > 0 ? (
-          <View style={styles.badge}>
-            <Text tone="onAccent" variant="caption" weight="semibold">
-              {total}
-            </Text>
-          </View>
+    <>
+      <Card>
+        <View
+          accessibilityLabel={
+            total > 0
+              ? `${t("friends.activityTitle")}, ${t("friends.activityCount", { count: total })}`
+              : t("friends.activityTitle")
+          }
+          accessibilityRole="header"
+          accessible
+          style={styles.head}
+        >
+          <Text serif style={styles.fill} variant="title">
+            {t("friends.activityTitle")}
+          </Text>
+          {total > 0 ? (
+            <View style={styles.badge}>
+              <Text tone="onAccent" variant="caption" weight="semibold">
+                {total}
+              </Text>
+            </View>
+          ) : null}
+        </View>
+        {said ? <Notice message={said} tone="ok" /> : null}
+        {failed ? (
+          <Notice
+            message={errorText(t, failed.error)}
+            note={failed.uncertain ? t("mobile.friends.safeAgain") : null}
+          />
         ) : null}
-      </View>
-      {said ? <Notice message={said} tone="ok" /> : null}
-      {failed ? (
-        <Notice
-          message={errorText(t, failed.error)}
-          note={failed.uncertain ? t("mobile.friends.safeAgain") : null}
-        />
-      ) : null}
-      {invites.length > 0 ? (
-        <Lead label={t("friends.entryRequests", { count: requests })} onPress={open} />
-      ) : null}
-      {invites.map((item) => {
-        const mine = (answer: string) =>
-          write.busy && write.target === `${item.friendshipId}:${answer}`;
-        const name = nameOf(t, item.from);
-        return (
+        {invites.length > 0 ? (
+          <Lead label={t("friends.entryRequests", { count: requests })} onPress={open} />
+        ) : null}
+        {invites.map((item) => {
+          const mine = (answer: string) =>
+            write.busy && write.target === `${item.friendshipId}:${answer}`;
+          const name = nameOf(t, item.from);
+          return (
+            <View key={item.key} style={styles.invite}>
+              <Text>{t("friends.activityInvite", { name })}</Text>
+              <View style={styles.actions}>
+                <Button
+                  accessibilityHint={name}
+                  busy={mine("accept")}
+                  disabled={write.busy && !mine("accept")}
+                  label={t("friends.accept")}
+                  onPress={() => void respond(item, true)}
+                />
+                <Button
+                  accessibilityHint={name}
+                  busy={mine("decline")}
+                  disabled={write.busy && !mine("decline")}
+                  kind="quiet"
+                  label={t("friends.decline")}
+                  onPress={() => void respond(item, false)}
+                />
+                <SafetyButton
+                  about={{ kind: "person", id: item.from.userId, person: item.from }}
+                  onOpen={setSafety}
+                />
+              </View>
+            </View>
+          );
+        })}
+        {invites.length > 0 ? (
+          // Accepting is consent, here as on the friends screen: say what a new friend will see.
+          <Text tone="ink3" variant="small">
+            {t("friends.acceptConsent")}
+          </Text>
+        ) : null}
+        {wines.length > 0 ? (
+          <Lead
+            label={t("friends.entryRecommendations", { count: recommendations })}
+            onPress={open}
+          />
+        ) : null}
+        {wines.map((item) => (
           <View key={item.key} style={styles.invite}>
-            <Text>{t("friends.activityInvite", { name })}</Text>
+            <Text numberOfLines={2}>
+              {t("friends.activityRecommendation", { name: nameOf(t, item.from), wine: item.wine })}
+            </Text>
             <View style={styles.actions}>
-              <Button
-                accessibilityHint={name}
-                busy={mine("accept")}
-                disabled={write.busy && !mine("accept")}
-                label={t("friends.accept")}
-                onPress={() => void respond(item, true)}
-              />
-              <Button
-                accessibilityHint={name}
-                busy={mine("decline")}
-                disabled={write.busy && !mine("decline")}
-                kind="quiet"
-                label={t("friends.decline")}
-                onPress={() => void respond(item, false)}
+              <SafetyButton
+                about={{ kind: "recommendation", id: item.recommendationId, person: item.from }}
+                onOpen={setSafety}
               />
             </View>
           </View>
-        );
-      })}
-      {invites.length > 0 ? (
-        // Accepting is consent, here as on the friends screen: say what a new friend will see.
-        <Text tone="ink3" variant="small">
-          {t("friends.acceptConsent")}
-        </Text>
-      ) : null}
-      {wines.length > 0 ? (
-        <Lead
-          label={t("friends.entryRecommendations", { count: recommendations })}
-          onPress={open}
-        />
-      ) : null}
-      {wines.map((item) => (
-        <Text key={item.key} numberOfLines={2}>
-          {t("friends.activityRecommendation", { name: nameOf(t, item.from), wine: item.wine })}
-        </Text>
-      ))}
-    </Card>
+        ))}
+      </Card>
+      {sheet}
+    </>
   );
 }
 

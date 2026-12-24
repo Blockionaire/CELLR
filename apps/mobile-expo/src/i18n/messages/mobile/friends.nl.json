@@ -22,24 +22,5 @@
   "openHint": "Opent wat deze vriend met je deelt",
   "rowHint": "Opent je vrienden",
   "listTwo": "{rest} en {last}",
-  "listMore": "{rest} en {last}",
-  "report": {
-    "action": "Melden",
-    "title": "Melden bij {app}",
-    "subtitle": "Vertel het team van {app} wat er mis is. {name} krijgt hier geen bericht van.",
-    "words": "Wat is er mis?",
-    "with": "Deze regels gaan mee, zodat we weten over wie het gaat:",
-    "send": "Melding versturen",
-    "sent": "Bedankt. Je melding is bij het team van {app}.",
-    "kind": {
-      "person": "Melding over een persoon",
-      "request": "Melding over een vriendschapsverzoek",
-      "recommendation": "Melding over een aanbeveling"
-    },
-    "next": {
-      "person": "Met een melding verwijder je niemand. Wil je niets meer met elkaar delen, verwijder deze vriend dan.",
-      "request": "Met een melding beantwoord je het verzoek niet. Weiger het als je het niet wilt.",
-      "recommendation": "Met een melding verwijder je niemand. Wil je geen aanbevelingen meer van deze persoon, verwijder de vriend dan."
-    }
-  }
+  "listMore": "{rest} en {last}"
 }

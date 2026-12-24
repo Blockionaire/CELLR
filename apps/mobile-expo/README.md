@@ -602,10 +602,28 @@ profile until App Store guideline 1.2 is met (`docs/mobile/STORE-SUBMISSION.md` 
   again, which may fail. When they removed me the app only learns it from its next answer; a refused read of their
   page then clears the same things. Until such an answer comes, their name and recommendations stay in the lists.
 - **Seen.** Showing the recommendations marks them seen; "New" stays until the screen closes.
-- **Report**, on a person, a request and a recommendation: it is sent as feedback
-  (`POST /feedback`) with the lines the sheet shows. It says that it removes and blocks nobody. **Not there yet:**
-  blocking a person, and reporting through the server's own route, which it has from migration 0086
-  (`docs/SOCIAL-SAFETY.md`).
+- **Report or block** (`safety-sheet.tsx`, `api/safety.ts`), on a friend's page and under each note they share, on a
+  found person, on requests both ways and on a recommendation, also on Home: the web's sheet and words. The sheet cannot
+  be closed while something is on its way, so that a failure is always told. Reporting is the app's one form
+  (`features/report`, below). Blocking says beforehand what ends and that the other is not told. It forgets them as
+  removing a friend does (`blockAndEvict`), and also takes away a person found by search. When no answer came, the list
+  of blocked people is read first: with them in it, the block is there. **Blocked people**, at the bottom of Friends,
+  has **Unblock**, which says that the friendship does not come back. A server without migration 0086 gets "not available
+  yet" (`SafetyNotReadyError`, a definite no).
+
+### Report
+
+One form for all reports (`features/report/report-form.tsx`): a reason, optional words, and who gets it. `report.ts`
+decides where it goes:
+
+- `POST /reports`: a person, a recommendation, and a written tasting note, of a friend or of a household member.
+- `POST /feedback`: another member's label photo, and a tasting without a note. The server has no kind for those. It holds
+  ids, the reason and the reporter's words, never the item's words or picture.
+- A household member's note goes to `/feedback` too when the server has no migration 0086, or not even the route.
+
+Reporting household content does not depend on the friends switch. After a lost answer the form says that a report that
+arrives twice is no problem: the server keeps the first while it is open. It does not say that one was there already, so
+"you reported this already" is what the app remembers since the start or the sign-in, in memory only.
 
 ### Wishlist, my ratings, taste profile and Insights
 
@@ -972,7 +990,7 @@ The tests cover the token store, the single-flight renewal, sign-out and what it
 | Label photos, merge, export | `features/cellar/photo.test.ts`, over the real client, session and file registry: the two steps, the side, a cancelled or refused camera, one more try after each step failed (no second upload), files gone after saving, discarding, leaving and a sign-out, never another person's or household's. `merge.test.ts`: a lost answer found out, and what is never assumed. `origins.test.ts`: the gift and occasion line, sources. `features/account/export.test.ts`: one file, shared once, deleted always; nothing after a sign-out. `avatar-photo.test.ts`: one JPEG in one `PUT` for the person themselves, replaced, one more try after a failure, files gone after every end, never sent for the person who signed in meanwhile. `device/camera.test.ts`: the square, never enlarged, the original deleted. `avatar-source.test.ts`: the token only to an avatar's own path. `actions.test.ts` and `forms.test.ts`: one bottle's vintage.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | Cellar residue              | `residue.test.ts`: A's wine, stored value, History, extras, sources, ratings, tasting note and favourite are gone after a sign-out, a household switch and a 401 whose renewal is refused; A's late open lands nowhere on B's screens.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | Cellar logic                | `list.test.ts` (search, filters, chips, 600 wines), `detail.test.ts`, `forms.test.ts`, `history.test.ts`, `image-source.test.ts`, `errors.test.ts`, `api/wines.test.ts` (routes and bodies the server's schemas accept), `i18n/display-names.test.ts` (every wine country named in both languages, as ICU names it).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| Friends                     | `features/friends/model.test.ts` (finding, relations, the map and bars of a friend's page, sharing edits and conflicts, a report's lines), `cache.test.ts` (a friend's page of this visit only, a read that the app left behind, being removed, removing and leaving at once), `recommend-send.test.ts` (the hour's limit half-way, a lost answer, the key), `recommend-store.test.ts` (a household switch half-way, leaving the page, the fixed text), `sharing.test.ts` (an old form, the same setting changed twice), `copy.test.ts` (sentences and every key, in English and Dutch), `writes.test.ts` (one at a time, lost answers, whose they are), `api/friends.test.ts` (routes and bodies the server's schemas accept), `config/env.test.ts` (the switch and `eas.json`), `residue.test.ts` (nothing of A's friends for B, removal, a late request)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Friends                     | `features/friends/model.test.ts` (finding, relations, the map and bars of a friend's page, sharing edits and conflicts), `cache.test.ts` (a friend's page of this visit only, a read that the app left behind, being removed, removing or blocking and leaving at once, a block whose answer was lost, unblocking), `recommend-send.test.ts` (the hour's limit half-way, a lost answer, the key), `recommend-store.test.ts` (a household switch half-way, leaving the page, the fixed text), `sharing.test.ts` (an old form, the same setting changed twice), `copy.test.ts` (sentences and every key, in English and Dutch), `writes.test.ts` (one at a time, lost answers, whose they are), `api/friends.test.ts` and `api/safety.test.ts` (routes and bodies the server's schemas accept, a server without 0086), `features/report/report.test.ts` (where each report goes, what it holds, limits, lost answers, "reported already"), `config/env.test.ts` (the switch and `eas.json`), `residue.test.ts` (nothing of A's friends for B, removal, a late request)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 
 They use stand-ins for the Keychain, the files, Supabase Auth and CELLR's `/api/v1` (`src/test/fake-cellr.ts`, which
 keeps the server rules the client depends on: the bearer, one add per key, an existing wine, a harmless repeated
@@ -1289,10 +1307,22 @@ profile or Expo Go has the area; a `production` build must not.
    after leaving the app and coming back.
 7. **An old form.** As A, open Friends on the phone and change **Taste profile** without saving. On the web, switch
    **Cellar** off. **Save** on the phone: the cellar stays off. Change the same setting on both: the phone asks.
-8. **Report** a person and a recommendation: each arrives in the admin inbox with exactly the lines shown.
-9. **Offline** in every step: the banner, an error with a way to try again, nothing sent twice. **Sign out** as A, sign
-   in as B on the same phone: nothing of A's friends.
-10. **VoiceOver** and the largest text size: every person, wine and button is named; ticks say whether they are on.
+8. **Report** a person, a recommendation and a shared note: each is on `/admin/reports` with its reason and words. Open
+   the same sheet again: it says that it was reported already. Without a connection: an error, and nothing sent twice.
+   In a shared household, report another member's tasting with a note (`/admin/reports`) and a label photo
+   (`/admin/feedback`).
+9. **Block.** As A, block B from B's page: the sheet says what goes before the tap. On closing it, B's page closes, and
+   B is nowhere in Friends or on Home but under **Blocked people**. As B: A is not found by code. As A, **Unblock**: B can
+   be found again and is no friend. Repeat from a found person and from a request, and once with **Drop the next
+   write's answer** on: B is blocked all the same. Check that the sheet closes smoothly and the page behind it answers.
+10. **A sheet that is sending.** On a slow connection (iOS Settings › Developer › Network Link Conditioner, "Very Bad
+    Network"), send a report, and while it is on its way swipe the sheet down, tap ✕ and, with VoiceOver on, make the
+    escape gesture (two fingers, a quick Z): it stays open until it says what happened, also when that is an error, and
+    then closes each of the three ways. The same for a block, and for a report about a person after the block, where
+    **Done** waits too. The same for **Report** on another member's tasting.
+11. **Offline** in every step: the banner, an error with a way to try again, nothing sent twice. **Sign out** as A, sign
+    in as B on the same phone: nothing of A's friends.
+12. **VoiceOver** and the largest text size: every person, wine and button is named; ticks say whether they are on.
 
 ### Device test: Wishlist, my ratings, taste profile and Insights
 

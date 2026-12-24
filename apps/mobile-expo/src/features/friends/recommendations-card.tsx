@@ -17,8 +17,8 @@ import { errorText } from "../places/copy";
 import { refreshAfterSave, refreshFriends } from "./cache";
 import { nameOf } from "./copy";
 import { useFriendWrite, useMarkSeen, type FriendScope } from "./hooks";
-import type { ReportAbout } from "./model";
 import { PersonAvatar, WineRow } from "./parts";
+import { SafetyButton, type SafetyAbout } from "./safety-sheet";
 import { goneIsDone } from "./writes";
 
 /**
@@ -29,11 +29,11 @@ import { goneIsDone } from "./writes";
 export function RecommendationsCard({
   scope,
   view,
-  onReport,
+  onSafety,
 }: {
   scope: FriendScope;
   view: RecommendationsView;
-  onReport: (about: ReportAbout) => void;
+  onSafety: (about: SafetyAbout) => void;
 }) {
   const t = useText();
   const client = useQueryClient();
@@ -93,7 +93,7 @@ export function RecommendationsCard({
             key={r.id}
             now={now}
             onDismiss={() => void onDismiss(r)}
-            onReport={() => onReport({ kind: "recommendation", id: r.id, person: r.from })}
+            onSafety={onSafety}
             onSave={() => void onSave(r)}
             saving={save.busy && save.target === r.id}
           />
@@ -112,7 +112,7 @@ function Item({
   dismissing,
   onSave,
   onDismiss,
-  onReport,
+  onSafety,
 }: {
   item: Recommendation;
   now: number;
@@ -122,7 +122,7 @@ function Item({
   dismissing: boolean;
   onSave: () => void;
   onDismiss: () => void;
-  onReport: () => void;
+  onSafety: (about: SafetyAbout) => void;
 }) {
   const t = useText();
   const locale = useLocale();
@@ -189,7 +189,10 @@ function Item({
           label={t("friends.dismiss")}
           onPress={onDismiss}
         />
-        <Button kind="quiet" label={t("mobile.friends.report.action")} onPress={onReport} />
+        <SafetyButton
+          about={{ kind: "recommendation", id: item.id, person: item.from }}
+          onOpen={onSafety}
+        />
       </View>
     </View>
   );

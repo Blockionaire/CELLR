@@ -16,10 +16,12 @@ import { makeStyles, useTheme } from "../../ui/theme";
 import { space } from "../../ui/tokens";
 import { useAccountScope, useText } from "../account/hooks";
 import { errorText } from "../places/copy";
+import { BlockedCard } from "./blocked-card";
 import { AFTER_REMOVAL, refreshFriends, removeAndEvict } from "./cache";
 import { nameOf, sinceLine } from "./copy";
 import { FindCard } from "./find-card";
 import {
+  useBlocks,
   useFriends,
   useFriendWrite,
   useRecommendations,
@@ -28,16 +30,15 @@ import {
   type FriendScope,
 } from "./hooks";
 import { MeCard } from "./me-card";
-import type { ReportAbout } from "./model";
 import { PersonRow } from "./parts";
 import { RecommendationsCard } from "./recommendations-card";
-import { ReportSheet } from "./report";
+import { SafetyButton, SafetySheet, type SafetyAbout } from "./safety-sheet";
 import { SharingCard } from "./sharing-card";
 
 /**
  * FRIENDS, as the web's page (apps/web/src/features/friends/friends-screen.tsx) and in its order: who I am to them
  * (account name and code), what they recommended, finding someone, requests to answer, my friends, requests I sent,
- * and what I share. Over the tabs, from Home and from Profile. In builds with the friends area only (switch.ts).
+ * what I share, and whom I block. Over the tabs, from Home and from Profile. In builds with the friends area only (switch.ts).
  */
 export function FriendsScreen() {
   const scope = useAccountScope();
@@ -52,14 +53,17 @@ function Friends({ scope }: { scope: FriendScope }) {
   const friends = useFriends(scope);
   const recommendations = useRecommendations(scope);
   const sharing = useSharing(scope);
-  const [report, setReport] = useState<ReportAbout | null>(null);
+  const blocks = useBlocks(scope);
+  const [safety, setSafety] = useState<SafetyAbout | null>(null);
   const refresh = () => {
     void friends.refetch();
     void recommendations.refetch();
     void sharing.refetch();
+    void blocks.refetch();
   };
   const view = friends.data;
   // The first refresh that failed over an answer that is still on screen.
+  // The list of blocked people says it itself, with a way to try again (blocked-card.tsx).
   const stale = [friends, recommendations, sharing].find((q) => q.data && q.error)?.error ?? null;
 
   return (
@@ -97,7 +101,7 @@ function Friends({ scope }: { scope: FriendScope }) {
             ) : null}
             <MeCard me={view.me} scope={scope} />
             {recommendations.data ? (
-              <RecommendationsCard onReport={setReport} scope={scope} view={recommendations.data} />
+              <RecommendationsCard onSafety={setSafety} scope={scope} view={recommendations.data} />
             ) : recommendations.error ? (
               <Notice
                 action={{
@@ -108,28 +112,35 @@ function Friends({ scope }: { scope: FriendScope }) {
                 message={t("mobile.friends.recommendationsFailed")}
               />
             ) : null}
-            <FindCard scope={scope} view={view} viewAt={friends.dataUpdatedAt} />
-            <IncomingCard onReport={setReport} requests={view.incoming} scope={scope} />
+            <FindCard
+              blocked={blocks.data?.people ?? []}
+              onSafety={setSafety}
+              scope={scope}
+              view={view}
+              viewAt={friends.dataUpdatedAt}
+            />
+            <IncomingCard onSafety={setSafety} requests={view.incoming} scope={scope} />
             <FriendsCard friends={view.friends} />
-            <OutgoingCard requests={view.outgoing} scope={scope} />
+            <OutgoingCard onSafety={setSafety} requests={view.outgoing} scope={scope} />
             <SharingCard friends={view.friends} scope={scope} sharing={sharing} />
+            <BlockedCard blocks={blocks} scope={scope} />
           </>
         )}
       </Screen>
-      <ReportSheet about={report} onClose={() => setReport(null)} scope={scope} />
+      <SafetySheet about={safety} onClose={() => setSafety(null)} scope={scope} />
     </View>
   );
 }
 
-/** People who want to be friends: accept (and what that shows them), decline, or report. */
+/** People who want to be friends: accept (and what that shows them), decline, or report or block. */
 function IncomingCard({
   scope,
   requests,
-  onReport,
+  onSafety,
 }: {
   scope: FriendScope;
   requests: FriendEntry[];
-  onReport: (about: ReportAbout) => void;
+  onSafety: (about: SafetyAbout) => void;
 }) {
   const t = useText();
   const styles = useStyles();
@@ -172,12 +183,8 @@ function IncomingCard({
                 label={t("friends.decline")}
                 onPress={() => void respond(r, false)}
               />
-              <Button
-                accessibilityHint={nameOf(t, r)}
-                kind="quiet"
-                label={t("mobile.friends.report.action")}
-                onPress={() => onReport({ kind: "request", id: r.friendshipId, person: r })}
-              />
+              {/* A request is reported as its sender: it holds nothing but who they are. */}
+              <SafetyButton about={{ kind: "person", id: r.userId, person: r }} onOpen={onSafety} />
             </PersonRow>
           );
         })}
@@ -226,8 +233,16 @@ function FriendsCard({ friends }: { friends: FriendEntry[] }) {
   );
 }
 
-/** Requests I sent that nobody has answered: withdraw one, after a confirmation. */
-function OutgoingCard({ scope, requests }: { scope: FriendScope; requests: FriendEntry[] }) {
+/** Requests I sent that nobody has answered: withdraw one, after a confirmation, or report or block. */
+function OutgoingCard({
+  scope,
+  requests,
+  onSafety,
+}: {
+  scope: FriendScope;
+  requests: FriendEntry[];
+  onSafety: (about: SafetyAbout) => void;
+}) {
   const t = useText();
   const client = useQueryClient();
   const styles = useStyles();
@@ -264,6 +279,7 @@ function OutgoingCard({ scope, requests }: { scope: FriendScope; requests: Frien
               label={t("friends.withdraw")}
               onPress={() => withdraw(r)}
             />
+            <SafetyButton about={{ kind: "person", id: r.userId, person: r }} onOpen={onSafety} />
           </PersonRow>
         ))}
       </View>
