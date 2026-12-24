@@ -7,12 +7,16 @@ import { Text } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
 import { fonts, MIN_TOUCH, radii, space, spacing, typeScale } from "../../ui/tokens";
 
-/** Over how many points of scrolling the glass comes, once the wines are about to go under the bar. */
-const FROST_OVER = 24;
+/** Over how many points of scrolling the line under the bar comes in. */
+const LINE_OVER = 24;
+/** Where the glass waits while there is nothing under the bar: off every screen. */
+const AWAY = 2000;
 
 /**
  * The search with the filter button in it, as on the web: it sticks to the top while the wines go under it. Clear
- * where it rests; frosted glass with a hairline under it as soon as there is something behind it. What must be seen
+ * where it rests; frosted glass from the point where it sticks, when the page still lies plain behind it, so the frost
+ * is only seen as the wines come under it; then a hairline. The glass is put there by moving it, never by fading it:
+ * a blur in a fading view may not draw (ui/glass.tsx). What must be seen
  * however far the list scrolled (an old list, a heart that did not go through) sits under the field (`children`).
  */
 export function SearchBar({
@@ -42,21 +46,41 @@ export function SearchBar({
   return (
     <View style={styles.bar}>
       {rest === null ? null : (
-        <Animated.View
-          pointerEvents="none"
-          style={[
-            styles.glass,
-            {
-              opacity: scrolled.interpolate({
-                inputRange: [rest, rest + FROST_OVER],
-                outputRange: [0, 1],
-                extrapolate: "clamp",
-              }),
-            },
-          ]}
-        >
-          <GlassFill radius={0} tone="canvas" />
-        </Animated.View>
+        <>
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.under,
+              {
+                transform: [
+                  {
+                    translateX: scrolled.interpolate({
+                      inputRange: [rest, rest + 1],
+                      outputRange: [-AWAY, 0],
+                      extrapolate: "clamp",
+                    }),
+                  },
+                ],
+              },
+            ]}
+          >
+            <GlassFill radius={0} tone="canvas" />
+          </Animated.View>
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.under,
+              styles.line,
+              {
+                opacity: scrolled.interpolate({
+                  inputRange: [rest, rest + LINE_OVER],
+                  outputRange: [0, 1],
+                  extrapolate: "clamp",
+                }),
+              },
+            ]}
+          />
+        </>
       )}
       <View style={styles.field}>
         <Icon color="ink3" name="magnifyingglass" size={16} />
@@ -97,15 +121,8 @@ export function SearchBar({
 
 const useStyles = makeStyles(({ colors }) => ({
   bar: { gap: space.sm, paddingHorizontal: spacing.gutter, paddingVertical: space.sm },
-  glass: {
-    position: "absolute",
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.hairline,
-  },
+  under: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0 },
+  line: { borderBottomWidth: 1, borderBottomColor: colors.hairline },
   field: {
     minHeight: MIN_TOUCH,
     flexDirection: "row",

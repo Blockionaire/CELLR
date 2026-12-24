@@ -89,8 +89,8 @@ const ARRIVED_MS = 1000;
  * the domain's rules (list.ts), as the web's cellar does. One list draws the whole page, as the web scrolls it: the
  * title, the way into Insights and the switch go up, the search sticks and frosts, and the wines go under it; they
  * rise in at first and glide to their new places after (grid.ts, glide.tsx). Pull down to refresh. The search, the
- * filters and the order live in this screen's state, under the person and the household (`scope`): a household switch or a sign-out takes
- * them away with everything else.
+ * filters and the order live in this screen's state, under the person and the household (`scope`): a household switch
+ * or a sign-out takes them away with everything else.
  */
 export function CellarScreen() {
   const context = useCellarContext();

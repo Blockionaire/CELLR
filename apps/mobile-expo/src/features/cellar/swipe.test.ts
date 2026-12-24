@@ -49,9 +49,11 @@ describe("the cellar's list on screen", () => {
     expect(screen).not.toContain("removeClippedSubviews");
   });
 
-  it("the glass comes only once the list is under the bar", () => {
-    expect(bar).toContain("<GlassFill");
-    expect(bar).toContain("inputRange: [rest, rest + FROST_OVER],");
+  it("the glass comes from where the bar sticks, moved there and never faded: a blur may not draw then", () => {
+    expect(bar).toMatch(
+      /translateX: scrolled\.interpolate\(\{\s*inputRange: \[rest, rest \+ 1\],[\s\S]{0,250}<GlassFill/,
+    );
+    expect(bar).toMatch(/opacity: scrolled[\s\S]{0,250}\/>\s*<\/>/);
   });
 
   it("a glide moves transforms only, from a place read before the frame is painted", () => {

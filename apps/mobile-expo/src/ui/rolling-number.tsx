@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { Animated, Easing, View } from "react-native";
 import { useReducedMotion } from "./motion";
 import { rollingParts, rollOffset } from "./rolling";
-import { Text, type Tone } from "./text";
+import { Text, type Tone, type Weight } from "./text";
 import { makeStyles } from "./theme";
 import { durations, type TypeVariant } from "./tokens";
 
@@ -23,11 +23,13 @@ export function RollingNumber({
   text,
   variant = "display",
   tone = "ink",
+  weight = "regular",
 }: {
   /** The number as the language writes it ("€ 1.234", "48"). */
   text: string;
   variant?: TypeVariant;
   tone?: Tone;
+  weight?: Weight;
 }) {
   const styles = useStyles();
   const [oneLine, setOneLine] = useState(false);
@@ -41,6 +43,7 @@ export function RollingNumber({
         style={oneLine ? styles.under : null}
         tone={tone}
         variant={variant}
+        weight={weight}
       >
         {text}
       </Text>
@@ -48,9 +51,15 @@ export function RollingNumber({
         <View style={styles.over}>
           {rollingParts(text).map((part) =>
             part.kind === "digit" ? (
-              <Digit digit={part.digit} key={part.key} tone={tone} variant={variant} />
+              <Digit
+                digit={part.digit}
+                key={part.key}
+                tone={tone}
+                variant={variant}
+                weight={weight}
+              />
             ) : (
-              <Text key={part.key} tone={tone} variant={variant}>
+              <Text key={part.key} tone={tone} variant={variant} weight={weight}>
                 {part.text}
               </Text>
             ),
@@ -66,7 +75,17 @@ export function RollingNumber({
  * sized by the digit itself (invisible once the strip is there), so it is as wide as that digit and as high as a line
  * at the reader's text size.
  */
-function Digit({ digit, variant, tone }: { digit: number; variant: TypeVariant; tone: Tone }) {
+function Digit({
+  digit,
+  variant,
+  tone,
+  weight,
+}: {
+  digit: number;
+  variant: TypeVariant;
+  tone: Tone;
+  weight: Weight;
+}) {
   const styles = useStyles();
   const reduced = useReducedMotion();
   const [line, setLine] = useState(0);
@@ -103,13 +122,20 @@ function Digit({ digit, variant, tone }: { digit: number; variant: TypeVariant; 
         style={line > 0 ? styles.sizer : null}
         tone={tone}
         variant={variant}
+        weight={weight}
       >
         {digit}
       </Text>
       {line > 0 ? (
         <Animated.View style={[styles.strip, { transform: [{ translateY: y }] }]}>
           {DIGITS.map((d) => (
-            <Text key={d} style={[styles.cell, { height: line }]} tone={tone} variant={variant}>
+            <Text
+              key={d}
+              style={[styles.cell, { height: line }]}
+              tone={tone}
+              variant={variant}
+              weight={weight}
+            >
               {d}
             </Text>
           ))}
