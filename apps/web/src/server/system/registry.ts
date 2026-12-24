@@ -1025,8 +1025,9 @@ const components = [
     layer: "service",
     status: "implemented",
     summary: "Bug reports and ideas from testers",
-    responsibility: "Stores a tester's feedback, rate-limited, for the admin's feedback page.",
-    inputs: ["Feedback form"],
+    responsibility:
+      "Stores a tester's feedback, rate-limited, for the admin's feedback page. A report of another member's tasting or label photo (the page of a wine, on the web and in the app) comes in here too: its kind and ids, never its words or picture.",
+    inputs: ["Feedback form", "Reports of another member's tasting or photo"],
     outputs: ["beta_feedback"],
     sources: [W + "server/feedback/"],
     routes: ["/api/v1/feedback"],
@@ -3914,7 +3915,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.50.3",
+  version: "1.50.8",
   reviewedOn: "2026-12-24",
   repository: "Blockionaire/CELLR",
   components,

@@ -18,10 +18,13 @@ import {
   summarizeScores,
   type BottleExtrasView,
   type BottleView,
+  type ImageRef,
+  type TastingView,
   type VintageDetail,
 } from "@cellr/domain";
 import { BulkBar } from "./bulk-bottles";
 import { BottleExtrasSheet } from "@/features/insights/bottle-extras-sheet";
+import { ReportButton } from "@/features/report/report-button";
 import { RecommendButton } from "@/features/friends/recommend-sheet";
 import { useExtras, useInsight } from "@/features/insights/hooks";
 import { BottleGlyph } from "@/ui/bottle-glyph";
@@ -83,6 +86,7 @@ export function initialWhereAt(
 export function VintageScreen({
   initial,
   currency,
+  viewer,
   initialRate,
   initialPick = false,
   initialWhere = false,
@@ -91,6 +95,8 @@ export function VintageScreen({
 }: {
   initial: VintageDetail;
   currency: string;
+  /** Who is looking, in which household: only what somebody else added can be reported. */
+  viewer: { userId: string; householdId: string | null } | null;
   /** An opened bottle to talk about straight away (a link from Home: "rate it"). */
   initialRate?: string | undefined;
   /** Came here to take a bottle out (Tonight's "take this bottle"): the open sheet is up, easiest bottle first. */
@@ -159,6 +165,34 @@ export function VintageScreen({
   const earlier = detail.tastings.filter(
     (x) => x.bottleId === null || !detail.opened.some((b) => b.id === x.bottleId),
   );
+  const reportTasting = (x: TastingView) =>
+    viewer && (
+      <ReportButton
+        userId={viewer.userId}
+        target={{
+          kind: "tasting",
+          id: x.id,
+          authorId: x.mine ? viewer.userId : x.userId,
+          householdId: viewer.householdId,
+          refs: { vintage: x.vintageId, bottle: x.bottleId },
+        }}
+        className="-mb-1 -ml-4"
+      />
+    );
+  const reportPhoto = (image: ImageRef) =>
+    viewer && (
+      <ReportButton
+        userId={viewer.userId}
+        target={{
+          kind: "photo",
+          id: image.id,
+          authorId: image.addedBy,
+          householdId: viewer.householdId,
+          refs: { vintage: detail.vintageId },
+        }}
+        className="-ml-4 mt-1"
+      />
+    );
   const where = placeLine(wine.region, wine.countryCode, locale);
   const addMoreHref = `/cellar/add?wine=${wine.id}${detail.year === null ? "&nv=1" : `&year=${detail.year}`}`;
   const phase = detail.drink.phase;
@@ -671,7 +705,9 @@ export function VintageScreen({
                         key={x.id}
                         tasting={x}
                         onEdit={x.mine ? () => setRating(b) : undefined}
-                      />
+                      >
+                        {reportTasting(x)}
+                      </TastingItem>
                     ))}
                   </li>
                 );
@@ -680,7 +716,9 @@ export function VintageScreen({
                 <li className="flex flex-col gap-2">
                   <p className="text-small font-medium text-ink-2">{tTasting("earlierNotes")}</p>
                   {earlier.map((x) => (
-                    <TastingItem key={x.id} tasting={x} />
+                    <TastingItem key={x.id} tasting={x}>
+                      {reportTasting(x)}
+                    </TastingItem>
                   ))}
                 </li>
               )}
@@ -699,6 +737,8 @@ export function VintageScreen({
                     side="front"
                     image={detail.image}
                   />
+                  {/* what the page shows: a library picture goes before the household's own photo */}
+                  {!detail.art && reportPhoto(detail.image!)}
                 </div>
               )}
               {!missingBack && (
@@ -716,6 +756,7 @@ export function VintageScreen({
                       side="back"
                       image={detail.backImage}
                     />
+                    {reportPhoto(detail.backImage!)}
                   </div>
                 </div>
               )}

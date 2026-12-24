@@ -3539,5 +3539,21 @@
         "body": "Wat CELLR bewaart en wie het krijgt, staat in het privacybeleid. Vragen over je gegevens stuur je naar hetzelfde e-mailadres."
       }
     }
+  },
+  "report": {
+    "action": "Melden",
+    "hint": "Stuurt het CELLR-team om welk item het gaat, zonder de woorden of de foto",
+    "confirmTitle": {
+      "tasting": "Deze proefnotitie melden?",
+      "photo": "Deze foto melden?"
+    },
+    "confirmBody": "Het CELLR-team ontvangt om welk item het gaat en wie het toevoegde, niet de woorden of de foto.",
+    "send": "Melden",
+    "sentTitle": "Melding verstuurd",
+    "sentBody": "Dank je. Je melding is ontvangen.",
+    "household": "In een huishouden kan een eigenaar een lid verwijderen, en kan een lid het verlaten. Ben je de enige eigenaar en zitten er nog anderen in, dan verwijder je eerst hen, of het huishouden zelf, voordat je kunt vertrekken.",
+    "reported": "Gemeld",
+    "failedTitle": "Melding niet verstuurd",
+    "failedBody": "De melding is misschien niet aangekomen. Controleer je verbinding en probeer het opnieuw; komt een melding twee keer aan, dan is dat geen probleem."
   }
 }
