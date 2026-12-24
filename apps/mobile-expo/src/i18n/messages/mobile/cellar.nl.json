@@ -67,7 +67,8 @@
   "merge": {
     "failed": "Je wijnen konden niet geladen worden.",
     "uncertain": "Misschien zijn ze al samengevoegd. Probeer het opnieuw met dezelfde wijn om dat te weten: niets kan twee keer verhuizen.",
-    "already": "Het was al gebeurd: de eerste poging is gelukt. De flessen staan nu bij {target}."
+    "already": "Het was al gebeurd: de eerste poging is gelukt. De flessen staan nu bij {target}.",
+    "targetGone": "{target} staat niet meer in je lijst: misschien heeft iemand hem al samengevoegd. Er is nu niets verplaatst. Ga terug om een andere wijn te kiezen."
   },
   "ratings": {
     "failed": "De beoordelingen konden niet geladen worden."

@@ -65,21 +65,19 @@ export async function takeOut(
 /**
  * What the page still holds when the open sheet is opened again: a result to show, a try to go on with, or nothing.
  * A result is over once its Undo is done, or was tried and the bottle is listed again. A try that may have gone through
- * is over once its bottle is no longer listed: the list was fetched again and settled it.
+ * stays, also when the list was fetched again and no longer has its bottle: only trying again says that it is out and
+ * offers Undo, and without it the next bottle would stand ready to be taken out as well.
  */
 export function heldTakeOut(held: {
   done: { bottleId: string } | null;
   undo: WriteState<unknown>;
   write: WriteState<unknown>;
-  tried: string | null;
   bottles: readonly { id: string }[];
 }): "result" | "try" | null {
-  const { done, undo, write, tried, bottles } = held;
-  const listed = (id: string | null) => bottles.some((b) => b.id === id);
-  if (done && undo.status !== "done" && !(undo.status !== "idle" && listed(done.bottleId)))
-    return "result";
-  if (write.status === "pending") return "try";
-  return unsettled(write) && listed(tried) ? "try" : null;
+  const { done, undo, write, bottles } = held;
+  const back = undo.status !== "idle" && bottles.some((b) => b.id === done?.bottleId);
+  if (done && undo.status !== "done" && !back) return "result";
+  return unsettled(write) ? "try" : null;
 }
 
 /**
@@ -99,3 +97,16 @@ export function bottleToTakeOut<T extends { id: string }>(
   if (write.status === "failed") return bottles.find((b) => b.id === tried?.id) ?? null;
   return bottles[0] ?? null;
 }
+
+/**
+ * Whether a failed try still has its message on the sheet, for opening a bottle and for taking one out: a definite
+ * refusal is about the bottle that was tried, so not beside another one the person chose since.
+ */
+export const failureShown = (
+  write: WriteState<unknown>,
+  tried: string | null,
+  chosen: string | null,
+  selected: string | null,
+): boolean =>
+  write.status === "failed" &&
+  (write.uncertain || chosen === null || chosen !== selected || chosen === tried);

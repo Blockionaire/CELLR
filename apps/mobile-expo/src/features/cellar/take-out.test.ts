@@ -11,7 +11,7 @@ import { ENVIRONMENTS } from "../../config/env";
 import { fakeCellr, type FakeBottle } from "../../test/fake-cellr";
 import { fakeStorage, tokens } from "../../test/fakes";
 import { createCellarWrites } from "./actions";
-import { bottleToTakeOut, heldTakeOut, type OutReason, type Taken } from "./take-out";
+import { bottleToTakeOut, failureShown, heldTakeOut, type OutReason, type Taken } from "./take-out";
 import { createWriteRunner } from "./write";
 
 /**
@@ -69,7 +69,7 @@ async function stack() {
     return runner.run(() => writes.takeOut(bottle, reason, uncertain));
   };
   const sent = () => server.requests.filter((r) => r.method === "PATCH");
-  return { server, h, api, writes, faults, network, bottle, tap, sent };
+  return { server, h, api, writes, faults, network, bottle, tap, sent, state: runner.state };
 }
 
 describe("taking a bottle out", () => {
@@ -192,20 +192,34 @@ describe("the sheet opened again", () => {
       done: null,
       undo: IDLE,
       write: IDLE,
-      tried: null,
       bottles: [first, second],
       ...over,
     });
 
   it("goes on with a try that is on its way or may have gone through", () => {
-    expect(held({ write: PENDING, tried: "first" })).toBe("try");
-    expect(held({ write: failed(true), tried: "first" })).toBe("try");
-    expect(held({ write: failed(false), tried: "first" })).toBeNull();
+    expect(held({ write: PENDING })).toBe("try");
+    expect(held({ write: failed(true) })).toBe("try");
+    expect(held({ write: failed(false) })).toBeNull();
     expect(held({})).toBeNull();
   });
 
-  it("lets go of a try whose bottle the fetched list no longer has", () => {
-    expect(held({ write: failed(true), tried: "first", bottles: [second] })).toBeNull();
+  it("holds a try whose bottle left the fetched list: the next tap finds it out, and no second bottle goes", async () => {
+    const s = await stack();
+    s.faults.dropNextWriteResponse();
+    expect(await s.tap("removed")).toMatchObject({ status: "failed", uncertain: true });
+
+    // Closed, fetched again, opened again: the bottle is out, the other one is still there.
+    const { bottles } = await fetchVintage(s.api, VINTAGE);
+    expect(bottles.map((b) => b.id)).toEqual(["bottle-2"]);
+    expect(held({ write: s.state(), bottles })).toBe("try");
+    expect(bottleToTakeOut<{ id: string }>(bottles, null, s.bottle, s.state())).toBe(s.bottle);
+
+    const outcome = await s.tap("removed");
+    expect(outcome).toMatchObject({ result: { status: "out", repeated: true } });
+    expect(s.sent()).toHaveLength(1);
+    if (outcome.status !== "done" || outcome.result.status !== "out") throw new Error("not out");
+    await s.writes.restore("bottle-1", outcome.result.previous);
+    expect((await fetchVintage(s.api, VINTAGE)).bottles).toHaveLength(2);
   });
 
   it("shows a result that came while it was closed, until its Undo has settled", () => {
@@ -229,5 +243,20 @@ describe("which bottle is taken out", () => {
     expect(bottleToTakeOut([first, second], null, first, failed(false))).toBe(first);
     expect(bottleToTakeOut([second], null, first, failed(false))).toBeNull();
     expect(bottleToTakeOut([second], "second", first, failed(false))).toBe(second);
+  });
+});
+
+describe("the message of a failed try", () => {
+  it("goes when another bottle is chosen after a definite refusal, and stays otherwise", () => {
+    expect(failureShown(failed(false), "first", null, "first")).toBe(true);
+    expect(failureShown(failed(false), "first", "second", "second")).toBe(false);
+    expect(failureShown(failed(false), "first", "first", "first")).toBe(true);
+    expect(failureShown(failed(false), "first", null, null)).toBe(true); // the tried one is gone, none chosen yet
+    expect(failureShown(failed(false), "first", "gone", "first")).toBe(true);
+    expect(failureShown(IDLE, null, null, "first")).toBe(false);
+  });
+
+  it("stays after a try that may have gone through, whatever was chosen", () => {
+    expect(failureShown(failed(true), "first", "second", "first")).toBe(true);
   });
 });

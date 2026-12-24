@@ -50,7 +50,9 @@ function EditForm({ detail, onClose }: { detail: VintageDetail; onClose: () => v
   const countryId = useId();
   const whichId = useId();
 
-  const { wine, bottles } = detail;
+  // The wine as the form opened with it: a field nobody touched never puts back what another member changed meanwhile.
+  const [wine] = useState(detail.wine);
+  const { bottles } = detail;
   // Against the bottles the form opened with: an untouched price never overwrites another member's new one.
   const [purchase] = useState(() => purchaseForm(bottles));
   const { draft: paid, pricesDiffer } = purchase;
