@@ -83,6 +83,11 @@ import {
   removeAndEvict,
 } from "./features/friends/cache";
 import { createRecommendings, recommendKey } from "./features/friends/recommend-store";
+import { oldBackup } from "./features/import/fixtures";
+import { createImportFlow, SETTLE_MS } from "./features/import/flow";
+import { createImportMarks, importMarksKey } from "./features/import/marks";
+import { fingerprint } from "./features/import/overlap";
+import { importWijnkelder, lookInCellar } from "./api/import";
 import { createFriendWriter } from "./features/friends/writes";
 import { reportAndRemember, reportedIn } from "./features/report/report";
 import { createHouseholdChooser } from "./features/onboarding/household";
@@ -175,6 +180,7 @@ function launch(
   const imageCache = { cleared: 0, clear: async () => void (imageCache.cleared += 1) };
   // As runtime.ts keeps them: in the Keychain, across a restart, wiped with everything else.
   const unsureWithdrawals = createUnsureWithdrawals({ storage: keychain, key: unsureKey("local") });
+  const importMarks = createImportMarks({ storage: keychain, key: importMarksKey("local") });
   const production = options.production ?? false;
   const refresh = vi.fn<(...args: [string]) => Promise<TokenSet>>(async () => tokens(2));
   const session = createSessionManager({
@@ -190,6 +196,7 @@ function launch(
       unsureWithdrawals,
       insightAsks,
       recommendings,
+      importMarks,
     }),
   });
   const network = vi.fn<Fetch>((input, init) => server.fetch(input, init));
@@ -347,6 +354,7 @@ function launch(
     consentScreen,
     unsureWithdrawals,
     recommendings,
+    importMarks,
     scans,
     scan,
     photoFiles,
@@ -2239,5 +2247,103 @@ describe("friends: what friends share is the person's own, and goes with them", 
     expect((await fetchFriends(app.api)).incoming.map((r) => r.handle)).toEqual(["ann"]);
     for (const trace of ["Fay", "Shared Riesling", "AAAA2345"])
       expect(everything(app)).not.toContain(trace);
+  });
+});
+
+describe("bringing the old Wijnkelder app's cellar over", () => {
+  /** A signed in with the cellar open, and the import screen for household A with an invented backup chosen. */
+  async function aWithABackup(keychain = fakeStorage()) {
+    const w = world();
+    const app = launch(w.server, keychain);
+    await app.session.restore();
+    await app.session.adopt(tokens(1));
+    await app.openCellar("user-a");
+    const backup = oldBackup();
+    const clock = { waited: 0 };
+    const generation = app.api.generation();
+    const options = { generation, household: w.a.id };
+    const flow = createImportFlow({
+      choose: async () => ({
+        status: "read",
+        value: { name: "old.json", backup, file: fingerprint(backup) },
+      }),
+      plan: (b, scoreScale) =>
+        importWijnkelder(app.api, { backup: b, scoreScale, dryRun: true }, options),
+      write: (b, scoreScale, onSend) =>
+        importWijnkelder(
+          app.api,
+          { backup: b, scoreScale, dryRun: false },
+          { ...options, beforeSend: onSend },
+        ),
+      look: () => lookInCellar(app.api, w.a.id),
+      marks: app.importMarks,
+      owner: { userId: "user-a", householdId: w.a.id },
+      refresh: () => refreshAfterChange(app.queryClient, "user-a"),
+      current: () => app.api.generation() === generation,
+      sameSession: () => app.api.generation() === generation,
+      householdChanged: () => undefined,
+      clocks: { now: () => Date.now() + clock.waited, running: () => clock.waited },
+    });
+    flow.attach();
+    await flow.choose();
+    return { ...w, app, flow, keychain, clock };
+  }
+  const imports = (server: FakeCellr) =>
+    server.requests.filter((r) => r.path === "/import/wijnkelder");
+
+  it("the dry run writes nothing; a lost answer is found in the cellar, and nothing is added twice", async () => {
+    const { a, app, clock, flow, server } = await aWithABackup();
+    expect(flow.state()).toMatchObject({ step: "review", review: { caution: null } });
+    expect(a.bottles).toEqual([]);
+
+    app.faults.dropNextWriteResponse();
+    await flow.confirm();
+    expect(flow.state().step).toBe("unsure");
+    await flow.check();
+    expect(flow.state()).toMatchObject({ step: "unsure", look: { kind: "almost" } });
+    clock.waited += SETTLE_MS;
+    await flow.check();
+    expect(flow.state()).toEqual({ step: "done", outcome: null, bottles: 5 });
+    expect(a.bottles).toHaveLength(6); // and the opened one
+    expect(imports(server)).toHaveLength(2); // the dry run, and one import
+  });
+
+  it("a sign-out forgets what was brought over, also in the Keychain", async () => {
+    const { app, flow, keychain } = await aWithABackup();
+    await flow.confirm();
+    expect(keychain.items.has(importMarksKey("local"))).toBe(true);
+    await app.signOut();
+    expect(keychain.items.size).toBe(0);
+  });
+
+  it("signed out and B signed in while it was on its way: nothing is shown, refreshed or remembered for B", async () => {
+    const { app, b, flow, keychain, server } = await aWithABackup();
+    const late = deferred<void>();
+    app.network.mockImplementation(async (input, init) => {
+      const response = await server.fetch(input, init);
+      if (String(input).endsWith("/import/wijnkelder")) await late.promise;
+      return response;
+    });
+    const sending = flow.confirm();
+    await vi.waitFor(() => expect(imports(server)).toHaveLength(2));
+    await app.signOut();
+    await app.session.adopt(tokens(9, { accessToken: "access-b", userId: "user-b" }));
+    late.resolve();
+    await sending;
+    expect(flow.state()).toMatchObject({ step: "review", busy: "sending" }); // that screen is gone
+    expect(keychain.items.has(importMarksKey("local"))).toBe(false);
+    expect(app.queryClient.getQueryCache().getAll()).toEqual([]);
+    expect(b.bottles).toEqual([]);
+  });
+
+  it("another household active meanwhile: the server refuses it, and neither gets a bottle", async () => {
+    const { a, flow, server } = await aWithABackup();
+    const second = server.household("Household A, the second", []);
+    server.member("user-a", second, "access-1", "access-2");
+    await flow.confirm();
+    expect(flow.state()).toMatchObject({ step: "review", problem: { kind: "failed" } });
+    expect(a.bottles).toEqual([]);
+    expect(second.bottles).toEqual([]);
+    expect(imports(server)).toHaveLength(1); // the dry run: our own look found it out before the send
   });
 });

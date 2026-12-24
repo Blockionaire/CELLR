@@ -6,6 +6,7 @@ import { useState, type ReactNode } from "react";
 import {
   ERROR_MESSAGES,
   parseWijnkelderBackup,
+  slimBackupTooBig,
   slimWijnkelderBackup,
   type ImportOutcome,
   type ImportReport,
@@ -19,9 +20,6 @@ import { FileButton } from "@/ui/file-button";
 import { PageHeader } from "@/ui/page-header";
 import { Segmented } from "@/ui/segmented";
 import { useImportWijnkelder } from "./hooks";
-
-/** The most the server accepts; the browser has already stripped what it does not need. */
-const MAX_UPLOAD_BYTES = 3.5 * 1024 * 1024;
 
 type Stage =
   | { name: "pick" }
@@ -51,7 +49,7 @@ export function ImportScreen() {
       const parsed = parseWijnkelderBackup(await file.text());
       if (!parsed.ok) return setError(t(parsed.error === "not-json" ? "notJson" : "notWijnkelder"));
       const backup = slimWijnkelderBackup(parsed.backup);
-      if (JSON.stringify(backup).length > MAX_UPLOAD_BYTES) return setError(t("tooBig"));
+      if (slimBackupTooBig(backup)) return setError(t("tooBig"));
       const outcome = await run.mutateAsync({ backup, dryRun: true });
       setStage({ name: "review", backup, file: file.name, report: outcome.report });
     } catch (e) {

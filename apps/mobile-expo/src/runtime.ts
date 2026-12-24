@@ -12,6 +12,7 @@ import { createTokenStore } from "./auth/token-store";
 import { ENVIRONMENTS, readConfig, type AppConfig } from "./config/env";
 import { createInsightAsks, type InsightAsks } from "./features/cellar/insight-asks";
 import { createRecommendings, type Recommendings } from "./features/friends/recommend-store";
+import { createImportMarks, importMarksKey, type ImportMarks } from "./features/import/marks";
 import { createCamera, type DeviceCamera } from "./device/camera";
 import { imageCache } from "./device/image-cache";
 import { cleanedMarkerFile, installMarkerFile } from "./device/install-marker-file";
@@ -55,6 +56,8 @@ export interface Runtime {
   insightAsks: InsightAsks;
   /** Recommendations to friends that are not finished: one per wine, whichever page shows it. */
   recommendings: Recommendings;
+  /** Which backups of the old Wijnkelder app this phone brought over (features/import): never twice without asking. */
+  importMarks: ImportMarks;
   /** A production build: there a GET /me without `aiConsent` is no consent (api/consent.ts). */
   production: boolean;
   /** The debug switch "drop the next write's answer" (protocol T6): development builds only, else null. */
@@ -84,6 +87,10 @@ export function createRuntime(config: AppConfig): Runtime {
     storage: keychainStorage,
     key: unsureKey(config.environment),
   });
+  const importMarks = createImportMarks({
+    storage: keychainStorage,
+    key: importMarksKey(config.environment),
+  });
   const production = config.environment === "production";
   const photoFiles = createPhotoFileRegistry(photoFileSystem);
   const session = createSessionManager({
@@ -101,6 +108,7 @@ export function createRuntime(config: AppConfig): Runtime {
       unsureWithdrawals,
       insightAsks,
       recommendings,
+      importMarks,
     }),
   });
   const platformFetch: Fetch = (input, init) => fetch(input, init);
@@ -212,6 +220,7 @@ export function createRuntime(config: AppConfig): Runtime {
     consentGate,
     insightAsks,
     recommendings,
+    importMarks,
     production,
     faults: debug?.faults ?? null,
     signOut: () => signOut({ session, endServerSession }),

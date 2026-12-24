@@ -70,6 +70,7 @@ function CellarList({ context }: { context: CellarContext }) {
   const tFilters = useTranslations("cellarFilters");
   const tTypes = useTranslations("wineTypes");
   const tCellar = useTranslations("mobile.cellar");
+  const tProfile = useTranslations("profile");
   const tFavorite = useTranslations("favorite");
   const tCommon = useTranslations("common");
   const errorMessage = useErrorText();
@@ -216,6 +217,12 @@ function CellarList({ context }: { context: CellarContext }) {
                   onPress={() => router.push("/scan")}
                 />
                 <Button kind="quiet" label={t("emptyAction")} onPress={() => router.push("/add")} />
+                <Button
+                  accessibilityHint={tProfile("importBody")}
+                  kind="quiet"
+                  label={tCellar("importOld")}
+                  onPress={() => router.push("/import")}
+                />
               </>
             }
             body={t("emptyBody")}
