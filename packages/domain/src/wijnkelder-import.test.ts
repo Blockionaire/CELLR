@@ -486,7 +486,7 @@ describe("what CELLR has no field for", () => {
     expect(of([])).toMatchObject(once);
     expect(of([note])).toHaveLength(1);
     // an app from before this sends the history without its words
-    const { tekst: _words, ...older } = drunk;
+    const older = Object.fromEntries(Object.entries(drunk).filter(([key]) => key !== "tekst"));
     expect(of([note], older)).toHaveLength(1);
     // the old app's own sentence about bottles that came in or went is nobody's note
     expect(of([], { ...drunk, type: "toegevoegd", score: null })).toEqual([]);
@@ -620,7 +620,7 @@ describe("another currency than the household's", () => {
 });
 
 describe("a file that does not say its currency", () => {
-  const of = (instellingen?: object, over: object = { aankoopPrijs: 24.5 }) =>
+  const of = (instellingen?: Record<string, unknown>, over: object = { aankoopPrijs: 24.5 }) =>
     planWijnkelderImport(
       backup({
         flessen: [fles({ aantal: 1, ...over })],

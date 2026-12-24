@@ -1220,7 +1220,12 @@ export function planWijnkelderImport(
     wines: [...wines.values()],
     bottles,
     tastings,
-    wishes: [...wishes.values()].map(({ own: _own, lines: _lines, ...wish }) => wish),
+    wishes: [...wishes.values()].map(({ wineKey, year, note, maxPriceCents }) => ({
+      wineKey,
+      year,
+      note,
+      maxPriceCents,
+    })),
     values: [...values.values()],
     report: {
       scoreScale: scale,
