@@ -4,7 +4,8 @@ import { getLocale } from "next-intl/server";
 import { FrameMessages } from "@/i18n/client-messages-provider";
 import { isLocale } from "@/i18n/config";
 import { PAGE_LANGUAGE_HEADER } from "@/i18n/page-language";
-import { getEnvironmentLabel } from "@/server/env";
+import { RobotCheckProvider } from "@/features/auth/robot-check-on";
+import { getEnvironmentLabel, getTurnstileSiteKey } from "@/server/env";
 import { EnvironmentBadge } from "@/ui/environment-badge";
 import { Providers } from "@/ui/providers";
 import { readThemeCookie, THEME_COOKIE } from "@/ui/theme-cookie";
@@ -55,7 +56,10 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       <body>
         {/* the translations of the frame only: the app and its pages add their own (i18n/client-messages.ts) */}
         <FrameMessages>
-          <Providers>{children}</Providers>
+          <Providers>
+            {/* whether a code can only be asked for after a robot check: off unless a site key is set */}
+            <RobotCheckProvider on={getTurnstileSiteKey() !== null}>{children}</RobotCheckProvider>
+          </Providers>
         </FrameMessages>
         {getEnvironmentLabel() === "staging" && <EnvironmentBadge />}
       </body>

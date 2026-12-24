@@ -39,6 +39,8 @@ describe("the 3D cellar's page", () => {
 
   it("falls back when a frame throws, and leaves a surface that is only ready after the view went", () => {
     expect(view).toContain("onError: fail,");
+    // freeing the GPU cannot keep the screen from falling back (draw-loop.ts, giveUp)
+    expect(view).toMatch(/const fail = \(\) => \{[\s\S]*?giveUp\(\{/);
     expect(view).toMatch(
       /const onContextCreate = \(gl: ExpoWebGLRenderingContext\) => \{\s+if \(gone\.current\) return;/,
     );
