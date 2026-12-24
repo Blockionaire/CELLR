@@ -1025,7 +1025,10 @@ of 0091. When one of 0088–0090 is dropped or must wait, it takes a version abo
 each target `pnpm exec supabase migration list --linked` shows `20270109000090` (0090) as the last version applied
 remotely, and 0092 not applied. **Anything else: stop**, and compare with §5.
 
-**Step 1. Apply 0091, staging first, then production,** from a checkout of the pull request's head, as in §2:
+**Step 1. Apply 0091, staging first, then production,** as in §2. Only from a checkout of the pull request's branch with
+`main` merged in after 0088–0090 were applied **and merged**: `supabase/migrations` must hold 0088, 0089 and 0090. Without
+those files `db push` stops with "Remote migration versions not found in local migrations directory"; do not repair the
+history for that, merge `main`. Then:
 `migration list`, `db push --linked --dry-run --skip-vault` (exactly `20270110000091_wijnkelder_import_once.sql`),
 `db push --linked --skip-vault`, then `migration list` again and `pnpm db:types:check`. Then, read-only:
 
@@ -1055,7 +1058,8 @@ gives `import_wijnkelder_once, f, t, f, f` and `wijnkelder_import_lookup, t, t, 
 1. `node scripts/invented-wijnkelder-backup.mjs > invented-backup.json` (outside the checkout, or delete it afterwards):
    5000 bottles of 500 wines nobody makes, 1000 of them opened.
 2. On staging, sign in as a test account made for this, with a household of its own and nobody else in it. Profile →
-   Bring your cellar over → that file. The review says 4000 bottles, 1000 opened, 500 wines and 5 racks.
+   Bring your cellar over → that file. The review says 4000 bottles, 1000 opened, 500 wines and 5 racks,
+   and that 46 bottles shared a spot and 8 have none yet.
 3. Confirm. It must end in "Your cellar is here", within 60 seconds (the route's own limit). Write down how long it took.
    An error: look whether the cellar is empty (it must be: all or nothing), keep the message, and do not go on to
    production before it is understood.
