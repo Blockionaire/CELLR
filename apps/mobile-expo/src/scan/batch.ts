@@ -529,6 +529,17 @@ export function createBatchFlow(deps: {
   /** Moved on whenever a batch ends: a photo still being taken for it is thrown away. */
   let epoch = 0;
   let pumping = false;
+  /** Photos with a look at their lost answer planned: one at a time per photo, however often "Ask again" is tapped. */
+  const looks = new Set<string>();
+  /** A free look at a lost answer (`check`) in `ms`; never a reading. */
+  const lookLater = (key: string, ms: number) => {
+    if (looks.has(key)) return;
+    looks.add(key);
+    later(() => {
+      looks.delete(key);
+      void check(key);
+    }, ms);
+  };
   /** A batch start on its way, shared by the photos that wait for it. */
   let starting: { batch: number; promise: Promise<string | null> } | null = null;
 
@@ -749,12 +760,15 @@ export function createBatchFlow(deps: {
         // The server does not know the photo, and nothing is on its way. A look right after the loss may come before
         // the server noted it: only a look a while later counts, and one is made by itself.
         const waited = now() - (latest.lostAt ?? now());
-        if (waited < SETTLE_MS) return later(() => void check(key), SETTLE_MS - waited);
+        if (waited < SETTLE_MS) return lookLater(key, SETTLE_MS - waited);
         // It was not read: it may be read again, by a tap (`readAgain`).
         patch(batch, key, { read: "failed", readError: latest.readError ?? null });
+        return;
       }
-      // Otherwise its answer may still come (`pending`), or it was read and its answer not kept: it stays lost.
-      // So does a photo whose batch the server no longer answers for (an error below): never read twice.
+      // Its answer may still come (the server has readings on their way): looked at again by itself, for free.
+      if (answer.pending > 0) return lookLater(key, SETTLE_MS);
+      // Otherwise it was read and its answer not kept: it stays lost. So does a photo whose batch the server no longer
+      // answers for (an error below): never read twice.
     } catch (error) {
       if (error instanceof PersonChangedError) return dropBatch(batch);
       // Unreachable, or the batch is gone: the answer cannot be asked now; the item stays as it is.
@@ -867,6 +881,8 @@ export function createBatchFlow(deps: {
         choice: null,
         vintageSet: false,
         mergedInto: null,
+        // a new reading starts the review afresh: nothing of the old one holds it
+        detailsHeld: false,
       });
       // photos that followed this one's wine stand on their own again
       store.update(batch.id, (b) => ({

@@ -63,7 +63,7 @@
   "saveAgain": "Opnieuw proberen",
   "saveNote": "Foto's die niet gelezen zijn of nog geen wijn hebben, worden niet toegevoegd; ze blijven in de lijst.",
   "waitReading": "Wacht tot de foto's gelezen zijn.",
-  "heldNote": "Maak eerst het aantal flessen, de prijs of de datum van foto {n} af.",
+  "heldNote": "Maak eerst het jaar, het aantal flessen, de prijs of de datum van foto {n} af.",
   "retryNote": "Opnieuw proberen kan geen fles twee keer toevoegen.",
   "unsureBody": "Er kwam geen antwoord terug, dus deze flessen staan misschien al in je kelder. Opnieuw proberen kan ze niet twee keer toevoegen.",
   "summary": {

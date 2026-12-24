@@ -557,6 +557,105 @@ describe("saying how many bottles of a scanned wine, where, and what they cost",
     expect(ctx.store.get()!.placed).toEqual(other);
   });
 
+  const other = { spot: { locationId: "rack-1", row: 2, col: 1 }, label: "Small rack" };
+  const bottlesSent = (ctx: ReturnType<typeof setup>) =>
+    ctx.server.requests
+      .filter((r) => r.path === "/bottles")
+      .map((r) => r.body as Record<string, unknown>);
+
+  it("after a 409, correcting the vintage first leaves the place open, and the new spot is the one sent", async () => {
+    const ctx = setup();
+    await ctx.flow.start("user-a", "camera");
+    ctx.home.bottles.push({
+      id: "bottle-other",
+      wineId: "wine-fictif",
+      year: 2019,
+      imageId: null,
+      locationId: "rack-1",
+      row: 1,
+      col: 2,
+    });
+    await ctx.flow.save(add);
+    ctx.flow.setYear(2018); // clears the error: the refusal is still known
+    expect(ctx.store.get()!.error).toBeNull();
+    expect(spotRefused(ctx.store.get())).toBe(true);
+    expect(placeOpen(ctx.store.get())).toBe(true);
+    await ctx.flow.save({ ...add, place: other });
+    const sent = bottlesSent(ctx);
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toMatchObject({
+      year: 2018,
+      slot: { row: 2, col: 1 },
+      idempotencyKey: sent[0]!.idempotencyKey,
+    });
+    expect(ctx.store.get()!.saved!.bottleIds).toHaveLength(3);
+  });
+
+  it("after a 409, a new spot chosen first and the wine corrected afterwards: the new spot is sent, never the old one", async () => {
+    const ctx = setup();
+    await ctx.flow.start("user-a", "camera");
+    ctx.home.bottles.push({
+      id: "bottle-other",
+      wineId: "wine-fictif",
+      year: 2019,
+      imageId: null,
+      locationId: "rack-1",
+      row: 1,
+      col: 2,
+    });
+    await ctx.flow.save(add);
+    const picked = { ...add, place: other }; // the screen holds the new spot
+    ctx.flow.choose(ctx.store.get()!.choice!); // then a correction, which clears the error
+    ctx.flow.setYear(2017);
+    expect(placeOpen(ctx.store.get())).toBe(true);
+    await ctx.flow.save(picked);
+    const sent = bottlesSent(ctx);
+    expect(sent[1]).toMatchObject({ year: 2017, slot: { row: 2, col: 1 } });
+    expect(ctx.home.bottles.filter((b) => b.id !== "bottle-other")).toHaveLength(3);
+  });
+
+  it("a 409, then a new spot whose answer is lost: locked again, and the retry is the second add, not what the screen holds", async () => {
+    const ctx = setup();
+    await ctx.flow.start("user-a", "camera");
+    ctx.home.bottles.push({
+      id: "bottle-other",
+      wineId: "wine-fictif",
+      year: 2019,
+      imageId: null,
+      locationId: "rack-1",
+      row: 1,
+      col: 2,
+    });
+    await ctx.flow.save(add);
+    ctx.faults.dropNextWriteResponse();
+    await ctx.flow.save({ ...add, place: other });
+    expect(placeOpen(ctx.store.get())).toBe(false);
+    await ctx.flow.save({ ...add, quantity: 9, place: null });
+    const sent = bottlesSent(ctx);
+    expect(sent).toHaveLength(3);
+    expect(sent[2]).toEqual(sent[1]);
+    expect(ctx.home.bottles.filter((b) => b.id !== "bottle-other")).toHaveLength(3);
+  });
+
+  it("a lost answer (no 409) stays frozen also after the vintage is corrected: nothing is added twice", async () => {
+    const ctx = setup();
+    await ctx.flow.start("user-a", "camera");
+    ctx.faults.dropNextWriteResponse();
+    await ctx.flow.save(add);
+    ctx.flow.setYear(2011);
+    expect(placeOpen(ctx.store.get())).toBe(false);
+    expect(spotRefused(ctx.store.get())).toBe(false);
+    await ctx.flow.save({ ...add, quantity: 1, place: null });
+    const sent = bottlesSent(ctx);
+    expect(sent[1]).toMatchObject({
+      quantity: 3,
+      slot: { row: 1, col: 2 },
+      idempotencyKey: sent[0]!.idempotencyKey,
+    });
+    expect(ctx.home.bottles).toHaveLength(3);
+    expect(ctx.store.get()!.saved?.replayed).toBe(true);
+  });
+
   it("after an answer that may have gone through, the place is locked and the add is sent again exactly as it was", async () => {
     const ctx = setup();
     await ctx.flow.start("user-a", "camera");

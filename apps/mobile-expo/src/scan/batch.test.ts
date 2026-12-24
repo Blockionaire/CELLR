@@ -239,6 +239,8 @@ function setup(options: { consent?: AiConsentGate } = {}) {
     signOut: () => (user = null),
     switchTo: (household: string) => (active = household),
     tick: (ms: number) => (clock += ms),
+    /** How many looks are planned. */
+    planned: () => timers.length,
     /** Lets `ms` pass: what was due runs, and is let run to its end. */
     wait: async (ms: number) => {
       clock += ms;
@@ -613,6 +615,31 @@ describe("a lost answer is asked where the photo went", () => {
     expect(ctx.scans().filter((s) => s.sessionItem === key(1))).toHaveLength(1);
   });
 
+  it("an answer still on its way is looked at again by itself, once per photo however often it is asked, and never read", async () => {
+    const ctx = setup();
+    ctx.handlers.scan = async () => {
+      throw net();
+    };
+    let ready = false;
+    ctx.handlers.items = async () =>
+      ready
+        ? { status: "open", pending: 0, items: [{ item: key(1), readings: 1, result: found() }] }
+        : { status: "open", pending: 1, items: [{ item: key(1), readings: 1, result: null }] };
+    await ctx.shoot(1);
+    expect(stateOf(ctx.batch(), ctx.item(1))).toBe("lost");
+    expect(ctx.planned()).toBe(1);
+    // "Ask again" tapped three times: still one look planned
+    for (let i = 0; i < 3; i += 1) await ctx.flow.check(key(1));
+    expect(ctx.planned()).toBe(1);
+    await ctx.wait(SETTLE_MS); // still on its way: one more look planned
+    expect(ctx.planned()).toBe(1);
+    ready = true;
+    await ctx.wait(SETTLE_MS);
+    expect(stateOf(ctx.batch(), ctx.item(1))).toBe("found");
+    expect(ctx.planned()).toBe(0);
+    expect(ctx.scans()).toHaveLength(1);
+  });
+
   it("a photo whose batch the server no longer answers for stays lost: it is never read twice", async () => {
     const ctx = setup();
     ctx.handlers.scan = async () => {
@@ -798,6 +825,26 @@ describe("saving everything once", () => {
     other.flow.holdDetails(key(1), true);
     other.flow.holdDetails(key(1), false);
     expect(savable(other.batch(), other.item(1))).toBe(true);
+  });
+
+  it("a photo held for details that do not read, and then read again, is held no more", async () => {
+    const ctx = setup();
+    let first = true;
+    ctx.handlers.scan = async () => {
+      if (first) {
+        first = false;
+        return unread("ai-down");
+      }
+      return found();
+    };
+    await ctx.shoot(1);
+    expect(canReadAgain(ctx.item(1))).toBe(true);
+    ctx.flow.holdDetails(key(1), true);
+    expect(ctx.item(1).detailsHeld).toBe(true);
+    ctx.flow.readAgain(key(1));
+    await flush();
+    expect(ctx.item(1).detailsHeld).toBe(false);
+    expect(savable(ctx.batch(), ctx.item(1))).toBe(true);
   });
 
   it("two taps on Save all send each key once", async () => {

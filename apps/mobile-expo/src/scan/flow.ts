@@ -64,9 +64,12 @@ export const uncertain = (draft: ScanDraft | null): boolean =>
   Boolean(draft && draft.saved === null && (draft.busy === "saving" || draft.attempts > 0));
 
 /**
- * The last save was refused because its spot was taken meanwhile (409). That is certain: the server undoes the whole
- * add, its key included, and a retry of an add that did go through is answered from its key before any spot is
- * looked at. So nothing was added, and another place may be chosen for the same key.
+ * The last save with a count and place (`ScanAdd`) was refused because its spot was taken meanwhile (409). That is
+ * certain: the server undoes the whole add, its key included, and a retry of an add that did go through is answered
+ * from its key before any spot is looked at. So nothing was added: the flow forgets what it sent (`sent`), and another
+ * place may be chosen for the same key. Kept on the draft, not read from `error`, so that correcting the wine or the
+ * vintage afterwards (which clears the error) does not lock the place again. (A plain one-bottle save never has
+ * `sent`; the screens always save with a `ScanAdd`.)
  */
 export const spotRefused = (draft: ScanDraft | null): boolean =>
   Boolean(
@@ -74,16 +77,15 @@ export const spotRefused = (draft: ScanDraft | null): boolean =>
     draft.saved === null &&
     draft.busy === null &&
     draft.attempts > 0 &&
-    draft.error instanceof ApiError &&
-    draft.error.code === "CONFLICT",
+    draft.sent === null,
   );
 
 /**
- * Where the bottles go may still be chosen: before any save, or after a save refused for its spot. Not while a save is
- * on its way, nor after one that may have gone through (it must be sent again exactly as it was).
+ * Where the bottles go, and how many, may still be chosen: before any save, or after a save refused for its spot. Not
+ * while a save is on its way, nor after one that may have gone through (it is sent again exactly as it was).
  */
 export const placeOpen = (draft: ScanDraft | null): boolean =>
-  Boolean(draft && draft.busy === null && (!uncertain(draft) || spotRefused(draft)));
+  Boolean(draft && draft.busy === null && (draft.attempts === 0 || draft.sent === null));
 
 /** What `start` did. */
 export type StartResult =
@@ -444,9 +446,9 @@ export function createScanFlow(deps: {
           const current = { beforeSend: () => ensureCurrent(draft), ...meantFor(draft) };
           const attempts = draft.attempts + 1;
           // After an attempt that may have gone through, the add is sent again exactly as it was (its count, place,
-          // price and date), whatever the screen holds; only a spot refused for sure (409) lets a new place be sent.
-          const sending =
-            add && draft.sent && uncertain(draft) && !spotRefused(draft) ? draft.sent : add;
+          // price and date), whatever the screen holds. A spot refused for sure (409) forgets it (below), so what the
+          // screen holds now goes, never the old spot.
+          const sending = add && draft.sent ? draft.sent : add;
           store.update(draft.id, { attempts, ...(sending ? { sent: sending } : {}) });
           const choice = draft.choice!;
           const wineId =
@@ -474,7 +476,12 @@ export function createScanFlow(deps: {
                   idempotencyKey: draft.key,
                 },
                 current,
-              )
+              ).catch((error: unknown) => {
+                // the spot was taken: certainly nothing added (spotRefused), so the next save sends what is chosen then
+                if (error instanceof ApiError && error.code === "CONFLICT")
+                  store.update(draft.id, { sent: null });
+                throw error;
+              })
             : await addBottle(
                 api,
                 { wineId, year: draft.year, imageId, idempotencyKey: draft.key },

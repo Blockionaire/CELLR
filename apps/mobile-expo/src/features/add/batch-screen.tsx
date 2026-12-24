@@ -467,18 +467,26 @@ function Editor({
     date: item.purchasedAt ?? "",
   }));
   const [problem, setProblem] = useState<DetailsProblem | null>(null);
+  /** The count, price and date read; the vintage as typed reads (ScanReview's `vintageReady`). */
+  const [detailsOk, setDetailsOk] = useState(true);
+  const [vintageOk, setVintageOk] = useState(true);
   const change = (next: DetailsText) => {
     setDetails(next);
     const checked = checkDetails({ ...next, year: "", nv: true });
     setProblem(checked.ok ? null : checked.problem);
-    // a value that does not read (yet) keeps the photo out of "Add all" until it does
-    if (!checked.ok) return flow.holdDetails(item.key, true);
-    flow.setDetails(item.key, {
-      quantity: checked.details.quantity,
-      priceCents: checked.details.priceCents,
-      purchasedAt: checked.details.purchasedAt,
-    });
+    setDetailsOk(checked.ok);
+    if (checked.ok)
+      flow.setDetails(item.key, {
+        quantity: checked.details.quantity,
+        priceCents: checked.details.priceCents,
+        purchasedAt: checked.details.purchasedAt,
+      });
   };
+  // A value that does not read (yet), a half-typed year included, keeps the photo out of "Add all" until it does: the
+  // last values that did read are never saved while the person is still changing them.
+  useEffect(() => {
+    flow.holdDetails(item.key, !detailsOk || !vintageOk);
+  }, [flow, item.key, detailsOk, vintageOk]);
   // closed with a value that does not read: the last values that did stay, and the photo may be added again
   useEffect(() => () => flow.holdDetails(item.key, false), [flow, item.key]);
   const fields = (
@@ -512,11 +520,22 @@ function Editor({
         editNew: (next) => flow.editNew(item.key, next),
         setYear: (year) => flow.setYear(item.key, year),
       }}
-      footer={() => fields}
+      footer={(vintageReady) => (
+        <>
+          <Follow onChange={setVintageOk} value={vintageReady} />
+          {fields}
+        </>
+      )}
       result={item.result!}
       t={t}
     />
   );
+}
+
+/** Passes a value the child computes up to the parent, after it is drawn (never while drawing). */
+function Follow({ value, onChange }: { value: boolean; onChange: (value: boolean) => void }) {
+  useEffect(() => onChange(value), [value, onChange]);
+  return null;
 }
 
 /** One place for all bottles of the batch, or none; fixed once adding began. */
