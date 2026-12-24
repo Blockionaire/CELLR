@@ -3,6 +3,7 @@ import {
   ScrollView,
   View,
   type RefreshControlProps,
+  type ScrollViewInstance,
   type ScrollViewProps,
   type StyleProp,
   type ViewStyle,
@@ -26,7 +27,7 @@ export interface ScreenProps {
   scroller?: Pick<
     ScrollViewProps,
     "onScroll" | "onContentSizeChange" | "scrollEnabled" | "scrollEventThrottle"
-  > & { ref: Ref<ScrollView> };
+  > & { ref: Ref<ScrollViewInstance> };
 }
 
 /**

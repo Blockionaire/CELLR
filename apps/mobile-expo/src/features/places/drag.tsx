@@ -1,7 +1,15 @@
 import type { PlacedBottle, RackUnit, RackView } from "@cellr/domain";
 import * as Haptics from "expo-haptics";
 import { useMemo, useSyncExternalStore, type ReactNode } from "react";
-import { Animated, ScrollView, View, type StyleProp, type ViewStyle } from "react-native";
+import {
+  Animated,
+  ScrollView,
+  View,
+  type HostInstance,
+  type ScrollViewInstance,
+  type StyleProp,
+  type ViewStyle,
+} from "react-native";
 import { GestureDetector, GestureStateManager, usePanGesture } from "react-native-gesture-handler";
 import Svg, { Path } from "react-native-svg";
 import { makeStyles, useTheme } from "../../ui/theme";
@@ -107,12 +115,12 @@ interface Ground {
 }
 
 interface Scroller {
-  view: ScrollView | null;
+  view: ScrollViewInstance | null;
   at: number;
   content: number;
 }
 
-const boxOf = (view: View | null): Promise<Box | null> =>
+const boxOf = (view: HostInstance | null): Promise<Box | null> =>
   new Promise((resolve) => {
     if (!view) return resolve(null);
     view.measureInWindow((x, y, width, height) => resolve({ x, y, width, height }));
@@ -151,9 +159,9 @@ export class RackDrag {
   private frameAt = 0;
   private endedAt = 0;
 
-  private layer: View | null = null;
-  private grid: View | null = null;
-  private rackFrame: View | null = null;
+  private layer: HostInstance | null = null;
+  private grid: HostInstance | null = null;
+  private rackFrame: HostInstance | null = null;
   private readonly page: Scroller = { view: null, at: 0, content: 0 };
   private readonly rack: Scroller = { view: null, at: 0, content: 0 };
 
@@ -182,19 +190,19 @@ export class RackDrag {
 
   // ---- Where things are ----
 
-  readonly setLayer = (view: View | null) => {
+  readonly setLayer = (view: HostInstance | null) => {
     this.layer = view;
   };
-  readonly setGrid = (view: View | null) => {
+  readonly setGrid = (view: HostInstance | null) => {
     this.grid = view;
   };
-  readonly setRackFrame = (view: View | null) => {
+  readonly setRackFrame = (view: HostInstance | null) => {
     this.rackFrame = view;
   };
-  readonly setPage = (view: ScrollView | null) => {
+  readonly setPage = (view: ScrollViewInstance | null) => {
     this.page.view = view;
   };
-  readonly setRack = (view: ScrollView | null) => {
+  readonly setRack = (view: ScrollViewInstance | null) => {
     this.rack.view = view;
     // a rack that is drawn afresh (the list was shown in between) starts at its left edge
     this.rack.at = 0;
@@ -244,11 +252,16 @@ export class RackDrag {
   };
 
   /** A finger rested on a bottle without a place (unplaced-strip.tsx), drawn by `source`. */
-  readonly holdUnplaced = (bottle: PlacedBottle, touch: Touch, source: View | null) => {
+  readonly holdUnplaced = (bottle: PlacedBottle, touch: Touch, source: HostInstance | null) => {
     void this.lift(bottle, null, touch, source);
   };
 
-  private async lift(bottle: PlacedBottle, from: At | null, touch: Touch, source: View | null) {
+  private async lift(
+    bottle: PlacedBottle,
+    from: At | null,
+    touch: Touch,
+    source: HostInstance | null,
+  ) {
     if (!this.now) return;
     if (this.now.blocked) {
       feel("no");

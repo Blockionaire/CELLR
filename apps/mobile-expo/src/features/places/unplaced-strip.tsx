@@ -1,6 +1,6 @@
 import type { PlacedBottle } from "@cellr/domain";
 import { useRef } from "react";
-import { Pressable, ScrollView, View } from "react-native";
+import { Pressable, ScrollView, View, type HostInstance } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import { useStage } from "../../ui/bottle";
 import { PRESSED, PRESSED_STILL, useReducedMotion } from "../../ui/motion";
@@ -92,7 +92,7 @@ function UnplacedBottle({
   const styles = useStyles();
   const reduced = useReducedMotion();
   const stage = useStage(bottle.type);
-  const source = useRef<View>(null);
+  const source = useRef<HostInstance>(null);
   const hold = usePanGesture({
     runOnJS: true,
     maxPointers: 1,

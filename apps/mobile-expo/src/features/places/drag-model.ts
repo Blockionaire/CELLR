@@ -195,7 +195,6 @@ export function withDrop<V extends RackView>(view: V, drop: Drop): V {
       ),
     };
   }
-  if (plan.kind === "back") return view;
   const { bottleId } = plan.bottle;
   const recount = (u: RackUnit, bottles: PlacedBottle[]): RackUnit => {
     const more = bottles.length - u.bottles.length;
