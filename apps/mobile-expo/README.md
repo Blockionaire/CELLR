@@ -855,7 +855,8 @@ the Sommelier is not in v1. The routes are `src/app/consent.tsx`; the screens an
 - **PIN** (WP1): sign-in through the native branch of `POST /api/v1/auth/pin` (contract §3.1.1, S4), and the PIN set,
   changed or switched off with `GET`/`PUT`/`DELETE /api/v1/me/pin` and the bearer token. Someone without a PIN is
   offered one the first time they reach the tabs (`features/security/pin-offer.ts`): once per install, whoever signs in,
-  remembered as an empty file that says nothing of whom. **Not now**, the cross and a swipe skip it for good.
+  remembered as an empty file that says nothing of whom. **Not now**, the cross and a swipe skip it for good. Over an
+  open sheet or the keyboard it waits for the next launch; for someone who has a PIN the file is written at once.
 - **"Not on the list yet"** is as the contract says (§3.1 step 3, S5): it is shown for exactly the answer Supabase
   Auth gives when the sign-up allow-list refuses a new address (`500`, `unexpected_failure`,
   `Database error saving new user`), with the web's own wording from `@cellr/domain`. Any other failure to send a code

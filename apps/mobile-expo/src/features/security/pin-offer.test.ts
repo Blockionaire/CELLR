@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { createPinOffer, offersPin } from "./pin-offer";
+import { createPinOffer, offerFor } from "./pin-offer";
 
 /** The marker file, as device/install-marker-file.ts keeps it: it outlives a launch. */
 function file(there = false) {
@@ -50,23 +50,35 @@ describe("the offer to set a PIN", () => {
     expect(broken.write).not.toHaveBeenCalled();
   });
 
-  it("is for someone without a PIN, where PINs work", () => {
-    expect(offersPin({ ready: true, enabled: false })).toBe(true);
-    expect(offersPin({ ready: true, enabled: false, locked: false })).toBe(true);
-    expect(offersPin({ ready: true, enabled: true })).toBe(false);
-    expect(offersPin({ ready: true, enabled: false, locked: true })).toBe(false);
-    expect(offersPin({ ready: false, enabled: false })).toBe(false);
-    expect(offersPin(undefined)).toBe(false);
+  it("waits for the next launch when the person is busy, and remembers nothing", async () => {
+    const marker = file();
+    const offer = createPinOffer(marker);
+    offer.notNow();
+    expect(await offer.made()).toBe(true);
+    expect(await offer.take()).toBe(false);
+    expect(marker.write).not.toHaveBeenCalled();
+    expect(await createPinOffer(marker).take()).toBe(true); // the next launch
+  });
+
+  it("is for someone without a PIN, where PINs work, and needless for someone who has one", () => {
+    expect(offerFor({ ready: true, enabled: false })).toBe("offer");
+    expect(offerFor({ ready: true, enabled: false, locked: false })).toBe("offer");
+    expect(offerFor({ ready: true, enabled: true })).toBe("needless");
+    expect(offerFor({ ready: true, enabled: false, locked: true })).toBe("needless");
+    expect(offerFor({ ready: false, enabled: false })).toBe("wait");
+    expect(offerFor(undefined)).toBe("wait");
   });
 
   // Read from the source, as the other wiring tests do: a sheet cannot run under Node.
   it("shows over the tabs, to someone signed in with a household, and leads back to Profile", () => {
     const read = (path: string) => readFileSync(join(__dirname, "..", "..", path), "utf8");
-    expect(read("app/_layout.tsx")).toContain(
-      "{signedIn && !needsHousehold && !opening ? <PinOfferSheet /> : null}",
-    );
+    // a known household: GET /me answered, never only "it did not say there is none"
+    expect(read("app/_layout.tsx")).toContain("inHousehold: householdId !== null,");
+    expect(read("app/_layout.tsx")).toContain("{inHousehold ? <PinOfferSheet /> : null}");
     const sheet = read("features/security/pin-offer-sheet.tsx");
     expect(sheet).toContain('useSegments()[0] === "(tabs)"');
+    expect(sheet).toContain("if (aSheetIsOpen() || Keyboard.isVisible()) {");
+    expect(read("ui/sheet.tsx")).toContain("(open ? sheetOpened() : undefined)");
     expect(sheet).toContain('router.push("/profile/security", { withAnchor: true })');
     expect(read("app/(tabs)/profile/_layout.tsx")).toContain(
       'export const unstable_settings = { anchor: "index" };',

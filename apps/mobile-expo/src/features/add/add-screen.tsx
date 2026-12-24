@@ -22,6 +22,7 @@ import { makeStyles } from "../../ui/theme";
 import { space } from "../../ui/tokens";
 import { whereLabel } from "../places/copy";
 import { useRacks, useText } from "../places/hooks";
+import { useNewPlace, type NewPlaceForm } from "../places/new-place-form";
 import { NewPlaceSheet } from "../places/new-place-sheet";
 import { PlacePicker } from "../places/place-picker";
 import { LoadFailed, useOffline } from "../places/states";
@@ -132,6 +133,9 @@ function AddByHand({ scope, origin }: { scope: AddScope; origin: AddOrigin }) {
   /** The save that bought the wish: a later "Add another" is another wine's. */
   const [bought, setBought] = useState<AddBottlesResult | null>(null);
   const [problem, setProblem] = useState<DetailsProblem | null>(null);
+  /** A new place made on the way (NewPlaceSheet). Kept here: it outlives a step back, so none is made twice. */
+  const [madeId, setMadeId] = useState<string | null>(null);
+  const newPlace = useNewPlace(scope, ({ id }) => setMadeId(id), { again: true });
 
   // Leaving while a save may have gone through: asked first, so nobody adds the bottles twice without knowing.
   const risky = add.uncertain && add.saved === null;
@@ -162,6 +166,7 @@ function AddByHand({ scope, origin }: { scope: AddScope; origin: AddOrigin }) {
     which.clear();
     setDetails(EMPTY_DETAILS);
     setProblem(null);
+    setMadeId(null);
     setStep("choose");
   };
 
@@ -204,6 +209,8 @@ function AddByHand({ scope, origin }: { scope: AddScope; origin: AddOrigin }) {
         <Where
           details={details}
           flow={flow}
+          madeId={madeId}
+          newPlace={newPlace}
           onBack={() => setStep("details")}
           onSaved={() => {
             const { saved } = flow.get();
@@ -290,6 +297,8 @@ function Where({
   scope,
   flow,
   details,
+  newPlace,
+  madeId,
   onSaved,
   onBack,
   t,
@@ -297,6 +306,9 @@ function Where({
   scope: AddScope;
   flow: ManualAddFlow;
   details: DetailsText;
+  newPlace: NewPlaceForm;
+  /** The place that was just made from here: the picker turns to it. */
+  madeId: string | null;
   onSaved: () => void;
   onBack: () => void;
   t: Translate;
@@ -309,9 +321,15 @@ function Where({
   /** undefined: not chosen yet; null: not placed yet. */
   const [place, setPlace] = useState<Placement | null | undefined>(undefined);
   const [reloaded, setReloaded] = useState(false);
-  /** A new place made from here, in a sheet: the wine and the details stay, and the picker turns to it. */
+  /** A new place is made in a sheet over this step: the wine and the details stay. */
   const [making, setMaking] = useState(false);
-  const [madeId, setMadeId] = useState<string | null>(null);
+  const [seenMade, setSeenMade] = useState(madeId);
+  if (madeId !== seenMade) {
+    // Adjusted while rendering, as below: the next tap is a spot in it; what was chosen before was elsewhere.
+    setSeenMade(madeId);
+    setMaking(false);
+    setPlace(undefined);
+  }
   const checked = checkDetails(details);
   const quantity = details.quantity;
   const units = racks.data?.units ?? [];
@@ -373,16 +391,7 @@ function Where({
           onPress={() => setMaking(true)}
         />
       ) : null}
-      <NewPlaceSheet
-        onClose={() => setMaking(false)}
-        onMade={({ id }) => {
-          setMaking(false);
-          setMadeId(id);
-          setPlace(undefined); // a spot in it is the next tap; what was chosen before was elsewhere
-        }}
-        open={making}
-        scope={scope}
-      />
+      <NewPlaceSheet form={newPlace} onClose={() => setMaking(false)} open={making} />
       {place !== undefined ? (
         <View style={styles.chosen}>
           <Text accessibilityLiveRegion="polite" weight="medium">

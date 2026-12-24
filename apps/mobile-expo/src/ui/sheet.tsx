@@ -1,10 +1,11 @@
-import { createContext, useContext, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { KeyboardAvoidingView, Modal, Pressable, ScrollView, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useTranslations } from "use-intl";
 import { Icon } from "./icon";
 import { useReducedMotion } from "./motion";
+import { sheetOpened } from "./open-sheets";
 import { Text } from "./text";
 import { makeStyles } from "./theme";
 import { MIN_TOUCH, radii, space, spacing } from "./tokens";
@@ -46,6 +47,7 @@ export function Sheet({
   const reduced = useReducedMotion();
   const t = useTranslations("common");
   const [held, setHeld] = useState(false);
+  useEffect(() => (open ? sheetOpened() : undefined), [open]);
   const close = () => {
     if (held) return; // a finger is on a slide inside the sheet (useSheetHold)
     if (!locked) onClose();

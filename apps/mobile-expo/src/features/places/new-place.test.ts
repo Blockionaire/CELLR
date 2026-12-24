@@ -34,6 +34,15 @@ describe("a new place halfway through adding a bottle", () => {
   it("is made in a sheet over the add, never by leaving it, and the picker turns to it", () => {
     expect(add).toContain("<NewPlaceSheet");
     expect(add).toContain("turnTo={madeId}");
+  });
+  it("keeps an attempt without an answer, and its name, when the person goes a step back", () => {
+    // the form is the whole add's, above its steps; the step only shows it
+    const steps = add.indexOf("function Where(");
+    expect(add.indexOf("useNewPlace(scope")).toBeGreaterThan(add.indexOf("function AddByHand("));
+    expect(add.indexOf("useNewPlace(scope")).toBeLessThan(steps);
+    expect(add.indexOf("<NewPlaceSheet form={newPlace}")).toBeGreaterThan(steps);
+  });
+  it("never leaves the add for it", () => {
     expect(add).not.toContain('push("/places/new")');
   });
 });

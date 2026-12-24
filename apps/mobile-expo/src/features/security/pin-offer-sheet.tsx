@@ -1,21 +1,24 @@
 import { useQuery } from "@tanstack/react-query";
 import { useRouter, useSegments } from "expo-router";
 import { useEffect, useState } from "react";
+import { Keyboard } from "react-native";
 import { useTranslations } from "use-intl";
 import { pinKey } from "../../api/keys";
 import { getRuntime, type Runtime } from "../../runtime";
 import { Button } from "../../ui/button";
+import { aSheetIsOpen } from "../../ui/open-sheets";
 import { Sheet } from "../../ui/sheet";
 import { Text } from "../../ui/text";
 import { useSession } from "../../ui/use-session";
 import { fetchPinStatus } from "./api";
-import { offersPin } from "./pin-offer";
+import { offerFor } from "./pin-offer";
 
 /**
  * The offer to set a PIN (pin-offer.ts), in a sheet over the tabs: the first time someone without a PIN gets there,
  * so after signing in, and after onboarding for a new person. "Set a PIN" opens the security screen, which does the
  * rest; "Not now", the cross and a swipe all skip it for good. The root layout shows it only to someone signed in with
- * a household. Nothing is asked of the server once the offer was made.
+ * a household that is known. Over another sheet or the keyboard it does not come up: the next launch tries again.
+ * Nothing is asked of the server once the offer was made, or was not needed.
  */
 export function PinOfferSheet() {
   const result = getRuntime();
@@ -48,14 +51,25 @@ function Offer({ runtime, userId }: { runtime: Runtime; userId: string }) {
     queryFn: ({ signal }) => fetchPinStatus(runtime.api, signal),
     enabled: !made,
   });
-  const due = !made && onTabs && offersPin(status.data);
+  const due = made || !onTabs ? "wait" : offerFor(status.data);
   useEffect(() => {
-    if (!due) return;
+    if (due === "wait") return;
     let live = true;
-    void offer.take().then((ours) => {
+    const settle = async () => {
+      if (due === "needless") {
+        await offer.take();
+        return false;
+      }
+      if (aSheetIsOpen() || Keyboard.isVisible()) {
+        offer.notNow();
+        return false;
+      }
+      return offer.take();
+    };
+    void settle().then((show) => {
       if (!live) return;
       setMade(true);
-      setOpen(ours);
+      setOpen(show);
     });
     return () => {
       live = false;

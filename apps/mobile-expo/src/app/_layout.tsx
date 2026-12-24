@@ -61,6 +61,8 @@ interface Guards {
   signedIn: boolean;
   /** Signed in and `GET /me` says there is no active household. */
   needsHousehold: boolean;
+  /** Signed in and `GET /me` said which household is active: not so while it has only failed. */
+  inHousehold: boolean;
   /** Signed in and the first `GET /me` has not answered yet. */
   opening: boolean;
 }
@@ -100,12 +102,13 @@ function Signed({
     signedIn,
     // Only a definite answer leads to onboarding: when `GET /me` failed (offline), the tabs show the error instead.
     needsHousehold: signedIn && me.data !== undefined && me.data.activeHouseholdId === null,
+    inHousehold: householdId !== null,
     opening: signedIn && me.isPending,
   };
   return <I18nProvider userId={signedIn ? userId : null}>{children(guards)}</I18nProvider>;
 }
 
-function Navigation({ signedIn, needsHousehold, opening }: Guards) {
+function Navigation({ signedIn, needsHousehold, inHousehold, opening }: Guards) {
   const theme = useTheme();
   const { colors } = theme;
   const t = useTranslations("mobile");
@@ -166,7 +169,7 @@ function Navigation({ signedIn, needsHousehold, opening }: Guards) {
             <Stack.Screen name="sign-in" />
           </Stack.Protected>
         </Stack>
-        {signedIn && !needsHousehold && !opening ? <PinOfferSheet /> : null}
+        {inHousehold ? <PinOfferSheet /> : null}
         {opening ? <Loading cover label={t("shell.opening")} /> : null}
       </View>
     </ThemeProvider>
