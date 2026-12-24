@@ -1304,9 +1304,15 @@ with at least three wines, one with two bottles in a place, and one wine from th
     the wines come under it, and its field, its filter button and its clear button still react to a tap there. Type,
     choose a ripeness and change the order: the wines that stay glide to their places, also when you type quickly. In
     the list, swipe a row to the right: a heart comes in, the phone taps once when letting go counts, and the row
-    springs home; a swipe up or down still scrolls, and a swipe never opens the wine. With Reduce Motion on nothing
-    glides or springs; with Reduce Transparency on the bar is plain. In a cellar of more than 60 wines the order changes
-    at once, and the bar stays while you scroll to the end and back.
+    springs home; a swipe up or down still scrolls, a slanted one does either, a swipe never opens the wine, and one
+    from the screen's very edge still does what iOS does there. Swipe far and back again before letting go: nothing
+    changes. Swipe a second row, and the same row again, while the first still springs home. Choose a filter that adds
+    or takes away a line above the wines: they glide from where they were, none jumps. Clear the search with the
+    keyboard open: the bar stays under your finger. With Reduce Motion on nothing glides or springs, and a swiped row
+    stays where it is, with a heart on its start once letting go counts; with Reduce Transparency on the bar is plain.
+    Tap a heart in airplane mode's first moment: the notice sits under the search, at the largest text at the top of
+    the page. In a cellar of more than 60 wines the order changes at once, and the bar stays while you scroll to the
+    end and back.
 
 Write down per step: worked or not, and anything unexpected, as for Phase 0.
 

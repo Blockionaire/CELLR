@@ -17,7 +17,8 @@ const AWAY = 2000;
  * where it rests; frosted glass from the point where it sticks, when the page still lies plain behind it, so the frost
  * is only seen as the wines come under it; then a hairline. The glass is put there by moving it, never by fading it:
  * a blur in a fading view may not draw (ui/glass.tsx). What must be seen
- * however far the list scrolled (an old list, a heart that did not go through) sits under the field (`children`).
+ * however far the list scrolled (an old list, a heart that did not go through) sits under the field (`children`), but
+ * at the largest text sizes (grid.ts, `noteAt`).
  */
 export function SearchBar({
   query,

@@ -14,17 +14,21 @@ export const GUTTER = 20;
 export const MAX_PICTURE = 320;
 
 /**
- * Where the note that the list may be out of date goes: pinned above the list, so it is seen however far the list
- * scrolled; in the list's header at the largest text sizes, where a pinned note would leave a small phone little room
- * for wines; nowhere while offline, when the offline line already says the same.
+ * Where a note about the list goes (an old list, a heart that did not go through): pinned above the list, so it is seen
+ * however far the list scrolled; in the list's header at the largest text sizes, where a pinned note would leave a
+ * small phone little room for wines.
  */
+export const noteAt = (fontScale: number): "above" | "header" =>
+  fontScale >= ONE_COLUMN_SCALE ? "header" : "above";
+
+/** The note that the list may be out of date: nowhere while offline, when the offline line already says the same. */
 export function staleNoteAt(
   failed: boolean,
   offline: boolean,
   fontScale: number,
 ): "above" | "header" | null {
   if (!failed || offline) return null;
-  return fontScale >= ONE_COLUMN_SCALE ? "header" : "above";
+  return noteAt(fontScale);
 }
 
 /** The view the cellar opens in: the web's grid, or the list from the largest text sizes on. */

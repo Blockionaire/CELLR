@@ -2,11 +2,13 @@ import type {
   BottleActionResult,
   BottleExtras,
   BottleExtrasView,
+  CellarView,
   ImageSide,
   SaveTasting,
   TastingView,
   UpdatePurchase,
   UpdateWine,
+  VintageDetail,
   VintageInsightView,
   WineDetail,
 } from "@cellr/domain";
@@ -73,17 +75,38 @@ export function createCellarWrites(deps: {
   userId: string;
 }): CellarWrites {
   const { api, queryClient, userId } = deps;
-  const refresh = () => refreshAfterChange(queryClient, userId);
+  const refresh = (known?: () => void) => refreshAfterChange(queryClient, userId, known);
+
+  /** A heart the server has, on every page that shows it: a refresh that fails must not bring the old one back. */
+  function keepHeart(heart: { wineId: string; favorite: boolean }) {
+    const { wineId, favorite } = heart;
+    queryClient.setQueriesData<CellarView>(
+      { queryKey: ["cellar", userId] },
+      (cellar) =>
+        cellar && {
+          ...cellar,
+          items: cellar.items.map((item) =>
+            item.wineId === wineId && item.favorite !== favorite ? { ...item, favorite } : item,
+          ),
+        },
+    );
+    queryClient.setQueriesData<VintageDetail>(
+      // the page itself: what else is known of the wine lies deeper under its key (api/keys.ts)
+      { queryKey: ["wine", userId], predicate: (query) => query.queryKey.length === 4 },
+      (page) => (page?.wine.id === wineId ? { ...page, wine: { ...page.wine, favorite } } : page),
+    );
+  }
 
   /**
    * The write, then the refresh, both within the session generation the write started in. A refresh that fails is
    * not the write failing (api/write-runner.ts, rule 5): the write went through, and saying otherwise would have the
-   * person try again a write that is done.
+   * person try again a write that is done. `keep` puts what the answer said in the cache first.
    */
-  async function changed<T>(write: () => Promise<T>): Promise<T> {
+  async function changed<T>(write: () => Promise<T>, keep?: (result: T) => void): Promise<T> {
     const generation = api.generation();
     const result = await write();
-    if (api.generation() === generation) await refresh().catch(() => undefined);
+    if (api.generation() === generation)
+      await refresh(keep && (() => keep(result))).catch(() => undefined);
     return result;
   }
 
@@ -102,7 +125,7 @@ export function createCellarWrites(deps: {
     saveTasting: (bottleId, tasting) => changed(() => saveTasting(api, bottleId, tasting)),
     deleteTasting: (bottleId) => changed(() => deleteTasting(api, bottleId)),
     saveMyValue: (vintageId, cents) => changed(() => saveMyValue(api, vintageId, cents)),
-    setFavorite: (wineId, favorite) => changed(() => setFavorite(api, wineId, favorite)),
+    setFavorite: (wineId, favorite) => changed(() => setFavorite(api, wineId, favorite), keepHeart),
     updateWine: (wineId, patch) => changed(() => updateWine(api, wineId, patch)),
     updatePurchase: (vintageId, patch) => changed(() => updatePurchase(api, vintageId, patch)),
     saveExtras: (bottleId, extras) => changed(() => saveExtras(api, bottleId, extras)),
