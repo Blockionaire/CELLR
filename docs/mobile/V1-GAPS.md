@@ -1,76 +1,127 @@
 # Version 1: what the iPhone app still lacks
 
-**Status:** list for the owner to decide on, 2026-12-23, read from `origin/main` at `7a4ee842` and the open pull requests
-named below. Nothing here is built, and it approves nothing. "Needed for v1" is a recommendation.
+**Status:** read from the code on `origin/main` at `98027217`, 2026-12-24, feature by feature. It approves nothing:
+"needed for v1" is a recommendation. A pull request that is not merged counts as **open**, whatever it already does.
 
-**Scope:** what the web has and the app does not, without AI. Left out: the Sommelier, friends, Bulk Scan and the design
-pass ([WEB-LOOK.md](WEB-LOOK.md)). The release gates are in [STORE-SUBMISSION.md](STORE-SUBMISSION.md) §7.
+**Scope:** what the web can do and whether the app can. Not here: how it looks ([WEB-LOOK.md](WEB-LOOK.md)), and the
+store's own forms and release gates ([STORE-SUBMISSION.md](STORE-SUBMISSION.md) §7 and §9).
 
-**Size**, as in WEB-LOOK: S is hours, M is about a day, L is several days. None of these needs a new route or
-migration, unless the row says so.
+**In short:** nothing in the app's own features blocks version 1 any more. What is left is the owner's: accounts,
+decisions, forms, and trying the app on a phone.
 
-Paths are short: `web/` is `apps/web/src/features/`, `app/` is `apps/mobile-expo/src/`.
+**State** is one of: **done** (in the code on `main`, with the pull request that finished it, where one did so since the
+first version of this list), **open** (something is missing; the cell says what), **later** (decided or advised: not in
+version 1). Where a feature has something open, **needed for v1** says who needs it: **Apple** (review can refuse the app
+without it), **user** (an ordinary person who only has the app gets stuck or misled), **no** (it can wait).
 
-## Recommended for version 1
+**Size:** S is hours, M about a day, L several days, of building; review and the device test come on top.
 
-| #   | Web feature                                                                                                                                                                                           | What the app has                                                                                                                                                                         | Why                                                                                                                                                                                     | Size |
-| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
-| 1   | **Take a bottle out without opening it**: a mistake, a broken bottle or a gift (`web/cellar/open-bottle-sheet.tsx`, `web/cellar/bulk-bottles.tsx`; `PATCH /bottles/:id { action: "remove", reason }`) | Built in #312: in the open sheet, as on the web, with Undo                                                                                                                               | A bottle added by mistake can only be marked as opened. It then stands in History as drunk and Home asks how it was                                                                     | S    |
-| 2   | **Several bottles from one scan**, with the place, price and date on the same screen (`web/scan/scan-review.tsx`, `web/cellar/bottle-details.tsx`)                                                    | A scan always saves one bottle, without price or date (`addBottle` sends `quantity: 1`, `app/api/bottles.ts`). Adding by hand has all of these                                           | Buying six of one wine is ordinary, and the store description promises it: "Check the details, say how many bottles, and save" (STORE-SUBMISSION §2). Build it, or change that sentence | M    |
-| 3   | **Rename the household and choose its currency**, owner only (`web/account/household-settings.tsx`; `PATCH /households/:id`)                                                                          | Members, invite, leave and delete, but neither of these (`app/features/account/household-screen.tsx`). A new household always gets the default, EUR (`app/features/onboarding/steps.ts`) | The app is for EU stores, and not every EU country uses the euro. Someone who only has the app cannot change it                                                                         | S    |
-| 4   | **Correct one bottle's vintage** (`web/cellar/edit-sheet.tsx`; `action: "setYear"`)                                                                                                                   | Built in #312: a sheet of its own on the wine's page                                                                                                                                     | A misread year gives a wrong drinking window. With row 1 there is a way round it, remove and add again, so this can slip if time is short                                               | S    |
+Paths are short: `app/` is `apps/mobile-expo/src/`. The numbers in brackets are those of the first version of this list,
+because code comments point to them.
 
-Together about two days of building, before review and a device test. Rows 1 and 4 touch the wine's page, which #312 and #316 also
-change, and row 2 the scanner, which #309 changes: start after those are merged.
+## Feature by feature
 
-## Can wait until after version 1
+"Done" is about the code. No feature has a recorded run on a phone in this repository; see "What needs a phone".
 
-| #   | Web feature                                                                                                                         | What the app has                                                                                       | Why it can wait                                                           | Size |
-| --- | ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------- | ---- |
-| 5   | **Search my own wines** when a scan suggests the wrong one (`web/scan/scan-review.tsx`)                                             | The suggestions, or a new wine                                                                         | Adding by hand has the search. The photo is then not kept with the bottle | M    |
-| 6   | **Move a bottle from the wine's page** (`web/cellar/vintage-screen.tsx`)                                                            | Moving starts from a place's map or list, or from the bottles without a place (`app/features/places/`) | It works, with a detour. The move screen exists, so this is a button      | S    |
-| 7   | **Swap two bottles** (`web/cellar/move-bottle-sheet.tsx`; `action: "swap"`)                                                         | Not there                                                                                              | Two or three moves by way of a free spot do the same                      | M    |
-| 8   | **Several bottles at once**: move, give away, take out (`web/cellar/bulk-bottles.tsx`)                                              | One at a time                                                                                          | Convenience for large cellars                                             | M    |
-| 9   | **"Where is it?"**: the wine's bottles ringed on the map of each place (`web/cellar/where-sheet.tsx`)                               | The place and spot in words, and the maps under Places                                                 | The answer is there, in words                                             | S    |
-| 10  | **Save a scanned wine to the wishlist**; ways in to the wishlist, ratings and Insights from the cellar (`web/scan/scan-review.tsx`) | Once #313 is merged: all four from Profile, ratings and Insights also from Home                        | Shortcuts only                                                            | S    |
-| 11  | **Set or replace the profile photo** (`web/account/avatar.tsx`; `PUT /me/avatar`)                                                   | Built in #312: taken or chosen, replaced and removed                                                   | It came along with #312                                                   | S    |
-| 12  | **Theme choice** (`web/account/profile-view.tsx`)                                                                                   | Follows the iPhone                                                                                     | Owner's decision, G14 in WEB-LOOK                                         | M    |
+| Web feature                                                                                    | State | What was done, or what exactly is missing                                                                                                                                                                               | Needed for v1 |
+| ---------------------------------------------------------------------------------------------- | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| **Sign in** with an e-mail code or a PIN (`app/app/sign-in.tsx`)                               | done  | "Send the code again", with 30 seconds between two (13, #340). Open: the offer to set a PIN right after signing in; it is only under Profile > Security                                                                 | no            |
+| **Onboarding**: name, household or invite code, delete the account (`app/features/onboarding`) | done  | The app also asks "I am 18 or older" and offers a currency                                                                                                                                                              | —             |
+| **Home** (`app/features/home`)                                                                 | done  | Open: "Help me choose" (the Sommelier, later), and the invitation to photograph a bottle                                                                                                                                | no            |
+| **Cellar**: search, filters, sorting, favourites, history (`app/features/cellar`)              | done  | List and grid, as on the web (#341). Open: the 3D view; ways in to the wishlist, ratings and Insights, which are on Profile and Home, not here (10)                                                                     | no            |
+| **A wine's page**: facts, drinking window, bottles, purchase, gifts and occasions              | done  | "Add more" for the same wine and vintage (15, #340). Open: move a bottle from here (6), several bottles at once (8), "Where is it?" on the map (9). Moving works under Places                                           | no            |
+| **Correct a wine or a bottle's vintage, merge doubles**                                        | done  | #312                                                                                                                                                                                                                    | —             |
+| **Label photos** on the wine's page, front and back                                            | done  | Open: marking where the label is, which only serves the web's 3D bottle                                                                                                                                                 | no            |
+| **Open a bottle, take one out, undo, history**                                                 | done  | #312, #326                                                                                                                                                                                                              | —             |
+| **Tasting notes and stars** (`app/features/cellar/tasting-sheet.tsx`)                          | done  | Stars in tenths, by sliding, as on the web (#349)                                                                                                                                                                       | —             |
+| **The AI's wine profile and value**, on a tap and with consent                                 | done  | Two people asking together pay once (migration 0087, #343). Open: a profile by itself after an add or for a whole batch, as the web does (16); the app waits for a tap on the wine's page                               | no            |
+| **Own value, sources, ratings from outside**                                                   | done  | Open: what other people wrote about a wine (behind a server flag on the web too)                                                                                                                                        | no            |
+| **Scan one label**: read, review, count, price, date, place (`app/features/add`)               | done  | Open: searching one's own wines when the suggestions are wrong (5), saving to the wishlist instead (10), a back label during the scan (on the wine's page it works)                                                     | no            |
+| **Bulk Scan** (`app/scan/batch.ts`)                                                            | done  | Every photo is confirmed and every bottle gets its own place (#350). Open: an unfinished batch is gone when the app closes, and the screen says so; the web keeps it for days (17)                                      | no            |
+| **Add by hand**, from the catalogue or a new wine                                              | done  | Open: making a new place halfway. With no places yet the scanner has a button for it; adding by hand only says so                                                                                                       | no            |
+| **Places**: list, map, new, change, delete, move, bottles without a place                      | done  | Changing a place's kind and size (14, #340); the web's look of the rack (#341). Open: swapping two bottles (7) and dragging a bottle, both in #363 (open); adding a bottle on a free spot that is tapped                | no            |
+| **Wishlist, my ratings, taste profile, Insights**                                              | done  | #313                                                                                                                                                                                                                    | —             |
+| **Profile**: name, photo, language, PIN, AI consent, feedback, download my data                | done  | The photo: #312                                                                                                                                                                                                         | —             |
+| **Household**: name, currency, members, invite, leave, delete, switch, join                    | done  | Name and currency: #325                                                                                                                                                                                                 | —             |
+| **Delete the account**, also during onboarding                                                 | done  | The person's own label photos go, also in households they share, and so do the notes only they wrote (migration 0085, #343). A rare gap, a profile photo put on while the deletion runs, is #347 (open, migration 0089) | —             |
+| **Report** another member's tasting or label photo                                             | done  | A written tasting goes to the report queue with a reason (migration 0086, #343); a label photo, and a tasting without a note, go through feedback, with ids only. See the note below                                    | —             |
+| **Friends**, sharing, recommendations, blocking a person                                       | later | Built (#343, #346) and off in production builds (`eas.json`); on in the preview build, so the first TestFlight build shows it. Decided: a later version                                                                 | no            |
+| **Reminders** for a kept bottle                                                                | open  | Home shows them. A push needs a server part for iPhones; the server knows browsers only                                                                                                                                 | no            |
+| **Theme choice** (12)                                                                          | open  | The app follows the iPhone. A choice in the design plan                                                                                                                                                                 | no            |
+| **Import from Wijnkelder**                                                                     | open  | Wanted in the app: #351 (open). Importing one file only once is #357, and the wishlist and own values are #364, both drafts on top of it; #357 has migration 0091                                                       | no            |
+| **Sommelier, Tonight, purchase check**                                                         | later | Decided: version 1.1 ([NATIVE-APP-PLAN.md](NATIVE-APP-PLAN.md) D2)                                                                                                                                                      | no            |
+| **Points, bottle photos for the library, catalogue contribution, record pages**                | later | Partly behind server flags                                                                                                                                                                                              | no            |
+| **Rack builder, 3D cellar, Smart Cellar**                                                      | later | Behind server flags                                                                                                                                                                                                     | no            |
 
-**A Tonight without AI** is not a gap. The web's `/tonight` is the Sommelier's chat (`web/tonight/tonight-screen.tsx`),
-and the app's Home already suggests a bottle for tonight. The server does have `POST /tonight`: a dish and an occasion
-in, up to three bottles with reasons out, by arithmetic only (`packages/domain/src/tonight.ts`). No web screen uses it.
-As a new feature it would be an M, mostly for words the web does not have. It could be the free side of Tonight in
-version 1.1, next to the Sommelier.
+**Report and guideline 1.2.** With friends off, people see only what members of their own household added, and joining
+one takes an invite code. Report, removing a member and leaving are there. Blocking a person exists only in the friends
+area, and notes and photos in a household are not filtered, on purpose ([SOCIAL-SAFETY.md](../SOCIAL-SAFETY.md) §3).
+Whether a reviewer asks for more in a household app is a judgement, not something the code settles.
 
-## Not in version 1, as already decided or closed off
+## What can still be built without the owner
 
-| Web feature                                                            | Why                                                                                          |
-| ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| Reminders by push                                                      | The server only knows browser push; the iPhone needs a server part. Home shows the reminders |
-| Import from Wijnkelder                                                 | Stays on the web (NATIVE-APP-PLAN §1)                                                        |
-| Points, sharing bottle photos with the library, catalogue contribution | Later in the plan                                                                            |
-| Catalogue record pages and community reviews                           | Behind server flags, and they bring moderation duties                                        |
-| Rack builder, 3D cellar, Smart Cellar                                  | Behind server flags                                                                          |
-| Usage analytics                                                        | Not in version 1, to keep the privacy label small                                            |
+| #   | What                                                                                                                         | For | Size |
+| --- | ---------------------------------------------------------------------------------------------------------------------------- | --- | ---- |
+| 20  | **Expo SDK 59** once it is stable: Expo Go then stops opening this app ([NATIVE-APP-PLAN.md](NATIVE-APP-PLAN.md) §5, step 3) | —   | M    |
 
-## Already in review
+Everything else is a **no** above and can follow version 1: search one's own wines from a scan (5, M), move from the
+wine's page (6, S), several bottles at once (8, M), "Where is it?" (9, S), scan to wishlist and shortcuts from the cellar
+(10, S), profiles after an add or a batch (16, M), a batch that survives closing the app (17, L). Swapping two bottles
+(7) is built in #363. Wishes that are not web gaps, not built: short introduction screens in the app, and a rating shown
+as a bottle that fills.
 
-| Pull request | Closes                                                                                                                                                                                                   |
-| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| #309         | A write that reaches another household after a switch on another device                                                                                                                                  |
-| #312         | Purchase, gifts and occasions, one bottle's vintage (row 4), taking a bottle out (row 1), label photos, merging, sources and ratings on the wine's page; the profile photo (row 11); downloading my data |
-| #313         | Wishlist, my ratings, taste profile, Insights                                                                                                                                                            |
-| #315         | Deleting an account from onboarding; reporting another member's content                                                                                                                                  |
-| this one     | Item 2: how many bottles after a scan, with the place, price and date (feat/mobile-bulk-scan, together with Bulk Scan)                                                                                   |
+Done since the first version of this list: 1 (take a bottle out, #312 and #326), 2 (several bottles from one scan, #322),
+3 (rename the household and its currency, #325), 4 (correct a vintage, #312), 11 (profile photo, #312), 13 (send the code
+again), 14 (a place's kind and size), 15 (add more from the wine's page), 18 (the privacy policy and support page speak
+of the iPhone app) and 19 (version `1.0.0`), the last five in #340.
 
-#314 (friends) and #316 (the AI profile and value) are outside this list.
+## What needs a phone
+
+The scripts are in `apps/mobile-expo/README.md`, one per part: the first proof (Phase 0), Places, the cellar, Home and
+onboarding, adding a bottle, several bottles in a row, Profile and account, wishlist with ratings, taste and Insights,
+and AI consent. The one for Friends waits with Friends. The repository records no full run of any of them.
+
+| What                                                                                                                         | Why tests cannot show it                                                |
+| ---------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| The nine scripts, in Expo Go or on the first build                                                                           | Camera, VoiceOver, large type, lost connections and two members at once |
+| The vibration of the stars and other touches (#349), the thin symbols and floating buttons (#359)                            | They are felt and seen, not computed                                    |
+| A signed build: cold start, a reinstall that is signed out, the icon in its three states, permission texts in both languages | Expo Go is another app with its own icon and permissions                |
+
+## What only the owner can do
+
+| What                                                                                                                                                                                                                                                            | Why it is needed                                                                                                                                                  | For         |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
+| Confirm the **name** and the **bundle identifier**. Both are open again: `CELLR` and the identifier in `app.config.ts` are working values, the identifier is to be replaced, and nothing is registered under the name until it is confirmed                     | The app record needs both, and an identifier can never change after the first upload                                                                              | Apple       |
+| The primary language, the app record, the EAS project, the condition on the publishable key (OD-017), and approval of **each build**                                                                                                                            | Nothing has been proven on a signed build yet                                                                                                                     | Apple       |
+| **Open sign-up** at the public release. Decided on 2026-12-24 (D1); the day itself follows [OPEN-SIGNUP.md](../OPEN-SIGNUP.md). The texts then change with one setting (`CELLR_SIGNUP_TEXTS`, #356). Before it: the protections in #361 (draft, migration 0092) | Until then someone who finds the app in the store and is not on the guest list cannot get in, and review can refuse an app like that                              | Apple, user |
+| Fill in **who runs CELLR**: `CELLR_LEGAL_NAME` and `CELLR_CONTACT_EMAIL` in production, and have the legal texts checked                                                                                                                                        | Until both are set, the privacy, terms and support pages call themselves a draft                                                                                  | Apple       |
+| Confirm that migrations **0085, 0086 and 0087** are on production. #343, which needs them, is merged; `docs/MIGRATIONS.md` on `main` does not record them as applied, and #347 (open) brings that record                                                        | Without 0085 every account deletion is refused; without 0086 reports go through feedback only, without the queue; without 0087 no new AI profile or value is made | Apple, user |
+| Decide **who reads reports** (`/admin/reports`) and how soon                                                                                                                                                                                                    | Guideline 1.2 asks for a timely answer; nobody is alerted                                                                                                         | Apple       |
+| The **reviewer's account**: a PIN, a filled household, a second member with a tasting and a label photo (else the reviewer cannot see Report), and no AI consent given yet, so that the reviewer sees the question                                              | Guideline 2.1                                                                                                                                                     | Apple       |
+| Enter the store's forms: privacy, age rating, trader status, content rights, countries, screenshots                                                                                                                                                             | [STORE-SUBMISSION.md](STORE-SUBMISSION.md) §3, §4, §6 and §7                                                                                                      | Apple       |
+
+## Open pull requests that touch this list
+
+| Pull request        | What it brings                                                     | Waits for                       |
+| ------------------- | ------------------------------------------------------------------ | ------------------------------- |
+| #351                | The old Wijnkelder app's cellar, brought over in the iPhone app    | Review                          |
+| #357, #364 (drafts) | One backup comes over once; the wishlist and own values too        | #351, migration 0091            |
+| #363                | Dragging a bottle to another spot, and swapping two                | Review                          |
+| #347 (draft)        | Reports about deleted people go; a profile photo during a deletion | Migrations 0088, 0089           |
+| #361 (draft)        | Protections for an open sign-up                                    | Review, migration 0092          |
+| #352, #353 (drafts) | A better price look-up                                             | Review; migration 0090 for #353 |
+| #335                | The design pass, prepared (documents only)                         | Review                          |
+
+None of them is needed for the first TestFlight build. #361 belongs before the day sign-up opens.
 
 ## Known limits that are not web gaps
 
-Two low risks in the architecture register concern the app only and can stay for version 1: a sign-out the server never
-heard of is not sent again (R-NAT-4), and an add interrupted by closing the app is not resumed (R-NAT-5).
+Low risks of the app in the architecture register that can stay for version 1: a sign-out the server never heard of is
+not sent again (R-NAT-4), an add interrupted by closing the app is not resumed (R-NAT-5), and a scan whose answer was
+lost can count twice, after a question (R-NAT-6).
 
 ## How this was checked
 
-By comparing the web's screens and `/api/v1` routes with the app's screens and the requests it makes, and by reading the
-open pull requests. Neither the web nor the app was run for this.
+By reading the web's screens and requests next to the app's, on the commit above. Neither the web nor the app was run
+for this, and nothing hosted was looked at: which server flags, migrations and variables production has is not shown
+here.
