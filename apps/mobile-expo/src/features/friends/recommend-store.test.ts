@@ -1,5 +1,8 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { HOUSEHOLD_HEADER } from "../../api/household-header";
+import { removeFriend } from "../../api/friends";
 import { friendsApp, ME } from "../../test/friends-app";
 import {
   createRecommendings,
@@ -22,6 +25,8 @@ function setup() {
   let keys = 0;
   const store = createRecommendings(() => `key-${++keys}`);
   const here = { household: HOUSE };
+  /** My friends as this phone knows them, which the sheet hands over. */
+  let known: readonly string[] = ALL;
   const send = (to: readonly string[], round: Partial<RecommendRound> = {}) =>
     store.send(KEY, {
       api: app.api,
@@ -29,8 +34,27 @@ function setup() {
       vintageId: "v1",
       stillHere: () => here.household === HOUSE,
       to,
+      friends: known,
       ...round,
     });
+  /** They are no friend any more, and this phone knows it. */
+  const unfriend = async (id: string) => {
+    await removeFriend(app.api, id);
+    app.network.mockClear();
+    known = known.filter((x) => x !== id);
+  };
+  const befriend = (id: string) => {
+    app.friends.befriend(ME, id);
+    known = [...known, id];
+  };
+  const dismiss = (id: string) => store.dismiss(KEY, id, known);
+  /** Sent to each, and no answer came for any of them. */
+  const unclear = async (...ids: string[]) => {
+    for (const id of ids) {
+      app.loseAnswer();
+      await send([id]);
+    }
+  };
   const got = () => ALL.map((id) => app.friends.recommendationsTo(id).length);
   const bodies = () =>
     app.network.mock.calls.map(
@@ -38,7 +62,21 @@ function setup() {
     );
   /** The wine's page, open until the returned function is called. */
   const page = () => store.subscribe(KEY, () => undefined);
-  return { ...app, store, here, send, got, bodies, page, now: () => store.state(KEY) };
+  const now = () => store.state(KEY);
+  return {
+    ...app,
+    store,
+    here,
+    send,
+    unfriend,
+    befriend,
+    dismiss,
+    unclear,
+    got,
+    bodies,
+    page,
+    now,
+  };
 }
 
 describe("a recommendation belongs to the household it was made in", () => {
@@ -199,5 +237,133 @@ describe("while it is unclear whether someone has it", () => {
       submission: { delivered: ["cas"], unsure: ["ben"] },
       finished: null,
     });
+  });
+});
+
+describe("two people who may have it", () => {
+  it.each([
+    ["ben", "cas"],
+    ["cas", "ben"],
+  ])("are sent the same again one at a time: first %s, then %s", async (first, second) => {
+    const { store, send, unclear, got, now, page, bodies } = setup();
+    page();
+    store.edit(KEY, { picked: ["ben", "cas"], note: "Try this" });
+    await unclear("ben", "cas");
+    expect(now().submission).toMatchObject({ delivered: [], unsure: ["ben", "cas"] });
+
+    await send([first]);
+    expect(now()).toMatchObject({
+      submission: { delivered: [first], unsure: [second] },
+      finished: null,
+    });
+    expect(noteFrozen(now())).toBe(true);
+    await send([second]);
+    expect(now().finished).toBe(2);
+    expect(got()).toEqual([1, 1, 0]);
+    expect(new Set(bodies().map((b) => `${b.key} ${b.note}`))).toEqual(new Set(["key-1 Try this"]));
+  });
+
+  it("the first stops being a friend: never sent to again, and the second still is", async () => {
+    const { store, send, unclear, unfriend, dismiss, now, page, network } = setup();
+    page();
+    store.edit(KEY, { picked: ["ben", "cas"] });
+    await unclear("ben", "cas");
+    await unfriend("ben");
+
+    await send(["ben"]);
+    expect(network).not.toHaveBeenCalled();
+    await send(["ben", "cas"]);
+    expect(network).toHaveBeenCalledTimes(1);
+    expect(now()).toMatchObject({
+      submission: { delivered: ["cas"], unsure: ["ben"] },
+      write: { status: "done" },
+      finished: null,
+    });
+    dismiss("ben");
+    expect(now().finished).toBe(1);
+    expect(network).toHaveBeenCalledTimes(1);
+  });
+
+  it("the entry of a former friend can be left at that first, and the second finishes it", async () => {
+    const { store, send, unclear, unfriend, dismiss, now, page } = setup();
+    page();
+    store.edit(KEY, { picked: ["ben", "cas"], note: "Try this" });
+    await unclear("ben", "cas");
+    await unfriend("ben");
+    dismiss("ben");
+    expect(now()).toMatchObject({
+      submission: { key: "key-1", unsure: ["cas"], dismissed: ["ben"] },
+      note: "Try this",
+      finished: null,
+    });
+    expect(noteFrozen(now())).toBe(true); // cas may still have it
+    await send(["cas"]);
+    expect(now().finished).toBe(1);
+  });
+});
+
+describe("leaving it at that", () => {
+  it("is for a former friend only, and not while something is on its way", async () => {
+    const { store, send, unclear, unfriend, dismiss, now, page } = setup();
+    page();
+    store.edit(KEY, { picked: ["ben", "cas"] });
+    await unclear("ben", "cas");
+    dismiss("ben"); // still a friend: they can be sent the same again
+    dismiss("dee"); // nothing was sent to them
+    expect(now().submission).toMatchObject({ unsure: ["ben", "cas"], dismissed: [] });
+    await unfriend("ben");
+    const sending = send(["cas"]);
+    dismiss("ben");
+    await sending;
+    expect(now().submission).toMatchObject({ delivered: ["cas"], unsure: ["ben"] });
+  });
+
+  it("of the only one finishes it with nobody counted", async () => {
+    const { store, unclear, unfriend, dismiss, now, page } = setup();
+    page();
+    store.edit(KEY, { picked: ["ben"] });
+    await unclear("ben");
+    await unfriend("ben");
+    dismiss("ben");
+    expect(now()).toMatchObject({ finished: 0, submission: { unsure: [] } });
+  });
+
+  it("does not finish it while a friend is still ticked; a former friend who was is not waited for", async () => {
+    const { store, send, unclear, unfriend, dismiss, now, page } = setup();
+    page();
+    store.edit(KEY, { picked: ALL });
+    await unclear("ben");
+    await unfriend("ben");
+    await unfriend("cas");
+    dismiss("ben");
+    expect(now()).toMatchObject({ picked: ["dee"], finished: null });
+    await send(["dee"]);
+    expect(now().finished).toBe(1);
+  });
+
+  it("is for good: a friend once more, they are not offered or sent to in this recommendation", async () => {
+    const { store, send, unclear, unfriend, befriend, dismiss, now, page, network } = setup();
+    page();
+    store.edit(KEY, { picked: ["ben", "cas"] });
+    await unclear("ben");
+    await unfriend("ben");
+    dismiss("ben");
+    befriend("ben");
+    store.edit(KEY, { picked: ["ben", "cas"] });
+    expect(now().picked).toEqual(["cas"]);
+    await send(["ben", "cas"]);
+    expect(network).toHaveBeenCalledTimes(1); // cas
+    expect(now().finished).toBe(1);
+  });
+});
+
+describe("the sheet", () => {
+  // The screens are not rendered in these tests: this holds what each warning does.
+  const sheet = readFileSync(join(__dirname, "recommend.tsx"), "utf8");
+  it("gives everyone who may have it a warning of their own, whose button is about them only", () => {
+    expect(sheet).toContain("unsure.map((friendId");
+    expect(sheet).toContain("send([friendId])");
+    expect(sheet).toContain("dismiss(friendId)");
+    expect(sheet).not.toContain("send(unsure)");
   });
 });

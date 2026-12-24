@@ -1,6 +1,6 @@
 import type { ApiClient } from "../../api/client";
 import { createWrite, type WriteState } from "../../api/write-runner";
-import { newSubmission, sendToEach, underWay, type Submission } from "./recommend-send";
+import { newSubmission, sendToEach, tried, underWay, type Submission } from "./recommend-send";
 
 /**
  * RECOMMENDATIONS NOT FINISHED YET, held outside the wine's page (runtime.ts), as the asks for a wine's profile are
@@ -12,7 +12,9 @@ import { newSubmission, sendToEach, underWay, type Submission } from "./recommen
  *   server says that the session is someone else's (runtime.ts). What was only ticked or typed goes with the page.
  * - While it is unclear whether someone has it, the text is FROZEN: the key makes the server answer a repeat with
  *   the first delivery, so a changed text would be lost without a word. Who was sent to is fixed as well: whoever may
- *   have it is not ticked like the others, but sent the same again (`send(…, "unsure")`), or not at all.
+ *   have it is not ticked like the others, but sent the same again, each on their own, or not at all.
+ * - Someone who is no friend any more is never sent to: the server would refuse it and end the round. When they may
+ *   have it, the person can leave it at that (`dismiss`), so that the rest can still be finished.
  */
 export interface Recommending {
   submission: Submission;
@@ -31,8 +33,10 @@ export interface RecommendRound {
   vintageId: string;
   /** Whether the person is still in that household here (api/query-cache.ts, `stillInHousehold`). */
   stillHere: () => boolean;
-  /** Whom to send to: those ticked who are still friends, or those who may have it. */
+  /** Whom to send to: those ticked, or one of those who may have it. */
   to: readonly string[];
+  /** Who my friends are now. Nobody else is sent to, or waited for. */
+  friends: readonly string[];
 }
 
 export interface Recommendings {
@@ -42,6 +46,11 @@ export interface Recommendings {
   /** Ignored while a round is on its way; the text also while it is frozen. */
   edit(key: string, change: { picked?: readonly string[]; note?: string }): void;
   send(key: string, round: RecommendRound): Promise<void>;
+  /**
+   * Leaves it at "we don't know" for someone who may have it and is no friend any more; the last one finishes it.
+   * Ignored while a round is on its way, and for a friend: they can be sent the same again.
+   */
+  dismiss(key: string, friendId: string, friends: readonly string[]): void;
   /** Forgets it, unless a round is on its way. */
   giveUp(key: string): void;
   /** Forgets all of them: what is still on its way is neither kept nor shown. */
@@ -64,6 +73,15 @@ const EMPTY: Recommending = {
   write: { status: "idle" },
   finished: null,
 };
+
+/** Finished when nobody is unclear and no friend is still ticked. Who stopped being a friend is not waited for. */
+function settled(state: Recommending, friends: readonly string[]): Recommending {
+  const { delivered, unsure } = state.submission;
+  const picked = state.picked.filter((id) => friends.includes(id));
+  return unsure.length + picked.length === 0
+    ? { ...EMPTY, finished: delivered.length }
+    : { ...state, picked };
+}
 
 interface Entry {
   state: Recommending;
@@ -123,32 +141,31 @@ export function createRecommendings(newKey: () => string): Recommendings {
     edit(key, change) {
       const entry = open(key);
       if (pending(entry)) return;
-      const { submission } = entry.state;
-      const tried = [...submission.delivered, ...submission.unsure];
+      const had = tried(entry.state.submission);
       entry.state = {
         ...entry.state,
-        ...(change.picked ? { picked: change.picked.filter((id) => !tried.includes(id)) } : {}),
+        ...(change.picked ? { picked: change.picked.filter((id) => !had.includes(id)) } : {}),
         ...(change.note !== undefined && !noteFrozen(entry.state) ? { note: change.note } : {}),
       };
       tell(key);
     },
-    async send(key, { api, householdId, vintageId, stillHere, to }) {
+    async send(key, { api, householdId, vintageId, stillHere, to, friends }) {
       const entry = open(key);
-      if (pending(entry) || to.length === 0) return;
+      const still = to.filter((id) => friends.includes(id));
+      if (pending(entry) || still.length === 0) return;
       const { submission } = entry.state;
-      const again = to.every((id) => submission.unsure.includes(id));
       await entry.run(() =>
         sendToEach(
           api,
           submission,
           { vintageId, note: entry.state.note.trim(), householdId, stillHere },
-          to,
+          still,
           (next) => {
-            const tried = [...next.delivered, ...next.unsure];
+            const had = tried(next);
             entry.state = {
               ...entry.state,
               submission: next,
-              picked: entry.state.picked.filter((id) => !tried.includes(id)),
+              picked: entry.state.picked.filter((id) => !had.includes(id)),
             };
             if (entries.get(key) === entry) tell(key);
           },
@@ -156,15 +173,23 @@ export function createRecommendings(newKey: () => string): Recommendings {
       );
       if (entries.get(key) !== entry) return;
       if (entry.state.write.status === "done") {
-        // Ticked and not sent to: only someone who stopped being a friend, unless this round was the repeat.
-        const left = again ? entry.state.picked : [];
-        const { delivered, unsure } = entry.state.submission;
-        const finished = unsure.length + left.length === 0;
-        entry.state = finished
-          ? { ...EMPTY, finished: delivered.length }
-          : { ...entry.state, picked: left };
+        entry.state = settled(entry.state, friends);
         tell(key);
       }
+      tidy(key);
+    },
+    dismiss(key, friendId, friends) {
+      const entry = entries.get(key);
+      if (!entry || pending(entry) || friends.includes(friendId)) return;
+      const { submission } = entry.state;
+      if (!submission.unsure.includes(friendId)) return;
+      const next: Submission = {
+        ...submission,
+        unsure: submission.unsure.filter((id) => id !== friendId),
+        dismissed: [...submission.dismissed, friendId],
+      };
+      entry.state = settled({ ...entry.state, submission: next }, friends);
+      tell(key);
       tidy(key);
     },
     giveUp(key) {
