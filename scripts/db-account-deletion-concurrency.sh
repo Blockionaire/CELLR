@@ -28,7 +28,9 @@
 #      them deletes their account:
 #      a. the sender's sign-in is being deleted, which holds those reports: the purge does not wait and takes none;
 #      b. the purge first, held open: the sign-in waits for it and is then deleted;
-#      c. 10 rounds of both at once, in no order: no deadlock, no error, no report left.
+#      c. 10 rounds of both at once, in no order: no deadlock, no error, no report left;
+#      d. the sign-in of the person the reports are ABOUT is being deleted, and that is rolled back: the purge meanwhile
+#         does not wait and takes none, and the reports are still there afterwards.
 # Uses a throwaway Postgres like scripts/db-test.sh; never point it anywhere else.
 #   bash scripts/db-account-deletion-concurrency.sh
 set -euo pipefail
@@ -469,5 +471,24 @@ for round in $(seq 1 10); do
   [ "$(su "select count(*) from auth.users where id = test.uid(11)")" = 0 ] || fail "8c: round $round: the account stayed"
   [ "$(reports_left)" = 0 ] || fail "8c: round $round: $(reports_left) reports left"
 done
-ok "8: the purge of reports about someone gone, while their sender's account is deleted: it never waits, the deletion always finishes, 10 rounds without a deadlock, no report left"
+
+reports_of_11
+su "insert into auth.users (id, email, created_at, email_confirmed_at)
+      values (test.uid(12), 'user12@example.test', now() - interval '30 days', now() - interval '30 days')" >/dev/null
+gate_close
+SESSION_ACTOR=as_owner held 0 "delete from auth.users where id = test.uid(12)" "rollback" >"$OUT/signout8" &
+A=$!
+parked "$A"
+PGAPPNAME=cellr_second purge >"$OUT/purge8" &
+B=$!
+blocked_or_done "$B"
+[ "$BLOCKED" = 0 ] || fail "8d: the purge waited for the deletion of the person the reports are about"
+wait "$B"
+gate_open
+wait "$A"
+grep -qx 'purged 0' "$OUT/purge8" || { cat "$OUT/purge8"; fail "8d: the purge took reports about someone whose deletion was not done"; }
+grep -qi error "$OUT/signout8" && { cat "$OUT/signout8"; fail "8d: the deletion that is rolled back failed by itself"; }
+[ "$(su "select count(*) from auth.users where id = test.uid(12)")" = 1 ] || fail "8d: the deletion was not rolled back"
+[ "$(reports_left)" = 200 ] || fail "8d: $(reports_left) of 200 reports left about someone who still has an account"
+ok "8: the purge of reports about someone gone, while their sender's account is deleted: it never waits, the deletion always finishes, 10 rounds without a deadlock, no report left; and reports about someone whose own deletion is rolled back stay"
 echo "all account deletion races hold"

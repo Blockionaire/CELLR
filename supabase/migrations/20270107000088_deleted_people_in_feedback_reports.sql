@@ -42,9 +42,9 @@ $$;
 -- The few rows that can be a report, so that the purge does not read all feedback.
 create index beta_feedback_reports_idx on public.beta_feedback (id) where location in ('report: photo', 'report: tasting');
 
--- Deletes reports that came in as feedback about people who have no account (any more), at most p_limit (null: all), and
--- answers how many. It never waits for a row: one that is locked is skipped, and is there for the next run.
-create function private.purge_feedback_reports(p_limit int) returns int
+-- Deletes every report that came in as feedback about someone who has no account (any more), and answers how many. No
+-- limit: "within about a day" must hold for any number of them. It never waits for a row: one that is locked is skipped, and is there for the next run.
+create function private.purge_feedback_reports() returns int
   language plpgsql volatile security definer set search_path = '' as $$
 declare ids uuid[];
 begin
@@ -53,16 +53,16 @@ begin
            where f.location in ('report: photo', 'report: tasting')
              and private.feedback_report_author(f) is not null
              and not exists (select 1 from auth.users u where u.id = private.feedback_report_author(f))
-           order by f.id limit p_limit for update of f skip locked) s;
+           order by f.id for update of f skip locked) s;
   delete from public.beta_feedback f where f.id = any (ids);
   return cardinality(ids);
 end $$;
 
-revoke all on function private.feedback_report_author(public.beta_feedback), private.purge_feedback_reports(int)
+revoke all on function private.feedback_report_author(public.beta_feedback), private.purge_feedback_reports()
   from public, anon, authenticated, service_role;
 
--- As 20270105000086, and then the feedback reports about people without an account, at most 1000 a run. The same daily
--- job runs it. Same signature and grants.
+-- As 20270105000086, and then the feedback reports about people without an account. The same daily job runs it. Same
+-- signature and grants.
 create or replace function public.content_reports_purge() returns int
   language plpgsql security definer set search_path = '' as $$
 declare n int; m int;
@@ -72,9 +72,9 @@ begin
   get diagnostics n = row_count;
   delete from private.recommendation_sends s where s.created_at < now() - interval '7 days';
   -- last on purpose: this never waits for a row, so the rows locked above are never part of a circle
-  m := private.purge_feedback_reports(1000);
+  m := private.purge_feedback_reports();
   return n + m;
 end $$;
 
 -- People who are already gone.
-select private.purge_feedback_reports(null) as reports_about_deleted_accounts;
+select private.purge_feedback_reports() as reports_about_deleted_accounts;

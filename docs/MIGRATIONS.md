@@ -1003,7 +1003,7 @@ to show its own difference. The order, each step with the owner's go for that st
 **What it does.** `20270107000088_deleted_people_in_feedback_reports.sql` adds one index and two private functions, and replaces
 one function with the same name, arguments and kind of answer: `public.content_reports_purge` (last defined in
 `20270105000086`), which after its own work also deletes the reports that came in as feedback about people who have no
-account any more, at most 1000 a run, and counts them too. No function of 0085 changes.
+account any more, all of them in one run, and counts them too. No function of 0085 changes.
 
 **It deletes rows of `beta_feedback` when it is applied:** reports about people who are already gone, once. After that
 only the daily job `content-reports-purge` does. Only the exact form the two apps write counts, and only when no
@@ -1024,7 +1024,7 @@ day. So the migration goes first.
 
   ```sql
   -- exactly one row: '23 3 * * *', active = true, command 'select public.content_reports_purge()'
-  select jobname, schedule, active, command from cron.job where jobname = 'content-reports-purge';
+  select jobid, username, schedule, active, command from cron.job where jobname = 'content-reports-purge';
   -- its last runs: the newest one 'succeeded', not more than about a day ago
   select d.status, d.start_time from cron.job_run_details d join cron.job j using (jobid)
    where j.jobname = 'content-reports-purge' order by d.start_time desc limit 3;
@@ -1036,16 +1036,32 @@ day. So the migration goes first.
   select count(*) from public.beta_feedback where location in ('report: photo', 'report: tasting');
   ```
 
-**When the job is missing, inactive or fails.** Do not apply 0088 there and do not merge, until the two queries above are
+**When the job is missing, there twice, inactive or failing.** Do not apply 0088 there and do not merge, until the two queries above are
 right. With the owner's go for that database:
 
 - `relation "cron.job" does not exist`: pg_cron is off. Turn it on (Supabase dashboard, Database › Extensions, or
   `create extension if not exists pg_cron;`), then schedule the job as below. Migration 0086 only warned about this;
-- no row, or another schedule or command: schedule it (the same name replaces what is there). Not active: switch it on.
+- no row, or another schedule or command: schedule it. Not active: switch it on. **Do both as the role that owns the
+  existing job** (`username` in the first query): a job's name is unique per role, so `cron.schedule` replaces the job of
+  that name only for its own role, and as another role it adds a second one. See who you are first, read-only; it must be
+  that `username`. With no row yet, use the role the migrations are applied with (`postgres`):
+
+  ```sql
+  select current_user;
+  ```
+
+  Then:
 
   ```sql
   select cron.schedule('content-reports-purge', '23 3 * * *', 'select public.content_reports_purge()');
   select cron.alter_job(jobid, active := true) from cron.job where jobname = 'content-reports-purge';
+  ```
+
+- two rows: keep the one that is right and remove the other by its `jobid` from the first query, as the role that owns
+  that one. Never by name. Then the first query shows one row:
+
+  ```sql
+  select cron.unschedule(<jobid of the extra one>);
   ```
 
 - no run yet (scheduled today): wait for the first one, at 03:23 UTC, and look again;
@@ -1060,7 +1076,7 @@ request of its own.
 read-only:
 
 ```sql
--- 0: no report names someone without an account
+-- 0: no report names someone without an account. If not 0, the next run of the job takes them; look again the day after
 select count(*) from public.beta_feedback f
  where private.feedback_report_author(f) is not null
    and not exists (select 1 from auth.users u where u.id = private.feedback_report_author(f));

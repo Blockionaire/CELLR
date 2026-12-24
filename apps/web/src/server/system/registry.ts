@@ -3469,10 +3469,10 @@ const edges: SystemEdge[] = [
     "pg-cron",
     "data-ops",
     "ops",
-    "the same daily job deletes reports that came in as feedback about people who have no account any more (0088, at most 1000 a run)",
+    "the same daily job deletes reports that came in as feedback about people who have no account any more (0088)",
     ev(
       M + "20270107000088_deleted_people_in_feedback_reports.sql",
-      "m := private.purge_feedback_reports(1000);",
+      "m := private.purge_feedback_reports();",
     ),
   ),
   edge(

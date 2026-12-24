@@ -35,10 +35,10 @@ begin
   -- ---- who may call ---------------------------------------------------------------------------------------------------
   perform test.as_service();
   perform test.rec('feedback reports: not even the server calls the two functions itself',
-    test.denied('select private.purge_feedback_reports(10)')
+    test.denied('select private.purge_feedback_reports()')
     and test.denied('select private.feedback_report_author(f) from public.beta_feedback f'));
   perform test.as_user(1);
-  perform test.rec('...nor a signed-in person', test.denied('select private.purge_feedback_reports(10)')
+  perform test.rec('...nor a signed-in person', test.denied('select private.purge_feedback_reports()')
     and test.denied('select public.content_reports_purge()'));
 
   -- ---- which rows are reports, and about whom -------------------------------------------------------------------------
@@ -171,14 +171,12 @@ begin
   odd := test.fr_add(2, test.fr_text('app', 'photo', a, 'Sent too late.'), 'report: photo');
   perform test.rec('...one that is sent later goes with the next run', public.content_reports_purge() = 1 and test.fr_left(array[odd]) = 0);
 
-  -- ---- more than one run takes at once ------------------------------------------------------------------------------------
+  -- ---- a large number of them -------------------------------------------------------------------------------------------
   perform test.su();
   insert into public.beta_feedback (user_id, category, message, location)
     select test.uid(2), 'other', test.fr_text('app', 'photo', a, 'Number ' || g), 'report: photo' from generate_series(1, 2300) g;
   perform test.as_service();
-  perform test.rec('more reports than one run takes: 1000 a run',
-    public.content_reports_purge() = 1000 and public.content_reports_purge() = 1000);
-  perform test.rec('...until all are gone', public.content_reports_purge() = 300 and public.content_reports_purge() = 0);
+  perform test.rec('one run takes all 2300 of them', public.content_reports_purge() = 2300 and public.content_reports_purge() = 0);
   perform test.rec('...and still no other feedback', test.fr_left(kept) = cardinality(kept));
 
   -- ---- nobody reaches another person's feedback ---------------------------------------------------------------------

@@ -120,7 +120,7 @@ first.
   in anyone's own words does not count, so nobody can make another person's feedback go. Both apps test their form
   against the database's; **change it in all three places,** and keep the old form recognised.
 - **When:** once that person has no account any more (no row in `auth.users`), by the daily job `content-reports-purge`,
-  at most 1000 a run; also for a report sent later and for an account deleted in the dashboard. Not during the deletion:
+  all of them in one run; also for a report sent later and for an account deleted in the dashboard. Not during the deletion:
   it can still fail until the sign-in is gone, and someone who keeps their account must not have lost the reports about
   them. **Without that job these reports stay for good**, so it is a stop condition of the release
   (`MIGRATIONS.md` §2i).
