@@ -1,8 +1,10 @@
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import {
   ScrollView,
   View,
   type RefreshControlProps,
+  type ScrollViewInstance,
+  type ScrollViewProps,
   type StyleProp,
   type ViewStyle,
 } from "react-native";
@@ -21,6 +23,11 @@ export interface ScreenProps {
   edges?: readonly Edge[];
   refreshControl?: React.ReactElement<RefreshControlProps>;
   contentStyle?: StyleProp<ViewStyle>;
+  /** For a screen that follows or drives its own scrolling (dragging a bottle, features/places/drag.tsx). */
+  scroller?: Pick<
+    ScrollViewProps,
+    "onScroll" | "onContentSizeChange" | "scrollEnabled" | "scrollEventThrottle"
+  > & { ref: Ref<ScrollViewInstance> };
 }
 
 /**
@@ -33,6 +40,7 @@ export function Screen({
   edges = ["top"],
   refreshControl,
   contentStyle,
+  scroller,
 }: ScreenProps) {
   const styles = useStyles();
   return (
@@ -47,6 +55,7 @@ export function Screen({
           keyboardDismissMode="interactive"
           keyboardShouldPersistTaps="handled"
           refreshControl={refreshControl}
+          {...scroller}
         >
           {children}
         </ScrollView>

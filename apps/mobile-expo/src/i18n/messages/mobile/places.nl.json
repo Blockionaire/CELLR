@@ -56,5 +56,11 @@
     "uncertain": "We hoorden niets terug van {app}, dus de fles is misschien al verplaatst. Tik nog eens op dezelfde plek: een fles twee keer verplaatsen kan geen kwaad.",
     "reloadedTaken": "Je plekken zijn opnieuw geladen: kies een andere vrije plek.",
     "reloaded": "Je plekken zijn opnieuw geladen, zodat je ze ziet zoals ze nu zijn."
+  },
+  "drag": {
+    "offline": "Je bent offline. Een fles verplaatsen kan alleen met verbinding.",
+    "saving": "De vorige verplaatsing wordt nog opgeslagen. Een ogenblik.",
+    "uncertain": "We hoorden niets terug van {app}, dus de fles is misschien al verplaatst. Trek omlaag om te zien waar hij nu ligt; nog eens verplaatsen kan geen kwaad.",
+    "unplacedHint": "Houd een fles vast en sleep hem naar een vrije plek, of tik erop om er een te kiezen."
   }
 }
