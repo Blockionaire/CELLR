@@ -125,6 +125,7 @@ export function PreferencesSheet({
           </>
         )
       }
+      locked={pending}
       onClose={onClose}
       open
       title={onboarding ? t("taste.onboarding.title") : t("taste.edit.title")}
