@@ -290,6 +290,7 @@
     "CONSENT_REQUIRED": "Hiervoor is de AI nodig, en daarvoor eerst je toestemming. Je kunt die geven, of verder zonder.",
     "PERSON_CHANGED": "Je bent nu als iemand anders ingelogd. Bekijk je keuze over de AI opnieuw.",
     "ACCOUNT_NOT_DELETED": "Je account bestaat nog: verwijderen lukte deze keer niet. Probeer het opnieuw.",
+    "HOUSEHOLD_CHANGED": "Je actieve huishouden is gewisseld, dus dit is daarin niet opgeslagen: kijk of je in het goede zit.",
     "INTERNAL": "Er ging iets mis aan onze kant. Probeer opnieuw.",
     "known": {
       "otpCode": "Vul de 6-cijferige code uit je e-mail in.",
@@ -397,7 +398,8 @@
       "exportVersionUnavailable": "Die exportversie is niet beschikbaar.",
       "pushDeviceLimit": "Meldingen staan al aan op tien apparaten. Zet ze eerst op een daarvan uit.",
       "bottlePhotoRoles": "Flesfoto’s hebben één foto van de voorkant nodig, en hooguit één van de achterkant en één extra.",
-      "addedAndGone": "Deze flessen waren al toegevoegd en staan niet meer in de kelder."
+      "addedAndGone": "Deze flessen waren al toegevoegd en staan niet meer in de kelder.",
+      "offensiveWords": "Hier staan woorden in die mensen kunnen kwetsen. Kies andere."
     },
     "limit": {
       "until": "Je hebt het maximum van {max} {what} per uur bereikt. Om {time} kun je verder. Wat je al deed, blijft bewaard.",
@@ -1736,6 +1738,36 @@
     "removeConfirm": "Ja, alles verwijderen",
     "notRated": "Geen beoordeling",
     "saveReview": "Beoordeling opslaan"
+  },
+  "valueDetail": {
+    "show": "Toon de waarde",
+    "loading": "Waarde laden…",
+    "kind": {
+      "own": "Je eigen waarde",
+      "market": "Schatting uit gevonden prijzen",
+      "offer": "Vraagprijs van één winkel",
+      "ai": "AI-schatting"
+    },
+    "method": {
+      "own": "Deze waarde heb je zelf ingevuld; hij is niet opgezocht.",
+      "market": "De AI las vraagprijzen voor deze wijn en jaargang op de pagina's hierboven; de waarde is het midden van die prijzen.",
+      "offer": "Gebaseerd op de vraagprijs van één winkel: één aanbod, geen marktprijs.",
+      "ai": "Geschat door de AI op basis van wat die van deze wijn weet, zonder gecontroleerde bronnen."
+    },
+    "paidTitle": "Wat je betaalde",
+    "paidAverage": "Gemiddeld {price} per fles",
+    "diffOwn": "ten opzichte van wat je betaalde",
+    "diffEstimate": "ten opzichte van wat je betaalde (tegenover een schatting)",
+    "factorsTitle": "Waar de waarde van een fles van afhangt",
+    "factors": {
+      "producer": "De producent, en hoe gewild de wijn is.",
+      "vintage": "De jaargang, en waar hij staat in zijn drinkvenster.",
+      "rarity": "Hoe zeldzaam hij is: minder flessen, hogere prijzen.",
+      "condition": "Staat en bewaring: een goed bewaarde fles met een schoon etiket is meer waard.",
+      "channel": "Waar hij verkocht wordt: de vraagprijs van een winkel is niet wat een koper of veiling betaalt."
+    },
+    "notAnOffer": "Een schatting is geen bod: wat je echt zou krijgen hangt af van de koper, de staat van de fles en waar je verkoopt.",
+    "manage": "Waarde wijzigen of opzoeken"
   },
   "vintage": {
     "back": "Kelder",

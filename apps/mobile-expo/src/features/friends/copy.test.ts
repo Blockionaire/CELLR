@@ -10,7 +10,9 @@ import {
   entryLine,
   listWords,
   nameOf,
+  namesOf,
   oneDecimal,
+  settingLine,
   shareWords,
   sinceLine,
   tasteSentence,
@@ -80,6 +82,28 @@ describe("a taste in a sentence", () => {
   it("writes an average as the language does", () => {
     expect(oneDecimal(4, "en")).toBe("4.0");
     expect(oneDecimal(4.25, "nl")).toMatch(/^4,[23]$/);
+  });
+});
+
+describe("who has a recommendation, and a sharing setting in words", () => {
+  const friends = [ann, { ...ann, userId: "2", handle: "ben", displayName: null }];
+
+  it("names one or several people in the same sentence, in both languages", () => {
+    expect(en("mobile.friends.recommendMaybe", { names: namesOf(en, friends) })).toContain(
+      "whether it reached Ann and @ben:",
+    );
+    expect(nl("mobile.friends.recommendAgain", { names: namesOf(nl, friends) })).toContain(
+      "aangekomen bij Ann en @ben.",
+    );
+    expect(namesOf(en, [])).toBe("");
+  });
+
+  it("says a setting as the choice says it, with the names of the chosen", () => {
+    expect(settingLine(en, { mode: "none", picks: ["1"] }, friends)).toBe(en("friends.modeNone"));
+    expect(settingLine(en, { mode: "chosen", picks: ["2", "gone"] }, friends)).toBe(
+      `${en("friends.modeChosen")} (@ben)`,
+    );
+    expect(settingLine(nl, { mode: "chosen", picks: [] }, friends)).toBe(nl("friends.modeChosen"));
   });
 });
 

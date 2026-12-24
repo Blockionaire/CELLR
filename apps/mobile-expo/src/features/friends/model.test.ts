@@ -5,7 +5,7 @@ import {
   type PersonCard,
   type SharingView,
 } from "@cellr/domain";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../api/client";
 import {
   avatarColours,
@@ -24,8 +24,11 @@ import {
   reportLines,
   REPORT_WORDS_MAX,
   typeBars,
-  withMode,
-  withPick,
+  editConflicts,
+  editSetting,
+  leaveFriend,
+  settleConflict,
+  withEdits,
 } from "./model";
 
 const person = (userId: string, handle: string | null = userId): PersonCard => ({
@@ -90,8 +93,25 @@ describe("a friend's page", () => {
 
   it("is over when the server no longer finds it, not when it could not be reached", () => {
     expect(noLongerFriends(new ApiError("NOT_FOUND", "", false))).toBe(true);
+    expect(noLongerFriends(new ApiError("FORBIDDEN", "", false))).toBe(true);
     expect(noLongerFriends(new ApiError("NETWORK", "", true))).toBe(false);
     expect(noLongerFriends(null)).toBe(false);
+  });
+
+  it("goes back to where it was opened from, or to the friends screen when it was opened by its address", () => {
+    const router = (canGoBack: boolean) => ({
+      canGoBack: () => canGoBack,
+      back: vi.fn(),
+      replace: vi.fn(),
+    });
+    const fromList = router(true);
+    leaveFriend(fromList);
+    expect(fromList.back).toHaveBeenCalledTimes(1);
+    expect(fromList.replace).not.toHaveBeenCalled();
+    const byAddress = router(false);
+    leaveFriend(byAddress);
+    expect(byAddress.back).not.toHaveBeenCalled();
+    expect(byAddress.replace).toHaveBeenCalledWith("/friends");
   });
 
   it("draws their places on the app's own map, with nothing that leads to a bottle of mine", () => {
@@ -141,13 +161,34 @@ describe("what I share", () => {
     picks: { ratings: [], taste: [], cellar: ["ann"] },
   };
 
+  const chosen = (...picks: string[]) => ({ mode: "chosen" as const, picks });
+  const now = (cellar: SharingView["modes"]["cellar"], ...picks: string[]): SharingView => ({
+    modes: { ...sharing.modes, cellar },
+    picks: { ...sharing.picks, cellar: picks },
+  });
+
   it("changes one part and leaves the others and the original alone", () => {
-    const next = withPick(withMode(sharing, "cellar", "chosen"), "cellar", "ben");
+    const next = withEdits(sharing, editSetting({}, sharing, "cellar", chosen("ann", "ben")));
     expect(next.modes).toEqual({ ratings: "friends", taste: "friends", cellar: "chosen" });
     expect(next.picks.cellar).toEqual(["ann", "ben"]);
-    expect(withPick(next, "cellar", "ann").picks.cellar).toEqual(["ben"]);
     expect(sharing.modes.cellar).toBe("none");
     expect(sharing.picks.cellar).toEqual(["ann"]);
+  });
+
+  it("changed back to what it was is no change", () => {
+    const edits = editSetting({}, sharing, "cellar", chosen("ben"));
+    expect(editSetting(edits, sharing, "cellar", { mode: "none", picks: [] })).toEqual({});
+  });
+
+  it("is in conflict only when it changed there to something else than my choice", () => {
+    const edits = editSetting({}, sharing, "cellar", chosen("ann", "ben"));
+    expect(editConflicts(edits, sharing)).toEqual([]);
+    expect(editConflicts(edits, now("chosen", "ben", "ann"))).toEqual([]); // the same choice, in another order
+    expect(editConflicts(edits, now("friends"))).toEqual(["cellar"]);
+    expect(settleConflict(edits, now("friends"), "cellar", "now")).toEqual({});
+    const mine = settleConflict(edits, now("friends"), "cellar", "mine");
+    expect(editConflicts(mine, now("friends"))).toEqual([]);
+    expect(withEdits(now("friends"), mine).picks.cellar).toEqual(["ann", "ben"]);
   });
 });
 

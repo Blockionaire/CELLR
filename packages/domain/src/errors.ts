@@ -30,6 +30,12 @@ export const ERROR_CODES = [
    * answer, a server error) the answer is INTERNAL, which promises nothing. Retryable.
    */
   "ACCOUNT_NOT_DELETED",
+  /**
+   * A write into the household was meant for another household than the active one (switched on the web or another
+   * device since the client last read GET /me): refused before anything was done (./client-household). Not
+   * retryable as it is: the client reads GET /me again first.
+   */
+  "HOUSEHOLD_CHANGED",
   "INTERNAL",
 ] as const;
 
@@ -53,6 +59,7 @@ export const ERROR_HTTP_STATUS: Record<ErrorCode, number> = {
   CONSENT_REQUIRED: 403,
   PERSON_CHANGED: 409,
   ACCOUNT_NOT_DELETED: 409,
+  HOUSEHOLD_CHANGED: 409,
   INTERNAL: 500,
 };
 
@@ -79,6 +86,8 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
     "This uses the AI, which needs your permission first. You can allow it, or carry on without it.",
   PERSON_CHANGED: "You are signed in as someone else now. Look at your choice about the AI again.",
   ACCOUNT_NOT_DELETED: "Your account is still there: deleting it didn't work this time. Try again.",
+  HOUSEHOLD_CHANGED:
+    "Your active household changed, so this was not saved in it: check that you are in the right one.",
   INTERNAL: "Something went wrong on our side. Please try again.",
 };
 

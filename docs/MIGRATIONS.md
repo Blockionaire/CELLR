@@ -716,6 +716,75 @@ With `canceling statement due to lock timeout` `auth.users` was busy: 0083's onl
 `auth.users`, for the foreign keys of its two new tables (`pin_proofs` and `pin_reservations`). Rerun at a quieter
 moment.
 
+## 2f. Release 0086 (blocking, reporting and a word filter, App Store guideline 1.2): expand, then deploy
+
+One pull request and two steps, each with the owner's go for that step, staging first, then production.
+`20270105000086_social_safety.sql` only adds: three private tables (`private.user_blocks`, `private.content_reports`,
+`private.recommendation_sends`), eight functions for the service role only, five triggers and a daily pg_cron job
+(`content-reports-purge`). No row is changed. Design, decisions and the retention terms: `SOCIAL-SAFETY.md`.
+
+**Existing functions it replaces,** with the same name, arguments and kind of answer; each now leaves out blocked people:
+
+| Function                         | Last defined in  | What is different                                                                  |
+| -------------------------------- | ---------------- | ---------------------------------------------------------------------------------- |
+| `public.find_person`             | `20261229000079` | a blocked pair does not find each other                                            |
+| `public.send_friend_request`     | `20261228000078` | a blocked pair gets `not_found`; the pair's lock is taken first                    |
+| `private.community_reviews_impl` | `20261130000052` | the list leaves out reviews of a blocked pair; the counts and scores stay the same |
+
+It also puts a trigger on writes that existing functions make: `profiles` (also the row made at sign-up),
+`friendships`, `wine_recommendations`, `sharing_picks` and `community_reviews`.
+
+**The app works on both sides of it.** The server live before the release never calls the new functions; as long as
+nobody is blocked its answers are the same. One difference for that server: a name or text the filter refuses gives
+its general "something went wrong" answer until step 2 brings the wording. The server of the pull request works without
+0086: the friends page then shows no blocked people, and blocking or reporting answers "not available yet".
+
+**Together with 0085.** 0085 (what a deleted account leaves behind) is written on another branch and goes to the databases
+together with this one, 0085 first. Before that, check the two against each other: **0085 must not redefine a function
+of the table above**, because 0086 would silently put its own version back. If it does, 0086 starts from 0085's version.
+Check too that a deletion clears what 0086 stores: its tables follow `auth.users` by foreign key.
+
+**Order of the versions.** 0084 is reserved for other work. A migration must be later than every applied one (§1): once
+0086 is applied, a file still waiting with a lower version gets a new, later one. Do not use `--include-all` to push
+it in between.
+
+**Before you start.** The pull request is approved; a recent production backup is checked (`BACKUP-RECOVERY.md`). On
+each target `pnpm exec supabase migration list --linked` shows `20270102000083` as the last version applied remotely, or
+the version of 0084 or 0085 if that was released first. **Anything else: stop**, and compare with §5.
+
+**Step 1. Apply 0086, staging first, then production,** from a checkout of the pull request's head (or its merge
+commit), as in §2: `migration list`, `db push --linked --dry-run --skip-vault` (exactly 0085 and 0086, or 0086 alone if 0085 is in already), `db push --linked
+--skip-vault`, then `migration list` again and `pnpm db:types:check` (the types in the pull request were written by
+hand; a difference here is fixed in the pull request before step 2). Then check, read-only:
+
+```sql
+-- one row, '23 3 * * *', active
+select jobname, schedule, active from cron.job where jobname = 'content-reports-purge';
+-- three rows, all true
+select relname, relrowsecurity from pg_class
+ where oid in ('private.user_blocks'::regclass, 'private.content_reports'::regclass, 'private.recommendation_sends'::regclass);
+-- no rows: no client role may call any of the eight
+select p.proname, r.rolname from pg_proc p cross join (values ('anon'), ('authenticated')) r(rolname)
+ where p.pronamespace = 'public'::regnamespace
+   and p.proname in ('block_person', 'unblock_person', 'blocked_people', 'submit_content_report', 'admin_content_reports',
+                     'admin_set_content_report', 'content_reports_purge', 'recommend_wine_once')
+   and has_function_privilege(r.rolname, p.oid, 'execute');
+```
+
+Without pg_cron the migration warns and nothing is deleted: schedule `select public.content_reports_purge()` daily.
+
+**Step 2. Merge the pull request** (Vercel deploys it). Then check with two test accounts on staging: block a friend (the
+friendship is gone for both, neither finds the other), unblock, report a person, and see the report on `/admin/reports`.
+The day after, the first run of the job shows `succeeded` on System › Health.
+
+**Rolling the app back** is safe and needs no step: blocks keep working in the database, and only the buttons and the
+admin page are gone. Reports already made wait until the page is back.
+
+**If step 1 aborts.** `db push` applies the file with its history row in one transaction: nothing of 0086 is applied.
+With `canceling statement due to lock timeout` a table was busy: 0086 waits at most 5 seconds for each lock, on
+`auth.users` (foreign keys of the new tables) and on `profiles`, `friendships`, `sharing_picks`,
+`wine_recommendations` and `community_reviews` (triggers). Rerun at a quieter moment.
+
 ## 3. Production inventory (verified read-only, 2026-11-02; re-verified 2026-11-17 and 2026-11-18)
 
 Production (the project listed as protected in `scripts/storage-backup/src/config.ts`) was built up to 0036 by pasting every migration into the

@@ -693,3 +693,54 @@ export function currentValueCents(
   const v = view.insight?.output.value;
   return v ? midCents(v) : null;
 }
+
+/** The four scales of a profile's taste, in the order a page shows them. */
+export const PROFILE_SCALES = ["body", "tannin", "sweetness", "acidity"] as const;
+
+/**
+ * What asking the AI again would do for the stored profile, as the page words it (`insights.<action>` and its hint):
+ * null when there is no profile, or when it is final and asking again would change nothing.
+ */
+export function profileAction(
+  view: Pick<VintageInsightView, "insight">,
+  now: Date = new Date(),
+): "complete" | "refresh" | "research" | null {
+  if (!view.insight) return null;
+  const upgrade = profileUpgrade(view.insight.output, view.insight.generatedAt, now);
+  if (upgrade === "none") return null;
+  return upgrade === "fill" ? "complete" : upgrade === "replace" ? "refresh" : "research";
+}
+
+/** What the value shown rests on, in the same order of trust as `currentValueCents` picks it; null without one. */
+export type ValueBasis = "own" | "market" | "offer" | "ai";
+export function valueBasisOf(view: VintageInsightView): ValueBasis | null {
+  if (view.myValueCents !== null) return "own";
+  if (view.valuation) return valuationKind(view.valuation) === "market" ? "market" : "offer";
+  return view.insight?.output.value ? "ai" : null;
+}
+
+/** The sentence under the value (`insights.<key>`) and its amounts; null without a value. */
+export type ValueWords =
+  | { key: "valueMine" }
+  | { key: "valueSingleOffer"; priceCents: number }
+  | {
+      key: "valueRangeSourced" | "valueSingleShop" | "valueRange";
+      lowCents: number;
+      highCents: number;
+    };
+export function valueWordsOf(view: VintageInsightView): ValueWords | null {
+  const basis = valueBasisOf(view);
+  if (basis === "own") return { key: "valueMine" };
+  const range = view.valuation ?? view.insight?.output.value;
+  if (!basis || !range) return null;
+  const { lowCents, highCents } = range;
+  if (basis === "market") return { key: "valueRangeSourced", lowCents, highCents };
+  if (basis === "ai") return { key: "valueRange", lowCents, highCents };
+  return lowCents === highCents
+    ? { key: "valueSingleOffer", priceCents: lowCents }
+    : { key: "valueSingleShop", lowCents, highCents };
+}
+
+/** The household's own value as its form starts with it: "24,50" in Dutch, "" for none. */
+export const myValueText = (cents: number | null, locale: string): string =>
+  cents === null ? "" : (cents / 100).toFixed(2).replace(".", locale === "nl" ? "," : ".");

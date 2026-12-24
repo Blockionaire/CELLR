@@ -5,7 +5,7 @@ import {
   type RecommendationsView,
   type SharingView,
 } from "@cellr/domain";
-import type { QueryClient } from "@tanstack/react-query";
+import { queryOptions, type QueryClient } from "@tanstack/react-query";
 import type { ApiClient } from "../../api/client";
 import { fetchFriend, removeFriend } from "../../api/friends";
 import {
@@ -146,3 +146,21 @@ export async function readFriend(
     throw error;
   }
 }
+
+/**
+ * How a friend's page is asked for: again every time it opens, and nothing is kept once it closed. The screen uses
+ * this (hooks.ts), and cache.test.ts runs it.
+ */
+export const friendQuery = (
+  api: ApiClient,
+  client: QueryClient,
+  userId: string,
+  friendId: string,
+) =>
+  queryOptions({
+    queryKey: friendKey(userId, friendId),
+    queryFn: ({ signal }) => readFriend(api, client, userId, friendId, signal),
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnMount: "always",
+  });

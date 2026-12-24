@@ -290,6 +290,7 @@
     "CONSENT_REQUIRED": "This uses the AI, which needs your permission first. You can allow it, or carry on without it.",
     "PERSON_CHANGED": "You are signed in as someone else now. Look at your choice about the AI again.",
     "ACCOUNT_NOT_DELETED": "Your account is still there: deleting it didn't work this time. Try again.",
+    "HOUSEHOLD_CHANGED": "Your active household changed, so this was not saved in it: check that you are in the right one.",
     "INTERNAL": "Something went wrong on our side. Please try again.",
     "known": {
       "otpCode": "Enter the 6-digit code from your email.",
@@ -397,7 +398,8 @@
       "exportVersionUnavailable": "That export version isn't available.",
       "pushDeviceLimit": "Notifications are already on for ten devices. Turn them off on one of them first.",
       "bottlePhotoRoles": "Bottle photos need one front photo, and at most one back and one extra view.",
-      "addedAndGone": "These bottles were already added, and they are no longer in the cellar."
+      "addedAndGone": "These bottles were already added, and they are no longer in the cellar.",
+      "offensiveWords": "Some of these words can offend people. Choose others."
     },
     "limit": {
       "until": "You've reached the limit of {max} {what} an hour. You can go on at {time}. Everything you did so far is kept.",
@@ -1736,6 +1738,36 @@
     "removeConfirm": "Yes, remove it all",
     "notRated": "Not rated",
     "saveReview": "Save review"
+  },
+  "valueDetail": {
+    "show": "Show the value",
+    "loading": "Loading the value…",
+    "kind": {
+      "own": "Your own value",
+      "market": "Estimate from prices found",
+      "offer": "One shop's asking price",
+      "ai": "AI estimate"
+    },
+    "method": {
+      "own": "You entered this value yourself; it was not looked up.",
+      "market": "The AI read asking prices for this wine and vintage on the pages above; the value is the middle of that range.",
+      "offer": "Based on one shop's asking price: a single offer, not a market price.",
+      "ai": "Estimated by the AI from what it knows about this wine, without checked sources."
+    },
+    "paidTitle": "What you paid",
+    "paidAverage": "{price} per bottle on average",
+    "diffOwn": "compared with what you paid",
+    "diffEstimate": "compared with what you paid (against an estimate)",
+    "factorsTitle": "What a bottle's value depends on",
+    "factors": {
+      "producer": "The producer, and how sought-after the wine is.",
+      "vintage": "The vintage, and where it stands in its drinking window.",
+      "rarity": "How rare it is: fewer bottles, higher prices.",
+      "condition": "Condition and storage: a well-kept bottle with a clean label is worth more.",
+      "channel": "Where it is sold: a shop's asking price is not what a buyer or an auction pays."
+    },
+    "notAnOffer": "An estimate is not an offer: what you would really get depends on the buyer, the bottle's condition and where you sell it.",
+    "manage": "Change or look up the value"
   },
   "vintage": {
     "back": "Cellar",

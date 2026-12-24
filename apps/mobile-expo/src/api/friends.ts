@@ -19,7 +19,8 @@ import type { ApiClient, RequestOptions } from "./client";
  * - `POST /friends/requests/:id { accept }`: once answered (or withdrawn), a repeat is 404.
  * - `DELETE /friends/:userId`: unfriend or withdraw; a repeat is the same `ok`.
  * - `PUT /me/handle`, `PUT /sharing`: the same values twice are the same result.
- * - `POST /recommendations`: NOT idempotent. Every send is a new recommendation, so a repeat may send it twice.
+ * - `POST /recommendations`: with the same `key`, once per friend, on a server that knows the key (migration 0086).
+ *   Before that every send is a new recommendation. The app cannot see which it talks to, so its warning stays.
  * - `POST /recommendations/seen` and `/:id/save`: the same twice (a wine already on the wishlist is fine).
  * - `DELETE /recommendations/:id`: a repeat is 404.
  */

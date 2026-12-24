@@ -23,7 +23,9 @@ import { jsonResponse } from "./fakes";
  * - a request is answered once: after that, or once withdrawn, it is 404; declining deletes it;
  * - removing someone who is no friend answers the same `ok`; it takes the sharing picks of both with it;
  * - a friend's page is 404 for anyone who is not a friend, and holds only what that friend shares with me;
- * - recommendations go to friends only, every send makes a new one, and those of someone who is no friend any more are
+ * - recommendations go to friends only, one after the other, until the hour's limit (`hourLeft`): then an error that does
+ *   not say who has it. Every send makes a new one, unless the server knows the submission's `key` (`knowsKeys`, as
+ *   from migration 0086). And those of someone who is no friend any more are
  *   not listed; dismissing one that is gone is 404.
  */
 
@@ -48,6 +50,8 @@ export function fakeFriends(newId: (prefix: string) => string) {
   let pairs: Friendship[] = [];
   let sent: Sent[] = [];
   const feedback: unknown[] = [];
+  const rules = { hourLeft: 40, knowsKeys: false };
+  const delivered = new Set<string>();
 
   const error = (status: number, code: string, message = "") =>
     jsonResponse(status, { error: { code, message, retryable: status >= 500 } });
@@ -199,7 +203,14 @@ export function fakeFriends(newId: (prefix: string) => string) {
       const input = body as Recommend;
       const to = input.friendIds.filter((id) => areFriends(me, id));
       if (to.length === 0) return error(404, "NOT_FOUND");
-      for (const friend of to) recommend(me, friend, input.note || null);
+      for (const friend of to) {
+        const once = `${me} ${input.key} ${friend}`;
+        if (rules.knowsKeys && input.key && delivered.has(once)) continue;
+        if (rules.hourLeft === 0) return error(429, "RATE_LIMITED");
+        rules.hourLeft -= 1;
+        delivered.add(once);
+        recommend(me, friend, input.note || null);
+      }
       return jsonResponse(200, { sent: to.length });
     }
     if (called === "POST /recommendations/seen") {
@@ -245,6 +256,7 @@ export function fakeFriends(newId: (prefix: string) => string) {
 
   return {
     route,
+    rules,
     recommend,
     /** A person friends can find. */
     person(userId: string, handle: string | null, code: string, name: string | null = null) {
@@ -261,6 +273,18 @@ export function fakeFriends(newId: (prefix: string) => string) {
     /** The other side ends it, outside the app. */
     end(a: string, b: string) {
       pairs = pairs.filter((p) => p !== between(a, b));
+    },
+    /** What someone shares, changed outside the app. */
+    shares(
+      userId: string,
+      change: Partial<SharingView["modes"]>,
+      picks: Partial<SharingView["picks"]> = {},
+    ) {
+      const now = sharingOf(userId);
+      sharing.set(userId, {
+        modes: { ...now.modes, ...change },
+        picks: { ...now.picks, ...picks },
+      });
     },
     rated(userId: string, list: FriendRating[]) {
       ratings.set(userId, list);

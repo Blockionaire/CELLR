@@ -20,16 +20,30 @@ import type { SessionManager } from "./session";
  *
  * Nothing that was refused is sent again by itself. One recovery runs at a time per session: a refusal while it runs
  * (its own `GET /me` included) is handled by that recovery; one in a session that began since gets its own.
+ *
+ * AFTER A 409 HOUSEHOLD_CHANGED (R-NAT-7, api/household-header.ts): the person is the same, but the household the
+ * refused write was meant for is no longer the active one (switched on the web or another device). `household()`
+ * only reads `GET /me` again, through the same query; everything else follows from that answer at the places that
+ * already own it (the root layout drops the other households' answers, scan/scope.ts drops a scan of the other
+ * household, the keyed screens start again). It is owned here too, so that one refusal never starts two clean-ups:
+ * while a person recovery of this session runs, it is that recovery's `GET /me` (and its outcome) that counts; and
+ * several refusals at once read `GET /me` once.
  */
+export type PersonRecovery = ((refusedFor: string | null) => Promise<void>) & {
+  /** After a 409 HOUSEHOLD_CHANGED: `GET /me` again, unless a recovery of this session already reads it. */
+  household(): Promise<void>;
+};
+
 export function createPersonRecovery(deps: {
   api: ApiClient;
   session: Pick<SessionManager, "getSnapshot" | "epoch" | "wipe">;
   client: QueryClient;
   /** Drops the scan in progress, photo files included, when it is this person's. */
   dropScan: (userId: string) => Promise<void> | void;
-}): (refusedFor: string | null) => Promise<void> {
+}): PersonRecovery {
   const { api, session, client } = deps;
   let running: { epoch: number; done: Promise<void> } | null = null;
+  let rereading: { epoch: number; done: Promise<void> } | null = null;
 
   const recover = async (refusedFor: string | null, epoch: number): Promise<void> => {
     const { userId } = session.getSnapshot();
@@ -62,7 +76,18 @@ export function createPersonRecovery(deps: {
     }
   };
 
-  return (refusedFor) => {
+  const reread = async (epoch: number): Promise<void> => {
+    const { userId } = session.getSnapshot();
+    if (userId === null || session.epoch() !== epoch) return;
+    const filters = { queryKey: meKey(userId), exact: true };
+    // A read still on its way may have been answered before the switch: it is replaced by a new one.
+    await client.cancelQueries(filters);
+    // Offline, or refused for the person (whose recovery then owns it): the screens show the outcome, with their
+    // retry. Read whether or not a screen watches it now: the scope of every household write is taken from it.
+    await client.refetchQueries(filters).catch(() => undefined);
+  };
+
+  const person = (refusedFor: string | null): Promise<void> => {
     const epoch = session.epoch();
     if (running?.epoch === epoch) return running.done;
     const mine = {
@@ -74,6 +99,22 @@ export function createPersonRecovery(deps: {
     running = mine;
     return mine.done;
   };
+
+  const household = (): Promise<void> => {
+    const epoch = session.epoch();
+    if (running?.epoch === epoch) return running.done;
+    if (rereading?.epoch === epoch) return rereading.done;
+    const mine = {
+      epoch,
+      done: reread(epoch).finally(() => {
+        if (rereading === mine) rereading = null;
+      }),
+    };
+    rereading = mine;
+    return mine.done;
+  };
+
+  return Object.assign(person, { household });
 }
 
 /** `GET /me` answered about someone else than the session's user. */

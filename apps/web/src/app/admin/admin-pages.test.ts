@@ -46,6 +46,7 @@ const sources = {
   flagLink: vi.fn(),
   disable: vi.fn(),
 };
+const reports = { list: vi.fn(), set: vi.fn(), states: ["new", "handled"], pageSize: 25 };
 const library = { photoFile: vi.fn(), artFile: vi.fn() };
 const master = { labelFile: vi.fn(), householdLabelFile: vi.fn() };
 vi.mock("@/server/admin/service", () => ({
@@ -54,6 +55,7 @@ vi.mock("@/server/admin/service", () => ({
   bottleLibrary: library,
   wineMaster: master,
   adminSources: sources,
+  adminReports: reports,
   systemHealth: health,
   LINK_STATES: ["suggested", "verified", "rejected"],
 }));
@@ -71,6 +73,7 @@ describe("admin pages without an admin session", () => {
     ["product", () => import("./product/page"), search],
     ["ai", () => import("./ai/page"), search],
     ["feedback", () => import("./feedback/page"), search],
+    ["reports", () => import("./reports/page"), search],
     ["catalog", () => import("./catalog/page"), search],
     ["candidate", () => import("./catalog/[id]/page"), { ...params, ...search }],
     ["bottle photos", () => import("./bottle-photos/page"), search],
@@ -91,6 +94,16 @@ describe("admin pages without an admin session", () => {
     await expect(Page(props)).rejects.toThrow("NEXT_NOT_FOUND");
     for (const read of Object.values(reads)) expect(read).not.toHaveBeenCalled();
     for (const read of Object.values(sources)) expect(read).not.toHaveBeenCalled();
+    expect(reports.list).not.toHaveBeenCalled();
+  });
+
+  it("reports · setReportAction: not found, nothing done", async () => {
+    const actions = await import("./reports/actions");
+    const form = new FormData();
+    form.set("id", "0b6f2c1e-6a1d-4f7e-9a3b-2c4d5e6f7a8b");
+    form.set("state", "handled");
+    await expect(actions.setReportAction(form)).rejects.toThrow("NEXT_NOT_FOUND");
+    expect(reports.set).not.toHaveBeenCalled();
   });
 
   // Server Actions are reachable over HTTP by anyone who can build the request: without an admin session each
@@ -127,7 +140,7 @@ const files = (dir: string): string[] =>
 describe("the admin boundary", () => {
   it("every admin page checks the session itself", () => {
     const pages = files(path.join(SRC, "app/admin")).filter((f) => /(page|layout)\.tsx$/.test(f));
-    expect(pages.length).toBe(19);
+    expect(pages.length).toBe(20);
     for (const p of pages)
       expect(readFileSync(p, "utf8")).toMatch(
         /if \(!(session|\(await getAdminSession\(\)\))\) notFound\(\)/,
@@ -155,6 +168,7 @@ describe("the admin boundary", () => {
       "sources",
       "system",
       "reviews",
+      "reports",
     ].map((d) => path.join(SRC, `app/admin/${d}/actions.ts`));
     for (const f of files(path.join(SRC, "app/admin")))
       if (!ACTIONS.includes(f) && !f.endsWith(".test.ts"))
@@ -169,6 +183,7 @@ describe("the admin boundary", () => {
     ["sources", 2],
     ["system", 1],
     ["reviews", 1],
+    ["reports", 1],
   ] as const)(
     "every %s action checks the admin session again before anything else",
     (dir, count) => {

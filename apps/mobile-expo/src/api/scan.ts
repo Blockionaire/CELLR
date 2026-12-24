@@ -57,7 +57,7 @@ export async function scanLabel(
   api: ApiClient,
   photo: LocalPhoto,
   read: ReadFile,
-  options: { signal?: AbortSignal; beforeSend?: () => void } = {},
+  options: { signal?: AbortSignal; beforeSend?: () => void; household?: string | null } = {},
 ): Promise<ScanResult> {
   const generation = api.generation();
   const body = await scanBody(photo, read);
@@ -66,5 +66,6 @@ export async function scanLabel(
     generation,
     ...(options.signal ? { signal: options.signal } : {}),
     ...(options.beforeSend ? { beforeSend: options.beforeSend } : {}),
+    ...(options.household !== undefined ? { household: options.household } : {}),
   });
 }

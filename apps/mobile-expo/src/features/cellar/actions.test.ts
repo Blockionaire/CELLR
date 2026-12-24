@@ -1,10 +1,10 @@
 import type { CellarView, HistoryView, VintageDetail, WineSummary } from "@cellr/domain";
 import { QueryClient, QueryObserver, type QueryKey } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
-import { fetchCellar, fetchHistory, fetchVintage } from "../../api/cellar";
+import { fetchCellar, fetchHistory, fetchInsight, fetchVintage } from "../../api/cellar";
 import { createApiClient, type Fetch } from "../../api/client";
 import { withWriteFaults } from "../../api/faults";
-import { cellarKey, historyKey, wineKey } from "../../api/keys";
+import { cellarKey, historyKey, wineInsightKey, wineKey } from "../../api/keys";
 import { createSessionManager } from "../../auth/session";
 import { createTokenStore } from "../../auth/token-store";
 import { ENVIRONMENTS } from "../../config/env";
@@ -150,6 +150,27 @@ describe("the cellar's writes", () => {
     expect(s.data.list().items[0]).toMatchObject({ favorite: true });
     const puts = s.server.requests.filter((r) => r.method === "PUT");
     expect(puts.map((r) => r.body)).toEqual([{ favorite: true }, { favorite: true }]);
+  });
+
+  it("a value of one's own is stored and shown, and null goes back to the estimate; no AI is asked", async () => {
+    const s = await stack();
+    const queryKey = wineInsightKey("user-a", s.h.id, VINTAGE);
+    const insight = new QueryObserver(s.queryClient, {
+      queryKey,
+      queryFn: () => fetchInsight(s.api, VINTAGE),
+    });
+    insight.subscribe(() => {});
+    await settledAll(s.queryClient);
+    await s.writes.saveMyValue(VINTAGE, 2450);
+    await settledAll(s.queryClient);
+    expect(insight.getCurrentResult().data?.myValueCents).toBe(2450);
+    await s.writes.saveMyValue(VINTAGE, null);
+    await settledAll(s.queryClient);
+    expect(insight.getCurrentResult().data?.myValueCents).toBeNull();
+    await expect(s.writes.saveMyValue(VINTAGE, -1)).rejects.toThrow();
+    const puts = s.server.requests.filter((r) => r.method === "PUT");
+    expect(puts.map((r) => r.body)).toEqual([{ myValueCents: 2450 }, { myValueCents: null }]);
+    expect(s.server.aiCalls).toEqual([]);
   });
 
   it("an open whose answer was lost, tried again by the person, opens ONE bottle and says it went through", async () => {

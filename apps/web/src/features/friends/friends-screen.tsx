@@ -30,6 +30,7 @@ import {
 } from "./hooks";
 import { Card, personName, PersonRow } from "./person";
 import { RecommendationsCard } from "./recommendations-card";
+import { BlockedCard, SafetyButton } from "./safety";
 import { SharingCard } from "./sharing-card";
 
 /** Friends: who I am to them (account name and code), finding someone, requests both ways, and what I share. */
@@ -64,6 +65,7 @@ export function FriendsScreen({
         <FriendsCard friends={data.friends} />
         {data.outgoing.length > 0 && <OutgoingCard requests={data.outgoing} />}
         <SharingCard initial={initialSharing} friends={data.friends} />
+        <BlockedCard />
       </div>
     </>
   );
@@ -263,7 +265,16 @@ function FoundRow({ person, onDone }: { person: FoundPerson; onDone: () => void 
     <PersonRow
       person={person}
       detail={person.relation === "friends" ? t("alreadyFriends") : undefined}
-      actions={action}
+      actions={
+        <>
+          {action}
+          <SafetyButton
+            person={person}
+            report={{ kind: "person", id: person.userId }}
+            onBlocked={onDone}
+          />
+        </>
+      }
     />
   );
 }
@@ -298,6 +309,7 @@ function IncomingCard({ requests }: { requests: FriendEntry[] }) {
                   >
                     {t("decline")}
                   </Button>
+                  <SafetyButton person={r} report={{ kind: "person", id: r.userId }} />
                 </>
               }
             />
