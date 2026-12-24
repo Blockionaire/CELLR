@@ -62,7 +62,7 @@ import { parseMultipart, partBytes } from "./parse-multipart";
  * - `GET /catalog/search`: the household's wines and its `catalog` records whose producer and name hold the query,
  *   or what `search` answers (a 429, `available: false`);
  * - the places (`/storage`): a name is unique in a household (409); only an empty place is deleted (409), and only by
- *   the household's owner (403); a place that is not there is 404;
+ *   the household's owner (403); a size that leaves a bottle without its spot is 409; a place that is not there is 404;
  * - `PATCH /bottles/:id { action: "open" }` opens a bottle only while it is in the cellar (else 409, "That bottle has
  *   already been opened."), and `{ action: "restore" }` answers a bottle that is in the cellar already as it is;
  * - a profile is written once (a second ask answers the stored one), a value at most once until `nextValuationAt`
@@ -1032,10 +1032,20 @@ export function fakeCellr() {
       const unit = h.units.find((u) => u.id === decodeURIComponent(place[1]!));
       if (!unit) return error(404, "NOT_FOUND", "We couldn't find that place.");
       if (method === "PATCH") {
-        const label = (body as { label: string }).label.trim();
-        if (nameTaken(label, unit.id))
+        const { label, ...shape } = body as Partial<Omit<typeof unit, "id">>;
+        if (label !== undefined && nameTaken(label.trim(), unit.id))
           return error(409, "CONFLICT", "You already have a place with that name.");
-        unit.label = label;
+        const next = { ...unit, ...shape, ...(label === undefined ? {} : { label: label.trim() }) };
+        const left = h.bottles.some(
+          (b) => b.locationId === unit.id && ((b.row ?? 0) > next.rows || (b.col ?? 0) > next.cols),
+        );
+        if (left)
+          return error(
+            409,
+            "CONFLICT",
+            "There are still bottles in the part you're removing. Move them first.",
+          );
+        Object.assign(unit, next);
         return jsonResponse(200, placeView(unit));
       }
       if (method === "DELETE") {

@@ -10,6 +10,7 @@ import {
   type RackUnit,
   type RackView,
   type StorageKind,
+  type UpdateStorage,
 } from "@cellr/domain";
 
 /**
@@ -141,20 +142,95 @@ export function checkNewPlace(
   return { ok: true, place: parsed.data };
 }
 
-/** A new name for a place: `unchanged` when it is the name it has (nothing is sent). */
-export function checkRename(
-  unit: Pick<RackUnit, "id" | "label">,
-  label: string,
-  units: readonly Pick<RackUnit, "id" | "label">[],
-): { ok: true; label: string } | { ok: false; problem: FormProblem } | { ok: "unchanged" } {
-  if (label.trim() === unit.label) return { ok: "unchanged" };
-  const parsed = UpdateStorageSchema.safeParse({ label });
-  if (!parsed.success || parsed.data.label === undefined)
-    return { ok: false, problem: problemOf(parsed.success ? [] : parsed.error.issues) };
-  const next = parsed.data.label;
-  if (units.some((u) => u.id !== unit.id && fold(u.label) === fold(next)))
-    return { ok: false, problem: { kind: "nameTaken", name: next } };
-  return { ok: true, label: next };
+/** What "Manage place" changes: the name, the kind and the size. */
+export interface PlaceForm {
+  label: string;
+  kind: StorageKind;
+  rows: number;
+  cols: number;
+}
+
+export type PlaceField = keyof PlaceForm;
+
+/**
+ * The bottles a new size leaves without their spot, shelf by shelf. This is the server's own rule
+ * (`check_location_resize`): it refuses such a size, so the person is told which bottles to move first. The phone
+ * never moves one or takes one out of its place by itself.
+ */
+export const wontFit = (
+  unit: Pick<RackUnit, "bottles">,
+  size: { rows: number; cols: number },
+): PlacedBottle[] =>
+  unit.bottles
+    .filter((b) => (b.row ?? 0) > size.rows || (b.col ?? 0) > size.cols)
+    .sort((a, b) => a.row! - b.row! || a.col! - b.col!);
+
+const PLACE_FIELDS = ["label", "kind", "rows", "cols"] as const satisfies readonly PlaceField[];
+
+/** The form of a place, and the place it is compared with. */
+export interface PlaceEdit {
+  base: PlaceForm & Pick<RackUnit, "id">;
+  form: PlaceForm;
+}
+
+/**
+ * The form after the place was fetched again: a field the person did not change shows the place's new value, one they
+ * did keeps theirs. A field an attempt without an answer may have saved is left alone altogether. The same object when
+ * there is nothing to follow.
+ */
+export function followPlace(
+  edit: PlaceEdit,
+  unit: PlaceEdit["base"],
+  unsure: ReadonlySet<PlaceField>,
+): PlaceEdit {
+  const moved = PLACE_FIELDS.filter((f) => !unsure.has(f) && unit[f] !== edit.base[f]);
+  if (moved.length === 0) return edit;
+  const next = { base: { ...edit.base }, form: { ...edit.form } };
+  const take = <F extends PlaceField>(f: F) => {
+    if (edit.form[f] === edit.base[f]) next.form[f] = unit[f];
+    next.base[f] = unit[f];
+  };
+  moved.forEach(take);
+  return next;
+}
+
+/**
+ * The changes to send for a place: only the fields that differ from the place the form is compared with (`followPlace`),
+ * so that a change someone else made meanwhile is not put back by a form that never touched it. `unsure` are the fields an
+ * earlier attempt sent and may have saved: they are sent again whatever they say now. `unchanged`: nothing to send.
+ */
+export function checkPlaceEdit(
+  { base, form }: PlaceEdit,
+  now: { unit: Pick<RackUnit, "rows" | "cols" | "bottles">; units: readonly RackUnit[] },
+  unsure: ReadonlySet<PlaceField> = new Set(),
+):
+  | { ok: true; patch: UpdateStorage }
+  | { ok: false; problem: FormProblem }
+  | { ok: "wontFit"; bottles: PlacedBottle[] }
+  | { ok: "unchanged" } {
+  const changed: UpdateStorage = {};
+  if (form.label.trim() !== base.label || unsure.has("label")) changed.label = form.label;
+  if (form.kind !== base.kind || unsure.has("kind")) changed.kind = form.kind;
+  if (form.rows !== base.rows || unsure.has("rows")) changed.rows = form.rows;
+  if (form.cols !== base.cols || unsure.has("cols")) changed.cols = form.cols;
+  if (Object.keys(changed).length === 0) return { ok: "unchanged" };
+  const parsed = UpdateStorageSchema.safeParse(changed);
+  if (!parsed.success) return { ok: false, problem: problemOf(parsed.error.issues) };
+  const patch = parsed.data;
+  const { label } = patch;
+  if (
+    label !== undefined &&
+    now.units.some((u) => u.id !== base.id && fold(u.label) === fold(label))
+  )
+    return { ok: false, problem: { kind: "nameTaken", name: label } };
+  if (patch.rows !== undefined || patch.cols !== undefined) {
+    const bottles = wontFit(now.unit, {
+      rows: patch.rows ?? now.unit.rows,
+      cols: patch.cols ?? now.unit.cols,
+    });
+    if (bottles.length > 0) return { ok: "wontFit", bottles };
+  }
+  return { ok: true, patch };
 }
 
 /**

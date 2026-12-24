@@ -1,6 +1,7 @@
-import { knownMessage } from "@cellr/domain";
+import { knownMessage, type RackUnit, type UpdateStorage } from "@cellr/domain";
 import { ApiError } from "../../api/client";
 import { createWrite, mayHaveHappened } from "../../api/write-runner";
+import { wontFit } from "./model";
 
 /**
  * HOW THE PLACES WRITE (WP6). Every write goes through one runner per screen: the app's one write runner
@@ -78,6 +79,26 @@ export function moveFailure(error: unknown): "reload" | "uncertain" | "refused" 
     return "reload";
   return "refused";
 }
+
+/**
+ * Whether a place's change was refused because the phone's picture of it is old: a bottle was put in the part that
+ * goes, the place was changed or deleted, or the name was taken meanwhile. Certain, nothing changed: the places are
+ * fetched again, so the screen shows why.
+ */
+export const placeIsStale = (error: unknown): boolean => moveFailure(error) === "reload";
+
+/**
+ * Whether a refused change is explained by the places as they were fetched again: bottles stand in the part that would
+ * go, and the screen names them. The refusal itself has nothing to add then, and must not come back once they moved.
+ */
+export const shownAsBottles = (
+  error: unknown,
+  patch: UpdateStorage,
+  unit: Pick<RackUnit, "rows" | "cols" | "bottles"> | undefined,
+): boolean =>
+  knownOf(error) === "stillBottlesPart" &&
+  unit !== undefined &&
+  wontFit(unit, { rows: patch.rows ?? unit.rows, cols: patch.cols ?? unit.cols }).length > 0;
 
 /** Whether the spot was taken by another bottle meanwhile (the server's 409 for a move). */
 export const spotTakenMeanwhile = (error: unknown): boolean => knownOf(error) === "spotTaken";
