@@ -1,0 +1,140 @@
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { AccessibilityInfo, Animated, Pressable, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Icon } from "./icon";
+import { useDurations, useReducedMotion } from "./motion";
+import { BannerRun, type BannerHost, type Said } from "./said";
+import { useScreenReader } from "./screen-reader";
+import { Text } from "./text";
+import { makeStyles } from "./theme";
+import { radii, space, spacing } from "./tokens";
+
+/** VoiceOver is told once the sheet that caused the outcome has finished closing, so its own words do not drown it. */
+const ANNOUNCE_AFTER_MS = 600;
+
+/**
+ * "Saved", as a small banner floating at the foot of the page, as the web's toast does, instead of a block in it: a
+ * check and the words on the raised surface, rising into view and sinking again after a few seconds, or at a tap
+ * (under Reduce Motion it appears and goes without moving). Only a real save: a failure, "nothing has changed", or
+ * anything with a button (Undo) stays a Notice in the page (`said.ts`). VoiceOver hears the words once the sheet has
+ * closed, and with VoiceOver on the banner stays until it is tapped or replaced. The pages that use it are pushed
+ * over the tabs, so it floats just above the home indicator.
+ */
+export function SavedBanner({ said, onGone }: { said: Said | null; onGone: () => void }) {
+  const styles = useStyles();
+  const insets = useSafeAreaInsets();
+  const reduced = useReducedMotion();
+  const durations = useDurations();
+  const screenReader = useScreenReader();
+  // The fade and the timer, made once; they get the newest duration and onGone after each render.
+  const [host] = useState(() => new AnimatedHost());
+  const [run] = useState(() => new BannerRun(host));
+  useLayoutEffect(() => {
+    host.update(durations.base, onGone);
+  }, [host, durations.base, onGone]);
+
+  const reader = useRef(screenReader);
+  useEffect(() => {
+    reader.current = screenReader;
+    // VoiceOver came on while a banner is up: it stays now.
+    if (screenReader) run.keep();
+  }, [screenReader, run]);
+
+  useEffect(() => {
+    if (!said) return;
+    run.show(said, reader.current);
+    const told = setTimeout(
+      () => AccessibilityInfo.announceForAccessibilityWithOptions(said.text, { queue: true }),
+      ANNOUNCE_AFTER_MS,
+    );
+    return () => {
+      clearTimeout(told);
+      run.cancel();
+    };
+  }, [said, run]);
+
+  if (!said) return null;
+  const { shown } = host;
+  const slide = reduced
+    ? []
+    : [{ translateY: shown.interpolate({ inputRange: [0, 1], outputRange: [12, 0] }) }];
+  return (
+    <View pointerEvents="box-none" style={[styles.place, { bottom: insets.bottom + space.lg }]}>
+      <Animated.View style={{ opacity: shown, transform: slide }}>
+        <Pressable accessibilityRole="text" onPress={() => run.hide()} style={styles.banner}>
+          <Icon color="readyInk" name="checkmark.circle.fill" size={18} weight="medium" />
+          <Text style={styles.words} variant="small" weight="medium">
+            {said.text}
+          </Text>
+        </Pressable>
+      </Animated.View>
+    </View>
+  );
+}
+
+/** The banner's fade on the native driver, and its timer: what BannerRun asks of the outside world. */
+class AnimatedHost implements BannerHost {
+  readonly shown = new Animated.Value(0);
+  private duration = 0;
+  private onGone: () => void = () => undefined;
+
+  update(duration: number, onGone: () => void) {
+    this.duration = duration;
+    this.onGone = onGone;
+  }
+
+  fadeIn() {
+    Animated.timing(this.shown, {
+      toValue: 1,
+      duration: this.duration,
+      useNativeDriver: true,
+    }).start();
+  }
+
+  fadeOut(done: (finished: boolean) => void) {
+    Animated.timing(this.shown, {
+      toValue: 0,
+      duration: this.duration,
+      useNativeDriver: true,
+    }).start(({ finished }) => done(finished));
+  }
+
+  stop() {
+    this.shown.stopAnimation();
+    this.shown.setValue(0);
+  }
+
+  setTimer(run: () => void, ms: number) {
+    return setTimeout(run, ms);
+  }
+
+  clearTimer(timer: unknown) {
+    clearTimeout(timer as ReturnType<typeof setTimeout>);
+  }
+
+  gone() {
+    this.onGone();
+  }
+}
+
+const useStyles = makeStyles(({ colors }) => ({
+  place: {
+    position: "absolute",
+    left: spacing.gutter,
+    right: spacing.gutter,
+    alignItems: "center",
+  },
+  banner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.sm,
+    paddingHorizontal: space.lg,
+    paddingVertical: space.sm + space.xxs,
+    borderRadius: radii.pill,
+    backgroundColor: colors.raised,
+    borderWidth: 1,
+    borderColor: colors.hairline,
+    boxShadow: "0 6px 18px rgba(0, 0, 0, 0.12)",
+  },
+  words: { flexShrink: 1, color: colors.ink },
+}));

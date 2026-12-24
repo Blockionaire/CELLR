@@ -163,6 +163,7 @@ export function YearField({
   tag,
   error,
   disabled = false,
+  autoFocus = false,
 }: {
   year: string;
   nv: boolean;
@@ -172,6 +173,8 @@ export function YearField({
   tag?: ReactNode;
   error?: string | null;
   disabled?: boolean;
+  /** Opened for this field: the keyboard comes up on it. */
+  autoFocus?: boolean;
 }) {
   const styles = useStyles();
   return (
@@ -180,6 +183,7 @@ export function YearField({
         <Text weight="medium">{`${t("addBottle.yearLabel")}: ${t("addBottle.nv")}`}</Text>
       ) : (
         <TextField
+          autoFocus={autoFocus}
           disabled={disabled}
           error={error ?? null}
           inputMode="numeric"
@@ -213,12 +217,15 @@ export function NewWineFields({
   origins,
   t,
   disabled = false,
+  focus = null,
 }: {
   fields: DraftFields;
   onChange: (fields: DraftFields) => void;
   origins?: Record<WineField, FieldOrigin> | null;
   t: Translate;
   disabled?: boolean;
+  /** The field the keyboard comes up on (a scan opened at what could not be read). */
+  focus?: "producer" | "name" | null;
 }) {
   const styles = useStyles();
   const tag = (field: WineField) =>
@@ -229,6 +236,7 @@ export function NewWineFields({
       <TextField
         autoCapitalize="words"
         autoCorrect={false}
+        autoFocus={focus === "producer"}
         disabled={disabled}
         label={t("addBottle.producerLabel")}
         maxLength={120}
@@ -240,6 +248,7 @@ export function NewWineFields({
       <TextField
         autoCapitalize="words"
         autoCorrect={false}
+        autoFocus={focus === "name"}
         disabled={disabled}
         label={t("addBottle.nameLabel")}
         maxLength={160}

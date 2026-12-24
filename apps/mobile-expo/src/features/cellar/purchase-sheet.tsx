@@ -32,7 +32,8 @@ export function PurchaseSheet({
   currency: string;
   writes: CellarWrites;
   onClose: () => void;
-  onSaved: (message: string) => void;
+  /** A real save, or "note" for an outcome that changed nothing (a Notice in the page, not the banner). */
+  onSaved: (message: string, kind?: "note") => void;
 }) {
   const t = useTranslations("editWine");
   const tAdd = useTranslations("addBottle");
@@ -65,7 +66,7 @@ export function PurchaseSheet({
       return;
     }
     if (changes === null) {
-      onSaved(tCellar("edit.nothing"));
+      onSaved(tCellar("edit.nothing"), "note");
       return;
     }
     const parsed = UpdatePurchaseSchema.safeParse(changes);

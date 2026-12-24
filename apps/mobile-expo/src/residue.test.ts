@@ -2260,7 +2260,7 @@ describe("bringing the old Wijnkelder app's cellar over", () => {
     await app.session.adopt(tokens(1));
     await app.openCellar("user-a");
     const backup = oldBackup();
-    const clock = { now: Date.now() };
+    const clock = { waited: 0 };
     const generation = app.api.generation();
     const options = { generation, household: w.a.id };
     const flow = createImportFlow({
@@ -2285,7 +2285,7 @@ describe("bringing the old Wijnkelder app's cellar over", () => {
       current: () => app.api.generation() === generation,
       sameSession: () => app.api.generation() === generation,
       householdChanged: () => undefined,
-      now: () => clock.now,
+      clocks: { now: () => Date.now() + clock.waited, running: () => clock.waited },
     });
     flow.attach();
     await flow.choose();
@@ -2304,7 +2304,7 @@ describe("bringing the old Wijnkelder app's cellar over", () => {
     expect(flow.state().step).toBe("unsure");
     await flow.check();
     expect(flow.state()).toMatchObject({ step: "unsure", look: { kind: "almost" } });
-    clock.now += SETTLE_MS;
+    clock.waited += SETTLE_MS;
     await flow.check();
     expect(flow.state()).toEqual({ step: "done", outcome: null, bottles: 5 });
     expect(a.bottles).toHaveLength(6); // and the opened one

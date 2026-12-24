@@ -456,16 +456,58 @@ rule is plain TypeScript in `src/scan/batch.ts`, tested in `batch.test.ts`. The 
 - **The same wine twice.** A later photo of the same wine and vintage offers **Count with photo N**; the batch never
   counts by itself. A counted photo follows the other's wine and year (a correction there applies to both) and can be
   counted separately again; leaving the first out gives it back as its own row.
-- **One place for all**, or **Not placed yet**: the bottles take the place's next free spots, and when it is full the
-  rest stay without a place (the summary says how many). Fixed once adding began.
+- **Confirming.** A photo read with confidence is **Ready**; any other is **Needs checking**, and its card always
+  says what the label reads, and what one tap on **Confirm** accepts before the tap (`quickLookOf`): the best match
+  among the household's wines only when the label does not contradict it ("1 other wine could also be it"; a label
+  without a name of its own is named by its appellation, as the server's match names it); else the
+  label as read, as a new wine, with **Is it one of these?** as the second choice when the household has wines like
+  it. A new wine the person started typing is never replaced by a match. A label without a year offers **No vintage
+  (NV)** and **Enter the year** on the card; Confirm waits for one. A reading without a usable name is never accepted
+  that way: the card names what is missing and **Check** opens the review at that field. A counted photo is ready when
+  its first photo is (it shows no reading of its own); **Count separately** needs its own look. Over the list, the
+  counts of ready, needs checking, being read and added, and the one next step, naming the button that is there on
+  that photo's card. VoiceOver hears the next step, a confirmation (and which photo opens next), the pause, a full
+  batch, the camera's notices and the summary (once, at the end of each run), each once (iOS reads no live regions);
+  a confirmation is queued after the tap's own feedback; after a confirmation on a card
+  its focus goes to the next step. Only ready photos are added; the others stay in the list and the main button says
+  so.
+- **A place for every bottle** (`scan/batch-places.ts`, no AI). Each card shows where its bottles go: a proposal by
+  default (the place where the same wine already goes, else the first place with room for all its bottles, on its
+  next free spots in reading order; never a spot twice, never more than a place's free spots), or the person's
+  choice. **Change place** offers the proposal, no place, a place (its next free spot) or an exact free spot on the
+  map or list (the spots planned for the other photos read as taken, "Photo 2"). A spot that is taken, or a place
+  that is gone, is said on the card and holds that photo until another is chosen. **Put all in…** sets the same
+  choice for every bottle not added yet, as a shortcut. The plan is computed over `GET /racks` when adding, and is
+  what the screen shows: each photo is sent with its place and first spot (`slot`); photos with an exact spot go
+  first, and so is a photo that may have been added on its spot; after each add with a place the places are read
+  again and the rest is planned over them (a bottle the server put on a spot planned for a later photo moves that
+  photo on). The free counts and spot pickers, the summary's included, leave out the spots planned for other photos;
+  an added bottle moved off its spot since frees that spot. A spot taken meanwhile (409, the server's own "spot taken"
+  message, which it gives only for a key it did not know) adds nothing and undoes the key: the next free spot of the
+  same place is proposed and the next tap sends the same key; a photo that may have been added is then no longer
+  frozen. Every other refusal of such a photo (401, 403, 404, 408, other 409s, 413, 422, 429 can come before the
+  server looks the key up) keeps it as **May have been added**: the reason and the unsure wording, no **Leave out**,
+  its wine and place unchanged, and **Look in my cellar**. A passing refusal (401, 403, 408, 413, 429) leaves it
+  ready for **Try again** with the same body and key. A refusal a retry would only meet again (404, 422, a 409 but
+  "spot taken", such as "added, and no longer in the cellar") says that the server answered but whether it was added
+  cannot be told; the photo is no longer counted as ready, and after a look in the cellar **Put this photo aside**
+  (asked first) sets that photo alone aside: not added from this batch, and counted as put aside in the summary.
 - **Saving once.** **Add N bottles** adds each photo as one `POST /bottles` with its own idempotency key, made with the
   photo and never changed (the same uuid as its `sessionItem`), its photo (`imageId`), count, price and date. A new
   wine is created once and reused by the photos counted with it. The result is per photo: **Added**, **Not added**
   (the server refused it: nothing was added; it can be corrected and tried again) or **May have been added** (no
-  answer: frozen, and **Try again** sends the same key, so it cannot add twice). A photo not read, without a wine or
-  without a decided vintage is not added and stays in the list. A missing year is never guessed.
-- **The summary** says what was added, placed and left without a place, what may have been added and what was not;
-  **Open cellar** and **End batch** end the batch and send the server its counts (`POST …/complete`, counts only, best
+  answer: frozen, and **Try again** sends the same key, so it cannot add twice). A new wine made on a try that did not
+  add is that photo's wine from then on: its wine can no longer be changed, so a second try never makes a second
+  wine. The wine sent is always the one chosen now (`effective`), for a photo counted with another too, never an id
+  kept from an earlier try. An answer to a key the server knew shows what it added the first time (`replayedDifferent`, as the single
+  scan says it), on the card and in the summary. What the button counted is what is added: the photos are fixed at
+  the press, no wine, place, count or confirmation changes while it adds, and a photo that becomes ready meanwhile
+  waits for the next press. A photo not read, without a wine or without a decided vintage is not added and stays in
+  the list. A missing year is never guessed.
+- **The summary** says what was added, placed and left without a place, what may have been added and what was not.
+  Every added bottle without a spot (the place filled meanwhile, or no place chosen) is named, "Photo 2 · Producer ·
+  Wine", with **Choose a place**: a free spot puts it there (`PATCH /bottles/:id`, `moveBottleTo`, with the batch's
+  household); a failure says why and can be tried again. **Open cellar** and **End batch** end the batch and send the server its counts (`POST …/complete`, counts only, best
   effort).
 - **Whose batch.** One person and one household: a switch of either, a sign-out, a session that ends or a refusal of
   the person drops it with its photo files (`scan/scope.ts`, the wipe list, `auth/person-recovery.ts`), also while a
@@ -682,7 +724,7 @@ the domain's own parser, on the web's route (`POST /api/v1/import/wijnkelder`).
   module. iOS gives the app a copy: it is moved to `<caches>/BackupImport`, a folder every wipe and every start empties,
   read, and deleted at once, whatever comes of it. It is read a megabyte at a time and the label photos, most of its
   size, are left out while they pass (`features/import/read.ts`), so no more than the backup without its photos is ever
-  in memory. A file above 150 MB is not read; a slimmed backup above 3.5 MB (bytes, not characters; the web's limit too)
+  in memory; after each megabyte the screen gets its turn. A file above 150 MB is not read; a slimmed backup above 3.5 MB (bytes, not characters; the web's limit too)
   is not sent. That a backup is being read is kept in the same Keychain item as below: when iOS ended the app meanwhile,
   the next visit says so. A picker that fails says so; only closing it is silent. **Not proven**: the time and memory
   a large file takes on a real iPhone.
@@ -704,14 +746,19 @@ the domain's own parser, on the web's route (`POST /api/v1/import/wijnkelder`).
   once and never resends (only a refused token is renewed and the request sent again, as everywhere); compares the
   backup with `GET /cellar` before the review and again right before the send, with `GET /me` before and after each
   look, so that it is never another household's cellar; and remembers in a Keychain item
-  (`cellr.imports.<environment>`: person, household, a fingerprint, when it was sent, until when the server may be busy
-  with it, whether an answer came) which files this phone sent. Anything found has to be ticked first.
+  (`cellr.imports.<environment>`: person, household, a fingerprint, when it was sent, for how long the server may be
+  busy with it, whether an answer came) which files this phone sent. Anything found has to be ticked first.
 - **A lost answer, without 0091,** leads to a step without a second try: "Look in my cellar". It concludes nothing while the
   server may still be working on it: until 75 s after the phone gave up (not after it began: a wait for a token, a
   renewal and the upload come first), as the route may run for 60. The server can still take everything back until
-  then, so all bottles there is "look again in a minute". After it: all there is done; a part, or opened bottles that
+  then, so all bottles there is "look again in two minutes". After it: all there is done; a part, or opened bottles that
   stand in the cellar as full, is said so and never offered again; only empty new places is said so and has to be ticked;
-  nothing at all may be tried again. An import may take 65 seconds here.
+  nothing at all may be tried again. An import may take 65 seconds here. A lost answer is also every answer that is not
+  in our server's own words: the hosting platform cuts a function off with a 504 in our own error shape, and the client
+  makes INTERNAL, "may have happened", of anything that is not (`ownErrorOf` in the domain; so for every write). The
+  time is counted on a clock that cannot be set (`features/import/marks.ts`): the phone's own is only used for a mark of
+  an earlier launch, and when it stands before the mark the whole time is waited again. Set ahead between two launches
+  it ends that wait early; the question before a second send stays.
 - **It belongs to one person and household**: a switch or sign-out starts the screen again, the household is named in the
   request (R-NAT-7), and what comes back for the one before is dropped.
 
@@ -1412,7 +1459,9 @@ Not done yet. With a test household and an invented backup, never someone's real
    screen (`mobile.import.step*`) where they differ.
 2. Profile → Your data → "Bring your cellar over". The picker shows the file; closing it changes nothing.
 3. Choose a photo saved as a file, a text file, another `.json`: each says what is wrong.
-4. Choose the backup, then one with many label photos (tens of megabytes): it is read without the app closing.
+4. Choose the backup, then one with label photos near the limit (140 to 150 MB): it is read without the app closing,
+   the spinner keeps turning and **Back** answers meanwhile. Note how long it takes. One above 150 MB says that it is
+   too large.
 5. The review matches the old app's numbers. Change the score scale. Confirm: the cellar, places and History are filled.
 6. The same file again: it says so and asks for the tick.
 7. Airplane mode right after the confirm: "We didn't hear back"; "Look in my cellar" tells what happened.
@@ -1467,8 +1516,16 @@ year. Do it once in English and once in Dutch, and once with VoiceOver on.
 4. **Correct and count.** On the second photo of the same wine, **Count with photo 1**: photo 1 shows 2 bottles.
    **Check and correct** on the label without a year: give one, or NV. On the wine it does not know: check the fields.
    On photo 1, set 3 bottles and a price. **Leave out** the photo that is not a label.
-5. **Place.** Choose the place. **Add 5 bottles** (3 + 1 + 1). Each row shows **Added**; the summary says 5 bottles of
-   3 wines, how many were placed and how many have no place yet. **Open cellar**: they are there, once.
+5. **Confirm and place.** The list says how many are ready and which photo needs a look next; the main button counts
+   only ready bottles. **Check**, then **Confirm** each photo that needs a look: the next one opens. Each card shows a
+   proposed place and spot, never one spot twice; photos of the same wine are proposed side by side. On one photo,
+   **Change place** → tap a free spot; on another, **No place**. Try **Put all in…** and set it back. **Add 5
+   bottles** (3 + 1 + 1). Each row shows **Added**; the summary says 5 bottles of 3 wines, how many were placed and
+   names the bottle without a place: **Choose a place**, tap a spot: "Placed". **Open cellar**: they are there, once,
+   on the spots shown.
+   - **The owner's case** (24 December): a place with exactly 2 free spots, and 3 bottles scanned. The third card
+     says the place is full for one bottle. Add all: the summary names that bottle with **Choose a place**; free a
+     spot from the web, open the picker again, and place it.
 6. **Lost answers** (development build; the switch **Drop the next write's answer** is in the single scanner and
    holds for the next write of any screen). In a new batch, add photo A and wait for "Found" (that also started the
    batch). Close, open Scan, arm the switch, **Go on with your batch**, add photo B: "Answer not received", then its

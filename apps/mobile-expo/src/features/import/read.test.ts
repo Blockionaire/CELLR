@@ -21,6 +21,7 @@ function file(bytes: Uint8Array, most = Infinity) {
 const read = async (text: string, piece?: number) => {
   const answer = await readWithoutPhotos(file(bytesOf(text)).source, {
     maxFile: 1e9,
+    pause: async () => undefined, // thousands of pieces here
     ...(piece ? { piece } : {}),
   });
   if (!answer.ok) throw new Error("too big");
@@ -89,6 +90,23 @@ describe("a backup read without its photos", () => {
     });
     expect(kept.seen.closed).toBe(true);
     expect(kept.seen.read).toBeLessThan(1_000);
+  });
+
+  it("gives the screen its turn after every piece, before the next one is read", async () => {
+    const { source, seen } = file(bytesOf(JSON.stringify({ note: "x".repeat(989) })));
+    const turns: number[] = [];
+    await readWithoutPhotos(source, {
+      maxFile: 1e9,
+      piece: 250,
+      pause: async () => void turns.push(seen.read),
+    });
+    expect(turns).toEqual([250, 500, 750, 1_000]);
+
+    let others = 0;
+    const timer = setInterval(() => (others += 1), 0);
+    await readWithoutPhotos(file(bytesOf(" ".repeat(50))).source, { maxFile: 1e9, piece: 1 });
+    clearInterval(timer);
+    expect(others).toBeGreaterThan(1); // without a pause of its own too
   });
 
   it("a file that stops answering halfway is closed too", async () => {
