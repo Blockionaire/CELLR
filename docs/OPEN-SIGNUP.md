@@ -36,9 +36,9 @@ All of this can be done, and checked, while CELLR is still invite-only.
       Supabase Auth itself (gap 1): with it on, Supabase sends no code without a solved check, whoever asks. Supabase
       Auth supports [Cloudflare Turnstile and hCaptcha](https://supabase.com/docs/guides/auth/auth-captcha), and both
       have a free variant ([Turnstile's](https://developers.cloudflare.com/turnstile/plans/)). It is **not built**: size
-      **M**, about three to five days with testing. Section 6 compares the two and gives the advice. The iPhone app has to know it **before** it is
-      switched on: a version without it can then no longer ask for a code. So it belongs in the version that goes to
-      the App Store first. Opening without it is possible; it means accepting gap 1.
+      **M**, about three to five days with testing. Section 6 compares the two and gives the advice. The iPhone app
+      has to know it **before** it is switched on: a version without it can then no longer ask for a code. So it
+      belongs in the version that goes to the App Store first. Opening without it is possible; it means accepting gap 1.
 - [ ] **Supabase → Authentication → Rate Limits.** _Emails per hour_ is the one limit that holds whoever asks, so it is
       the brake on abuse as well as on growth: set it to what the e-mail plan can carry in an hour, not higher (SETUP
       suggested 30, enough for a few friends). **Leave the limits per IP address as they are.** Everybody on the web
@@ -247,19 +247,14 @@ setting a PIN goes through our server on both, and needs the check too. Cloudfla
 If version 1 goes out **without** it, switching on later stops everybody who has not updated from getting a code. They would
 see a general error, because the app cannot tell them to update. Only their PIN and open sessions would go on working.
 
-**The privacy text it asks for** (the owner approves it; `docs/TOOLS.md` gets the service too):
+**The privacy text it asks for** (in both languages when it is built; the owner approves it, and
+`docs/TOOLS.md` gets the service too):
 
 > When you ask for a sign-in code, Cloudflare Turnstile checks that you are a person and not a script. For that, Cloudflare
 > (an American company) receives your internet address and technical details of your browser or phone, not your e-mail
 > address or anything in your cellar. It does this for us, and also uses these details to improve its detection of
 > scripts. The basis is our legitimate interest in keeping CELLR safe and working. More: Cloudflare's Turnstile privacy
 > addendum.
-
-> Als je een inlogcode aanvraagt, controleert Cloudflare Turnstile of je een mens bent en geen script. Daarvoor krijgt
-> Cloudflare (een Amerikaans bedrijf) je internetadres en technische gegevens van je browser of telefoon, niet je
-> e-mailadres of iets uit je kelder. Dat doet het voor ons, en het gebruikt die gegevens ook om scripts beter te
-> herkennen. De grondslag is ons gerechtvaardigd belang om CELLR veilig en werkend te houden. Meer: het
-> privacy-addendum van Cloudflare Turnstile.
 
 **Not certain.** Whether Dutch law wants consent for what the check reads from a device: Cloudflare calls it strictly
 necessary, and a lawyer has not looked at it. Which App Privacy type covers it. And whether point 3 holds on the hosted

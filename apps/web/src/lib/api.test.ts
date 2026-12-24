@@ -116,6 +116,18 @@ describe("api client", () => {
     expect(limitOf(await api.get("/x").catch((e: unknown) => e))).toBeNull();
     expect(limitOf(new Error("plain"))).toBeNull();
   });
+  it.each([404, 413, 429, 500, 502, 504])(
+    "the hosting platform's own %i has our shape, not our words: INTERNAL, and its sentence is not shown",
+    async (status) => {
+      respond(status, { error: { code: String(status), message: "A platform's sentence" } });
+      const error = await api.post("/x", {}).catch((e: unknown) => e);
+      expect(error).toMatchObject({
+        code: "INTERNAL",
+        serverMessage: null,
+        retryable: status >= 500,
+      });
+    },
+  );
   it("copes with a non-JSON error body", async () => {
     vi.stubGlobal(
       "fetch",
