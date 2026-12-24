@@ -41,7 +41,7 @@ function ReportAction({ target, className }: ReportButtonProps) {
         title={t("hint")}
         disabled={sent}
         onClick={() => {
-          // what went wrong the last time is not shown again; a report still on its way is
+          // what went wrong the last time is not shown again
           if (send.isError) send.reset();
           setOpen(true);
         }}
@@ -63,7 +63,9 @@ function ReportAction({ target, className }: ReportButtonProps) {
   );
 }
 
-/** The question, and then what came of it. Drawn from its props only, so every state can be drawn in a test. */
+/**
+ * The question, and then what came of it. It stays open while the report is on its way, so that a failure is always
+ * seen. Drawn from its props only, so every state can be drawn in a test. */
 export function ReportSheet({
   kind,
   sent,
@@ -95,7 +97,13 @@ export function ReportSheet({
       </Sheet>
     );
   return (
-    <Sheet open onClose={onClose} title={t(`confirmTitle.${kind}`)} description={t("confirmBody")}>
+    <Sheet
+      open
+      onClose={onClose}
+      title={t(`confirmTitle.${kind}`)}
+      description={t("confirmBody")}
+      locked={sending}
+    >
       {error && (
         <div role="alert" className="mb-4 rounded-[16px] bg-raised p-3 text-small text-ink">
           <p className="font-medium">{t("failedTitle")}</p>
@@ -111,7 +119,7 @@ export function ReportSheet({
         <Button block loading={sending} onClick={onSend} data-testid="report-send">
           {t("send")}
         </Button>
-        <Button block variant="ghost" onClick={onClose}>
+        <Button block variant="ghost" disabled={sending} onClick={onClose}>
           {tc("cancel")}
         </Button>
       </div>

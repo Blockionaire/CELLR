@@ -103,6 +103,20 @@ describe("the question, and what came of it", () => {
     expect(sheet({ kind: "tasting" }, "nl")).toContain("Deze proefnotitie melden?");
   });
 
+  it("on its way: it cannot be closed or cancelled, so a failure is always seen", () => {
+    const disabled = (html: string) =>
+      [...html.matchAll(/<button[^>]*?\sdisabled=""[^>]*>/g)].map(([tag]) => tag);
+    const html = sheet({ sending: true });
+    expect(html.match(/<button/g)).toHaveLength(3); // close, send, cancel
+    expect(disabled(html)).toHaveLength(3);
+    expect(html).toMatch(
+      /<button[^>]*aria-label="Close"[^>]*disabled=""|<button[^>]*disabled=""[^>]*aria-label="Close"/,
+    );
+    // before, and after a failure, all three work
+    expect(disabled(sheet({}))).toHaveLength(0);
+    expect(disabled(sheet({ error: new ApiError("NETWORK", "", true) }))).toHaveLength(0);
+  });
+
   it("sent: says so, and what the person can do themselves", () => {
     const html = sheet({ sent: true });
     expect(html).toContain("Your report was received.");
