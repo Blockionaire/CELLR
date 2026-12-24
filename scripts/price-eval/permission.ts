@@ -1,8 +1,15 @@
+import path from "node:path";
 import { APPROVED_USD_MICRO } from "./ledger";
 import type { Phase } from "./versions";
 
 export type Permission =
   { ok: true; phase: Phase; maxMicro: number; key: string } | { ok: false; why: string };
+
+/** Whether this file lies in this folder. `path.relative` compares as the system does: on Windows without case. */
+export function isInside(folder: string, file: string): boolean {
+  const way = path.relative(path.resolve(folder), path.resolve(file));
+  return way !== ".." && !way.startsWith(`..${path.sep}`) && !path.isAbsolute(way);
+}
 
 /** Whether the paid step may start: the phase, the owner's yes, a ceiling and a key, each given on purpose. */
 export function permission(given: {
@@ -11,6 +18,8 @@ export function permission(given: {
   maxUsd: string | undefined;
   /** The key file lies inside this repository, which is public. */
   keyInRepository: boolean;
+  /** What the shell sets differently from the app's defaults (./settings.ts). */
+  shellDiffers: readonly string[];
   /** What the key file holds. Never shown. */
   key: string | null;
 }): Permission {
@@ -25,6 +34,10 @@ export function permission(given: {
     );
   const key = given.key?.trim();
   if (!key) return no("Name a file with the staging project's key: --key-file <file>.");
+  if (given.shellDiffers.length > 0)
+    return no(
+      `The shell's AI_ settings differ from the app's defaults (${given.shellDiffers.join(", ")}): unset them.`,
+    );
   if (given.keyInRepository) return no("Keep the key file outside this repository.");
   return { ok: true, phase: given.phase, maxMicro, key };
 }

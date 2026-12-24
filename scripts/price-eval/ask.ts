@@ -41,7 +41,8 @@ export function reservationFor(env: AiEnv, phase: Phase, w: EvalWine): number {
   });
 }
 
-export type Ended = "done" | "ceiling" | "over its reservation" | "failures";
+export type Ended =
+  "done" | "ceiling" | "over its reservation" | "failures" | "the first call failed";
 
 /**
  * These are the wine's result, like an answer: it is not asked a second time. A refused key, a busy provider or a lost
@@ -61,16 +62,20 @@ export async function ask(options: {
   say: (line: string) => void;
   /** What the last raw answer said (./trace.ts). */
   trace?: () => Trace | null;
+  /** The HTTP status of the last answer, null when none came. */
+  httpStatus?: () => number | null;
   now?: () => Date;
 }): Promise<Ended> {
   const { env, provider, phase, wines, ledger, has, save, say } = options;
-  const { now = () => new Date(), trace = () => null } = options;
+  const { now = () => new Date(), trace = () => null, httpStatus = () => null } = options;
   let failures = 0;
+  let calls = 0;
   for (const w of wines) {
     if (has(phase, w.id)) continue;
     const held = ledger.reserve(`${phase} ${w.id}`, reservationFor(env, phase, w));
     if (!held) return "ceiling";
     const result = await provider.generateObject(requestFor(phase, w));
+    calls += 1;
     const costMicro = costOf(result.usage).usdMicro;
     const within = held.settle(costMicro);
     failures = result.ok ? 0 : failures + 1;
@@ -99,6 +104,11 @@ export async function ask(options: {
       `${w.id}: ${failed === null ? "answered" : `failed (${failed})`} in ${seconds} s; $${(ledger.spent() / 1e6).toFixed(3)} so far`,
     );
     if (!within) return "over its reservation";
+    // a refused key or request looks like this, and the next call would only be refused as well
+    if (calls === 1 && !result.ok) {
+      say(`The first call failed: HTTP ${httpStatus() ?? "no answer"}. Nothing more is sent.`);
+      return "the first call failed";
+    }
     if (failures === FAILURES_IN_A_ROW) return "failures";
   }
   return "done";

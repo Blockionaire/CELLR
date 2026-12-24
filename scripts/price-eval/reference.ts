@@ -1,6 +1,6 @@
 import { WINES } from "./wines";
 
-/** A price a person looked up: on a shop's own page, for this wine and vintage in 75 cl, tax included. */
+/** A price to compare with: read on a shop's own page, for this wine and vintage in 75 cl. README.md says by whom. */
 export interface Reference {
   eur: number;
   /** The shop's page it was read on. */
@@ -10,7 +10,7 @@ export interface Reference {
 }
 
 /**
- * The prices looked up by hand (`eval/price/reference.json`), by wine id. One that does not say where and when it was
+ * The reference prices (`eval/price/reference.json`), by wine id. One that does not say where and when it was
  * read, or names no wine of the test, stops the report: a price from nowhere judges nothing.
  */
 export function readReference(json: unknown): Readonly<Record<string, Reference>> {

@@ -3,11 +3,19 @@
  *
  *   pnpm price:eval                                  what it would ask and cost; sends nothing
  *   pnpm price:eval replay                           saved answers through the checks, and PASS or FAIL; sends nothing
- *   pnpm price:eval ask --phase new|old --owner-approved --max-usd 2 --key-file <file>       PAID
+ *   pnpm price:eval ask --phase new|old --owner-approved --max-usd 1.9 --key-file <file>       PAID
  *
  * The paid step talks to OpenAI and to nothing else: no database, no Vercel, no server of CELLR's.
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { createEvaluationOpenAiProvider } from "@/server/ai/evaluation";
@@ -15,9 +23,10 @@ import { getAiEnv } from "@/server/env";
 import { ask, reservationFor, type Saved } from "./ask";
 import { APPROVED_USD_MICRO, openLedger } from "./ledger";
 import { takeLock } from "./lock";
-import { permission } from "./permission";
+import { isInside, permission } from "./permission";
 import { readReference } from "./reference";
 import { compare, report, verdict } from "./report";
+import { APP_DEFAULTS as env, shellDiffers } from "./settings";
 import { tracing } from "./trace";
 import type { Phase } from "./versions";
 import { IN_ORDER } from "./wines";
@@ -26,10 +35,10 @@ import { IN_ORDER } from "./wines";
 const DATA = path.resolve(import.meta.dirname, "../../eval/price");
 const ANSWERS = path.join(DATA, "answers");
 const LEDGER = path.join(DATA, "ledger.jsonl");
-/** What a person looked up, kept here (./reference.ts). */
+/** The reference prices, kept here (./reference.ts). */
 const PRICES = path.join(DATA, "reference.json");
 const LOCK = path.join(DATA, "running.lock");
-/** The addresses a person found to be about another wine, as a JSON list; `[]` when they looked and found none. */
+/** The addresses found to be about another wine or vintage, as a JSON list; `[]` when someone looked and found none. */
 const WRONG_PAGES = path.join(DATA, "wrong-pages.json");
 
 const fileOf = (phase: Phase, id: string) => path.join(ANSWERS, `${phase}--${id}.json`);
@@ -49,8 +58,6 @@ const { values: args, positionals } = parseArgs({
   },
   allowPositionals: true,
 });
-// The shell's own key is never used: only the one in the file that is named on purpose.
-const env = { ...getAiEnv(), apiKey: null };
 const command = positionals[0] ?? "plan";
 
 if (command === "plan") {
@@ -71,7 +78,14 @@ if (command === "plan") {
   const wrong = byHand(WRONG_PAGES) as string[] | null;
   const [old, fresh] = [savedOf("old"), savedOf("new")];
   const text = [
-    verdict(fresh, prices, wrong),
+    verdict(
+      fresh,
+      prices,
+      wrong,
+      existsSync(PRICES)
+        ? createHash("sha256").update(readFileSync(PRICES)).digest("hex")
+        : undefined,
+    ),
     report("New prompt, new check: every wine", fresh, "new", prices),
     report("To compare: old prompt, old check", old, "old", prices),
     report("To compare: old prompt, new check", old, "new", prices),
@@ -84,9 +98,11 @@ if (command === "plan") {
     phase: args.phase,
     ownerApproved: args["owner-approved"],
     maxUsd: args["max-usd"],
-    keyInRepository: path
-      .resolve(args["key-file"] ?? ".")
-      .startsWith(path.resolve(import.meta.dirname, "../..") + path.sep),
+    shellDiffers: shellDiffers(getAiEnv()),
+    keyInRepository:
+      args["key-file"] !== undefined &&
+      isInside(path.resolve(import.meta.dirname, "../.."), realpathSync(args["key-file"])),
+    // the shell's own key is never used: only the one in the file that is named on purpose
     key: args["key-file"] ? readFileSync(args["key-file"], "utf8") : null,
   });
   if (!allowed.ok) {
@@ -109,6 +125,7 @@ if (command === "plan") {
       env,
       provider: createEvaluationOpenAiProvider({ ...env, apiKey: allowed.key }, traced.fetcher),
       trace: traced.last,
+      httpStatus: traced.status,
       phase: allowed.phase,
       wines: IN_ORDER,
       ledger,

@@ -14,7 +14,7 @@ const share = (part: number, whole: number) =>
   whole === 0 ? "none asked" : `${part} of ${whole} (${Math.round((100 * part) / whole)}%)`;
 
 type Prices = Readonly<Record<string, Reference>>;
-/** Of the wines with a price of their own and one looked up by hand: how many are within 25% of it. */
+/** Of the wines with a price of their own and a reference price: how many are within 25% of it. */
 function accuracy(rows: ReadonlyArray<{ id: string; j: Judged }>, prices: Prices) {
   const compared = rows.filter((r) => r.j.kind === "value" && prices[r.id]);
   const near = compared.filter((r) => {
@@ -29,13 +29,15 @@ export const PASS_MARK = { seen: 0.75, near: 0.8, references: 10 } as const;
 
 /**
  * PASS or FAIL for the new prompt, over ALL wines: one whose call failed or that was never asked counts as nothing found.
- * Whether a page is about another wine only a person can see (`wrongPages`; null: nobody looked yet), and with too few
- * prices looked up by hand how right they are is not judged.
+ * Whether a page is about another wine or vintage shows only on the page itself (`wrongPages`; null: nobody looked yet), and
+ * with too few reference prices how right they are is not judged.
  */
 export function verdict(
   fresh: readonly Saved[],
   prices: Prices,
   wrongPages: readonly string[] | null,
+  /** The SHA-256 of the reference file, to see that it is the one the README names. */
+  referenceHash = "no file",
 ): string {
   const rows = WINES.map((w) => {
     const s = fresh.find((f) => f.id === w.id);
@@ -66,8 +68,9 @@ export function verdict(
     "",
     `- #352 alone, a price for the vintage itself: ${share(own.length, rows.length)}, needs ${100 * PASS_MARK.seen}%: ${seen(own.length)}`,
     `- with #353 too, that or labelled other vintages: ${share(any.length, rows.length)}, needs ${100 * PASS_MARK.seen}%: ${seen(any.length)}`,
-    `- within 25% of the price looked up by hand: ${near} of ${compared}, needs ${100 * PASS_MARK.near}% of at least ${PASS_MARK.references}: ${right}`,
-    `- no page is about another wine: #352 alone ${wrong(own)}, with #353 ${wrong(any)}`,
+    `- within 25% of the reference price: ${near} of ${compared}, needs ${100 * PASS_MARK.near}% of at least ${PASS_MARK.references}: ${right}`,
+    `- no page is about another wine or vintage: #352 alone ${wrong(own)}, with #353 ${wrong(any)}`,
+    `- the ${Object.keys(prices).length} reference prices were read on shops' own pages before the test, by an AI agent with web search and page fetches: not by a person in a browser, and not by the service under test (SHA-256 ${referenceHash})`,
     `- of the prices, ${unsure} without a stated bottle size: shown with a warning, in no total`,
     "",
     `**#352 alone: ${all([seen(own.length), right, wrong(own)])}**`,
@@ -108,7 +111,7 @@ export function report(
           `- with #352 alone the person sees a price: ${share(own.length, rows.length)}`,
           `- with #353 too, a price or labelled other vintages: ${share(any.length, rows.length)}`,
         ]),
-    `- within 25% of the price looked up by hand: ${near} of ${compared}`,
+    `- within 25% of the reference price: ${near} of ${compared}`,
     "",
     "| Wine | Group | Result | Low | High | Why not | Web calls | Pages |",
     "| --- | --- | --- | --- | --- | --- | --- | --- |",

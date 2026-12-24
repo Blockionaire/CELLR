@@ -1,15 +1,17 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { VALUATION_LIMITS } from "@/server/ai/prompts/valuation";
 import type { AiResult, AiUsage, LlmProvider } from "@/server/ai/types";
+import { getAiEnv } from "@/server/env";
 import { ask, reservationFor, type Saved } from "./ask";
 import { APPROVED_USD_MICRO, openLedger } from "./ledger";
 import { takeLock } from "./lock";
-import { permission } from "./permission";
+import { isInside, permission } from "./permission";
 import { readReference } from "./reference";
 import { compare, report, verdict } from "./report";
+import { APP_DEFAULTS, shellDiffers } from "./settings";
 import { tracing } from "./trace";
 import { judgeNew, judgeOld, requestFor } from "./versions";
 import { IN_ORDER, WINES } from "./wines";
@@ -53,11 +55,15 @@ beforeEach(() => void (dir = mkdtempSync(path.join(tmpdir(), "price-eval-"))));
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 const file = () => path.join(dir, "ledger.jsonl");
 
-async function run(answer: AiResult<unknown>, options: { max?: number; saved?: Saved[] } = {}) {
+async function run(
+  answer: AiResult<unknown>,
+  options: { max?: number; saved?: Saved[]; first?: AiResult<unknown> } = {},
+) {
   const saved = options.saved ?? [];
+  const said: string[] = [];
   let sent = 0;
   const provider = {
-    generateObject: async () => ((sent += 1), answer),
+    generateObject: async () => ((sent += 1), (sent === 1 && options.first) || answer),
   } as unknown as LlmProvider;
   const ledger = openLedger(file(), options.max ?? APPROVED_USD_MICRO);
   const ended = await ask({
@@ -68,9 +74,10 @@ async function run(answer: AiResult<unknown>, options: { max?: number; saved?: S
     ledger,
     has: (phase, id) => saved.some((s) => s.phase === phase && s.id === id),
     save: (s) => void saved.push(s),
-    say: () => {},
+    say: (line) => void said.push(line),
+    httpStatus: () => 401,
   });
-  return { ended, sent, saved, spent: ledger.spent() };
+  return { ended, sent, saved, said, spent: ledger.spent() };
 }
 
 describe("nothing is sent without the owner", () => {
@@ -80,6 +87,7 @@ describe("nothing is sent without the owner", () => {
     maxUsd: "2",
     key: "k\n",
     keyInRepository: false,
+    shellDiffers: [],
   };
   it("needs the phase, the yes, a ceiling of at most $2 and a key", () => {
     expect(permission(good)).toEqual({ ok: true, phase: "old", maxMicro: 2_000_000, key: "k" });
@@ -93,8 +101,35 @@ describe("nothing is sent without the owner", () => {
       { key: null },
       { key: " \n" },
       { keyInRepository: true },
+      { shellDiffers: ["baseUrl"] },
     ])
       expect(permission({ ...good, ...bad }).ok).toBe(false);
+  });
+
+  it("another address, model or effort in the shell is refused; the test's own are the app's defaults", () => {
+    const names = ["BASE_URL", "MODEL_CHAT", "MODEL_VISION", "MODEL_ADVICE", "REASONING_EFFORT"];
+    try {
+      for (const name of names) vi.stubEnv(`AI_${name}`, "");
+      vi.stubEnv("OPENAI_API_KEY", "the-shells-own");
+      expect({ ...getAiEnv(), apiKey: null }).toEqual(APP_DEFAULTS);
+      expect(shellDiffers(getAiEnv())).toEqual([]);
+      vi.stubEnv("AI_BASE_URL", "https://elsewhere.example/v1");
+      vi.stubEnv("AI_REASONING_EFFORT", "low");
+      expect(shellDiffers(getAiEnv())).toEqual(["baseUrl", "reasoningEffort"]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("knows a file inside the repository, on Windows in any case", () => {
+    const root = path.resolve("some", "Repo");
+    expect(isInside(root, path.join(root, "a", "key.txt"))).toBe(true);
+    expect(isInside(root, path.join(root, "..key"))).toBe(true);
+    for (const outside of ["key.txt", "Repo-2/key.txt"])
+      expect(isInside(root, path.resolve("some", outside))).toBe(false);
+    expect(isInside(root, path.join(root.toUpperCase(), "key.txt"))).toBe(
+      process.platform === "win32",
+    );
   });
 });
 
@@ -105,7 +140,7 @@ describe("the $2.00", () => {
     const second = await run(answered, { saved: first.saved });
     expect(second).toMatchObject({ ended: "done", sent: 0, spent: first.spent });
     expect(() => openLedger(file(), APPROVED_USD_MICRO + 1)).toThrow();
-  });
+  }, 30_000); // it writes some hundred lines to the disk, one by one
 
   it("stops before the call that might not fit", async () => {
     const one = reservationFor(env, "old", WINES[0]!);
@@ -115,12 +150,23 @@ describe("the $2.00", () => {
     expect(r.spent).toBeLessThanOrEqual(2 * one);
   });
 
+  it("stops after one failure when it is the first call, and says the HTTP status", async () => {
+    const r = await run({ ok: false, kind: "unavailable", usage: usage({ reported: false }) });
+    expect(r).toMatchObject({ ended: "the first call failed", sent: 1, saved: [] });
+    expect(r.said.at(-1)).toContain("HTTP 401");
+    expect(r.spent).toBe(reservationFor(env, "old", WINES[0]!));
+  });
+
   it("counts a call whose cost is unknown in full, and stops after three failures in a row", async () => {
-    const r = await run({ ok: false, kind: "timeout", usage: usage({ reported: false }) });
-    expect(r).toMatchObject({ ended: "failures", sent: 3 });
+    const lost = usage({ reported: false });
+    const r = await run(
+      { ok: false, kind: "timeout", usage: lost },
+      { first: { ...answered, usage: lost } as AiResult<unknown> },
+    );
+    expect(r).toMatchObject({ ended: "failures", sent: 4 });
     // a time-out gave the person nothing: it is kept as that, and not paid for again
-    expect(r.saved.map((s) => s.failed)).toEqual(["timeout", "timeout", "timeout"]);
-    const held = WINES.slice(0, 3).reduce((sum, w) => sum + reservationFor(env, "old", w), 0);
+    expect(r.saved.map((s) => s.failed)).toEqual([null, "timeout", "timeout", "timeout"]);
+    const held = WINES.slice(0, 4).reduce((sum, w) => sum + reservationFor(env, "old", w), 0);
     expect(r.spent).toBe(held);
   });
 
@@ -224,16 +270,17 @@ describe("the wines and the checks", () => {
     });
     expect(text).toContain("with #352 alone the person sees a price: 28 of 30 (93%)");
     expect(text).toContain("with #353 too, a price or labelled other vintages: 29 of 30 (97%)");
-    expect(text).toContain("by hand: 1 of 2");
+    expect(text).toContain("reference price: 1 of 2");
 
     const ten = (eur: number, count = 10) =>
       Object.fromEntries(WINES.slice(10, 10 + count).map((w) => [w.id, byHand(eur)]));
     const good = verdict(saved, ten(11), []);
     expect(good).toContain("**#352 alone: PASS**");
+    expect(good).toContain("by an AI agent with web search and page fetches: not by a person");
     expect(good).toContain("**With #353 too: PASS**");
     expect(verdict(saved, ten(50), [])).toContain("**#352 alone: FAIL**");
     expect(verdict(saved, ten(11), ["https://shop.example/a"])).toContain("**#352 alone: FAIL**");
-    // too few prices by hand, and nobody looked at the pages: said, not passed over
+    // too few reference prices, and nobody looked at the pages: said, not passed over
     expect(verdict(saved, ten(11, 9), null)).toContain(
       "**#352 alone: PASS on what could be judged (not enough to judge, not looked at yet)**",
     );
@@ -253,7 +300,7 @@ describe("the wines and the checks", () => {
     expect(took).toContain("| new | 1.0 | 1.0 | $0.0120 | $0.0120 | 14 s | 20 s | 0 | 0 |");
   });
 
-  it("a price looked up by hand says where and when it was read", () => {
+  it("a reference price says where and when it was read", () => {
     const id = WINES[0]!.id;
     const right = { eur: 9.99, page: "https://shop.example/a", seen: "2026-12-24" };
     expect(readReference({ [id]: right })).toEqual({ [id]: right });
@@ -291,7 +338,7 @@ describe("the wines and the checks", () => {
         },
       ],
     };
-    const { fetcher, last } = tracing(async (_url, init) => {
+    const { fetcher, last, status } = tracing(async (_url, init) => {
       sent = init;
       return new Response(JSON.stringify(answer));
     });
@@ -300,6 +347,7 @@ describe("the wines and the checks", () => {
       body: JSON.stringify({ model: "m", include: ["web_search_call.action.sources"] }),
     });
     expect(await response.json()).toEqual(answer);
+    expect(status()).toBe(200);
     expect(JSON.parse(String(sent!.body))).toEqual({
       model: "m",
       include: ["web_search_call.action.sources", "web_search_call.results"],
