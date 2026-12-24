@@ -192,6 +192,8 @@ an account or a key yet, and nothing here has been tried on staging or in a real
 
 ### What the owner does
 
+The same steps on one page, without the background: [TURNSTILE-OWNER-STEPS.md](mobile/TURNSTILE-OWNER-STEPS.md).
+
 One account and two "widgets" (Cloudflare's word for a pair of keys): one for staging, one for production. It is free: the
 [free plan](https://developers.cloudflare.com/turnstile/plans/) has unlimited checks and asks for no paid product. Stop if
 Cloudflare asks for a payment.
@@ -214,7 +216,7 @@ Cloudflare asks for a payment.
 **Always in this order:**
 
 - **On:**
-  1. The site key in Vercel, and redeploy.
+  1. The site key in Vercel, and redeploy. **Wait until the deployment shows Ready**: until then the site still runs without the key.
   2. **Look whether the key is live:** open `<site>/api/v1/auth/check` in a browser. It must show `"kind":"turnstile"`. If it shows
      `{"check":null}`, the key is not live (no redeploy, the wrong environment, a typing error, or the secret key in its place):
      **leave Supabase off** and correct that first. A code that arrives proves nothing here, because it also arrives without a check.

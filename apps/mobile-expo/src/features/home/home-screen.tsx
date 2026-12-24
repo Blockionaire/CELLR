@@ -1,24 +1,28 @@
 import type { PictureToken } from "../cellar/image-source";
 import {
-  PHASE_TONE,
   formatVintage,
   reminderWhen,
   type CellarItem,
-  type DrinkPhase,
   type OpenedEntry,
   type Reminder,
 } from "@cellr/domain";
-import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
-import { useState } from "react";
-import { Pressable, RefreshControl, ScrollView, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import {
+  Animated,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  View,
+  type ScrollViewInstance,
+} from "react-native";
 import { useLocale, useTranslations } from "use-intl";
 import { Button } from "../../ui/button";
 import { EmptyState } from "../../ui/empty-state";
-import { Glow } from "../../ui/glow";
 import { Icon } from "../../ui/icon";
 import { ListRow } from "../../ui/list-row";
 import { Loading } from "../../ui/loading";
+import { useReducedMotion } from "../../ui/motion";
 import { Press } from "../../ui/press";
 import { Reveal } from "../../ui/reveal";
 import { Screen } from "../../ui/screen";
@@ -26,7 +30,7 @@ import { Section } from "../../ui/section";
 import { LoadFailed, StaleNote } from "../../ui/states";
 import { Eyebrow, Text } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
-import { MIN_TOUCH, hero, radii, space, spacing, type Palette } from "../../ui/tokens";
+import { MIN_TOUCH, radii, space, spacing } from "../../ui/tokens";
 import { useAccessToken } from "../cellar/hooks";
 import { Stars } from "../cellar/parts";
 import { WinePicture } from "../cellar/picture";
@@ -37,6 +41,7 @@ import {
   figures,
   greeting,
   openedWhen,
+  phaseColour,
   phaseWord,
   ratingsLine,
   reminderText,
@@ -47,7 +52,10 @@ import {
   type Translate,
 } from "./copy";
 import { useHome, useHomeScope, useNow, useReminders, type HomeScope } from "./hooks";
+import { Lift } from "./lift";
 import { homeModel, type HomeModel } from "./model";
+import { Tonight } from "./tonight";
+import { shelfStops } from "./tonight-motion";
 import { scoreNumber } from "../../i18n/stars";
 
 /**
@@ -86,6 +94,7 @@ function Home({ scope }: { scope: HomeScope }) {
   const friends = useFriendsWaiting(scope);
   const accessToken = useAccessToken(scope.pictures.session, scope.userId);
   const pictures: Pictures = { base: scope.pictures.base, accessToken };
+  const { scrolled, page } = useScrolled();
   const refresh = () => {
     void scope.me.refetch();
     void home.refetch();
@@ -111,7 +120,7 @@ function Home({ scope }: { scope: HomeScope }) {
     const failure = scope.me.error ?? home.error;
     const loading = failure === null && (scope.me.isPending || home.isPending);
     return (
-      <Screen>
+      <Screen scroller={{ ref: page, scrollEventThrottle: 16 }}>
         {header}
         {loading ? (
           <Loading label={t("mobile.home.loading")} />
@@ -138,6 +147,7 @@ function Home({ scope }: { scope: HomeScope }) {
           tintColor={colors.accentFg}
         />
       }
+      scroller={{ ref: page, scrollEventThrottle: 16 }}
     >
       {header}
       {model.empty ? null : (
@@ -147,10 +157,45 @@ function Home({ scope }: { scope: HomeScope }) {
         <StaleNote message={errorText(t, home.error)} stale={t("mobile.home.stale")} />
       ) : null}
       <FriendsOnHome scope={scope} waiting={friends} />
-      <HomeBody model={model} now={Date.parse(home.data.generatedAt)} pictures={pictures} t={t} />
+      <HomeBody
+        model={model}
+        now={Date.parse(home.data.generatedAt)}
+        pictures={pictures}
+        scrolled={scrolled}
+        t={t}
+      />
     </Screen>
   );
 }
+
+/**
+ * How far the page has scrolled, for tonight's bottle to lean with it. The scroll drives the value on the native side
+ * (no render, nothing for JavaScript to do per frame); under Reduce Motion it is not followed at all. `Screen` keeps
+ * the one ScrollView while Home loads and after, so it is attached once.
+ */
+function useScrolled() {
+  const reduced = useReducedMotion();
+  const page = useRef<ScrollViewInstance>(null);
+  const [scrolled] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    if (reduced) {
+      scrolled.setValue(0);
+      return;
+    }
+    const following = Animated.attachNativeEvent(
+      page.current,
+      "onScroll",
+      [{ nativeEvent: { contentOffset: { y: scrolled } } }],
+      null,
+    );
+    return () => following.detach();
+  }, [reduced, scrolled]);
+  return { scrolled, page };
+}
+
+/** The shelves' items and the room between them: what they snap to (tonight-motion.ts, shelfStops). */
+const STANDING = { width: 112, gap: space.sm } as const;
+const CARD = { width: 140, gap: 14 } as const;
 
 /** Where each part of Home leads. Wines open over the tabs; Cellar and Places are tabs of their own. */
 function useLinks() {
@@ -171,11 +216,13 @@ function HomeBody({
   model,
   now,
   pictures,
+  scrolled,
   t,
 }: {
   model: HomeModel;
   now: number;
   pictures: Pictures;
+  scrolled: Animated.Value;
   t: Translate;
 }) {
   const locale = useLocale();
@@ -185,7 +232,7 @@ function HomeBody({
   return (
     <>
       {model.tonight.length > 0 ? (
-        <Tonight picks={model.tonight} pictures={pictures} t={t} />
+        <Tonight {...pictures} onOpen={go.wine} picks={model.tonight} scrolled={scrolled} t={t} />
       ) : null}
 
       {toRate ? (
@@ -202,8 +249,10 @@ function HomeBody({
         <Section title={t("home.toOpen")} variant="page">
           <ScrollView
             contentContainerStyle={styles.shelf}
+            decelerationRate="fast"
             horizontal
             showsHorizontalScrollIndicator={false}
+            snapToOffsets={shelfStops(model.toOpen.length, STANDING.width, STANDING.gap)}
             style={styles.bleed}
           >
             {model.toOpen.map((item, i) => (
@@ -281,8 +330,10 @@ function HomeBody({
         >
           <ScrollView
             contentContainerStyle={styles.cards}
+            decelerationRate="fast"
             horizontal
             showsHorizontalScrollIndicator={false}
+            snapToOffsets={shelfStops(model.recentlyAdded.length, CARD.width, CARD.gap)}
             style={styles.bleed}
           >
             {model.recentlyAdded.map((item, i) => (
@@ -357,143 +408,6 @@ function Figures({ label, hint }: { label: string; hint: string }) {
   );
 }
 
-/**
- * Tonight, as the web's TonightPick: one bottle of the household's own cellar on the deep-wine card that is the same
- * in both appearances, the bottle itself standing taller than the card in its candlelight, and why it is put forward
- * (where it is in its window, that window, how many are left). The server's suggestions, best first; "Something
- * else" walks through them and the words change in place. The web's "Help me choose" (the Sommelier) is not in v1.
- */
-function Tonight({
-  picks,
-  pictures,
-  t,
-}: {
-  picks: CellarItem[];
-  pictures: Pictures;
-  t: Translate;
-}) {
-  const go = useLinks();
-  const styles = useStyles();
-  const { colors } = useTheme();
-  const [turn, setTurn] = useState(0);
-  const pick = picks[turn % picks.length]!;
-  const phase = phaseWord(t, pick.drink);
-  const window =
-    pick.drink.from !== null && pick.drink.until !== null && !pick.drink.uncertain
-      ? t("drink.window", { from: pick.drink.from, until: pick.drink.until })
-      : null;
-  const count = pick.count === 1 ? t("home.pickLast") : t("home.pickCount", { count: pick.count });
-  const why = [phase, window, count].filter(Boolean).join(" · ");
-  const view = () => go.wine(pick.vintageId);
-  return (
-    <View style={styles.tonight}>
-      <LinearGradient
-        colors={[hero.from, hero.to]}
-        end={{ x: 1, y: 1 }}
-        start={{ x: 0, y: 0 }}
-        style={styles.hero}
-      >
-        {/* candlelight where the bottle stands */}
-        <Glow
-          cx={0.85}
-          cy={0.3}
-          rx={0.6}
-          ry={0.8}
-          stops={[
-            { offset: 0, color: "rgb(255, 214, 170)", opacity: 0.22 },
-            { offset: 0.7, color: "rgb(255, 214, 170)", opacity: 0 },
-          ]}
-        />
-        <View accessible style={styles.words}>
-          <Text
-            style={[styles.heroEyebrow, { color: hero.gold }]}
-            variant="caption"
-            weight="medium"
-          >
-            {t("home.heroEyebrow")}
-          </Text>
-          <Text numberOfLines={1} style={styles.heroProducer} variant="caption">
-            {pick.producer}
-          </Text>
-          {/* Live: "Something else" brings another bottle, and VoiceOver hears which. */}
-          <Text
-            accessibilityLiveRegion="polite"
-            numberOfLines={3}
-            style={[styles.heroName, { color: hero.ink }]}
-            variant="display"
-          >
-            {pick.wineName}
-          </Text>
-          <Text serif style={{ color: hero.gold }} variant="title">
-            {formatVintage(pick.year)}
-          </Text>
-          <View style={styles.why}>
-            {phase ? (
-              <View
-                style={[styles.heroDot, { backgroundColor: colors[phaseColour(pick.drink.phase)] }]}
-              />
-            ) : null}
-            <Text style={[styles.flex, styles.heroWhy]} variant="small">
-              {why}
-            </Text>
-          </View>
-        </View>
-        <View style={styles.heroActions}>
-          <Press
-            accessibilityHint={t("mobile.home.tonightHint")}
-            accessibilityRole="button"
-            onPress={view}
-            style={styles.gold}
-          >
-            <Text style={styles.goldLabel} variant="small" weight="semibold">
-              {t("home.pickView")}
-            </Text>
-            <Icon name="chevron.right" size={12} tint={GOLD_INK} weight="semibold" />
-          </Press>
-          {picks.length > 1 ? (
-            <Pressable
-              accessibilityHint={t("home.pickOtherLabel")}
-              accessibilityRole="button"
-              hitSlop={4}
-              onPress={() => setTurn((n) => n + 1)}
-              style={styles.other}
-            >
-              <Text style={styles.otherLabel} variant="small" weight="medium">
-                {t("home.pickOther")}
-              </Text>
-            </Pressable>
-          ) : null}
-        </View>
-      </LinearGradient>
-      {/* the bottle itself: decoration, the button says where it leads */}
-      <View pointerEvents="none" style={styles.heroBottle}>
-        <Glow
-          cy={0.55}
-          stops={[
-            { offset: 0, color: "rgb(255, 226, 178)", opacity: 0.26 },
-            { offset: 0.55, color: "rgb(255, 226, 178)", opacity: 0.08 },
-            { offset: 1, color: "rgb(255, 226, 178)", opacity: 0 },
-          ]}
-          style={styles.heroHalo}
-        />
-        <View style={styles.heroFloor} />
-        <BottlePortrait
-          accessToken={pictures.accessToken}
-          base={pictures.base}
-          height={HERO_BOTTLE}
-          key={pick.vintageId}
-          pool={false}
-          wine={pick}
-        />
-      </View>
-    </View>
-  );
-}
-
-/** The gold pill's ink on the hero (the web's `text-[#2b0b14]`). */
-const GOLD_INK = "#2b0b14";
-const HERO_BOTTLE = 216;
-
 /** "How was the …?": a bottle opened in the last few days that nobody has said anything about yet. */
 function RateNudge({
   entry,
@@ -562,12 +476,12 @@ function StandingBottle({
   const phase = phaseWord(t, item.drink);
   const label = [item.wineName, wineLine(item), phase].filter(Boolean).join(", ");
   return (
-    <Pressable
+    <Lift
       accessibilityHint={t("mobile.home.wineHint")}
       accessibilityLabel={label}
       accessibilityRole="button"
       onPress={onPress}
-      style={({ pressed }) => [styles.standing, pressed ? styles.lifted : null]}
+      style={styles.standing}
     >
       <BottlePortrait
         accessToken={pictures.accessToken}
@@ -590,7 +504,7 @@ function StandingBottle({
           </Text>
         </View>
       ) : null}
-    </Pressable>
+    </Lift>
   );
 }
 
@@ -736,12 +650,6 @@ function OpenedRow({
   );
 }
 
-/** The domain's tone of a phase (maturity.ts), as a colour of the palette. */
-function phaseColour(phase: DrinkPhase): keyof Palette {
-  const tone = PHASE_TONE[phase];
-  return tone === "muted" ? "ink3" : tone;
-}
-
 const useStyles = makeStyles(({ colors }) => ({
   header: { gap: space.xs, paddingTop: space.sm },
   today: { letterSpacing: 1.7 },
@@ -764,73 +672,8 @@ const useStyles = makeStyles(({ colors }) => ({
   },
   // a row that runs to the screen's edges, its first item in line with the page
   bleed: { marginHorizontal: -spacing.gutter },
-  shelf: { paddingHorizontal: spacing.gutter, gap: space.sm, paddingTop: space.xs },
-  cards: { paddingHorizontal: spacing.gutter, gap: 14, paddingBottom: space.sm },
-
-  // Tonight
-  tonight: { marginTop: 36 },
-  hero: {
-    borderRadius: radii.sheet,
-    borderCurve: "continuous",
-    overflow: "hidden",
-    padding: spacing.card,
-    gap: space.lg,
-  },
-  words: { paddingRight: 112, gap: space.xxs },
-  heroEyebrow: { letterSpacing: 2.2, textTransform: "uppercase" },
-  heroProducer: {
-    color: hero.ink,
-    opacity: 0.75,
-    letterSpacing: 1.4,
-    textTransform: "uppercase",
-    marginTop: space.xs,
-  },
-  heroName: { fontSize: 32, lineHeight: 34 },
-  why: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: space.sm },
-  heroWhy: { color: hero.ink, opacity: 0.9 },
-  heroDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    borderWidth: 1,
-    borderColor: "rgba(247, 238, 221, 0.4)",
-  },
-  heroActions: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.lg },
-  gold: {
-    minHeight: MIN_TOUCH,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: space.xs,
-    paddingHorizontal: space.lg + space.xs,
-    borderRadius: radii.pill,
-    backgroundColor: hero.gold,
-  },
-  goldLabel: { color: GOLD_INK },
-  other: { minHeight: MIN_TOUCH, justifyContent: "center" },
-  otherLabel: {
-    color: hero.ink,
-    textDecorationLine: "underline",
-    textDecorationColor: "rgba(247, 238, 221, 0.4)",
-  },
-  heroBottle: {
-    position: "absolute",
-    top: -36,
-    right: space.sm,
-    width: 112,
-    height: 240,
-    alignItems: "center",
-    justifyContent: "flex-end",
-  },
-  heroHalo: { left: -28, right: -28, top: "10%", bottom: "2%" },
-  heroFloor: {
-    position: "absolute",
-    left: space.sm,
-    right: space.sm,
-    bottom: 2,
-    height: 10,
-    borderRadius: 999,
-    backgroundColor: "rgba(0, 0, 0, 0.35)",
-  },
+  shelf: { paddingHorizontal: spacing.gutter, gap: STANDING.gap, paddingTop: space.xs },
+  cards: { paddingHorizontal: spacing.gutter, gap: CARD.gap, paddingBottom: space.sm },
 
   // the bottle opened lately to rate
   nudge: {
@@ -851,8 +694,7 @@ const useStyles = makeStyles(({ colors }) => ({
   },
 
   // a standing bottle
-  standing: { width: 112, alignItems: "center", gap: 2, paddingTop: space.xs },
-  lifted: { transform: [{ translateY: -6 }] },
+  standing: { width: STANDING.width, alignItems: "center", gap: 2, paddingTop: space.xs },
   standingName: {
     marginTop: space.md,
     fontSize: 17,
@@ -863,7 +705,7 @@ const useStyles = makeStyles(({ colors }) => ({
   dot: { width: 8, height: 8, borderRadius: 4 },
 
   // a card on the shelf
-  card: { width: 140, gap: 2 },
+  card: { width: CARD.width, gap: 2 },
   cardShadow: {
     borderRadius: 18,
     shadowColor: "rgb(60, 30, 30)",
@@ -872,7 +714,7 @@ const useStyles = makeStyles(({ colors }) => ({
     shadowOffset: { width: 0, height: 8 },
   },
   cardPicture: {
-    width: 140,
+    width: CARD.width,
     aspectRatio: 3 / 4,
     borderRadius: 18,
     borderWidth: 1,
