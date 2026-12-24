@@ -1307,6 +1307,7 @@
     "purchaseSection": "Wat je betaalde",
     "applyAll": "Geldt voor alle {count, plural, one {# fles} other {# flessen}} in je kelder.",
     "pricesDiffer": "De prijzen verschillen. Laat dit leeg om ze te houden.",
+    "priceOtherCurrency": "De prijs is in {currency}. Laat dit leeg om hem te houden; een prijs die je hier invult, is in {household}.",
     "priceLabel": "Prijs per fles ({symbol})",
     "dateLabel": "Aankoopdatum",
     "shopLabel": "Gekocht bij",

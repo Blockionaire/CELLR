@@ -1,7 +1,13 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
-import { currentValueCents, valueBasisOf, type VintageInsightView } from "@cellr/domain";
+import {
+  currentValueCents,
+  currentValueCurrency,
+  valueBasisOf,
+  worthAgainstPaid,
+  type VintageInsightView,
+} from "@cellr/domain";
 import { useInsight } from "@/features/insights/hooks";
 import { Button } from "@/ui/button";
 import { cn } from "@/ui/cn";
@@ -76,10 +82,11 @@ function ValueBody({
   const view: VintageInsightView = data;
   const worth = currentValueCents(view);
   const kind = valueBasisOf(view);
-  const delta =
-    worth !== null && averagePriceCents !== null && averagePriceCents > 0
-      ? (worth - averagePriceCents) / averagePriceCents
-      : null;
+  // What was paid is in the household's currency; the worth in its own. Compared only when they are the same.
+  const delta = worthAgainstPaid(
+    { cents: worth, currency: currentValueCurrency(view) },
+    { cents: averagePriceCents, currency: data.currency ?? currency },
+  );
 
   return (
     <div className="flex flex-col gap-6 pb-2" data-testid="value-detail">

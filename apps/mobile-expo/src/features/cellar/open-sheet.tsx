@@ -1,5 +1,5 @@
 import {
-  formatMoney,
+  bottlePrice,
   formatVintage,
   type BottleActionResult,
   type VintageDetail,
@@ -123,10 +123,7 @@ export function OpenSheet({
           </Text>
           {bottles.map((bottle, i) => {
             const isSelected = bottle.id === selected?.id;
-            const price =
-              bottle.priceCents === null
-                ? null
-                : formatMoney(bottle.priceCents, bottle.currency, locale);
+            const price = bottlePrice(bottle, detail.currency, locale);
             return (
               <Pressable
                 accessibilityHint={locked && !isSelected ? tCellar("open.locked") : undefined}

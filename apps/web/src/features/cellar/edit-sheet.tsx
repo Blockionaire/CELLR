@@ -7,6 +7,7 @@ import {
   countryName,
   ERROR_MESSAGES,
   parseMoneyToCents,
+  purchasePriceStart,
   todayLocal,
   UpdatePurchaseSchema,
   UpdateWineSchema,
@@ -55,9 +56,9 @@ function EditForm({ detail, onClose }: { detail: VintageDetail; onClose: () => v
   const whichId = useId();
 
   const { wine, bottles } = detail;
-  const sharedPrice = sameValue(bottles.map((b) => b.priceCents));
+  // A shared price is offered only in the household's currency, the one an edited price is saved in (money.ts).
+  const start = purchasePriceStart(bottles, detail.currency);
   const sharedDate = sameValue(bottles.map((b) => b.purchasedAt));
-  const pricesDiffer = new Set(bottles.map((b) => b.priceCents)).size > 1;
   const symbol = (() => {
     try {
       return (
@@ -74,7 +75,7 @@ function EditForm({ detail, onClose }: { detail: VintageDetail; onClose: () => v
   const [region, setRegion] = useState(wine.region ?? "");
   const [country, setCountry] = useState(wine.countryCode ?? "");
   const [appellation, setAppellation] = useState(wine.appellation ?? "");
-  const [price, setPrice] = useState(sharedPrice === null ? "" : (sharedPrice / 100).toFixed(2));
+  const [price, setPrice] = useState(start.cents === null ? "" : (start.cents / 100).toFixed(2));
   const [date, setDate] = useState(sharedDate ?? "");
   const [shop, setShop] = useState("");
   // The vintage of ONE bottle (the others keep theirs): which bottle, and its year or non-vintage.
@@ -102,7 +103,7 @@ function EditForm({ detail, onClose }: { detail: VintageDetail; onClose: () => v
     const purchasePatch: UpdatePurchase = {};
     const cents = parseMoneyToCents(price);
     if (cents === undefined) return setError(te("addBottle.priceError"));
-    if (cents !== sharedPrice && !(pricesDiffer && price.trim() === ""))
+    if (cents !== start.cents && !(start.keepWhenEmpty && price.trim() === ""))
       purchasePatch.priceCents = cents;
     if (date !== (sharedDate ?? "")) purchasePatch.purchasedAt = date === "" ? null : date;
     if (shop.trim() !== "") purchasePatch.purchasedFrom = shop;
@@ -206,7 +207,16 @@ function EditForm({ detail, onClose }: { detail: VintageDetail; onClose: () => v
             label={t("priceLabel", { symbol })}
             inputMode="decimal"
             autoComplete="off"
-            hint={pricesDiffer ? t("pricesDiffer") : undefined}
+            hint={
+              start.otherCurrency !== null
+                ? t("priceOtherCurrency", {
+                    currency: start.otherCurrency,
+                    household: detail.currency ?? "EUR",
+                  })
+                : start.keepWhenEmpty
+                  ? t("pricesDiffer")
+                  : undefined
+            }
             value={price}
             onChange={(e) => setPrice(e.target.value)}
           />

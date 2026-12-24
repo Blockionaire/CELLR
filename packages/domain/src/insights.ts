@@ -694,6 +694,21 @@ export function currentValueCents(
   return v ? midCents(v) : null;
 }
 
+/**
+ * The currency `currentValueCents` is in, never relabelled: the household's for its own value (which has none of its
+ * own), else that of the looked-up value or of the AI's value it comes from. The words around it (`valueWordsOf`) come
+ * from the same value and are in it too.
+ */
+export function currentValueCurrency(
+  view: Pick<VintageInsightView, "insight" | "myValueCents" | "currency"> & {
+    valuation?: Valuation | null | undefined;
+  },
+): string {
+  if (view.myValueCents !== null) return view.currency;
+  if (view.valuation) return view.valuation.currency;
+  return view.insight?.output.value?.currency ?? view.currency;
+}
+
 /** The four scales of a profile's taste, in the order a page shows them. */
 export const PROFILE_SCALES = ["body", "tannin", "sweetness", "acidity"] as const;
 

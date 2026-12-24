@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { currentValueCents, ERROR_MESSAGES } from "@cellr/domain";
+import { currentValueCents, currentValueCurrency, ERROR_MESSAGES } from "@cellr/domain";
 import { isConsentRequired } from "@/features/ai-consent/hooks";
 import { WineConsentCard } from "@/features/ai-consent/wine";
 import { errorMessage } from "@/lib/api";
@@ -36,7 +36,8 @@ export function AddedProfile({ vintageId }: { vintageId: string }) {
     initialData: false,
     staleTime: Infinity,
   });
-  const money = useMoney(data?.currency ?? "EUR");
+  // The value in the currency it was made in, never relabelled (money.ts).
+  const money = useMoney(data ? currentValueCurrency(data) : "EUR");
   const busy = generate.isPending || automatic === true;
   const out = data?.insight?.output ?? null;
   const worth = data ? currentValueCents(data) : null;

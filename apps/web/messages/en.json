@@ -1307,6 +1307,7 @@
     "purchaseSection": "What you paid",
     "applyAll": "Applies to all {count, plural, one {# bottle} other {# bottles}} in your cellar.",
     "pricesDiffer": "The prices differ. Leave this empty to keep them.",
+    "priceOtherCurrency": "The price is in {currency}. Leave this empty to keep it; a price entered here is in {household}.",
     "priceLabel": "Price per bottle ({symbol})",
     "dateLabel": "Purchase date",
     "shopLabel": "Bought at",

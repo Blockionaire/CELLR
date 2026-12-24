@@ -1,6 +1,7 @@
 import type { PictureToken } from "./image-source";
 import {
   formatDay,
+  bottlePrice,
   formatMoney,
   formatStars,
   formatVintage,
@@ -255,7 +256,7 @@ function Loaded({
         : null;
     cells.push({
       key: "worth",
-      value: money(facts.worthCents),
+      value: formatMoney(facts.worthCents, facts.worthCurrency, locale),
       label: delta ? `${tCellar("worth")} ${delta}` : tCellar("worth"),
     });
   }
@@ -517,7 +518,8 @@ function Loaded({
                     const text = spot
                       ? t("spot", { row: spot.row, col: spot.col })
                       : t("notPlaced");
-                    const price = bottle.priceCents === null ? null : money(bottle.priceCents);
+                    // Its own price, in the currency it was entered in.
+                    const price = bottlePrice(bottle, detail.currency, locale);
                     return (
                       <View
                         accessibilityLabel={[text, price].filter(Boolean).join(", ")}
