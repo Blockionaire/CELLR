@@ -86,7 +86,10 @@ beforeEach(() => {
     }),
   );
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 describe("createCookieClient", () => {
   it("notes a session write for this request only, so its answer is sent private, no-store", async () => {
@@ -128,6 +131,8 @@ describe("createCookieClient", () => {
   });
 
   it("a refresh writes the whole session again, the chunk it did not change included, with this refresh's value", async () => {
+    // One clock for the whole test: the expiry is worked out twice, and a second could pass in between.
+    vi.useFakeTimers({ toFake: ["Date"] });
     const before = chunks(big(Math.floor(Date.now() / 1000) - 10, "refresh-1"));
     expect(before.length).toBe(2);
     for (const { name, value } of before) store.jar.set(name, value);
