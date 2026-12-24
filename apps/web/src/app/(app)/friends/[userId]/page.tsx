@@ -4,6 +4,7 @@ import { getTranslations } from "next-intl/server";
 import { z } from "zod";
 import { isDomainError } from "@cellr/domain";
 import { FriendScreen } from "@/features/friends/friend-screen";
+import { ClientMessages } from "@/i18n/client-messages-provider";
 import { getPageContext } from "@/server/context";
 import { servicesFor } from "@/server/services";
 
@@ -23,5 +24,9 @@ export default async function FriendPage({ params }: { params: Promise<{ userId:
       throw e;
     });
   if (!view) notFound();
-  return <FriendScreen initial={view} />;
+  return (
+    <ClientMessages namespaces={["safety"]}>
+      <FriendScreen initial={view} />
+    </ClientMessages>
+  );
 }

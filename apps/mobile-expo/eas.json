@@ -18,7 +18,8 @@
       "environment": "preview",
       "env": {
         "CELLR_APP_VARIANT": "preview",
-        "EXPO_PUBLIC_CELLR_ENV": "staging"
+        "EXPO_PUBLIC_CELLR_ENV": "staging",
+        "EXPO_PUBLIC_CELLR_FRIENDS": "on"
       },
       "autoIncrement": true
     },
@@ -27,7 +28,8 @@
       "environment": "production",
       "env": {
         "CELLR_APP_VARIANT": "production",
-        "EXPO_PUBLIC_CELLR_ENV": "production"
+        "EXPO_PUBLIC_CELLR_ENV": "production",
+        "EXPO_PUBLIC_CELLR_FRIENDS": "off"
       },
       "autoIncrement": true
     }

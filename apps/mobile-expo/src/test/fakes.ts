@@ -4,6 +4,7 @@ import type { SecureStorage } from "../auth/token-store";
 import type { TokenSet } from "../auth/tokens";
 import { createPhotoFileRegistry, type PhotoFileSystem } from "../scan/photo-files";
 import { createInsightAsks } from "../features/cellar/insight-asks";
+import { createRecommendings } from "../features/friends/recommend-store";
 import { createBatchStore } from "../scan/batch";
 import { createScanStore } from "../scan/store";
 import type { WipeParts } from "../wipe";
@@ -122,6 +123,7 @@ export function fakeWipeParts(queryClient: QueryClient) {
     imageCache,
     unsureWithdrawals,
     insightAsks: createInsightAsks(),
+    recommendings: createRecommendings(() => "recommendation-key"),
   };
   return { parts, disk, photoFiles, imageCache, unsureWithdrawals };
 }

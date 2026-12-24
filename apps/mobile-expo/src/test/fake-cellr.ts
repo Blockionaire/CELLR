@@ -43,6 +43,7 @@ import {
   type WishlistItem,
 } from "@cellr/domain";
 import type { Fetch } from "../api/client";
+import { fakeFriends } from "./fake-friends";
 import { jsonResponse } from "./fakes";
 import { parseMultipart, partBytes } from "./parse-multipart";
 
@@ -61,7 +62,7 @@ import { parseMultipart, partBytes } from "./parse-multipart";
  * - `GET /catalog/search`: the household's wines and its `catalog` records whose producer and name hold the query,
  *   or what `search` answers (a 429, `available: false`);
  * - the places (`/storage`): a name is unique in a household (409); only an empty place is deleted (409), and only by
- *   the household's owner (403); a place that is not there is 404;
+ *   the household's owner (403); a size that leaves a bottle without its spot is 409; a place that is not there is 404;
  * - `PATCH /bottles/:id { action: "open" }` opens a bottle only while it is in the cellar (else 409, "That bottle has
  *   already been opened."), and `{ action: "restore" }` answers a bottle that is in the cellar already as it is;
  * - a profile is written once (a second ask answers the stored one), a value at most once until `nextValuationAt`
@@ -89,7 +90,8 @@ import { parseMultipart, partBytes } from "./parse-multipart";
  * - `DELETE /me { email }` wants the account's own address (422), is refused while the person is the only owner of a
  *   household others are still in (409, the server's sentence), and otherwise deletes the households only they were
  *   in, leaves the others and ends every session of theirs (server/account/service.ts); `DELETE /households/:id` is
- *   the owner's (403); `DELETE /households/:id/members/:userId` is leaving with my own id, else the owner's (403).
+ *   the owner's (403); `DELETE /households/:id/members/:userId` is leaving with my own id, else the owner's (403);
+ * - friends, sharing and recommendations: fake-friends.ts.
  *
  * So the tests prove what the CLIENT does (one key per add, kept across retries; the right routes; the bearer). That
  * the real server keeps these rules is proven by its own tests (server/cellar/service.test.ts,
@@ -250,6 +252,7 @@ export function fakeCellr() {
   const aiCalls: string[] = [];
   let next = 1;
   const id = (prefix: string) => `${prefix}-${next++}`;
+  const friends = fakeFriends(id);
 
   const household = (name: string, wines: WineSummary[] = []): FakeHousehold => {
     const h: FakeHousehold = {
@@ -1029,10 +1032,20 @@ export function fakeCellr() {
       const unit = h.units.find((u) => u.id === decodeURIComponent(place[1]!));
       if (!unit) return error(404, "NOT_FOUND", "We couldn't find that place.");
       if (method === "PATCH") {
-        const label = (body as { label: string }).label.trim();
-        if (nameTaken(label, unit.id))
+        const { label, ...shape } = body as Partial<Omit<typeof unit, "id">>;
+        if (label !== undefined && nameTaken(label.trim(), unit.id))
           return error(409, "CONFLICT", "You already have a place with that name.");
-        unit.label = label;
+        const next = { ...unit, ...shape, ...(label === undefined ? {} : { label: label.trim() }) };
+        const left = h.bottles.some(
+          (b) => b.locationId === unit.id && ((b.row ?? 0) > next.rows || (b.col ?? 0) > next.cols),
+        );
+        if (left)
+          return error(
+            409,
+            "CONFLICT",
+            "There are still bottles in the part you're removing. Move them first.",
+          );
+        Object.assign(unit, next);
         return jsonResponse(200, placeView(unit));
       }
       if (method === "DELETE") {
@@ -1240,6 +1253,8 @@ export function fakeCellr() {
     aware = sentAware; // read by the route below, before anything is awaited
     const forPerson = personRoute(userId, method, path, body);
     if (forPerson) return forPerson;
+    const forFriends = friends.route(userId, method, path, body, url.searchParams);
+    if (forFriends) return forFriends;
     const active = activeOf(userId);
     if (!active) return error(404, "NOT_FOUND", "Create or join a household first.");
     return route(households.get(active)!, userId, method, path, body, url.searchParams);
@@ -1249,6 +1264,7 @@ export function fakeCellr() {
     fetch,
     requests,
     household,
+    friends,
     tastes,
     /** Switches AI consent on (#294): see `consentOn`. */
     askConsent() {

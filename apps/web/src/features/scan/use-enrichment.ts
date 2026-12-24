@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import type { VintageInsightView } from "@cellr/domain";
+import { knownMessage, type VintageInsightView } from "@cellr/domain";
 import {
   generateInsight,
   insightKey,
@@ -42,7 +42,8 @@ export const outcomeOfView = (view: VintageInsightView): Outcome =>
 
 /**
  * What a failed call means for the queue. The platform's AI budget being used up answers like any moment the AI is
- * away (503, retryable), so both are `unavailable`; the queue stops after two of them in a row.
+ * away (503, retryable), so both are `unavailable`; the queue stops after two of them in a row. "This is already being
+ * looked up" has the same code and is told apart by its sentence: the AI is at work on it, for another request.
  */
 export function outcomeOfError(error: unknown): Outcome {
   if (!(error instanceof ApiError)) return { kind: "failed", reason: "error" };
@@ -54,6 +55,7 @@ export function outcomeOfError(error: unknown): Outcome {
     case "NOT_FOUND":
       return { kind: "gone" };
     case "AI_UNAVAILABLE":
+      if (knownMessage(error.serverMessage) === "beingAsked") return { kind: "running" };
       return error.retryable ? { kind: "failed", reason: "unavailable" } : { kind: "off" };
     case "CONSENT_REQUIRED":
       return { kind: "consent" };

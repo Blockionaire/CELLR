@@ -6,6 +6,8 @@ import cellarEn from "./messages/mobile/cellar.en.json";
 import cellarNl from "./messages/mobile/cellar.nl.json";
 import consentEn from "./messages/mobile/consent.en.json";
 import consentNl from "./messages/mobile/consent.nl.json";
+import friendsEn from "./messages/mobile/friends.en.json";
+import friendsNl from "./messages/mobile/friends.nl.json";
 import homeEn from "./messages/mobile/home.en.json";
 import homeNl from "./messages/mobile/home.nl.json";
 import mineEn from "./messages/mobile/mine.en.json";
@@ -38,6 +40,7 @@ import type { Locale } from "./locale";
  *   home        Home (WP7)                      onboarding  Onboarding (WP7)
  *   profile     Profile and account (WP8)       security  PIN sign-in and security (WP1)
  *   consent     AI consent (WP3)                mine      Wishlist, my ratings, taste profile, Insights
+ *   friends     Friends, sharing, recommendations
  *   report      Reporting someone else's content (any screen)
  *   batch       Scanning several bottles in a row
  *
@@ -56,6 +59,7 @@ const en = {
   ...webEn,
   mobile: withAppName({
     shell: shellEn,
+    friends: friendsEn,
     home: homeEn,
     onboarding: onboardingEn,
     cellar: cellarEn,
@@ -76,6 +80,7 @@ const nl: Messages = {
   ...webNl,
   mobile: withAppName({
     shell: shellNl,
+    friends: friendsNl,
     home: homeNl,
     onboarding: onboardingNl,
     cellar: cellarNl,

@@ -17,7 +17,7 @@ function writer() {
 }
 
 /**
- * The database functions only the server may call (migration 0078), each run AS the verified person: `p_actor` is
+ * The database functions only the server may call (migrations 0078 and 0086), each run AS the verified person: `p_actor` is
  * this request's session subject, never a value from the client, and the function applies that person's own checks
  * (household membership, budgets, the sender's folder). Each returns the query itself, so the repositories keep
  * their own handling of the answer.
@@ -35,6 +35,14 @@ export function serverCalls(userId: string) {
     mergeWines: (a: ArgsOf<"merge_wines_as_user">) => writer().rpc("merge_wines_as_user", as(a)),
     sendFriendRequest: (a: ArgsOf<"send_friend_request_as_user">) =>
       writer().rpc("send_friend_request_as_user", as(a)),
+    // blocking and reporting (0086)
+    blockPerson: (a: ArgsOf<"block_person">) => writer().rpc("block_person", as(a)),
+    unblockPerson: (a: ArgsOf<"unblock_person">) => writer().rpc("unblock_person", as(a)),
+    blockedPeople: () => writer().rpc("blocked_people", as({})),
+    submitContentReport: (a: ArgsOf<"submit_content_report">) =>
+      writer().rpc("submit_content_report", as(a)),
+    recommendWineOnce: (a: ArgsOf<"recommend_wine_once">) =>
+      writer().rpc("recommend_wine_once", as(a)),
     submitBottlePhotos: (a: ArgsOf<"submit_bottle_photos_as_user">) =>
       writer().rpc("submit_bottle_photos_as_user", as(a)),
     withdrawBottlePhotos: (a: ArgsOf<"withdraw_bottle_photos_as_user">) =>

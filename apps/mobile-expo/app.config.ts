@@ -102,7 +102,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     ...config,
     name: APP_NAME,
     slug: "winecellar",
-    version: "0.1.0",
+    version: "1.0.0",
     scheme: BUNDLE_ID,
     orientation: "portrait",
     // Maison when the iPhone is light, Noir when it is dark (src/ui/theme.ts).

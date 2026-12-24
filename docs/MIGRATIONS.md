@@ -716,6 +716,287 @@ With `canceling statement due to lock timeout` `auth.users` was busy: 0083's onl
 `auth.users`, for the foreign keys of its two new tables (`pin_proofs` and `pin_reservations`). Rerun at a quieter
 moment.
 
+## 2f–2h. Releases 0085, 0086 and 0087 go together: all three migrations first, then one merge
+
+The pull requests #319 (0085), #318 with the app's #314 and #329 (0086) and #321 (0087) are merged and released as one,
+from the branch `release/social-and-deletion`. **Where the sections below speak of a pull request or a merge of their own,
+or of which version is applied first, this section goes before them.** Everything else in them holds: what each migration
+does, its read-only checks, the checks after the deployment, rolling back.
+
+1. **Before you start.** The release pull request is approved and its checks are green; the last review of 0085 is done;
+   a recent production backup is checked (`BACKUP-RECOVERY.md`); `pnpm exec supabase migration list --linked` shows
+   `20270102000083` as the last version applied remotely. **Anything else: stop**, and compare with §5.
+2. **Staging: apply the three,** from a checkout of the release pull request's head, as in §2: `migration list`,
+   `db push --linked --dry-run --skip-vault`, which must show exactly these three, in this order:
+   `20270104000085`, `20270105000086`, `20270106000087`. Then `db push --linked --skip-vault`, `migration list` again,
+   `pnpm db:types:check`, and the read-only checks of §2f, §2g and §2h. Until this is done, previews of the release
+   branch (they run on staging) refuse account deletion and paid profiles and values.
+3. **Production: the same, minutes before the merge, not hours,** with the owner's go and the release pull request ready
+   to merge (checks green, no conflict). The server that is live until then still deletes an account its old way: from
+   a list of households it read first, so someone who joins in between can lose the household they just joined. That is
+   so today and none of the three changes it; a short step 3 to step 4 keeps it from lasting longer than it has to. A merge deploys production, and the new server
+   refuses every account deletion without 0085 and pays for no profile or value without 0087. The server that is live
+   keeps working against all three.
+4. **Merge the release pull request,** right after step 3, with the owner's go. Then the checks after the deployment of
+   §2f, §2g and §2h, the ones that write on staging only.
+5. **Once the new server is live and the old one's last requests have ended** (a few minutes), read-only on production:
+   `select count(*) from private.storage_deletions where user_id is null;`. It must be 0. An old request that finished
+   deleting a sign-in while the new server was working on the same account can leave files listed that no later request
+   takes. **Not 0:** nothing is lost and nothing is shown to anyone, but the files are still in storage: remove them by
+   hand with the owner's go, or in a later release.
+
+**If one of the three stops.** Each file is applied in a transaction of its own with its history row, so the ones before
+it stay and it and the ones after it are not there. Nothing breaks in between: the live server works against any of
+these states. Look up the reason in that migration's section, and run step 2 or 3 again; the dry run then shows only the
+ones that are left. **Do not merge until all three are on production.**
+
+**The three against each other** (checked on 2026-12-24): they replace no function in common and none needs an object of
+another. What 0086 keeps about a person follows their sign-in by foreign key: blocks both ways, delivery notes and
+reports about them go; a report they made stays without their id. 0087 keeps no person at all. So 0085's last check
+(`account_deletion_ready`) does not have to know the tables of the other two.
+
+**0084** (the postponed Sommelier) is not in this release. Once 0087 is applied it needs a version above
+`20270106000087`.
+
+## 2f. Release 0085 (deleting an account takes the person's own content too): migration first, then the server
+
+One pull request (App Store guideline 5.1.1(v)) and two steps, each with the owner's go for that step, staging first,
+then production. `20270104000085_account_content_deletion.sql` only adds (0084 is the postponed Sommelier, 0086 social
+safety; neither is needed here):
+
+- two columns, `bottles.notes_by` and `wishlist_items.note_by` (who alone wrote the current note; `on delete set null`),
+  kept by a trigger when the text changes; clients have no grant on them. A note is one person's only while nobody else
+  has written in it: changed by someone else (or where its writer is unknown) it has no single author any more and is
+  never deleted for anyone; emptied and written anew, it is the new writer's. Existing notes get no author, anywhere,
+  and are never deleted for anyone: nothing in the database proves who wrote them (an owner can delete a used invite,
+  a member can leave and a note can be edited, so a household that looks as if only its creator was ever in it may
+  hold someone else's words). The deletion screens and the privacy text say that such notes stay, that a note on a
+  wish can be removed by the person, and that an older note on a bottle is removed on request before the deletion, by
+  hand (`docs/BETA-OPERATIONS.md` §9);
+- four tables in `private` (no client role, not the service role either): `account_deletions` (a deletion under way,
+  a 15-minute lease), `household_closures` (a household claimed because only the person is in it),
+  `storage_deletions` (the durable list of label photo files to remove) and `bottle_art_sources` (which contributions a
+  published picture was made from, history included, backfilled from `bottle_photo_submissions.art_id`);
+- triggers that refuse new content of a person while their deletion runs (`bottle_images`, `bottle_photo_submissions`,
+  `household_invites`, `household_members`, and the note triggers), and a join into a household being closed;
+- `merge_wines` again, the text of 0076 with two changes: the wishes it copies are locked first, and a copy keeps its
+  note's author, except that it takes no note of a person whose account deletion runs (that deletion takes the
+  original; the copy holds the deletion's lock, so the last check waits for it);
+- `admin_publish_bottle_art` again, the text of 0035 with three changes: the wine's pictures and then the photos named
+  are locked (in id order) before they are checked, a photo whose contributor's deletion runs is refused
+  (`bad_source`), and every photo named must be updated, else nothing is published;
+- a trigger `bottle_images_listed_path`: no row names a file on `private.storage_deletions` again (the server may be
+  removing it); and a lock per storage path, so two deletions of rows naming one file at once list it exactly once;
+- `join_household` again, the text of 0002 with two changes: a household claimed by a running deletion answers as an
+  unknown code (null, so the attempt still counts against its rate limit), and a person whose own deletion runs is
+  refused before anything is counted;
+- triggers `bottles_updated_kept` and `wishlist_items_updated_kept`: a change the deletion's own functions make to
+  someone else's row keeps its `updated_at`, which is when a gifted or removed bottle left. Only the
+  database's own functions set the switch for it, and it is ignored for a client role. Without any switch, an update
+  whose only change is that references to people (`added_by`, `opened_by`, the note's author) went to null keeps it
+  too: what `on delete set null` does when the sign-in is deleted at the end, so other members' bottles and wishes
+  do not show the deletion day as the day they last changed. Any other change still moves it;
+- four functions for the service role only: `account_deletion_step`, `account_files_take`, `account_files_done` and
+  `account_deletion_ready`.
+
+It waits at most 5 seconds for a table lock (`set local lock_timeout`). Its locks on existing tables: `bottles` and
+`wishlist_items` (a new column, no backfill), `bottle_images` (four indexes, built in the transaction, so writes
+to it wait while they are built), `bottle_photo_submissions`, `household_invites`, `household_members`, `households`,
+`wine_bottle_art` and `auth.users` (triggers and foreign keys).
+
+**Why this order.** The server live before the release never calls the new functions and keeps working against 0085:
+its writes get a note author from the trigger, and the refusals only apply while a deletion runs, which only the new
+server starts. It is not worse than today against the new schema: its own account deletion (households from a list it
+read first, without a claim) works as it does now; a join into a household it is deleting is handled as today; no
+lease runs, so nothing of anyone's is refused; nothing is on the clean-up list, so no photo is refused; and when it
+deletes a sign-in, other members' bottles and wishes keep their `updated_at` (better than today). Requests that are
+already running on that server when the new one is deployed can still delete an account its way, without the claim,
+until they end; that is today's behaviour, for those minutes. The new server without 0085 refuses every account deletion with the certain `ACCOUNT_NOT_DELETED`
+(the functions are missing), so nothing is half done, but nobody can delete an account until step 1. So the migration
+goes first, the usual order of §2.
+
+What CI proves before the release, on throwaway databases: the permission suite with
+`supabase/tests/99_account_content_deletion.test.sql`; `scripts/db-account-deletion-concurrency.sh` (a join against a
+claim, both orders; content written during the last check; two people deleting at once; one deletion run twice at
+once; a wish copied while its note's writer deletes, both orders; a picture published while its contributor deletes,
+the publishing first, the sign-in deleted between its check and its update, and after the last check; two deletions
+of photos naming one file); and `scripts/db-account-deletion-upgrade.sh`: 0085 on a database built with every
+migration before it and filled with households of every history (also one whose used invite its owner deleted), where
+no note gets an author, every bottle and wish keeps every column, `updated_at` included, and a member's sign-in
+deleted afterwards leaves every bottle's and wish's `updated_at` as it was.
+
+**Before you start.** The pull request is approved; a recent production backup is checked (`BACKUP-RECOVERY.md`). On
+each target `pnpm exec supabase migration list --linked` shows `20270102000083` (§2e) as the last version applied
+remotely. **Anything else: stop**, and compare with §5 (a later version, such as 0086, applied first needs the owner's
+decision, never `--include-all` on a guess).
+
+**Step 1. Apply 0085, staging first, then production** (each `db push` commits its migrations on its own), from a checkout of the pull request's head (or `main` once it
+is merged and no migration file after 0085 is in `supabase/migrations` (0086, social safety, follows it: they replace no
+function in common and are applied together, 0085 first); otherwise check out its merge commit,
+detached), as in §2: `migration list`, `db push --linked --dry-run --skip-vault` (exactly 0085),
+`db push --linked --skip-vault`, then `migration list` again and `pnpm db:types:check`. Then, read-only:
+`select count(*) from private.account_deletions;` gives 0, and
+`select count(*) from public.bottles where notes_by is not null;` gives 0 (no existing note got an author; counts
+only, nothing of a person is read).
+
+**Step 2. Merge the pull request right after step 1** (Vercel deploys it; until then the old server runs against
+0085, as above). Then check on staging only, with test accounts: a person in a
+shared household, with a label photo and a note on another member's bottle, deletes their account; the photo and its
+files and the note are gone, the bottle stays with the drawn bottle, and the other member's own note on it stays.
+An account with many photos may answer "isn't finished yet" once or more; each try makes progress.
+
+**Rolling the app back** (to the server from before 0085) works against 0085 without a step: that server never reads
+the new objects. Two things to know. A deletion the new server left unfinished stays as it is: that person's label
+photos already deleted stay deleted, and the old server deletes the rest of the account its own way (a household
+only they are in is deleted as before). Files the new server listed and had not yet removed stay listed in
+`private.storage_deletions` (known, not lost) until the new server runs again. A lease that is still running refuses
+that person's new content for at most 15 minutes; to end every lease at once:
+
+```sql
+delete from private.account_deletions;
+```
+
+**Taking 0085 out** is never an edit of this file (§1): it is a new migration, and in this order: `merge_wines` back
+to the text of 0076, `join_household` back to the text of 0002 and `admin_publish_bottle_art` back to the text of 0035
+first (they name `note_by`, the closures and the deletion's lock), then the triggers (`bottles_note_author`,
+`wishlist_items_note_author`, `bottles_updated_kept`, `wishlist_items_updated_kept`, `bottle_images_while_deleting`,
+`bottle_images_listed_path`, `bottle_photo_submissions_while_deleting`,
+`household_invites_while_deleting`, `household_members_while_deleting`, `bottle_photo_submissions_art_source`), then
+the four public functions, then the private functions and tables, then the two columns and the indexes. Only after
+the server from before 0085 is live, and only with `private.storage_deletions` empty (otherwise those files are no
+longer known to anyone).
+
+**If step 1 aborts.** `db push` applies the file with its history row in one transaction: nothing of 0085 is applied.
+With `canceling statement due to lock timeout` one of the tables above was busy: rerun at a quieter moment.
+
+## 2g. Release 0086 (blocking, reporting and a word filter, App Store guideline 1.2): expand, then deploy
+
+One pull request and two steps, each with the owner's go for that step, staging first, then production.
+`20270105000086_social_safety.sql` only adds: three private tables (`private.user_blocks`, `private.content_reports`,
+`private.recommendation_sends`), eight functions for the service role only, five triggers and a daily pg_cron job
+(`content-reports-purge`). No row is changed. Design, decisions and the retention terms: `SOCIAL-SAFETY.md`.
+
+**Existing functions it replaces,** with the same name, arguments and kind of answer; each now leaves out blocked people:
+
+| Function                         | Last defined in  | What is different                                                                  |
+| -------------------------------- | ---------------- | ---------------------------------------------------------------------------------- |
+| `public.find_person`             | `20261229000079` | a blocked pair does not find each other                                            |
+| `public.send_friend_request`     | `20261228000078` | a blocked pair gets `not_found`; the pair's lock is taken first                    |
+| `private.community_reviews_impl` | `20261130000052` | the list leaves out reviews of a blocked pair; the counts and scores stay the same |
+
+It also puts a trigger on writes that existing functions make: `profiles` (also the row made at sign-up),
+`friendships`, `wine_recommendations`, `sharing_picks` and `community_reviews`.
+
+**The app works on both sides of it.** The server live before the release never calls the new functions; as long as
+nobody is blocked its answers are the same. One difference for that server: a name or text the filter refuses gives
+its general "something went wrong" answer until step 2 brings the wording. The server of the pull request works without
+0086: the friends page then shows no blocked people, and blocking or reporting answers "not available yet".
+
+**Together with 0085.** 0085 (what a deleted account leaves behind) is written on another branch and goes to the databases
+together with this one, 0085 first. The two were checked against each other (above): **0085 must not redefine a function
+of the table above**, because 0086 would silently put its own version back. If it does, 0086 starts from 0085's version.
+Check too that a deletion clears what 0086 stores: its tables follow `auth.users` by foreign key.
+
+**Order of the versions.** 0084 is reserved for other work. A migration must be later than every applied one (§1): once
+0086 is applied, a file still waiting with a lower version gets a new, later one. Do not use `--include-all` to push
+it in between.
+
+**Before you start.** The pull request is approved; a recent production backup is checked (`BACKUP-RECOVERY.md`). On
+each target `pnpm exec supabase migration list --linked` shows `20270102000083` as the last version applied remotely, or
+the version of 0084 or 0085 if that was released first. **Anything else: stop**, and compare with §5.
+
+**Step 1. Apply 0086, staging first, then production,** from a checkout of the pull request's head (or its merge
+commit), as in §2: `migration list`, `db push --linked --dry-run --skip-vault` (exactly 0085 and 0086, or 0086 alone if 0085 is in already), `db push --linked
+--skip-vault`, then `migration list` again and `pnpm db:types:check` (the types in the pull request were written by
+hand; a difference here is fixed in the pull request before step 2). Then check, read-only:
+
+```sql
+-- one row, '23 3 * * *', active
+select jobname, schedule, active from cron.job where jobname = 'content-reports-purge';
+-- three rows, all true
+select relname, relrowsecurity from pg_class
+ where oid in ('private.user_blocks'::regclass, 'private.content_reports'::regclass, 'private.recommendation_sends'::regclass);
+-- no rows: no client role may call any of the eight
+select p.proname, r.rolname from pg_proc p cross join (values ('anon'), ('authenticated')) r(rolname)
+ where p.pronamespace = 'public'::regnamespace
+   and p.proname in ('block_person', 'unblock_person', 'blocked_people', 'submit_content_report', 'admin_content_reports',
+                     'admin_set_content_report', 'content_reports_purge', 'recommend_wine_once')
+   and has_function_privilege(r.rolname, p.oid, 'execute');
+```
+
+Without pg_cron the migration warns and nothing is deleted: schedule `select public.content_reports_purge()` daily.
+So the first query is a real check, not a formality: no row means that no report is ever deleted. The job clears
+`private.content_reports` and `private.recommendation_sends` only, not the community's own queue (`SOCIAL-SAFETY.md` §2).
+
+**Step 2. Merge the pull request** (Vercel deploys it). Then check with two test accounts on staging: block a friend (the
+friendship is gone for both, neither finds the other), unblock, report a person, and see the report on `/admin/reports`.
+The day after, the first run of the job shows `succeeded` on System › Health.
+
+**Rolling the app back** is safe and needs no step: blocks keep working in the database, and only the buttons and the
+admin page are gone. Reports already made wait until the page is back.
+
+**If step 1 aborts.** `db push` applies the file with its history row in one transaction: nothing of 0086 is applied.
+With `canceling statement due to lock timeout` a table was busy: 0086 waits at most 5 seconds for each lock, on
+`auth.users` (foreign keys of the new tables) and on `profiles`, `friendships`, `sharing_picks`,
+`wine_recommendations` and `community_reviews` (triggers). Rerun at a quieter moment.
+
+## 2h. Release 0087 (one paid AI call at a time per household and wine): migration first, then the app
+
+One pull request ("feat/ai-spend-claim") and two steps, each with the owner's go for that step.
+`20270106000087_ai_spend_claim.sql` only adds: one private table (`private.ai_spend_claims`, no client role, not even
+the service role directly) and three functions for the service role only (`claim_ai_spend`, `ai_spend_running`,
+`release_ai_spend`), with a check of their own in `private`. No existing table, function or right changes, so the
+server that is live before the release keeps working against it unchanged.
+
+What the server of the pull request does with it: before it spends the person's allowance and pays for a wine profile or
+a value, it takes the claim of that household, vintage and kind. A second request in the meantime waits for the first
+one's answer and never pays. **It fails closed: without these functions, or when they fail, no profile and no value is
+paid for**. When the functions are missing the person reads that this needs one more database step; when they fail, that it
+cannot be looked up now and may be tried again. Everything already stored, shared profiles and the free reuse for a
+batch keep working, and so do labels and the sommelier. The older claim between
+households (0039, `claim_shared_profile_research`) now fails closed in the same way.
+
+**So the migration goes first, on both databases.** A merge deploys production, and previews (which run on staging) of
+every branch that contains the change need it on staging: with the app first, new profiles and values are refused there
+until 0087 is applied. Nothing is lost or charged in that time.
+
+**Version order.** `db push` refuses a version older than the newest applied one. 0084, 0085 and 0086 are numbers of open
+work; 0087 needs none of them. Once 0087 is applied, whichever of them is not applied yet must be renumbered above
+`20270106000087` before it ships. The owner decides which goes first.
+
+**Before you start.** The pull request is approved; a recent production backup is checked (`BACKUP-RECOVERY.md`). On
+each target `pnpm exec supabase migration list --linked` shows `20270102000083` (0083) as the last version applied
+remotely, or one of 0084–0086 when the owner let that go first. **Anything else: stop**, and compare with §5.
+
+**Step 1. Apply 0087, staging first, then production,** from a checkout of the pull request's head, as in §2:
+`migration list`, `db push --linked --dry-run --skip-vault` (exactly `20270106000087_ai_spend_claim.sql`),
+`db push --linked --skip-vault`, then `migration list` again and `pnpm db:types:check`. Then, read-only:
+
+```sql
+select p.proname,
+       has_function_privilege('service_role', p.oid, 'execute')  as server,
+       has_function_privilege('authenticated', p.oid, 'execute') as signed_in,
+       has_function_privilege('anon', p.oid, 'execute')          as visitor
+from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+where n.nspname = 'public' and p.proname in ('claim_ai_spend', 'ai_spend_running', 'release_ai_spend');
+```
+
+gives three rows, each `t, f, f`.
+
+**Step 2. Merge the pull request** (Vercel deploys it). Then check on a wine without a profile: "write it" gives one, and
+afterwards `select count(*) from private.ai_spend_claims where expires_at > now();` is 0 when nobody is asking.
+
+**Rolling back: the app only.** The server from before ignores the claim and works against 0087 unchanged (and can pay
+twice again), so the migration stays. Do not drop the functions while a server that asks for them is live: it would stop
+paying for profiles and values. Removing them is a later forward migration, after no deployment needs them.
+
+**If a wine keeps saying that it is already being looked up:** a request that died holds its claim for at most five
+minutes; then the next one takes it over. Nothing has to be cleaned by hand.
+
+**If step 1 aborts.** `db push` applies the file with its history row in one transaction: nothing of 0087 is applied.
+With `canceling statement due to lock timeout` `households` or `wine_vintages` was busy: 0087's only locks on existing
+tables are on those two, for the foreign keys of the new table. Rerun at a quieter moment.
+
 ## 3. Production inventory (verified read-only, 2026-11-02; re-verified 2026-11-17 and 2026-11-18)
 
 Production (the project listed as protected in `scripts/storage-backup/src/config.ts`) was built up to 0036 by pasting every migration into the

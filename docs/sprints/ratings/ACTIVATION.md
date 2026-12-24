@@ -502,7 +502,11 @@ import (scope still off); `verify-api-closed.sql` all ok; **B6.5 done: a valid r
 run id recorded; C1 and C2 accepted on a phone. After C3 the HTTP check of B6.5, with its stop rule. `scan_resolver` (C5) is not part of this gate: it follows only when real labels are validated.
 
 **Milestone 2 may open (C7) only when all hold:** A2 merged; C6 done (moderation answers); `verify-api-closed.sql` all ok
-with the community still closed; a moderator available during the first 72 hours.
+with the community still closed; a moderator available during the first 72 hours; **and the two conditions on reports**
+(`docs/SOCIAL-SAFETY.md` §4): (1) a new migration is applied that either stops the second copy of the reporter's text in
+`community_review_reports` or gives both report queues the same expiry, with an expiry test for both; (2) on production
+the daily job `content-reports-purge` is seen to be scheduled, active and run, because migration 0086 only warns when it
+could not schedule it. **Neither is met yet.**
 
 **NO-GO at any point:** a check above not met, a stop rule hit, or a doubt about rights or identity: stop, record why.
 

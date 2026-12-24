@@ -248,6 +248,30 @@ describe("stopping by itself", () => {
     expect(w.queue.getView().halt).toBe("unavailable");
   });
 
+  it("profiles another request is writing never stop the queue, and are found for free later", async () => {
+    const running: Outcome = { kind: "running" };
+    const w = world({
+      paid: { 1: running, 2: running, 3: running },
+      free: { 1: [{ kind: "missing" }, { kind: "available" }] },
+    });
+    await w.queue.sync(wines(1, 2, 3, 4));
+    expect(w.paid()).toEqual(["paid 1", "paid 2", "paid 3", "paid 4"]);
+    expect(w.states()).toEqual(["pending", "pending", "pending", "available"]);
+    expect(w.queue.getView()).toMatchObject({ halt: null, failed: 0, missing: 3, phase: null });
+    await w.queue.start();
+    expect(w.states()[0]).toBe("available");
+    expect(w.paid().filter((call) => call === "paid 1")).toHaveLength(1);
+  });
+
+  it("one that another request is writing does not hide that the AI is away for the others", async () => {
+    const down: Outcome = { kind: "failed", reason: "unavailable" };
+    const w = world({ paid: { 1: down, 2: { kind: "running" }, 3: down } });
+    await w.queue.sync(wines(1, 2, 3, 4));
+    expect(w.paid()).toEqual(["paid 1", "paid 2", "paid 3"]);
+    expect(w.states()).toEqual(["failed", "pending", "failed", "pending"]);
+    expect(w.queue.getView().halt).toBe("unavailable");
+  });
+
   it("profiles switched off: nothing is paid for and nothing fails", async () => {
     const w = world({ free: { 1: { kind: "off" } } });
     await w.queue.sync(wines(1, 2));
