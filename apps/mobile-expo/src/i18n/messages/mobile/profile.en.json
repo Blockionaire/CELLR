@@ -59,7 +59,7 @@
     "screenTitle": "Delete account",
     "intro": "Your account is deleted here in the app. It cannot be undone, and there is no waiting period. With many photos it can take more than one try: each try deletes part of it.",
     "goesTitle": "What is deleted",
-    "goes": "Your sign-in, your name and profile photo, your favourites, ratings and tasting notes, your Sommelier chats, the feedback you sent, and the bottle photos you shared with the wine library. In every household, also ones you share or left: the label photos you took and the notes only you wrote, also on other people's bottles and wishes. A bottle picture in the wine library made from your photos is taken down; other people's photos in it go back for review.",
+    "goes": "Your sign-in, your name and profile photo, your favourites, ratings and tasting notes, your Sommelier chats, the feedback you sent, and the bottle photos you shared with the wine library. A report you made about a label photo goes too. So do reports about you, some of them within about a day after your account is deleted. In every household, also ones you share or left: the label photos you took and the notes only you wrote, also on other people's bottles and wishes. A bottle picture in the wine library made from your photos is taken down; other people's photos in it go back for review.",
     "plan": {
       "deleted": "{household} is deleted too, with all its bottles, places and photos: only you are in it.",
       "left": "You leave {household}. It stays, with its cellar, without your label photos and notes.",
@@ -67,7 +67,7 @@
       "unknown": "{household}: we couldn't check it right now. The server checks it when you delete."
     },
     "staysTitle": "What stays",
-    "stays": "Bottles, wines and places in households you share stay, with a drawn bottle where your photo was, and so does what was filled in about a bottle, such as who gave it, the occasion and where it was bought. A note someone else also wrote in stays, and so do notes written before {app} began recording who wrote a note, also ones only you wrote. You can remove a note on a wish yourself. To have an older note on a bottle removed, ask us through “Share feedback” in Profile before you delete your account, and delete it once we have told you it is done. Deleted data can remain in a backup for a while: the privacy policy says how long. Nothing of yours stays on this iPhone.",
+    "stays": "Bottles, wines and places in households you share stay, with a drawn bottle where your photo was, and so does what was filled in about a bottle, such as who gave it, the occasion and where it was bought. A note someone else also wrote in stays, and so do notes written before {app} began recording who wrote a note, also ones only you wrote. You can remove a note on a wish yourself. To have an older note on a bottle removed, ask us through “Share feedback” in Profile before you delete your account, and delete it once we have told you it is done. A report you made about a person or about something they wrote can stay for up to 12 months: without your account, but with any words you added. Deleted data can remain in a backup for a while: the privacy policy says how long. Nothing of yours stays on this iPhone.",
     "blockingTitle": "Sort this out first",
     "blockingBody": "You are the only owner of a household that still has other people in it. Remove them, or delete the household, then come back here.",
     "sortOut": "Go to {household}",
@@ -82,7 +82,7 @@
     "signOutHere": "Sign out of this iPhone",
     "stillThere": "Your account is still there: it was not deleted. If deleting stopped halfway, trying again finishes it.",
     "deletedTitle": "Your account has been deleted",
-    "deletedBody": "Your account and what the deletion screen listed have been deleted, and nothing of your account is left on this iPhone.",
+    "deletedBody": "Your account and what the deletion screen listed have been deleted (reports about you can take about a day more), and nothing of your account is left on this iPhone.",
     "endedTitle": "You've been signed out",
     "endedBody": "Your account was deleted, or its sign-in ended. Nothing of it is left on this iPhone. If you sign in again and your cellar is still there, it was not deleted: you can delete it from Profile."
   },
