@@ -207,7 +207,7 @@ export function getPushEnv(): PushEnv | null {
 
 /**
  * The robot check before a code is e-mailed (docs/OPEN-SIGNUP.md): Cloudflare Turnstile's site key
- * (CELLR_TURNSTILE_SITE_KEY), or null when there is no check. Null: nothing of Cloudflare is loaded or named anywhere, and asking for a code works as it always did.
+ * (CELLR_TURNSTILE_SITE_KEY), or null when there is no check. Null: nothing of Cloudflare is loaded or named anywhere, and a code is asked for without it.
  */
 export function getTurnstileSiteKey(): string | null {
   return turnstileSiteKeyIn(process.env);

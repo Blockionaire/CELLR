@@ -101,7 +101,7 @@ export function SecurityScreen({ runtime, userId }: { runtime: Runtime; userId: 
 
   /** Every PIN typed here, gone; back to the status. */
   const reset = useCallback(() => {
-    robot.stop();
+    robot.stop(); // also when the server is still being asked: no code goes out for a screen that was left
     setPin("");
     setCode("");
     setProblem(null);

@@ -16,7 +16,7 @@ import { SignInError } from "./auth-errors";
  * for as long as it takes, and gets the token as a message. This file holds the rules, without React Native:
  *
  * - The server is asked first, before every code, whether there is a check (`GET /api/v1/auth/check`). No: nothing of
- *   Cloudflare is loaded, and no web view is made.
+ *   Cloudflare is loaded, and no web view is made. That question, to our own server, is the one thing that is always new.
  * - A check this app does not know: it is too old, and says so (UPDATE_REQUIRED) instead of failing without a reason.
  * - No answer, no network, a check that fails or never comes: go on without a token. Supabase Auth decides, and its
  *   refusal (CHECK_FAILED) is put in words. So a fault here never locks anyone out while the check is off.
@@ -50,6 +50,7 @@ export interface RobotCheck {
   hear(id: number, data: string, from: string): void;
   /** Run `id`'s page could not be shown. */
   failed(id: number): void;
+  /** Ends what is under way, also while the server is still being asked: then no check starts and no code is asked for. */
   stop(): void;
 }
 
@@ -88,6 +89,8 @@ export function createRobotCheck(options: {
   const listeners = new Set<() => void>();
   let count = 0;
   let snapshot: RobotCheckRun | null = null;
+  /** The question to the server that is still open: `stop`, or a newer check, aborts it. */
+  let asking: AbortController | null = null;
   let running: {
     id: number;
     passed(token?: string): void;
@@ -144,6 +147,12 @@ export function createRobotCheck(options: {
       show({ id, asks: false });
     });
 
+  const stop = () => {
+    asking?.abort();
+    asking = null;
+    running?.stopped();
+  };
+
   return {
     getSnapshot: () => snapshot,
     subscribe(listener) {
@@ -151,12 +160,18 @@ export function createRobotCheck(options: {
       return () => void listeners.delete(listener);
     },
     async token(signal) {
-      running?.stopped();
-      const check = await ask(signal);
-      if (signal?.aborted) throw new RobotCheckStopped();
+      stop();
+      const mine = new AbortController();
+      asking = mine;
+      const left = () => mine.abort();
+      if (signal?.aborted) left();
+      signal?.addEventListener("abort", left);
+      const check = await ask(mine.signal);
+      signal?.removeEventListener("abort", left);
+      if (mine.signal.aborted) throw new RobotCheckStopped();
+      asking = null;
       if (check === "unknown") throw new SignInError("UPDATE_REQUIRED");
       if (check !== "known") return undefined;
-      running?.stopped(); // another one that began while the server was asked
       return run(signal);
     },
     hear(id, data, from) {
@@ -177,6 +192,6 @@ export function createRobotCheck(options: {
     failed(id) {
       if (running?.id === id) running.passed();
     },
-    stop: () => running?.stopped(),
+    stop,
   };
 }

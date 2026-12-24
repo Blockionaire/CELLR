@@ -248,7 +248,7 @@ const SENDS: Record<string, string[]> = {
 /**
  * What leaves the phone without passing src/api: the robot check's page (ui/robot-check-view.tsx) is Cloudflare's to
  * read, and Cloudflare sees the phone's internet address and technical details of its browser. Apple counts what a web
- * view inside an app collects as the app's. It is not tied to the person: the page is not told who they are.
+ * view inside an app collects as the app's. An internet address is personal data, so it is declared as linked, like the rest.
  */
 const SENDS_ELSEWHERE = ["OtherDataTypes"];
 
@@ -271,14 +271,12 @@ describe("collected data", () => {
     );
   });
 
-  it("is linked to the person, unless it only goes to Cloudflare; for the app to work, never for tracking", () => {
+  it("is linked to the person, for the app to work, never for tracking", () => {
     expect(manifest?.NSPrivacyTracking).toBe(false);
     expect(manifest?.NSPrivacyTrackingDomains).toEqual([]);
     for (const type of types)
       expect(type).toMatchObject({
-        NSPrivacyCollectedDataTypeLinked: !SENDS_ELSEWHERE.includes(
-          type.NSPrivacyCollectedDataType.replace("NSPrivacyCollectedDataType", ""),
-        ),
+        NSPrivacyCollectedDataTypeLinked: true,
         NSPrivacyCollectedDataTypeTracking: false,
         NSPrivacyCollectedDataTypePurposes: ["NSPrivacyCollectedDataTypePurposeAppFunctionality"],
       });

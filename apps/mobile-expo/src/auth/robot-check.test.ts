@@ -131,6 +131,50 @@ describe("a robot check under way", () => {
     expect(check.getSnapshot()).toBeNull();
   });
 
+  it("left while the server is still being asked: no check starts, and no code is asked for", async () => {
+    // a server that answers only when told to; it hears an abort as fetch does
+    const slow = () => {
+      let answer = () => {};
+      const signals: AbortSignal[] = [];
+      const check = createRobotCheck({
+        baseUrl: BASE,
+        fetch: (_url, init) => {
+          signals.push(init.signal!);
+          return new Promise((resolve, reject) => {
+            answer = () => resolve(json({ check: SIGN_IN_CHECK }));
+            init.signal!.addEventListener("abort", () => reject(new Error("aborted")));
+          });
+        },
+      });
+      return { check, signals, answer: () => answer() };
+    };
+
+    const screen = slow();
+    const left = screen.check.token();
+    screen.check.stop();
+    await expect(left).rejects.toBeInstanceOf(RobotCheckStopped);
+    expect(screen.signals[0]!.aborted).toBe(true);
+    expect(screen.check.getSnapshot()).toBeNull();
+
+    // the answer was already on its way in
+    const late = slow();
+    const justLeft = late.check.token();
+    late.answer();
+    late.check.stop();
+    await expect(justLeft).rejects.toBeInstanceOf(RobotCheckStopped);
+    expect(late.check.getSnapshot()).toBeNull();
+
+    // a newer one takes the place of the older, and is itself not stopped
+    const twice = slow();
+    const older = twice.check.token();
+    const newer = twice.check.token();
+    await expect(older).rejects.toBeInstanceOf(RobotCheckStopped);
+    twice.answer();
+    await vi.waitFor(() => expect(twice.check.getSnapshot()).not.toBeNull());
+    twice.check.failed(twice.check.getSnapshot()!.id);
+    await expect(newer).resolves.toBeUndefined();
+  });
+
   describe("and time", () => {
     beforeEach(() => void vi.useFakeTimers());
     afterEach(() => void vi.useRealTimers());

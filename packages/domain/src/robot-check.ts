@@ -6,8 +6,9 @@ import { z } from "zod";
  * token before it sends a code. CELLR only fetches the token and passes it on: it never judges one itself.
  *
  * The check itself is one small page of CELLR's own (ROBOT_CHECK_PAGE_PATH). The web shows it in a frame, the iPhone app
- * in a web view, and both read the same messages from it. So Cloudflare's script runs in that page alone, never in the
- * pages of the web app nor in the app itself.
+ * in a web view, and both read the same messages from it. So Cloudflare's script is loaded by that page alone. In the app
+ * that is a real wall: the web view has no session. On the web it is not: the frame has the web app's own origin, so the
+ * script could reach the page around it, and is trusted there as CELLR's own code is. A real wall needs another origin.
  */
 
 /** A token as Cloudflare makes it: at most 2048 characters, used once, and good for five minutes. */

@@ -172,7 +172,9 @@ an account or a key yet, and nothing here has been tried on staging or in a real
 
 - **Two switches.** The **site key** in Vercel (`CELLR_TURNSTILE_SITE_KEY`) makes the web and the app do the check. The **CAPTCHA
   setting in Supabase** makes the check compulsory. Only the second one stops a script.
-- **Without a site key, everything is as it was.** Nothing of Cloudflare is loaded or contacted, on the web or in the app.
+- **Without a site key, nothing of Cloudflare is loaded or contacted,** on the web or in the app. The web asks for a code as it did
+  before. The app does one thing more: before every code it asks our own server whether there is a check. When that server does not
+  answer, the app goes on after at most eight seconds.
 - **When it is asked.** Only when somebody asks for a code: to sign in or sign up, to have the code sent again, and to set or
   change a PIN. Typing a code, signing in with a PIN and staying signed in ask nothing. Deleting an account asks no code.
 - **What a person sees.** Usually only the button that waits a few seconds. Now and then a box to tick. If Cloudflare does not
@@ -180,7 +182,11 @@ an account or a key yet, and nothing here has been tried on staging or in a real
   the person reads that the check did not work and can try again. Every try does a new check, because an answer of
   Cloudflare's works once and for five minutes.
 - **Where it runs.** In one small page of ours (`/api/v1/auth/robot-check`), which the web shows in a frame and the app in a web
-  view. Cloudflare's script runs only there, so the rest of CELLR keeps its strict content security policy unchanged.
+  view. Only that page loads Cloudflare's script, and the content security policy of the rest of CELLR is unchanged.
+- **What that does not protect.** With the check on, the web trusts Cloudflare's script as its own code: the frame has the same
+  address as CELLR, so the script could reach the sign-in or PIN page around it. That is so on every site that uses Turnstile in its
+  own pages. A real wall needs another address for that page, which is later work. In the app the wall is real: the web view has no
+  session and nothing of CELLR's.
 - **The app gets the key from our server,** so turning it on, off or changing the key needs no new version of the app. If our
   server ever asks for a kind of check the app does not know, the app says "please update".
 
@@ -207,8 +213,15 @@ Cloudflare asks for a payment.
 
 **Always in this order:**
 
-- **On:** the site key in Vercel first, redeploy, and check that a code still arrives. Only then the setting in Supabase. The other
-  way round nobody can get a code in between.
+- **On:**
+  1. The site key in Vercel, and redeploy.
+  2. **Look whether the key is live:** open `<site>/api/v1/auth/check` in a browser. It must show `"kind":"turnstile"`. If it shows
+     `{"check":null}`, the key is not live (no redeploy, the wrong environment, a typing error, or the secret key in its place):
+     **leave Supabase off** and correct that first. A code that arrives proves nothing here, because it also arrives without a check.
+  3. Ask for a code on the web and in the app: it arrives.
+  4. Only now the setting in Supabase.
+  5. At once, ask for a code on the web and in the app again. If one fails, **switch Supabase off first** and look for the cause
+     afterwards. Until then nobody can get a code; signing in with a PIN and open sessions go on working.
 - **Off, or trouble:** the setting in Supabase first. That works at once, for everybody, without a deploy. The site key may stay.
 - **Production's Supabase setting goes on only when** staging has proved everything below **and** every app version in use has the
   check in it. An app from before this change would show only a general error. No such version has been handed out, as
@@ -221,17 +234,17 @@ work on every host name and protect nothing, so they are for staging only. The s
 
 Put the site key in the staging site's Vercel project (`cellr-staging`) and redeploy; put the secret key in **staging's** Supabase.
 
-| Step | Site key                   | Secret key in Supabase                | Do this                                                                                       | Good is                                                                    |
-| ---- | -------------------------- | ------------------------------------- | --------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| A1   | `1x00000000000000000000AA` | setting still **off**                 | Ask for a code, on the web and in the app                                                     | The code arrives, on both                                                  |
-| A2   | the same                   | `1x0000000000000000000000000000000AA` | The same, with the setting **on**. Also "send again", and a new address                       | The code arrives every time                                                |
-| A3   | the same                   | the same                              | Sign in with a PIN. Set a new PIN with a code. Leave both open for over an hour and come back | All work; nobody is signed out                                             |
-| A4   | the same                   | the same                              | Ask Supabase directly, without a check (below)                                                | `400` with `captcha_failed`, and no e-mail                                 |
-| A5   | the same                   | `2x0000000000000000000000000000000AA` | Ask for a code, on both                                                                       | "We couldn't check that you're not a robot…", and trying again is possible |
-| A6   | the same                   | `3x0000000000000000000000000000000AA` | The same: Cloudflare now says "already used"                                                  | The same sentence                                                          |
-| A7   | `3x00000000000000000000FF` | `1x0000000000000000000000000000000AA` | Ask for a code: the box shows. Light and dark, English and Dutch, once with **VoiceOver**     | The box is read out and can be ticked; the code arrives. Cancel works      |
-| A8   | `2x00000000000000000000AB` | the same as A7                        | Ask for a code: the check itself fails                                                        | The sentence of A5 within about 20 seconds, not an endless wait            |
-| A9   | no key                     | the same as A7                        | Ask for a code: what a forgotten site key looks like                                          | The sentence of A5. Then turn the Supabase setting off: codes come again   |
+| Step | Site key                   | Secret key in Supabase                | Do this                                                                                       | Good is                                                                                                                            |
+| ---- | -------------------------- | ------------------------------------- | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| A1   | `1x00000000000000000000AA` | setting still **off**                 | Open `<site>/api/v1/auth/check`. Then ask for a code, on the web and in the app               | It shows `"kind":"turnstile"` (with `{"check":null}` stop: the key is not live, and Supabase stays off). The code arrives, on both |
+| A2   | the same                   | `1x0000000000000000000000000000000AA` | The same, with the setting **on**. Also "send again", and a new address                       | The code arrives every time                                                                                                        |
+| A3   | the same                   | the same                              | Sign in with a PIN. Set a new PIN with a code. Leave both open for over an hour and come back | All work; nobody is signed out                                                                                                     |
+| A4   | the same                   | the same                              | Ask Supabase directly, without a check (below)                                                | `400` with `captcha_failed`, and no e-mail                                                                                         |
+| A5   | the same                   | `2x0000000000000000000000000000000AA` | Ask for a code, on both                                                                       | "We couldn't check that you're not a robot…", and trying again is possible                                                         |
+| A6   | the same                   | `3x0000000000000000000000000000000AA` | The same: Cloudflare now says "already used"                                                  | The same sentence                                                                                                                  |
+| A7   | `3x00000000000000000000FF` | `1x0000000000000000000000000000000AA` | Ask for a code: the box shows. Light and dark, English and Dutch, once with **VoiceOver**     | The box is read out and can be ticked; the code arrives. Cancel works                                                              |
+| A8   | `2x00000000000000000000AB` | the same as A7                        | Ask for a code: the check itself fails                                                        | The sentence of A5 within about 20 seconds, not an endless wait                                                                    |
+| A9   | no key                     | the same as A7                        | Ask for a code: what a forgotten site key looks like                                          | The sentence of A5. Then turn the Supabase setting off: codes come again                                                           |
 
 For A4, with staging's own address and public key filled in (never paste the result anywhere public):
 
@@ -251,10 +264,11 @@ Test keys always give the same answer, so they cannot show what Cloudflare think
 
 - [ ] **B1.** Enter the staging widget's site key and secret key, in the order above.
 - [ ] **B2. The visitor's address.** Ask for a code on the web, on Wi-Fi and on mobile data, five times each, in two browsers. This is
-      the point that no document settles (below). Good is: the code arrives every time.
+      the point that no document settles (below). On a phone, also ask **with the keyboard open**: the check is then partly off the screen,
+      and a browser may slow it down. Good is: the code arrives every time, within a few seconds.
 - [ ] **B3.** The same in the app, on Wi-Fi and on mobile data.
 - [ ] **B4.** Repeat A4. Then use one answer twice: that must be refused too. (Take `captchaToken` from the request `otp/request` in the
-      browser's developer tools and send it again.)
+      browser's developer tools, **wait ten seconds**, and send it again: Cloudflare may still let a repeat within the first seconds through.)
 - [ ] **B5.** Cloudflare's Turnstile page shows the checks, and Supabase's Auth log no unexplained `captcha_failed`. Our own log says
       `robot_check_refused`, with "missing" (the check did not run) or "sent" (Cloudflare refused it).
 - [ ] **B6.** Leave it on for a few days of normal use before production.
@@ -280,7 +294,7 @@ Read on 2026-12-24 in Supabase Auth's public code
   say that a different address makes the check fail. So it should work, and **only B2 proves it.** The app asks Supabase
   itself, with the phone's own address.
 - **Not certain:** whether Dutch law wants consent for what the check reads from a device (Cloudflare calls it strictly necessary;
-  no lawyer has looked), and which App Privacy type fits best (`docs/mobile/STORE-SUBMISSION.md` §3 has our choice).
+  no lawyer has looked), and whether "Other Data" is the App Privacy type Apple means (`docs/mobile/STORE-SUBMISSION.md` §3).
 
 The privacy policy already says what happens when the check is on, in words that are also true while it is off. The check
 stops scripts, not a patient person: the limits in sections 2 and 4 stay.
