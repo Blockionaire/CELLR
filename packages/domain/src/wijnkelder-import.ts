@@ -1118,16 +1118,37 @@ export function planWijnkelderImport(
   const tastings: PlannedTasting[] = [];
   const linked = new Set<string>();
   // Stars and words given while opening a bottle were kept twice: in the history and as a note. The history's are only
-  // needed when that note was thrown away later; the old app went on showing them. A note of that bottle and day counts,
-  // whatever it says: the old app could not change one, so to correct it you threw it away and wrote another.
-  const bottleAndDay = (r: Record<string, unknown>) => `${text(r.flesId)}|${isoDay(r.datum) ?? ""}`;
-  const noted = new Set(backup.notities.map(bottleAndDay));
-  const onlyInHistory = backup.historie.filter(
-    (h) =>
-      text(h.type) === "gedronken" &&
-      (num(h.score) !== null || text(h.tekst) !== "") &&
-      !noted.has(bottleAndDay(h)),
+  // needed when that note was thrown away later; the old app went on showing them. Each note of a bottle and day stands
+  // for one opening of it that day: the one that says the same, else the one with the same stars, else, whatever it
+  // says, one that is left: the old app could not change a note, so to correct it you threw it away and wrote another.
+  // Without a bottle's id or a day that can be read nothing says that two belong together.
+  const bottleAndDay = (r: Record<string, unknown>) => {
+    const [id, day] = [text(r.flesId), isoDay(r.datum)];
+    return id && day ? `${id}|${day}` : null;
+  };
+  const likeness: ((r: Record<string, unknown>) => string)[] = [
+    (r) => JSON.stringify([num(r.score), text(r.tekst)]),
+    (r) => String(num(r.score)),
+    () => "",
+  ];
+  const rated = backup.historie.filter(
+    (h) => text(h.type) === "gedronken" && (num(h.score) !== null || text(h.tekst) !== ""),
   );
+  const notesOf = new Map<string, Record<string, unknown>[]>();
+  for (const n of backup.notities) {
+    const key = bottleAndDay(n);
+    if (key) notesOf.set(key, [...(notesOf.get(key) ?? []), n]);
+  }
+  const covered = new Set<Record<string, unknown>>();
+  for (const like of likeness)
+    for (const h of rated) {
+      const notes = covered.has(h) ? [] : (notesOf.get(bottleAndDay(h) ?? "") ?? []);
+      const at = notes.findIndex((n) => like(n) === like(h));
+      if (at < 0) continue;
+      notes.splice(at, 1);
+      covered.add(h);
+    }
+  const onlyInHistory = rated.filter((h) => !covered.has(h));
   for (const n of [...backup.notities, ...onlyInHistory]) {
     const snapshot = (
       n.momentopname && typeof n.momentopname === "object" ? n.momentopname : {}

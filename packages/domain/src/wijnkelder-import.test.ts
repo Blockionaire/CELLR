@@ -499,6 +499,46 @@ describe("what CELLR has no field for", () => {
     expect(of([], { ...drunk, type: "toegevoegd", score: null })).toEqual([]);
   });
 
+  it("one note stands for one opening: of two on a day, the one whose note was thrown away keeps its stars", () => {
+    const at = { flesId: "f1", datum: "2026-03-01" };
+    const first = { ...at, score: 80, tekst: "Mooi" };
+    const second = { ...at, score: 60, tekst: "Kurk" };
+    const drunk = (note: object) => ({ type: "gedronken", aantal: 1, ...note });
+    const of = (historie: object[], notities: object[]) =>
+      planWijnkelderImport(backup({ historie, notities } as never)).tastings;
+    const two = [drunk(first), drunk(second)];
+    const says = (notities: object[], historie = two) =>
+      of(historie, notities)
+        .map((t) => `${t.score} ${t.note}`)
+        .sort();
+    const both = ["6 Kurk", "8 Mooi"];
+    expect(says([first, second])).toEqual(both);
+    expect(says([first])).toEqual(both);
+    expect(says([second])).toEqual(both);
+    expect(says([])).toEqual(both);
+    // each on a bottle of its own
+    expect(new Set(of(two, [second]).map((t) => t.bottleKey))).toEqual(new Set(["b4", "b5"]));
+    // one written again: it takes the place of the one that is gone, not of the one that is still there
+    expect(says([second, { ...at, score: 90, tekst: "Top" }])).toEqual(["6 Kurk", "9 Top"]);
+    // an app from before kept no words in the history: the stars say which is which
+    const wordless = two.map((h) => ({ ...h, tekst: undefined }));
+    expect(says([second], wordless)).toEqual(["6 Kurk", "8 null"]);
+  });
+
+  it("records without a bottle's id or a readable day never stand for each other", () => {
+    const count = (record: object) =>
+      planWijnkelderImport(
+        backup({
+          historie: [{ type: "gedronken", aantal: 1, score: 80, tekst: "Mooi", ...record }],
+          notities: [{ score: 60, tekst: "Kurk", ...record }],
+        } as never),
+      ).tastings.length;
+    const momentopname = { naam: "Losse fles", producent: "Domein" };
+    expect(count({ flesId: "f1", datum: "2026-03-01" })).toBe(1);
+    expect(count({ flesId: "f1", datum: "ooit" })).toBe(2);
+    expect(count({ datum: "2026-03-01", momentopname })).toBe(2);
+  });
+
   it("a rack without an exact spot is named in the note; the old app's empty default is not", () => {
     const note = (locatie: object) =>
       planWijnkelderImport(backup({ flessen: [fles({ notitie: "", aantal: 1, locatie })] }))
