@@ -125,7 +125,7 @@ function Place({ scope, id }: { scope: PlacesScope; id: string }) {
       )}
       <Button
         kind="secondary"
-        label={t("mobile.places.manage")}
+        label={t("racks.manageTitle")}
         onPress={() => router.push({ pathname: "/places/edit", params: { id: unit.id } })}
       />
     </Screen>

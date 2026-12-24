@@ -1,6 +1,10 @@
 {
   "title": "Fles toevoegen",
   "byHand": "Met de hand toevoegen",
+  "wineGone": {
+    "title": "Deze wijn is hier niet meer bij de hand",
+    "body": "Misschien is je huishouden gewisseld. Er is niets toegevoegd. Ga terug en open de wijn opnieuw."
+  },
   "byHandHint": "Zoek in de catalogus, of typ de wijn zelf in.",
   "camera": {
     "denied": "{app} mag de camera niet gebruiken. Sta het toe in Instellingen, of kies een foto.",

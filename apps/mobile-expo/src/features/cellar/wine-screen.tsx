@@ -48,6 +48,7 @@ import { extrasLine } from "./origins";
 import { Facts, PhasePill, Stars, useErrorText } from "./parts";
 import { tintOf } from "../../ui/bottle";
 import { Section } from "../../ui/section";
+import { useOpenOnce } from "../../ui/open-once";
 import { LoadFailed, Notice, StaleNote } from "../../ui/states";
 import { DrinkChart } from "./drink-chart";
 import { BottlePortrait } from "./portrait";
@@ -78,7 +79,7 @@ function nameSize(name: string): { fontSize: number; lineHeight: number } {
  * (apps/web/src/features/cellar/vintage-screen.tsx): the picture, the facts, when to drink it, the bottles and where
  * each one is, what was paid and (when stored) what it is worth, where each bottle came from and what it is kept for,
  * what was said about it, its label photos, its history, its ratings and its sources. Open a bottle or take one out, say how it was,
- * star it, correct the wine or one bottle's vintage, say what was paid, add its photos, merge it with its double. The stored profile and value
+ * add more of it, star it, correct the wine or one bottle's vintage, say what was paid, add its photos, merge it with its double. The stored profile and value
  * are read with the page (`GET …/insight`); the AI is asked only for a tap, with the person's consent (insight-ask.ts).
  *
  * `merged`: this page was opened by a merge, which moved that many bottles here. `corrected`: it was opened by
@@ -341,6 +342,10 @@ function Loaded({
       leaveEmpty();
     } else announce(text, setSaid);
   };
+  /** More bottles of this wine and vintage: add by hand, with both filled in (features/add/start.ts). */
+  const openOnce = useOpenOnce();
+  const addMore = () =>
+    openOnce(() => router.push({ pathname: "/add", params: { vintage: detail.vintageId } }));
   const closeOpen = () => {
     const empty = takeOut.done?.empties === true && undo.state.status !== "done";
     // An Undo that may have gone through: show what the server holds. Once seen and settled, the result is over.
@@ -588,11 +593,15 @@ function Loaded({
                 {t("noneLeft")}
               </Text>
               <Text tone="ink2">{t("noneLeftBody")}</Text>
+              <Button icon="plus" label={t("addMore")} onPress={addMore} />
               {takeOutHeld ? (
                 <Button kind="secondary" label={tCellar("out.title")} onPress={showOpen} />
               ) : null}
             </View>
           )}
+          {facts.count > 0 ? (
+            <Button icon="plus" kind="secondary" label={t("addMore")} onPress={addMore} />
+          ) : null}
           {/* Side by side, until large type would squeeze them: then one under the other. */}
           <View style={[styles.row, stacked ? styles.stacked : null]}>
             {facts.rateTarget ? (
