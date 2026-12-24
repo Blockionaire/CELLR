@@ -152,15 +152,15 @@ const DOT: Record<keyof typeof STAGE, string> = {
 /** Places: three pieces of furniture, each with its bottles as dots. */
 export function PlacesVisual({ names }: { names: Record<"rack" | "fridge" | "shelf", string> }) {
   return (
-    <Frame>
+    <Frame className="px-3 sm:px-5">
       <span className="flex w-full max-w-xs flex-col gap-2">
         {PLACES.map((place) => (
           <span
             key={place.key}
-            className="flex items-center justify-between gap-3 rounded-control bg-surface px-3 py-2.5"
+            className="flex items-center justify-between gap-2 rounded-control bg-surface px-3 py-2.5"
           >
             <span className="truncate text-small text-ink">{names[place.key]}</span>
-            <span className="flex shrink-0 gap-1.5">
+            <span className="flex shrink-0 gap-1 sm:gap-1.5">
               {place.spots.map((tint, i) => (
                 <span
                   key={i}
