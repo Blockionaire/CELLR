@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { DrinkPhase } from "./drink-window";
 import type { ImageRef } from "./image";
 import type { BottleArtRef } from "./bottle-library";
+import { countsIn, purchasePriceStart, type Uncounted } from "./money";
 import type { Reservation } from "./insights";
 import type { RatingSummary, TastingView } from "./tasting";
 
@@ -372,6 +373,11 @@ export interface HomeView {
   /** How many bottles that sum is built from (the rest have no price recorded). */
   pricedCount: number;
   currency: string | null;
+  /**
+   * Bottles priced in another currency than the household's, per currency: left out of that sum, never added in
+   * (money.ts). Absent from older servers.
+   */
+  uncounted?: Uncounted[];
   /** Spots across all storage places, and how many are taken. */
   capacity: number;
   used: number;
@@ -590,39 +596,53 @@ export interface PurchaseDraft {
 const sameValue = <T>(list: readonly T[]): T | null =>
   list.length > 0 && list.every((v) => v === list[0]) ? (list[0] ?? null) : null;
 
-type PurchasedBottle = Pick<BottleView, "priceCents" | "purchasedAt">;
+type PurchasedBottle = Pick<BottleView, "priceCents" | "purchasedAt"> & {
+  currency?: string | null;
+};
 
-/** What the bottles share, as the form starts with it, and whether their prices differ (then the price is empty). */
-export function purchaseDraftOf(bottles: readonly PurchasedBottle[]): {
+/**
+ * What the bottles share, as the form starts with it, and whether their prices differ (then the price is empty). With
+ * the household's `currency` (the one an edited price is saved in), a price every bottle shares in ANOTHER currency is
+ * not offered either: the field starts empty, `otherCurrency` names that currency, and an empty field keeps the price
+ * (money.ts, `purchasePriceStart`). One currency: exactly as without it.
+ */
+export function purchaseDraftOf(
+  bottles: readonly PurchasedBottle[],
+  currency: string | null = null,
+): {
   draft: PurchaseDraft;
   pricesDiffer: boolean;
+  otherCurrency: string | null;
 } {
-  const price = sameValue(bottles.map((b) => b.priceCents));
+  const start = purchasePriceStart(bottles, currency);
   return {
     draft: {
-      price: price === null ? "" : (price / 100).toFixed(2),
+      price: start.cents === null ? "" : (start.cents / 100).toFixed(2),
       date: sameValue(bottles.map((b) => b.purchasedAt)) ?? "",
       shop: "",
     },
-    pricesDiffer: new Set(bottles.map((b) => b.priceCents)).size > 1,
+    pricesDiffer: start.keepWhenEmpty && start.otherCurrency === null,
+    otherCurrency: start.otherCurrency,
   };
 }
 
 /**
  * Only what the person changed, for `UpdatePurchaseSchema` to check; null when nothing was. A price or date that was
- * emptied is cleared (null), except a price left empty because the bottles' prices differ: those are kept. "price"
- * when what was typed does not read as money.
+ * emptied is cleared (null), except a price left empty because the bottles' prices differ, or because they share one
+ * in another currency than the household's: those are kept, with their currency. "price" when what was typed does
+ * not read as money.
  */
 export function purchaseChanges(
   bottles: readonly PurchasedBottle[],
   draft: PurchaseDraft,
+  currency: string | null = null,
 ): UpdatePurchase | null | "price" {
-  const { draft: before, pricesDiffer } = purchaseDraftOf(bottles);
+  const { draft: before } = purchaseDraftOf(bottles, currency);
+  const start = purchasePriceStart(bottles, currency);
   const cents = parseMoneyToCents(draft.price);
   if (cents === undefined) return "price";
   const changes: UpdatePurchase = {};
-  if (cents !== sameValue(bottles.map((b) => b.priceCents)) && !(pricesDiffer && cents === null))
-    changes.priceCents = cents;
+  if (cents !== start.cents && !(start.keepWhenEmpty && cents === null)) changes.priceCents = cents;
   if (draft.date !== before.date) changes.purchasedAt = draft.date === "" ? null : draft.date;
   if (draft.shop.trim() !== "") changes.purchasedFrom = draft.shop;
   return Object.keys(changes).length > 0 ? changes : null;
@@ -633,13 +653,24 @@ export function purchaseChanges(
  * bottles. The page may fetch them again while the form is open; compared with the new ones, a price nobody touched
  * would count as changed and put the old price back over another member's new one.
  */
-export function purchaseForm(bottles: readonly PurchasedBottle[]): {
+export function purchaseForm(
+  bottles: readonly PurchasedBottle[],
+  currency: string | null = null,
+): {
   draft: PurchaseDraft;
   pricesDiffer: boolean;
+  otherCurrency: string | null;
   changes: (draft: PurchaseDraft) => ReturnType<typeof purchaseChanges>;
 } {
-  const opened = bottles.map(({ priceCents, purchasedAt }) => ({ priceCents, purchasedAt }));
-  return { ...purchaseDraftOf(opened), changes: (draft) => purchaseChanges(opened, draft) };
+  const opened = bottles.map(({ priceCents, purchasedAt, currency: own }) => ({
+    priceCents,
+    purchasedAt,
+    currency: own ?? null,
+  }));
+  return {
+    ...purchaseDraftOf(opened, currency),
+    changes: (draft) => purchaseChanges(opened, draft, currency),
+  };
 }
 
 /** Starring a wine is personal: it is yours alone, even in a shared household. */
@@ -712,9 +743,17 @@ export interface VintageDetail {
   opened: BottleView[];
   /** What people in the household said about it, newest first. */
   tastings: TastingView[];
-  /** Mean of the known prices of the bottles in the cellar, or null when none is known. */
+  /**
+   * Mean of the known prices of the bottles in the cellar, in the household's currency (`currency`), or null when
+   * none is known.
+   */
   averagePriceCents: number | null;
   currency: string | null;
+  /**
+   * Bottles in the cellar priced in another currency, per currency: left out of that mean (money.ts). Each bottle
+   * still shows its own price. Absent from older servers.
+   */
+  uncounted?: Uncounted[];
 }
 
 export interface BottleActionResult {
@@ -826,9 +865,19 @@ export function whereSummary(
   };
 }
 
-/** Mean price of the bottles whose price is known, in whole cents; null if none is. */
-export function averagePrice(bottles: readonly Pick<BottleView, "priceCents">[]): number | null {
-  const known = bottles.flatMap((b) => (b.priceCents === null ? [] : [b.priceCents]));
+/**
+ * Mean price of the bottles whose price is known, in whole cents; null if none is. With `currency` (the
+ * household's), only prices in it count: amounts of different currencies are never added (money.ts).
+ */
+export function averagePrice(
+  bottles: readonly (Pick<BottleView, "priceCents"> & { currency?: string | null })[],
+  currency?: string,
+): number | null {
+  const known = bottles.flatMap((b) =>
+    b.priceCents === null || (currency !== undefined && !countsIn(currency, b.currency))
+      ? []
+      : [b.priceCents],
+  );
   return known.length === 0 ? null : Math.round(known.reduce((s, c) => s + c, 0) / known.length);
 }
 

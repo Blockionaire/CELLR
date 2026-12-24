@@ -1,5 +1,6 @@
 import { estimateDrinkWindow, type DrinkPhase, drinkStatus } from "./drink-window";
 import type { CellarItem, WineType } from "./cellar";
+import { countsIn, splitByCurrency, type Uncounted } from "./money";
 
 /**
  * THE CELLAR IN NUMBERS. Everything here is worked out from what the household already keeps — bottles,
@@ -18,6 +19,8 @@ export interface StatsBottle {
   appellation: string | null;
   countryCode: string | null;
   priceCents: number | null;
+  /** The currency the price was entered in; null or absent: the household's (money.ts). */
+  currency?: string | null;
   /** The AI's drinking window for this vintage, when it gave one it was sure about. */
   aiWindow?: { from: number; until: number } | null;
 }
@@ -40,7 +43,8 @@ export interface StatsInput {
   /** Every rating given (1..10 = half stars), per vintage. */
   scores: ReadonlyArray<{ vintageId: string; score: number }>;
   /** What one bottle of a vintage is worth now, where known (the household's own number, else the AI's middle). */
-  values: ReadonlyArray<{ vintageId: string; valueCents: number }>;
+  values: ReadonlyArray<{ vintageId: string; valueCents: number; currency?: string | null }>;
+  /** The household's currency: the only one totals are counted in (money.ts). */
   currency: string;
   now: Date;
 }
@@ -67,6 +71,11 @@ export interface StatsView {
     /** Worth minus cost, over the bottles that have both a price and a value. */
     gainCents: number | null;
     comparedCount: number;
+    /**
+     * Bottles priced in another currency than the household's, per currency: left out of every figure above, never
+     * added in (money.ts). Absent from older servers.
+     */
+    uncounted?: Uncounted[];
   };
   byType: Count<WineType>[];
   byCountry: Count[];
@@ -203,7 +212,14 @@ export function buildStats(input: StatsInput): StatsView {
   const phase = new Map<DrinkPhase, number>();
   const years = Array.from({ length: 15 }, (_, i) => ({ year: nowYear + i, ready: 0, peak: 0 }));
 
-  const valueOf = new Map(input.values.map((v) => [v.vintageId, v.valueCents]));
+  // Only amounts in the household's currency are counted (money.ts): a value in another one is not known here.
+  const valueOf = new Map(
+    input.values
+      .filter((v) => countsIn(input.currency, v.currency))
+      .map((v) => [v.vintageId, v.valueCents]),
+  );
+  const pricedIn = (b: StatsBottle) =>
+    b.priceCents !== null && countsIn(input.currency, b.currency);
   let spent = 0;
   let priced = 0;
   let worth = 0;
@@ -240,7 +256,7 @@ export function buildStats(input: StatsInput): StatsView {
       }
     }
 
-    if (b.priceCents !== null) {
+    if (b.priceCents !== null && pricedIn(b)) {
       spent += b.priceCents;
       priced += 1;
     }
@@ -248,13 +264,19 @@ export function buildStats(input: StatsInput): StatsView {
     if (value !== undefined) {
       worth += value;
       valued += 1;
-      if (b.priceCents !== null) {
+      if (b.priceCents !== null && pricedIn(b)) {
         comparedPaid += b.priceCents;
         comparedWorth += value;
         compared += 1;
       }
     }
   }
+
+  const { uncounted } = splitByCurrency(
+    bottles.filter((x) => x.priceCents !== null),
+    input.currency,
+    (x) => x.currency,
+  );
 
   // ---- What was drunk, and what people thought -----------------------------------------------------------------
   const months: Array<{ month: string; count: number }> = [];
@@ -336,6 +358,8 @@ export function buildStats(input: StatsInput): StatsView {
       valuedCount: valued,
       gainCents: compared > 0 ? comparedWorth - comparedPaid : null,
       comparedCount: compared,
+      // Only when something was left out: a household with one currency gets exactly what it always got.
+      ...(uncounted.length > 0 ? { uncounted } : {}),
     },
     byType: sortedCounts(type),
     byCountry: sortedCounts(country, 8),

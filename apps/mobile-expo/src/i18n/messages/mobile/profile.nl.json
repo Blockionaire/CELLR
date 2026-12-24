@@ -46,7 +46,7 @@
     "deleteUncertain": "Misschien is het al verwijderd. Opnieuw proberen maakt het af, of ziet dat het al weg is.",
     "deleted": "{household} is verwijderd.",
     "ownerOnly": "Alleen een eigenaar van {household} kan de naam en de valuta wijzigen.",
-    "currencyChange": "Er wordt niets omgerekend: bedragen houden hun getal. Al ingevoerde flesprijzen houden de valuta waarin ze zijn ingevoerd. Je eigen waarden, prijzen op je verlanglijst en eerdere waardeschattingen worden in {currency} getoond.",
+    "currencyChange": "Er wordt niets omgerekend: bedragen houden hun getal. Flesprijzen houden de valuta waarin ze zijn ingevoerd, en totalen tellen alleen bedragen in {currency}. Je eigen waarden en prijzen op je verlanglijst worden in {currency} getoond.",
     "currencyNew": "Prijzen die je toevoegt, worden in deze valuta bewaard. Een eigenaar kan dit later wijzigen in Profiel."
   },
   "feedback": {

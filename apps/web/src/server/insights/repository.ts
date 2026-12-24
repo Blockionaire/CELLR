@@ -76,7 +76,7 @@ export function createInsightsRepository(db: Db, writes?: ProfileWrites): Insigh
     const { data, error } = await allRows((a, b) =>
       db
         .from("vintage_valuations")
-        .select("id, vintage_id, low_cents, high_cents, valued_at")
+        .select("id, vintage_id, low_cents, high_cents, valued_at, currency")
         .eq("household_id", householdId)
         .order("id")
         .range(a, b),
@@ -88,6 +88,7 @@ export function createInsightsRepository(db: Db, writes?: ProfileWrites): Insigh
         vintageId: r.vintage_id,
         cents: Math.round((r.low_cents + r.high_cents) / 2),
         valuedAt: r.valued_at,
+        currency: r.currency,
       }))
       .sort((x, y) => x.valuedAt.localeCompare(y.valuedAt));
   }
@@ -199,20 +200,29 @@ export function createInsightsRepository(db: Db, writes?: ProfileWrites): Insigh
       if (error && isMissingTable(error)) return null;
       if (error) throw mapDbError(error);
       // The latest looked-up value per vintage (when value history is switched on).
-      const latest = new Map<string, number>();
-      for (const v of (await allValuations(householdId)) ?? []) latest.set(v.vintageId, v.cents);
-      const out = new Map<string, number>(latest);
+      // Each with the currency it was made in; the household's own value has none (it is the household's).
+      const out = new Map<string, { cents: number; currency: string | null }>();
+      for (const v of (await allValuations(householdId)) ?? [])
+        out.set(v.vintageId, { cents: v.cents, currency: v.currency });
       for (const r of data) {
         if (r.my_value_cents !== null) {
-          out.set(r.vintage_id, r.my_value_cents);
+          out.set(r.vintage_id, { cents: r.my_value_cents, currency: null });
           continue;
         }
         if (out.has(r.vintage_id)) continue;
         const parsed = InsightOutputSchema.safeParse(r.output);
         const value = parsed.success ? parsed.data.value : null;
-        if (value) out.set(r.vintage_id, Math.round((value.lowCents + value.highCents) / 2));
+        if (value)
+          out.set(r.vintage_id, {
+            cents: Math.round((value.lowCents + value.highCents) / 2),
+            currency: value.currency,
+          });
       }
-      return [...out].map(([vintageId, valueCents]) => ({ vintageId, valueCents }));
+      return [...out].map(([vintageId, v]) => ({
+        vintageId,
+        valueCents: v.cents,
+        currency: v.currency,
+      }));
     },
 
     async listWindows(householdId) {

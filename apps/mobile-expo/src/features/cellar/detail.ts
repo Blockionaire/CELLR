@@ -1,5 +1,6 @@
 import {
   currentValueCents,
+  currentValueCurrency,
   groupBottlesByPlace,
   historyEvents,
   summarizePlaces,
@@ -12,6 +13,7 @@ import {
   type TastingView,
   type VintageDetail,
   type VintageInsightView,
+  worthAgainstPaid,
 } from "@cellr/domain";
 
 /**
@@ -43,7 +45,12 @@ export interface WineFacts {
   averageCents: number | null;
   /** What it is worth now: the household's own value, or a stored estimate. Never asked for here. */
   worthCents: number | null;
-  /** Worth against what was paid, as a fraction (0.25 = 25 % more). */
+  /** The currency that worth is in, never relabelled: the household's for its own value, else the estimate's. */
+  worthCurrency: string | null;
+  /**
+   * Worth against what was paid, as a fraction (0.25 = 25 % more); null when the worth is in another currency than
+   * the household's, in which what was paid is counted (money.ts).
+   */
   delta: number | null;
   latestPurchase: string | null;
   summary: RatingSummary | null;
@@ -91,10 +98,11 @@ export function wineFacts(
 
   const averageCents = detail.averagePriceCents;
   const worthCents = insight?.ready ? currentValueCents(insight) : null;
-  const delta =
-    worthCents !== null && averageCents !== null && averageCents > 0
-      ? (worthCents - averageCents) / averageCents
-      : null;
+  const worthCurrency = insight?.ready ? currentValueCurrency(insight) : null;
+  const delta = worthAgainstPaid(
+    { cents: worthCents, currency: worthCurrency },
+    { cents: averageCents, currency: detail.currency },
+  );
 
   const latestPurchase =
     detail.bottles
@@ -113,6 +121,7 @@ export function wineFacts(
     yearsLeft: yearsLeftOf(drink),
     averageCents,
     worthCents,
+    worthCurrency,
     delta,
     latestPurchase,
     summary: summarizeScores(detail.tastings.flatMap((t) => (t.score === null ? [] : [t.score]))),

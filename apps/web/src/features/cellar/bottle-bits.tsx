@@ -1,7 +1,7 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
-import { formatDay, formatMoney, type BottleView } from "@cellr/domain";
+import { bottlePrice, formatDay, formatMoney, type BottleView } from "@cellr/domain";
 
 /** "Wine fridge · Shelf 2 · Position 3", or "Not placed yet". */
 export function BottleSpot({
@@ -23,6 +23,13 @@ export function BottleSpot({
 export function useMoney(currency: string | null) {
   const locale = useLocale();
   return (cents: number): string => formatMoney(cents, currency, locale);
+}
+
+/** One bottle's own price, in the currency it was entered in (the household's when it has none); null without one. */
+export function useBottlePrice(household: string | null) {
+  const locale = useLocale();
+  return (bottle: Pick<BottleView, "priceCents" | "currency">): string | null =>
+    bottlePrice(bottle, household, locale);
 }
 
 /** "12 Oct 2026" from a calendar day or timestamp, without shifting across time zones. */

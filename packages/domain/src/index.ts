@@ -30,6 +30,7 @@ export * from "./insights";
 export * from "./export";
 export * from "./label-crop";
 export * from "./stats";
+export * from "./money";
 export * from "./drink-curve";
 export * from "./drink-notices";
 export * from "./friends";

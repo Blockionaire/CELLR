@@ -4,6 +4,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useState, type FormEvent } from "react";
 import {
   currentValueCents,
+  currentValueCurrency,
   ERROR_MESSAGES,
   parseMoneyToCents,
   type VintageInsightView,
@@ -28,7 +29,9 @@ export function InsightCard({ vintageId, currency }: { vintageId: string; curren
   const { data } = useInsight(vintageId);
   const generate = useGenerateInsight(vintageId);
   const saveValue = useSaveMyValue(vintageId);
-  const money = useMoney(data?.currency ?? currency);
+  // A value in the currency it was made in, never relabelled (money.ts); the AI's range in its own.
+  const worthMoney = useMoney(data?.currency ? currentValueCurrency(data) : currency);
+  const rangeMoney = useMoney(data?.insight?.output.value?.currency ?? data?.currency ?? currency);
   const [editing, setEditing] = useState(false);
   const [valueText, setValueText] = useState("");
   const [valueError, setValueError] = useState<string | null>(null);
@@ -162,15 +165,15 @@ export function InsightCard({ vintageId, currency }: { vintageId: string; curren
           {worth !== null ? (
             <>
               <p className="font-display text-headline tnum" data-testid="worth">
-                {money(worth)} <span className="text-body text-ink-2">{t("perBottle")}</span>
+                {worthMoney(worth)} <span className="text-body text-ink-2">{t("perBottle")}</span>
               </p>
               <p className="mt-1 text-small text-ink-2">
                 {view.myValueCents !== null
                   ? t("valueMine")
                   : out?.value
                     ? t("valueRange", {
-                        low: money(out.value.lowCents),
-                        high: money(out.value.highCents),
+                        low: rangeMoney(out.value.lowCents),
+                        high: rangeMoney(out.value.highCents),
                       })
                     : ""}
               </p>

@@ -6,7 +6,7 @@ import { formatVintage, type BottleView, type VintageDetail } from "@cellr/domai
 import { Button } from "@/ui/button";
 import { cn } from "@/ui/cn";
 import { Sheet } from "@/ui/sheet";
-import { BottleSpot, useMoney } from "./bottle-bits";
+import { BottleSpot, useBottlePrice } from "./bottle-bits";
 import { useBottleActions } from "./use-bottle-actions";
 
 interface OpenBottleSheetProps {
@@ -22,7 +22,8 @@ interface OpenBottleSheetProps {
 export function OpenBottleSheet({ open, onClose, detail }: OpenBottleSheetProps) {
   const t = useTranslations("openBottle");
   const actions = useBottleActions();
-  const money = useMoney(detail.currency);
+  // Each bottle's own price, in the currency it was entered in.
+  const priceOf = useBottlePrice(detail.currency);
   const [chosen, setChosen] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -57,7 +58,7 @@ export function OpenBottleSheet({ open, onClose, detail }: OpenBottleSheetProps)
                   bottle={b}
                   selected={b.id === selected?.id}
                   hint={i === 0 ? t("easiest") : null}
-                  price={b.priceCents === null ? null : money(b.priceCents)}
+                  price={priceOf(b)}
                   onSelect={() => setChosen(b.id)}
                 />
               ))}
