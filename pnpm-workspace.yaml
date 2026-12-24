@@ -1,6 +1,7 @@
 packages:
   - apps/*
   - packages/*
+  - scripts/price-eval
   - scripts/scan-eval
   - scripts/sommelier-eval
   - scripts/catalog-tools
