@@ -140,7 +140,11 @@ function Place({ scope, id }: { scope: PlacesScope; id: string }) {
         blocked,
         reduced,
         onDrop: (drop) => void save(drop),
-        onBack: (kind) => setSaid({ kind }),
+        onBack: (kind) => {
+          // one message at the foot of the page at a time
+          setSwapped(null);
+          setSaid({ kind });
+        },
       });
   });
   useEffect(() => drag.stop, [drag]);
