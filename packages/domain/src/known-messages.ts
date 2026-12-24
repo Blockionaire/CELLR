@@ -90,6 +90,7 @@ export const KNOWN_MESSAGES = {
   "You have already rated this bottle.": "alreadyRated",
   "You're the last owner. Delete the household instead, or hand it over first.": "lastOwner",
   "No price with a trustworthy source was found.": "noPrice",
+  "This is already being looked up. Look again in a minute.": "beingAsked",
   "The import came out uneven, so it was taken back.": "importUneven",
   "Not allowed.": "notAllowed",
   "Tick the box to let CELLR use your photo.": "consentRequired",

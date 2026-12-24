@@ -91,6 +91,7 @@ import { createPushRepository } from "@/server/push/repository";
 import { createPushService } from "@/server/push/service";
 import { verifiedCellarWrites } from "@/server/privileged/cellar-writes";
 import { aiConsentWrites, profileWrites, serverCalls } from "@/server/privileged/server-calls";
+import { aiSpendClaims } from "@/server/privileged/ai-spend-claims";
 import { createSmartCellarRepository } from "@/server/smart-cellar/repository";
 import { createSmartCellarService, toUnitView } from "@/server/smart-cellar/service";
 import { createTasteRepository } from "@/server/taste/repository";
@@ -170,6 +171,8 @@ export function servicesFor(ctx: RequestContext) {
     spend: () => limiter.enforce(LIMITS.insights),
     spendValuation: () => limiter.enforce(LIMITS.valuations),
     publishShared: publishSharedProfile,
+    // one paid call at a time per household, vintage and kind (0087): without this claim nothing is spent
+    spendClaims: aiSpendClaims(ctx.userId),
     claimShared: claimSharedProfileResearch,
     releaseShared: releaseSharedProfileResearch,
     recordUsage: ({ householdId, task, status, usage }) =>

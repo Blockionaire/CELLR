@@ -716,6 +716,63 @@ With `canceling statement due to lock timeout` `auth.users` was busy: 0083's onl
 `auth.users`, for the foreign keys of its two new tables (`pin_proofs` and `pin_reservations`). Rerun at a quieter
 moment.
 
+## 2f. Release 0087 (one paid AI call at a time per household and wine): migration first, then the app
+
+One pull request ("feat/ai-spend-claim") and two steps, each with the owner's go for that step.
+`20270106000087_ai_spend_claim.sql` only adds: one private table (`private.ai_spend_claims`, no client role, not even
+the service role directly) and three functions for the service role only (`claim_ai_spend`, `ai_spend_running`,
+`release_ai_spend`), with a check of their own in `private`. No existing table, function or right changes, so the
+server that is live before the release keeps working against it unchanged.
+
+What the server of the pull request does with it: before it spends the person's allowance and pays for a wine profile or
+a value, it takes the claim of that household, vintage and kind. A second request in the meantime waits for the first
+one's answer and never pays. **It fails closed: without these functions, or when they fail, no profile and no value is
+paid for**. When the functions are missing the person reads that this needs one more database step; when they fail, that it
+cannot be looked up now and may be tried again. Everything already stored, shared profiles and the free reuse for a
+batch keep working, and so do labels and the sommelier. The older claim between
+households (0039, `claim_shared_profile_research`) now fails closed in the same way.
+
+**So the migration goes first, on both databases.** A merge deploys production, and previews (which run on staging) of
+every branch that contains the change need it on staging: with the app first, new profiles and values are refused there
+until 0087 is applied. Nothing is lost or charged in that time.
+
+**Version order.** `db push` refuses a version older than the newest applied one. 0084, 0085 and 0086 are numbers of open
+work; 0087 needs none of them. Once 0087 is applied, whichever of them is not applied yet must be renumbered above
+`20270106000087` before it ships. The owner decides which goes first.
+
+**Before you start.** The pull request is approved; a recent production backup is checked (`BACKUP-RECOVERY.md`). On
+each target `pnpm exec supabase migration list --linked` shows `20270102000083` (0083) as the last version applied
+remotely, or one of 0084–0086 when the owner let that go first. **Anything else: stop**, and compare with §5.
+
+**Step 1. Apply 0087, staging first, then production,** from a checkout of the pull request's head, as in §2:
+`migration list`, `db push --linked --dry-run --skip-vault` (exactly `20270106000087_ai_spend_claim.sql`),
+`db push --linked --skip-vault`, then `migration list` again and `pnpm db:types:check`. Then, read-only:
+
+```sql
+select p.proname,
+       has_function_privilege('service_role', p.oid, 'execute')  as server,
+       has_function_privilege('authenticated', p.oid, 'execute') as signed_in,
+       has_function_privilege('anon', p.oid, 'execute')          as visitor
+from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+where n.nspname = 'public' and p.proname in ('claim_ai_spend', 'ai_spend_running', 'release_ai_spend');
+```
+
+gives three rows, each `t, f, f`.
+
+**Step 2. Merge the pull request** (Vercel deploys it). Then check on a wine without a profile: "write it" gives one, and
+afterwards `select count(*) from private.ai_spend_claims where expires_at > now();` is 0 when nobody is asking.
+
+**Rolling back: the app only.** The server from before ignores the claim and works against 0087 unchanged (and can pay
+twice again), so the migration stays. Do not drop the functions while a server that asks for them is live: it would stop
+paying for profiles and values. Removing them is a later forward migration, after no deployment needs them.
+
+**If a wine keeps saying that it is already being looked up:** a request that died holds its claim for at most five
+minutes; then the next one takes it over. Nothing has to be cleaned by hand.
+
+**If step 1 aborts.** `db push` applies the file with its history row in one transaction: nothing of 0087 is applied.
+With `canceling statement due to lock timeout` `households` or `wine_vintages` was busy: 0087's only locks on existing
+tables are on those two, for the foreign keys of the new table. Rerun at a quieter moment.
+
 ## 3. Production inventory (verified read-only, 2026-11-02; re-verified 2026-11-17 and 2026-11-18)
 
 Production (the project listed as protected in `scripts/storage-backup/src/config.ts`) was built up to 0036 by pasting every migration into the

@@ -3615,6 +3615,10 @@ export type Database = {
           withdrawn: number;
         }[];
       };
+      ai_spend_running: {
+        Args: { p_actor: string; p_household_id: string; p_kind: string; p_vintage_id: string };
+        Returns: boolean;
+      };
       app_rate_limit_retry_after: {
         Args: { p_bucket: string; p_scan_limit?: number; p_user: string };
         Returns: number;
@@ -3859,6 +3863,10 @@ export type Database = {
       };
       catalog_wine_ratings: { Args: { p_household_id: string; p_wine_id: string }; Returns: Json };
       check_signup_allowed: { Args: { p_email: string }; Returns: boolean };
+      claim_ai_spend: {
+        Args: { p_actor: string; p_household_id: string; p_kind: string; p_vintage_id: string };
+        Returns: Json;
+      };
       claim_shared_profile_research: {
         Args: { p_language: string; p_ttl_seconds?: number; p_vintage_id: string };
         Returns: Json;
@@ -4092,6 +4100,10 @@ export type Database = {
       record_wine_origin: {
         Args: { p_household_id: string; p_record_id: string; p_wine_id: string };
         Returns: string;
+      };
+      release_ai_spend: {
+        Args: { p_household_id: string; p_kind: string; p_token: string; p_vintage_id: string };
+        Returns: boolean;
       };
       release_shared_profile_research: {
         Args: { p_language: string; p_token: string; p_vintage_id: string };

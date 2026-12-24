@@ -76,6 +76,9 @@ Controls and how each fails:
 | Usage record (`ai_usage`)                           | best effort; an unrecorded call's hold expires on its own                                                                    | does not block             |
 | Duplicate generation of one profile                 | no lock: two first requests seconds apart may both pay (documented in `RECOGNITION-ROADMAP.md`)                              | bounded by the rate limits |
 
+Update 2026-12-23: the last row is closed by migration 0087. Before a profile or a value is paid for, the server takes a
+claim per household, vintage and kind; it **fails closed** (`docs/MIGRATIONS.md` §2f).
+
 **Worst case today, per signed-in person and hour, with the budget service down:** 40 label reads + 40 profiles
 (each ≤ 2 searches, possibly one retry) + 30 valuations (≤ 4 searches) + 60 chat answers. The rate limits still hold,
 because they fail closed; the platform-wide ceiling does not.

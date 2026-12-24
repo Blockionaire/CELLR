@@ -28,9 +28,13 @@ Each step needs the owner's go. Once 0070 is applied, `db push` refuses any vers
 | 0080      | `20261230000080_rate_limit_visibility.sql`                                        | replaces #198     | Applied 2026-12-23; `../MIGRATIONS.md` §2d        |
 | 0082      | `20270101000082_ai_consent.sql`                                                   | #276              | Applied 2026-12-23; `../MIGRATIONS.md` §2d        |
 | 0083      | `20270102000083_pin_attempts.sql`                                                 | #281              | Applied 2026-12-23; `../MIGRATIONS.md` §2e        |
+| 0087      | `20270106000087_ai_spend_claim.sql`                                               | #321              | Open PR; before its app, `../MIGRATIONS.md` §2f   |
 
 SEC-2 (`../MIGRATIONS.md` §2b, 2026-12-20) takes 0076–0078 next. Once any of them is applied, 0064 and 0066–0069 must
 take versions above the newest one applied.
+
+0084, 0085 and 0086 are numbers of open work that is not on main. 0087 does not depend on any of them. If 0087 is applied
+first, each of them must take a version above `20270106000087` before it ships (`../MIGRATIONS.md` §2f).
 
 ## Known discrepancies
 

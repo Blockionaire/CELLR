@@ -66,6 +66,11 @@ describe("what a server answer means for the queue", () => {
     });
     // no AI configured at all
     expect(outcomeOfError(new ApiError("AI_UNAVAILABLE", "", false))).toEqual({ kind: "off" });
+    // another request is writing it: the same code, but the AI is not away
+    const beingAsked = "This is already being looked up. Look again in a minute.";
+    expect(outcomeOfError(new ApiError("AI_UNAVAILABLE", beingAsked, true))).toEqual({
+      kind: "running",
+    });
     expect(outcomeOfError(new ApiError("NOT_FOUND", "", false))).toEqual({ kind: "gone" });
     expect(outcomeOfError(new ApiError("INTERNAL", "", true))).toEqual({
       kind: "failed",
