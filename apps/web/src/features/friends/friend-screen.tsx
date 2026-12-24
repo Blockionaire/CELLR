@@ -229,7 +229,9 @@ function TasteTab({ taste }: { taste: FriendTaste | null }) {
           <Donut
             label={t("typesTitle")}
             chartLabel={t("typesChart", { count: taste.tastings })}
-            unit={t("statRatings").toLowerCase()}
+            unit={t("ratingsWord", {
+              count: taste.byType.reduce((sum, r) => sum + r.count, 0),
+            })}
             rows={taste.byType.map((r) => ({
               key: r.type,
               label: tw(r.type),

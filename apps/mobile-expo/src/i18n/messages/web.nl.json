@@ -187,7 +187,8 @@
     "loading": "Laden",
     "skipToContent": "Naar de inhoud",
     "oneFewer": "Eén minder",
-    "oneMore": "Eén meer"
+    "oneMore": "Eén meer",
+    "uncountedPrices": "{count, plural, one {# fles met een prijs in {currency} telt niet mee.} other {# flessen met een prijs in {currency} tellen niet mee.}}"
   },
   "drink": {
     "title": "Wanneer drinken",
@@ -934,7 +935,7 @@
     "addHouseholdTitle": "Nog een huishouden",
     "householdNameLabel": "Naam van het huishouden",
     "currencyLabel": "Valuta",
-    "currencyHint": "Gebruikt voor de prijzen van flessen die je vanaf nu toevoegt. Prijzen die al zijn ingevuld houden hun eigen valuta.",
+    "currencyHint": "Bij wijzigen wordt niets omgerekend. Flesprijzen houden de valuta waarin ze zijn ingevoerd, en totalen tellen alleen bedragen in deze valuta. Je eigen waarden en prijzen op je verlanglijst worden erin getoond.",
     "saveHousehold": "Huishouden opslaan",
     "householdSaved": "Huishouden bijgewerkt.",
     "deleteHousehold": "Huishouden verwijderen…",

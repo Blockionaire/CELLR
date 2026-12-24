@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { getLocale, getTranslations } from "next-intl/server";
+import { uncountedLine } from "@/lib/uncounted";
 import {
   formatStars,
   formatVintage,
@@ -68,6 +69,7 @@ export async function HomeScreen({
 }) {
   const t = await getTranslations("home");
   const tInsights = await getTranslations("insightsEntry");
+  const tCommon = await getTranslations("common");
   const locale = await getLocale();
   const empty = home.bottleCount === 0;
   const now = Date.parse(home.generatedAt);
@@ -97,6 +99,8 @@ export async function HomeScreen({
   // No picture yet, but a wine to picture: the hero keeps an empty place for it (and the card below steps aside).
   // With a bottle for tonight the hero is that bottle's: the invitation is the card below.
   const heroInvite = !empty && picks.length === 0 && heroArt.length === 0 ? photoInvite : null;
+  // Prices in another currency are never added in (the domain's money.ts): one plain line says so.
+  const uncounted = uncountedLine(home.uncounted, tCommon);
   const money =
     home.valueCents === null
       ? null
@@ -137,6 +141,11 @@ export async function HomeScreen({
               })}
               {money && <> · {t.rich("figuresPaid", { money, n: figure })}</>}
             </span>
+            {uncounted && (
+              <span data-testid="home-uncounted" className="basis-full text-caption text-ink-3">
+                {uncounted}
+              </span>
+            )}
             <span className="inline-flex shrink-0 items-center gap-0.5 font-medium text-accent-fg">
               {tInsights("title")}
               <ChevronRightIcon

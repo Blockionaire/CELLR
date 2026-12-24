@@ -13,7 +13,8 @@
     "loading": "Loading",
     "skipToContent": "Skip to content",
     "oneFewer": "One fewer",
-    "oneMore": "One more"
+    "oneMore": "One more",
+    "uncountedPrices": "{count, plural, one {# bottle priced in {currency} is not included.} other {# bottles priced in {currency} are not included.}}"
   },
   "nav": {
     "label": "Main",
@@ -914,7 +915,7 @@
     "addHouseholdTitle": "Another household",
     "householdNameLabel": "Household name",
     "currencyLabel": "Currency",
-    "currencyHint": "Used for the prices of bottles you add from now on. Prices already entered keep their own currency.",
+    "currencyHint": "Nothing is converted when you change it. Bottle prices keep the currency they were entered in, and totals count only amounts in this currency. Your own values and wishlist prices are shown in it.",
     "saveHousehold": "Save household",
     "householdSaved": "Household updated.",
     "deleteHousehold": "Delete household…",
@@ -2059,6 +2060,7 @@
       "cellar": "{name} does not share their cellar with you."
     },
     "statRatings": "Ratings",
+    "ratingsWord": "{count, plural, one {rating} other {ratings}}",
     "statAverage": "Average",
     "statBottles": "Bottles",
     "tasteTitle": "Their taste",

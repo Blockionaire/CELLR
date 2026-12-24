@@ -50,16 +50,29 @@ export interface InsightsRepository {
     valuation: Omit<Valuation, "valuedAt">,
     model: string,
   ): Promise<boolean>;
-  /** Every value looked up in the household, for the value of the cellar over time (null = not switched on). */
+  /**
+   * Every value looked up in the household, for the value of the cellar over time (null = not switched on), each in
+   * the currency it was looked up in.
+   */
   allValuations(
     householdId: string,
-  ): Promise<Array<{ vintageId: string; cents: number; valuedAt: string }> | null>;
+  ): Promise<Array<{
+    vintageId: string;
+    cents: number;
+    valuedAt: string;
+    currency: string;
+  }> | null>;
 
   /** The household's own values per vintage (null = not switched on). */
   listOwnValues(householdId: string): Promise<Map<string, number> | null>;
 
-  /** What one bottle of each vintage is worth now, where the household or the AI said so (null = not switched on). */
-  listValues(householdId: string): Promise<Array<{ vintageId: string; valueCents: number }> | null>;
+  /**
+   * What one bottle of each vintage is worth now, where the household or the AI said so (null = not switched on):
+   * a looked-up value or the AI's in the currency it was made in, the household's own without one (money.ts).
+   */
+  listValues(
+    householdId: string,
+  ): Promise<Array<{ vintageId: string; valueCents: number; currency: string | null }> | null>;
 
   /** The AI's drinking window per vintage, where it was confident enough (null = not switched on). */
   listWindows(

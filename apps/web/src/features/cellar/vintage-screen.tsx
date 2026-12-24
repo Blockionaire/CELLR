@@ -5,6 +5,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { SourcesSection, useWineSources } from "@/features/sources/sources-section";
 import { RatingsPanel } from "@/features/wine-ratings/ratings-panel";
 import { useState, ViewTransition, type ReactNode } from "react";
+import { uncountedLine } from "@/lib/uncounted";
 import {
   currentValueCents,
   formatVintage,
@@ -111,6 +112,7 @@ export function VintageScreen({
   const tTypes = useTranslations("wineTypes");
   const tPhoto = useTranslations("photo");
   const tInsights = useTranslations("insights");
+  const tCommon = useTranslations("common");
   const locale = useLocale();
   const { data: detail } = useVintage(initial.vintageId, initial);
   const [sheet, setSheet] = useState<SheetName>(() =>
@@ -624,6 +626,12 @@ export function VintageScreen({
                     [t("latestPurchase"), latestPurchase ? day(latestPurchase) : t("notRecorded")],
                   ]}
                 />
+                {/* Prices in another currency are left out of the mean, never added in (money.ts). */}
+                {uncountedLine(detail.uncounted, tCommon) && (
+                  <p data-testid="vintage-uncounted" className="mt-2 text-caption text-ink-3">
+                    {uncountedLine(detail.uncounted, tCommon)}
+                  </p>
+                )}
               </div>
             </>
           ) : (

@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { DrinkPhase } from "./drink-window";
 import type { ImageRef } from "./image";
 import type { BottleArtRef } from "./bottle-library";
+import { countsIn, type Uncounted } from "./money";
 import type { Reservation } from "./insights";
 import type { RatingSummary, TastingView } from "./tasting";
 
@@ -372,6 +373,11 @@ export interface HomeView {
   /** How many bottles that sum is built from (the rest have no price recorded). */
   pricedCount: number;
   currency: string | null;
+  /**
+   * Bottles priced in another currency than the household's, per currency: left out of that sum, never added in
+   * (money.ts). Absent from older servers.
+   */
+  uncounted?: Uncounted[];
   /** Spots across all storage places, and how many are taken. */
   capacity: number;
   used: number;
@@ -638,9 +644,17 @@ export interface VintageDetail {
   opened: BottleView[];
   /** What people in the household said about it, newest first. */
   tastings: TastingView[];
-  /** Mean of the known prices of the bottles in the cellar, or null when none is known. */
+  /**
+   * Mean of the known prices of the bottles in the cellar, in the household's currency (`currency`), or null when
+   * none is known.
+   */
   averagePriceCents: number | null;
   currency: string | null;
+  /**
+   * Bottles in the cellar priced in another currency, per currency: left out of that mean (money.ts). Each bottle
+   * still shows its own price. Absent from older servers.
+   */
+  uncounted?: Uncounted[];
 }
 
 export interface BottleActionResult {
@@ -752,9 +766,19 @@ export function whereSummary(
   };
 }
 
-/** Mean price of the bottles whose price is known, in whole cents; null if none is. */
-export function averagePrice(bottles: readonly Pick<BottleView, "priceCents">[]): number | null {
-  const known = bottles.flatMap((b) => (b.priceCents === null ? [] : [b.priceCents]));
+/**
+ * Mean price of the bottles whose price is known, in whole cents; null if none is. With `currency` (the
+ * household's), only prices in it count: amounts of different currencies are never added (money.ts).
+ */
+export function averagePrice(
+  bottles: readonly (Pick<BottleView, "priceCents"> & { currency?: string | null })[],
+  currency?: string,
+): number | null {
+  const known = bottles.flatMap((b) =>
+    b.priceCents === null || (currency !== undefined && !countsIn(currency, b.currency))
+      ? []
+      : [b.priceCents],
+  );
   return known.length === 0 ? null : Math.round(known.reduce((s, c) => s + c, 0) / known.length);
 }
 

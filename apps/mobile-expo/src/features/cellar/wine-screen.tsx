@@ -174,6 +174,10 @@ function Loaded({
   const profile = insight.data?.ready ? (insight.data.insight?.output ?? null) : null;
   const where = placeLine(wine.region, wine.countryCode, locale);
   const money = (cents: number) => formatMoney(cents, detail.currency, locale);
+  // Prices in another currency are left out of the mean, never added in (the domain's money.ts); said in one line.
+  const uncounted = (detail.uncounted ?? [])
+    .map((u) => tCommon("uncountedPrices", { count: u.count, currency: u.currency }))
+    .join(" ");
   const day = (iso: string) => formatDay(iso, locale);
 
   const [sheet, setSheet] = useState<SheetName>(null);
@@ -544,6 +548,11 @@ function Loaded({
                   ],
                 ]}
               />
+              {uncounted ? (
+                <Text tone="ink2" variant="small">
+                  {uncounted}
+                </Text>
+              ) : null}
             </>
           ) : (
             <Text tone="ink2">{t("noneLeftBody")}</Text>
