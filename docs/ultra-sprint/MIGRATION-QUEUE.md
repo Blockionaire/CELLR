@@ -13,33 +13,36 @@ Hosted production and staging both hold 0001–0063 (checked read-only with `mig
 
 Each step needs the owner's go. Once 0070 is applied, `db push` refuses any version older than the newest applied one without `--include-all`, which is forbidden. So 0064 (#198) and 0066–0069 must be renumbered above `20261225000075` before they can ship. This supersedes the 0064/0065 pairing in Phase 0 step 2 below: 0065 ships with 0070, and 0064 follows later under a new version.
 
-| Version   | Actual filename observed                                                          | Source            | Repository state                                  |
-| --------- | --------------------------------------------------------------------------------- | ----------------- | ------------------------------------------------- |
-| 0064      | `20261214000064_rate_limit_visibility.sql`                                        | #198              | Renumbered to 0080 (below); #198 is replaced      |
-| 0065      | `20261215000065_smart_cellar_layout_cas.sql`                                      | #130              | On main; ships with 0070 (§2a step 2)             |
-| 0066      | `20261216000066_shared_racks.sql`                                                 | #131 / #143 stack | Draft branch; renumber above 0075 before it ships |
-| 0067      | `20261217000067_privacy_recovery_ledger.sql`                                      | #208              | Draft branch; renumber above 0075 before it ships |
-| 0068      | `20261218000068_smart_cellar_depth_additive.sql`                                  | #132              | Draft branch; renumber above 0075 before it ships |
-| 0069      | `20261219000069_sommelier_multi_conversations.sql`                                | #225              | Open branch; renumber above 0075 before it ships  |
-| 0070      | `20261220000070_direct_client_expand.sql`                                         | PR (a)            | Draft PR; §2a step 2                              |
-| 0071–0075 | `20261221000071_…` to `20261225000075_…`                                          | #250              | Draft PR; §2a step 4                              |
-| 0076–0077 | `20261226000076_rls_in_place_fixes.sql`, `20261227000077_server_calls_expand.sql` | SEC-2 (a)         | Draft PR; §2b step 2                              |
-| 0078      | `20261228000078_server_calls_close.sql`                                           | SEC-2 (b)         | Draft PR; §2b step 4                              |
-| 0080      | `20261230000080_rate_limit_visibility.sql`                                        | replaces #198     | Applied 2026-12-23; `../MIGRATIONS.md` §2d        |
-| 0082      | `20270101000082_ai_consent.sql`                                                   | #276              | Applied 2026-12-23; `../MIGRATIONS.md` §2d        |
-| 0083      | `20270102000083_pin_attempts.sql`                                                 | #281              | Applied 2026-12-23; `../MIGRATIONS.md` §2e        |
-| 0085      | `20270104000085_account_content_deletion.sql`                                     | #319              | In the release branch; `../MIGRATIONS.md` §2f     |
-| 0086      | `20270105000086_social_safety.sql`                                                | #318              | In the release branch; `../MIGRATIONS.md` §2g     |
-| 0087      | `20270106000087_ai_spend_claim.sql`                                               | #321              | In the release branch; `../MIGRATIONS.md` §2h     |
-| 0089      | `20270108000089_account_avatar_and_wish_merge.sql`                                | after 0088        | Own release after 0088; `../MIGRATIONS.md` §2j    |
+| Version   | Actual filename observed                                                          | Source            | Repository state                                      |
+| --------- | --------------------------------------------------------------------------------- | ----------------- | ----------------------------------------------------- |
+| 0064      | `20261214000064_rate_limit_visibility.sql`                                        | #198              | Renumbered to 0080 (below); #198 is replaced          |
+| 0065      | `20261215000065_smart_cellar_layout_cas.sql`                                      | #130              | On main; ships with 0070 (§2a step 2)                 |
+| 0066      | `20261216000066_shared_racks.sql`                                                 | #131 / #143 stack | Draft branch; renumber above 0075 before it ships     |
+| 0067      | `20261217000067_privacy_recovery_ledger.sql`                                      | #208              | Draft branch; renumber above 0075 before it ships     |
+| 0068      | `20261218000068_smart_cellar_depth_additive.sql`                                  | #132              | Draft branch; renumber above 0075 before it ships     |
+| 0069      | `20261219000069_sommelier_multi_conversations.sql`                                | #225              | Open branch; renumber above 0075 before it ships      |
+| 0070      | `20261220000070_direct_client_expand.sql`                                         | PR (a)            | Draft PR; §2a step 2                                  |
+| 0071–0075 | `20261221000071_…` to `20261225000075_…`                                          | #250              | Draft PR; §2a step 4                                  |
+| 0076–0077 | `20261226000076_rls_in_place_fixes.sql`, `20261227000077_server_calls_expand.sql` | SEC-2 (a)         | Draft PR; §2b step 2                                  |
+| 0078      | `20261228000078_server_calls_close.sql`                                           | SEC-2 (b)         | Draft PR; §2b step 4                                  |
+| 0080      | `20261230000080_rate_limit_visibility.sql`                                        | replaces #198     | Applied 2026-12-23; `../MIGRATIONS.md` §2d            |
+| 0082      | `20270101000082_ai_consent.sql`                                                   | #276              | Applied 2026-12-23; `../MIGRATIONS.md` §2d            |
+| 0083      | `20270102000083_pin_attempts.sql`                                                 | #281              | Applied 2026-12-23; `../MIGRATIONS.md` §2e            |
+| 0085      | `20270104000085_account_content_deletion.sql`                                     | #319              | Applied 2026-12-24; #343 live; `../MIGRATIONS.md` §2f |
+| 0086      | `20270105000086_social_safety.sql`                                                | #318              | Applied 2026-12-24; #343 live; `../MIGRATIONS.md` §2g |
+| 0087      | `20270106000087_ai_spend_claim.sql`                                               | #321              | Applied 2026-12-24; #343 live; `../MIGRATIONS.md` §2h |
+| 0088      | `20270107000088_deleted_people_in_feedback_reports.sql`                           | #345, in #347     | With 0089, one release; `../MIGRATIONS.md` §2i–2j     |
+| 0089      | `20270108000089_account_avatar_and_wish_merge.sql`                                | #347              | With 0088, one release; `../MIGRATIONS.md` §2i–2j     |
 
 SEC-2 (`../MIGRATIONS.md` §2b, 2026-12-20) takes 0076–0078 next. Once any of them is applied, 0064 and 0066–0069 must
 take versions above the newest one applied.
 
 0085, 0086 and 0087 go to the databases together, in that order, before the one merge of `release/social-and-deletion`
-(`../MIGRATIONS.md` §2f–2h). None is applied yet. 0084 is the number of open work that is not in that release: once 0087 is
-applied, it must take a version above `20270106000087` before it ships. 0089 (a profile photo during an account deletion,
-and a merge that would drop a wish's note) follows as a release of its own after 0088 (§2j); 0088 is #345.
+(`../MIGRATIONS.md` §2f–2h). They were applied on staging and production on 2026-12-24, and the release (#343) is merged
+and live. 0088 and 0089 follow as one release, from #347, which includes #345 (§2i–2j): one push of both, in that order,
+after the daily job of 0088 is checked on both databases. 0088 replaces a function of 0086 and 0089 one of 0085, so
+neither goes before them. 0084 (the postponed Sommelier) is the number of open work that is in no release: it must take
+a version above `20270108000089` before it ships.
 
 ## Known discrepancies
 
