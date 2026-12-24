@@ -96,7 +96,7 @@ export function BatchList({
 }: {
   scope: AddScope;
   batch: Batch;
-  /** It holds its most photos. */
+  /** It holds its most photos, those still on their way into it among them. */
   full: boolean;
   /** Back to the viewfinder, for more photos. */
   onAdd: () => void;
@@ -147,7 +147,9 @@ export function BatchList({
     );
   };
   const active = batch.items.filter((i) => !i.dropped).length;
-  useAnnounce(full ? t("mobile.batch.full", { limit: batch.limit }) : null);
+  // said of photos that are in it only: one still on its way may yet not come
+  const landedFull = active >= batch.limit;
+  useAnnounce(landedFull ? t("mobile.batch.full", { limit: batch.limit }) : null);
 
   const summary = summaryOf(batch);
   const done = summary.saved > 0 || summary.unsure > 0 || summary.setAside > 0;
@@ -175,7 +177,11 @@ export function BatchList({
           />
         </View>
         <Text tone="ink2" variant="small">
-          {full ? t("mobile.batch.full", { limit: batch.limit }) : t("mobile.batch.closing")}
+          {batch.preparing > 0
+            ? t("mobile.batch.preparing")
+            : landedFull
+              ? t("mobile.batch.full", { limit: batch.limit })
+              : t("mobile.batch.closing")}
         </Text>
       </View>
 
@@ -245,7 +251,7 @@ export function BatchList({
       ) : null}
       {batch.items.length > 0 ? (
         <Button
-          disabled={batch.saving}
+          disabled={batch.saving || batch.preparing > 0}
           kind="danger"
           label={t("mobile.batch.end")}
           onPress={onEnd}
@@ -1273,6 +1279,7 @@ function SaveAll({
   )
     return null;
   const notes = [
+    batch.preparing > 0 ? t("mobile.batch.preparing") : null,
     held ? t("mobile.batch.heldNote", { n: held.n }) : null,
     reading ? t("mobile.batch.waitReading") : null,
     look > 0 ? t("mobile.batch.saveLook", { count: look }) : null,
@@ -1294,7 +1301,9 @@ function SaveAll({
       ) : null}
       <Button
         busy={batch.saving}
-        disabled={batch.saving || held !== undefined || bottles === 0 || !loaded}
+        disabled={
+          batch.saving || batch.preparing > 0 || held !== undefined || bottles === 0 || !loaded
+        }
         label={
           again
             ? t("mobile.batch.saveAgain", { count: bottles })
@@ -1417,7 +1426,11 @@ function Summary({
           ))}
         </View>
       ) : null}
-      <Button disabled={batch.saving} label={t("mobile.batch.openCellar")} onPress={onCellar} />
+      <Button
+        disabled={batch.saving || batch.preparing > 0}
+        label={t("mobile.batch.openCellar")}
+        onPress={onCellar}
+      />
     </Card>
   );
 }

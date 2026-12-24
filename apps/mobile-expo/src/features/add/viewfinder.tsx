@@ -142,6 +142,10 @@ export function Viewfinder({
     void finder.open();
     return finder.close;
   }, [finder]);
+  const showing = showsCamera(state, running) && height > 0;
+  useEffect(() => {
+    if (showing) finder.shown(state.attempt);
+  }, [finder, showing, state.attempt]);
   useEffect(() => finder.here(running), [finder, running]);
 
   const press = () => {
@@ -195,7 +199,7 @@ export function Viewfinder({
       style={[styles.finder, { minHeight: least }]}
     >
       <LinearGradient colors={[hero.from, hero.to]} style={StyleSheet.absoluteFill} />
-      {showsCamera(state, running) && height > 0 ? (
+      {showing ? (
         <Shown shown={live}>
           <LiveCamera
             frame={previewFrame(size)}
@@ -304,9 +308,7 @@ export function Viewfinder({
           >
             <View style={[styles.disc, busy ? styles.discBusy : null]} />
           </Press>
-          <View style={styles.column}>
-            {bulk && tray ? <Review bulk={bulk} count={count} t={t} /> : null}
-          </View>
+          <View style={styles.column}>{bulk && tray ? <Review bulk={bulk} t={t} /> : null}</View>
         </View>
       </View>
     </View>
@@ -422,7 +424,8 @@ function Round({
  * On to the photos taken. The word when all of it fits beside the shutter at the person's text size, else a symbol:
  * never a word cut short. VoiceOver hears the same name for both.
  */
-function Review({ bulk, count, t }: { bulk: BulkTray; count: number; t: Translate }) {
+function Review({ bulk, t }: { bulk: BulkTray; t: Translate }) {
+  const landed = bulk.photos.length;
   const [room, setRoom] = useState(0);
   const [word, setWord] = useState(0);
   const fits = word > 0 && word + 2 * PILL <= room;
@@ -453,7 +456,10 @@ function Review({ bulk, count, t }: { bulk: BulkTray; count: number; t: Translat
         {words(({ nativeEvent: { layout } }) => setWord(Math.ceil(layout.width)))}
       </View>
       <Press
-        accessibilityLabel={t("scan.bulk.reviewCount", { count })}
+        // counts the photos that are there; before the first one is, it has none to count
+        accessibilityLabel={
+          landed > 0 ? t("scan.bulk.reviewCount", { count: landed }) : t("scan.bulk.review")
+        }
         accessibilityRole="button"
         accessibilityState={{ disabled: bulk.reviewing, busy: bulk.reviewing }}
         disabled={bulk.reviewing}
@@ -509,11 +515,11 @@ function Tray({
   t: Translate;
 }) {
   const row = useRef<ScrollViewInstance>(null);
-  const counter = t("scan.bulk.counter", { count, limit: bulk.limit });
   const room = live ? ROOM : 0;
-  // only photos that are in the batch: the empty place of one still being taken is not told
+  // told of photos that are in the batch only: the empty place of one still on its way is seen, not said
   const landed = bulk.photos.length;
-  useAnnounce(landed > 0 ? t("scan.bulk.counter", { count: landed, limit: bulk.limit }) : null);
+  const counter = t("scan.bulk.counter", { count: landed, limit: bulk.limit });
+  useAnnounce(landed > 0 ? counter : null);
   return (
     <View style={styles.tray}>
       <View accessibilityLabel={counter} accessible style={styles.count}>

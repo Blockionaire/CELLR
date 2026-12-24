@@ -145,9 +145,10 @@ export function createCamera(registry: PhotoFileRegistry): DeviceCamera {
       registry.add(file.uri);
       await registry.forget([file.uri]);
     },
-    async take(source: PhotoSource | Viewfinder) {
+    async take(source: PhotoSource | Viewfinder, taken?: () => void) {
       const asset = await (typeof source === "string" ? pick(source) : source.shoot());
       if (!asset) return null;
+      taken?.();
       return copies(asset, async (keep) => {
         const photo = await jpegCopy(
           asset.uri,

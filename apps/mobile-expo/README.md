@@ -451,8 +451,12 @@ TypeScript next to them and in `src/scan/`. The words are the web's (`scan`, `ad
   camera for a photo before it runs. Back in front a new view starts, and the shutter waits until that one is ready.
 - **No photo is lost.** One press, one photo, also for a double tap. A photo still inside the camera is waited for before
   the list, "Add it by hand" or closing Bulk takes the viewfinder away, and a tray photo opened or the control centre
-  leaves the camera on until it is out. The button that waits shows so, and the scanner cannot be swiped away in that
-  moment. One way does lose it: iOS stopping the camera under it. A single scan that is left is never sent.
+  leaves the camera on until it is out. The button that waits shows so, only one of them is followed, and the scanner
+  cannot be swiped away in that moment. Out of the camera, its two copies are still to be made: until it is in the batch,
+  **Add**, **End batch** and **Open cellar** are off, and the list says why.
+- **When a photo is lost all the same.** iOS stops the camera under it; its copies cannot be made; the app is closed while
+  they are; or 20 seconds pass without a sign of it (the buttons work again then) and the batch is added or ended
+  before it comes. A failure is said when the scanner is still open. A single scan that is left is never sent.
 - **Open: iOS stops the camera while the app stays active** (a video call in picture-in-picture, an overheated phone).
   `expo-camera` does not tell JavaScript, so the shutter stays on. The photo then fails and the camera starts afresh, or,
   if iOS refuses it the hard way, the app ends. Only native code can close this: `docs/mobile/V1-GAPS.md`.
@@ -1589,7 +1593,9 @@ Not run yet; only an iPhone can show these. Once in Expo Go, and again on the fi
 3. **A photo.** The shutter answers with a haptic, and the photo shows what the viewfinder showed and a little more round it. Try a label close by, in
    poor light, with the light on, and with the phone on its side: sharp, upright and read as well as with iOS's camera.
    Tap the shutter twice quickly: one photo. In Bulk, press it and at once **Review**, or a photo of the tray, or
-   **Close** twice, or swipe the scanner down: the new photo is in the batch too, and only the scanner closes.
+   **Close** twice, or swipe the scanner down: the new photo is in the batch too, and only the scanner closes. Press it,
+   then **Close** and at once **Review**: only the first is followed. Press it, then **Review** and at once **End batch**:
+   that waits until the photo is in the list.
 4. **Twenty in a row.** Bulk, twenty photos as fast as the shutter allows, on the oldest iPhone at hand: no crash, no
    photo lost, the readings follow one at a time, and the twenty-first is refused in words.
 5. **The camera taken away.** Start a video call in another app, leave it in picture-in-picture, open the scanner and

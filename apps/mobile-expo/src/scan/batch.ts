@@ -229,6 +229,11 @@ export interface Batch {
   limit: number;
   stop: BatchStop | null;
   saving: boolean;
+  /**
+   * Photos on their way into it: taken (or being taken in the viewfinder), their copies not made yet. While there are
+   * any, it is neither added nor ended: that would lose them. Never for good (`PREPARE_MS`).
+   */
+  preparing: number;
 }
 
 // ---- What the screen shows -------------------------------------------------------------------------------------
@@ -781,8 +786,11 @@ export interface BatchFlow {
   save(places?: RackView | readonly RackUnit[]): Promise<void>;
   /** Gives a bottle of an added photo a spot, or none, afterwards (`PATCH /bottles/:id`). */
   placeBottle(key: string, bottleId: string, to: Spot | null): Promise<void>;
-  /** Ends the batch: tells the server what it came to (best effort), forgets it and deletes its files. */
-  end(): Promise<void>;
+  /**
+   * Ends the batch: tells the server what it came to (best effort), forgets it and deletes its files. False, and
+   * nothing is done, while it is being added or a photo is on its way into it.
+   */
+  end(): Promise<boolean>;
   /** As the single scan's (scan/flow.ts): a batch of anyone or any household else is dropped, files included. */
   scopeChanged(userId: string | null, householdId: string | null | undefined): Promise<boolean>;
 }
@@ -826,6 +834,12 @@ class BatchUnreachedError extends Error {
  * look sooner may come before the server noted it.
  */
 export const SETTLE_MS = 15_000;
+
+/**
+ * Photos on their way hold a batch up this long after the last sign of any of them, and no longer: a copy that never
+ * comes must not keep the others from being added. Longer than the viewfinder waits for its photo.
+ */
+export const PREPARE_MS = 20_000;
 
 /** A save whose answer was not a refusal (no answer, a server error): it may have gone through. */
 /** The server's "that spot was just taken": a 409 of that kind only (another 409 says something else). */
@@ -893,6 +907,30 @@ export function createBatchFlow(deps: {
       looks.delete(key);
       void check(key);
     }, ms);
+  };
+  /** The photos on their way into a batch (`Batch.preparing`). */
+  const onTheWay = new Set<{ batch: number }>();
+  let signs = 0;
+  /** A photo came on its way, or a step further: counted, and the wait for the others begins again. */
+  const sign = () => {
+    // of the batch there is now: a photo of one dropped meanwhile may come last
+    const count = () => {
+      const now = store.get();
+      if (now)
+        store.update(now.id, (b) => ({
+          ...b,
+          preparing: [...onTheWay].filter((p) => p.batch === b.id).length,
+        }));
+    };
+    count();
+    signs += 1;
+    const mine = signs;
+    if (onTheWay.size === 0) return;
+    later(() => {
+      if (mine !== signs) return;
+      onTheWay.clear();
+      count();
+    }, PREPARE_MS);
   };
   /** A batch start on its way, shared by the photos that wait for it. */
   let starting: { batch: number; promise: Promise<string | null> } | null = null;
@@ -1157,6 +1195,7 @@ export function createBatchFlow(deps: {
         limit: SCAN_BATCH_LIMIT,
         stop: null,
         saving: false,
+        preparing: 0,
       };
       store.set(batch);
       return batch;
@@ -1168,13 +1207,27 @@ export function createBatchFlow(deps: {
       const active = (b: Batch) => b.items.filter((i) => !i.dropped).length;
       if (active(batch) >= batch.limit) return { status: "full" };
       const started = epoch;
+      const mine = { batch: batch.id };
+      const coming = () => {
+        onTheWay.add(mine);
+        sign();
+      };
+      const arrived = () => {
+        if (onTheWay.delete(mine)) sign();
+      };
+      // the viewfinder's from the press; the library's once chosen, as someone may look around in it for long
+      if (typeof source !== "string") coming();
       let photo: LocalPhoto | null;
       try {
-        photo = await camera.take(source);
+        photo = await camera.take(source, coming);
       } catch (error) {
+        arrived();
         return { status: "failed", error };
       }
-      if (!photo) return { status: "cancelled" };
+      if (!photo) {
+        arrived();
+        return { status: "cancelled" };
+      }
       const latest = store.get();
       if (
         started !== epoch ||
@@ -1183,12 +1236,17 @@ export function createBatchFlow(deps: {
         foreign(latest)
       ) {
         // ended, dropped, signed out or another household meanwhile: this photo is nobody's, and nothing is sent
+        arrived();
         await files.forget(photo);
         return { status: "cancelled" };
       }
       if (active(latest) >= latest.limit || latest.saving) {
+        arrived();
         await files.forget(photo);
-        return { status: latest.saving ? "cancelled" : "full" };
+        // so late that the batch was no longer held up for it, and is being added: said, not silently gone
+        return latest.saving
+          ? { status: "failed", error: new Error("The photo came too late.") }
+          : { status: "full" };
       }
       const item: BatchItem = {
         key: newKey(),
@@ -1224,6 +1282,7 @@ export function createBatchFlow(deps: {
         saveError: null,
       };
       store.update(latest.id, (b) => ({ ...b, counter: item.n, items: [...b.items, item] }));
+      arrived(); // it is in the batch first: at no moment is it neither
       void pump();
       return { status: "added" };
     },
@@ -1437,7 +1496,7 @@ export function createBatchFlow(deps: {
 
     async save(places = []) {
       const batch = store.get();
-      if (!batch || batch.saving) return;
+      if (!batch || batch.saving || batch.preparing > 0) return;
       if (foreign(batch)) return dropBatch(batch);
       let view = placesOf(places);
       // The places, planned over every photo still to be added: what the screen showed is what is sent.
@@ -1575,7 +1634,8 @@ export function createBatchFlow(deps: {
 
     async end() {
       const batch = store.get();
-      if (!batch || batch.saving) return;
+      if (!batch) return true;
+      if (batch.saving || batch.preparing > 0) return false;
       epoch += 1;
       store.set(null);
       for (const item of batch.items) await files.forget(urisOf(item));
@@ -1586,6 +1646,7 @@ export function createBatchFlow(deps: {
           // best effort: a batch that is not closed expires by itself; nothing of the person's depends on it
         }
       }
+      return true;
     },
 
     async scopeChanged(userId, householdId) {

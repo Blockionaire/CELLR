@@ -3,6 +3,7 @@ import type { TakenFile } from "../../scan/flow";
 import {
   createFinder,
   createOnce,
+  createWays,
   framePlan,
   heightFor,
   inFront,
@@ -264,6 +265,96 @@ describe("a photo while something comes over the viewfinder", () => {
     expect(finder.get().attempt).toBe(2);
   });
 
+  /** The screen, as it tells the finder what it draws (viewfinder.tsx): the app's state, and which views it mounts. */
+  function drawn(finder: ReturnType<typeof setup>["finder"]) {
+    let active = true;
+    const views: number[] = [];
+    const draw = () => {
+      const { shooting, attempt } = finder.get();
+      const front = inFront({ focused: true, active, paused: false, shooting });
+      if (showsCamera(finder.get(), front)) {
+        if (views.at(-1) !== attempt) views.push(attempt);
+        finder.shown(attempt);
+      }
+      finder.here(front);
+    };
+    return {
+      views,
+      draw,
+      app(state: "active" | "inactive" | "background") {
+        active = state === "active";
+        if (!active) finder.interrupted();
+        draw();
+      },
+    };
+  }
+
+  it("one absence is one new view: inactive, background, active", async () => {
+    const { finder, live, pass } = setup();
+    await live();
+    const screen = drawn(finder);
+    screen.draw();
+    for (const [away, attempt] of [
+      [1, 2],
+      [2, 3],
+    ] as const) {
+      screen.app("inactive");
+      expect(finder.get(), `absence ${away}`).toMatchObject({ phase: "starting", attempt });
+      screen.app("background");
+      screen.app("inactive");
+      pass(START_MS); // away for long: it has not failed
+      expect(finder.get(), `absence ${away}`).toMatchObject({ phase: "starting", attempt });
+      screen.app("active");
+      expect(finder.get(), `absence ${away}`).toMatchObject({ phase: "starting", attempt });
+      finder.ready(attempt);
+      expect(finder.get().phase).toBe("live");
+    }
+    expect(screen.views).toEqual([1, 2, 3]);
+  });
+
+  it("nor more than one when it leaves again before the new view is ready", async () => {
+    const { finder, live } = setup();
+    await live();
+    const screen = drawn(finder);
+    screen.draw();
+    screen.app("inactive");
+    screen.app("active"); // view 2 is on the screen, and starts
+    screen.app("inactive");
+    screen.app("background");
+    screen.app("active");
+    expect(screen.views).toEqual([1, 2, 3]);
+    finder.ready(2); // the word of the one that went
+    expect(finder.get()).toMatchObject({ phase: "starting", attempt: 3 });
+  });
+
+  it.each(["while away", "once back"])(
+    "one absence during a photo is one new view too, after the photo (out %s)",
+    async (out) => {
+      const { finder, live } = setup();
+      await live();
+      const screen = drawn(finder);
+      screen.draw();
+      const shot = deferred<TakenFile>();
+      const taking = finder.shoot(() => shot.promise);
+      screen.draw();
+      const photo = async () => {
+        shot.resolve(FILE);
+        expect(await taking).toEqual(FILE);
+        screen.draw();
+      };
+      screen.app("inactive");
+      screen.app("background");
+      expect(finder.get()).toMatchObject({ phase: "live", attempt: 1, shooting: true });
+      if (out === "while away") await photo();
+      screen.app("active");
+      if (out === "once back") await photo();
+      expect(finder.get()).toMatchObject({ phase: "starting", attempt: 2, shooting: false });
+      expect(screen.views).toEqual([1, 2]);
+      finder.ready(2);
+      expect(await finder.shoot(async () => FILE)).toEqual(FILE);
+    },
+  );
+
   it("away and back before anything is drawn: a new view all the same, and no photo before it is ready", async () => {
     const { finder, live, pass } = setup();
     await live();
@@ -338,15 +429,6 @@ describe("the frame", () => {
 });
 
 describe("one at a time", () => {
-  it("for good: work that succeeded is not done again, work that failed may be", async () => {
-    const leave = createOnce(true);
-    await expect(leave(() => Promise.reject(new Error("no")))).rejects.toThrow("no");
-    const back = vi.fn(async () => undefined);
-    await Promise.all([leave(back), leave(back)]);
-    await leave(back);
-    expect(back).toHaveBeenCalledTimes(1);
-  });
-
   it("a second start does nothing until the first is over, also when that failed", async () => {
     const once = createOnce();
     const first = deferred<void>();
@@ -358,5 +440,64 @@ describe("one at a time", () => {
     await expect(running).rejects.toThrow("no");
     await once(async () => void work.mockClear());
     expect(work).not.toHaveBeenCalled();
+  });
+});
+
+describe("the ways out of the viewfinder", () => {
+  /** A photo inside the camera, and the three buttons of the screen. */
+  async function shooting() {
+    const { finder, live } = setup();
+    await live();
+    const shot = deferred<TakenFile>();
+    const taken = finder.shoot(() => shot.promise);
+    const ways = createWays();
+    const went: string[] = [];
+    const tap = (way: "close" | "byHand" | "review") =>
+      ways.take(way, () => void went.push(way), finder.settled);
+    const out = async () => {
+      shot.resolve(FILE);
+      await taken;
+    };
+    return { ways, went, tap, out };
+  }
+
+  it.each([
+    ["close", "review"],
+    ["byHand", "review"],
+    ["review", "close"],
+    ["review", "byHand"],
+    ["close", "byHand"],
+    ["close", "close"],
+  ] as const)("%s, then %s before the photo is out: only the first is taken", async (one, two) => {
+    const { ways, went, tap, out } = await shooting();
+    const taps = [tap(one), tap(two)];
+    expect(ways.get()).toBe(one); // the second did not take its place, nor its spinner
+    expect(went).toEqual([]);
+    await out();
+    await Promise.all(taps);
+    expect(went).toEqual([one]);
+  });
+
+  it("after the list every way is open again; the scanner is left once", async () => {
+    const { ways, went, tap, out } = await shooting();
+    await out();
+    await tap("review");
+    expect(ways.get()).toBeNull();
+    await tap("close");
+    await tap("close");
+    await tap("review"); // while the screen slides away
+    expect(went).toEqual(["review", "close"]);
+  });
+
+  it("a way out that failed can be tapped again, and its button no longer waits", async () => {
+    const ways = createWays();
+    const told = vi.fn();
+    ways.subscribe(told);
+    await expect(ways.take("close", () => Promise.reject(new Error("no")))).rejects.toThrow("no");
+    expect(ways.get()).toBeNull();
+    expect(told).toHaveBeenCalledTimes(2);
+    const go = vi.fn();
+    await ways.take("byHand", go);
+    expect(go).toHaveBeenCalledTimes(1);
   });
 });

@@ -230,8 +230,11 @@ describe("a photo of the app's own viewfinder", () => {
     const disk = fakeFiles([SHOT.uri]);
     const registry = createPhotoFileRegistry(disk.fs);
     vi.mocked(ImagePicker.launchCameraAsync).mockClear();
-    const photo = await createCamera(registry).take({ shoot: async () => SHOT });
+    const made: number[] = [];
+    const taken = () => made.push(resizes.length);
+    const photo = await createCamera(registry).take({ shoot: async () => SHOT }, taken);
 
+    expect(made).toEqual([0]); // told once there is a photo, before its copies
     expect(resizes).toEqual([{ height: 1600 }, { height: 480 }]);
     expect(photo).toMatchObject({ width: 1200, height: 1600 });
     expect(disk.files.has(SHOT.uri)).toBe(false);

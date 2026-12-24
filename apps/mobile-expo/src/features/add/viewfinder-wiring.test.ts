@@ -18,7 +18,9 @@ describe("the live camera", () => {
   it("runs only in front of the person: on this screen, the app in the foreground, nothing over it", () => {
     expect(finder).toContain("inFront({ focused, active, paused, shooting: state.shooting })");
     // taken off the screen, never paused: expo-camera does not say when a paused camera runs again
-    expect(finder).toContain("{showsCamera(state, running) && height > 0 ? (");
+    expect(finder).toContain("const showing = showsCamera(state, running) && height > 0;");
+    expect(finder).toContain("{showing ? (");
+    expect(finder).toContain("if (showing) finder.shown(state.attempt);");
     expect(finder).toContain("key={state.attempt}");
     expect(live).not.toMatch(/\bactive=/);
     expect(finder).toContain('const live = running && state.phase === "live";');
@@ -42,10 +44,8 @@ describe("the live camera", () => {
   });
 
   it("is not taken away from a photo inside it: by leaving, a swipe, the list, or a question of the batch", () => {
-    for (const way of ["leave", "review"])
-      expect(screen.split(`const ${way} = `)[1]?.split("\n  const ")[0], way).toContain(
-        "await finder.settled();",
-      );
+    expect(screen).toContain('mode === "bulk" ? finder.settled : undefined');
+    expect(screen).toContain('ways.take("review", () => setList(true), finder.settled)');
     expect(screen).toContain('const done = () =>\n    leave("close"');
     expect(screen).toContain('const byHand = () => leave("byHand"');
     expect(screen).toContain("(list || (asks && !shooting))");
@@ -55,7 +55,6 @@ describe("the live camera", () => {
   it("shows which button waits for the photo, and leaves once", () => {
     for (const way of ["close", "byHand"]) expect(screen).toContain(`busy={waiting === "${way}"}`);
     expect(screen).toContain('reviewing: waiting === "review"');
-    expect(screen).toContain("useState(() => createOnce(true))");
     // no way back that goes round it
     const backs = screen.split("router.back()").length - 1;
     expect(backs).toBe(2);
@@ -69,7 +68,12 @@ describe("the live camera", () => {
 
   it("tells of a photo once there is one", () => {
     expect(finder).toContain('if (file && !bulk && mounted()) say(t("mobile.add.camera.taken"));');
-    expect(finder).toContain("const landed = bulk.photos.length;");
+    // the counter, the Review button and "full" go by the photos that are there
+    expect(finder.split("const landed = bulk.photos.length;")).toHaveLength(3);
+    expect(finder).toContain('t("scan.bulk.reviewCount", { count: landed })');
+    expect(finder).toContain('t("scan.bulk.counter", { count: landed, limit: bulk.limit })');
+    expect(screen).toMatch(/\{landedFull\s*\? t\("mobile\.batch\.full"/);
+    expect(list).toContain("useAnnounce(landedFull ?");
   });
 
   it("cuts off no word: Review becomes a symbol, and what stands in the frame makes room for itself", () => {
