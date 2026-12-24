@@ -3,7 +3,7 @@ import {
   drawnGlass,
   drawnWidth,
   Grip,
-  pictureGlass,
+  pictureBox,
   reachOf,
   sheenOf,
   SWING_FASTEST,
@@ -40,22 +40,38 @@ describe("tiltOf", () => {
 describe("Grip", () => {
   it("starts from the bottle at rest without a jump, whatever the finger had moved to take it", () => {
     const grip = new Grip();
-    grip.start(0, 12);
+    grip.catch(12);
+    grip.caught(0);
     expect(grip.at(12)).toBe(0);
     expect(grip.at(52)).toBeCloseTo(tiltOf(40), 10);
   });
 
   it("caught mid-swing, follows on from the angle it had", () => {
     const grip = new Grip();
-    grip.start(15, -12);
+    grip.catch(-12);
+    grip.caught(15);
     expect(grip.at(-12)).toBeCloseTo(15, 6);
     expect(grip.at(-52)).toBeLessThan(15);
     expect(grip.at(28)).toBeGreaterThan(15);
   });
 
+  it("leaves a caught bottle where it is until its angle is known, then follows on from the finger as it is then", () => {
+    const grip = new Grip();
+    grip.catch(-12);
+    // the finger moves on before the native side has said where the swinging bottle stands: nothing is set
+    expect(grip.at(-20)).toBeNull();
+    expect(grip.at(-30)).toBeNull();
+    expect(grip.release(-30, 800)).toBe(0);
+    grip.caught(18);
+    // from the finger where it is now, so no jump either way
+    expect(grip.at(-30)).toBeCloseTo(18, 6);
+    expect(grip.at(-40)).toBeLessThan(18);
+  });
+
   it("swings back with the finger's speed, slower near the end, never faster than SWING_FASTEST", () => {
     const grip = new Grip();
-    grip.start(0, 0);
+    grip.catch(0);
+    grip.caught(0);
     expect(grip.release(0, 0)).toBe(0);
     expect(grip.release(0, 500)).toBeGreaterThan(0);
     expect(grip.release(0, -500)).toBeLessThan(0);
@@ -84,14 +100,20 @@ describe("where the light glides", () => {
     expect(small.top).toBeCloseTo(big.top / 2, 6);
   });
 
-  it("on a bottle picture, stays in the middle of its body, centred in the box", () => {
-    const glass = pictureGlass(192, 90, 280);
-    expect(glass.left).toBeGreaterThan((192 - 90) / 2);
-    expect(glass.left + glass.width).toBeLessThan((192 + 90) / 2);
-    expect(glass.top).toBeGreaterThan(280 * 0.4);
-    expect(glass.top + glass.height).toBeLessThan(280);
-    // a picture wider than its box keeps to the box
-    expect(pictureGlass(100, 300, 280).width).toBeCloseTo(52, 6);
+  it("on a bottle picture, keeps to the picture as it is fitted in the box, tall, square or wide", () => {
+    // a tall bottle picture: as high as the box, centred across it
+    const tall = pictureBox(192, 280, 0.32);
+    expect(tall).toMatchObject({ top: 0, height: 280 });
+    expect(tall.width).toBeCloseTo(280 * 0.32, 6);
+    expect(tall.left).toBeCloseTo((192 - 280 * 0.32) / 2, 6);
+    // a square one: as wide as the box, centred up and down, never past the picture
+    const square = pictureBox(192, 280, 1);
+    expect(square).toMatchObject({ left: 0, width: 192, height: 192 });
+    expect(square.top).toBeCloseTo(44, 6);
+    // a wide one: lower still
+    const wide = pictureBox(192, 280, 2);
+    expect(wide.height).toBeCloseTo(96, 6);
+    expect(wide.top + wide.height).toBeLessThanOrEqual(280);
   });
 
   it("is gone at rest and slides the other way to the turn", () => {

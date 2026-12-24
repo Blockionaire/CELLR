@@ -8,17 +8,19 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTranslations } from "use-intl";
 import { GlassFill } from "./glass";
 import { Icon } from "./icon";
-import { useReducedMotion } from "./motion";
+import { PRESSED_STILL, useReducedMotion } from "./motion";
 import { OfflineBanner } from "./offline-banner";
 import { useOpenOnce } from "./open-once";
 import { Press } from "./press";
+import { springsOn } from "./spring-on";
 import { makeStyles, useTheme } from "./theme";
 import { MIN_TOUCH, shadows, space, spacing } from "./tokens";
 
 /**
  * A round button floating over the page, as the top of a page in Apple's own apps: 44 points, the symbol on frosted
  * glass of the page's surface with a hairline edge (ui/glass.tsx), so it stays readable over a bottle or a photo in
- * both appearances. Pressed it gives a little, the web's active:scale-[0.92] (only dims under Reduce Motion).
+ * both appearances. Pressed it gives a little, the web's active:scale-[0.92]; under Reduce Motion only its symbol dims
+ * (the glass never sits under a parent's opacity, where a blur may not draw).
  *
  * `on`, for a toggle such as the heart: when it turns on, the symbol springs up from small to a little too large and
  * settles, with a light tap; turning off it simply changes. Not under Reduce Motion, and not when the page opens.
@@ -54,14 +56,24 @@ export function RoundButton({
       accessibilityRole={role}
       accessibilityState={{ ...state, disabled }}
       disabled={disabled}
+      dims={false}
       onPress={press}
       scale={ROUND_PRESSED}
       style={styles.round}
     >
-      <GlassFill radius={MIN_TOUCH / 2} />
-      <Animated.View style={{ transform: [{ scale: size }] }}>
-        <Icon color="ink" name={icon} size={20} />
-      </Animated.View>
+      {({ pressed }) => (
+        <>
+          <GlassFill radius={MIN_TOUCH / 2} />
+          <Animated.View
+            style={[
+              { transform: [{ scale: size }] },
+              reduced && pressed && !disabled ? PRESSED_STILL : null,
+            ]}
+          >
+            <Icon color="ink" name={icon} size={20} />
+          </Animated.View>
+        </>
+      )}
     </Press>
   );
 }
@@ -69,7 +81,10 @@ export function RoundButton({
 /** The web's active:scale-[0.92] for a round button. */
 const ROUND_PRESSED = 0.92;
 
-/** The symbol's size: it springs from SPRING_FROM when `on` turns true, on the native driver. */
+/**
+ * The symbol's size: it springs from SPRING_FROM when `on` turns true, on the native driver (spring-on.ts). Whenever
+ * no spring starts (turned off, a failed write, Reduce Motion) it is its own size at once, also when cut off mid-spring.
+ */
 const SPRING_FROM = 0.6;
 function useSpringOn(on: boolean | undefined, reduced: boolean): Animated.Value {
   const [size] = useState(() => new Animated.Value(1));
@@ -77,7 +92,11 @@ function useSpringOn(on: boolean | undefined, reduced: boolean): Animated.Value 
   useLayoutEffect(() => {
     const before = was.current;
     was.current = on;
-    if (reduced || on !== true || before !== false) return;
+    if (!springsOn(before, on, reduced)) {
+      size.stopAnimation();
+      size.setValue(1);
+      return;
+    }
     size.setValue(SPRING_FROM);
     const spring = Animated.spring(size, {
       toValue: 1,

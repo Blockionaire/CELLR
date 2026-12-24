@@ -10,8 +10,8 @@ import {
   type VintageInsightView,
   worthAgainstPaid,
 } from "@cellr/domain";
-import { useState } from "react";
-import { View } from "react-native";
+import { useState, type ComponentRef, type Ref } from "react";
+import { View, type Text as NativeText } from "react-native";
 import { useLocale, useTranslations } from "use-intl";
 import { Button } from "../../ui/button";
 import { Field } from "../../ui/field";
@@ -37,6 +37,7 @@ export function WorthSection({
   view,
   averageCents,
   onSaid,
+  headingRef,
 }: {
   context: CellarContext;
   vintageId: string;
@@ -46,6 +47,8 @@ export function WorthSection({
   /** What the household paid per bottle on average. */
   averageCents: number | null;
   onSaid: (message: string) => void;
+  /** Its title, for moving VoiceOver's focus there when the page jumps to it. */
+  headingRef?: Ref<ComponentRef<typeof NativeText>> | undefined;
 }) {
   const t = useTranslations("insights");
   const tCellar = useTranslations("mobile.cellar");
@@ -55,7 +58,7 @@ export function WorthSection({
   if (!view?.ready) return null;
   const looked = view.valuation !== null;
   return (
-    <Section title={t("valueTitle")}>
+    <Section headingRef={headingRef} title={t("valueTitle")}>
       <WorthFacts view={view} />
       {currentValueCents(view) !== null ? (
         <Button kind="quiet" label={tCellar("ai.aboutValue")} onPress={() => setSheet("about")} />
