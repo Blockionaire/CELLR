@@ -10,7 +10,8 @@ interface DbError {
  * Translates Postgres / PostgREST errors into domain errors (and therefore human copy).
  * Codes we raise ourselves: 54000 rate_limited · P0001 last_owner, not_found · 23514 slot_out_of_bounds / location_in_use,
  * and since migrations 0043-0045 (Smart Cellar 3D): 23514 slot_index_ambiguous / layout_semantics_change /
- * zones_not_a_split / depth_not_enabled, and 55P03 zone_place_busy; since 0085 P0001 account_deleting / household_closing.
+ * zones_not_a_split / depth_not_enabled, and 55P03 zone_place_busy; since 0085 P0001 account_deleting / household_closing;
+ * since 0089 P0001 wish_notes_differ.
  */
 export function mapDbError(error: DbError): DomainError {
   const code = error.code ?? "";
@@ -37,6 +38,13 @@ export function mapDbError(error: DbError): DomainError {
   // unknown code, so this is the backstop for any other way in.
   if (message === "household_closing")
     return new DomainError("CONFLICT", "That household is being deleted, so it can't be joined.");
+  // Merging two wines both wished for the same year, the extra's wish with words of its own in its note (0089): that
+  // wish would go with the extra, so the merge is refused. Names no person and no note.
+  if (message === "wish_notes_differ")
+    return new DomainError(
+      "CONFLICT",
+      "Both wines are on your wishlist for the same year, each with a note of its own. Make the two notes the same, or clear one of them, then merge again.",
+    );
   if (message === "already_contributed")
     return new DomainError("CONFLICT", "You already sent photos of this wine. Thank you!");
   // The filter for names and notes others see (0086).

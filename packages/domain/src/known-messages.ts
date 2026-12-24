@@ -89,6 +89,8 @@ export const KNOWN_MESSAGES = {
   "Your account is being deleted, so nothing can be added to it right now. Finish deleting it, or try again in 15 minutes.":
     "accountDeleting",
   "That household is being deleted, so it can't be joined.": "householdClosing",
+  "Both wines are on your wishlist for the same year, each with a note of its own. Make the two notes the same, or clear one of them, then merge again.":
+    "wishNotesDiffer",
   "We couldn't save that.": "saveFailed",
   "You already have a place with that name.": "placeExists",
   "You already have a wine with that name from this producer.": "wineExists",

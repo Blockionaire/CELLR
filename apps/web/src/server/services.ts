@@ -4,10 +4,13 @@ import { createFeedbackService } from "@/server/feedback/service";
 import { getLlmProvider } from "@/server/ai";
 import { createAnalyticsRepository } from "@/server/analytics/repository";
 import { createAnalyticsService } from "@/server/analytics/service";
-import { removeAccountContent } from "@/server/account/content";
+import { removeAccountAvatar, removeAccountContent } from "@/server/account/content";
 import { createAccountService } from "@/server/account/service";
 import { canDeleteAccounts, deleteAuthUser } from "@/server/privileged/account";
-import { createAccountContentStore } from "@/server/privileged/account-content";
+import {
+  createAccountAvatarStore,
+  createAccountContentStore,
+} from "@/server/privileged/account-content";
 import { pinStatus, removePin, setPin } from "@/server/privileged/pin";
 import { createAuthGateway } from "@/server/auth/gateway";
 import { createAuthService } from "@/server/auth/service";
@@ -372,7 +375,10 @@ export function servicesFor(ctx: RequestContext) {
       },
       contentLeft: async () =>
         (await createAccountContentStore()?.ready(ctx.userId)) ?? { ready: false, stuck: [] },
-      purgeAvatar: () => avatars.purge(),
+      // the photo off my profile and its file listed, waiting for one being put on it meanwhile (0089); before that
+      // migration, the file my profile names
+      purgeAvatar: () =>
+        removeAccountAvatar(createAccountAvatarStore(), ctx.userId, () => avatars.purge()),
       purgeBottlePhotos: async () => {
         await purgeBottlePhotos(ctx.userId);
         // the 2D pictures of households that went with the account

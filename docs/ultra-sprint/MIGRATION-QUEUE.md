@@ -31,13 +31,15 @@ Each step needs the owner's go. Once 0070 is applied, `db push` refuses any vers
 | 0085      | `20270104000085_account_content_deletion.sql`                                     | #319              | In the release branch; `../MIGRATIONS.md` §2f     |
 | 0086      | `20270105000086_social_safety.sql`                                                | #318              | In the release branch; `../MIGRATIONS.md` §2g     |
 | 0087      | `20270106000087_ai_spend_claim.sql`                                               | #321              | In the release branch; `../MIGRATIONS.md` §2h     |
+| 0089      | `20270108000089_account_avatar_and_wish_merge.sql`                                | after 0088        | Own release after 0088; `../MIGRATIONS.md` §2j    |
 
 SEC-2 (`../MIGRATIONS.md` §2b, 2026-12-20) takes 0076–0078 next. Once any of them is applied, 0064 and 0066–0069 must
 take versions above the newest one applied.
 
 0085, 0086 and 0087 go to the databases together, in that order, before the one merge of `release/social-and-deletion`
 (`../MIGRATIONS.md` §2f–2h). None is applied yet. 0084 is the number of open work that is not in that release: once 0087 is
-applied, it must take a version above `20270106000087` before it ships.
+applied, it must take a version above `20270106000087` before it ships. 0089 (a profile photo during an account deletion,
+and a merge that would drop a wish's note) follows as a release of its own after 0088 (§2j); 0088 is #345.
 
 ## Known discrepancies
 

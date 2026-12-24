@@ -3315,6 +3315,8 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
+      account_avatar_done: { Args: { p_paths: string[]; p_user: string }; Returns: number };
+      account_avatar_take: { Args: { p_user: string }; Returns: string[] };
       account_deletion_ready: { Args: { p_user: string }; Returns: Json };
       account_deletion_step: { Args: { p_limit?: number; p_user: string }; Returns: Json };
       account_files_done: { Args: { p_paths: string[]; p_user: string }; Returns: number };
@@ -3645,6 +3647,7 @@ export type Database = {
         Args: { p_image_id: string; p_vintage_id: string };
         Returns: string;
       };
+      avatar_file_unassigned: { Args: { p_path: string; p_user: string }; Returns: boolean };
       block_person: { Args: { p_actor: string; p_user: string }; Returns: string };
       blocked_people: {
         Args: { p_actor: string };

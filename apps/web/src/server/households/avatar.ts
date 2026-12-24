@@ -2,6 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { AVATAR_LIMITS, DomainError, sanitizeJpeg } from "@cellr/domain";
 import type { RequestContext } from "@/server/context";
+import { listUnassignedAvatar } from "@/server/privileged/account-content";
 import { uploadProcessedImage } from "@/server/privileged/processed-images";
 import { mapDbError } from "@/server/db/errors";
 
@@ -17,6 +18,8 @@ export interface AvatarRepository {
   upload(path: string, bytes: Uint8Array): Promise<void>;
   download(path: string): Promise<Uint8Array | null>;
   remove(paths: string[]): Promise<void>;
+  /** Lists a file of mine that no profile names and that could not be removed, to go with my account (0089). */
+  listUnassigned(path: string): Promise<void>;
 }
 
 const refused = (reason: string) =>
@@ -51,7 +54,12 @@ export function createAvatarService(repo: AvatarRepository, userId: string) {
       try {
         if (!(await repo.setPath(userId, path))) throw new DomainError("NOT_FOUND");
       } catch (error) {
-        await repo.remove([path]).catch(() => {});
+        // refused (my account is being deleted) or failed: the new file goes; when even that fails, it is listed, so
+        // that it goes with my account at the latest
+        await repo
+          .remove([path])
+          .catch(() => repo.listUnassigned(path))
+          .catch(() => {});
         throw error;
       }
       if (before) await repo.remove([before]).catch(() => {});
@@ -74,7 +82,8 @@ export function createAvatarService(repo: AvatarRepository, userId: string) {
     },
 
     /**
-     * My photo, when my account is deleted: nothing of mine is left behind in storage (a replaced photo was
+     * My photo, when my account is deleted, before migration 0089 (since then the database takes it off the profile and
+     * lists its file: server/account/content.ts, removeAccountAvatar): the file my profile names (a replaced photo was
      * already removed when it was replaced).
      */
     async purge(): Promise<void> {
@@ -125,5 +134,7 @@ export function createAvatarRepository(ctx: RequestContext): AvatarRepository {
       const { error } = await files.remove(paths);
       if (error) throw new Error(`storage remove failed: ${error.message}`);
     },
+
+    listUnassigned: (path) => listUnassignedAvatar(ctx.userId, path),
   };
 }

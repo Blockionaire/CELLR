@@ -30,7 +30,9 @@ function fake(me = "me", others: Record<string, string | null> = {}) {
     paths: new Map<string, string | null>([[me, null], ...Object.entries(others)]),
     files: new Map<string, Uint8Array>(),
     removed: [] as string[],
+    listed: [] as string[],
     failSet: false,
+    failRemove: false,
   };
   const repo: Repo = {
     async getPath(id) {
@@ -50,10 +52,14 @@ function fake(me = "me", others: Record<string, string | null> = {}) {
       return state.files.get(path) ?? null;
     },
     async remove(paths) {
+      if (state.failRemove) throw new Error("storage down");
       for (const p of paths) {
         state.removed.push(p);
         state.files.delete(p);
       }
+    },
+    async listUnassigned(path) {
+      state.listed.push(path);
     },
   };
   return { service: createAvatarService(repo, me), state };
@@ -102,6 +108,28 @@ describe("a profile photo", () => {
     state.failSet = true;
     await expect(service.set(jpeg(512, 512))).rejects.toThrow();
     expect(state.files.size).toBe(0);
+    expect(state.listed).toEqual([]);
+  });
+
+  it("refused while my account is being deleted: the upload goes again, and the photo I had stays named", async () => {
+    const { service, state } = fake();
+    await service.set(jpeg(512, 512));
+    const first = state.paths.get("me")!;
+    state.failSet = true;
+    await expect(service.set(jpeg(400, 400))).rejects.toThrow();
+    expect(state.paths.get("me")).toBe(first);
+    expect([...state.files.keys()]).toEqual([first]);
+    expect(state.listed).toEqual([]);
+  });
+
+  it("when the upload can't be removed either, it is listed to go with my account", async () => {
+    const { service, state } = fake();
+    state.failSet = true;
+    state.failRemove = true;
+    await expect(service.set(jpeg(512, 512))).rejects.toThrow("db down");
+    expect(state.listed).toHaveLength(1);
+    expect(state.listed[0]).toMatch(/^me\/[0-9a-f-]{36}\.jpg$/);
+    expect(state.files.has(state.listed[0]!)).toBe(true);
   });
 
   it("someone I can't see, or a path outside their own folder, is simply not found", async () => {

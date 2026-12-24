@@ -1,5 +1,5 @@
 import "server-only";
-import type { AccountContentStore } from "@/server/privileged/account-content";
+import type { AccountAvatarStore, AccountContentStore } from "@/server/privileged/account-content";
 
 /** Rows per database step, files per batch, files per storage call. */
 export const STEP_LIMIT = 200;
@@ -36,5 +36,25 @@ export async function removeAccountContent(
     }
     const { done } = await store.step(userId, STEP_LIMIT);
     if (done) return "done";
+  }
+}
+
+/**
+ * The person's profile photo, for their account deletion: the database takes it off the profile and lists its file
+ * (0089), then the files listed are removed and crossed off. `before0089`: the way it was done before that migration
+ * (remove the file the profile names), while the database does not have the step yet or this deployment has no
+ * service role.
+ */
+export async function removeAccountAvatar(
+  store: AccountAvatarStore | null,
+  userId: string,
+  before0089: () => Promise<void>,
+): Promise<void> {
+  const paths = store ? await store.take(userId) : null;
+  if (!store || paths === null) return before0089();
+  for (let i = 0; i < paths.length; i += REMOVE_CHUNK) {
+    const chunk = paths.slice(i, i + REMOVE_CHUNK);
+    await store.remove(chunk);
+    await store.done(userId, chunk);
   }
 }

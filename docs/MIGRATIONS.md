@@ -989,6 +989,93 @@ minutes; then the next one takes it over. Nothing has to be cleaned by hand.
 With `canceling statement due to lock timeout` `households` or `wine_vintages` was busy: 0087's only locks on existing
 tables are on those two, for the foreign keys of the new table. Rerun at a quieter moment.
 
+## 2j. Release 0089 (a profile photo during an account deletion; a merge that would drop a wish's note): a release of its own, after 0088
+
+**Not part of the release of §2f–2h, and after 0088 (§2i).** The pull request of 0089 has `release/social-and-deletion`
+as its base only to show its own difference. The order, each step with the owner's go for that step:
+
+1. `release/social-and-deletion` is merged (0085, 0086 and 0087 on both databases and on `main`), and 0088 is released
+   as in §2i;
+2. the pull request of 0089 gets `main` as its base, and its checks are green again;
+3. 0089 is applied on staging, then on production (step 1 below);
+4. the pull request of 0089 is merged into `main` (step 2 below). Never into the release branch.
+
+**What it does.** `20270108000089_account_avatar_and_wish_merge.sql` closes two gaps that are older than 0085:
+
+- **A profile photo put on a profile while its owner's account is being deleted.** The server used to remove the photo
+  the profile named and then delete the sign-in; a second device could put a new photo on the profile in between, and
+  its file stayed with nothing pointing to it. Now a trigger on `profiles` refuses a new photo while the deletion runs
+  (`account_deleting`, 0085's hold and lease; taking a photo off stays allowed). A new function for the service role,
+  `account_avatar_take`, locks the profile (so a new photo under way is waited for), takes the photo off and lists its
+  file on 0085's clean-up list (`private.storage_deletions`, whose bucket check now also allows `user-avatars`), in one
+  transaction; the server removes the files and crosses them off with `account_avatar_done`. 0085's last check already
+  counts every file still listed for the person, so the sign-in goes only when they are gone. A third function,
+  `avatar_file_unassigned`, lists an upload the server could neither put on the profile nor remove. No function of 0085
+  changes; 0085's file steps name their bucket and do not see these entries.
+- **Merging two wines that are both wished for the same year.** The extra's wish was not copied and went with the extra,
+  with its note. `merge_wines` (0085's text, one check added; same signature, grants and settings) now refuses the merge
+  (`wish_notes_differ`, a sentence of its own in English and Dutch that names no person and no note) when that note has
+  words the wish that stays does not hold. Empty notes and the same words merge as before.
+
+**The server works on both sides of it.** Without 0089 it takes the profile photo off as before (it removes the file the
+profile names), and an upload it cannot assign nor remove stays as before. A server from before this release, against
+0089, has a new photo refused while a deletion runs and otherwise works unchanged. So the order above is for the
+guarantee, not to keep anything working.
+
+**Before you start.** The pull request is approved; a recent production backup is checked (`BACKUP-RECOVERY.md`). On each
+target `pnpm exec supabase migration list --linked` shows `20270107000088` as the last version applied remotely.
+**Anything else: stop**, and compare with §5.
+
+**Step 1. Apply 0089, staging first, then production,** from a checkout of the pull request's head, as in §2:
+`migration list`, `db push --linked --dry-run --skip-vault` (exactly `20270108000089_account_avatar_and_wish_merge.sql`),
+`db push --linked --skip-vault`, then `migration list` again and `pnpm db:types:check`. Then, read-only:
+
+```sql
+-- three rows, each t, f, f
+select p.proname,
+       has_function_privilege('service_role', p.oid, 'execute')  as server,
+       has_function_privilege('authenticated', p.oid, 'execute') as signed_in,
+       has_function_privilege('anon', p.oid, 'execute')          as visitor
+from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+where n.nspname = 'public' and p.proname in ('account_avatar_take', 'account_avatar_done', 'avatar_file_unassigned');
+-- one row: CHECK ((bucket = ANY (ARRAY['bottle-images'::text, 'user-avatars'::text])))
+select pg_get_constraintdef(oid) from pg_constraint where conname = 'storage_deletions_bucket_check';
+-- one row: profiles_avatar_while_deleting
+select tgname from pg_trigger where tgrelid = 'public.profiles'::regclass and tgname = 'profiles_avatar_while_deleting';
+-- f: merge_wines is still for the server only
+select has_function_privilege('authenticated', 'public.merge_wines(uuid, uuid)', 'execute');
+```
+
+**Step 2. Merge the pull request** into `main` (Vercel deploys it), once 0089 is on production. Then check on staging
+with a test account that has a profile photo: delete the account; afterwards
+`select count(*) from private.storage_deletions where bucket = 'user-avatars';` is 0, and the account's folder in the
+`user-avatars` bucket is empty. And with two test wines of one household that are both on its wishlist for the same year
+with different notes: merging them is refused with the new sentence, and nothing moves; with one of the notes cleared it
+merges.
+
+**Rolling the app back** needs no step in the database: the server from before works against 0089. Do not drop the new
+functions while a server that calls them is live; removing them is a later forward migration.
+
+**If step 1 aborts.** `db push` applies the file with its history row in one transaction: nothing of 0089 is applied.
+With `canceling statement due to lock timeout`, `profiles` (the new trigger) or `private.storage_deletions` (the bucket
+check) was busy. Rerun later.
+
+**Known and accepted, not changed here.**
+
+- Two requests of one person's deletion that run at the same moment can be handed the same listed files
+  (`account_files_take`, and now `account_avatar_take`, do not claim what they hand out; `server/account/content.ts`
+  removes and crosses off). Both remove them, which is harmless: a file already gone is no error, and crossing off twice
+  changes nothing. It could only do harm if the path were named again by a new row between one request's taking and its
+  removal; every upload gets a new random name (and a new photo is refused while the deletion runs), so no flow of the
+  apps reuses a path.
+- A process that ends between uploading a profile photo and putting it on the profile still leaves that file unlisted,
+  as before. Listing every upload before it is made would close this too; that is not in this release.
+- During a deployment, while servers from before and after this release both run: an upload listed by the new server
+  (only when it could neither assign nor remove it) is counted by the last check, and only the new server takes it. A
+  deletion handled by an old server then stays unfinished until a new one handles the next try.
+
+**0084** (the postponed Sommelier) needs a version above `20270108000089`.
+
 ## 3. Production inventory (verified read-only, 2026-11-02; re-verified 2026-11-17 and 2026-11-18)
 
 Production (the project listed as protected in `scripts/storage-backup/src/config.ts`) was built up to 0036 by pasting every migration into the

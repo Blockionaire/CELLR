@@ -1,0 +1,200 @@
+-- Migration 0089: a profile photo cannot be put on a profile while its owner's account deletion runs, the deletion
+-- takes the photo off the profile and lists its file (waiting for an assignment under way), and an upload that could
+-- not be assigned nor removed is listed too; merging two wines both wished for the same year never drops a wish's
+-- note unseen. One transaction. Races between sessions: scripts/db-avatar-and-merge-concurrency.sh.
+begin;
+create function test.m_wine(h uuid, name text) returns uuid language plpgsql as $$
+declare p uuid; w uuid;
+begin
+  insert into public.producers (name, country_code, owner_household_id) values ('Domaine ' || name, 'FR', h) returning id into p;
+  insert into public.wines (producer_id, name, wine_type, country_code, owner_household_id)
+    values (p, name, 'red', 'FR', h) returning id into w;
+  return w;
+end $$;
+create function test.m_photo(n int) returns text language sql volatile as
+  $$ select test.uid(n)::text || '/' || gen_random_uuid()::text || '.jpg' $$;
+grant execute on function test.m_wine(uuid, text), test.m_photo(int) to public;
+
+do $$
+declare
+  p1 text; p2 text; p3 text; got text[]; r jsonb; e text; n int;
+  h uuid; code text; a uuid; b uuid; va uuid; bt uuid;
+begin
+  perform test.mk_users(5);
+
+  -- ---- who may call the new functions ------------------------------------------------------------------------
+  perform test.as_user(3);
+  perform test.rec('a session cannot take a profile photo for a deletion',
+    test.denied(format('select public.account_avatar_take(%L)', test.uid(3))));
+  perform test.rec('...nor cross one off', test.denied(format('select public.account_avatar_done(%L, array[%L])', test.uid(3), 'x')));
+  perform test.rec('...nor list one', test.denied(format('select public.avatar_file_unassigned(%L, %L)', test.uid(3), test.m_photo(3))));
+  perform test.as_anon();
+  perform test.rec('anon cannot take a profile photo either',
+    test.denied(format('select public.account_avatar_take(%L)', test.uid(3))));
+
+  -- ---- a new photo while the deletion runs ---------------------------------------------------------------------
+  -- user 3 (in no household) has a photo; their deletion starts
+  p1 := test.m_photo(3); p2 := test.m_photo(3);
+  perform test.as_user(3);
+  perform test.rec('before any deletion a photo goes on my profile',
+    test.affected(format('update public.profiles set avatar_path = %L where id = %L', p1, test.uid(3))) = 1);
+  perform test.su();
+  insert into private.account_deletions (user_id) values (test.uid(3));
+  perform test.as_user(3);
+  perform test.rec('while my deletion runs, a new photo is refused',
+    test.error_of(format('update public.profiles set avatar_path = %L where id = %L', p2, test.uid(3))) = 'P0001:account_deleting');
+  perform test.rec('...and the photo I had stays named', (select avatar_path from public.profiles where id = test.uid(3)) = p1);
+  perform test.rec('...but my name can still change (only a new photo is refused)',
+    test.affected(format('update public.profiles set display_name = %L where id = %L', 'Three', test.uid(3))) = 1);
+
+  -- ---- the deletion takes the photo -------------------------------------------------------------------------------
+  perform test.as_service();
+  got := public.account_avatar_take(test.uid(3));
+  perform test.rec('the deletion answers the photo''s file', got = array[p1]);
+  perform test.su();
+  perform test.rec('...the profile names no photo any more', (select avatar_path from public.profiles where id = test.uid(3)) is null);
+  perform test.rec('...and the file is on the clean-up list, for this person',
+    exists (select 1 from private.storage_deletions where bucket = 'user-avatars' and path = p1 and user_id = test.uid(3)));
+  perform test.as_service();
+  r := public.account_deletion_ready(test.uid(3));
+  perform test.rec('the last check counts the listed photo: not ready', not (r ->> 'ready')::boolean and (r -> 'left' ->> 'files')::int = 1);
+  perform test.rec('0085''s file steps leave a profile photo alone (their bucket only)',
+    public.account_files_take(test.uid(3), 100) = '{}'::text[] and public.account_files_done(test.uid(3), array[p1]) = 0);
+  perform test.rec('taking it again answers the same file, listed once',
+    public.account_avatar_take(test.uid(3)) = array[p1]);
+  perform test.rec('removed and crossed off: 1', public.account_avatar_done(test.uid(3), array[p1, 'other']) = 1);
+  r := public.account_deletion_ready(test.uid(3));
+  perform test.rec('...then the last check is ready', (r ->> 'ready')::boolean);
+  perform test.rec('with nothing listed, taking answers nothing', public.account_avatar_take(test.uid(3)) = '{}'::text[]);
+
+  -- ---- only while a deletion runs ---------------------------------------------------------------------------------
+  p3 := test.m_photo(4);
+  perform test.as_user(4);
+  update public.profiles set avatar_path = p3 where id = test.uid(4);
+  perform test.as_service();
+  perform test.rec('without a deletion running, the photo is not taken',
+    test.error_of(format('select public.account_avatar_take(%L)', test.uid(4))) = 'P0001:account_not_deleting');
+  perform test.su();
+  perform test.rec('...and stays on the profile', (select avatar_path from public.profiles where id = test.uid(4)) = p3);
+  insert into private.account_deletions (user_id, seen_at) values (test.uid(4), clock_timestamp() - interval '20 minutes');
+  perform test.as_service();
+  perform test.rec('...nor when the deletion was given up (no step in 15 minutes)',
+    test.error_of(format('select public.account_avatar_take(%L)', test.uid(4))) = 'P0001:account_not_deleting');
+  perform test.as_user(4);
+  perform test.rec('a deletion given up refuses no new photo',
+    test.affected(format('update public.profiles set avatar_path = %L where id = %L', test.m_photo(4), test.uid(4))) = 1);
+  perform test.su();
+  update private.account_deletions set seen_at = clock_timestamp() where user_id = test.uid(4);
+  perform test.as_user(4);
+  perform test.rec('while it runs, taking my photo off myself is still allowed',
+    test.affected(format('update public.profiles set avatar_path = null where id = %L', test.uid(4))) = 1);
+  perform test.as_service();
+  perform test.rec('an unknown person is refused', test.denied(format('select public.account_avatar_take(%L)', gen_random_uuid())));
+  perform test.rec('...and so is none', test.denied('select public.account_avatar_take(null)'));
+
+  -- ---- an upload that could not be assigned nor removed ------------------------------------------------------------
+  p2 := test.m_photo(5);
+  perform test.rec('an upload of mine my profile does not name is listed', public.avatar_file_unassigned(test.uid(5), p2));
+  perform test.rec('...once', public.avatar_file_unassigned(test.uid(5), p2)
+    and (select count(*) from private.storage_deletions where path = p2) = 1);
+  perform test.su();
+  perform test.rec('...for me', (select user_id from private.storage_deletions where path = p2) = test.uid(5));
+  update public.profiles set avatar_path = test.m_photo(5) where id = test.uid(5);
+  perform test.as_service();
+  perform test.rec('the photo my profile names is not listed',
+    not public.avatar_file_unassigned(test.uid(5), (select avatar_path from public.profiles where id = test.uid(5))));
+  perform test.rec('a file in someone else''s folder is refused',
+    test.denied(format('select public.avatar_file_unassigned(%L, %L)', test.uid(5), test.m_photo(4))));
+  perform test.rec('...and so is a name the server never makes',
+    test.denied(format('select public.avatar_file_unassigned(%L, %L)', test.uid(5), test.uid(5) || '/x.jpg')));
+  perform test.rec('...and a path that only ends like one',
+    test.denied(format('select public.avatar_file_unassigned(%L, %L)', test.uid(5), 'x/' || test.m_photo(5))));
+  -- a listed upload is taken with the account: the last check waits until it is gone
+  perform test.su();
+  insert into private.account_deletions (user_id) values (test.uid(5));
+  perform test.as_service();
+  got := public.account_avatar_take(test.uid(5));
+  perform test.rec('the deletion answers the listed upload and the photo on the profile',
+    cardinality(got) = 2 and p2 = any (got));
+  r := public.account_deletion_ready(test.uid(5));
+  perform test.rec('...and is not ready until both are crossed off', (r -> 'left' ->> 'files')::int = 2);
+  perform public.account_avatar_done(test.uid(5), got);
+  perform test.rec('...then it is', (public.account_deletion_ready(test.uid(5)) ->> 'ready')::boolean);
+
+  -- ---- the list itself --------------------------------------------------------------------------------------------
+  perform test.su();
+  perform test.rec('the clean-up list takes profile photos and bottle photos, nothing else',
+    test.denied(format('insert into private.storage_deletions (bucket, path) values (%L, %L)', 'wine-art', 'x/y.png')));
+
+  -- ---- merging two wines both wished for the same year ---------------------------------------------------------------
+  perform test.as_user(1); h := public.create_household('Merging'); code := public.create_invite(h);
+  perform test.as_user(2); perform public.join_household(code);
+
+  -- different words: refused, nothing moved, both notes kept
+  perform test.as_user(1);
+  a := test.m_wine(h, 'Extra'); b := test.m_wine(h, 'Right');
+  insert into public.wine_vintages (wine_id, year) values (a, 2018) returning id into va;
+  insert into public.bottles (household_id, vintage_id) values (h, va) returning id into bt;
+  insert into public.wishlist_items (household_id, wine_id, year, note) values (h, a, 2018, 'one''s words');
+  perform test.as_user(2);
+  insert into public.wishlist_items (household_id, wine_id, year, note) values (h, b, 2018, 'two''s words');
+  perform test.as_service();
+  e := test.error_of(format('select public.merge_wines_as_user(%L, %L, %L)', test.uid(2), a, b));
+  perform test.rec('both wished for 2018 with different notes: the merge is refused, naming nobody and no note',
+    e = 'P0001:wish_notes_differ');
+  perform test.su();
+  perform test.rec('...nothing moved: the extra, its bottle and both wishes are as they were',
+    exists (select 1 from public.wines where id = a)
+    and (select vintage_id from public.bottles where id = bt) = va
+    and (select note_by from public.wishlist_items where wine_id = a and year = 2018) = test.uid(1)
+    and (select note from public.wishlist_items where wine_id = b and year = 2018) = 'two''s words');
+  -- the extra's wish has words, the one that stays none: refused too (they would be lost)
+  update public.wishlist_items set note = null where wine_id = b and year = 2018;
+  perform test.as_service();
+  perform test.rec('...also when the wish that stays has no note',
+    test.error_of(format('select public.merge_wines_as_user(%L, %L, %L)', test.uid(2), a, b)) = 'P0001:wish_notes_differ');
+  -- the same words (spaces around them aside): merged, the wish that stays keeps its note
+  perform test.su();
+  update public.wishlist_items set note = '  one''s words ' where wine_id = b and year = 2018;
+  perform test.as_service();
+  n := public.merge_wines_as_user(test.uid(2), a, b);
+  perform test.su();
+  perform test.rec('the same words: merged as before, the bottle moved',
+    n = 1 and not exists (select 1 from public.wines where id = a)
+    and (select count(*) from public.wishlist_items where wine_id = b and year = 2018) = 1);
+
+  -- the extra's note empty: merged, the other note stays
+  perform test.as_user(1);
+  a := test.m_wine(h, 'Extra 2'); b := test.m_wine(h, 'Right 2');
+  insert into public.wishlist_items (household_id, wine_id, year, note) values (h, a, 2019, '   ');
+  insert into public.wishlist_items (household_id, wine_id, year, note) values (h, b, 2019, 'keep this');
+  insert into public.wishlist_items (household_id, wine_id, year) values (h, a, null);
+  insert into public.wishlist_items (household_id, wine_id, year) values (h, b, null);
+  insert into public.wishlist_items (household_id, wine_id, year, note) values (h, a, 2020, 'only here');
+  perform test.as_service();
+  perform public.merge_wines_as_user(test.uid(1), a, b);
+  perform test.su();
+  perform test.rec('an empty note on the extra''s wish, or none on either: merged, the note that stays kept',
+    not exists (select 1 from public.wines where id = a)
+    and (select note from public.wishlist_items where wine_id = b and year = 2019) = 'keep this'
+    and (select count(*) from public.wishlist_items where wine_id = b and year is null) = 1);
+  perform test.rec('...and a wish for a year only the extra had moves with its note and its writer',
+    (select note_by from public.wishlist_items where wine_id = b and year = 2020 and note = 'only here') = test.uid(1));
+
+  -- no year on either wish, different notes: the same year, refused
+  perform test.as_user(1);
+  a := test.m_wine(h, 'Extra 3'); b := test.m_wine(h, 'Right 3');
+  insert into public.wishlist_items (household_id, wine_id, note) values (h, a, 'any year, one');
+  insert into public.wishlist_items (household_id, wine_id, note) values (h, b, 'any year, other');
+  perform test.as_service();
+  perform test.rec('wished for no year on both, with different notes: refused',
+    test.error_of(format('select public.merge_wines_as_user(%L, %L, %L)', test.uid(1), a, b)) = 'P0001:wish_notes_differ');
+
+  -- ---- merge_wines kept everything else -------------------------------------------------------------------------
+  perform test.su();
+  perform test.rec('merge_wines is still for the server only, with a pinned search path',
+    not has_function_privilege('authenticated', 'public.merge_wines(uuid, uuid)', 'execute')
+    and (select proconfig from pg_proc where oid = 'public.merge_wines(uuid, uuid)'::regprocedure) = array['search_path=""']
+    and (select prosecdef from pg_proc where oid = 'public.merge_wines(uuid, uuid)'::regprocedure));
+end $$;
+rollback;
