@@ -3,7 +3,10 @@ import { describe, expect, it } from "vitest";
 import {
   checkNewPlace,
   checkPlaceEdit,
+  DOT_MAP_MAX,
+  dotMapSize,
   fillShare,
+  firstPlace,
   followPlace,
   findBottle,
   holdsBottles,
@@ -254,5 +257,48 @@ describe("managing a place", () => {
   it("knows a place with bottles in it cannot be deleted, as the server refuses it", () => {
     expect(holdsBottles({ used: 0 })).toBe(false);
     expect(holdsBottles({ used: 1 })).toBe(true);
+  });
+});
+
+describe("the place picker opens on", () => {
+  const a = unit({ id: "a", free: 0 });
+  const b = unit({ id: "b", free: 2, bottles: [bottle("x", 1, 1)] });
+  const c = unit({ id: "c", free: 5 });
+
+  it("the place the bottle is in", () => {
+    expect(firstPlace([a, b, c], "x")?.id).toBe("b");
+  });
+
+  it("else the first place with a free spot, else the first", () => {
+    expect(firstPlace([a, c, b], null)?.id).toBe("c");
+    expect(firstPlace([a, c], "not-here")?.id).toBe("c");
+    expect(firstPlace([a], null)?.id).toBe("a");
+    expect(firstPlace([], null)).toBeNull();
+  });
+});
+
+describe("a place's dot map", () => {
+  it("is 9 points a spot while it fits", () => {
+    expect(dotMapSize(3, 5)).toEqual({ width: 45, height: 27, scale: 1 });
+    expect(dotMapSize(8, 16)).toEqual({ width: 144, height: 72, scale: 1 });
+  });
+
+  it("shrinks a wide or a tall place to fit, keeping its shape", () => {
+    for (const [rows, cols] of [
+      [1, 30],
+      [30, 1],
+      [30, 30],
+      [12, 20],
+    ] as const) {
+      const size = dotMapSize(rows, cols);
+      expect(size.width).toBeLessThanOrEqual(DOT_MAP_MAX.width + 1e-9);
+      expect(size.height).toBeLessThanOrEqual(DOT_MAP_MAX.height + 1e-9);
+      expect(size.width / size.height).toBeCloseTo(cols / rows, 9);
+    }
+    expect(dotMapSize(30, 1).height).toBeCloseTo(72, 9);
+  });
+
+  it("is nothing for a place without shelves", () => {
+    expect(dotMapSize(0, 4)).toEqual({ width: 0, height: 0, scale: 0 });
   });
 });

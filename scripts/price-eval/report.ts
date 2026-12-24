@@ -80,7 +80,8 @@ export function verdict(
 /**
  * Saved answers through a check: for how many wines the person sees a price, per version of the app, and how far off. A
  * price for the vintage itself is shown by #352; other vintages, labelled, only with #353 as well, so with #352 alone
- * they are "no price found", as is a call that failed. Whether a page is really about that wine is for a person to see: the pages are listed.
+ * they are "no price found", as is a call that failed. Whether a page is really about that wine is for a person to see: the
+ * pages are listed.
  */
 export function report(
   title: string,

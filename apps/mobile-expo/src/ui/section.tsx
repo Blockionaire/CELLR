@@ -13,7 +13,8 @@ export interface SectionProps {
   action?: ReactNode;
   /**
    * - `plain`: the title over the content, set off from what is above by a hairline (a wine's page).
-   * - `card`: the same title and content in a card.
+   * - `card`: the same title and content in a card, as the web's Insights cards: 16 pt padding, the serif title at
+   *   24 pt with 16 pt under it.
    * - `page`: the web Home's sections: a larger serif title (`headline`) standing on the page, no line and no card.
    * - `group`: a small title over a card of rows or controls, as iOS's grouped lists (Profile, a form).
    */
@@ -57,7 +58,10 @@ export function Section({
         <Text
           accessibilityRole="header"
           serif
-          style={tone === "danger" ? styles.danger : null}
+          style={[
+            variant === "card" ? styles.cardTitle : null,
+            tone === "danger" ? styles.danger : null,
+          ]}
           variant={variant === "page" ? "headline" : "title"}
         >
           {title}
@@ -73,7 +77,7 @@ export function Section({
   );
   if (variant === "card")
     return (
-      <Card>
+      <Card padding="sm" style={styles.card}>
         {header}
         <View>{children}</View>
       </Card>
@@ -97,6 +101,8 @@ const useStyles = makeStyles(({ colors }) => ({
     borderTopColor: colors.hairline,
   },
   page: { gap: space.md, paddingTop: space.lg },
+  card: { gap: space.lg },
+  cardTitle: { fontSize: 24, lineHeight: 28 },
   group: { gap: space.sm },
   danger: { color: colors.danger },
 }));

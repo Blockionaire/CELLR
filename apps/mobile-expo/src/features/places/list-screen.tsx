@@ -14,7 +14,8 @@ import { MIN_TOUCH, radii, space } from "../../ui/tokens";
 import type { Translate } from "./copy";
 import { usePlacesScope, useRacks, useText, type PlacesScope } from "./hooks";
 import { KIND_SYMBOL } from "./kinds";
-import { fillShare, wineLine } from "./model";
+import { FillRing, SlotPreview } from "./fill-ring";
+import { wineLine } from "./model";
 import { LoadFailed, StaleNote } from "./states";
 
 /**
@@ -153,7 +154,10 @@ function PlacesList({ scope }: { scope: PlacesScope }) {
   );
 }
 
-/** One place: its kind as an icon, its name, its kind in words (unless the name says it), and how full it is. */
+/**
+ * One place, as the web's tile: how full it is as a ring with the bottles in the middle, its name, its kind as an icon
+ * and in words (unless the name says it), and every spot as a dot (fill-ring.tsx).
+ */
 function PlaceCard({ unit, onPress, t }: { unit: RackUnit; onPress: () => void; t: Translate }) {
   const styles = useStyles();
   const kind = t(`storageKinds.${unit.kind}`);
@@ -167,16 +171,19 @@ function PlaceCard({ unit, onPress, t }: { unit: RackUnit; onPress: () => void; 
       onPress={onPress}
       style={({ pressed }) => [styles.card, pressed ? styles.pressed : null]}
     >
-      <View style={styles.badge}>
-        <Icon name={KIND_SYMBOL[unit.kind]} size={22} />
-      </View>
+      <FillRing unit={unit} />
       <View style={styles.cardText}>
-        <Text variant="title">{unit.label}</Text>
-        <Text tone="ink2" variant="small">
-          {line}
+        <Text serif variant="title">
+          {unit.label}
         </Text>
-        <View style={styles.bar}>
-          <View style={[styles.barFill, { width: `${Math.round(fillShare(unit) * 100)}%` }]} />
+        <View style={styles.kindLine}>
+          <Icon color="ink2" name={KIND_SYMBOL[unit.kind]} size={14} />
+          <Text style={styles.kindText} tone="ink2" variant="small">
+            {line}
+          </Text>
+        </View>
+        <View style={styles.dots}>
+          <SlotPreview unit={unit} />
         </View>
       </View>
       <Icon color="ink3" name="chevron.right" size={14} weight="semibold" />
@@ -205,23 +212,10 @@ const useStyles = makeStyles(({ colors, scheme }) => ({
     borderColor: colors.hairline,
   },
   pressed: { opacity: 0.75 },
-  badge: {
-    width: MIN_TOUCH,
-    height: MIN_TOUCH,
-    borderRadius: MIN_TOUCH / 2,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: colors.raised,
-  },
   cardText: { flex: 1, gap: space.xs },
-  bar: {
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: colors.hairline,
-    overflow: "hidden",
-    marginTop: space.xs,
-  },
-  barFill: { height: 6, borderRadius: 3, backgroundColor: colors.accentFg },
+  kindLine: { flexDirection: "row", alignItems: "center", gap: space.xs },
+  kindText: { flexShrink: 1 },
+  dots: { marginTop: space.xs },
   add: {
     minHeight: MIN_TOUCH + 16,
     flexDirection: "row",

@@ -48,7 +48,7 @@ only when no other is running.
 **The key.** Only from the file named with `--key-file`, which lies OUTSIDE this repository, for example in your own user
 folder: the repository is public, and a file in it is one `git add` away from being published (one inside it is refused).
 A key in the shell is ignored, and no key is ever printed. Use the key of the provider's staging project, which has its own
-hard limit, never production's (`docs/review-environment/PREVIEW-ISOLATION.md`). The script cannot tell the two apart: that is for whoever makes the file.
-Delete the file afterwards. The script talks to the AI provider only: no database, no Vercel, no server of CELLR's.
+hard limit, never production's (`docs/review-environment/PREVIEW-ISOLATION.md`). The script cannot tell the two apart: that
+is for whoever makes the file. Give its full path, and delete the file afterwards. The script talks to the AI provider only: no database, no Vercel, no server of CELLR's.
 
 Answers, the ledger and the report stay on your machine in `eval/price/` (ignored by Git).
