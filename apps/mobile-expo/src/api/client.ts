@@ -1,4 +1,9 @@
-import { AI_CONSENT_CLIENT_HEADER, CLIENT_PERSON_HEADER, type ErrorCode } from "@cellr/domain";
+import {
+  AI_CONSENT_CLIENT_HEADER,
+  CLIENT_PERSON_HEADER,
+  ownErrorOf,
+  type ErrorCode,
+} from "@cellr/domain";
 import { RenewalError, SignedOutError } from "../auth/tokens";
 import type { MultipartBody } from "./multipart";
 import { householdHeader } from "./household-header";
@@ -23,7 +28,7 @@ import { householdHeader } from "./household-header";
 export class ApiError extends Error {
   readonly code: ErrorCode | "NETWORK";
   readonly retryable: boolean;
-  /** The server's own sentence, when it sent one. */
+  /** Our server's own sentence, when it sent one: never the hosting platform's (`ownErrorOf`). */
   readonly serverMessage: string | null;
   /**
    * For a refusal by a limit (429): in how many seconds the person can go on, when the server says so (the body's
@@ -371,26 +376,20 @@ export function createApiClient(options: {
       if (!answer.readable) throw new ApiError("NETWORK", "", true);
       return answer.body as T;
     }
-    const error = (
-      answer.body as {
-        error?: {
-          code?: ErrorCode;
-          message?: string;
-          retryable?: boolean;
-          /** A limit's refusal (429): which limit, and when the person can go on (not on every server yet). */
-          limit?: { retryAfterSeconds?: unknown } | null;
-        };
-      } | null
-    )?.error;
+    // Null: not our server's words but the hosting platform's. That is INTERNAL, whatever its status: a write may
+    // have happened (write-runner.ts, `mayHaveHappened`), and its sentence is not for the person.
+    const error = ownErrorOf(answer.status, answer.body);
     if (error?.code === PERSON_REFUSAL) {
       onPersonChanged?.(session.person?.(accessToken) ?? null);
-      throw new PersonChangedError(error.message ?? "");
+      throw new PersonChangedError(error.message);
     }
+    // a limit's refusal (429): when the person can go on (not on every server yet)
+    const limit = error?.limit as { retryAfterSeconds?: unknown } | null | undefined;
     const failure = new ApiError(
       error?.code ?? (answer.status === 401 ? "UNAUTHENTICATED" : "INTERNAL"),
       error?.message ?? "",
       error?.retryable ?? answer.status >= 500,
-      retrySeconds(error?.limit?.retryAfterSeconds) ?? retrySeconds(answer.retryAfter),
+      retrySeconds(limit?.retryAfterSeconds) ?? retrySeconds(answer.retryAfter),
       answer.status,
     );
     // The household this write was meant for is not the active one any more: the app's `GET /me` is out of date.
