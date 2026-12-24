@@ -13,11 +13,11 @@ const { OnboardingFlow } = await import("./onboarding-flow");
 
 const first = (me: Partial<Me>) =>
   renderToStaticMarkup(
-    <NextIntlClientProvider locale="en" messages={en}>
+    <NextIntlClientProvider locale="en" messages={en} timeZone="UTC">
       <QueryClientProvider client={new QueryClient()}>
         <OnboardingFlow
           initialMe={
-            { displayName: null, email: "a@example.test", activeHousehold: null, ...me } as Me
+            { displayName: null, email: "a@example.test", households: [], ...me } as Me
           }
         />
       </QueryClientProvider>
