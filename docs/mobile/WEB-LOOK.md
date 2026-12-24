@@ -1,241 +1,178 @@
 # CELLR for iPhone: looking like the web app
 
-The owner tested the merged app on an iPhone: it works, but it "looks way different" from the web app on a phone.
-The app shares the web's colours, fonts and words, but its screens were designed for function. The goal: someone who
-knows CELLR on a phone recognises the iPhone app at once, while it stays a good iOS app.
+**Status:** gap list per screen, read from `origin/main` on 2026-12-24 (after #331). It changes nothing by itself. The
+order of the work, the parked branches and the owner's open choices are in [DESIGN-PASS-PLAN.md](DESIGN-PASS-PLAN.md).
 
-This file is the gap table per screen (looked at 2026-12-23) and the order of the work: one pull request per screen,
-each mergeable by itself. It does not change what v1 does: no Sommelier or 3D (the wishlist,
-ratings, taste profile and statistics came in a pull request of their own, after this table was made); nothing that works is hidden; no change to writes, the session, cache scoping or the API.
+The owner decided: first all functionality, then one complete design pass that makes the app look like the web app on
+a phone, while it stays a good iOS app. #301 (Home) and #302 (a wine's page) did a first part; on a device the owner
+found it "better already, but still missing a lot of design things".
 
-## What was looked at
+**How it was compared.** The web's code wins wherever it differs from a picture. The design system's phone pictures
+(`apps/web/e2e-design/__screenshots__/phone/*`, 390 × 844, 2026-12-13) were used for the shared parts; some of their
+prototypes are older than the code. Nothing here was compared side by side on a device: "verify" marks what the code
+alone could not settle.
 
-- **The web's code wins.** `docs/design/screens/{light,dark}-*.png` are from 2026-10-17. Home was redesigned since
-  (2026-12-13, `features/home/home-screen.tsx`) and the cellar list changed on 2026-12-22. The screenshots still show
-  the bottle, the stage and the hero colours as the code draws them, so they were used for those only.
-- `apps/web/e2e-design/__screenshots__/phone` (2026-12-13) are the design galleries and the prototypes, not the
-  product screens; used for the parts (bottles, cards, chips, motion), not for layouts.
-- Code: `features/home` (home-screen, hero-art, today, tonight-pick, review-nudge), `features/cellar` (wine-picture,
-  bottle-portrait, wine-stage, wine-card, drink-chart, drink-bits, tasting-bits, rack-grid, racks-view,
-  bottle-details, vintage-screen), `ui/bottle-glyph.tsx`, `app/globals.css` (hero, stage, glass, foil, `.reveal`,
-  `--ease-out`).
+**Paths** are short: `web/` is `apps/web/src/`, `app/` is `apps/mobile-expo/src/`.
 
-## What makes CELLR recognisable (in every screen)
+**Size:** S is hours, M is about a day, L is several days or a new technique. **Not v1** marks an item that needs
+something v1 does not have; it is listed, not planned.
 
-1. **The bottle.** The web draws one bottle everywhere (`ui/bottle-glyph.tsx`): three silhouettes by kind of wine,
-   coloured glass, a capsule, a paper label typeset from the producer and the year, shading and a highlight. The app
-   drew a box-shaped bottle out of views. **Fixed in Home's pull request**: the same SVG paths through
-   react-native-svg (`src/ui/bottle.tsx`, `bottle-shapes.ts`, checked against the web's file by `bottle.test.ts`).
-2. **The deep-wine hero.** "Tonight" is a burgundy gradient card with gold accents, the same in both themes
-   (`--hero-*`). The app showed a plain card.
-3. **Pictures, not rows.** The web shows wines as pictures (cards, standing bottles, a bottle on its stage); the app
-   showed list rows of text.
-4. **Type on the page.** Serif headlines (`text-headline`) standing on the page, bronze uppercase eyebrows, no box
-   around a section. The app put most sections in cards.
-5. **Arrival.** Items rise in one after another (`.reveal`, 460 ms, 50 ms apart). The app had no motion.
+## What already matches
 
-## Gap table
+- **Colours, fonts and the type scale.** `app/ui/tokens.ts` carries the web's colours in both themes, Instrument Serif
+  and the sans, and the same text steps (caption 12, small 14, body 16, title 20, headline 28, display 40) as
+  `web/app/globals.css`. The design pass changes components, not tokens.
+- **The bottle**, drawn from the web's own paths (`app/ui/bottle.tsx`, checked against the web by `bottle.test.ts`),
+  the deep-wine hero on Home, the wine's stage and the drinking-window chart (#301, #302).
+- **Two dependencies** came for this, both in Expo Go 58, MIT and free: `react-native-svg` (without its
+  `react-native-svg/css` entry, whose `css-select` and `css-tree` the root `pnpm.overrides` remove; a lint rule refuses
+  that import) and `expo-linear-gradient`. The design pass adds none.
+- **The arrival**: items rise in one after another (`app/ui/reveal.tsx`, 460 ms, 50 ms apart), and stand still
+  under Reduce Motion.
 
-### a. Home
+## What makes CELLR recognisable (check every screen against these)
 
-| Web (phone)                                                                                                                                                                                         | App before                             | What changes                                                                                             | What stays iOS, and why                                                                           |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| Date eyebrow, greeting in the serif at 34 pt                                                                                                                                                        | Same words, 40 pt                      | Greeting at the web's phone size                                                                         | Pull to refresh (iOS's way to reload)                                                             |
-| Figures line leading to Insights                                                                                                                                                                    | Leads to Cellar                        | The line leads to Insights, since that screen exists                                                     | —                                                                                                 |
-| Tonight: burgundy gradient card, gold eyebrow and year, the wine's name large, the phase dot and words, gold "View" pill, "Something else"; the bottle standing taller than the card in candlelight | A plain card with text and two buttons | The web's card, with expo-linear-gradient and an SVG glow; the bottle picture or the drawn bottle on top | No "Help me choose" (Sommelier, not in v1); the words are announced to VoiceOver when they change |
-| Rate nudge: picture, "Opened …", "How was the …?", a button                                                                                                                                         | A row in a "Needs your attention" card | The web's nudge                                                                                          | The button opens the wine's page (where the app rates), not a sheet over Home                     |
-| Coming up: reminder rows, overdue in red                                                                                                                                                            | Rows in the same card                  | A "Coming up" section                                                                                    | —                                                                                                 |
-| Bottles without a place                                                                                                                                                                             | A row in that card                     | A row of its own                                                                                         | Not on the web's Home; kept, because it works and leads to Places                                 |
-| Time to open: bottles standing on the page, a sideways row                                                                                                                                          | Text rows in a card                    | Standing bottles (portrait, name, year, phase) in a sideways row                                         | A native horizontal scroll with momentum                                                          |
-| Recently added: a shelf of picture cards (3:4, wine stage), producer in bronze caps                                                                                                                 | Text rows in a card                    | The shelf of cards                                                                                       | —                                                                                                 |
-| Opened lately: rows with a small picture, when, stars or "Rate it"                                                                                                                                  | Text rows                              | The web's rows                                                                                           | —                                                                                                 |
-| Spots taken                                                                                                                                                                                         | A row                                  | Nothing                                                                                                  | Not on the web's Home; kept                                                                       |
-| `.reveal` arrival                                                                                                                                                                                   | None                                   | `ui/reveal.tsx`, same timing and curve                                                                   | Nothing moves under Reduce Motion                                                                 |
+1. **The bottle and its stage** where the web shows a wine: pictures, not rows of text.
+2. **Type on the page**: serif headlines standing on the canvas, bronze uppercase eyebrows, no box around a section.
+3. **The deep-wine card**, one per screen at most, the same in both themes.
+4. **Pills and round buttons**: 52 pt pill buttons, 44 pt round icon buttons, chips.
+5. **Motion that explains**: arrival, a card that presses, a sheet that rises.
 
-### b. A wine's page (done in its own pull request)
+## Everywhere: the shell and the shared parts
 
-| Web (phone)                                                                                                                          | App before                                                     | What changes                                                                      | What stays iOS, and why                                                                                                     |
-| ------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------- | --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| The stage: the bottle standing on the page, 21rem tall, the year large and faint behind it                                           | A picture tile, 200 × 260                                      | The stage, with the library's bottle picture or the drawn bottle (`portrait.tsx`) | —                                                                                                                           |
-| A label photo leaning against the drawn bottle as a print (or wrapped on it when straightened)                                       | The photo filled the tile                                      | The print, which VoiceOver reads as the photo                                     | A straightened label is not wrapped onto the bottle: it leans too                                                           |
-| Round back and favourite buttons on the stage                                                                                        | Back and favourite in the navigation bar                       | Nothing                                                                           | iOS's navigation bar, its back button and swipe back                                                                        |
-| Producer in bronze caps; the name sized by its length (48, 40 or 34 pt); the year in the serif in the accent colour, then the region | One size (28 pt), year and region in one line                  | The web's sizes and the year in the serif                                         | Dynamic Type still grows them (the display step up to 1.4 ×)                                                                |
-| Type, phase pill and rating under the name; "at a glance" between hairlines                                                          | The same                                                       | Nothing                                                                           | —                                                                                                                           |
-| The drinking-window chart: the curve, its three stretches, today, opened bottles, the years, a legend                                | A three-colour bar                                             | The chart in SVG (`drink-chart.tsx`, numbers in `drink-chart-model.ts`)           | No dragging through the years (the web's own screen for that is not in v1); one image for VoiceOver with the web's sentence |
-| The explanation in the serif italic                                                                                                  | `fontStyle: italic`, which iOS does not apply to a loaded font | Instrument Serif's own italic                                                     | —                                                                                                                           |
-| A bottom bar: open, move, rate, edit                                                                                                 | Buttons in the page                                            | Nothing yet                                                                       | The page's own buttons and iOS sheets                                                                                       |
+| #   | Difference (web → app now)                                                                                                                                                                                       | Files (web → app)                                                  | Size | Note                                   |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ | ---- | -------------------------------------- |
+| G1  | **Tab bar.** Web: Scan is a raised 56 pt round accent button with a canvas ring; the active tab has a soft accent pill; labels ink / ink-3. App: iOS's standard bar, tinted icon, an ordinary Scan tab           | `ui/app-shell/bottom-nav.tsx` → `app/(tabs)/_layout`               | M    |                                        |
+| G2  | **Fourth tab.** Web: Sommelier. App: Places (racks live under Cellar on the web)                                                                                                                                 | `ui/app-shell/nav-items.ts`                                        | —    | Sommelier is not v1: Places stays      |
+| G3  | **Icons.** Web: its own line icons (stroke 1.75). App: SF Symbols. Owner's choice 1                                                                                                                              | `ui/icons.tsx` → `ui/icon.tsx`                                     | S/L  |                                        |
+| G4  | **Page headers.** Web: serif title on the left, 44 pt round buttons on the right. App: iOS's large title in the serif, native header buttons                                                                     | `ui/page-header.tsx` → `ui/header.ts`, each screen                 | M    | Keep iOS's back button and swipe back  |
+| G5  | **Section headers.** Web: serif title, a quiet count beside it, an action at the end ("All"). App: the title only                                                                                                | `ui/section-header.tsx` → `ui/section.tsx`                         | S    |                                        |
+| G6  | **Phase pill.** Web: "At its best" in a beige pill with a dot. App: a dot and words                                                                                                                              | `ui/status-pill.tsx` → `features/cellar/parts.tsx`                 | S    |                                        |
+| G7  | **Buttons.** Web: 52 pt pills (accent; secondary on a beige raised fill; quiet as text), a press scale. Verify the app's heights, fill and press against `buttons-*.png`                                         | `ui/button.tsx` → `ui/button.tsx`                                  | S    |                                        |
+| G8  | **Sheets.** Web: 28 pt top radius, a grabber, a serif title with a round ✕, full-width pills. App: iOS's page sheet; the title and buttons can follow the web, the sheet stays iOS                               | `ui/sheet.tsx` → `ui/sheet.tsx`                                    | S    | Used by about 15 sheets: one change    |
+| G9  | **Loading.** Web: skeletons in the shape of what comes. App: a spinner with words                                                                                                                                | `ui/skeletons.tsx` → `ui/loading.tsx`                              | M    |                                        |
+| G10 | **Empty states.** Web: three bottle tiles (red, white, rosé, the middle raised), a serif line, one pill. Verify the app's `EmptyState` against `loading-and-empty-*.png`                                         | `ui/empty-state.tsx` → `ui/empty-state.tsx`                        | S    |                                        |
+| G11 | **Confirmations.** Web: a toast. App: words in the screen and a VoiceOver announcement. Owner's choice 2                                                                                                         | `ui/toast.tsx` → —                                                 | S    |                                        |
+| G12 | **Motion.** Web: the wine's picture morphs from its card into the page; cards scale when pressed; the tab pill slides; numbers roll. App: the arrival only                                                       | `ui/motion.ts` → `ui/reveal.tsx`, `ui/motion.ts`                   | L    | Morph: verify what Expo Go 58 can do   |
+| G13 | **Logo** on the sign-in and onboarding shell. App: none on screen                                                                                                                                                | `ui/logo.tsx` → —                                                  | S    | The project's own artwork              |
+| G14 | **Theme choice** (light, dark, system) in Profile. App: follows the iPhone. Owner's choice 3                                                                                                                     | `ui/theme.tsx` → `ui/theme.ts`                                     | M    |                                        |
+| G15 | **Glass.** Web: surface at 80 % with a blur behind floating buttons and the pinned bar. App: a solid canvas at 90 %                                                                                              | many                                                               | S    | A real blur needs `expo-blur`: not now |
+| G16 | **Cards.** Web: one card with four kinds (plain with a hairline, raised, tile, the deep-wine hero). App: one raised card everywhere. Lists of settings on the web are plain cards; screens of figures are raised | `ui/card.tsx` → `ui/card.tsx`                                      | S    | New: the web's Design System 2.0 card  |
+| G17 | **Chips and the segmented switch.** Web: chips with counts and a sliding segmented switch. App: `Chip` and `Choice`. Verify sizes and the selected fill against `filter-chips-*.png` and `choices-*.png`         | `ui/chip.tsx`, `ui/segmented.tsx` → `ui/chip.tsx`, `ui/choice.tsx` | S    |                                        |
 
-### c. The cellar list (pull request c)
+## Per screen
 
-| Web (phone)                                                                                                                                                       | App now                             | What changes                                                               | What stays iOS                                                 |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- | -------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| Title, figures, a search field, the type chips with counts, a grid of wine cards (picture, ×N, favourite, producer caps, name, year, region, readiness) or a list | A list of rows with a small picture | The grid of cards (`wine-card.tsx`), with the list kept as the second view | Search in the navigation bar, the filter sheet as an iOS sheet |
-| Grid / List / Racks / 3D                                                                                                                                          | List only                           | Grid and List                                                              | No 3D (not in v1); Racks are in Places                         |
+Each screen: what differs in layout, type, colour, spacing, pictures and motion. "Shared" means it is solved by the
+G-rows above and needs nothing of its own.
 
-### d. Places (pull request d)
+### Home (#301; what it left)
 
-| Web (phone)                                                                                                                                                                                | App now                           | What changes                                                      | What stays iOS                                      |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------- | ----------------------------------------------------------------- | --------------------------------------------------- |
-| A place from the front: shelves top to bottom, 44 px round slots, a bottle standing in each full one (`rack-grid.tsx`); a ring for used / capacity; tiny dots per slot on the place's tile | A flat map of squares, and a list | The rack grid with bottles in the slots, the ring and the dot map | The list view for VoiceOver stays; no drag and drop |
+| #   | Difference                                                                                                                          | Size | Note                                         |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------- | ---- | -------------------------------------------- |
+| H1  | **Pictures:** the web cuts a library picture free of its background and floats it in the hero; the app shows it as it is            | L    | Needs a cut picture from the server: not now |
+| H2  | **Layout:** the web stands one or more bottles in the hero; the app stands one                                                      | S    |                                              |
+| H4  | **Layout:** a round profile button at the top right. Owner's choice 6 (no longer needed: Profile is a tab)                          | —    |                                              |
+| H5  | **Type:** section headers with a count and "All" (G5)                                                                               | S    | Shared                                       |
+| H6  | **Type:** the newest-additions cards carry the phase under the year                                                                 | S    |                                              |
+| H7  | **Layout:** the review nudge is a card of its own on the web, a row in the app                                                      | S    |                                              |
+| H8  | **Layout:** the figures line. The web has a line too (no stat tiles); the "uncounted" line from #331 follows it. Verify on a device | S    |                                              |
+| H9  | Friends, the photo invitation, "Help me choose"                                                                                     | —    | Not v1 (friends: with #314)                  |
 
-### e. Add, Profile and onboarding (pull request e)
+### The cellar list
 
-| Web (phone)                                                                 | App now          | What changes                                      | What stays iOS                               |
-| --------------------------------------------------------------------------- | ---------------- | ------------------------------------------------- | -------------------------------------------- |
-| Add: the found wine on its stage, the steps as cards (`bottle-details.tsx`) | Form sections    | The stage and the card sections                   | The system camera and photo picker           |
-| Profile: the person's avatar and name on top, rows                          | iOS grouped rows | The header; the rows stay                         | Grouped rows are what iOS settings look like |
-| Onboarding                                                                  | Plain steps      | The bottle and the hero colours on the first step | —                                            |
+| #   | Difference                                                                                                                            | Size | Note                                         |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------- | ---- | -------------------------------------------- |
+| C1  | **Pictures and layout:** the web's grid of wine cards (picture, ×N, heart, producer caps, name, year, region, phase), the list second | S    | Done on `feat/mobile-look-cellar`: unpark it |
+| C2  | **Layout:** round search and filter buttons beside the title, the search opening in place; the app has an open field and a button     | M    |                                              |
+| C3  | **Layout:** the view switch with icons, the sort as a quiet line at the left of the same row                                          | S    |                                              |
+| C4  | **The heart as a button** on each card. Owner's choice 5                                                                              | S    | Reuses the favourite write                   |
+| —   | The filter sheet                                                                                                                      | —    | Shared (G8, G17)                             |
 
-## Dependencies
+### A wine's page (#302 and the parts added since: #312, #316, #331)
 
-Two, both in Expo Go for SDK 58 (`expo/bundledNativeModules.json`), MIT, free:
+| #   | Difference                                                                                                                                                                                                                                 | Size | Note                              |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---- | --------------------------------- |
+| W1  | **Layout:** back and the heart float over the stage as 44 pt round buttons; the app keeps iOS's bar. Owner's choice 4                                                                                                                      | M    |                                   |
+| W2  | **Type:** the title block is centred (producer in caps with 0.16 em spacing, the name in balanced lines, the year and region); the app sets it left                                                                                        | S    |                                   |
+| W3  | **Layout:** kind with its colour dot, the phase pill and the stars on one centred line                                                                                                                                                     | S    |                                   |
+| W4  | **Layout and type:** "At a glance" between two hairlines: each a number over a small caps label, the place as a dot map                                                                                                                    | M    |                                   |
+| W5  | **Layout:** a pinned bar above the tab bar: "Open a bottle" (or "Add more") and round Move, Rate and Edit. The app's buttons sit in the page                                                                                               | M    | Glass: G15                        |
+| W6  | **Layout:** the drinking chart's table / chart switch                                                                                                                                                                                      | M    | The drag screen is not v1         |
+| W7  | **Pictures:** each bottle in the list with its own small bottle, its spot and its price; the app shows text rows                                                                                                                           | S    |                                   |
+| W8  | **Layout:** the sections below (About, Taste and pairs, Tasting notes, Label photos, Worth, Sources, Ratings, History) each have their own look on the web; the app shows most as grouped rows. Verify each against `prototype-wine-*.png` | L    | Split per section                 |
+| W9  | **The new sheets** (purchase, one bottle's vintage, merge, bottle details, a tasting, the AI's answer, the household's own value)                                                                                                          | —    | Shared (G8): no work of their own |
+| W10 | **Layout:** "Complete this wine" is one folded block with a chevron that turns; verify the app's `Fold` against it                                                                                                                         | S    |                                   |
+| W11 | **Motion:** the morph from a card into the page (G12)                                                                                                                                                                                      | L    |                                   |
 
-- `react-native-svg` 15.16.0: the bottle, the glows, later the drinking-window chart and the rack. Without its
-  `react-native-svg/css` entry: its `css-select` and `css-tree` are removed in the root `pnpm.overrides` (their
-  `domutils` 3.x has high advisories), and a lint rule refuses that import.
-- `expo-linear-gradient` 58.0.4: the hero card.
+### Take a bottle out (#312)
 
-No decorative art was added: the bottle is the web's own drawing, and bottle pictures come from the library as before.
+| #   | Difference                                                                                                                                           | Size | Note             |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ---------------- |
+| T1  | **Layout:** the web's choice of bottle is a column of option cards (spot, "easiest", price) with a selected ring; the app's rows end in a check mark | S    |                  |
+| T2  | The reasons (a mistake, broken, given away) and Undo                                                                                                 | —    | Shared (G8, G11) |
 
-## The complete design, later: every difference that remains
+### Places
 
-The owner tried #301 and #302 on an iPhone (2026-12-23): "better already, but still missing a lot of design things".
-The design work paused there. It comes back as one complete piece. This section lists every visible difference
-that remains, so that piece can be planned. It includes what #301 and #302 left out or simplified.
+| #   | Difference                                                                                                                        | Size | Note                                         |
+| --- | --------------------------------------------------------------------------------------------------------------------------------- | ---- | -------------------------------------------- |
+| P1  | **Pictures:** the rack: round 44 pt slots with a bottle standing in each full one, a board under each shelf, a ring and a dot map | S    | Done on `feat/mobile-look-places`: unpark it |
+| P2  | **Layout:** the web opens and closes each place inside one page; the app goes to a screen per place                               | M    |                                              |
+| P4  | Dragging a bottle to another spot, or swapping two                                                                                | L    | Not v1: swapping is a write the app lacks    |
+| —   | New place, edit, move                                                                                                             | —    | Shared (G4, G7, G8)                          |
 
-**How it was made.** Each phone screen was compared again, in two ways:
+### Add: scan, review, by hand, done
 
-- the web's code, which wins wherever it differs from a picture;
-- the design system's phone pictures, `apps/web/e2e-design/__screenshots__/phone/*` (390 × 844, last updated
-  2026-12-13).
+| #   | Difference                                                                                                            | Size | Note                                  |
+| --- | --------------------------------------------------------------------------------------------------------------------- | ---- | ------------------------------------- |
+| A1  | The camera: the web films in the page; the app opens iOS's camera                                                     | —    | Stays: safer and familiar on iOS      |
+| A2  | **Layout:** a 1-2-3 stepper with the step's name under the title; the app shows none                                  | S    | #298 is merged: free to do            |
+| A3  | **Pictures:** the found wine on its stage in the review                                                               | S    | Started on `feat/mobile-look-touches` |
+| A4  | **Pictures:** "Added" shows the bottle and where it went; the app shows a check and words                             | S    |                                       |
+| A5  | **Layout:** adding by hand as cards per step; the app uses form sections                                              | M    |                                       |
+| A7  | **Layout:** how many bottles, price and date after a scan (#322): the web's details card; verify the app's against it | S    |                                       |
 
-The prototypes on those pictures are older than parts of the code, and where they differ that is said. Nothing here
-has been compared side by side on a device. "Verify" marks an item the code alone could not settle.
+### Bulk Scan (#322)
 
-**Columns.**
+| #   | Difference                                                                                                                                                                       | Size | Note |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ---- |
+| B1  | **Layout and pictures:** the web's workspace shows each photo as a card with its picture and its state; verify the app's cards and their photos against `prototype-bulk-a-*.png` | M    |      |
+| B2  | **Motion:** progress as cards finish. The app shows words; verify the web's                                                                                                      | S    |      |
 
-- **Size:** S is hours, M is about a day, L is several days or a new technique.
-- **v1?** says whether the item needs something v1 does not have. Those items are listed for completeness and are not
-  planned.
+### Insights (statistics), my ratings, taste profile, wishlist, history
 
-**Parked work.** Three branches from the paused work are on origin, without a PR:
+These came in #313, built to the web's structure: the same blocks in the same order. What differs is mostly shared.
 
-- `feat/mobile-look-cellar`: c, the grid of cards (closed #304);
-- `feat/mobile-look-places`: d, the rack with round slots, the ring and the dot map;
-- `feat/mobile-look-touches`: e, a work in progress. Its onboarding card follows the wrong model: the web's
-  onboarding uses the sign-in shell (see Onboarding below).
+| #   | Screen     | Difference                                                                                                                                                   | Size | Note    |
+| --- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---- | ------- |
+| I1  | Insights   | **Layout:** the web puts each block in a card with a small subtitle; the app puts them in sections on the page (`prototype-insights-*.png`)                  | S    | G16     |
+| I2  | Insights   | **Pictures:** the charts (donut, bars, value line, drinking timeline) are drawn in both; verify sizes and colours side by side                               | S    |         |
+| I3  | My ratings | **Layout:** the web has a page header with search as a round button, type chips with counts and a segmented sort; the app has an open search field and cards | S    | G4, G17 |
+| I4  | Taste      | **Layout:** the hero is three figures in one raised card; the distribution and favourites follow. The app has the same blocks: verify radius and spacing     | S    | G16     |
+| I5  | Wishlist   | **Pictures:** each wish on a small stage (`StageThumb`); the app draws a bottle tile. Verify                                                                 | S    |         |
+| Y1  | History    | **Layout:** a timeline with dots, grouped by month; the app has a sectioned list                                                                             | S    |         |
 
-They are where the cellar and Places items start. They need the register renumbered when they come back.
+### Profile, household, PIN, consent
 
-### Everywhere: the shell and the shared parts
+| #   | Difference                                                                                                                                    | Size | Note                                             |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ------------------------------------------------ |
+| R1  | **Layout and pictures:** the avatar large on top with the name and e-mail; the app shows the photo or a letter in a row (`avatar-editor.tsx`) | S    | The parked header's idea fits, its code does not |
+| R2  | **Layout:** the web's sections are plain cards; the app uses iOS grouped rows                                                                 | —    | Stays: grouped rows are what iOS settings are    |
+| R3  | Theme choice (G14)                                                                                                                            | M    | Owner's choice 3                                 |
+| R5  | **Household** (name, currency, members, invite): the web's card with avatars in a row; the app's sections. Shared, plus the members' avatars  | S    |                                                  |
+| R6  | **PIN:** the web sets it in a section of Profile; the app has its own screen with a number pad and a privacy cover                            | —    | Stays: the pad is the iOS way                    |
+| R7  | **Consent:** the web's consent card; the app's consent screen and panel. Verify type and the buttons                                          | S    | Shared (G7, G16)                                 |
+| R8  | Name, language, feedback, delete account, add a household                                                                                     | —    | Shared (G4, G7)                                  |
 
-| #   | Difference (web → app now)                                                                                                                                                                                                                                                                      | Web file                                      | App file                                   | Size | v1?                                                                       |
-| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- | ------------------------------------------ | ---- | ------------------------------------------------------------------------- |
-| G1  | **Tab bar.** On the web, Scan is a raised 56 pt round button in the accent colour with a canvas ring, sitting above the bar. The active tab has a soft accent pill behind its icon, and the labels are ink / ink-3. The app uses iOS's standard bar with a tinted icon and an ordinary Scan tab | `ui/app-shell/bottom-nav.tsx`                 | `app/(tabs)/_layout.tsx`                   | M    | —                                                                         |
-| G2  | **Fourth tab.** The web has Sommelier; the app has Places, because racks live in Cellar on the web                                                                                                                                                                                              | `ui/app-shell/nav-items.ts`                   | `app/(tabs)/_layout.tsx`                   | —    | Sommelier is not v1: Places stays                                         |
-| G3  | **Icons.** The web draws its own line icons (stroke 1.75); the app uses SF Symbols everywhere. **Owner's decision:** keep SF Symbols at a matching weight (S), or draw the web's set with react-native-svg (L)                                                                                  | `ui/icons.tsx`                                | `ui/icon.tsx`                              | S/L  | —                                                                         |
-| G4  | **Page headers.** The web has a serif title on the left with 44 pt round buttons on the right (surface with blur): Cellar has search and filters. The app has a History button on Cellar and native header buttons in Places                                                                    | `ui/page-header.tsx`                          | each screen; `ui/header.ts`                | M    | —                                                                         |
-| G5  | **Section headers.** The web has a serif title, a quiet count beside it and an action at the end ("All", "See all"). The app's `Section` `page` variant has the title only                                                                                                                      | `ui/section-header.tsx`                       | `ui/section.tsx`                           | S    | —                                                                         |
-| G6  | **Phase pill.** The web shows "At its best" as a beige pill with a dot (`PhasePill`, `StatusPill`); the app shows a dot and words without the pill                                                                                                                                              | `ui/status-pill.tsx`, `cellar/drink-bits.tsx` | `features/cellar/parts.tsx` (`PhaseLabel`) | S    | —                                                                         |
-| G7  | **Buttons.** The web has 52 pt pills: primary in the accent, secondary on a beige raised fill, quiet as text. Verify the app's heights, the secondary fill and the press scale against `buttons-*.png`                                                                                          | `ui/button.tsx`                               | `ui/button.tsx`                            | S    | —                                                                         |
-| G8  | **Sheets.** The web's sheet has a 28 pt top radius, a grabber, a serif title with a round ✕, chips and full-width pills. The app uses iOS's page sheet; its title in the serif, and its buttons, can follow the web. The sheet itself stays iOS                                                 | `ui/sheet.tsx`                                | `ui/sheet.tsx`                             | S    | —                                                                         |
-| G9  | **Loading.** The web shows skeletons in the shape of what is coming (`skeleton-presets-*.png`); the app shows a spinner with words                                                                                                                                                              | `ui/skeleton.tsx`, `ui/skeletons.tsx`         | `ui/loading.tsx`                           | M    | —                                                                         |
-| G10 | **Empty states.** The web shows three bottle tiles (red, white, rosé, the middle one raised), a serif line and one pill. Verify the app's `EmptyState` illustration against `loading-and-empty-*.png`                                                                                           | `ui/empty-state.tsx`                          | `ui/empty-state.tsx`                       | S    | —                                                                         |
-| G11 | **Confirmations.** The web shows a toast; the app shows inline words and VoiceOver announcements. **Owner's decision:** keep it (the iOS way) or add a small banner                                                                                                                             | `ui/toast.tsx`                                | —                                          | S    | —                                                                         |
-| G12 | **Motion.** On the web, a wine's picture morphs from its card into the page (`ViewTransition` "wine-morph"); cards scale down when pressed; the active tab's pill slides; numbers roll. The app has only the arrival reveal                                                                     | `ui/motion.ts`, `ui/rolling-number.tsx`       | `ui/reveal.tsx`                            | L    | The morph needs shared-element transitions: verify what Expo Go 58 can do |
-| G13 | **Logo.** The web shows its logo on the sign-in and onboarding shell (`public/brand`, the project's own artwork); the app has none on screen                                                                                                                                                    | `ui/logo.tsx`                                 | —                                          | S    | —                                                                         |
-| G14 | **Theme choice.** The web offers light, dark or system, with small previews, in Profile; the app follows the system only. **Owner's decision:** the choice has to be kept somewhere, and the app keeps nothing outside the Keychain                                                             | `ui/theme.tsx`, `account/profile-view.tsx`    | `ui/theme.ts`                              | M    | —                                                                         |
-| G15 | **Glass and blur.** The web puts surface/80 with a backdrop blur behind floating buttons and the pinned action bar. Without `expo-blur` (not allowed in this round), the app can only use a solid canvas at 90 %                                                                                | many                                          | —                                          | S    | A blur needs a new dependency                                             |
+### Onboarding, sign-in and the intro screens
 
-### Home (#301 merged; what it left out or simplified)
+| #   | Difference                                                                                                                           | Size | Note                                             |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------ | ---- | ------------------------------------------------ |
+| O1  | **Layout and pictures:** the web centres its logo, three bottles on small stage tiles and a serif heading over every onboarding step | S    | The parked onboarding card follows a wrong model |
+| O2  | The same shell on **sign-in** and the PIN sign-in                                                                                    | S    | #282 is merged: free to do                       |
+| O3  | **Intro screens** (new, quick, before sign-in): none on either side yet                                                              | M    | Words to agree with the owner first              |
 
-| #   | Difference                                                                                                                                                                                                                         | Web file                                  | App file                        | Size | v1?                                                                                          |
-| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- | ------------------------------- | ---- | -------------------------------------------------------------------------------------------- |
-| H1  | **The hero's bottles.** The web cuts a library picture free of its background and lets it float in the hero, and leaves out a picture it cannot cut. The app shows the picture as it is: verify how an opaque studio picture looks | `home/hero-art.tsx`, `hero-art-pixels.ts` | `features/home/home-screen.tsx` | L    | Cutting pixels on the phone needs a native module, or the server should make the cut picture |
-| H2  | **Hero composition.** The web stands one or more bottles (`HeroBottles`); the app stands one                                                                                                                                       | `home/home-screen.tsx`                    | `features/home/home-screen.tsx` | S    | —                                                                                            |
-| H3  | **The hero's photo slot.** An empty bottle outline with a plus invites a bottle photo                                                                                                                                              | `home/hero-photo-slot.tsx`                | —                               | —    | The photo invitation is not v1                                                               |
-| H4  | **Greeting row.** The web has a round profile button at the top right. The app has Profile as a tab: **owner's decision**, it is probably not needed                                                                               | `home/home-screen.tsx`                    | `features/home/home-screen.tsx` | S    | —                                                                                            |
-| H5  | **Section headers** with a count and "All" ("Time to open 8 · All"): see G5                                                                                                                                                        | `home/home-screen.tsx`                    | `features/home/home-screen.tsx` | S    | —                                                                                            |
-| H6  | **Shelf cards.** On the web, the newest-additions cards carry the phase (`DrinkLabel`) under the year; the app's cards do not                                                                                                      | `home/home-screen.tsx` (`ShelfCard`)      | `features/home/home-screen.tsx` | S    | —                                                                                            |
-| H7  | **The review nudge.** The web's `ReviewNudge` is its own card; the app's is a simplified row                                                                                                                                       | `home/review-nudge.tsx`                   | `features/home/home-screen.tsx` | S    | —                                                                                            |
-| H8  | **Figures.** The prototype shows three stat tiles (bottles, ready to drink, value) under the hero. The live web code has no stat tiles on Home; the app shows its figures as a line. Verify which one the web shows today          | `home/today.tsx`, `ui/stat-tile.tsx`      | `features/home/home-screen.tsx` | S    | The value is not v1 if it comes from the insight engine: verify                              |
-| H9  | **Friends, photo invitation, "Help me choose"**                                                                                                                                                                                    | `home/*`                                  | —                               | —    | Not v1                                                                                       |
+### Friends and blocking (#314, open, off by its switch)
 
-### A wine's page (#302; what it left out or simplified)
-
-| #   | Difference                                                                                                                                                                                                                                                               | Web file                                                                               | App file                                     | Size | v1?                                                                                 |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------- | -------------------------------------------- | ---- | ----------------------------------------------------------------------------------- |
-| W1  | **No navigation bar.** On the web, back and the favourite heart float over the stage as 44 pt round buttons; the app keeps iOS's bar. **Owner's decision:** floating buttons can keep swipe-back and VoiceOver's escape                                                  | `cellar/vintage-screen.tsx`                                                            | `features/cellar/wine-screen.tsx`, its route | M    | The web's third button (recommend to a friend) is not v1                            |
-| W2  | **The title block is centred.** The web centres the producer (caps, letter-spacing 0.16 em), the name (balanced lines) and the year with its region. The app sets them left                                                                                              | `cellar/vintage-screen.tsx`                                                            | `features/cellar/wine-screen.tsx`            | S    | —                                                                                   |
-| W3  | **The kind line.** The web shows the kind of wine with its colour dot, the phase pill and the stars with the average and count, on one centred line                                                                                                                      | `cellar/vintage-screen.tsx`                                                            | `features/cellar/wine-screen.tsx`            | S    | —                                                                                   |
-| W4  | **"At a glance".** The web has a strip between two hairlines: bottles, where (a dot map), when to drink, and what it cost and is worth, each a number over a small caps label. The prototype draws these as three tiles                                                  | `cellar/vintage-screen.tsx` (`cells`)                                                  | `features/cellar/wine-screen.tsx`            | M    | "Worth" only from the stored value: verify                                          |
-| W5  | **Pinned action bar.** The web pins "Open a bottle" (or "Add more") and round Move, Rate and Edit buttons above the tab bar. The app's buttons sit in the page                                                                                                           | `cellar/vintage-screen.tsx`                                                            | `features/cellar/wine-screen.tsx`            | M    | Blur: see G15                                                                       |
-| W6  | **The chart's table.** The web's "when to drink" has a table / chart switch (`DrinkSheet`) and lets you drag through the years                                                                                                                                           | `cellar/drink-chart.tsx`, `drink-sheet.tsx`                                            | `features/cellar/drink-chart.tsx`            | M    | The drag screen is not v1; the table could be                                       |
-| W7  | **The sections below.** The web has About (facts), Taste and Pairs, Bottles (each bottle with its glyph, spot and chips), Tasting notes, Label photos, History and Worth, each with its own look. The app shows most as rows. Verify each against `prototype-wine-*.png` | `cellar/vintage-screen.tsx`, `wine-insight.tsx`, `bottle-bits.tsx`, `tasting-bits.tsx` | `features/cellar/wine-screen.tsx`            | L    | Label photos, Sources and Ratings are there as grouped rows; the bulk bar is not v1 |
-| W8  | **The morph** from a card into the page: see G12                                                                                                                                                                                                                         | —                                                                                      | —                                            | L    | see G12                                                                             |
-
-### The cellar (parked on `feat/mobile-look-cellar`)
-
-| #   | Difference                                                                                                                                                                                                               | Web file                                           | App file                                             | Size | v1?                                                   |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------- | ---------------------------------------------------- | ---- | ----------------------------------------------------- |
-| C1  | **Grid of cards** with the list kept as the second view. Done on the parked branch: unpark it                                                                                                                            | `cellar/wine-card.tsx`                             | `features/cellar/wine-card.tsx` (parked)             | S    | —                                                     |
-| C2  | **Header.** The web has round search and filter buttons beside the title, with the search opening in place; the app has an always-open search field and a filter button                                                  | `cellar/cellar-screen.tsx`                         | `features/cellar/cellar-screen.tsx`                  | M    | —                                                     |
-| C3  | **The view switch with icons** (grid, list), with the sort as a quiet line ("Drink first") at the left of the same row                                                                                                   | `cellar/cellar-screen.tsx`, `ui/segmented.tsx`     | `features/cellar/cellar-screen.tsx`, `ui/choice.tsx` | S    | Racks and 3D views: racks are in Places; 3D is not v1 |
-| C4  | **The heart as a button** on each card, and a swipe to favourite a row. The app shows the heart only, and sets it on the wine's page. **Owner's decision:** it reuses the existing favourite write, but from a new place | `cellar/favorite-button.tsx`, `swipe-favorite.tsx` | `features/cellar/wine-card.tsx`                      | S    | —                                                     |
-| C5  | **The phase on the picture.** The prototype puts the phase pill on the card's picture; the live web puts it under the words, as the parked branch does. The code wins: no change                                         | —                                                  | —                                                    | —    | —                                                     |
-
-### Places (parked on `feat/mobile-look-places`)
-
-| #   | Difference                                                                                                                                                                                                                                                    | Web file                                 | App file                                                 | Size | v1?                                       |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- | -------------------------------------------------------- | ---- | ----------------------------------------- |
-| P1  | **The rack.** Round 44 pt slots with the bottles standing in them, a board under each shelf, and the ring and dot map on each tile. Done on the parked branch: unpark it                                                                                      | `cellar/rack-grid.tsx`, `racks-view.tsx` | `features/places/spot-map.tsx`, `fill-ring.tsx` (parked) | S    | —                                         |
-| P2  | **Places open in place.** The web opens and closes each place inside one page; the app goes to a screen for each place                                                                                                                                        | `cellar/racks-view.tsx`                  | `features/places/list-screen.tsx`, `place-screen.tsx`    | M    | —                                         |
-| P3  | **Lying bottles and "Show readiness".** The prototype `racks-a` draws bottles lying on wooden shelves, with a readiness switch. The live web code draws standing bottles in round slots. The code wins; the lying drawing is a design that has not been built | —                                        | —                                                        | —    | Not in the web either                     |
-| P4  | **Drag a bottle to another spot, or swap two.** The app moves a bottle with the move screen                                                                                                                                                                   | `cellar/use-rack-drag.ts`                | `features/places/move-screen.tsx`                        | L    | Swapping is a write the app does not make |
-
-### Add and scan
-
-| #   | Difference                                                                                                                                                                                                    | Web file                                   | App file                          | Size | v1?                                                      |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ | --------------------------------- | ---- | -------------------------------------------------------- |
-| A1  | **The camera.** The web films inside the page, on the deep-wine card, with corner marks, a hint and a round shutter. The app opens iOS's own camera. That stays: it is the safer and more familiar way on iOS | `scan/capture.tsx`, `scan/scan-screen.tsx` | `device/camera.ts`                | —    | —                                                        |
-| A2  | **The steps.** The web shows a 1-2-3 stepper with the step's name under the page title; the app shows none                                                                                                    | `scan/scan-screen.tsx`                     | `features/add/scanner-screen.tsx` | S    | Do not touch until #298 has landed: it changes this file |
-| A3  | **The found wine on its stage** in the review. Started on the parked `feat/mobile-look-touches`                                                                                                               | `scan/scan-review.tsx`                     | `features/add/scan-review.tsx`    | S    | —                                                        |
-| A4  | **Done.** The web's "Added" shows the bottle and where it went; the app shows a check and words                                                                                                               | `cellar/added-done.tsx`                    | `features/add/done.tsx`           | S    | —                                                        |
-| A5  | **Adding by hand.** The web lays the steps out as cards (`add-bottle-flow.tsx`, `bottle-details.tsx`); the app uses form sections                                                                             | `cellar/add-bottle-flow.tsx`               | `features/add/add-screen.tsx`     | M    | —                                                        |
-| A6  | **The capture tray** for a series of photos                                                                                                                                                                   | `scan/capture.tsx`                         | —                                 | —    | Scanner 2.0 batches are not v1                           |
-
-### Profile
-
-| #   | Difference                                                                                                                           | Web file                                 | App file                              | Size | v1?                                                   |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------- | ------------------------------------- | ---- | ----------------------------------------------------- |
-| R1  | **The header.** An avatar with the name and e-mail on top. The app shows the photo or a letter in a row                              | `account/profile-view.tsx`, `avatar.tsx` | `features/account/profile-screen.tsx` | S    | Nothing: a photo is added, replaced and removed there |
-| R2  | **Sections as cards** (the web's `Section`); the app uses iOS grouped rows. These stay: grouped rows are what iOS settings look like | `account/profile-view.tsx`               | `features/account/*`                  | —    | —                                                     |
-| R3  | **Theme choice:** see G14                                                                                                            | —                                        | —                                     | M    | —                                                     |
-| R4  | **Points, friends, ratings, taste, PIN**                                                                                             | `account/profile-view.tsx`               | —                                     | —    | Not v1                                                |
-
-### Onboarding and sign-in
-
-| #   | Difference                                                                                                                                                                                                                         | Web file                                             | App file                                    | Size | v1?                                      |
-| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- | ------------------------------------------- | ---- | ---------------------------------------- |
-| O1  | **The sign-in shell.** The web centres its logo, three bottles on small stage tiles and a serif heading over every onboarding and sign-in step. The parked branch's deep-wine card is not this, and should be redone as this shell | `auth/auth-shell.tsx`, `account/onboarding-flow.tsx` | `features/onboarding/onboarding-screen.tsx` | S    | —                                        |
-| O2  | The same shell on **sign-in**                                                                                                                                                                                                      | `auth/auth-shell.tsx`                                | `app/sign-in.tsx`                           | S    | After #282 has landed (do not touch now) |
-
-### History
-
-| #   | Difference                                                                                                                           | Web file                       | App file                             | Size | v1? |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------ | ------------------------------------ | ---- | --- |
-| Y1  | **A timeline.** The web groups the opened and added bottles on a line with dots (`timeline-*.png`); verify the app's list against it | `history/*`, `ui/timeline.tsx` | `features/cellar/history-screen.tsx` | S    | —   |
-
-### Proposed order
-
-1. **The shell:** G1, G5, G6, G7, G8, G10 and G13. They are small and on every screen, so they do the most for "recognisable".
-2. **The wine page:** W1–W5, then W7.
-3. **The cellar:** unpark C1, then C2 and C3.
-4. **Home:** H2 and H5–H8. H1 waits for a server-side cut picture.
-5. **Places:** unpark P1, then P2.
-6. **Onboarding and Add:** O1, A3, A4 and A2 (after #298), then R1, O2 (after #282) and A5.
-7. **Loading and history:** G9, then Y1.
-8. **Last, and only if it is cheap:** G12 and G15.
-
-**Owner's decisions first:** G3 (icons), G11 (toasts), G14 (where a theme choice is kept), W1 (iOS bar or floating
-buttons), C4 (the heart as a button), and H4 (a profile button on Home).
+| #   | Difference                                                                                                                                  | Size | Note                                     |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ---------------------------------------- |
+| F1  | The friends list, a friend's page with the taste ring, sharing, recommendations and blocking are built to the web's structure on the branch | S    | After #314 is merged; shared parts first |
