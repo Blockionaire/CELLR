@@ -48,6 +48,44 @@ export const NO_EXTRAS: BottleExtras = {
   occasionOn: null,
 };
 
+/** "About this bottle" as a form holds it: words as typed, "" for what is not said. The web and the app share it. */
+export interface ExtrasDraft {
+  acquiredHow: AcquiredHow | "";
+  giftFrom: string;
+  occasionTitle: string;
+  /** YYYY-MM-DD, or blank. */
+  occasionOn: string;
+}
+
+export const EMPTY_EXTRAS_DRAFT: ExtrasDraft = {
+  acquiredHow: "",
+  giftFrom: "",
+  occasionTitle: "",
+  occasionOn: "",
+};
+
+/** What is known about a bottle, as the form starts with it. */
+export const extrasDraftOf = (e: BottleExtras | undefined): ExtrasDraft =>
+  e
+    ? {
+        acquiredHow: e.acquiredHow ?? "",
+        giftFrom: e.giftFrom ?? "",
+        occasionTitle: e.occasionTitle ?? "",
+        occasionOn: e.occasionOn ?? "",
+      }
+    : EMPTY_EXTRAS_DRAFT;
+
+/** The draft as the API wants it (BottleExtrasSchema): empty things are nulls. */
+export const extrasInputOf = (d: ExtrasDraft): BottleExtrasInput => ({
+  acquiredHow: d.acquiredHow === "" ? null : d.acquiredHow,
+  giftFrom: d.giftFrom,
+  occasionTitle: d.occasionTitle,
+  occasionOn: d.occasionOn === "" ? null : d.occasionOn,
+});
+
+export const hasExtrasDraft = (d: ExtrasDraft): boolean =>
+  d.acquiredHow !== "" || d.occasionTitle.trim() !== "" || d.occasionOn !== "";
+
 /**
  * Bottles of one wine that are kept for an occasion (and not yet past it): so Tonight and the sommelier can say
  * "this one is reserved for Christmas dinner" instead of suggesting it blindly.

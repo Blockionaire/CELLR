@@ -33,6 +33,13 @@ export interface PictureToken {
   person: string;
 }
 
+/** What every picture request carries: the token and the person it is for, as the shared client's own requests. */
+export const pictureHeaders = (token: PictureToken): Record<string, string> => ({
+  authorization: bearer(token.value),
+  ...CONSENT_AWARE,
+  [CLIENT_PERSON_HEADER]: token.person,
+});
+
 export function pictureSource(
   wine: { image: ImageRef | null; art?: BottleArtRef | null },
   size: "thumb" | "photo",
@@ -40,11 +47,7 @@ export function pictureSource(
   accessToken: PictureToken | null,
 ): PictureSource | null {
   if (!accessToken) return null;
-  const headers = {
-    authorization: bearer(accessToken.value),
-    ...CONSENT_AWARE,
-    [CLIENT_PERSON_HEADER]: accessToken.person,
-  };
+  const headers = pictureHeaders(accessToken);
   if (wine.art)
     return {
       uri: `${base}${bottleArtUrl(wine.art.id)}`,
