@@ -142,16 +142,24 @@ editor. No term is promised.
    - the person confirmed in writing that it is their own words alone;
    - if anyone else is in that household now, it holds none of their words: ask the person to check it with them. If
      you cannot be sure, leave it.
-3. **Remove the text only**, one bottle at a time, keeping when the bottle last changed:
+3. **Remove the text only**, one bottle at a time, keeping when the bottle last changed. Paste the note exactly as the
+   person confirmed it: someone may have added to it since, and a note whose writer is unknown keeps no trace of that
+   (`notes_by` stays null). The person must also still be in the household at this moment:
 
    ```sql
    begin;
    select set_config('cellr.keep_updated_at', 'on', true);
-   update public.bottles set notes = null
-    where id = '<bottle id>' and household_id = '<household id>' and notes_by is null;
+   update public.bottles b set notes = null
+    where b.id = '<bottle id>' and b.household_id = '<household id>' and b.notes_by is null
+      and b.notes = $note$<the exact text the person confirmed>$note$
+      and exists (select 1 from public.household_members m
+                   where m.household_id = b.household_id and m.user_id = '<user id>');
    -- exactly 1 row; anything else: rollback;
    commit;
    ```
+
+   0 rows: the note, its author or the membership changed since. Never loosen the conditions: look at the note again
+   (step 2) and ask the person to confirm it anew.
 
 4. **Tell them it is done**, by e-mail to the account's address, so that they can then delete their account.
 5. **Keep nothing.** No note text, id or address in a GitHub issue, the repository or any other note: the repository is
