@@ -23,6 +23,12 @@ const key = {
 const token = "dddddddd-0000-4000-8000-000000000004";
 const answer = (a: Partial<Answer>) => void (state.answer = { data: null, error: null, ...a });
 const away = { code: "AI_UNAVAILABLE", retryable: true };
+/** Its migration is not applied: said as that, and not as something to try again. */
+const notReady = {
+  code: "AI_UNAVAILABLE",
+  retryable: false,
+  message: expect.stringContaining("one more database step"),
+};
 
 beforeEach(() => {
   rpc.mockClear();
@@ -51,11 +57,6 @@ describe("the claim before a paid AI call (0087)", () => {
   });
 
   it.each([
-    [
-      "the function is missing (PostgREST)",
-      { error: { code: "PGRST202", message: "no function" } },
-    ],
-    ["the function is missing (Postgres)", { error: { code: "42883", message: "no function" } }],
     ["the server may not call it", { error: { code: "42501", message: "permission denied" } }],
     ["the database is away", { error: { code: "", message: "fetch failed" } }],
     ["nothing", { data: null }],
@@ -66,6 +67,16 @@ describe("the claim before a paid AI call (0087)", () => {
     answer(given);
     await expect(aiSpendClaims(me).claim(key)).rejects.toMatchObject(away);
   });
+
+  it.each(["PGRST202", "42883"])(
+    "the function is missing (%s): never a go-ahead, and asking again does not help",
+    async (code) => {
+      answer({ error: { code, message: "no function" } });
+      await expect(aiSpendClaims(me).claim(key)).rejects.toMatchObject(notReady);
+      await expect(aiSpendClaims(me).running(key)).rejects.toMatchObject(notReady);
+      expect(console.error).toHaveBeenCalled(); // the operator finds it in the log
+    },
+  );
 
   it("no service role: never a go-ahead", async () => {
     state.configured = false;
@@ -123,6 +134,8 @@ describe("the claim on a shared profile's research (0039)", () => {
       token: null,
     });
     answer({ error: { code: "PGRST202", message: "no function" } });
+    await expect(claimSharedProfileResearch(key.vintageId, "en")).rejects.toMatchObject(notReady);
+    answer({ error: { code: "57014", message: "timeout" } });
     await expect(claimSharedProfileResearch(key.vintageId, "en")).rejects.toMatchObject(away);
     answer({ data: null });
     await expect(claimSharedProfileResearch(key.vintageId, "en")).rejects.toMatchObject(away);

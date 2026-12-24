@@ -727,8 +727,9 @@ server that is live before the release keeps working against it unchanged.
 What the server of the pull request does with it: before it spends the person's allowance and pays for a wine profile or
 a value, it takes the claim of that household, vintage and kind. A second request in the meantime waits for the first
 one's answer and never pays. **It fails closed: without these functions, or when they fail, no profile and no value is
-paid for**; the person reads that it cannot be looked up now and may try again. Everything already stored, shared
-profiles and the free reuse for a batch keep working, and so do labels and the sommelier. The older claim between
+paid for**. When the functions are missing the person reads that this needs one more database step; when they fail, that it
+cannot be looked up now and may be tried again. Everything already stored, shared profiles and the free reuse for a
+batch keep working, and so do labels and the sommelier. The older claim between
 households (0039, `claim_shared_profile_research`) now fails closed in the same way.
 
 **So the migration goes first, on both databases.** A merge deploys production, and previews (which run on staging) of

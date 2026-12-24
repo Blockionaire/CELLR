@@ -2,6 +2,7 @@ import "server-only";
 import { DomainError, type InsightOutput, type ProfileLanguage } from "@cellr/domain";
 import { logError } from "@/server/log";
 import { createServiceClient } from "./client";
+import { aiNeedsDatabaseStep, isMissingFunction } from "./db-errors";
 
 /**
  * Offers a household's freshly researched profile as the shared profile for its vintage and language. Only the
@@ -57,7 +58,7 @@ const cannotAsk = () => new DomainError("AI_UNAVAILABLE", undefined, { retryable
  * a token: this request holds the claim and must give it back with that token. `mine` without a token: the database
  * says there is nothing to share, and nothing is given back. Not `mine`: another request claimed it moments ago; its
  * profile is worth waiting for instead of paying for the same research twice. It throws when the claim cannot be asked
- * (no service role, an error): then nobody may spend.
+ * (no service role, an error, its migration 0039 not applied): then nobody may spend.
  */
 export async function claimSharedProfileResearch(
   vintageId: string,
@@ -73,7 +74,7 @@ export async function claimSharedProfileResearch(
   const answer = data as { granted?: unknown; token?: unknown } | null;
   if (error || typeof answer?.granted !== "boolean") {
     logError("shared_profile_claim_failed", error ?? new Error("unexpected answer"));
-    throw cannotAsk();
+    throw error && isMissingFunction(error) ? aiNeedsDatabaseStep() : cannotAsk();
   }
   if (!answer.granted) return { mine: false, token: null };
   return { mine: true, token: typeof answer.token === "string" ? answer.token : null };
@@ -96,6 +97,5 @@ export async function releaseSharedProfileResearch(
     p_language: language,
     p_token: token,
   });
-  if (error && error.code !== "PGRST202" && error.code !== "42883")
-    logError("shared_profile_release_failed", error);
+  if (error && !isMissingFunction(error)) logError("shared_profile_release_failed", error);
 }

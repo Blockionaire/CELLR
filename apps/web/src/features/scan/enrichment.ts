@@ -22,6 +22,8 @@ import type { AddedSummary, QueueItem } from "./queue";
  *   and nothing is tried again until the person allows it and asks) and without a connection (`offline`). Nothing is
  *   retried by itself, except that after `offline` the queue goes on when the connection is back, under the same
  *   policy as before.
+ * - A profile that ANOTHER REQUEST is writing at that moment (the wine's page, another member) is no failure and no
+ *   sign that the AI is away: the wine waits, the queue goes on, and its next free check finds that profile.
  * - NOTHING HERE THROWS. A dependency that fails is an entry that failed.
  *
  * What is kept on the device (enrichment-store.ts) is vintage ids and states only; names come from the batch.
@@ -79,6 +81,8 @@ export type Outcome =
   | { kind: "off" }
   /** The person has not allowed the AI for this (nothing was sent). */
   | { kind: "consent" }
+  /** Another request is writing this very profile now: nothing was paid for here, and it may be there in a minute. */
+  | { kind: "running" }
   /** The vintage is no longer in this cellar (removed meanwhile). */
   | { kind: "gone" }
   | { kind: "failed"; reason: Exclude<FailReason, "ai-off" | "consent"> };
@@ -445,6 +449,9 @@ export class BatchEnrichment {
       } else if (out.kind === "consent") {
         this.halt = "consent";
         return;
+      } else if (out.kind === "running") {
+        // The free check pays for nothing, so it never answers this; if it did, the wine would simply wait.
+        continue;
       } else if (out.reason === "offline") {
         this.halt = "offline";
         return;
@@ -491,6 +498,10 @@ export class BatchEnrichment {
         // Not a failure of this wine and nothing was sent: it waits; no other wine is sent until the person allows it.
         e.state = this.declined ? "skipped" : "pending";
         this.halt = "consent";
+      } else if (out.kind === "running") {
+        // Says nothing about the AI: not counted as unanswered, and no reason to stop. It is checked for free first
+        // whenever the queue goes round again.
+        e.state = this.declined ? "skipped" : "pending";
       } else if (out.kind === "failed" && out.reason === "offline") {
         // Not a failure of this wine: nothing is known. It waits, and is checked for free before anything else.
         e.state = this.declined ? "skipped" : "pending";

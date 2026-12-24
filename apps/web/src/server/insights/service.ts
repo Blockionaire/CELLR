@@ -39,6 +39,7 @@ import {
 import type { ActiveHousehold } from "@/server/cellar/types";
 import type { AiSpendClaims, AiSpendKey } from "@/server/privileged/ai-spend-claims";
 import type { InsightsRepository } from "./types";
+import { createWaitingRoom } from "./waiters";
 
 export interface InsightsDeps {
   repo: InsightsRepository;
@@ -104,7 +105,8 @@ export interface InsightsDeps {
 /**
  * How long a request waits for the answer another request is paying for: as long as one research call may take (its
  * timeout), checked every two seconds. It stops waiting at once when the answer is there or when the other request gave
- * its claim back; it never waits for ever, and it never pays because its wait ran out.
+ * its claim back; it never waits for ever, and it never pays because its wait ran out. Only a few requests wait for one
+ * answer at a time (./waiters.ts).
  */
 export const CLAIM_WAIT = { everyMs: 2_000, forMs: 60_000 } as const;
 
@@ -142,6 +144,18 @@ const consentRequired = () => new DomainError("CONSENT_REQUIRED");
 const BEING_ASKED = "This is already being looked up. Look again in a minute.";
 const beingAsked = () => new DomainError("AI_UNAVAILABLE", BEING_ASKED, { retryable: true });
 const aiAway = () => new DomainError("AI_UNAVAILABLE", undefined, { retryable: true });
+/** A claim that cannot be asked: nothing is spent. What the claim itself says about it (not yours, not ready) stays. */
+const claimRefused = (error: unknown): never => {
+  throw error instanceof DomainError ? error : aiAway();
+};
+
+/** The lookup was made and paid for, and found nothing that may be shown. Nothing is stored. */
+const NO_PRICE = "No price with a trustworthy source was found.";
+const isNoPrice = (error: unknown): error is DomainError =>
+  error instanceof DomainError && error.message === NO_PRICE;
+
+/** One for every service of this process: each request builds a service of its own. */
+const waitingRoom = createWaitingRoom();
 
 const NOT_READY =
   "This needs one more database step before it works. Everything else is fine. See docs/SETUP.md, “Updating the database”.";
@@ -197,6 +211,10 @@ export function createInsightsService(deps: InsightsDeps) {
    * A request that does not get the claim never pays, also not when the other one fails: it waits for that one's
    * answer and then either has it, or says so and leaves asking again to the person. So a burst of requests costs one
    * call, whatever comes of that call. A claim that cannot be asked means the same: nothing is spent.
+   *
+   * Only a few wait; the next one hears at once that it is being looked up. The wait ends as soon as it has no more
+   * use: the answer is there, the other request ended, the wine or the membership is gone, or the claim can no longer
+   * be asked about (then the answer may still come, and the person can look again).
    */
   async function payOnce(
     key: AiSpendKey,
@@ -205,24 +223,39 @@ export function createInsightsService(deps: InsightsDeps) {
   ): Promise<void> {
     // From before the claim was asked, so the time it is counted to have left is never more than it really has.
     const asked = now().getTime();
-    const claim = await deps.spendClaims.claim(key).catch((error: unknown) => {
-      throw error instanceof DomainError ? error : aiAway();
-    });
+    const claim = await deps.spendClaims.claim(key).catch(claimRefused);
     if (claim.token === null) {
-      for (let waited = 0; waited < CLAIM_WAIT.forMs; waited += CLAIM_WAIT.everyMs) {
-        await sleep(CLAIM_WAIT.everyMs);
-        // In this order: an answer is written before its claim is given back, so once the claim is gone the answer is
-        // there to be read, or is not coming. A question that fails says nothing: look again.
-        const running = await deps.spendClaims.running(key).catch(() => true);
-        if (await arrived()) return;
-        if (!running) throw aiAway();
+      const waiter = waitingRoom.enter(key);
+      if (!waiter) throw beingAsked();
+      try {
+        for (let waited = 0; waited < CLAIM_WAIT.forMs; waited += CLAIM_WAIT.everyMs) {
+          await sleep(CLAIM_WAIT.everyMs);
+          if (waiter.outcome) throw waiter.outcome;
+          // In this order: an answer is written before its claim is given back, so once the claim is gone the answer
+          // is there to be read, or is not coming.
+          const running = await deps.spendClaims.running(key).catch((error: unknown) => {
+            // The wine or the membership is gone, or the database step is not taken: that is the answer.
+            if (error instanceof DomainError && !error.retryable) throw error;
+            return "unknown" as const;
+          });
+          if (await arrived()) return;
+          if (running === "unknown") throw beingAsked();
+          // It may have ended between the look at `outcome` and the question.
+          if (!running) throw waiter.outcome ?? aiAway();
+        }
+        throw beingAsked();
+      } finally {
+        waiter.leave();
       }
-      throw beingAsked();
     }
     const until = asked + claim.seconds * 1_000 - CLAIM_RESERVE_MS;
     try {
       if (await arrived()) return;
       await pay(() => until - now().getTime());
+    } catch (error) {
+      // Paid for, with nothing to store: only from here can whoever waits know it. Before the claim is given back.
+      if (isNoPrice(error)) waitingRoom.tell(key, error);
+      throw error;
     } finally {
       await deps.spendClaims.release(key, claim.token).catch(() => {});
     }
@@ -355,10 +388,7 @@ export function createInsightsService(deps: InsightsDeps) {
           // is given back (the first one failed, or was refused by its rate limit); then it is the one that
           // researches, and the rest keep waiting for it. A household whose wait runs out pays nothing. The token is
           // the proof of holding the claim: only a request with a token gives a claim back.
-          const claim = () =>
-            deps.claimShared!(vintageId, language).catch(() => {
-              throw aiAway(); // a claim that cannot be asked: nothing is spent
-            });
+          const claim = () => deps.claimShared!(vintageId, language).catch(claimRefused);
           let answer = await claim();
           for (let waited = 0; !answer.mine; waited += CLAIM_WAIT.everyMs) {
             if (waited >= CLAIM_WAIT.forMs) throw beingAsked();
@@ -578,8 +608,7 @@ export function createInsightsService(deps: InsightsDeps) {
           result.consulted ?? [],
           detail.year,
         );
-        if (!valuation)
-          throw new DomainError("NOT_FOUND", "No price with a trustworthy source was found.");
+        if (!valuation) throw new DomainError("NOT_FOUND", NO_PRICE);
         // as with a profile: a lookup that cannot be kept (its database step missing) is said so, not shown as kept
         if (!(await deps.repo.addValuation(id, vintageId, valuation, result.usage.model)))
           throw new DomainError("INTERNAL", NOT_READY);

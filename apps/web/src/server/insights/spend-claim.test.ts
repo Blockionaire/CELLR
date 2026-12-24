@@ -11,6 +11,7 @@ import {
 } from "./service";
 import { memorySpendClaims } from "./spend-claims.testkit";
 import type { InsightRow, InsightsRepository } from "./types";
+import { MAX_WAITERS } from "./waiters";
 
 vi.mock("server-only", () => ({}));
 
@@ -65,7 +66,7 @@ const settle = async (turns = 12) => {
 };
 
 /** One household's database and AI bill, asked by any number of requests at once. */
-function world(options: { seconds?: number; answer?: "fails" } = {}) {
+function world(options: { seconds?: number; answer?: "fails" | "no price" } = {}) {
   const spend = memorySpendClaims(options.seconds ? { seconds: options.seconds } : {});
   const profiles = new Map<string, InsightRow>();
   const profileWrites: string[] = [];
@@ -86,7 +87,8 @@ function world(options: { seconds?: number; answer?: "fails" } = {}) {
       };
       if (options.answer === "fails")
         return { ok: false as const, kind: "timeout" as const, usage };
-      const value = request.parse(request.task === "wine_valuation" ? price : profile);
+      const found = options.answer === "no price" ? { ...price, sources: [] } : price;
+      const value = request.parse(request.task === "wine_valuation" ? found : profile);
       return { ok: true as const, value, usage, consulted: [page] };
     },
   };
@@ -150,6 +152,13 @@ function world(options: { seconds?: number; answer?: "fails" } = {}) {
   };
 }
 
+/** What a request is told while another one pays. */
+const running = {
+  code: "AI_UNAVAILABLE",
+  retryable: true,
+  message: "This is already being looked up. Look again in a minute.",
+};
+
 const KINDS = [
   { kind: "value", ask: "valuate", rows: (w: ReturnType<typeof world>) => w.valuations.length },
   {
@@ -176,17 +185,45 @@ describe.each(KINDS)("a $kind is paid for once", ({ kind, ask, rows }) => {
     expect(w.spend.held.size).toBe(0);
   });
 
-  it("ten at once: still one AI call and one row", async () => {
+  it("ten at once: one AI call and one row; a few wait for it, the rest hear at once that it is under way", async () => {
     const w = world();
     w.state.hold = true;
-    const all = Array.from({ length: 10 }, () => w.request()[ask]("v1"));
+    let refused = 0;
+    const all = Array.from({ length: 10 }, () =>
+      w
+        .request()
+        [ask]("v1")
+        .catch((error: unknown) => {
+          refused += 1;
+          throw error;
+        }),
+    );
+    void Promise.allSettled(all);
     await settle();
+    // while the answer is still being paid for
+    expect(refused).toBe(9 - MAX_WAITERS);
     w.letGo();
-    const views = await Promise.all(all);
+    const ends = await Promise.allSettled(all);
     expect(w.calls).toHaveLength(1);
     expect(w.state.spent).toBe(1);
     expect(rows(w)).toBe(1);
+    const views = ends.flatMap((end) => (end.status === "fulfilled" ? [end.value] : []));
+    expect(views).toHaveLength(1 + MAX_WAITERS);
     for (const view of views) expect(view).toEqual(views[0]);
+    for (const end of ends)
+      if (end.status === "rejected") expect(end.reason).toMatchObject(running);
+  });
+
+  it("whoever waited gives the place back, however the wait ended", async () => {
+    const w = world();
+    w.spend.held.set(`h1:v1:${kind}`, "of-a-request-that-died");
+    for (let round = 0; round < 2; round++) {
+      const slept = w.state.sleeps;
+      await Promise.allSettled(
+        Array.from({ length: MAX_WAITERS + 3 }, () => w.request()[ask]("v1")),
+      );
+      expect(w.state.sleeps - slept).toBe(MAX_WAITERS * CLAIM_WAIT.forMs);
+    }
   });
 
   it("a retry after a lost answer, while the first is still running, joins it", async () => {
@@ -249,11 +286,7 @@ describe.each(KINDS)("a $kind is paid for once", ({ kind, ask, rows }) => {
   it("the wait is bounded, and running out of it pays nothing", async () => {
     const w = world();
     w.spend.held.set(`h1:v1:${kind}`, "of-a-request-that-died");
-    await expect(w.request()[ask]("v1")).rejects.toMatchObject({
-      code: "AI_UNAVAILABLE",
-      retryable: true,
-      message: "This is already being looked up. Look again in a minute.",
-    });
+    await expect(w.request()[ask]("v1")).rejects.toMatchObject(running);
     expect(w.state.sleeps).toBe(CLAIM_WAIT.forMs);
     expect(w.calls).toHaveLength(0);
     expect(w.state.spent).toBe(0);
@@ -261,25 +294,51 @@ describe.each(KINDS)("a $kind is paid for once", ({ kind, ask, rows }) => {
     expect(w.spend.held.get(`h1:v1:${kind}`)).toBe("of-a-request-that-died");
   });
 
-  it("while waiting, a question about the claim that fails is not taken for its end", async () => {
+  it.each([
+    ["the connection fails", new Error("connection reset"), running],
+    [
+      "the database is away",
+      new DomainError("AI_UNAVAILABLE", undefined, { retryable: true }),
+      running,
+    ],
+    ["the wine was deleted", new DomainError("NOT_FOUND"), { code: "NOT_FOUND" }],
+    ["the person left the household", new DomainError("FORBIDDEN"), { code: "FORBIDDEN" }],
+    [
+      "the database step is gone",
+      new DomainError("AI_UNAVAILABLE", "one more database step"),
+      { code: "AI_UNAVAILABLE", retryable: false },
+    ],
+  ])("while waiting, %s: the wait ends at once and nothing is spent", async (_name, error, end) => {
     const w = world();
-    w.state.hold = true;
-    const first = w.request()[ask]("v1");
-    await settle();
-    const second = w
+    w.spend.held.set(`h1:v1:${kind}`, "of-another-request");
+    const asked = vi.fn(async () => {
+      throw error;
+    });
+    await expect(
+      w.request({ spendClaims: { ...w.spend.claims, running: asked } })[ask]("v1"),
+    ).rejects.toMatchObject(end);
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(w.state.sleeps).toBe(CLAIM_WAIT.everyMs);
+    expect(w.calls).toHaveLength(0);
+    expect(w.state.spent).toBe(0);
+  });
+
+  it("the question about the claim fails, but the answer is there: it is given", async () => {
+    const w = world();
+    let other: Promise<unknown> | null = null;
+    const view = await w
       .request({
         spendClaims: {
           ...w.spend.claims,
+          claim: async () => ({ token: null }),
           running: async () => {
+            await (other ??= w.request()[ask]("v1"));
             throw new Error("connection reset");
           },
         },
       })
       [ask]("v1");
-    await settle();
-    w.letGo();
-    const [a, b] = await Promise.all([first, second]);
-    expect(b).toEqual(a);
+    expect(kind === "value" ? view.valuation : view.insight).not.toBeNull();
     expect(w.calls).toHaveLength(1);
   });
 
@@ -390,6 +449,38 @@ describe.each(KINDS)("a $kind is paid for once", ({ kind, ask, rows }) => {
     expect(w.calls[0]!.timeLeftMs!()).toBe(300_000 - CLAIM_RESERVE_MS);
     w.state.time += 10_000;
     expect(w.calls[0]!.timeLeftMs!()).toBe(290_000 - CLAIM_RESERVE_MS);
+  });
+});
+
+describe("a lookup that finds no price", () => {
+  const noPrice = { code: "NOT_FOUND", message: "No price with a trustworthy source was found." };
+
+  it("whoever waited for it hears that too, not that the AI is away, and pays nothing", async () => {
+    const w = world({ answer: "no price" });
+    w.state.hold = true;
+    const all = Array.from({ length: 3 }, () => w.request().valuate("v1"));
+    await settle();
+    w.letGo();
+    for (const end of await Promise.allSettled(all))
+      expect(end).toMatchObject({ status: "rejected", reason: noPrice });
+    expect(w.calls).toHaveLength(1);
+    expect(w.state.spent).toBe(1);
+    expect(w.valuations).toHaveLength(0);
+  });
+
+  it("the other request ran in another server process: only that nothing came of it", async () => {
+    const w = world();
+    let asked = 0;
+    const elsewhere = {
+      ...w.spend.claims,
+      claim: async () => ({ token: null }) as const,
+      running: async () => ++asked < 3,
+    };
+    await expect(w.request({ spendClaims: elsewhere }).valuate("v1")).rejects.toMatchObject({
+      code: "AI_UNAVAILABLE",
+      retryable: true,
+    });
+    expect(w.calls).toHaveLength(0);
   });
 });
 

@@ -3,6 +3,7 @@ import { DomainError } from "@cellr/domain";
 import { mapDbError } from "@/server/db/errors";
 import { logError } from "@/server/log";
 import { createServiceClient } from "./client";
+import { aiNeedsDatabaseStep, isMissingFunction } from "./db-errors";
 
 /** What a household pays the AI for, kept once per vintage: a value, or a wine profile. */
 export type AiSpendKind = "value" | "profile";
@@ -27,15 +28,16 @@ function client() {
 }
 
 /**
- * A refusal of the person or the wine is said as what it is; everything else (the function is missing because its
- * migration was not applied, the database is away) is logged and means: do not spend.
+ * A refusal of the person or the wine is said as what it is; everything else is logged and means: do not spend. With the
+ * function missing (its migration was not applied) asking again does not help, and it says so; with the database away
+ * it may.
  */
 function refusal(event: string, error: { code?: string; message?: string }): DomainError {
   const known = mapDbError(error);
   if (known.code === "FORBIDDEN" && error.message === "not_a_member") return known;
   if (known.code === "NOT_FOUND" && error.message === "not_found") return known;
   logError(event, error, { code: error.code ?? null });
-  return cannotAsk();
+  return isMissingFunction(error) ? aiNeedsDatabaseStep() : cannotAsk();
 }
 
 /**
