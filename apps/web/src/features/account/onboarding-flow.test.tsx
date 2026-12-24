@@ -16,9 +16,7 @@ const first = (me: Partial<Me>) =>
     <NextIntlClientProvider locale="en" messages={en} timeZone="UTC">
       <QueryClientProvider client={new QueryClient()}>
         <OnboardingFlow
-          initialMe={
-            { displayName: null, email: "a@example.test", households: [], ...me } as Me
-          }
+          initialMe={{ displayName: null, email: "a@example.test", households: [], ...me } as Me}
         />
       </QueryClientProvider>
     </NextIntlClientProvider>,
