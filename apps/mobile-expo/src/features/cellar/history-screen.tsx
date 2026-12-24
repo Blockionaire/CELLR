@@ -9,6 +9,7 @@ import { historyKey } from "../../api/keys";
 import { Button } from "../../ui/button";
 import { Loading } from "../../ui/loading";
 import { OfflineBanner } from "../../ui/offline-banner";
+import { PageLight } from "../../ui/page-light";
 import { Eyebrow, Text } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
 import { MIN_TOUCH, space, spacing } from "../../ui/tokens";
@@ -77,6 +78,7 @@ function History({ context }: { context: CellarContext }) {
   if (!history.data) {
     return (
       <View style={styles.screen}>
+        <PageLight under="bar" />
         <OfflineBanner />
         {history.error ? (
           <View style={styles.centered}>
@@ -102,6 +104,7 @@ function History({ context }: { context: CellarContext }) {
 
   return (
     <View style={styles.screen}>
+      <PageLight under="bar" />
       <OfflineBanner />
       <SectionList
         contentContainerStyle={styles.content}

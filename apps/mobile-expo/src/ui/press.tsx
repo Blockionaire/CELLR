@@ -21,6 +21,31 @@ export type PressProps = Omit<PressableProps, "style" | "children"> & {
 };
 
 /**
+ * The give itself, for a control that is pressed as a whole but of which one part gives (a tab and its symbol): put
+ * `style` on that part, and tell it when the finger comes and goes.
+ */
+export function useGive(scale: number = PRESSED_SCALE, inactive = false) {
+  const reduced = useReducedMotion();
+  const [pressed, setPressed] = useState(false);
+  const [give] = useState(() => new Animated.Value(1));
+  const pressIn = () => {
+    setPressed(true);
+    if (!reduced && !inactive)
+      Animated.spring(give, { toValue: scale, useNativeDriver: true, ...PRESS_IN }).start();
+  };
+  const pressOut = () => {
+    setPressed(false);
+    if (reduced) give.setValue(1);
+    else Animated.spring(give, { toValue: 1, useNativeDriver: true, ...PRESS_OUT }).start();
+  };
+  const style = [
+    reduced && pressed && !inactive ? PRESSED_STILL : null,
+    { transform: [{ scale: give }] },
+  ];
+  return { pressed, pressIn, pressOut, style };
+}
+
+/**
  * What a card, a chip or a button does under a finger, the web's `active:scale`: it gives a little at once and
  * springs back when the finger lets go, on the native driver, so it stays smooth while the screen is busy. Under
  * Reduce Motion nothing moves: it dims while pressed instead. A disabled one does neither. Everything else is
@@ -35,36 +60,22 @@ export function Press({
   disabled,
   ...rest
 }: PressProps) {
-  const reduced = useReducedMotion();
-  const [pressed, setPressed] = useState(false);
-  const [give] = useState(() => new Animated.Value(1));
-  const state = { pressed };
-  const inactive = disabled === true;
-
-  const pressIn = (event: GestureResponderEvent) => {
-    setPressed(true);
-    if (!reduced && !inactive)
-      Animated.spring(give, { toValue: scale, useNativeDriver: true, ...PRESS_IN }).start();
-    onPressIn?.(event);
-  };
-  const pressOut = (event: GestureResponderEvent) => {
-    setPressed(false);
-    if (reduced) give.setValue(1);
-    else Animated.spring(give, { toValue: 1, useNativeDriver: true, ...PRESS_OUT }).start();
-    onPressOut?.(event);
-  };
+  const give = useGive(scale, disabled === true);
+  const state = { pressed: give.pressed };
 
   return (
     <AnimatedPressable
       {...rest}
       disabled={disabled}
-      onPressIn={pressIn}
-      onPressOut={pressOut}
-      style={[
-        typeof style === "function" ? style(state) : style,
-        reduced && pressed && !inactive ? PRESSED_STILL : null,
-        { transform: [{ scale: give }] },
-      ]}
+      onPressIn={(event: GestureResponderEvent) => {
+        give.pressIn();
+        onPressIn?.(event);
+      }}
+      onPressOut={(event: GestureResponderEvent) => {
+        give.pressOut();
+        onPressOut?.(event);
+      }}
+      style={[typeof style === "function" ? style(state) : style, give.style]}
     >
       {typeof children === "function" ? children(state) : children}
     </AnimatedPressable>

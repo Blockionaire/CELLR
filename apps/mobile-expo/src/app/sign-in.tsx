@@ -16,6 +16,7 @@ import { PIN_LENGTH } from "../features/security/pin-choice";
 import { PinPad } from "../features/security/pin-pad";
 import { getRuntime, type Runtime } from "../runtime";
 import { Button } from "../ui/button";
+import { PageLight } from "../ui/page-light";
 import { PrivacyCover } from "../ui/privacy-cover";
 import { useAnnounce } from "../ui/announce";
 import { signInMessage, type SignInMessageKey } from "../ui/copy";
@@ -52,6 +53,7 @@ function ConfigProblem({ problems }: { problems: readonly string[] }) {
   const t = useTranslations("mobile.security.config");
   return (
     <SafeAreaView style={styles.screen}>
+      <PageLight />
       <ScrollView contentContainerStyle={styles.form}>
         <Text variant="headline">{t("title")}</Text>
         <Text tone="ink2">{t("body")}</Text>
@@ -189,6 +191,7 @@ function SignIn({ runtime }: { runtime: Runtime }) {
 
   return (
     <SafeAreaView style={styles.screen}>
+      <PageLight />
       <KeyboardAvoidingView behavior="padding" style={styles.fill}>
         <ScrollView contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
           <Text variant="display">{APP_NAME}</Text>
