@@ -66,6 +66,7 @@ export function EditSheet({
   return (
     <Sheet
       footer={<Button busy={busy} label={t("save")} onPress={() => void submit()} />}
+      locked={busy}
       onClose={onClose}
       open
       subtitle={wine.name}

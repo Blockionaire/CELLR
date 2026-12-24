@@ -84,6 +84,7 @@ export function PurchaseSheet({
   return (
     <Sheet
       footer={<Button busy={busy} label={t("save")} onPress={() => void submit()} />}
+      locked={busy}
       onClose={onClose}
       open
       subtitle={detail.wine.name}

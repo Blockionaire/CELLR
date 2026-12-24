@@ -1178,7 +1178,7 @@ with at least three wines, one with two bottles in a place, and one wine from th
    Then **a bottle out without opening it**: **Open a bottle**, **Remove it from the cellar instead**, choose **Gave away**,
    confirm, close: History shows it as given away, the page does not ask how it was. Put it back from History. Do it once more
    with **Drop the next write's answer** on and tap the button again: it says that the first try went through.
-5. **How was it?** Tap **How was it?** for the opened bottle: give three and a half stars, a word and a note, save.
+5. **How was it?** Tap **How was it?** for the opened bottle: slide across the stars to 4.2 (a light tick on every tenth, a firmer one on each whole star), or tap four stars and press + twice; add a word and a note, save. The wine page shows 4.2.
    The note shows on the page and the score in History. Open it again and remove it (tap twice).
 6. **Favourite and edit.** Tap the heart (top right): it fills, and the list marks the wine. Tap **Edit**, change the
    region, save: the page shows it. For a catalogue wine there is no Edit, and the page says why.
