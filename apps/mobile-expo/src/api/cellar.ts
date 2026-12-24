@@ -60,6 +60,18 @@ export const openBottle = (api: ApiClient, bottleId: string): Promise<BottleActi
   api.patch<BottleActionResult>(`/bottles/${at(bottleId)}`, { action: "open" });
 
 /**
+ * `PATCH /bottles/:id { action: "remove", reason }`: out of the cellar without being opened, for a mistake or a broken
+ * bottle ("removed") or because it was given away ("gifted"). Only while it is in the cellar; its refusal does not say
+ * why it is gone, so after a lost answer History is read first (features/cellar/take-out.ts).
+ */
+export const removeBottle = (
+  api: ApiClient,
+  bottleId: string,
+  reason: "removed" | "gifted",
+): Promise<BottleActionResult> =>
+  api.patch<BottleActionResult>(`/bottles/${at(bottleId)}`, { action: "remove", reason });
+
+/**
  * `PATCH /bottles/:id { action: "setYear", year }` (null: non-vintage): this one bottle moves to that vintage of the same
  * wine, which the answer names. A bottle that has that year already is answered as it is, so a repeat is harmless; one
  * that was opened meanwhile is refused (409).

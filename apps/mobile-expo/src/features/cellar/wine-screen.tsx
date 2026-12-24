@@ -45,6 +45,7 @@ import { PairsSection, TasteSection, WineProfile } from "./profile-section";
 import { PurchaseSheet } from "./purchase-sheet";
 import { RatingsSection } from "./ratings-section";
 import { SourcesSection } from "./sources-section";
+import { useTakeOut, type TakenOut } from "./take-out-sheet";
 import { TastingSheet } from "./tasting-sheet";
 import { VintageSheet } from "./vintage-sheet";
 import { WorthSection } from "./worth-section";
@@ -65,7 +66,7 @@ function nameSize(name: string): { fontSize: number; lineHeight: number } {
  * ONE WINE (WP4): `GET /api/v1/cellar/:vintageId`, as the web's page shows it
  * (apps/web/src/features/cellar/vintage-screen.tsx): the picture, the facts, when to drink it, the bottles and where
  * each one is, what was paid and (when stored) what it is worth, where each bottle came from and what it is kept for,
- * what was said about it, its label photos, its history, its ratings and its sources. Open a bottle, say how it was,
+ * what was said about it, its label photos, its history, its ratings and its sources. Open a bottle or take one out, say how it was,
  * star it, correct the wine or one bottle's vintage, say what was paid, add its photos, merge it with its double. The stored profile and value
  * are read with the page (`GET …/insight`); the AI is asked only for a tap, with the person's consent (insight-ask.ts).
  *
@@ -269,8 +270,10 @@ function Loaded({
   const [opened, setOpened] = useState<Opened | null>(null);
   const undo = useWrite<BottleActionResult>();
   const openWrite = useWrite<BottleActionResult | true>();
+  const takeOut = useTakeOut();
   const showOpen = () => {
     openWrite.reset();
+    takeOut.start(detail.bottles);
     setSheet("open");
   };
 
@@ -291,6 +294,28 @@ function Loaded({
     undo.reset();
     // The notice it shows is announced (ui/states.tsx), with "already opened" when it was.
     setOpened(result);
+  };
+  /** Nothing is left of this vintage: its page has nothing more to show, and History has the bottle. */
+  const leaveEmpty = () => {
+    setSheet(null);
+    if (mounted.current && navigation.isFocused()) router.dismissTo("/cellar");
+  };
+  const showing = useRef<SheetName>(null);
+  useEffect(() => {
+    showing.current = sheet;
+  }, [sheet]);
+  const onTaken = (done: TakenOut) => {
+    setOpened(null);
+    undo.reset();
+    // The sheet shows it, with Undo. Closed meanwhile: the page says it, and History has the way back.
+    if (showing.current === "open") takeOut.setDone(done);
+    else if (done.empties) leaveEmpty();
+    else if (done.taken.status === "out") announce(tOpen("removed"), setSaid);
+  };
+  const closeOpen = () => {
+    const empty = takeOut.done?.empties === true && undo.state.status !== "done";
+    if (empty) leaveEmpty();
+    else setSheet(null);
   };
   const runUndo = async () => {
     if (!opened) return;
@@ -798,8 +823,11 @@ function Loaded({
       {sheet === "open" ? (
         <OpenSheet
           detail={detail}
-          onClose={() => setSheet(null)}
+          onClose={closeOpen}
           onOpened={onOpened}
+          onTaken={onTaken}
+          out={takeOut}
+          undo={undo}
           write={openWrite}
           writes={writes}
         />

@@ -30,6 +30,15 @@
     "locked": "Probeer eerst deze fles opnieuw, zodat er niets twee keer wordt geopend.",
     "undoUncertain": "Misschien staat hij al weer in je kelder. Opnieuw proberen is veilig: hij kan niet twee keer teruggezet worden."
   },
+  "out": {
+    "why": "Waarom?",
+    "mistake": "Een vergissing of een kapotte fles",
+    "uncertain": "Misschien is hij al uit je kelder. Opnieuw proberen kijkt eerst wat er met deze fles is gebeurd.",
+    "already": "Hij was er al uit: de eerste poging was gelukt.",
+    "locked": "Probeer eerst deze fles opnieuw.",
+    "opened": "Deze fles is intussen geopend, dus er is niets veranderd.",
+    "elsewhere": "Deze fles was al uit je kelder, dus er is niets veranderd. Geschiedenis laat zien hoe."
+  },
   "save": {
     "uncertain": "Misschien is het al opgeslagen. Opnieuw proberen is veilig: hetzelfde wordt één keer opgeslagen."
   },

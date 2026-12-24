@@ -30,6 +30,15 @@
     "locked": "Try this bottle again first, so nothing is opened twice.",
     "undoUncertain": "It may be back in your cellar already. Trying again is safe: it can't be put back twice."
   },
+  "out": {
+    "why": "Why?",
+    "mistake": "A mistake or a broken bottle",
+    "uncertain": "It may have left your cellar already. Trying again first looks what became of this bottle.",
+    "already": "It was taken out already: the first try went through.",
+    "locked": "Try this bottle again first.",
+    "opened": "This bottle was opened in the meantime, so nothing was changed.",
+    "elsewhere": "This bottle had left your cellar already, so nothing was changed. History shows how."
+  },
   "save": {
     "uncertain": "It may have been saved already. Trying again is safe: the same thing is saved once."
   },

@@ -107,7 +107,7 @@ export interface FakeBottle {
   priceCents?: number | null;
   purchasedAt?: string | null;
   /** In the cellar unless set. */
-  status?: "in_cellar" | "opened";
+  status?: "in_cellar" | "opened" | "gifted" | "removed";
   openedAt?: string | null;
 }
 
@@ -379,7 +379,7 @@ export function fakeCellr() {
       image: photo("front"),
       backImage: photo("back"),
       bottles: bottles.filter(inCellar).map((b) => bottleView(h, b)),
-      opened: bottles.filter((b) => !inCellar(b)).map((b) => bottleView(h, b)),
+      opened: bottles.filter((b) => b.status === "opened").map((b) => bottleView(h, b)),
       tastings: h.tastings
         .filter((t) => ids.has(t.bottleId))
         .map((t) => tastingView(t, vintageId, userId)),
@@ -401,7 +401,7 @@ export function fakeCellr() {
           wineName: wine.name,
           type: wine.type,
           year: b.year,
-          status: "opened" as const,
+          status: b.status as "opened" | "gifted" | "removed",
           at: b.openedAt ?? "2026-12-02T20:00:00Z",
           myScore: mine?.score ?? null,
         };
@@ -1151,8 +1151,9 @@ export function fakeCellr() {
     if (method === "PATCH" && move) {
       const bottle = h.bottles.find((b) => b.id === decodeURIComponent(move[1]!));
       if (!bottle) return error(404, "NOT_FOUND");
-      const { action, to, year } = body as {
-        action: "move" | "open" | "restore" | "setYear";
+      const { action, to, year, reason } = body as {
+        action: "move" | "open" | "remove" | "restore" | "setYear";
+        reason?: "removed" | "gifted";
         year: number | null;
         to: { locationId: string | null; row: number | null; col: number | null };
       };
@@ -1162,6 +1163,12 @@ export function fakeCellr() {
         if (!inCellar(bottle))
           return error(409, "CONFLICT", "That bottle has already been opened.");
         Object.assign(bottle, { status: "opened", openedAt: "2026-12-22T19:00:00Z" });
+        return jsonResponse(200, view());
+      }
+      if (action === "remove") {
+        if (!inCellar(bottle))
+          return error(409, "CONFLICT", "That bottle is no longer in the cellar.");
+        bottle.status = reason === "gifted" ? "gifted" : "removed";
         return jsonResponse(200, view());
       }
       if (action === "setYear") {
