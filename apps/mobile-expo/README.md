@@ -398,7 +398,7 @@ they lie; each leads to the wine's page. Not the Sommelier, which is version 1.1
 - **A word, not a number.** Great match, good match or could work. The score behind it only puts the wines in order; a
   number out of a hundred would claim a precision that is not there. What is against a wine is said on its card.
 - **Honest about what is missing.** A wine of which only the colour is known is never more than "could work", and one
-  with only a country, or a region that tells us nothing (Virginia), never more than "good" and without a region as its
+  with only a country, or a region that tells us nothing (Virginia, "Unknown", the country again), never more than "good" and without a region as its
   reason; the card says so. A region is only a reason for the wine it is known for: Malbec from Argentina with a steak,
   not a Pinot Noir from Patagonia.
 - **The tip and the answer agree.** Every wine the tip above the answer names is at least a "good match" when it lies in

@@ -390,6 +390,18 @@ export interface PairingWine {
 /** A word or name as it stands inside a `textOf`: whole words only. */
 const asWord = (words: string) => ` ${words} `;
 
+/** What people write in a field for a place when they do not know it. */
+const UNKNOWN_PLACE = new Set(
+  ["Onbekend", "Unknown", "N/A", "NA", "N.v.t.", "Niet bekend", "Not known", "Geen", "None"].map(
+    normalizeText,
+  ),
+);
+/** A place as plain text; empty when the field only says that it is not known. */
+function placeText(field: string | null | undefined): string {
+  const plain = normalizeText(field ?? "");
+  return UNKNOWN_PLACE.has(plain) ? "" : plain;
+}
+
 type PlaceField = "name" | "appellation" | "region";
 const fields = new WeakMap<PairingWine, Record<PlaceField, string>>();
 /** These fields of a record as one plain text, a space around every word. Each field is normalised once per wine. */
@@ -398,8 +410,8 @@ function textOf(wine: PairingWine, ...which: PlaceField[]): string {
   if (!plain) {
     plain = {
       name: normalizeText(wine.name ?? ""),
-      appellation: normalizeText(wine.appellation ?? ""),
-      region: normalizeText(wine.region ?? ""),
+      appellation: placeText(wine.appellation),
+      region: placeText(wine.region),
     };
     fields.set(wine, plain);
   }
@@ -492,6 +504,32 @@ const ONE_STYLE: Readonly<Record<string, WineStyle>> = {
   ZA: "south-africa",
   LB: "lebanon",
 };
+/**
+ * Their names in English, in Dutch and as they say it themselves. In the field for a region or an appellation such a
+ * name says no more than the country does, and no region is concluded from it.
+ */
+const COUNTRY_NAMES = new Set(
+  [
+    ...["Austria", "Oostenrijk", "Österreich"],
+    ...["Greece", "Griekenland", "Ελλάδα", "Hellas", "Ellada"],
+    ...["Portugal"],
+    ...["Argentina", "Argentinië"],
+    ...["Chile", "Chili"],
+    ...["Australia", "Australië"],
+    ...["New Zealand", "Nieuw-Zeeland", "Aotearoa"],
+    ...["South Africa", "Zuid-Afrika", "Suid-Afrika"],
+    ...["Lebanon", "Libanon", "Liban", "لبنان"],
+  ].map(normalizeText),
+);
+/** The region or appellation a record names; empty when it names none, or only the country. */
+function regionText(wine: PairingWine, field: "region" | "appellation"): string {
+  const plain = textOf(wine, field).trim();
+  return COUNTRY_NAMES.has(plain) ? "" : plain;
+}
+
+/** Whether the field for the region says anything at all, be it only the country. */
+export const hasRegion = (wine: PairingWine): boolean => textOf(wine, "region").trim() !== "";
+
 /** Where in the United States is California; any other American region is no style we know. */
 const CALIFORNIA = [
   "california",
@@ -526,7 +564,9 @@ const CALIFORNIA = [
  * Riesling when nothing says it is something else.
  */
 export function placeOf(wine: PairingWine, grapes: readonly Grape[]): WineStyle | null {
-  const style = placeStyleOf(wine);
+  const region = regionText(wine, "region");
+  const appellation = regionText(wine, "appellation");
+  const style = placeStyleOf({ name: wine.name ?? "", region, appellation });
   if (style === "riesling") {
     const riesling = grapes.length === 0 || grapes.some((g) => g.name === "Riesling");
     return (wine.type === "white" || wine.type === "dessert") && riesling ? style : null;
@@ -539,7 +579,7 @@ export function placeOf(wine: PairingWine, grapes: readonly Grape[]): WineStyle 
     const text = textOf(wine, "region", "appellation", "name");
     return CALIFORNIA.some((w) => text.includes(asWord(w))) ? "california" : null;
   }
-  return wine.region || wine.appellation ? (ONE_STYLE[country] ?? null) : null;
+  return region || appellation ? (ONE_STYLE[country] ?? null) : null;
 }
 
 /** Whether a country's white wine is dry unless its label says otherwise, whatever the grape does in Germany. */

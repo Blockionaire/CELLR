@@ -41,7 +41,7 @@ export const DINNER_COLOURS: Readonly<Partial<Record<DishId, Dish["weights"]>>> 
   soup: { white: 0.9, rose: 0.7, red: 0.6, fortified: 0.7 },
   // Who has only white or rosé may drink it with these: "could work", where the shared table says no.
   "pasta-tomato": { red: 1, rose: 0.6, white: 0.6 },
-  pizza: { red: 1, rose: 0.6, white: 0.6, sparkling: 0.4 },
+  pizza: { red: 1, rose: 0.6, white: 0.6 },
   // Sweet red and fortified wine stand up to chocolate; a Sauternes rarely does.
   chocolate: { fortified: 1, dessert: 0.6, red: 0.5 },
 };

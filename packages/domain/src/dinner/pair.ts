@@ -5,6 +5,7 @@ import { DINNER_COLOURS, DINNER_DISHES } from "./dishes";
 import {
   driesItsWhites,
   grapesOf,
+  hasRegion,
   isHomeWine,
   labelTaste,
   placeOf,
@@ -177,7 +178,7 @@ export function readTaste(wine: PairingWine): WineReading {
     knowledge:
       grapes.length > 0 || place !== null || labelled
         ? "known"
-        : wine.countryCode || wine.region
+        : wine.countryCode || hasRegion(wine)
           ? "country"
           : "colour",
   };
@@ -200,7 +201,10 @@ export function readingOf(item: CellarItem): WineReading {
 }
 
 function matchReading({ type, taste, grapes, place, knowledge }: WineReading, d: Dish): FoodMatch {
-  const colour = (DINNER_COLOURS[d.id] ?? d.weights)[type] ?? OTHER_COLOUR;
+  const sweetDish = d.sweetness[0] >= 3.5;
+  // An Auslese is often recorded as a white wine. Beside a dessert it is the dessert wine it tastes like.
+  const kind = sweetDish && type === "white" && taste.sweetness >= 3.5 ? "dessert" : type;
+  const colour = (DINNER_COLOURS[d.id] ?? d.weights)[kind] ?? OTHER_COLOUR;
   const suits = colour >= CLASSIC_COLOUR;
   const known = DINNER_DISHES[d.id].grapes;
   const grape = suits ? grapes.find((g) => known.includes(g.name)) : undefined;
@@ -211,13 +215,9 @@ function matchReading({ type, taste, grapes, place, knowledge }: WineReading, d:
     (grape !== undefined || isHomeWine(place, grapes))
       ? place
       : null;
-  const sweetDish = d.sweetness[0] >= 3.5;
-  /** Sweet and strong beside salty cheese or nuts is a pair of its own, whatever they ask of other wines. */
-  const sweetAndSalty =
-    (d.group === "cheese" || d.id === "nuts") &&
-    taste.sweetness >= 2.5 &&
-    suits &&
-    ["fortified", "dessert"].includes(type);
+  const sweetAndStrong = taste.sweetness >= 2.5 && suits && ["fortified", "dessert"].includes(type);
+  /** Beside salty cheese that is a pair of its own, whatever the cheese asks of other wines. */
+  const sweetAndSalty = sweetAndStrong && d.group === "cheese";
 
   // The old app's points: colour weighs most, then the four axes, then what is classic.
   let score =
@@ -236,24 +236,32 @@ function matchReading({ type, taste, grapes, place, knowledge }: WineReading, d:
   // A dessert makes a wine that is less sweet than itself taste thin and sour.
   if (sweetDish && taste.sweetness < 2.5) cautions.push("too-dry");
   // Sweet wine drowns oysters, white fish or a salad; with a dish that likes a touch of it, it only gets in the way.
-  const tooSweet = sweetDish || sweetAndSalty || taste.sweetness < 2.5 ? 0 : off("sweetness", 1);
+  // Nuts bear a tawny or a PX too, though a drier one suits them better.
+  const bearsSweet = sweetDish || sweetAndSalty || (sweetAndStrong && d.id === "nuts");
+  const tooSweet = bearsSweet || taste.sweetness < 2.5 ? 0 : off("sweetness", 1);
   if (tooSweet > 1.5) cautions.push("too-sweet");
   // The old scoring let a mismatch cost next to nothing, so that nearly every red was "good" with nearly every
   // dish. Past what a dish bears, each step now takes points off; half of them where the pairing is a classic one,
   // which has proved itself at the table.
-  const beyond = (axis: keyof Taste, side: 1 | -1, bears: number, note: DinnerCaution) => {
-    const past = off(axis, side) - bears;
-    // A little more is nothing to speak of in a pairing that has proved itself: a fino with the olives.
-    if (past <= (grape || region ? 0.5 : 0)) return;
-    cautions.push(note);
-    score -= Math.min(16, 3 + past * 9) * (grape || region ? 0.5 : 1);
+  const classic = grape !== undefined || region !== null;
+  const beyond: Array<{ note: DinnerCaution; past: number }> = [];
+  const bears = (axis: keyof Taste, side: 1 | -1, most: number, note: DinnerCaution) => {
+    const past = off(axis, side) - most;
+    if (past > 0) beyond.push({ note, past });
   };
   if (!cautions.includes("tannin-clash") && taste.sweetness < 2.5)
-    beyond("tannin", 1, 0.9, "tannin-firm");
-  beyond("body", 1, 1, "too-heavy");
+    bears("tannin", 1, 0.9, "tannin-firm");
+  bears("body", 1, 1, "too-heavy");
   // A Moscato d'Asti is meant to be light beside a dessert.
-  beyond("body", -1, sweetDish ? 2 : 1, "too-light");
-  beyond("acidity", -1, 0.8, "low-acidity");
+  bears("body", -1, sweetDish ? 2 : 1, "too-light");
+  bears("acidity", -1, 0.8, "low-acidity");
+  // A little past it on one point is nothing to speak of in a classic pairing: a fino with the olives. On two it is:
+  // a Châteauneuf-du-Pape is both too heavy and too soft for charcuterie, whatever its grape.
+  if (!classic || beyond.length > 1 || beyond.some((b) => b.past > 0.5))
+    for (const { note, past } of beyond) {
+      cautions.push(note);
+      score -= Math.min(16, 3 + past * 9) * (classic ? 0.5 : 1);
+    }
   if (!suits) cautions.push("unusual-colour");
   const clash =
     cautions.includes("tannin-clash") || cautions.includes("too-dry") || tooSweet >= 2.5;
@@ -263,9 +271,17 @@ function matchReading({ type, taste, grapes, place, knowledge }: WineReading, d:
   if (grape) reasons.push({ code: "grape", grape: grape.name });
   if (region) reasons.push({ code: "region", region });
   if (taste.tannin >= 3.5 && d.tannin[0] >= 3.5) reasons.push({ code: "tannin" });
-  if (sweetAndSalty || (sweetDish && taste.sweetness >= 2.5))
+  // With nuts neither is said: they are no dessert, and a tawny is more than a touch.
+  const speaksOfSweet = d.id !== "nuts";
+  if (speaksOfSweet && (sweetAndSalty || (sweetDish && taste.sweetness >= 2.5)))
     reasons.push({ code: d.group === "cheese" ? "salty" : "sweetness" });
-  if (!sweetDish && tooSweet <= 1.5 && taste.sweetness >= 1 && d.sweetness[0] >= 1.5)
+  if (
+    speaksOfSweet &&
+    !sweetDish &&
+    tooSweet <= 1.5 &&
+    taste.sweetness >= 1 &&
+    d.sweetness[0] >= 1.5
+  )
     reasons.push({ code: "off-dry" });
   if (taste.acidity >= 3.8 && d.acidity[0] >= 4) reasons.push({ code: "acidity" });
   if (Math.abs(off("body", 1)) <= 0.8) reasons.push({ code: "body" });

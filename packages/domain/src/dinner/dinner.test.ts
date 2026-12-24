@@ -320,6 +320,31 @@ describe("food and wine", () => {
     expect(["great", "good"]).not.toContain(match(sauternes, "chocolate").level);
   });
 
+  it("an Auslese recorded as a white wine is a dessert wine beside a dessert, as the tip says", () => {
+    const auslese = match(wine("white", "Riesling Auslese", "Mosel", "DE"), "fruit-tart");
+    expect(auslese.level).toBe("great");
+    expect(auslese.cautions).toEqual([]);
+  });
+
+  it("nuts are no dessert: nothing is said of sweetness, and tawny does not stand below PX", () => {
+    const px = match(wine("fortified", "Pedro Ximénez", "Jerez", "ES"), "nuts");
+    const port = match(tawny, "nuts");
+    for (const m of [px, port, match(kabinett, "nuts")])
+      for (const code of ["sweetness", "salty", "off-dry"])
+        expect(m.reasons.map((r) => r.code)).not.toContain(code);
+    expect([port.level, px.level]).toEqual(["good", "good"]);
+    expect(port.score).toBeGreaterThanOrEqual(px.score);
+  });
+
+  it.each(["charcuterie", "roasted-veg", "veggie-burger", "pulses"] as const)(
+    "%s: a Châteauneuf-du-Pape is no great match, and its card says why",
+    (dish) => {
+      const m = match(wine("red", "Châteauneuf-du-Pape", "Rhône", "FR"), dish);
+      expect(m.level).toBe("good");
+      expect(m.cautions).toContain("too-heavy");
+    },
+  );
+
   it("a region is only given as a reason for the wine it is known for", () => {
     const region = (w: PairingWine, dish: DishId) =>
       match(w, dish).reasons.some((r) => r.code === "region");
@@ -366,6 +391,43 @@ describe("food and wine", () => {
         expect(match(wine(type, "Huiswijn", null, "FR"), dish).level).not.toBe("great");
       }
     expect(match(unknownRed, "steak").level).toBe("could-work");
+  });
+
+  it.each([
+    ["Argentina", "AR"],
+    ["Argentinië", "AR"],
+    ["Greece", "GR"],
+    ["Ελλάδα", "GR"],
+    ["Österreich", "AT"],
+    ["South Africa", "ZA"],
+    ["Zuid-Afrika", "ZA"],
+    ["Portugal", "PT"],
+    [" ", "AR"],
+    ["Onbekend", "CL"],
+    ["Unknown", "AU"],
+    ["n/a", "NZ"],
+  ])("a region or appellation %j says no more than its country (%s)", (text, country) => {
+    for (const w of [
+      wine("red", "Huiswijn", text, country),
+      { ...wine("red", "Huiswijn", null, country), appellation: text },
+    ]) {
+      expect(placeOf(w, [])).toBeNull();
+      expect(readTaste(w).knowledge).toBe("country");
+      for (const dish of DISH_IDS) {
+        const m = match(w, dish);
+        expect(m.level, dish).not.toBe("great");
+        expect(m.reasons.map((r) => r.code).filter((c) => c !== "colour")).toEqual([]);
+      }
+    }
+    // beside the country's name a real region still counts
+    expect(
+      placeOf({ ...wine("red", "Malbec", "Argentina", "AR"), appellation: "Mendoza" }, []),
+    ).toBe("argentina");
+  });
+
+  it("a region that is not known, without a country, leaves only the colour", () => {
+    for (const text of ["Onbekend", "Unknown", "n/a", " "])
+      expect(readTaste(wine("red", "Huiswijn", text)).knowledge).toBe("colour");
   });
 
   it.each(["AT", "GR", "PT", "AR", "CL", "AU", "NZ", "ZA", "LB", "US"])(
