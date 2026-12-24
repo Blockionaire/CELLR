@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   bubbly,
+  Calm,
   corkChange,
   corkOut,
   fillWidth,
@@ -14,7 +15,7 @@ import {
   surfaceAtRest,
   surfaceOf,
 } from "./bottle-fill";
-import { scoreAtX, STAR_GAP } from "./forms";
+import { BOTTLE_SLIDE_START, scoreAtX, SLIDE_START, STAR_GAP } from "./forms";
 
 const ROW = 40 * 5 + STAR_GAP * 4;
 
@@ -105,11 +106,36 @@ describe("the cork and the bubbles", () => {
     expect(corkChange(9.8, FULL, true)).toBeNull();
   });
 
-  it("has bubbles in sparkling wine only, and none under Reduce Motion", () => {
-    expect(bubbly("sparkling", false)).toBe(true);
-    expect(bubbly("sparkling", true)).toBe(false);
+  it("has bubbles in sparkling wine only, none under Reduce Motion and none in an empty bottle", () => {
+    expect(bubbly("sparkling", false, true)).toBe(true);
+    expect(bubbly("sparkling", true, true)).toBe(false);
+    expect(bubbly("sparkling", false, false)).toBe(false);
     for (const type of ["red", "white", "rose", "orange", "dessert", "fortified"] as const)
-      expect(bubbly(type, false)).toBe(false);
+      expect(bubbly(type, false, true)).toBe(false);
+  });
+});
+
+describe("stopping the surface's wave", () => {
+  it("is for the newest coming to rest, finished or cut short, when no finger slides", () => {
+    const calm = new Calm();
+    const first = calm.begin();
+    const second = calm.begin();
+    expect(calm.stops(first, false)).toBe(false); // cut short by the second: it does not stop that one
+    expect(calm.stops(second, true)).toBe(false); // a finger slides: the wave goes on
+    expect(calm.stops(second, false)).toBe(true);
+  });
+
+  it("is nobody's once nothing comes to rest any more (Reduce Motion, the control gone)", () => {
+    const calm = new Calm();
+    const turn = calm.begin();
+    calm.end();
+    expect(calm.stops(turn, false)).toBe(false);
+  });
+});
+
+describe("a slide on the bottle", () => {
+  it("starts only further sideways than one on the stars", () => {
+    expect(BOTTLE_SLIDE_START).toBeGreaterThanOrEqual(SLIDE_START * 2);
   });
 });
 
@@ -118,8 +144,8 @@ describe("the rating bottle in the stars", () => {
   const bottle = readFileSync(join(__dirname, "rating-bottle.tsx"), "utf8");
 
   it("is drawn only with the wine's kind, inside the stars' one adjustable element", () => {
-    expect(parts).toContain(
-      "<RatingBottle motion={slider} reduced={reduced} type={type} width={row.width} />",
+    expect(parts).toMatch(
+      /<RatingBottle\s+motion=\{slider\}\s+rated=\{score !== null\}\s+reduced=\{reduced\}\s+type=\{type\}\s+width=\{row\.width\}\s+\/>/,
     );
     expect(bottle).toContain("accessibilityElementsHidden");
     expect(bottle).toContain('pointerEvents="none"');
@@ -137,6 +163,36 @@ describe("the rating bottle in the stars", () => {
     // the stars, the touch and the wine use one row
     expect(parts).toContain("scoreAtX(x, this.row.size, this.row.gap)");
     expect(parts).toContain("starAtX(x, this.row.size, this.row.gap)");
-    expect(parts).toContain("if (!this.sliding) this.fillTo(next);");
+    expect(parts).toContain("if (!this.sliding) this.fillTo(score);");
+  });
+
+  it("takes a tap only on the stars, and a slide on the bottle only when clearly sideways", () => {
+    expect(parts).toContain("<GestureDetector gesture={bottleSlide}>");
+    expect(parts).toContain("activeOffsetX: [-BOTTLE_SLIDE_START, BOTTLE_SLIDE_START],");
+    expect(parts).toMatch(
+      /const bottleSlide = usePanGesture\(\{[^}]*failOffsetY: \[-SLIDE_SLANT, SLIDE_SLANT\],/,
+    );
+    // the tap is only in the stars' own gesture, around their row
+    expect(parts.match(/useTapGesture\(/g)).toHaveLength(1);
+    expect(parts).toMatch(
+      /<GestureDetector gesture=\{touch\}>\s*<View collapsable=\{false\} style=\{styles\.starsTouch\}>/,
+    );
+  });
+
+  it("stops the wave whatever ends the surface's spring, and under Reduce Motion", () => {
+    expect(parts).toContain("if (this.calm.stops(turn, this.sliding)) this.stopWave();");
+    expect(parts).toContain("if (!this.sliding) this.rest(surfaceOf(600, false));");
+    expect(parts).toMatch(
+      /if \(reduced && !this\.reduced\) \{[^}]*this\.calm\.end\(\);\s*this\.stopWave\(\);/,
+    );
+  });
+
+  it("moves the wine and the cork to a score set from outside", () => {
+    expect(parts).toContain(
+      "if (!this.sliding && this.score.shown !== this.drawn) this.draw(this.score.shown);",
+    );
+    expect(parts).toMatch(
+      /private draw\(score: number \| null\) \{[^}]*corkChange\(this\.drawn, score, this\.reduced\);/,
+    );
   });
 });

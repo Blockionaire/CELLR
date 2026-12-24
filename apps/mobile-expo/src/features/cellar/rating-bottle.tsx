@@ -2,68 +2,28 @@ import type { WineType } from "@cellr/domain";
 import { useEffect, useState } from "react";
 import { Animated, Easing, View } from "react-native";
 import Svg, { Path, Rect } from "react-native-svg";
-import { tintOf } from "../../ui/bottle";
-import { shapeFor, type BottleShape } from "../../ui/bottle-shapes";
+import { shapeFor } from "../../ui/bottle-shapes";
 import { makeStyles, useTheme } from "../../ui/theme";
 import { labelPaper } from "../../ui/tokens";
-import { bubbly } from "./bottle-fill";
-
-/** The drawing's box: a bottle lying on its side, foot on the left, mouth on the right. */
-const BOX = { w: 320, h: 144 } as const;
-const MID = BOX.h / 2;
-/** Height over width of the lying bottle. */
-export const LYING_ASPECT = BOX.h / BOX.w;
-
-/**
- * The three silhouettes of ui/bottle-shapes.ts lying down, fuller than the shelves' upright drawing so the wine reads
- * at a glance, with a short neck so the last stars still fill a body: a Bordeaux holds its width and turns in late
- * and round; a Burgundy slopes from early on; a Champagne is stouter with a thick ring at the mouth. Half-heights are
- * from the middle line.
- */
-const LYING: Record<
-  BottleShape,
-  { body: number; bodyEnd: number; neckStart: number; neck: number; lip: number; round: number }
-> = {
-  bordeaux: { body: 56, bodyEnd: 214, neckStart: 256, neck: 13, lip: 15, round: 0.7 },
-  burgundy: { body: 58, bodyEnd: 176, neckStart: 262, neck: 13, lip: 15, round: 0.3 },
-  champagne: { body: 62, bodyEnd: 196, neckStart: 260, neck: 15, lip: 19, round: 0.5 },
-};
-const FOOT = 8;
-const MOUTH = 312;
-const LIP_START = 300;
-
-/** The outline of a lying bottle, clockwise from the foot's top corner. */
-function bodyPath(shape: BottleShape): string {
-  const s = LYING[shape];
-  const r = 12;
-  const top = MID - s.body;
-  const bottom = MID + s.body;
-  const run = s.neckStart - s.bodyEnd;
-  // the shoulder: held level for `round` of its run, then turning in to the neck
-  const c1 = s.bodyEnd + run * s.round;
-  const c2 = s.neckStart - run * 0.3;
-  return [
-    `M${FOOT + r} ${top}`,
-    `L${s.bodyEnd} ${top}`,
-    `C${c1} ${top} ${c2} ${MID - s.neck} ${s.neckStart} ${MID - s.neck}`,
-    `L${LIP_START} ${MID - s.neck}`,
-    `L${LIP_START} ${MID - s.lip}`,
-    `Q${MOUTH} ${MID - s.lip} ${MOUTH} ${MID - s.neck}`,
-    `L${MOUTH} ${MID + s.neck}`,
-    `Q${MOUTH} ${MID + s.lip} ${LIP_START} ${MID + s.lip}`,
-    `L${LIP_START} ${MID + s.neck}`,
-    `L${s.neckStart} ${MID + s.neck}`,
-    `C${c2} ${MID + s.neck} ${c1} ${bottom} ${s.bodyEnd} ${bottom}`,
-    `L${FOOT + r} ${bottom}`,
-    `Q${FOOT} ${bottom} ${FOOT} ${bottom - r}`,
-    `L${FOOT} ${top + r}`,
-    `Q${FOOT} ${top} ${FOOT + r} ${top}`,
-    "Z",
-  ].join(" ");
-}
-
-/** The wine as it looks through clear glass: the kinds' own tints, sparkling a little paler and cooler than white. */
-const liquidOf = (type: WineType): string => (type === "sparkling" ? "#e2ddb4" : tintOf(type));
+import {
+  bodyPath,
+  BOX,
+  CORK_PEAK_AT,
+  CORK_TURN,
+  corkFlight,
+  corkIn,
+  emptyGlass,
+  levelLine,
+  liquidOf,
+  LYING,
+  LYING_ASPECT,
+  MID,
+  MOUTH,
+  FOOT,
+  waveEdge,
+  wavePath,
+} from "./bottle-drawing";
+import { bubbly, SURFACE_REST } from "./bottle-fill";
 
 /** Cork and its darker end grain; the wire cage of a sparkling wine's cork. Decoration, the same in both appearances. */
 const CORK = "#bf9163";
@@ -72,6 +32,12 @@ const WIRE = "#8c8a84";
 
 /** The wine's surface: how far it swings at most (points). */
 const WAVE = 10;
+/**
+ * The line along the surface, in points while the wine is still. It is drawn on the wave, which the surface's swing
+ * stretches sideways, so it is drawn wider by as much as the still surface is narrowed (a little bolder in a swing).
+ */
+const LINE = 1.5;
+const LINE_DRAWN = LINE / SURFACE_REST;
 
 /** The bubbles: how far back from the surface (points), how high they start (share of the height), size, timing. */
 const BUBBLES = [
@@ -108,17 +74,20 @@ export function RatingBottle({
   width,
   motion,
   reduced,
+  rated,
   backdrop,
 }: {
   type: WineType;
   width: number;
   motion: BottleMotion;
   reduced: boolean;
+  /** Whether there is a score, so wine in the bottle (no bubbles in an empty one). */
+  rated: boolean;
   /** The colour right behind the bottle (the sheet's). */
   backdrop?: string;
 }) {
   const styles = useStyles();
-  const { colors } = useTheme();
+  const { colors, scheme } = useTheme();
   const height = width * LYING_ASPECT;
   const k = width / BOX.w;
   const shape = shapeFor(type);
@@ -129,10 +98,14 @@ export function RatingBottle({
   const sparkling = type === "sparkling";
   const period = height / 1.2;
   const strip = height + period * 2;
-  const wave = wavePath(WAVE, strip, period);
+  // the wave starts half a line in, so the line along it is whole in its troughs too
+  const wave = wavePath(WAVE, strip, period, LINE_DRAWN / 2);
+  const edge = waveEdge(WAVE, strip, period, LINE_DRAWN / 2);
+  const line = levelLine(colors);
 
-  // The bubbles rise for as long as the sheet is open, on the native driver; none under Reduce Motion.
-  const fizz = bubbly(type, reduced);
+  // The bubbles rise for as long as the sheet is open and there is wine, on the native driver; none under Reduce
+  // Motion.
+  const fizz = bubbly(type, reduced, rated);
   // each bubble starts part-way up, so they are not all in a row before the first rise
   const [rise] = useState(() => BUBBLES.map((b) => new Animated.Value(b.at)));
   useEffect(() => {
@@ -157,10 +130,9 @@ export function RatingBottle({
     };
   }, [fizz, rise]);
 
-  // the cork: still wines' plain cork stands a little out of the mouth; sparkling's head sits on the foil
-  const cork = sparkling
-    ? { x: 304, y: MID - 16, w: 24, h: 32 }
-    : { x: 294, y: MID - spec.neck + 2, w: 26, h: (spec.neck - 2) * 2 };
+  // the cork in the mouth, and its flight onto the neck at five stars (bottle-drawing.ts keeps both inside the box)
+  const cork = corkIn(shape, sparkling);
+  const flight = corkFlight(cork);
   const label = { x: 84, y: MID - spec.body + 16, w: 96, h: (spec.body - 16) * 2 };
 
   return (
@@ -172,7 +144,7 @@ export function RatingBottle({
     >
       {/* the empty glass */}
       <Svg height={height} style={styles.layer} viewBox={`0 0 ${BOX.w} ${BOX.h}`} width={width}>
-        <Path d={body} fill={colors.raised} />
+        <Path d={body} fill={emptyGlass(scheme, colors)} />
       </Svg>
 
       {/* the wine: a block in its colour sliding in from the left, its leading edge the surface */}
@@ -189,13 +161,15 @@ export function RatingBottle({
           ]}
         >
           <View style={styles.sheen} />
+          {/* under Reduce Motion the surface is straight and the wave has no width: the line stands on the edge */}
+          {reduced ? <View style={[styles.level, { width: LINE, backgroundColor: line }]} /> : null}
           <Animated.View
             style={[
               styles.surface,
               {
                 left: width,
                 top: -period,
-                width: WAVE,
+                width: WAVE + LINE_DRAWN,
                 height: strip,
                 transform: [
                   {
@@ -209,8 +183,9 @@ export function RatingBottle({
               },
             ]}
           >
-            <Svg height={strip} width={WAVE}>
+            <Svg height={strip} width={WAVE + LINE_DRAWN}>
               <Path d={wave} fill={wine} />
+              <Path d={edge} fill="none" stroke={line} strokeWidth={LINE_DRAWN} />
             </Svg>
           </Animated.View>
           {fizz
@@ -311,7 +286,7 @@ export function RatingBottle({
         ) : null}
       </Svg>
 
-      {/* the cork: out at five stars in an arc, a small reward (it stays in under Reduce Motion) */}
+      {/* the cork: out at five stars in an arc onto the neck, a small reward (it stays in under Reduce Motion) */}
       <Animated.View
         style={[
           styles.cork,
@@ -324,20 +299,20 @@ export function RatingBottle({
             transform: [
               {
                 translateX: motion.cork.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [0, 24 * k],
+                  inputRange: [0, CORK_PEAK_AT, 1],
+                  outputRange: [0, flight.peak.x * k, flight.land.x * k],
                 }),
               },
               {
                 translateY: motion.cork.interpolate({
-                  inputRange: [0, 0.6, 1],
-                  outputRange: [0, -64 * k, -46 * k],
+                  inputRange: [0, CORK_PEAK_AT, 1],
+                  outputRange: [0, flight.peak.y * k, flight.land.y * k],
                 }),
               },
               {
                 rotate: motion.cork.interpolate({
                   inputRange: [0, 1],
-                  outputRange: ["0deg", "-80deg"],
+                  outputRange: ["0deg", `${CORK_TURN}deg`],
                 }),
               },
             ],
@@ -357,18 +332,6 @@ export function RatingBottle({
   );
 }
 
-/** A strip `width` wide whose right edge is a sine wave of `period` along its `height`, filled from the left. */
-function wavePath(width: number, height: number, period: number): string {
-  const steps = Math.ceil(height / 3);
-  let d = "M0 0";
-  for (let i = 0; i <= steps; i++) {
-    const y = (height * i) / steps;
-    const x = (width / 2) * (1 + Math.sin((2 * Math.PI * y) / period));
-    d += `L${x.toFixed(2)} ${y.toFixed(2)}`;
-  }
-  return `${d}L0 ${height.toFixed(2)}Z`;
-}
-
 const useStyles = makeStyles(() => ({
   layer: { position: "absolute", left: 0, top: 0 },
   clip: { right: 0, bottom: 0, overflow: "hidden" },
@@ -384,6 +347,7 @@ const useStyles = makeStyles(() => ({
     opacity: 0.16,
   },
   surface: { position: "absolute", transformOrigin: "left" },
+  level: { position: "absolute", top: 0, bottom: 0, right: 0 },
   // white with a faint rim, so a bubble shows against pale wine too
   bubble: {
     position: "absolute",

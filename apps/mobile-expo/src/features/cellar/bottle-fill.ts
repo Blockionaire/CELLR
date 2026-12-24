@@ -78,6 +78,30 @@ export function corkChange(
   return is ? "out" : "in";
 }
 
-/** Only sparkling wine has bubbles, and only when things may move. */
-export const bubbly = (type: WineType, reduced: boolean): boolean =>
-  type === "sparkling" && !reduced;
+/** Only sparkling wine has bubbles, only when things may move, and only once there is wine (a rating). */
+export const bubbly = (type: WineType, reduced: boolean, rated: boolean): boolean =>
+  type === "sparkling" && !reduced && rated;
+
+/**
+ * Who may stop the surface's wave: only the last coming to rest that was started, and only while no finger slides.
+ * Anything that takes the surface over (a slide, a new glide, Reduce Motion) interrupts the spring before it ends, so
+ * an earlier rest that is cut short neither stops a later one nor leaves the wave running for ever.
+ */
+export class Calm {
+  private turn = 0;
+
+  /** A new coming to rest begins; its number. */
+  begin(): number {
+    return ++this.turn;
+  }
+
+  /** Nothing comes to rest any more (Reduce Motion, the control went away). */
+  end() {
+    this.turn++;
+  }
+
+  /** Whether the rest numbered `turn`, now over (finished or cut short), stops the wave. */
+  stops(turn: number, sliding: boolean): boolean {
+    return turn === this.turn && !sliding;
+  }
+}
