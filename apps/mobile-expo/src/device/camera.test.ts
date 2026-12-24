@@ -4,7 +4,7 @@ import { ImageManipulator } from "expo-image-manipulator";
 import { PermissionDeniedError } from "../scan/flow";
 import { createPhotoFileRegistry } from "../scan/photo-files";
 import { fakeFiles } from "../test/fakes";
-import { createCamera } from "./camera";
+import { createCamera, type PlaceSquare } from "./camera";
 
 vi.mock("expo-image-picker", () => ({
   requestCameraPermissionsAsync: vi.fn(async () => ({ granted: true })),
@@ -178,15 +178,28 @@ describe("the camera", () => {
 });
 
 describe("a profile photo", () => {
-  it("is cropped by the system, then to its middle, and made one small square JPEG", async () => {
+  const PLACED = "file:///cache/ImageManipulator/2048-jpeg-0.9.jpg";
+  const all: PlaceSquare = async ({ width, height }) => ({
+    x: 0,
+    y: 0,
+    size: Math.min(width, height),
+  });
+
+  it("is placed by the person on a copy, with the original already gone, and made one small square JPEG", async () => {
     const disk = fakeFiles([ASSET.uri]);
     const registry = createPhotoFileRegistry(disk.fs);
-    const photo = await createCamera(registry).takeSquare("camera");
+    const place = vi.fn<PlaceSquare>(async () => {
+      expect([...disk.files].includes(ASSET.uri)).toBe(false);
+      expect(registry.pending()).toEqual([PLACED]);
+      return { x: 100, y: 20, size: 900 };
+    });
+    const photo = await createCamera(registry).takeSquare("camera", place);
 
     expect(ImagePicker.launchCameraAsync).toHaveBeenLastCalledWith(
-      expect.objectContaining({ allowsEditing: true, exif: false, base64: false }),
+      expect.objectContaining({ allowsEditing: false, exif: false, base64: false }),
     );
-    expect(crops).toEqual([{ originX: 504, originY: 0, width: 3024, height: 3024 }]);
+    expect(place).toHaveBeenCalledWith({ uri: PLACED, width: 2048, height: 1536 });
+    expect(crops).toEqual([{ originX: 100, originY: 20, width: 900, height: 900 }]);
     expect(photo).toEqual({
       uri: "file:///cache/ImageManipulator/512-jpeg-0.85.jpg",
       width: 512,
@@ -195,6 +208,24 @@ describe("a profile photo", () => {
     });
     expect(registry.pending()).toEqual([photo!.uri]);
     expect(disk.files.has(ASSET.uri)).toBe(false);
+  });
+
+  it("leaves nothing when the person goes back instead of placing it", async () => {
+    const disk = fakeFiles([ASSET.uri]);
+    const registry = createPhotoFileRegistry(disk.fs);
+    expect(await createCamera(registry).takeSquare("camera", async () => null)).toBeNull();
+    expect(crops).toEqual([]);
+    expect(registry.pending()).toEqual([]);
+  });
+
+  it("is nobody's when they signed out while placing it", async () => {
+    const registry = createPhotoFileRegistry(fakeFiles([ASSET.uri]).fs);
+    const taking = createCamera(registry).takeSquare("camera", async (photo) => {
+      await registry.wipe();
+      return all(photo);
+    });
+    expect(await taking).toBeNull();
+    expect(registry.pending()).toEqual([]);
   });
 
   it("is never made bigger, needs no permission from the library, and leaves nothing when it fails", async () => {
@@ -207,15 +238,17 @@ describe("a profile photo", () => {
     vi.mocked(ImagePicker.requestCameraPermissionsAsync).mockClear();
     const disk = fakeFiles([small.uri]);
     const registry = createPhotoFileRegistry(disk.fs);
-    expect(await createCamera(registry).takeSquare("library")).toMatchObject({ width: 300 });
+    expect(await createCamera(registry).takeSquare("library", all)).toMatchObject({ width: 300 });
     expect(ImagePicker.requestCameraPermissionsAsync).not.toHaveBeenCalled();
-    expect([crops, resizes]).toEqual([[], []]);
+    expect(resizes).toEqual([]);
 
     await registry.wipe();
     vi.mocked(ImageManipulator.manipulate).mockImplementationOnce(() => {
       throw new Error("decode failed");
     });
-    await expect(createCamera(registry).takeSquare("library")).rejects.toThrow("decode failed");
+    await expect(createCamera(registry).takeSquare("library", all)).rejects.toThrow(
+      "decode failed",
+    );
     expect(registry.pending()).toEqual([]);
   });
 });

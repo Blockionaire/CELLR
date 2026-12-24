@@ -19,10 +19,10 @@ import type { PhotoFileRegistry } from "../scan/photo-files";
  * so far is deleted before the error goes on; when a wipe started while the copies were being made, they are
  * deleted and nothing is handed over.
  *
- * `takeSquare` is for a profile photo: iOS's own "move and scale" step crops a square (it runs in the picker, so the
- * library still needs no permission), and what comes back is cropped to its middle in any case and made one JPEG of at
- * most AVATAR_EDGE (512) pixels. As for a label, the copy is drawn anew: no location and nothing else of the original's
- * metadata is in it.
+ * `takeSquare` is for a profile photo: a copy of at most PLACING_EDGE pixels is made to place it in its circle (the
+ * original is deleted before that), the page is asked for the square (`place`), and that square is made one JPEG of at
+ * most AVATAR_EDGE (512) pixels; the copy it was placed with goes too. As for a label, both are drawn anew: no location
+ * and nothing else of the original's metadata is in them. Going back without a square leaves nothing.
  *
  * The only file that imports either module (eslint.config.js), so every photo file passes the registry.
  */
@@ -30,10 +30,27 @@ import type { PhotoFileRegistry } from "../scan/photo-files";
 const PHOTO_QUALITY = 0.8;
 const THUMB_QUALITY = 0.7;
 const SQUARE_QUALITY = 0.85;
+/** Large enough that a 4:3 photo zoomed in three times still has AVATAR_EDGE pixels in the circle. */
+const PLACING_EDGE = 2048;
+const PLACING_QUALITY = 0.9;
+
+/** A square of a photo, in its own pixels. */
+export interface SquareCrop {
+  x: number;
+  y: number;
+  size: number;
+}
+
+/** Which square of this photo; null: none, leave it. */
+export type PlaceSquare = (photo: {
+  uri: string;
+  width: number;
+  height: number;
+}) => Promise<SquareCrop | null>;
 
 /** The camera of the app: a label photo for the scanner and a wine, or a small square for a profile photo. */
 export interface DeviceCamera extends Camera {
-  takeSquare: Camera["take"];
+  takeSquare(source: PhotoSource, place: PlaceSquare): Promise<LocalPhoto | null>;
 }
 
 async function jpegCopy(uri: string, width: number, height: number, edge: number, quality: number) {
@@ -44,17 +61,10 @@ async function jpegCopy(uri: string, width: number, height: number, edge: number
   return image.saveAsync({ format: SaveFormat.JPEG, compress: quality });
 }
 
-async function squareCopy(uri: string, width: number, height: number) {
-  const side = Math.min(width, height);
+async function squareCopy(uri: string, { x, y, size }: SquareCrop) {
   const context = ImageManipulator.manipulate(uri);
-  if (width !== height)
-    context.crop({
-      originX: Math.floor((width - side) / 2),
-      originY: Math.floor((height - side) / 2),
-      width: side,
-      height: side,
-    });
-  if (side > AVATAR_EDGE) context.resize({ width: AVATAR_EDGE, height: AVATAR_EDGE });
+  context.crop({ originX: x, originY: y, width: size, height: size });
+  if (size > AVATAR_EDGE) context.resize({ width: AVATAR_EDGE, height: AVATAR_EDGE });
   const image = await context.renderAsync();
   return image.saveAsync({ format: SaveFormat.JPEG, compress: SQUARE_QUALITY });
 }
@@ -86,10 +96,13 @@ async function pick(
 }
 
 export function createCamera(registry: PhotoFileRegistry): DeviceCamera {
-  /** The copies of one picked photo: every file registered, the original deleted, and nothing left when it fails. */
+  /**
+   * The copies of one picked photo: every file registered, all but the ones handed over deleted, and nothing left when
+   * it fails or comes to nothing.
+   */
   async function copies(
     asset: ImagePicker.ImagePickerAsset,
-    make: (keep: (uri: string) => void) => Promise<LocalPhoto>,
+    make: (keep: (uri: string) => void) => Promise<LocalPhoto | null>,
   ): Promise<LocalPhoto | null> {
     const wipes = registry.wipes();
     const made: string[] = [];
@@ -105,7 +118,7 @@ export function createCamera(registry: PhotoFileRegistry): DeviceCamera {
         await registry.forget(made);
         return null;
       }
-      await registry.forget([asset.uri]);
+      await registry.forget(made.filter((uri) => uri !== photo?.uri && uri !== photo?.thumbUri));
       return photo;
     } catch (error) {
       await registry.forget(made);
@@ -137,14 +150,22 @@ export function createCamera(registry: PhotoFileRegistry): DeviceCamera {
         return { uri: photo.uri, width: photo.width, height: photo.height, thumbUri: thumb.uri };
       });
     },
-    async takeSquare(source) {
-      const asset = await pick(source, {
-        allowsEditing: true,
-        cameraType: ImagePicker.CameraType.front,
-      });
+    async takeSquare(source, place) {
+      const asset = await pick(source, { cameraType: ImagePicker.CameraType.front });
       if (!asset) return null;
       return copies(asset, async (keep) => {
-        const photo = await squareCopy(asset.uri, asset.width, asset.height);
+        const { uri, width, height } = await jpegCopy(
+          asset.uri,
+          asset.width,
+          asset.height,
+          PLACING_EDGE,
+          PLACING_QUALITY,
+        );
+        keep(uri);
+        await registry.forget([asset.uri]); // placing takes as long as the person likes
+        const square = await place({ uri, width, height });
+        if (!square) return null;
+        const photo = await squareCopy(uri, square);
         keep(photo.uri);
         return { uri: photo.uri, width: photo.width, height: photo.height, thumbUri: null };
       });
