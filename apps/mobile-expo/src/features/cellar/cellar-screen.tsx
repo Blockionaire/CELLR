@@ -23,6 +23,7 @@ import { Loading } from "../../ui/loading";
 import { Eyebrow, Text } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
 import { fonts, MIN_TOUCH, radii, space, spacing, typeScale } from "../../ui/tokens";
+import { Cellar3DPage } from "./cellar-3d";
 import { FilterSheet } from "./filter-sheet";
 import { useAccessToken, useCellarContext, type CellarContext } from "./hooks";
 import {
@@ -73,6 +74,7 @@ function CellarList({ context }: { context: CellarContext }) {
   const tProfile = useTranslations("profile");
   const tFavorite = useTranslations("favorite");
   const tCommon = useTranslations("common");
+  const t3d = useTranslations("mobile.places.rack3d");
   const errorMessage = useErrorText();
   // Read once for every card and row (each heart and press uses it).
   const reduced = useReducedMotion();
@@ -90,7 +92,14 @@ function CellarList({ context }: { context: CellarContext }) {
   const { width: screenWidth, fontScale } = useWindowDimensions();
   // The web's first view, the grid (the list from the largest text sizes on); the list for those who like to see more
   // at once. Kept while the tab lives.
-  const [view, setView] = useState<CellarView>(() => startView(fontScale));
+  // Or the cellar in 3D (cellar-3d.tsx): never the first view, and the list again when its graphics will not start.
+  const [shown, setShown] = useState<CellarView | "3d">(() => startView(fontScale));
+  const [failed3d, setFailed3d] = useState(false);
+  const view: CellarView = shown === "3d" ? "grid" : shown;
+  const choose = (next: CellarView | "3d") => {
+    setFailed3d(false);
+    setShown(next);
+  };
   const { columns, cardWidth, pictureHeight } = gridLayout(screenWidth, fontScale);
   const counts = renderCounts(view, columns);
   const staleAt = staleNoteAt(Boolean(cellar.error), offline, fontScale);
@@ -233,6 +242,34 @@ function CellarList({ context }: { context: CellarContext }) {
     );
   }
 
+  const viewSwitch = (
+    <Segmented
+      label={t("viewLabel")}
+      onChange={choose}
+      options={[
+        { value: "grid", label: t("viewGrid") },
+        { value: "list", label: t("viewList") },
+        { value: "3d", label: t("view3d") },
+      ]}
+      value={shown}
+    />
+  );
+
+  if (shown === "3d")
+    return (
+      <SafeAreaView edges={["top"]} style={styles.screen}>
+        <Cellar3DPage
+          header={header}
+          onFailed={() => {
+            setShown("list");
+            setFailed3d(true);
+          }}
+          refreshControl={refreshControl}
+          viewSwitch={viewSwitch}
+        />
+      </SafeAreaView>
+    );
+
   const active = activeChoices(choice);
   const chipName = (chip: FilterChip): string => {
     if (chip.group === "favorites") return tFilters("favorites");
@@ -309,17 +346,16 @@ function CellarList({ context }: { context: CellarContext }) {
         ListHeaderComponent={
           <View style={styles.listHeader}>
             {staleAt === "header" ? staleNote : null}
-            <View style={styles.viewRow}>
-              <Segmented
-                label={t("viewLabel")}
-                onChange={setView}
-                options={[
-                  { value: "grid", label: t("viewGrid") },
-                  { value: "list", label: t("viewList") },
-                ]}
-                value={view}
-              />
-            </View>
+            <View style={styles.viewRow}>{viewSwitch}</View>
+            {failed3d ? (
+              <View style={styles.viewRow}>
+                <Notice
+                  action={{ label: tCommon("close"), onPress: () => setFailed3d(false) }}
+                  message={t3d("failed")}
+                  tone="info"
+                />
+              </View>
+            ) : null}
 
             {typeFacets.length > 1 ? (
               <ScrollView

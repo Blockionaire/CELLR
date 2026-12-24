@@ -34,6 +34,7 @@ const REVIEWED: Record<string, Reasons> = {
     FileTimestamp: ["0A2A.1", "3B52.1"],
   },
   "expo-font": NONE,
+  "expo-gl": NONE,
   "expo-glass-effect": NONE,
   "expo-haptics": NONE,
   "expo-image": NONE,

@@ -14,6 +14,14 @@
     "map": "Kaart",
     "list": "Lijst"
   },
+  "rack3d": {
+    "voiceOver": "Met VoiceOver leest de weergave Raster of Lijst elke wijn voor, en Plekken elke plek.",
+    "places": "Plekken",
+    "front": "Vooraanzicht",
+    "nonVintage": "Zonder jaartal",
+    "failed": "De 3D-weergave kon op deze iPhone niet starten, daarom zie je de lijst.",
+    "noPlaces": "Voeg onder Plekken een koelkast, rek of kast toe en leg er flessen in; kom dan terug om hem in 3D te zien."
+  },
   "list": {
     "shelf": "Plank {row}",
     "spot": "Plek {col}",
