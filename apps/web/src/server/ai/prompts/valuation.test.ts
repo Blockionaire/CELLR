@@ -28,12 +28,12 @@ function codeOf(path: string, names: string[]): string {
         if (ts.isIdentifier(name)) declared.set(name.text, node);
   }
   const used = new Set<string>();
-  const use = (name: string) => {
+  const include = (name: string) => {
     const node = declared.get(name);
     if (!node || used.has(name)) return;
     used.add(name);
     const walk = (n: ts.Node): void => {
-      if (ts.isIdentifier(n)) use(n.text);
+      if (ts.isIdentifier(n)) include(n.text);
       ts.forEachChild(n, walk);
     };
     walk(node);
@@ -41,7 +41,7 @@ function codeOf(path: string, names: string[]): string {
   for (const name of names) {
     if (!declared.has(name))
       throw new Error(`${path} has no ${name} any more: name what replaced it`);
-    use(name);
+    include(name);
   }
   return [...used]
     .sort()

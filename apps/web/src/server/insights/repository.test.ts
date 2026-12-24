@@ -38,7 +38,6 @@ function database(
       },
       range: async (from: number, to: number) => ({ data: rows.slice(from, to + 1), error: null }),
       limit: async (count: number) => ({ data: rows.slice(0, count), error: null }),
-      range: async (a: number, b: number) => ({ data: rows.slice(a, b + 1), error: null }),
       maybeSingle: async () =>
         errors[table]
           ? { data: null, error: errors[table] }
