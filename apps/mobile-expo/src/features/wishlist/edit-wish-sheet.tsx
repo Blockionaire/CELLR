@@ -46,6 +46,7 @@ export function EditWishSheet({
   return (
     <Sheet
       footer={<Button busy={pending} label={t("common.save")} onPress={() => void submit()} />}
+      locked={pending}
       onClose={onClose}
       open
       subtitle={`${item.producer} · ${item.wineName}`}
