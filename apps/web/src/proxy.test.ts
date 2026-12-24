@@ -116,9 +116,12 @@ describe("proxy: session cookies are written only with a real session write", ()
   it("a renewal writes the whole session, HttpOnly and Secure, the unchanged chunk with this renewal's value", async () => {
     const sent = sessionCookies(session(A, NOW() + 30)); // within auth-js's refresh margin
     expect(sent.length).toBe(2);
+    // one expiry for the answer and for what is expected: the clock can reach the next second in between
+    const renewal = session(A, NOW() + 3600, "refresh-2");
+    auth.refresh = async () => Response.json(renewal);
     const response = await proxy(request(sent));
     expect(refreshes).toBe(1);
-    const renewed = sessionCookies(session(A, NOW() + 3600, "refresh-2"));
+    const renewed = sessionCookies(renewal);
     const written = sessionWrites(response);
     expect(written.map(({ name, value }) => ({ name, value }))).toEqual(
       expect.arrayContaining(renewed),
