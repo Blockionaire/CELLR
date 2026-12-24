@@ -4,6 +4,10 @@ import { detail } from "./fixtures";
 import {
   correctedYear,
   scoreAtX,
+  SentScore,
+  SLIDE_SLANT,
+  SLIDE_START,
+  slideEnd,
   STAR_GAP,
   starAtX,
   starFeel,
@@ -11,6 +15,7 @@ import {
   tapStar,
   tastingFormOf,
   tastingInput,
+  touchKind,
   wineFormOf,
   winePatch,
 } from "./forms";
@@ -53,14 +58,28 @@ describe("How was it?", () => {
     expect(tapStar(8, 4)).toBe(7);
     expect(tapStar(7, 4)).toBe(8);
     expect(tapStar(7, 2)).toBe(4);
+    // never below one star: the first star tapped again stays one star
+    expect(tapStar(2, 1)).toBe(2);
+    expect(tapStar(null, 1)).toBe(2);
   });
 
-  it("VoiceOver steps in half stars, between none and five", () => {
-    expect(stepStars(null, 1)).toBe(1);
-    expect(stepStars(1, -1)).toBeNull();
+  it("VoiceOver's swipes step in half stars, from one star to five", () => {
+    expect(stepStars(null, 1)).toBe(2);
+    expect(stepStars(2, -1)).toBeNull();
     expect(stepStars(null, -1)).toBeNull();
     expect(stepStars(10, 1)).toBe(10);
     expect(stepStars(7, 1)).toBe(8);
+    expect(stepStars(8, -1)).toBe(7);
+    // a rating between two halves goes to the next half: 4.2 up is 4.5, down is 4.0
+    expect(stepStars(8.4, 1)).toBe(9);
+    expect(stepStars(8.4, -1)).toBe(8);
+    // an older half-star rating steps up to one star, down to none
+    expect(stepStars(1, 1)).toBe(2);
+    expect(stepStars(1, -1)).toBeNull();
+    // from none to 4.5 stars in eight swipes, not 36
+    let score: number | null = null;
+    for (let i = 0; i < 8; i++) score = stepStars(score, 1);
+    expect(score).toBe(9);
   });
 
   it("the − and + buttons and VoiceOver step in tenths, from one star to five", () => {
@@ -104,6 +123,36 @@ describe("How was it?", () => {
     expect(starAtX(10, 40)).toBe(1);
     expect(starAtX(46 * 2 + 3, 40)).toBe(3);
     expect(starAtX(1000, 40)).toBe(5);
+  });
+
+  it("a touch is a slide only once it went mostly sideways, a tap when it hardly moved", () => {
+    expect(touchKind(3.4, 1, true)).toBe("tap"); // a rolling thumb
+    expect(touchKind(SLIDE_START - 0.5, 2, true)).toBe("tap");
+    expect(touchKind(4, 2, false)).toBe("open");
+    expect(touchKind(SLIDE_START, 2, false)).toBe("slide");
+    expect(touchKind(-SLIDE_START - 5, 3, false)).toBe("slide");
+    // a diagonal or upward move is the sheet's scroll and sets nothing
+    expect(touchKind(SLIDE_START, SLIDE_SLANT, false)).toBe("scroll");
+    expect(touchKind(2, SLIDE_SLANT, false)).toBe("scroll");
+    expect(touchKind(1, -20, true)).toBe("scroll");
+  });
+
+  it("a slide that something else takes over goes back to what it was", () => {
+    expect(slideEnd(8, 6.4, false)).toBe(6.4);
+    expect(slideEnd(8, 6.4, true)).toBe(8);
+    expect(slideEnd(null, 4, true)).toBeNull();
+  });
+
+  it("an older render does not overwrite the score just sent", () => {
+    const sent = new SentScore(8);
+    expect(sent.send(8)).toBe(false);
+    expect(sent.send(8.2)).toBe(true);
+    expect(sent.send(8.4)).toBe(true);
+    sent.rendered(8.2); // the render of the first move comes in late
+    expect(sent.shown).toBe(8.4);
+    sent.rendered(8.4);
+    sent.rendered(6); // after that a change from outside counts again
+    expect(sent.shown).toBe(6);
   });
 
   it("the phone ticks on each tenth and taps firmly on a whole star", () => {

@@ -1,5 +1,4 @@
 import {
-  formatStars,
   MIN_FAVOURITE_WINES,
   MIN_TREND_WINES,
   offerTasteOnboarding,
@@ -32,6 +31,7 @@ import type { Translate } from "../places/copy";
 import { exampleStars, exampleTitle, heroLine, tastedLine, typeSummary } from "./copy";
 import { TasteGauge } from "./gauge";
 import { PreferencesSheet } from "./preferences-sheet";
+import { scoreNumber } from "../../i18n/stars";
 
 type Tab = "overview" | WineType;
 
@@ -325,7 +325,7 @@ function Favourites({
             <View>
               {f.examples.map((e) => (
                 <Pressable
-                  accessibilityLabel={`${exampleTitle(e)}, ${t("tasting.rated", { stars: formatStars(e.score) })}`}
+                  accessibilityLabel={`${exampleTitle(e)}, ${t("tasting.rated", { stars: scoreNumber(t, e.score) })}`}
                   accessibilityRole={e.available ? "button" : "text"}
                   disabled={!e.available}
                   key={e.vintageId}
@@ -341,7 +341,7 @@ function Favourites({
                     {exampleTitle(e)}
                   </Text>
                   <Text tone="ink2" variant="small">
-                    {exampleStars(e)}
+                    {exampleStars(t, e)}
                   </Text>
                   {e.available ? (
                     <Icon color="ink3" name="chevron.right" size={12} weight="semibold" />

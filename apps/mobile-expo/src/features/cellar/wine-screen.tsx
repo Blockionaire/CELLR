@@ -3,7 +3,6 @@ import {
   formatDay,
   bottlePrice,
   formatMoney,
-  formatStars,
   formatVintage,
   placeLine,
   type BottleActionResult,
@@ -62,6 +61,7 @@ import { TastingSheet } from "./tasting-sheet";
 import { VintageSheet } from "./vintage-sheet";
 import { WorthSection } from "./worth-section";
 import { ReportButton } from "../report/report-button";
+import { useStarsNumber } from "../../i18n/stars";
 
 /**
  * A wine's name in the display face, sized by its length as the web's `nameSize(name, "page")`
@@ -1026,6 +1026,7 @@ function TastingItem({
   const styles = useStyles();
   const locale = useLocale();
   const t = useTranslations("tasting");
+  const number = useStarsNumber();
   const who = tasting.mine ? t("you") : (tasting.userName ?? t("someone"));
   const words = tasting.descriptors.map((d) => t(`descriptors.${d}`));
   return (
@@ -1033,7 +1034,7 @@ function TastingItem({
       <View
         accessibilityLabel={[
           who,
-          tasting.score === null ? null : t("rated", { stars: formatStars(tasting.score) }),
+          tasting.score === null ? null : t("rated", { stars: number.score(tasting.score) }),
           formatDay(tasting.tastedAt, locale),
           words.join(", "),
           tasting.note,

@@ -1,22 +1,35 @@
-import { PHASE_TONE, formatStars, starsOf, type DrinkPhase, type PhaseTone } from "@cellr/domain";
+import { PHASE_TONE, starsOf, type DrinkPhase, type PhaseTone } from "@cellr/domain";
 import * as Haptics from "expo-haptics";
 import { useEffect, useState } from "react";
+import { Animated, Pressable, View, type AccessibilityActionEvent } from "react-native";
 import {
-  Animated,
-  PanResponder,
-  Pressable,
-  View,
-  type AccessibilityActionEvent,
-} from "react-native";
+  GestureDetector,
+  useExclusiveGestures,
+  usePanGesture,
+  useTapGesture,
+} from "react-native-gesture-handler";
 import { useTranslations } from "use-intl";
+import { useStarsNumber } from "../../i18n/stars";
 import { Button } from "../../ui/button";
 import { Icon } from "../../ui/icon";
 import { useReducedMotion } from "../../ui/motion";
+import { useSheetHold } from "../../ui/sheet";
 import { Text } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
 import { MIN_TOUCH, radii, space, type Palette } from "../../ui/tokens";
 import { errorText, type ErrorText } from "./errors";
-import { scoreAtX, STAR_GAP, starAtX, starFeel, stepStars, tapStar } from "./forms";
+import {
+  scoreAtX,
+  SentScore,
+  SLIDE_SLANT,
+  SLIDE_START,
+  slideEnd,
+  STAR_GAP,
+  starAtX,
+  starFeel,
+  stepStars,
+  tapStar,
+} from "./forms";
 
 /**
  * The small pieces only the cellar's screens use: the drinking phase, stars and facts. Sheets, chips, notices,
@@ -107,7 +120,8 @@ function StarGlyph({ fill, size }: { fill: number; size: number }) {
 
 /**
  * Stars for a score (1..10, stars × 2), each filled to the tenth of a star, as the web's `Stars`. Decorative: the
- * label beside it says the number. `withNumber` writes the number after them ("4.2") where nothing else does.
+ * label beside it says the number. `withNumber` writes the number after them ("4.2", Dutch "4,2") where nothing else
+ * does.
  */
 export function Stars({
   score,
@@ -119,6 +133,7 @@ export function Stars({
   withNumber?: boolean;
 }) {
   const styles = useStyles();
+  const number = useStarsNumber();
   const stars = starsOf(score);
   return (
     <View
@@ -133,17 +148,18 @@ export function Stars({
       </View>
       {withNumber ? (
         <Text style={styles.figures} variant="caption" weight="medium">
-          {formatStars(score)}
+          {number.score(score)}
         </Text>
       ) : null}
     </View>
   );
 }
 
-/** The slider's stars, in points, and the reach of the number that follows the finger. */
+/** The slider's stars, in points, the narrowest the number above them is, and the room the − and + take. */
 const STAR = 40;
 const ROW = STAR * 5 + STAR_GAP * 4;
 const NUMBER = 72;
+const NUDGES = MIN_TOUCH * 2 + space.sm;
 
 /** Haptics are a nicety: a phone without them (or the simulator) says nothing and nothing fails. */
 function feel(kind: "none" | "tick" | "whole") {
@@ -152,39 +168,90 @@ function feel(kind: "none" | "tick" | "whole") {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
 }
 
+const nothing = () => undefined;
+
 /**
- * The slider behind `StarsInput`: the touch, the haptics and the two springs. `shown` is the score as last sent
- * out, not as last rendered, so a quick second move sees the first one.
+ * The slider behind `StarsInput`: what a tap, a slide and a nudge do, the haptics and the two springs. The score it
+ * works from is the last one sent, not the last one drawn (`SentScore`), so a quick second move sees the first.
+ * Positions are taken on the still row around the stars, never on the stars that spring, so a spring does not
+ * move where a finger lands.
  */
 class StarSlider {
   readonly follow = new Animated.Value(0);
   readonly pop = new Animated.Value(1);
-  private shown: number | null;
-  private onChange: (score: number | null) => void = () => undefined;
+  private readonly score: SentScore;
+  private onChange: (score: number | null) => void = nothing;
+  private hold: (held: boolean) => void = nothing;
   private reduced = false;
-  private touch = { left: 0, x: 0, moved: false, from: null as number | null };
+  private reach = ROW - NUMBER;
+  private numberWidth = NUMBER;
+  private before: number | null = null;
 
   constructor(score: number | null) {
-    this.shown = score;
+    this.score = new SentScore(score);
   }
 
-  update(score: number | null, onChange: (score: number | null) => void, reduced: boolean) {
-    this.shown = score;
+  update(
+    score: number | null,
+    onChange: (score: number | null) => void,
+    reduced: boolean,
+    hold: (held: boolean) => void,
+  ) {
+    this.score.rendered(score);
     this.onChange = onChange;
     this.reduced = reduced;
+    this.hold = hold;
   }
 
-  emit(next: number | null) {
-    const before = this.shown;
-    if (next === before) return;
-    this.shown = next;
-    feel(starFeel(before, next));
+  /**
+   * How far the number may follow the finger: to the end of the stars, and never under the − and + (at large text
+   * sizes they go to a line of their own, and the number has the whole width).
+   */
+  measure(rowWidth: number, numberWidth: number) {
+    const besideNudges = numberWidth + NUDGES + space.md <= rowWidth;
+    const room = rowWidth - numberWidth - (besideNudges ? NUDGES + space.md : 0);
+    this.numberWidth = numberWidth;
+    this.reach = Math.max(0, Math.min(ROW - numberWidth, room));
+  }
+
+  /** `quiet`: no haptics, for VoiceOver, which says the new value itself. */
+  emit(next: number | null, quiet = false) {
+    const before = this.score.shown;
+    if (!this.score.send(next)) return;
+    if (!quiet) feel(starFeel(before, next));
     this.onChange(next);
   }
 
-  nudge(direction: 1 | -1) {
-    this.emit(stepStars(this.shown, direction, "tenth"));
+  nudge(direction: 1 | -1, by: "half" | "tenth" = "tenth", quiet = false) {
+    this.emit(stepStars(this.score.shown, direction, by), quiet);
+    this.settle(!quiet);
+  }
+
+  tap(x: number) {
+    this.emit(tapStar(this.score.shown, starAtX(x, STAR)));
     this.settle(true);
+  }
+
+  slideStart(x: number) {
+    this.before = this.score.shown;
+    this.hold(true);
+    this.move(x);
+  }
+
+  slideMove(x: number) {
+    this.move(x);
+  }
+
+  /** The finger let go (`canceled` false) or something else took the touch: back to what it was, as on the web. */
+  slideEnd(x: number, canceled: boolean) {
+    if (!canceled) this.move(x);
+    this.emit(slideEnd(this.before, this.score.shown, canceled), canceled);
+    this.settle(!canceled);
+  }
+
+  /** Every touch ends here, a slide or not: the sheet may scroll and close again. */
+  release() {
+    this.hold(false);
   }
 
   private settle(spring: boolean) {
@@ -204,84 +271,103 @@ class StarSlider {
   }
 
   private move(x: number) {
-    if (!this.reduced) this.follow.setValue(Math.max(0, Math.min(ROW - NUMBER, x - NUMBER / 2)));
+    if (!this.reduced)
+      this.follow.setValue(Math.max(0, Math.min(this.reach, x - this.numberWidth / 2)));
     this.emit(scoreAtX(x, STAR));
   }
-
-  readonly responder = PanResponder.create({
-    onStartShouldSetPanResponder: () => true,
-    onMoveShouldSetPanResponder: () => true,
-    // Once the finger slides sideways the stars keep it: the sheet must not scroll or close under it.
-    onPanResponderTerminationRequest: () => !this.touch.moved,
-    onShouldBlockNativeResponder: () => true,
-    onPanResponderGrant: (event) => {
-      // The stars inside take no touches, so the location is always within the row.
-      this.touch = {
-        left: event.nativeEvent.pageX - event.nativeEvent.locationX,
-        x: event.nativeEvent.locationX,
-        moved: false,
-        from: this.shown,
-      };
-    },
-    onPanResponderMove: (_event, state) => {
-      if (!this.touch.moved && Math.abs(state.dx) < 4) return;
-      this.touch.moved = true;
-      this.move(state.moveX - this.touch.left);
-    },
-    onPanResponderRelease: (_event, state) => {
-      if (this.touch.moved) this.move(state.moveX - this.touch.left);
-      else this.emit(tapStar(this.touch.from, starAtX(this.touch.x, STAR)));
-      this.settle(true);
-    },
-    onPanResponderTerminate: () => {
-      // Something else took the touch (a scroll): back to what it was, as on the web.
-      if (this.touch.moved) this.emit(this.touch.from);
-      this.settle(false);
-    },
-  });
 }
 
 /**
- * Setting stars to a tenth, as the web's StarsInput (apps/web/src/ui/stars.tsx), made for a thumb: slide across the
- * stars and they fill as you go, with the number above them following the finger and a light tick on every tenth
- * (a firmer one on a whole star); let go and the stars settle with a small spring. A tap gives that many whole stars
- * (tap the full star again for half a star less); − and + move a tenth. For VoiceOver it is one adjustable element
- * that goes up and down in tenths. Under Reduce Motion nothing springs and the number stays in its place.
+ * Setting stars to a tenth, as the web's StarsInput (apps/web/src/ui/stars.tsx), made for a thumb: slide sideways
+ * across the stars and they fill as you go, with the number above them following the finger and a light tick on
+ * every tenth (a firmer one on a whole star); let go and the stars settle with a small spring. A touch becomes a
+ * slide only after SLIDE_START points mostly sideways (forms.ts, `touchKind`); one that goes up or down first is the
+ * sheet's scroll and sets nothing, and while a slide lasts the sheet neither scrolls nor closes (`useSheetHold`). A
+ * tap gives that many whole stars (tap the full star again for half a star less, never below one star); − and +
+ * move a tenth. For VoiceOver it is one adjustable element: a swipe up or down moves half a star, its actions "a
+ * tenth more" and "a tenth less" a tenth, and a double tap changes nothing. Under Reduce Motion nothing springs and
+ * the number stays in its place. `disabled` while the rating is being saved.
  */
 export function StarsInput({
   score,
   onChange,
+  disabled = false,
 }: {
   score: number | null;
   onChange: (score: number | null) => void;
+  disabled?: boolean;
 }) {
   const styles = useStyles();
   const t = useTranslations("tasting");
   const tCellar = useTranslations("mobile.cellar");
+  const number = useStarsNumber();
   const reduced = useReducedMotion();
+  const hold = useSheetHold();
   const stars = score === null ? null : starsOf(score);
-  const value = score === null ? tCellar("noStars") : t("rated", { stars: formatStars(score) });
+  const value = score === null ? tCellar("noStars") : t("rated", { stars: number.score(score) });
 
   // The slider is made once and lives as long as the control; it gets the newest props after each render.
   const [slider] = useState(() => new StarSlider(score));
   useEffect(() => {
-    slider.update(score, onChange, reduced);
-  }, [slider, score, onChange, reduced]);
+    slider.update(score, onChange, reduced, hold);
+  }, [slider, score, onChange, reduced, hold]);
+  const [widths, setWidths] = useState({ row: 0, number: NUMBER });
+  useEffect(() => {
+    if (widths.row > 0) slider.measure(widths.row, widths.number);
+  }, [slider, widths]);
+  // A touch that ends in the middle of a slide still lets the sheet go.
+  useEffect(() => () => hold(false), [hold]);
+
+  const slide = usePanGesture({
+    runOnJS: true,
+    enabled: !disabled,
+    activeOffsetX: [-SLIDE_START, SLIDE_START],
+    failOffsetY: [-SLIDE_SLANT, SLIDE_SLANT],
+    onActivate: (event) => slider.slideStart(event.x),
+    onUpdate: (event) => slider.slideMove(event.x),
+    onDeactivate: (event) => slider.slideEnd(event.x, event.canceled),
+    onFinalize: () => slider.release(),
+  });
+  const tap = useTapGesture({
+    runOnJS: true,
+    enabled: !disabled,
+    maxDistance: SLIDE_START,
+    onActivate: (event) => slider.tap(event.x),
+  });
+  const touch = useExclusiveGestures(slide, tap);
+
   const onAction = (event: AccessibilityActionEvent) => {
-    if (event.nativeEvent.actionName === "increment") slider.nudge(1);
-    if (event.nativeEvent.actionName === "decrement") slider.nudge(-1);
+    if (disabled) return;
+    const name = event.nativeEvent.actionName;
+    if (name === "increment") slider.nudge(1, "half", true);
+    if (name === "decrement") slider.nudge(-1, "half", true);
+    if (name === "tenthMore") slider.nudge(1, "tenth", true);
+    if (name === "tenthLess") slider.nudge(-1, "tenth", true);
+    // "activate" (a double tap) is taken here so that it never lands on a star as a tap would.
   };
+  const off = (direction: 1 | -1) =>
+    disabled || (direction < 0 ? score === null : score !== null && score >= 10);
 
   return (
     <View style={styles.group}>
-      <View style={styles.between}>
+      <View
+        onLayout={(e) => {
+          const row = e.nativeEvent.layout.width;
+          setWidths((w) => (w.row === row ? w : { ...w, row }));
+        }}
+        style={styles.between}
+      >
         <Animated.View
           accessibilityElementsHidden
           importantForAccessibility="no-hide-descendants"
+          onLayout={(e) => {
+            const width = Math.max(NUMBER, e.nativeEvent.layout.width);
+            setWidths((w) => (w.number === width ? w : { ...w, number: width }));
+          }}
           style={[styles.number, { transform: [{ translateX: slider.follow }] }]}
         >
           <Text style={styles.figures} tone={stars === null ? "ink3" : "ink"} variant="display">
-            {stars === null ? "–" : stars.toFixed(1)}
+            {stars === null ? "–" : number.stars(stars)}
           </Text>
           <Text tone="ink3" variant="small">
             / 5
@@ -294,15 +380,13 @@ export function StarsInput({
         >
           {([-1, 1] as const).map((direction) => (
             <Pressable
-              disabled={direction < 0 ? score === null : score !== null && score >= 10}
+              disabled={off(direction)}
               key={direction}
               onPress={() => slider.nudge(direction)}
               style={({ pressed }) => [
                 styles.nudge,
                 pressed ? styles.nudgePressed : null,
-                (direction < 0 ? score === null : score !== null && score >= 10)
-                  ? styles.nudgeOff
-                  : null,
+                off(direction) ? styles.nudgeOff : null,
               ]}
             >
               <Icon
@@ -315,26 +399,42 @@ export function StarsInput({
           ))}
         </View>
       </View>
-      <Animated.View
-        accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
-        accessibilityHint={tCellar("starsHint")}
-        accessibilityLabel={t("ratingLabel")}
-        accessibilityRole="adjustable"
-        accessibilityValue={{ text: value }}
-        accessible
-        onAccessibilityAction={onAction}
-        style={[styles.slider, { transform: [{ scale: slider.pop }] }]}
-        {...slider.responder.panHandlers}
-      >
-        <View pointerEvents="none" style={styles.sliderStars}>
-          {[0, 1, 2, 3, 4].map((i) => (
-            <StarGlyph fill={(stars ?? 0) - i} key={i} size={STAR} />
-          ))}
+      <GestureDetector gesture={touch}>
+        <View
+          accessibilityActions={[
+            { name: "increment" },
+            { name: "decrement" },
+            { name: "activate" },
+            { name: "tenthMore", label: tCellar("tenthMore") },
+            { name: "tenthLess", label: tCellar("tenthLess") },
+          ]}
+          accessibilityHint={tCellar("starsHint")}
+          accessibilityLabel={t("ratingLabel")}
+          accessibilityRole="adjustable"
+          accessibilityState={{ disabled }}
+          accessibilityValue={{ text: value }}
+          accessible
+          onAccessibilityAction={onAction}
+          style={[styles.slider, disabled ? styles.nudgeOff : null]}
+        >
+          <Animated.View
+            pointerEvents="none"
+            style={[styles.sliderStars, { transform: [{ scale: slider.pop }] }]}
+          >
+            {[0, 1, 2, 3, 4].map((i) => (
+              <StarGlyph fill={(stars ?? 0) - i} key={i} size={STAR} />
+            ))}
+          </Animated.View>
         </View>
-      </Animated.View>
+      </GestureDetector>
       {score !== null ? (
         <View style={styles.clear}>
-          <Button kind="quiet" label={tCellar("noStars")} onPress={() => slider.emit(null)} />
+          <Button
+            disabled={disabled}
+            kind="quiet"
+            label={tCellar("noStars")}
+            onPress={() => slider.emit(null)}
+          />
         </View>
       ) : null}
     </View>
@@ -395,6 +495,7 @@ const useStyles = makeStyles(({ colors }) => ({
   clear: { alignItems: "flex-start" },
   between: {
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "center",
     justifyContent: "space-between",
     gap: space.md,

@@ -52,6 +52,7 @@ import {
   wholeMoney,
   type MoneyWords,
 } from "./copy";
+import { starsNumber } from "../../i18n/stars";
 
 /**
  * INSIGHTS, the cellar in numbers, as the web's page (apps/web/src/features/stats/insights-screen.tsx): what is in
@@ -285,7 +286,7 @@ function Numbers({
                 </View>
                 <View style={styles.stars}>
                   <Text variant="small" weight="semibold">
-                    {r.stars.toFixed(1)}
+                    {starsNumber(t, r.stars)}
                   </Text>
                   <Stars score={r.stars * 2} size={14} />
                 </View>

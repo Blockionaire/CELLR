@@ -1,7 +1,6 @@
 import {
   filterJournal,
   formatDay,
-  formatStars,
   formatVintage,
   journalTypes,
   keptJournalType,
@@ -44,6 +43,7 @@ import { ReadScreen } from "../mine/read-screen";
 import { errorText, type Translate } from "../places/copy";
 import { starsSpoken, tastingOf, wineTitle } from "./copy";
 import { RatingInsightsCard } from "./insights-card";
+import { scoreNumber } from "../../i18n/stars";
 
 /** How many entries are drawn at first; more on request, as on the web (the journal itself is bounded too). */
 const PAGE = 30;
@@ -331,7 +331,7 @@ function Summary({
                 </Text>
               </View>
               <Text variant="small" weight="medium">
-                {formatStars(entry.score!)} ★
+                {scoreNumber(t, entry.score!)} ★
               </Text>
             </Pressable>
           ))}
@@ -430,7 +430,7 @@ function JournalCard({
               <>
                 <Stars score={e.score} size={14} />
                 <Text variant="caption" weight="medium">
-                  {formatStars(e.score)}
+                  {scoreNumber(t, e.score)}
                 </Text>
               </>
             )}

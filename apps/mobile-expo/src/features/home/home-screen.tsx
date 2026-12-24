@@ -1,7 +1,6 @@
 import type { PictureToken } from "../cellar/image-source";
 import {
   PHASE_TONE,
-  formatStars,
   formatVintage,
   reminderWhen,
   type CellarItem,
@@ -48,6 +47,7 @@ import {
 } from "./copy";
 import { useHome, useHomeScope, useNow, useReminders, type HomeScope } from "./hooks";
 import { homeModel, type HomeModel } from "./model";
+import { scoreNumber } from "../../i18n/stars";
 
 /**
  * HOME (WP7), dressed as the web's Home on a phone (apps/web/src/features/home/home-screen.tsx): the day and the
@@ -691,7 +691,7 @@ function OpenedRow({
 }) {
   const styles = useStyles();
   const stars =
-    entry.myScore === null ? null : t("home.ratedStars", { stars: formatStars(entry.myScore) });
+    entry.myScore === null ? null : t("home.ratedStars", { stars: scoreNumber(t, entry.myScore) });
   const rate = entry.myScore === null && !entry.rated ? t("home.rateIt") : null;
   return (
     <Pressable
