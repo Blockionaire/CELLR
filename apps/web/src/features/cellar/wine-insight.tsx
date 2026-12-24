@@ -7,6 +7,7 @@ import {
   currentValueCents,
   currentValueCurrency,
   ERROR_MESSAGES,
+  formatRoughMoney,
   knownMessage,
   myValueText,
   parseMoneyToCents,
@@ -382,8 +383,9 @@ export function WorthSection({
         return;
       // Only the server's own "no price" is that; a failure or a deleted wine says what it is.
       const noPrice = e instanceof ApiError && knownMessage(e.serverMessage) === "noPrice";
-      // Kept with its day, which the page then shows; before that database step it is said here.
-      if (noPrice && (await refetch()).data?.priceMiss) return;
+      // Kept with its day, which the page then shows; when it could not be kept it is said here.
+      const kept = noPrice ? (await refetch()).data : null;
+      if (kept?.priceMiss && kept.nextValuationAt) return;
       setLookupError(noPrice ? t("valueNotFound") : message(e));
     }
   }
@@ -603,15 +605,17 @@ function PriceSources({ sources, testId }: { sources: ValuationSource[]; testId?
 function Missed({ miss, testId }: { miss: PriceMiss; testId: string }) {
   const t = useTranslations("insights");
   const day = useDay();
+  const locale = useLocale();
   const other = miss.otherVintages;
-  const money = useMoney(other?.currency ?? null);
   return (
     <div role="status" data-testid={testId} className="mt-2 flex flex-col gap-2">
       <p className="text-body text-ink-2">{t("valueMissed", { day: day(miss.lookedUpAt) })}</p>
       {other && (
         <div>
           <p className="text-small text-ink">
-            {t("valueOtherVintages", { price: money(other.cents) })}
+            {t("valueOtherVintages", {
+              price: formatRoughMoney(other.cents, other.currency, locale),
+            })}
           </p>
           <p className="text-caption text-ink-2">
             {t("valueOtherVintagesNote", { years: yearsText(other) })}

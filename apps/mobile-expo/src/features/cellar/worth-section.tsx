@@ -3,6 +3,7 @@ import {
   currentValueCurrency,
   formatDay,
   formatMoney,
+  formatRoughMoney,
   myValueText,
   parseMoneyToCents,
   valueBasisOf,
@@ -30,7 +31,8 @@ import { useErrorText } from "./parts";
 /**
  * WHAT A BOTTLE IS WORTH NOW, as the web's page: the household's own number if it gave one, else the latest value
  * looked up on the web with the pages it came from, and how it moved. Looked up only for a tap, and at most once a
- * month, and two weeks after a lookup that found no price (the server's rule: `nextValuationAt`). One's own value needs no AI and no consent.
+ * month, and two weeks after a lookup that found no price (the server's rule: `nextValuationAt`). One's own value needs
+ * no AI and no consent.
  */
 export function WorthSection({
   context,
@@ -190,7 +192,9 @@ function Missed({ miss }: { miss: PriceMiss }) {
       {other ? (
         <>
           <Text variant="small">
-            {t("valueOtherVintages", { price: formatMoney(other.cents, other.currency, locale) })}
+            {t("valueOtherVintages", {
+              price: formatRoughMoney(other.cents, other.currency, locale),
+            })}
           </Text>
           <Text tone="ink2" variant="caption">
             {t("valueOtherVintagesNote", { years: yearsText(other) })}

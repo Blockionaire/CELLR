@@ -27,6 +27,7 @@ import {
   type Valuation,
   type VintageInsightView,
 } from "./insights";
+import { formatRoughMoney } from "./format";
 
 const raw: RawInsight = {
   summary: "A  ripe\nBordeaux.",
@@ -456,7 +457,9 @@ describe("what a bottle is worth, with sources", () => {
     expect(nextValuationAt("2026-10-01T12:00:00Z", now)).toBe("2026-10-31T12:00:00.000Z");
     expect(nextValuationAt("2026-09-01T12:00:00Z", now)).toBeNull();
   });
-  it("names the years of other vintages", () => {
+  it("names the years of other vintages, and their price in whole units", () => {
+    expect(formatRoughMoney(1_849, "EUR", "en")).toBe("€18");
+    expect(formatRoughMoney(1_849, "?", "en")).toBe("18");
     expect(yearsText({ fromYear: 2018, toYear: 2020 })).toBe("2018–2020");
     expect(yearsText({ fromYear: 2019, toYear: 2019 })).toBe("2019");
   });

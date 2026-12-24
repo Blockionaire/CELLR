@@ -269,7 +269,7 @@ export function createInsightAsk(options: {
     // day, and the page then shows that; when it is not kept (or cannot be read) the notice says it.
     if (askProblem(kind, error) === "noPrice") {
       const view = await fetchInsight(api, vintageId).catch(() => null);
-      if (view?.priceMiss) return finish(view);
+      if (view?.priceMiss && view.nextValuationAt) return finish(view);
       if (!mine()) return away(error);
       unclear = null;
       write.reset();

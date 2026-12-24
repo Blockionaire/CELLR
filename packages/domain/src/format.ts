@@ -15,6 +15,19 @@ export function formatMoney(cents: number, currency: string | null, locale: stri
   }
 }
 
+/** "€18": a rough amount, in whole units, for words like "about". */
+export function formatRoughMoney(cents: number, currency: string, locale: string): string {
+  try {
+    return new Intl.NumberFormat(locale, {
+      style: "currency",
+      currency,
+      maximumFractionDigits: 0,
+    }).format(cents / 100);
+  } catch {
+    return String(Math.round(cents / 100));
+  }
+}
+
 /**
  * "12 Oct 2026" from a calendar day ("2026-10-12") or a timestamp, without shifting across time zones: the day is
  * read in UTC. Throws a RangeError for a string that is not a date, as `Intl.DateTimeFormat` does.
