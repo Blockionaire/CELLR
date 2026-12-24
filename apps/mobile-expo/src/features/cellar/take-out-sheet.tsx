@@ -15,7 +15,7 @@ import { BottlePicker } from "./bottle-picker";
 import { knownOf } from "./errors";
 import { useWrite, type Write } from "./hooks";
 import { useErrorText } from "./parts";
-import { bottleToTakeOut, heldTakeOut, type OutReason, type Taken } from "./take-out";
+import { bottleToTakeOut, failureShown, heldTakeOut, type OutReason, type Taken } from "./take-out";
 
 /** A bottle that was taken out (or had left already), as the sheet shows it afterwards. */
 export interface TakenOut {
@@ -64,13 +64,7 @@ export function useTakeOut(): TakeOut {
     setTried,
     setDone,
     start(bottles, undo) {
-      const held = heldTakeOut({
-        done,
-        undo,
-        write: write.state,
-        tried: tried?.bottle.id ?? null,
-        bottles,
-      });
+      const held = heldTakeOut({ done, undo, write: write.state, bottles });
       if (held === "result") return;
       setDone(null);
       if (held === "try") return;
@@ -228,7 +222,8 @@ export function useTakeOutView({
           />
         </ChipGroup>
         <Text tone="ink2">{tCellar(gift ? "out.giftBody" : "out.removeBody")}</Text>
-        {state.status === "failed" ? (
+        {state.status === "failed" &&
+        failureShown(state, out.tried?.bottle.id ?? null, chosen, selected?.id ?? null) ? (
           <Notice
             message={errorMessage(state.error)}
             note={state.uncertain ? tCellar("out.uncertain") : null}

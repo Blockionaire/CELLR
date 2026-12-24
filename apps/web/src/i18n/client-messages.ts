@@ -85,6 +85,7 @@ export const SHARED_MESSAGES: readonly string[] = [
   "rack",
   "racks.cellSwap",
   "ratingsPanel",
+  "report",
   "sources",
   "storageKinds",
   "tasting",

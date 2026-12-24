@@ -30,6 +30,11 @@ interface SheetProps {
    * it the sheet is drawn exactly as before.
    */
   footer?: ReactNode;
+  /**
+   * While something is being sent whose outcome the person must see: the close button, Escape, a tap beside the sheet
+   * and dragging it down do nothing. Only for as long as that takes.
+   */
+  locked?: boolean;
 }
 
 const prefersReducedMotion = () =>
@@ -50,6 +55,7 @@ export function Sheet({
   closeLabel,
   bare = false,
   footer,
+  locked = false,
 }: SheetProps) {
   const tc = useTranslations("common");
   const dialog = useRef<HTMLDialogElement>(null);
@@ -81,10 +87,10 @@ export function Sheet({
   }, [open]);
 
   const requestClose = useCallback(() => {
-    if (closing) return;
+    if (closing || locked) return;
     setClosing(true);
     window.setTimeout(onClose, prefersReducedMotion() ? 0 : 160);
-  }, [closing, onClose]);
+  }, [closing, locked, onClose]);
 
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
     drag.current = { startY: e.clientY, startT: e.timeStamp };
@@ -101,7 +107,7 @@ export function Sheet({
     if (!d) return;
     const distance = e.clientY - d.startY;
     const velocity = distance / Math.max(1, e.timeStamp - d.startT);
-    if (distance > 120 || velocity > 0.6) requestClose();
+    if (!locked && (distance > 120 || velocity > 0.6)) requestClose();
     else setDragY(0);
   };
 
@@ -116,7 +122,10 @@ export function Sheet({
         requestClose();
       }}
       onClose={() => {
-        if (open) onClose();
+        if (!open) return;
+        // a browser may close a dialog on a second Escape without asking first
+        if (locked) dialog.current?.showModal();
+        else onClose();
       }}
       onClick={(e) => {
         if (e.target === dialog.current) requestClose();
@@ -174,9 +183,10 @@ export function Sheet({
           <button
             type="button"
             onClick={requestClose}
+            disabled={locked}
             aria-label={closeLabel ?? tc("close")}
             className={cn(
-              "-mr-2 grid size-11 shrink-0 place-items-center rounded-full text-ink-2 transition-colors duration-150 hover:bg-raised hover:text-ink",
+              "-mr-2 grid size-11 shrink-0 place-items-center rounded-full text-ink-2 transition-colors duration-150 hover:bg-raised hover:text-ink disabled:pointer-events-none disabled:opacity-45",
               bare && "pointer-events-auto ml-auto",
             )}
           >

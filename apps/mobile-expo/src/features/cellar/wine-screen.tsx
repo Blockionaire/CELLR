@@ -54,6 +54,7 @@ import { PairsSection, TasteSection, WineProfile } from "./profile-section";
 import { PurchaseSheet } from "./purchase-sheet";
 import { RatingsSection } from "./ratings-section";
 import { SourcesSection } from "./sources-section";
+import { heldTakeOut } from "./take-out";
 import { useTakeOut, useTakenText, type TakenOut } from "./take-out-sheet";
 import { TastingSheet } from "./tasting-sheet";
 import { VintageSheet } from "./vintage-sheet";
@@ -286,6 +287,14 @@ function Loaded({
   const takeOut = useTakeOut();
   const takenText = useTakenText();
   const merging = useMerging(context, detail);
+  /** Taking the last one out can still be open, or have its Undo: the sheet stays within reach without a bottle left. */
+  const takeOutHeld =
+    heldTakeOut({
+      done: takeOut.done,
+      undo: undo.state,
+      write: takeOut.write.state,
+      bottles: detail.bottles,
+    }) !== null;
   const showOpen = () => {
     openWrite.reset();
     takeOut.start(detail.bottles, undo.state);
@@ -578,6 +587,9 @@ function Loaded({
                 {t("noneLeft")}
               </Text>
               <Text tone="ink2">{t("noneLeftBody")}</Text>
+              {takeOutHeld ? (
+                <Button kind="secondary" label={tCellar("out.title")} onPress={showOpen} />
+              ) : null}
             </View>
           )}
           {/* Side by side, until large type would squeeze them: then one under the other. */}
@@ -1110,7 +1122,7 @@ const useStyles = makeStyles(({ colors }) => ({
   row: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
   stacked: { flexDirection: "column" },
   fill: { flex: 1 },
-  noneLeft: { gap: space.xxs },
+  noneLeft: { gap: space.sm },
   group: { gap: space.sm },
   groupHead: {
     flexDirection: "row",

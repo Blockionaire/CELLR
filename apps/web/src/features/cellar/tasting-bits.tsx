@@ -1,6 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import type { ReactNode } from "react";
 import { formatStars, type RatingSummary, type TastingView } from "@cellr/domain";
 import { cn } from "@/ui/cn";
 import { StarIcon } from "@/ui/icons";
@@ -11,10 +12,13 @@ import { useDay } from "./bottle-bits";
 export function TastingItem({
   tasting,
   onEdit,
+  children,
 }: {
   tasting: TastingView;
   /** Only given for the signed-in person's own. */
   onEdit?: (() => void) | undefined;
+  /** What can be done about someone else's (report it), under their words. */
+  children?: ReactNode;
 }) {
   const t = useTranslations("tasting");
   const day = useDay();
@@ -58,6 +62,7 @@ export function TastingItem({
         </ul>
       )}
       {tasting.note && <p className="text-body text-ink">{tasting.note}</p>}
+      {children}
     </article>
   );
 }
