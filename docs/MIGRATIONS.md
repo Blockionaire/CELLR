@@ -731,11 +731,19 @@ does, its read-only checks, the checks after the deployment, rolling back.
    `20270104000085`, `20270105000086`, `20270106000087`. Then `db push --linked --skip-vault`, `migration list` again,
    `pnpm db:types:check`, and the read-only checks of §2f, §2g and §2h. Until this is done, previews of the release
    branch (they run on staging) refuse account deletion and paid profiles and values.
-3. **Production: the same, before the merge,** with the owner's go. A merge deploys production, and the new server
+3. **Production: the same, minutes before the merge, not hours,** with the owner's go and the release pull request ready
+   to merge (checks green, no conflict). The server that is live until then still deletes an account its old way: from
+   a list of households it read first, so someone who joins in between can lose the household they just joined. That is
+   so today and none of the three changes it; a short step 3 to step 4 keeps it from lasting longer than it has to. A merge deploys production, and the new server
    refuses every account deletion without 0085 and pays for no profile or value without 0087. The server that is live
    keeps working against all three.
-4. **Merge the release pull request,** soon after step 3, with the owner's go. Then the checks after the deployment of
+4. **Merge the release pull request,** right after step 3, with the owner's go. Then the checks after the deployment of
    §2f, §2g and §2h, the ones that write on staging only.
+5. **Once the new server is live and the old one's last requests have ended** (a few minutes), read-only on production:
+   `select count(*) from private.storage_deletions where user_id is null;`. It must be 0. An old request that finished
+   deleting a sign-in while the new server was working on the same account can leave files listed that no later request
+   takes. **Not 0:** nothing is lost and nothing is shown to anyone, but the files are still in storage: remove them by
+   hand with the owner's go, or in a later release.
 
 **If one of the three stops.** Each file is applied in a transaction of its own with its history row, so the ones before
 it stay and it and the ones after it are not there. Nothing breaks in between: the live server works against any of

@@ -930,7 +930,7 @@
   },
   "merge": {
     "title": "Samenvoegen met een andere wijn",
-    "body": "Kies de wijn die dit echt is. Elke fles van deze wijn, van alle jaargangen, wat je erover zei, en de wens en sterren gaan daarheen.",
+    "body": "Kies de wijn die dit echt is. Elke fles van deze wijn, van alle jaargangen, wat je erover zei, en de wens en sterren gaan daarheen. Staat die wijn al voor hetzelfde jaar op dezelfde verlanglijst, dan blijft die wens staan en verdwijnt deze, met de notitie.",
     "searchLabel": "Zoek de juiste wijn",
     "searchPlaceholder": "Producent of naam van de wijn",
     "candidates": "Wijnen om mee samen te voegen",
