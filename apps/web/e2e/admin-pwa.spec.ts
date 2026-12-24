@@ -158,9 +158,14 @@ test.describe("the CELLR and CELLR Admin web apps", () => {
     expect(app).toMatchObject({ manifest: "/manifest.webmanifest", errors: [] });
     expect(app.manifestErrors).toEqual([]);
     expect(app.app).toEqual(CELLR_APP);
-    // signed out, / is still the app's front door (sign-in), never the admin
+    // signed out, / is still CELLR's own front door (the welcome page, with the way to sign in), never the admin
     await page.goto("/");
-    await expect(page).toHaveURL(/\/sign-in/);
+    await expect(page).toHaveURL((url) => url.pathname === "/");
+    await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
+    expect(await head(page)).toMatchObject({
+      manifests: ["/manifest.webmanifest"],
+      appleTitle: "CELLR",
+    });
     await context.close();
   });
 

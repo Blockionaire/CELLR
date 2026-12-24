@@ -5,6 +5,8 @@ import {
   isAdminPath,
   refuseAdmin,
   safeNextPath,
+  showsWelcome,
+  WELCOME_PATH,
 } from "./routes";
 
 describe("classifyPath", () => {
@@ -29,6 +31,19 @@ describe("classifyPath", () => {
     expect(classifyPath("/offline")).toBe("protected");
     expect(classifyPath("/privacy-settings")).toBe("protected");
     expect(classifyPath("/supported")).toBe("protected");
+  });
+});
+
+describe("the welcome page", () => {
+  it("is what a signed-out visitor sees at /, and nobody else and nowhere else", () => {
+    expect(showsWelcome("/", "GET", false)).toBe(true);
+    expect(showsWelcome("/", "HEAD", false)).toBe(true);
+    expect(showsWelcome("/", "GET", true)).toBe(false);
+    expect(showsWelcome("/", "POST", false)).toBe(false);
+    expect(showsWelcome("/cellar", "GET", false)).toBe(false);
+  });
+  it("has a route that is not a page of its own to come back to after signing in", () => {
+    expect(classifyPath(WELCOME_PATH)).toBe("protected");
   });
 });
 

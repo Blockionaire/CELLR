@@ -13,6 +13,7 @@ import {
   type FeedbackPlace,
 } from "@cellr/domain";
 import { errorMessage } from "@/lib/api";
+import { isInstalledApp } from "@/lib/installed-app";
 import { Button } from "@/ui/button";
 import { Chip } from "@/ui/chip";
 import { CheckIcon, ChevronRightIcon } from "@/ui/icons";
@@ -22,12 +23,7 @@ import { useSendFeedback } from "./hooks";
 
 /** The coarse device line, read only in the browser (and only shown, never sent, until the person ticks it). */
 const noop = () => () => {};
-const readDevice = () =>
-  coarseDevice(
-    navigator.userAgent,
-    window.matchMedia("(display-mode: standalone)").matches ||
-      (navigator as Navigator & { standalone?: boolean }).standalone === true,
-  );
+const readDevice = () => coarseDevice(navigator.userAgent, isInstalledApp());
 
 /** In Profile: the way to tell us what went wrong, what confused you, or what you would like. */
 export function FeedbackEntry() {
