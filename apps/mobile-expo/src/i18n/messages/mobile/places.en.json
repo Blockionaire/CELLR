@@ -56,5 +56,11 @@
     "uncertain": "We couldn't hear back from {app}, so the bottle may have moved already. Tap the same spot again: moving a bottle twice is harmless.",
     "reloadedTaken": "Your places were reloaded: pick another free spot.",
     "reloaded": "Your places were reloaded, so you see them as they are now."
+  },
+  "drag": {
+    "offline": "You're offline. Moving a bottle needs a connection.",
+    "saving": "The last move is still being saved. One moment.",
+    "uncertain": "We couldn't hear back from {app}, so the bottle may have moved already. Pull down to see where it is now; moving it again is harmless.",
+    "unplacedHint": "Hold a bottle and drag it to a free spot, or tap it to choose one."
   }
 }
