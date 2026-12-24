@@ -17,7 +17,7 @@ interface Grape {
   acidity: number;
   sweetness: number;
   /** Other spellings, as `normalizeText` writes them. The name itself always counts. */
-  also?: readonly string[];
+  also?: readonly string[] | undefined;
 }
 
 const red = (

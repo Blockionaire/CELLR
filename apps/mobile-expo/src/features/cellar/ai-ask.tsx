@@ -1,4 +1,4 @@
-import type { ValuationSource, VintageInsightView } from "@cellr/domain";
+import { sourceNotes, type ValuationSource, type VintageInsightView } from "@cellr/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import * as WebBrowser from "expo-web-browser";
 import { useCallback, useSyncExternalStore } from "react";
@@ -148,13 +148,18 @@ function AskConsent({ ask, context }: { ask: Ask; context: CellarContext }) {
 export function SourceLinks({ sources }: { sources: readonly ValuationSource[] }) {
   const styles = useStyles();
   const { colors } = useTheme();
+  const t = useTranslations("insights");
+  const label = (source: ValuationSource) => {
+    const notes = sourceNotes(source).map((key) => t(key));
+    return notes.length > 0 ? `${source.name} (${notes.join(", ")})` : source.name;
+  };
   return (
     <View style={styles.wrap}>
       {sources
         .filter((source) => source.url.startsWith("https://"))
         .map((source) => (
           <Pressable
-            accessibilityLabel={source.name}
+            accessibilityLabel={label(source)}
             accessibilityRole="link"
             key={source.url}
             onPress={() =>
@@ -164,7 +169,7 @@ export function SourceLinks({ sources }: { sources: readonly ValuationSource[] }
             }
             style={({ pressed }) => [styles.link, pressed ? styles.pressed : null]}
           >
-            <Text variant="small">{`${source.name} ↗`}</Text>
+            <Text variant="small">{`${label(source)} ↗`}</Text>
           </Pressable>
         ))}
     </View>

@@ -1,0 +1,25 @@
+{
+  "name": "@cellr/price-eval",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Measures how often the price look-up finds a sourced price, on 30 well-known wines. Paid, once, and only with the owner's approval; see README.md. Run with `pnpm price:eval` from the repository root.",
+  "scripts": {
+    "start": "tsx --conditions=react-server run.ts",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@cellr/domain": "workspace:*",
+    "tsx": "4.21.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "9.39.5",
+    "@types/node": "^22.0.0",
+    "eslint": "9.39.5",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.71.1",
+    "vitest": "5.0.3"
+  }
+}
