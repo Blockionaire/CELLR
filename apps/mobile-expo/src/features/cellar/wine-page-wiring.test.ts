@@ -21,9 +21,13 @@ describe("the bottle a finger turns", () => {
     expect(wine).toContain("<TiltStage>");
     expect(wine).toContain("turn={turn}");
     expect(portrait).toContain("<Sheen glass={drawnGlass(wine.type, height)} turn={turn} />");
+    // a library picture may have a background of its own: only the shade, kept to the picture as it is fitted
     expect(portrait).toContain(
-      "<Sheen glass={pictureGlass(box, height * aspect, height)} turn={turn} />",
+      "<Sheen glass={pictureBody(box, height, aspect)} light={false} turn={turn} />",
     );
+    // a bottle caught mid-swing stays where it is until the native side has said where that is
+    expect(stage).toContain("turn.stopAnimation((angle) => grip.caught(angle));");
+    expect(stage).toContain("if (angle !== null) turn.setValue(angle);");
   });
 
   it("takes only a sideways drag, stands still under Reduce Motion and swings back on the native driver", () => {
@@ -55,10 +59,32 @@ describe("frosted glass", () => {
   });
 });
 
+describe("glass is never under a fading parent", () => {
+  it("the banner rises from the screen's edge, and only fades (at once) under Reduce Motion", () => {
+    expect(banner).toMatch(/const move = reduced\s+\? \{ opacity: shown \}\s+: \{\s+transform:/);
+    expect(banner).toContain(
+      "<Animated.View onLayout={(e) => setTall(e.nativeEvent.layout.height)} style={move}>",
+    );
+    // it waits below the edge by its own measured height, so a long message at the largest text goes out of sight
+    expect(banner).toContain("outputRange: [bannerAway(bottom, tall, screen), 0],");
+  });
+
+  it("a round button dims only its symbol under Reduce Motion, never its glass", () => {
+    expect(floating).toContain("dims={false}");
+    expect(floating).toContain("reduced && pressed && !disabled ? PRESSED_STILL : null");
+    expect(read("ui", "press.tsx")).toContain(
+      "dims && reduced && pressed && !inactive ? PRESSED_STILL : null",
+    );
+  });
+});
+
 describe("the heart", () => {
   it("springs when it turns on, with a light tap, and not under Reduce Motion or when the page opens", () => {
     expect(wine).toContain("on={shownFavorite}");
-    expect(floating).toContain("if (reduced || on !== true || before !== false) return;");
+    // cut off mid-spring (a failed write, a quick second tap), it is back at its own size at once
+    expect(floating).toMatch(
+      /if \(!springsOn\(before, on, reduced\)\) \{\s+size\.stopAnimation\(\);\s+size\.setValue\(1\);\s+return;/,
+    );
     expect(floating).toContain("if (on === false)");
     expect(floating).toContain("Haptics.ImpactFeedbackStyle.Light");
   });
@@ -70,7 +96,15 @@ describe("at a glance", () => {
     expect(wine).toContain('to: "bottles"');
     expect(wine).toContain('to: "drink"');
     expect(wine).toContain('to: "worth"');
-    expect(wine).toContain("animated: !reduced");
+    expect(wine).toContain("animated: !reduced && !screenReader");
+    // VoiceOver goes along, to the part's title
+    expect(wine).toContain(
+      'if (screenReader && title) AccessibilityInfo.sendAccessibilityEvent(title, "focus");',
+    );
+    // no empty wrapper (and its gap) when the worth has nothing to show
+    expect(wine).toMatch(
+      /\{insight\.data\?\.ready \? \(\s+<View onLayout=\{\(e\) => mark\("worth"/,
+    );
     expect(wine).toContain('accessibilityRole="button"');
   });
 });

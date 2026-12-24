@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { AccessibilityInfo, Animated, Pressable, View } from "react-native";
+import { AccessibilityInfo, Animated, Pressable, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { GlassFill } from "./glass";
 import { Icon } from "./icon";
 import { useDurations, useReducedMotion } from "./motion";
-import { BannerRun, type BannerHost, type Said } from "./said";
+import { BannerRun, bannerAway, type BannerHost, type Said } from "./said";
 import { useScreenReader } from "./screen-reader";
 import { Text } from "./text";
 import { makeStyles } from "./theme";
@@ -15,8 +15,8 @@ const ANNOUNCE_AFTER_MS = 600;
 
 /**
  * "Saved", as a small banner floating at the foot of the page, as the web's toast does, instead of a block in it: a
- * check and the words on the raised surface, rising into view and sinking again after a few seconds, or at a tap
- * (under Reduce Motion it appears and goes without moving). Only a real save: a failure, "nothing has changed", or
+ * check and the words on frosted glass of the raised surface, rising into view from the screen's edge and sinking
+ * again after a few seconds, or at a tap (under Reduce Motion it appears and goes without moving). Only a real save: a failure, "nothing has changed", or
  * anything with a button (Undo) stays a Notice in the page (`said.ts`). VoiceOver hears the words once the sheet has
  * closed, and with VoiceOver on the banner stays until it is tapped or replaced. The pages that use it are pushed
  * over the tabs, so it floats just above the home indicator.
@@ -27,6 +27,9 @@ export function SavedBanner({ said, onGone }: { said: Said | null; onGone: () =>
   const reduced = useReducedMotion();
   const durations = useDurations();
   const screenReader = useScreenReader();
+  const screen = useWindowDimensions().height;
+  // its own height, measured, so it waits out of sight however many lines the words take (bannerAway)
+  const [tall, setTall] = useState<number | null>(null);
   // The fade and the timer, made once; they get the newest duration and onGone after each render.
   const [host] = useState(() => new AnimatedHost());
   const [run] = useState(() => new BannerRun(host));
@@ -56,12 +59,24 @@ export function SavedBanner({ said, onGone }: { said: Said | null; onGone: () =>
 
   if (!said) return null;
   const { shown } = host;
-  const slide = reduced
-    ? []
-    : [{ translateY: shown.interpolate({ inputRange: [0, 1], outputRange: [12, 0] }) }];
+  const bottom = insets.bottom + space.lg;
+  // It rises from below the screen's edge and sinks back there: its glass is never under a fading parent, where a
+  // blur may not draw. Under Reduce Motion the change takes no time, so it simply appears and goes.
+  const move = reduced
+    ? { opacity: shown }
+    : {
+        transform: [
+          {
+            translateY: shown.interpolate({
+              inputRange: [0, 1],
+              outputRange: [bannerAway(bottom, tall, screen), 0],
+            }),
+          },
+        ],
+      };
   return (
-    <View pointerEvents="box-none" style={[styles.place, { bottom: insets.bottom + space.lg }]}>
-      <Animated.View style={{ opacity: shown, transform: slide }}>
+    <View pointerEvents="box-none" style={[styles.place, { bottom }]}>
+      <Animated.View onLayout={(e) => setTall(e.nativeEvent.layout.height)} style={move}>
         <Pressable accessibilityRole="text" onPress={() => run.hide()} style={styles.banner}>
           {/* frosted, as the web's toast: what scrolls behind it softens (solid under Reduce Transparency) */}
           <GlassFill radius={radii.pill} tone="raised" />

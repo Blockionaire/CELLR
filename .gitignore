@@ -30,6 +30,9 @@ eval/scan/bench-report.json
 eval/scan/bench-synthetic.json
 eval/scan/catalog*.json
 
+# Price eval: the saved answers, what was spent and the report (scripts/price-eval)
+eval/price/
+
 # On-device OCR files, copied from node_modules by apps/web/scripts/ocr-assets.mjs
 apps/web/public/ocr/
 

@@ -1,4 +1,9 @@
-import { EmailSchema, OtpCodeSchema } from "@cellr/domain";
+import {
+  EmailSchema,
+  OtpCodeSchema,
+  SIGN_IN_CODE_EXAMPLE,
+  SIGN_IN_CODE_FIELD_LENGTH,
+} from "@cellr/domain";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { ActivityIndicator, KeyboardAvoidingView, ScrollView, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -246,10 +251,10 @@ function SignIn({ runtime }: { runtime: Runtime }) {
                 autoFocus
                 editable={!busy}
                 inputMode="numeric"
-                maxLength={7}
+                maxLength={SIGN_IN_CODE_FIELD_LENGTH}
                 onChangeText={setCode}
                 onSubmitEditing={verify}
-                placeholder="123456"
+                placeholder={SIGN_IN_CODE_EXAMPLE}
                 placeholderTextColor={colors.ink3}
                 returnKeyType="done"
                 style={shared.input}

@@ -42,12 +42,15 @@ export function TiltStage({ children }: { children: (turn: Animated.Value) => Re
     activeOffsetX: [-TILT_START, TILT_START],
     failOffsetY: [-TILT_SLANT, TILT_SLANT],
     onActivate: (event) => {
-      const from = event.translationX;
-      grip.start(0, from);
-      // a bottle still swinging is caught where it is, and follows on from there
-      turn.stopAnimation((angle) => grip.start(angle, from));
+      // a bottle still swinging is caught where it is: it stays there until the native side has said where that is,
+      // and then follows the finger on from there
+      grip.catch(event.translationX);
+      turn.stopAnimation((angle) => grip.caught(angle));
     },
-    onUpdate: (event) => turn.setValue(grip.at(event.translationX)),
+    onUpdate: (event) => {
+      const angle = grip.at(event.translationX);
+      if (angle !== null) turn.setValue(angle);
+    },
     onDeactivate: (event) => {
       Animated.spring(turn, {
         toValue: 0,
@@ -79,9 +82,17 @@ export function TiltStage({ children }: { children: (turn: Animated.Value) => Re
 /**
  * The light gliding over a turning bottle's `glass`: a soft white band that stands still facing the reader and
  * slides across as the bottle turns, brightest at the ends of a turn, and a shade on the side turning away; both gone
- * at rest.
+ * at rest. With `light` false only the shade (a picture that may have a background of its own).
  */
-export function Sheen({ turn, glass }: { turn: Animated.Value; glass: Glass }) {
+export function Sheen({
+  turn,
+  glass,
+  light = true,
+}: {
+  turn: Animated.Value;
+  glass: Glass;
+  light?: boolean;
+}) {
   const styles = useStyles();
   const sheen = sheenOf(glass);
   const translateX = turn.interpolate({
@@ -135,16 +146,18 @@ export function Sheen({ turn, glass }: { turn: Animated.Value; glass: Glass }) {
           style={StyleSheet.absoluteFill}
         />
       </Animated.View>
-      <Animated.View
-        style={[styles.band, { opacity, width: sheen.band, transform: [{ translateX }] }]}
-      >
-        <LinearGradient
-          colors={["#ffffff00", "#ffffffd9", "#ffffff00"]}
-          end={{ x: 1, y: 0 }}
-          start={{ x: 0, y: 0 }}
-          style={StyleSheet.absoluteFill}
-        />
-      </Animated.View>
+      {light ? (
+        <Animated.View
+          style={[styles.band, { opacity, width: sheen.band, transform: [{ translateX }] }]}
+        >
+          <LinearGradient
+            colors={["#ffffff00", "#ffffffd9", "#ffffff00"]}
+            end={{ x: 1, y: 0 }}
+            start={{ x: 0, y: 0 }}
+            style={StyleSheet.absoluteFill}
+          />
+        </Animated.View>
+      ) : null}
     </Animated.View>
   );
 }
