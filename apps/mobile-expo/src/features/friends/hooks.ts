@@ -19,7 +19,7 @@ import {
 import { friendsKey, recommendationsKey, sharingKey } from "../../api/keys";
 import type { WriteState } from "../../api/write-runner";
 import { useText } from "../account/hooks";
-import { friendQuery, refreshFriends } from "./cache";
+import { friendQuery, leaveVisit, refreshFriends, startVisit } from "./cache";
 import { readThisVisit } from "./model";
 import { createFriendWriter, goneIsDone, type FriendWriter } from "./writes";
 
@@ -58,7 +58,7 @@ export const useSharing = (scope: FriendScope): UseQueryResult<SharingView> =>
 /**
  * `GET /friends/:id`, for one visit to their page. What they share can change at any moment, so an answer is good for
  * the visit it came in: it is asked again every time the page opens or the app comes back from the background (then
- * what was on screen goes as the app leaves), `view` is there only once that answer is, and nothing is kept when the
+ * what was on screen goes as the app leaves, and so does a read on its way: cache.ts, `leaveVisit`), `view` is there only once that answer is, and nothing is kept when the
  * page closes.
  */
 export function useFriend(
@@ -71,8 +71,8 @@ export function useFriend(
   const updatedAt = () => client.getQueryState(options.queryKey)?.dataUpdatedAt ?? 0;
   const [before, setBefore] = useState(updatedAt);
   const query = useQuery(options);
-  const leave = useEffectEvent(() => setBefore(updatedAt()));
-  const again = useEffectEvent(() => void query.refetch());
+  const leave = useEffectEvent(() => setBefore(leaveVisit(client, userId, friendId)));
+  const again = useEffectEvent(() => setBefore(startVisit(client, userId, friendId)));
   useEffect(() => {
     let away = false;
     const change = AppState.addEventListener("change", (state) => {

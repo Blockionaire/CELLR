@@ -3,6 +3,7 @@ import type { UnsureWithdrawals } from "./api/consent";
 import { createQueryCacheCleaner } from "./api/query-cache";
 import type { Cleaner } from "./auth/session";
 import type { InsightAsks } from "./features/cellar/insight-asks";
+import type { Recommendings } from "./features/friends/recommend-store";
 import type { PhotoFileRegistry } from "./scan/photo-files";
 import type { ScanStore } from "./scan/store";
 
@@ -18,7 +19,8 @@ import type { ScanStore } from "./scan/store";
  * 3. the image view's memory and disk caches;
  * 4. the cache of API answers;
  * 5. the AI consent withdrawals that got no answer, in memory and their Keychain item (api/consent.ts);
- * 6. the asks for a wine's profile or value that are under way (features/cellar/insight-asks.ts).
+ * 6. the asks for a wine's profile or value that are under way (features/cellar/insight-asks.ts);
+ * 7. the recommendations that are not finished: whom they went to and their words (features/friends/recommend-store.ts).
  *
  * Every cleaner must also be safe to run at launch, with nobody signed in yet: when a wipe may not have finished (a
  * cleaner failed, the app was killed halfway, a fresh install, an upgrade), the next launch runs them all again before
@@ -40,6 +42,7 @@ export interface WipeParts {
   imageCache: ImageCache;
   unsureWithdrawals: Pick<UnsureWithdrawals, "clear">;
   insightAsks: Pick<InsightAsks, "clear">;
+  recommendings: Pick<Recommendings, "clear">;
 }
 
 export function wipeCleaners(parts: WipeParts): Cleaner[] {
@@ -50,5 +53,6 @@ export function wipeCleaners(parts: WipeParts): Cleaner[] {
     createQueryCacheCleaner(parts.queryClient),
     () => parts.unsureWithdrawals.clear(),
     () => parts.insightAsks.clear(),
+    () => parts.recommendings.clear(),
   ];
 }

@@ -72,6 +72,7 @@ import {
   refreshFriends,
   removeAndEvict,
 } from "./features/friends/cache";
+import { createRecommendings, recommendKey } from "./features/friends/recommend-store";
 import { createFriendWriter } from "./features/friends/writes";
 import { createHouseholdChooser } from "./features/onboarding/household";
 import { createWriteRunner } from "./features/places/writes";
@@ -157,6 +158,7 @@ function launch(
   });
   const scans = createScanStore();
   const insightAsks = createInsightAsks();
+  const recommendings = createRecommendings(() => "recommendation-key");
   const photoFiles = createPhotoFileRegistry(disk.fs);
   const imageCache = { cleared: 0, clear: async () => void (imageCache.cleared += 1) };
   // As runtime.ts keeps them: in the Keychain, across a restart, wiped with everything else.
@@ -174,6 +176,7 @@ function launch(
       imageCache,
       unsureWithdrawals,
       insightAsks,
+      recommendings,
     }),
   });
   const network = vi.fn<Fetch>((input, init) => server.fetch(input, init));
@@ -313,6 +316,7 @@ function launch(
     writes,
     consentScreen,
     unsureWithdrawals,
+    recommendings,
     scans,
     scan,
     photoFiles,
@@ -2049,6 +2053,45 @@ describe("friends: what friends share is the person's own, and goes with them", 
     const held = everything(app);
     for (const trace of TRACES) expect(held).not.toContain(trace);
     expect(held).toContain("BBBB2345");
+  });
+
+  it("a sign-out forgets a recommendation that is not finished, also one on its way", async () => {
+    const { app, server } = await aWithAFriend();
+    const { recommendings } = app;
+    const ids = { userId: "user-a", householdId: "house" };
+    const unclear = recommendKey({ ...ids, vintageId: "vintage-1" });
+    const underWay = recommendKey({ ...ids, vintageId: "vintage-2" });
+    const send = (key: string, vintageId: string) => {
+      recommendings.edit(key, { picked: [FRIEND], note: "A's words" });
+      return recommendings.send(key, {
+        api: app.api,
+        householdId: "house",
+        vintageId,
+        stillHere: () => true,
+        to: [FRIEND],
+      });
+    };
+    app.network.mockRejectedValueOnce(new TypeError("Network request failed"));
+    await send(unclear, "vintage-1");
+    expect(recommendings.state(unclear)).toMatchObject({ note: "A's words" });
+    const late = deferred<void>();
+    app.network.mockImplementationOnce(async (input, init) => {
+      const response = await server.fetch(input, init);
+      await late.promise;
+      return response;
+    });
+    const sending = send(underWay, "vintage-2");
+    await settle();
+    await app.signOut();
+    late.resolve();
+    await sending;
+    for (const key of [unclear, underWay])
+      expect(recommendings.state(key)).toMatchObject({
+        submission: { key: "", delivered: [], unsure: [] },
+        picked: [],
+        note: "",
+        write: { status: "idle" },
+      });
   });
 
   it("another household keeps them: they belong to the person", async () => {

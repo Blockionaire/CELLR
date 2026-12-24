@@ -1,5 +1,5 @@
 import { mayHaveHappened } from "../../api/write-runner";
-import type { ApiClient } from "../../api/client";
+import { ApiError, type ApiClient } from "../../api/client";
 import { recommendWine } from "../../api/friends";
 
 /**
@@ -13,6 +13,9 @@ import { recommendWine } from "../../api/friends";
  *
  * Every request carries the submission's `key`. A server that knows it (packages/domain/src/friends.ts, `key`)
  * delivers one submission to a friend once, whatever is sent again; one that does not ignores it.
+ *
+ * Every request also names the one household the wine was recommended from. When that is no longer the current one,
+ * the rest is not sent: the wine belongs to that household's cellar.
  */
 export interface Submission {
   key: string;
@@ -28,12 +31,23 @@ export const underWay = (s: Submission): boolean => s.delivered.length + s.unsur
 export async function sendToEach(
   api: ApiClient,
   submission: Submission,
-  wine: { vintageId: string; note: string },
+  wine: {
+    vintageId: string;
+    note: string;
+    /** The household whose page it was sent from, for the whole submission. */
+    householdId: string;
+    stillHere: () => boolean;
+  },
   friendIds: readonly string[],
   onChange: (next: Submission) => void,
 ): Promise<Submission> {
   // The whole round belongs to the session it was started in: signed out in between, the rest is not sent.
   const generation = api.generation();
+  const { vintageId, note, householdId, stillHere } = wine;
+  /** Right before every send, also after a wait for a token: a definite no, in the server's own terms. */
+  const beforeSend = () => {
+    if (!stillHere()) throw new ApiError("HOUSEHOLD_CHANGED", "", false);
+  };
   let now = submission;
   const set = (next: Submission) => {
     now = next;
@@ -43,7 +57,11 @@ export async function sendToEach(
   for (const id of friendIds) {
     if (now.delivered.includes(id)) continue;
     try {
-      await recommendWine(api, { ...wine, friendIds: [id], key: now.key }, { generation });
+      await recommendWine(
+        api,
+        { vintageId, note, friendIds: [id], key: now.key },
+        { generation, household: householdId, beforeSend },
+      );
     } catch (error) {
       if (mayHaveHappened(error)) set({ ...now, unsure: [...without(now.unsure, id), id] });
       throw error;

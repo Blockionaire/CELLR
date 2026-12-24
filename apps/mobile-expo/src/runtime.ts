@@ -11,6 +11,7 @@ import { createSupabaseAuthGateway, type AuthGateway } from "./auth/supabase-gat
 import { createTokenStore } from "./auth/token-store";
 import { ENVIRONMENTS, readConfig, type AppConfig } from "./config/env";
 import { createInsightAsks, type InsightAsks } from "./features/cellar/insight-asks";
+import { createRecommendings, type Recommendings } from "./features/friends/recommend-store";
 import { createCamera } from "./device/camera";
 import { imageCache } from "./device/image-cache";
 import { cleanedMarkerFile, installMarkerFile } from "./device/install-marker-file";
@@ -45,6 +46,8 @@ export interface Runtime {
   consentGate: AiConsentGate;
   /** The asks for a wine's profile or value under way: one per wine, whichever page shows it. */
   insightAsks: InsightAsks;
+  /** Recommendations to friends that are not finished: one per wine, whichever page shows it. */
+  recommendings: Recommendings;
   /** A production build: there a GET /me without `aiConsent` is no consent (api/consent.ts). */
   production: boolean;
   /** The debug switch "drop the next write's answer" (protocol T6): development builds only, else null. */
@@ -67,6 +70,7 @@ export function createRuntime(config: AppConfig): Runtime {
   });
   const scans = createScanStore();
   const insightAsks = createInsightAsks();
+  const recommendings = createRecommendings(randomUUID);
   // AI consent withdrawals that got no answer, kept in the Keychain across a restart and wiped with everything else.
   const unsureWithdrawals = createUnsureWithdrawals({
     storage: keychainStorage,
@@ -87,6 +91,7 @@ export function createRuntime(config: AppConfig): Runtime {
       imageCache,
       unsureWithdrawals,
       insightAsks,
+      recommendings,
     }),
   });
   const platformFetch: Fetch = (input, init) => fetch(input, init);
@@ -138,6 +143,7 @@ export function createRuntime(config: AppConfig): Runtime {
     client: queryClient,
     dropScan: (userId) => {
       insightAsks.clear();
+      recommendings.clear();
       return scans.get()?.userId === userId ? scan.discard() : undefined;
     },
   });
@@ -167,6 +173,7 @@ export function createRuntime(config: AppConfig): Runtime {
     unsureWithdrawals,
     consentGate,
     insightAsks,
+    recommendings,
     production,
     faults: debug?.faults ?? null,
     signOut: () => signOut({ session, endServerSession }),
