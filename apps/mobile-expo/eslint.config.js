@@ -47,10 +47,16 @@ const CAMERA = {
   message:
     "Only src/device/camera.ts takes photos, so every photo file is registered and wiped (scan/photo-files.ts).",
 };
+const WEB_VIEW = {
+  group: ["react-native-webview", "react-native-webview/*"],
+  message:
+    "Only src/ui/robot-check-view.tsx shows a web page inside the app: CELLR's own robot check, and no other page.",
+};
 const OWN_FILES = [
   "src/auth/supabase-gateway.ts",
   "src/device/secure-storage.ts",
   "src/device/camera.ts",
+  "src/ui/robot-check-view.tsx",
 ];
 
 module.exports = defineConfig([
@@ -60,20 +66,35 @@ module.exports = defineConfig([
     files: ["src/**/*.{ts,tsx}"],
     ignores: [...OWN_FILES, ...TESTS],
     rules: {
+      "no-restricted-imports": [
+        "error",
+        { patterns: [...NEVER, SUPABASE, KEYCHAIN, CAMERA, WEB_VIEW] },
+      ],
+    },
+  },
+  {
+    files: ["src/ui/robot-check-view.tsx"],
+    rules: {
       "no-restricted-imports": ["error", { patterns: [...NEVER, SUPABASE, KEYCHAIN, CAMERA] }],
     },
   },
   {
     files: ["src/auth/supabase-gateway.ts"],
-    rules: { "no-restricted-imports": ["error", { patterns: [...NEVER, KEYCHAIN, CAMERA] }] },
+    rules: {
+      "no-restricted-imports": ["error", { patterns: [...NEVER, KEYCHAIN, CAMERA, WEB_VIEW] }],
+    },
   },
   {
     files: ["src/device/secure-storage.ts"],
-    rules: { "no-restricted-imports": ["error", { patterns: [...NEVER, SUPABASE, CAMERA] }] },
+    rules: {
+      "no-restricted-imports": ["error", { patterns: [...NEVER, SUPABASE, CAMERA, WEB_VIEW] }],
+    },
   },
   {
     files: ["src/device/camera.ts"],
-    rules: { "no-restricted-imports": ["error", { patterns: [...NEVER, SUPABASE, KEYCHAIN] }] },
+    rules: {
+      "no-restricted-imports": ["error", { patterns: [...NEVER, SUPABASE, KEYCHAIN, WEB_VIEW] }],
+    },
   },
   {
     files: ["src/**/*.{ts,tsx}"],
