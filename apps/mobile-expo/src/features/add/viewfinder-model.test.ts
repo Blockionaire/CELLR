@@ -102,6 +102,18 @@ describe("the camera", () => {
     expect(finder.get().phase).toBe("failed");
   });
 
+  it("has its time to start only while in front: away from the app it has not failed", async () => {
+    const { finder, pass } = setup();
+    await finder.open();
+    finder.here(false);
+    pass(START_MS);
+    expect(finder.get().phase).toBe("starting");
+    finder.here(true);
+    expect(finder.get().attempt).toBe(1); // the same camera goes on
+    pass(START_MS);
+    expect(finder.get().phase).toBe("failed");
+  });
+
   it("has its light only while live, and puts it out when the viewfinder is no longer in front", async () => {
     const { finder, live } = setup();
     finder.toggleLight();

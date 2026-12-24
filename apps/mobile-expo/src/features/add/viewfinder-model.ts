@@ -5,7 +5,7 @@ import type { TakenFile } from "../../scan/flow";
  *
  * - the camera is asked for when the scanner opens, never sooner, and after a refusal never again: then the scanner
  *   leads to Settings, and coming back from there is noticed;
- * - a camera that reports a fault, or says nothing for `START_MS`, has failed: iOS's own camera takes the photos then,
+ * - a camera that reports a fault, or says nothing for `START_MS` in front of the person, has failed: iOS's own camera takes the photos then,
  *   and "Try the camera again" starts a new one;
  * - one photo at a time. A photo that is not there after `SHOT_MS` (the app left the screen in the middle of it) is
  *   given up and the camera starts afresh, as expo-camera would refuse every next one; should its file still come, it
@@ -75,6 +75,7 @@ export function createFinder(deps: {
   /** Moved on by every open and close: an answer to an earlier one is not used. */
   let visit = 0;
   let isOpen = false;
+  let inFront = true;
   let callOff: () => void = () => undefined;
 
   const set = (change: Partial<FinderState>) => {
@@ -82,13 +83,18 @@ export function createFinder(deps: {
     for (const listener of [...listeners]) listener();
   };
 
-  const start = () => {
+  /** Out of sight the camera rests, so its time to start only runs while the viewfinder is in front. */
+  const limitStart = () => {
     callOff();
-    const attempt = state.attempt + 1;
-    set({ phase: "starting", attempt, light: false });
+    if (!inFront) return;
+    const { attempt } = state;
     callOff = later(() => {
       if (state.attempt === attempt && state.phase === "starting") set({ phase: "failed" });
     }, START_MS);
+  };
+  const start = () => {
+    set({ phase: "starting", attempt: state.attempt + 1, light: false });
+    limitStart();
   };
 
   const ask = async (withPrompt: boolean) => {
@@ -126,6 +132,8 @@ export function createFinder(deps: {
       set({ light: false });
     },
     here(now) {
+      inFront = now;
+      if (isOpen && state.phase === "starting") limitStart();
       if (!now) {
         if (state.light) set({ light: false });
       } else if (isOpen && state.phase === "refused") void ask(false); // back from Settings, perhaps
