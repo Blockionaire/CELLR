@@ -82,4 +82,4 @@ Expo **keeps both on its servers**, encrypted, for the next builds ([Expo on sec
 
 - **The robot check at sign-in** (Cloudflare Turnstile, [OPEN-SIGNUP.md](../OPEN-SIGNUP.md) section 6). Decided on 2026-12-24: it is in the first
   version. The change that adds it (`react-native-webview`) **must be on `main` before build 1 is made**: it is native code, so a build without
-  it can never get it later. It is off, and build 1 needs no Cloudflare account. The keys can come afterwards, without a new build.
+  it can never get it later. It is off, and build 1 needs no Cloudflare account. The keys can come afterwards, without a new build: [your steps](TURNSTILE-OWNER-STEPS.md).
