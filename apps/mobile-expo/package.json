@@ -12,6 +12,7 @@
     "test": "vitest run",
     "bundle:ios": "expo export --platform ios --output-dir dist",
     "bundle:ios:plain": "expo export --platform ios --output-dir dist-plain --no-bytecode",
+    "build:check": "node scripts/build-check.mjs",
     "doctor": "expo install --check"
   },
   "dependencies": {
