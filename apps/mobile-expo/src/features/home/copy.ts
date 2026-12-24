@@ -10,6 +10,7 @@ import {
 } from "@cellr/domain";
 import type { Translate } from "../places/copy";
 import { daysSince, partOfDay } from "./model";
+import { uncountedLine } from "../insights/copy";
 
 /**
  * HOME'S WORDS that are built from data (WP7). The web's own (`home`, `drink`) wherever the web has them, the app's
@@ -49,11 +50,16 @@ export function paidMoney(home: HomeView, locale: string): string | null {
   }
 }
 
-/** "12 bottles · 5 wines · €340 paid": the cellar in one line, the way into Insights. */
+/**
+ * "12 bottles · 5 wines · €340 paid": the cellar in one line, the way into Insights. Prices in another currency
+ * are not in that sum, and the line says so (insights/copy.ts `uncountedLine`).
+ */
 export function figures(t: Translate, home: HomeView, locale: string): string {
   const counts = t("home.summary", { bottles: home.bottleCount, wines: home.wineCount });
   const money = paidMoney(home, locale);
-  return money ? `${counts} · ${t("mobile.home.paid", { money })}` : counts;
+  const line = money ? `${counts} · ${t("mobile.home.paid", { money })}` : counts;
+  const uncounted = uncountedLine(t, home.uncounted);
+  return uncounted ? `${line} · ${uncounted}` : line;
 }
 
 /** "Domaine Fictif · 2019". */

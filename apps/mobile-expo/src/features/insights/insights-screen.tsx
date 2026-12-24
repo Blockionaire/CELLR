@@ -48,6 +48,7 @@ import {
   percentOf,
   regionLabel,
   shortMonth,
+  uncountedLine,
   wholeMoney,
   type MoneyWords,
 } from "./copy";
@@ -137,6 +138,12 @@ function Numbers({
           value={money.worth ?? "–"}
         />
       </View>
+      {/* Prices in another currency are left out of every figure here, never added in (money.ts). */}
+      {uncountedLine(t, stats.money.uncounted) ? (
+        <Text tone="ink2" variant="small">
+          {uncountedLine(t, stats.money.uncounted)}
+        </Text>
+      ) : null}
 
       {has ? (
         <Section title={p("drinkTitle")} variant="card">

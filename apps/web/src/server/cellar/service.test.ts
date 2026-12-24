@@ -11,6 +11,7 @@ import {
   addRequestHash,
   aggregateInventory,
   buildHome,
+  pricesOf,
   buildTonight,
   createCellarService,
   toDrinkSummary,
@@ -819,6 +820,82 @@ describe("the home view", () => {
       valueCents: null,
       pricedCount: 0,
       currency: null,
+    });
+  });
+
+  it("one currency: exactly the same Home whether or not the household's currency is given", () => {
+    const rows = [
+      row({ bottleId: "1", priceCents: 2450, currency: "EUR" }),
+      row({ bottleId: "2", priceCents: 1000, currency: "EUR" }),
+      row({ bottleId: "3" }),
+    ];
+    const now = new Date("2026-10-12T12:00:00Z");
+    expect(buildHome(rows, units, [], new Set(), now, [], "EUR")).toEqual(
+      buildHome(rows, units, [], new Set(), now, []),
+    );
+    expect(buildHome([row({})], units, [], new Set(), now, [], "EUR")).toEqual(
+      buildHome([row({})], units, [], new Set(), now, []),
+    );
+  });
+
+  it("never adds prices of another currency: they are left out, and named", () => {
+    const home = buildHome(
+      [
+        row({ bottleId: "1", priceCents: 2450, currency: "EUR" }),
+        row({ bottleId: "2", priceCents: 30000, currency: "SEK" }),
+        row({ bottleId: "3", priceCents: 20000, currency: "SEK" }),
+        row({ bottleId: "4" }),
+      ],
+      units,
+      [],
+      new Set(),
+      new Date(),
+      [],
+      "EUR",
+    );
+    expect(home).toMatchObject({
+      valueCents: 2450,
+      pricedCount: 1,
+      currency: "EUR",
+      uncounted: [{ currency: "SEK", count: 2 }],
+    });
+  });
+
+  it("a wine's mean price (pricesOf), one currency: as before", () => {
+    expect(
+      pricesOf(
+        [
+          { priceCents: 2000, currency: "EUR" },
+          { priceCents: 3000, currency: "EUR" },
+          { priceCents: null, currency: null },
+        ],
+        "EUR",
+      ),
+    ).toEqual({ averagePriceCents: 2500, currency: "EUR" });
+    expect(pricesOf([{ priceCents: null, currency: null }], "EUR")).toEqual({
+      averagePriceCents: null,
+      currency: null,
+    });
+  });
+
+  it("a wine's mean price counts only the household's currency, and names the rest", () => {
+    expect(
+      pricesOf(
+        [
+          { priceCents: 2000, currency: "EUR" },
+          { priceCents: 30000, currency: "SEK" },
+        ],
+        "EUR",
+      ),
+    ).toEqual({
+      averagePriceCents: 2000,
+      currency: "EUR",
+      uncounted: [{ currency: "SEK", count: 1 }],
+    });
+    expect(pricesOf([{ priceCents: 30000, currency: "SEK" }], "EUR")).toEqual({
+      averagePriceCents: null,
+      currency: "EUR",
+      uncounted: [{ currency: "SEK", count: 1 }],
     });
   });
 

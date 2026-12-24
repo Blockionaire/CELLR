@@ -25,14 +25,17 @@ describe("what you paid", () => {
     expect(purchaseDraftOf([paid(1250, "2026-03-01"), paid(1250, "2026-03-01")])).toEqual({
       draft: { price: "12.50", date: "2026-03-01", shop: "" },
       pricesDiffer: false,
+      otherCurrency: null,
     });
     expect(purchaseDraftOf([paid(1250, "2026-03-01"), paid(null, "2026-04-01")])).toEqual({
       draft: { price: "", date: "", shop: "" },
       pricesDiffer: true,
+      otherCurrency: null,
     });
     expect(purchaseDraftOf([])).toEqual({
       draft: { price: "", date: "", shop: "" },
       pricesDiffer: false,
+      otherCurrency: null,
     });
   });
 
@@ -70,6 +73,38 @@ describe("what you paid", () => {
       purchasedFrom: "The shop",
     });
     expect(form.changes({ ...form.draft, price: "13" })).toEqual({ priceCents: 1300 });
+  });
+
+  it("a SEK price in a household that keeps euros: never offered next to the euro sign, kept when left empty", () => {
+    const sek = { ...paid(20000, "2026-03-01"), currency: "SEK" };
+    const form = purchaseForm([sek, { ...sek }], "EUR");
+    expect(form.draft).toEqual({ price: "", date: "2026-03-01", shop: "" });
+    expect(form).toMatchObject({ pricesDiffer: false, otherCurrency: "SEK" });
+    // saving with the field empty leaves the SEK price (and its currency) alone
+    expect(form.changes(form.draft)).toBeNull();
+    expect(form.changes({ ...form.draft, date: "2026-03-02" })).toEqual({
+      purchasedAt: "2026-03-02",
+    });
+    // a price typed in is the household's, as the server saves it
+    expect(form.changes({ ...form.draft, price: "20" })).toEqual({ priceCents: 2000 });
+  });
+
+  it("one currency: the same form with or without the household's currency", () => {
+    const eur = [
+      { ...paid(1250, "2026-03-01"), currency: "EUR" },
+      { ...paid(1250, "2026-03-01"), currency: null },
+    ];
+    const withIt = purchaseForm(eur, "EUR");
+    const without = purchaseForm(
+      eur.map(({ priceCents, purchasedAt }) => ({ priceCents, purchasedAt })),
+    );
+    expect(withIt.draft).toEqual(without.draft);
+    expect(withIt.draft.price).toBe("12.50");
+    expect(withIt.pricesDiffer).toBe(without.pricesDiffer);
+    expect(withIt.otherCurrency).toBeNull();
+    expect(withIt.changes({ ...withIt.draft, price: "" })).toEqual(
+      without.changes({ ...without.draft, price: "" }),
+    );
   });
 
   it("says when the price does not read as money", () => {

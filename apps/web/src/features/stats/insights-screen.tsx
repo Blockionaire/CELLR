@@ -14,6 +14,7 @@ import {
 } from "@cellr/domain";
 
 import { PHASE_COLOUR } from "@/features/cellar/phase-colour";
+import { uncountedLine } from "@/lib/uncounted";
 import { buttonStyles } from "@/ui/button";
 import { ChevronRightIcon } from "@/ui/icons";
 import { EmptyState } from "@/ui/empty-state";
@@ -55,6 +56,7 @@ export async function InsightsScreen({
   const tTypes = await getTranslations("wineTypes");
   const tDrink = await getTranslations("drink");
   const tc = await getTranslations("cellarFilters");
+  const tCommon = await getTranslations("common");
   const locale = await getLocale();
   const money = (cents: number) => {
     try {
@@ -132,6 +134,8 @@ export async function InsightsScreen({
             amount: money(Math.abs(m.gainCents)),
             count: m.comparedCount,
           });
+  // Prices in another currency are left out of every figure here, never added in (the domain's money.ts).
+  const uncounted = uncountedLine(m.uncounted, tCommon);
   const gainTone = m.gainCents !== null && m.gainCents < 0 ? "text-danger" : "text-ok";
 
   // The timeline: the wines whose windows are most pressing, on one shared axis.
@@ -174,6 +178,11 @@ export async function InsightsScreen({
           noteClassName={m.gainCents === null ? undefined : gainTone}
         />
       </dl>
+      {uncounted && (
+        <p data-testid="stats-uncounted" className="mt-2 text-caption text-ink-3">
+          {uncounted}
+        </p>
+      )}
 
       <div className="mt-6 flex flex-col gap-4">
         {stats.bottleCount > 0 && (
