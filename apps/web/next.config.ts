@@ -29,6 +29,11 @@ const config: NextConfig = {
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },
+      // The robot check (ROBOT_CHECK_PAGE_PATH in the domain) is shown by CELLR's own sign-in, in a frame.
+      {
+        source: "/api/v1/auth/robot-check",
+        headers: [{ key: "X-Frame-Options", value: "SAMEORIGIN" }],
+      },
       // Search engines: nothing is indexed, except the public pages once the owner opens them (lib/public-site.ts).
       // Read when the app is built: a changed variable counts from the next deployment.
       ...robotsHeaderRules(process.env),
