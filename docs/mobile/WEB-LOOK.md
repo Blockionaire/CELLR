@@ -52,6 +52,14 @@ ratings, taste profile and statistics came in a pull request of their own, after
 | Spots taken                                                                                                                                                                                         | A row                                  | Nothing                                                                                                  | Not on the web's Home; kept                                                                       |
 | `.reveal` arrival                                                                                                                                                                                   | None                                   | `ui/reveal.tsx`, same timing and curve                                                                   | Nothing moves under Reduce Motion                                                                 |
 
+**How Home moves** (`features/home/tonight.tsx`, the numbers in `tonight-motion.ts`, which its test compares with the
+web's keyframes): "Something else" slides the words in and sets the new bottle down on its foot with the web's spring;
+the first bottle fades in once per visit; the shadow under the foot gathers as the bottle lands; the shelves stop at
+each bottle, and a pressed bottle is lifted on a spring. The words' place is as tall as the longest suggestion, so the
+buttons stay under the finger. Beyond the web: a light tap in the hand at the landing, the next bottle's picture ready
+before it is asked for, and the bottle leaning at most 2.4° as the page scrolls (driven natively, no sensors). Under
+Reduce Motion none of it moves.
+
 ### b. A wine's page (done in its own pull request)
 
 | Web (phone)                                                                                                                          | App before                                                     | What changes                                                                      | What stays iOS, and why                                                                                                     |
