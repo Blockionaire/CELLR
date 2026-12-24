@@ -26,6 +26,7 @@
     "offline-page": "node scripts/generate-offline.mjs",
     "mobile:messages": "node scripts/mobile-messages.mjs",
     "e2e": "pnpm --filter @cellr/web e2e",
+    "price:eval": "pnpm --filter @cellr/price-eval run --silent start",
     "scan:eval": "pnpm --filter @cellr/scan-eval start",
     "scan:bench": "pnpm --filter @cellr/scan-eval bench",
     "sommelier:eval": "pnpm --filter @cellr/sommelier-eval run --silent start",

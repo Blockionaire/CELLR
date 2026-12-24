@@ -248,8 +248,8 @@ function Loaded({
   const tExtras = useTranslations("bottleExtras");
   const tMerge = useTranslations("merge");
   const tEdit = useTranslations("editWine");
-  const tCellar = useTranslations("mobile.cellar");
   const tInsights = useTranslations("insights");
+  const tCellar = useTranslations("mobile.cellar");
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const reduced = useReducedMotion();
@@ -465,10 +465,11 @@ function Loaded({
             maximumFractionDigits: 0,
           }).format(facts.delta)
         : null;
+    const label = delta ? `${tCellar("worth")} ${delta}` : tCellar("worth");
     cells.push({
       key: "worth",
       value: formatMoney(facts.worthCents, facts.worthCurrency, locale),
-      label: delta ? `${tCellar("worth")} ${delta}` : tCellar("worth"),
+      label: facts.worthSizeUnsure ? `${label}\n${tInsights("valueSizeUnknown")}` : label,
       to: "worth",
     });
   }
@@ -611,7 +612,7 @@ function Loaded({
                   {cell.label}
                 </Text>
               );
-              const said = `${cell.label}: ${cell.value.replace("\n", ", ")}`;
+              const said = `${cell.label.replace("\n", ", ")}: ${cell.value.replace("\n", ", ")}`;
               const to = cell.to;
               return to ? (
                 <Press

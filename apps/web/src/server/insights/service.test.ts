@@ -8,7 +8,9 @@ import {
   type VintageDetail,
 } from "@cellr/domain";
 import type { AiResult, LlmProvider } from "@/server/ai";
-import { createInsightsService, type InsightsDeps } from "./service";
+import { planCall } from "@/server/ai/models";
+import { estimateCost } from "@/server/ai/pricing";
+import { createInsightsService, type InsightsDeps, PAID_CALL_MS } from "./service";
 import { memorySpendClaims } from "./spend-claims.testkit";
 import type { InsightsRepository } from "./types";
 
@@ -282,8 +284,6 @@ describe("what a bottle is worth", () => {
     same_wine: true,
   });
   const found = {
-    low: 40,
-    high: 60,
     basis: "Two shops.",
     sources: [offer("https://shop.example/w", 40), offer("https://cave.example/w", 60)],
   };
@@ -312,8 +312,81 @@ describe("what a bottle is worth", () => {
       "test-model",
     );
     const call = vi.mocked(s.llm.generateObject).mock.calls[0]![0];
-    expect(call).toMatchObject({ task: "wine_valuation", webSearch: true, maxSearches: 4 });
+    expect(call).toMatchObject({
+      task: "wine_valuation",
+      webSearch: true,
+      maxSearches: 4,
+      maxOutputTokens: 700,
+      timeoutMs: PAID_CALL_MS.valuation,
+    });
     expect(s.recorded).toEqual(["ok"]);
+  });
+
+  it("no completed search, or none that reported a page: a failure, booked as one, not a wine without a price", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const none: Array<{ consulted?: string[] }> = [{}, { consulted: [] }];
+    for (const searched of none) {
+      const s = setup({}, { ok: true, value: found, usage, ...searched });
+      await expect(s.service.valuate("v1")).rejects.toMatchObject({ code: "AI_UNAVAILABLE" });
+      expect(s.recorded).toEqual(["invalid_output"]);
+    }
+    expect(warn).toHaveBeenCalledTimes(2);
+    warn.mockRestore();
+  });
+
+  it("a call that times out or is cut off is paid once: the press ends there", async () => {
+    for (const kind of ["timeout", "invalid"] as const) {
+      const s = setup({}, { ok: false, kind, usage });
+      await expect(s.service.valuate("v1")).rejects.toMatchObject({ code: "AI_UNAVAILABLE" });
+      expect(s.llm.generateObject).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("what is held for one lookup covers the dearest of the 30 that were measured", async () => {
+    const s = setup({}, answer(["https://shop.example/w"]));
+    await s.service.valuate("v1");
+    const call = vi.mocked(s.llm.generateObject).mock.calls[0]![0];
+    const { model, maxOutputTokens } = planCall(
+      {
+        visionModel: "gpt-6-luna",
+        chatModel: "gpt-6-luna",
+        adviceModel: "gpt-6-luna",
+        reasoningEffort: "none",
+      },
+      call,
+    );
+    const held = estimateCost({
+      model,
+      promptChars: call.system.length + call.user.length,
+      images: 0,
+      maxOutputTokens,
+      webSearch: true,
+      searches: call.maxSearches!,
+    });
+    // micro-USD; the room for long pages (../ai/pricing.ts) keeps a quarter free above it, not 3%
+    expect(held).toBeGreaterThan(1.25 * 47_985);
+  });
+
+  it("a page without a bottle size is kept as such", async () => {
+    const page = { ...offer("https://shop.example/w", 40), bottle_ml: null };
+    const s = setup(
+      {},
+      {
+        ok: true,
+        value: { ...found, sources: [page] },
+        usage,
+        consulted: [page.url],
+      },
+    );
+    await s.service.valuate("v1");
+    expect(s.repo.addValuation).toHaveBeenCalledWith(
+      "h1",
+      "v1",
+      expect.objectContaining({
+        sources: [{ name: "Shop", url: page.url, sizeUnknown: true }],
+      }),
+      "test-model",
+    );
   });
 
   it("without a page the search really opened, nothing is kept", async () => {
