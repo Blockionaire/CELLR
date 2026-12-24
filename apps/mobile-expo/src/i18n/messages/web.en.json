@@ -929,7 +929,7 @@
   },
   "merge": {
     "title": "Merge with another wine",
-    "body": "Choose the wine this really is. Every bottle of this wine, of all vintages, what you said about them, and its wish and stars move there.",
+    "body": "Choose the wine this really is. Every bottle of this wine, of all vintages, what you said about them, and its wish and stars move there. If that wine is already on the same wishlist for the same year, that wish stays and this one goes, with its note.",
     "searchLabel": "Find the right wine",
     "searchPlaceholder": "Producer or wine name",
     "candidates": "Wines to merge with",

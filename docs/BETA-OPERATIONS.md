@@ -158,6 +158,8 @@ editor. No term is promised.
    commit;
    ```
 
+   If the note itself contains `$note$`, use another word between the dollar signs, on both sides.
+
    0 rows: the note, its author or the membership changed since. Never loosen the conditions: look at the note again
    (step 2) and ask the person to confirm it anew.
 
