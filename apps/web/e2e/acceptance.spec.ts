@@ -66,7 +66,7 @@ test("a new person, from the first code to signing back in, loses nothing", asyn
   await page.getByLabel("Email").fill(email);
   await page.getByRole("button", { name: "Send me a code" }).click();
   await expect(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
-  await page.getByLabel("6-digit code").fill(await codeFor(email));
+  await page.getByLabel("Sign-in code").fill(await codeFor(email));
 
   // 3. The optional PIN: yes.
   const offer = page.getByTestId("pin-offer");
@@ -199,7 +199,7 @@ test("a new person, from the first code to signing back in, loses nothing", asyn
   await other.goto("/sign-in");
   await other.getByLabel("Email").fill(email);
   await other.getByRole("button", { name: "Send me a code" }).click();
-  await other.getByLabel("6-digit code").fill(await codeFor(email));
+  await other.getByLabel("Sign-in code").fill(await codeFor(email));
   await other.waitForURL((url) => !url.pathname.startsWith("/sign-in"));
   await other.goto("/cellar");
   await expect(other.getByText("2 bottles · 1 wine")).toBeVisible();

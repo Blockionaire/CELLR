@@ -373,7 +373,7 @@
     "HOUSEHOLD_CHANGED": "Je actieve huishouden is gewisseld, dus dit is daarin niet opgeslagen: kijk of je in het goede zit.",
     "INTERNAL": "Er ging iets mis aan onze kant. Probeer opnieuw.",
     "known": {
-      "otpCode": "Vul de 6-cijferige code uit je e-mail in.",
+      "otpCode": "Vul de hele code uit je e-mail in.",
       "sixDigits": "Vul 6 cijfers in.",
       "weakPin": "Kies een pincode die moeilijker te raden is.",
       "countryCode": "Gebruik een landcode van 2 letters.",
@@ -953,7 +953,14 @@
     "valueSingleShop": "Vraagprijzen van één winkel: {low} tot {high}.",
     "research": "Opnieuw opzoeken",
     "researchHint": "Dit profiel is geschreven zonder zoekactie op het web (die lukte niet). Het kan nog een keer proberen.",
-    "valueSourcesNote": "Prijzen zoals de AI ze op deze pagina's las; kijk bij de winkel voor de details."
+    "valueSourcesNote": "Prijzen zoals de AI ze op deze pagina's las; kijk bij de winkel voor de details.",
+    "valueSizeUnknown": "flesformaat niet vermeld",
+    "valueSizeUnsure": "Geen pagina zegt voor welk flesformaat deze prijs is: het kan een halve fles, een magnum of een doos zijn. Hij telt niet mee in je totalen.",
+    "valueConverted": "omgerekend uit een andere munt",
+    "valueExTax": "zonder verkoopbelasting",
+    "valueAuctionNote": "veiling",
+    "valueAuctionOffer": "Prijs op één veiling: {price}.",
+    "valueAuctionRange": "Prijzen op veilingen: {low} tot {high}."
   },
   "insightsPage": {
     "title": "Inzichten",
@@ -1814,11 +1821,11 @@
     "subtitle": "Je persoonlijke, slimme wijnkelder.",
     "emailLabel": "E-mail",
     "emailPlaceholder": "jij@voorbeeld.nl",
-    "emailHint": "We mailen je een code van 6 cijfers. Geen wachtwoord nodig.",
+    "emailHint": "We mailen je een code. Geen wachtwoord nodig.",
     "sendCode": "Stuur me een code",
     "codeTitle": "Check je mail",
-    "codeSubtitle": "We hebben een code van 6 cijfers gestuurd naar {email}.",
-    "codeLabel": "Code van 6 cijfers",
+    "codeSubtitle": "We hebben een code gestuurd naar {email}.",
+    "codeLabel": "Inlogcode",
     "verify": "Inloggen",
     "resend": "Stuur een nieuwe code",
     "resendIn": "Nieuwe code over {seconds}s",
@@ -2110,12 +2117,14 @@
       "own": "Je eigen waarde",
       "market": "Schatting uit gevonden prijzen",
       "offer": "Vraagprijs van één winkel",
+      "auction": "Veilingprijs",
       "ai": "AI-schatting"
     },
     "method": {
       "own": "Deze waarde heb je zelf ingevuld; hij is niet opgezocht.",
       "market": "De AI las vraagprijzen voor deze wijn en jaargang op de pagina's hierboven; de waarde is het midden van die prijzen.",
       "offer": "Gebaseerd op de vraagprijs van één winkel: één aanbod, geen marktprijs.",
+      "auction": "Alleen gebaseerd op veilingen, zoals de AI ze las; er is geen winkelprijs gevonden. De koper betaalt vaak nog kosten bovenop.",
       "ai": "Geschat door de AI op basis van wat die van deze wijn weet, zonder gecontroleerde bronnen."
     },
     "paidTitle": "Wat je betaalde",

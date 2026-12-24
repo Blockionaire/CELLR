@@ -373,7 +373,7 @@
     "HOUSEHOLD_CHANGED": "Your active household changed, so this was not saved in it: check that you are in the right one.",
     "INTERNAL": "Something went wrong on our side. Please try again.",
     "known": {
-      "otpCode": "Enter the 6-digit code from your email.",
+      "otpCode": "Enter the whole code from your email.",
       "sixDigits": "Enter 6 digits.",
       "weakPin": "Choose a PIN that is harder to guess.",
       "countryCode": "Use a 2-letter country code.",
@@ -953,7 +953,14 @@
     "valueSingleShop": "One shop's asking prices: {low} to {high}.",
     "research": "Look it up again",
     "researchHint": "This profile was written without its web search (the search did not go through). It can try once more.",
-    "valueSourcesNote": "Prices as the AI read them on these pages; check the shop for the details."
+    "valueSourcesNote": "Prices as the AI read them on these pages; check the shop for the details.",
+    "valueSizeUnknown": "bottle size not stated",
+    "valueSizeUnsure": "No page says which bottle size this price is for: it may be a half bottle, a magnum or a case. It is not counted in your totals.",
+    "valueConverted": "converted from another currency",
+    "valueExTax": "without sales tax",
+    "valueAuctionNote": "auction",
+    "valueAuctionOffer": "Price at one auction: {price}.",
+    "valueAuctionRange": "Prices at auctions: {low} to {high}."
   },
   "insightsPage": {
     "title": "Insights",
@@ -1814,11 +1821,11 @@
     "subtitle": "Your personal intelligent wine cellar.",
     "emailLabel": "Email",
     "emailPlaceholder": "you@example.com",
-    "emailHint": "We'll email you a 6-digit code. No password needed.",
+    "emailHint": "We'll email you a code. No password needed.",
     "sendCode": "Send me a code",
     "codeTitle": "Check your email",
-    "codeSubtitle": "We sent a 6-digit code to {email}.",
-    "codeLabel": "6-digit code",
+    "codeSubtitle": "We sent a code to {email}.",
+    "codeLabel": "Sign-in code",
     "verify": "Sign in",
     "resend": "Send a new code",
     "resendIn": "Send a new code in {seconds}s",
@@ -2110,12 +2117,14 @@
       "own": "Your own value",
       "market": "Estimate from prices found",
       "offer": "One shop's asking price",
+      "auction": "Auction price",
       "ai": "AI estimate"
     },
     "method": {
       "own": "You entered this value yourself; it was not looked up.",
       "market": "The AI read asking prices for this wine and vintage on the pages above; the value is the middle of that range.",
       "offer": "Based on one shop's asking price: a single offer, not a market price.",
+      "auction": "Based on auctions only, as the AI read them; no shop's price was found. The buyer often pays fees on top.",
       "ai": "Estimated by the AI from what it knows about this wine, without checked sources."
     },
     "paidTitle": "What you paid",

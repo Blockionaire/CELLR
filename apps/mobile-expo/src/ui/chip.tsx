@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 import { Icon } from "./icon";
+import { Press } from "./press";
 import { Text } from "./text";
-import { PRESSED, PRESSED_STILL, useReducedMotion } from "./motion";
 import { makeStyles } from "./theme";
 import { fonts, MIN_TOUCH, radii, space } from "./tokens";
 
@@ -44,10 +44,9 @@ export function Chip({
   disabled = false,
 }: ChipProps) {
   const styles = useStyles();
-  const reduced = useReducedMotion();
   const tone = selected ? "onAccent" : "ink2";
   return (
-    <Pressable
+    <Press
       accessibilityLabel={
         accessibilityLabel ?? (count === undefined ? label : `${label}, ${count}`)
       }
@@ -63,31 +62,28 @@ export function Chip({
       onPress={onPress}
       style={styles.target}
     >
-      {({ pressed }) => (
-        <View
-          style={[
-            styles.chip,
-            selected ? styles.chipOn : null,
-            pressed ? (reduced ? styles.pressedStill : styles.pressed) : null,
-            disabled && !selected ? styles.disabled : null,
-          ]}
-        >
-          {dot ? <View style={[styles.dot, { backgroundColor: dot }]} /> : null}
-          {/* A long name (a place, a producer) wraps inside the pill instead of running off the screen. */}
-          <Text numberOfLines={2} style={styles.label} tone={tone} variant="small" weight="medium">
-            {label}
+      <View
+        style={[
+          styles.chip,
+          selected ? styles.chipOn : null,
+          disabled && !selected ? styles.disabled : null,
+        ]}
+      >
+        {dot ? <View style={[styles.dot, { backgroundColor: dot }]} /> : null}
+        {/* A long name (a place, a producer) wraps inside the pill instead of running off the screen. */}
+        <Text numberOfLines={2} style={styles.label} tone={tone} variant="small" weight="medium">
+          {label}
+        </Text>
+        {count === undefined ? null : (
+          <Text style={styles.count} tone={tone} variant="caption">
+            {count}
           </Text>
-          {count === undefined ? null : (
-            <Text style={styles.count} tone={tone} variant="caption">
-              {count}
-            </Text>
-          )}
-          {role === "remove" ? (
-            <Icon color={selected ? "accentInk" : "ink2"} name="xmark" size={12} />
-          ) : null}
-        </View>
-      )}
-    </Pressable>
+        )}
+        {role === "remove" ? (
+          <Icon color={selected ? "accentInk" : "ink2"} name="xmark" size={12} />
+        ) : null}
+      </View>
+    </Press>
   );
 }
 
@@ -143,8 +139,6 @@ const useStyles = makeStyles(({ colors }) => ({
   label: { flexShrink: 1 },
   count: { fontFamily: fonts.sans, fontVariant: ["tabular-nums"] },
   // the web's active:scale-[0.97]
-  pressed: PRESSED,
-  pressedStill: PRESSED_STILL,
   disabled: { opacity: 0.5 },
   dot: { width: 10, height: 10, borderRadius: 5 },
   group: { gap: space.sm },
