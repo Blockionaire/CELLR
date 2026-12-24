@@ -73,7 +73,8 @@ export function Chip({
           ]}
         >
           {dot ? <View style={[styles.dot, { backgroundColor: dot }]} /> : null}
-          <Text tone={tone} variant="small" weight="medium">
+          {/* A long name (a place, a producer) wraps inside the pill instead of running off the screen. */}
+          <Text numberOfLines={2} style={styles.label} tone={tone} variant="small" weight="medium">
             {label}
           </Text>
           {count === undefined ? null : (
@@ -123,9 +124,10 @@ export function ChipGroup({
 }
 
 const useStyles = makeStyles(({ colors }) => ({
-  target: { minHeight: MIN_TOUCH, justifyContent: "center" },
+  target: { minHeight: MIN_TOUCH, justifyContent: "center", maxWidth: "100%" },
   chip: {
     minHeight: HEIGHT,
+    maxWidth: "100%",
     borderCurve: "continuous",
     flexDirection: "row",
     alignItems: "center",
@@ -138,6 +140,7 @@ const useStyles = makeStyles(({ colors }) => ({
     backgroundColor: colors.surface,
   },
   chipOn: { backgroundColor: colors.accent, borderColor: "transparent" },
+  label: { flexShrink: 1 },
   count: { fontFamily: fonts.sans, fontVariant: ["tabular-nums"] },
   // the web's active:scale-[0.97]
   pressed: PRESSED,

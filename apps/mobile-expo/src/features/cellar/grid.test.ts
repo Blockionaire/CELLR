@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { gridLayout, MAX_PICTURE, ONE_COLUMN_SCALE, renderCounts, startView } from "./grid";
+import {
+  gridLayout,
+  linesOf,
+  MAX_PICTURE,
+  ONE_COLUMN_SCALE,
+  renderCounts,
+  startView,
+} from "./grid";
 
 describe("the cellar's grid", () => {
   it("has two columns of cards up to the largest text sizes, then one", () => {
@@ -34,5 +41,16 @@ describe("the cellar's grid", () => {
     expect(renderCounts("grid", 2)).toEqual({ initial: 4, batch: 4 });
     expect(renderCounts("grid", 1)).toEqual({ initial: 3, batch: 3 });
     expect(renderCounts("list", 1)).toEqual({ initial: 12, batch: 10 });
+  });
+});
+
+describe("the lines one list draws for both views", () => {
+  const wines = ["a", "b", "c"].map((vintageId) => ({ vintageId }));
+
+  it("is a wine a line in the list, and a row of cards in the grid", () => {
+    expect(linesOf(wines, "list", 2).map((l) => l.items.length)).toEqual([1, 1, 1]);
+    expect(linesOf(wines, "grid", 2).map((l) => l.key)).toEqual(["a|b", "c"]);
+    expect(linesOf(wines, "grid", 1).map((l) => l.key)).toEqual(["a", "b", "c"]);
+    expect(linesOf([], "grid", 2)).toEqual([]);
   });
 });

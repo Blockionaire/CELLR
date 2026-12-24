@@ -57,6 +57,8 @@ export function SpotMap({
   disabled = false,
 }: SpotMapProps) {
   const styles = useStyles();
+  // Read once for the whole map, not once per spot.
+  const reduced = useReducedMotion();
   const shelves = useMemo(() => shelvesOf(unit), [unit]);
   // One tap for every spot, the same across renders, so that a spot is drawn again only when it changes; it calls
   // the newest `onTap`.
@@ -109,6 +111,7 @@ export function SpotMap({
                     key={cell.col}
                     label={spotLabel(t, cell, currentBottleId)}
                     onTap={onTap && canTap(cell) ? tap : undefined}
+                    reduced={reduced}
                   />
                 ))}
               </View>
@@ -153,6 +156,7 @@ const Spot = memo(function Spot({
   hint,
   disabled,
   onTap,
+  reduced,
 }: {
   cell: Cell;
   label: string;
@@ -160,9 +164,10 @@ const Spot = memo(function Spot({
   hint: string | undefined;
   disabled: boolean;
   onTap: ((cell: Cell) => void) | undefined;
+  /** Reduce Motion, read once by the map. */
+  reduced: boolean;
 }) {
   const styles = useStyles();
-  const reduced = useReducedMotion();
   const bottle = cell.bottle;
   const stage = useStage(bottle?.type ?? "red");
   const look = [

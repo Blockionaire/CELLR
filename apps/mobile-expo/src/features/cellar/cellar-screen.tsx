@@ -1,7 +1,7 @@
 import { countryName, facetsOf, NO_FILTERS, type CellarItem } from "@cellr/domain";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
-import { useCallback, useDeferredValue, useMemo, useState } from "react";
+import { useCallback, useDeferredValue, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   AccessibilityInfo,
   FlatList,
@@ -40,10 +40,13 @@ import {
 import { tintOf } from "../../ui/bottle";
 import { Chip } from "../../ui/chip";
 import { EmptyState } from "../../ui/empty-state";
-import { LoadFailed, StaleNote, useOffline } from "../../ui/states";
-import { gridLayout, renderCounts, startView, type CellarView } from "./grid";
+import { useReducedMotion } from "../../ui/motion";
+import { LoadFailed, Notice, StaleNote, useOffline } from "../../ui/states";
+import { heartOf, heartTaps, type HeartWish } from "./favorite";
+import { gridLayout, linesOf, renderCounts, startView, type CellarView } from "./grid";
+import { useWrite } from "./hooks";
 import { useErrorText } from "./parts";
-import { WineCard, WineRow, type Favorite } from "./wine-card";
+import { WineCard, WineRow } from "./wine-card";
 
 /**
  * THE CELLAR (WP4): `GET /api/v1/cellar` for the active household, searched, filtered and sorted on the phone with
@@ -68,7 +71,10 @@ function CellarList({ context }: { context: CellarContext }) {
   const tTypes = useTranslations("wineTypes");
   const tCellar = useTranslations("mobile.cellar");
   const tFavorite = useTranslations("favorite");
+  const tCommon = useTranslations("common");
   const errorMessage = useErrorText();
+  // Read once for every card and row (each heart and press uses it).
+  const reduced = useReducedMotion();
   const accessToken = useAccessToken(runtime.session, userId);
   const offline = useOffline();
 
@@ -97,6 +103,7 @@ function CellarList({ context }: { context: CellarContext }) {
     () => visibleItems(all ?? [], index, { ...choice, query }),
     [all, index, choice, query],
   );
+  const lines = useMemo(() => linesOf(items, view, columns), [items, view, columns]);
   const typeFacets = useMemo(() => facetsOf(all ?? []).types, [all]);
   const chips = filterChips(choice.filters);
 
@@ -113,39 +120,30 @@ function CellarList({ context }: { context: CellarContext }) {
     [router],
   );
 
-  // The heart on a card or row: shown as asked at once (the wine's page does the same) with the wine page's own
-  // write, which fetches the cellar again before it answers; then the cellar's own value shows. A failure puts the
-  // heart back and says why.
-  const [wanted, setWanted] = useState<Readonly<Record<string, boolean>>>({});
-  const toggleFavorite = useCallback(
-    (wineId: string, next: boolean) => {
-      setWanted((w) => ({ ...w, [wineId]: next }));
-      const settle = () =>
-        setWanted((w) => Object.fromEntries(Object.entries(w).filter(([id]) => id !== wineId)));
-      writes.setFavorite(wineId, next).then(
-        () => {
-          settle();
+  // The heart on a card or row, through the wine page's own write (useWrite): shown as asked at once, the cellar
+  // read again before it answers; a failure puts the heart back and says why above the list, with a way to try
+  // again; a write a sign-out or a household switch dropped shows nothing (write.ts). One toggle for every card,
+  // the same across renders (it reads the newest state), so a card is drawn again only when its own heart changes.
+  const favorite = useWrite<{ wineId: string; favorite: boolean }>();
+  const [wish, setWish] = useState<HeartWish | null>(null);
+  const latest = useRef({ favorite, writes, offline, tFavorite });
+  useLayoutEffect(() => {
+    latest.current = { favorite, writes, offline, tFavorite };
+  });
+  const toggleFavorite = useCallback((wineId: string, next: boolean) => {
+    const now = latest.current;
+    if (!heartTaps(now.offline, now.favorite.state.status)) return;
+    setWish({ wineId, on: next });
+    void now.favorite
+      .run(() => now.writes.setFavorite(wineId, next))
+      .then((outcome) => {
+        if (outcome.status === "done")
           AccessibilityInfo.announceForAccessibility(
-            next ? tFavorite("add") : tFavorite("removed"),
+            next ? now.tFavorite("add") : now.tFavorite("removed"),
           );
-        },
-        (error: unknown) => {
-          settle();
-          AccessibilityInfo.announceForAccessibility(errorMessage(error));
-        },
-      );
-    },
-    [writes, tFavorite, errorMessage],
-  );
-  const favoriteOf = (item: CellarItem): Favorite => {
-    const wish = wanted[item.wineId];
-    return {
-      on: wish ?? item.favorite,
-      busy: wish !== undefined,
-      // Offline the heart only shows: the write could not be sent.
-      onToggle: offline ? undefined : toggleFavorite,
-    };
-  };
+      });
+  }, []);
+  const onToggleFavorite = offline ? undefined : toggleFavorite;
 
   const header = (
     <View style={styles.header}>
@@ -272,17 +270,27 @@ function CellarList({ context }: { context: CellarContext }) {
         </Pressable>
       </View>
 
+      {favorite.state.status === "failed" && wish ? (
+        <View style={styles.above}>
+          <Notice
+            action={{
+              label: tCommon("retry"),
+              onPress: () => toggleFavorite(wish.wineId, wish.on),
+            }}
+            message={errorMessage(favorite.state.error)}
+            note={favorite.state.uncertain ? tCellar("save.uncertain") : null}
+          />
+        </View>
+      ) : null}
+
       <FlatList
-        columnWrapperStyle={view === "grid" && columns > 1 ? styles.columns : undefined}
         contentContainerStyle={styles.list}
-        data={items}
+        data={lines}
         initialNumToRender={counts.initial}
         keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps="handled"
-        keyExtractor={(item) => item.vintageId}
-        // A FlatList cannot change its columns in place: a new layout is a new list.
-        key={view === "grid" ? `grid-${columns}` : "list"}
-        numColumns={view === "grid" ? columns : 1}
+        // One list for both views (grid.ts, linesOf): the header and its switch stay as they are when it changes.
+        keyExtractor={(line) => line.key}
         // The switch and the chips scroll away with the wines, so that a small phone shows more than one row of
         // cards; the search field stays above the list and keeps the keyboard.
         ListHeaderComponent={
@@ -376,26 +384,40 @@ function CellarList({ context }: { context: CellarContext }) {
         maxToRenderPerBatch={counts.batch}
         refreshControl={refreshControl}
         removeClippedSubviews
-        renderItem={({ item }) =>
+        renderItem={({ item: line }) =>
           view === "grid" ? (
-            <WineCard
-              accessToken={accessToken}
-              base={runtime.config.apiBaseUrl}
-              favorite={favoriteOf(item)}
-              item={item}
-              locale={locale}
-              onOpen={openWine}
-              pictureHeight={pictureHeight}
-              width={cardWidth}
-            />
+            <View style={styles.columns}>
+              {line.items.map((item) => {
+                const heart = heartOf(item, wish, favorite.state.status);
+                return (
+                  <WineCard
+                    accessToken={accessToken}
+                    base={runtime.config.apiBaseUrl}
+                    favoriteBusy={heart.busy}
+                    favoriteOn={heart.on}
+                    item={item}
+                    key={item.vintageId}
+                    locale={locale}
+                    onOpen={openWine}
+                    onToggleFavorite={onToggleFavorite}
+                    pictureHeight={pictureHeight}
+                    reduced={reduced}
+                    width={cardWidth}
+                  />
+                );
+              })}
+            </View>
           ) : (
             <WineRow
               accessToken={accessToken}
               base={runtime.config.apiBaseUrl}
-              favorite={favoriteOf(item)}
-              item={item}
+              favoriteBusy={heartOf(line.items[0]!, wish, favorite.state.status).busy}
+              favoriteOn={heartOf(line.items[0]!, wish, favorite.state.status).on}
+              item={line.items[0]!}
               locale={locale}
               onOpen={openWine}
+              onToggleFavorite={onToggleFavorite}
+              reduced={reduced}
             />
           )
         }
@@ -489,7 +511,8 @@ const useStyles = makeStyles(({ colors }) => ({
   },
   stale: { paddingHorizontal: spacing.gutter, paddingTop: space.sm },
   viewRow: { paddingHorizontal: spacing.gutter, paddingBottom: space.sm },
-  columns: { gap: space.lg },
+  columns: { flexDirection: "row", gap: space.lg },
+  above: { paddingHorizontal: spacing.gutter, paddingBottom: space.sm },
   list: {
     flexGrow: 1,
     paddingHorizontal: spacing.gutter,

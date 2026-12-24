@@ -45,3 +45,22 @@ export function renderCounts(view: CellarView, columns: 1 | 2): { initial: numbe
   if (view === "grid") return columns === 2 ? { initial: 4, batch: 4 } : { initial: 3, batch: 3 };
   return { initial: 12, batch: 10 };
 }
+
+/**
+ * The lines of the cellar's list: one wine a line in the list, `columns` cards a line in the grid. One FlatList
+ * draws both, so switching between them keeps the list, its header and the switch VoiceOver is on (a FlatList
+ * cannot change its columns in place, and a new one would start over).
+ */
+export function linesOf<T extends { vintageId: string }>(
+  items: readonly T[],
+  view: CellarView,
+  columns: 1 | 2,
+): { key: string; items: readonly T[] }[] {
+  const size = view === "grid" ? columns : 1;
+  const lines: { key: string; items: readonly T[] }[] = [];
+  for (let i = 0; i < items.length; i += size) {
+    const line = items.slice(i, i + size);
+    lines.push({ key: line.map((item) => item.vintageId).join("|"), items: line });
+  }
+  return lines;
+}

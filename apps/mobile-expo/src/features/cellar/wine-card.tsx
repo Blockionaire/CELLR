@@ -3,7 +3,7 @@ import { memo } from "react";
 import { Pressable, View } from "react-native";
 import { useTranslations } from "use-intl";
 import { Icon } from "../../ui/icon";
-import { PRESSED, PRESSED_STILL, useReducedMotion } from "../../ui/motion";
+import { PRESSED, PRESSED_STILL } from "../../ui/motion";
 import { Eyebrow, Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { MIN_TOUCH, radii, shadows, space } from "../../ui/tokens";
@@ -20,32 +20,43 @@ import { WinePicture } from "./picture";
  * its own (the web's FavoriteButton) that stars or un-stars the wine and does not open it.
  */
 
-/** The heart of one wine: whether it is a favourite, whether that is being sent, and how to change it. */
-export interface Favorite {
-  on: boolean;
-  busy: boolean;
-  /** Absent where the person cannot change it now (offline): the heart only shows a favourite then. */
-  onToggle: ((wineId: string, next: boolean) => void) | undefined;
-}
-
+/**
+ * A card's or row's props are plain values and one stable function each, so that a card is drawn again only when
+ * its own wine changes: whether it is a favourite and whether that is being sent (favorite.ts, `heartOf`), the
+ * cellar's one toggle (absent offline: the heart only shows a favourite then), and Reduce Motion, read once by the
+ * screen.
+ */
 interface WineProps {
   item: CellarItem;
   locale: string;
   base: string;
   accessToken: PictureToken | null;
   onOpen: (vintageId: string) => void;
-  favorite: Favorite;
+  favoriteOn: boolean;
+  favoriteBusy: boolean;
+  onToggleFavorite: ((wineId: string, next: boolean) => void) | undefined;
+  reduced: boolean;
 }
 
 /**
  * The heart, 44 points round: a toggle button with the wine's name and its state for VoiceOver, pressed in a little
  * (dimmed under Reduce Motion), filled in the accent when on. Without a way to change it, a favourite is only marked.
  */
-function FavoriteHeart({ item, favorite }: { item: CellarItem; favorite: Favorite }) {
+function FavoriteHeart({
+  item,
+  on,
+  busy,
+  onToggle,
+  reduced,
+}: {
+  item: CellarItem;
+  on: boolean;
+  busy: boolean;
+  onToggle: ((wineId: string, next: boolean) => void) | undefined;
+  reduced: boolean;
+}) {
   const styles = useStyles();
   const t = useTranslations("favorite");
-  const reduced = useReducedMotion();
-  const { on, busy, onToggle } = favorite;
   if (!onToggle)
     return on ? (
       <View
@@ -110,12 +121,14 @@ export const WineCard = memo(function WineCard({
   base,
   accessToken,
   onOpen,
-  favorite,
+  favoriteOn,
+  favoriteBusy,
+  onToggleFavorite,
+  reduced,
   width,
   pictureHeight,
 }: WineProps & { width: number; pictureHeight: number }) {
   const styles = useStyles();
-  const reduced = useReducedMotion();
   const lies = usePlaces(item);
   const from = item.region ?? placeLine(null, item.countryCode, locale);
   const label = useWineLabel(item, from, lies);
@@ -176,7 +189,13 @@ export const WineCard = memo(function WineCard({
       </Pressable>
       {/* After the card's button, not inside it: its own VoiceOver element, and a tap on it never opens the wine. */}
       <View style={styles.heartOnPicture}>
-        <FavoriteHeart favorite={favorite} item={item} />
+        <FavoriteHeart
+          busy={favoriteBusy}
+          item={item}
+          on={favoriteOn}
+          onToggle={onToggleFavorite}
+          reduced={reduced}
+        />
       </View>
     </View>
   );
@@ -189,7 +208,10 @@ export const WineRow = memo(function WineRow({
   base,
   accessToken,
   onOpen,
-  favorite,
+  favoriteOn,
+  favoriteBusy,
+  onToggleFavorite,
+  reduced,
 }: WineProps) {
   const styles = useStyles();
   const lies = usePlaces(item);
@@ -244,7 +266,13 @@ export const WineRow = memo(function WineRow({
           </View>
         </View>
       </Pressable>
-      <FavoriteHeart favorite={favorite} item={item} />
+      <FavoriteHeart
+        busy={favoriteBusy}
+        item={item}
+        on={favoriteOn}
+        onToggle={onToggleFavorite}
+        reduced={reduced}
+      />
     </View>
   );
 });
