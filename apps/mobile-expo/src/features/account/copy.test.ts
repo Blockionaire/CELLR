@@ -106,6 +106,7 @@ describe("the Profile screens' words", () => {
     count: 2,
     code: "c",
     min: 10,
+    currency: "SEK",
   };
 
   it("exist and parse in both languages, for every key the screens use", () => {

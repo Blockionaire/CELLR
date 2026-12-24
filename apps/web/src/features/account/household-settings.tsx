@@ -2,32 +2,18 @@
 
 import { useTranslations } from "next-intl";
 import { useState, type FormEvent } from "react";
-import { ERROR_MESSAGES, UpdateHouseholdSchema, type HouseholdSummary } from "@cellr/domain";
+import {
+  ERROR_MESSAGES,
+  HOUSEHOLD_CURRENCIES,
+  UpdateHouseholdSchema,
+  type HouseholdSummary,
+} from "@cellr/domain";
 import { checkMessage, errorMessage } from "@/lib/api";
 import { Button } from "@/ui/button";
 import { Field } from "@/ui/field";
 import { Sheet } from "@/ui/sheet";
 import { useToast } from "@/ui/toast";
 import { useDeleteHousehold, useUpdateHousehold } from "./hooks";
-
-/** Currencies a household might keep its cellar in. */
-const CURRENCIES = [
-  "EUR",
-  "USD",
-  "GBP",
-  "CHF",
-  "SEK",
-  "NOK",
-  "DKK",
-  "PLN",
-  "CZK",
-  "HUF",
-  "CAD",
-  "AUD",
-  "NZD",
-  "ZAR",
-  "JPY",
-];
 
 /** What the owner can change about the household: its name and currency, or all of it going away. */
 export function HouseholdSettings({ household }: { household: HouseholdSummary }) {
@@ -74,7 +60,7 @@ export function HouseholdSettings({ household }: { household: HouseholdSummary }
             onChange={(e) => setCurrency(e.target.value)}
             className="h-12 w-full rounded-full border border-hairline bg-surface px-5 text-body text-ink focus-visible:border-accent-fg focus-visible:outline-none"
           >
-            {[...new Set([household.currency, ...CURRENCIES])].map((code) => (
+            {[...new Set([household.currency, ...HOUSEHOLD_CURRENCIES])].map((code) => (
               <option key={code} value={code}>
                 {code}
               </option>
