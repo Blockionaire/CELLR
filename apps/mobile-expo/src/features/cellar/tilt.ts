@@ -109,13 +109,29 @@ export function drawnGlass(type: WineType, height: number): Glass {
 
 /**
  * A library bottle picture as it is drawn in a box `boxWidth` × `height` points: fitted whole (`contain`) and centred,
- * so a wide or square picture is less tall than the box. Its outline is not known, and it may have a background of
- * its own, so no light glides over it: only the shade of the side turning away lies on it, kept to the picture.
+ * so a wide or square picture is less tall than the box.
  */
 export function pictureBox(boxWidth: number, height: number, aspect: number): Glass {
   const width = Math.min(boxWidth, height * aspect);
   const tall = width / aspect;
   return { left: (boxWidth - width) / 2, top: (height - tall) / 2, width, height: tall, radius: 0 };
+}
+
+/**
+ * Where the shade of the side turning away may lie on a library bottle picture: its outline is not known, and a
+ * cut-out bottle has the page around its neck and shoulders, so only the middle of its body, where any bottle is
+ * glass (the middle 52% across, from 44% to 90% down), inside the picture as it is fitted (pictureBox). A picture
+ * may have a background of its own, so no light glides over it (Sheen's `light={false}`).
+ */
+export function pictureBody(boxWidth: number, height: number, aspect: number): Glass {
+  const fitted = pictureBox(boxWidth, height, aspect);
+  return {
+    left: fitted.left + fitted.width * 0.24,
+    top: fitted.top + fitted.height * 0.44,
+    width: fitted.width * 0.52,
+    height: fitted.height * 0.46,
+    radius: fitted.width * 0.06,
+  };
 }
 
 /** How dark the side turning away gets at the end of a turn. */

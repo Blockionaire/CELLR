@@ -23,7 +23,7 @@ describe("the bottle a finger turns", () => {
     expect(portrait).toContain("<Sheen glass={drawnGlass(wine.type, height)} turn={turn} />");
     // a library picture may have a background of its own: only the shade, kept to the picture as it is fitted
     expect(portrait).toContain(
-      "<Sheen glass={pictureBox(box, height, aspect)} light={false} turn={turn} />",
+      "<Sheen glass={pictureBody(box, height, aspect)} light={false} turn={turn} />",
     );
     // a bottle caught mid-swing stays where it is until the native side has said where that is
     expect(stage).toContain("turn.stopAnimation((angle) => grip.caught(angle));");
@@ -62,7 +62,11 @@ describe("frosted glass", () => {
 describe("glass is never under a fading parent", () => {
   it("the banner rises from the screen's edge, and only fades (at once) under Reduce Motion", () => {
     expect(banner).toMatch(/const move = reduced\s+\? \{ opacity: shown \}\s+: \{\s+transform:/);
-    expect(banner).toContain("<Animated.View style={move}>");
+    expect(banner).toContain(
+      "<Animated.View onLayout={(e) => setTall(e.nativeEvent.layout.height)} style={move}>",
+    );
+    // it waits below the edge by its own measured height, so a long message at the largest text goes out of sight
+    expect(banner).toContain("outputRange: [bannerAway(bottom, tall, screen), 0],");
   });
 
   it("a round button dims only its symbol under Reduce Motion, never its glass", () => {

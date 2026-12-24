@@ -1,17 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { AccessibilityInfo, Animated, Pressable, View } from "react-native";
+import { AccessibilityInfo, Animated, Pressable, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { GlassFill } from "./glass";
 import { Icon } from "./icon";
 import { useDurations, useReducedMotion } from "./motion";
-import { BannerRun, type BannerHost, type Said } from "./said";
+import { BannerRun, bannerAway, type BannerHost, type Said } from "./said";
 import { useScreenReader } from "./screen-reader";
 import { Text } from "./text";
 import { makeStyles } from "./theme";
 import { radii, space, spacing } from "./tokens";
-
-/** How far below the screen's edge the banner waits: more than its own height, its shadow included. */
-const BELOW_EDGE = 96;
 
 /** VoiceOver is told once the sheet that caused the outcome has finished closing, so its own words do not drown it. */
 const ANNOUNCE_AFTER_MS = 600;
@@ -30,6 +27,9 @@ export function SavedBanner({ said, onGone }: { said: Said | null; onGone: () =>
   const reduced = useReducedMotion();
   const durations = useDurations();
   const screenReader = useScreenReader();
+  const screen = useWindowDimensions().height;
+  // its own height, measured, so it waits out of sight however many lines the words take (bannerAway)
+  const [tall, setTall] = useState<number | null>(null);
   // The fade and the timer, made once; they get the newest duration and onGone after each render.
   const [host] = useState(() => new AnimatedHost());
   const [run] = useState(() => new BannerRun(host));
@@ -69,14 +69,14 @@ export function SavedBanner({ said, onGone }: { said: Said | null; onGone: () =>
           {
             translateY: shown.interpolate({
               inputRange: [0, 1],
-              outputRange: [bottom + BELOW_EDGE, 0],
+              outputRange: [bannerAway(bottom, tall, screen), 0],
             }),
           },
         ],
       };
   return (
     <View pointerEvents="box-none" style={[styles.place, { bottom }]}>
-      <Animated.View style={move}>
+      <Animated.View onLayout={(e) => setTall(e.nativeEvent.layout.height)} style={move}>
         <Pressable accessibilityRole="text" onPress={() => run.hide()} style={styles.banner}>
           {/* frosted, as the web's toast: what scrolls behind it softens (solid under Reduce Transparency) */}
           <GlassFill radius={radii.pill} tone="raised" />
