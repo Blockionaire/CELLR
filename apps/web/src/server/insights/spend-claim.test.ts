@@ -66,7 +66,7 @@ const settle = async (turns = 12) => {
 };
 
 /** One household's database and AI bill, asked by any number of requests at once. */
-function world(options: { seconds?: number; answer?: "fails" | "no price" } = {}) {
+function world(options: { seconds?: number; answer?: "fails" | "no price" | "no size" } = {}) {
   const spend = memorySpendClaims(options.seconds ? { seconds: options.seconds } : {});
   const profiles = new Map<string, InsightRow>();
   const profileWrites: string[] = [];
@@ -87,7 +87,13 @@ function world(options: { seconds?: number; answer?: "fails" | "no price" } = {}
       };
       if (options.answer === "fails")
         return { ok: false as const, kind: "timeout" as const, usage };
-      const found = options.answer === "no price" ? { ...price, sources: [] } : price;
+      const sources =
+        options.answer === "no price"
+          ? []
+          : price.sources.map((s) =>
+              options.answer === "no size" ? { ...s, bottle_ml: null } : s,
+            );
+      const found = { ...price, sources };
       const value = request.parse(request.task === "wine_valuation" ? found : profile);
       return { ok: true as const, value, usage, consulted: [page] };
     },
@@ -167,6 +173,24 @@ const KINDS = [
     rows: (w: ReturnType<typeof world>) => w.profileWrites.length,
   },
 ] as const;
+
+describe("a value of an unsure bottle size", () => {
+  it("is the answer for who asked at the same moment, and holds up nobody who asks after that", async () => {
+    const w = world({ answer: "no size" });
+    for (const round of [1, 2]) {
+      w.state.time += 60_000;
+      w.state.hold = true;
+      const both = [w.request().valuate("v1"), w.request().valuate("v1")];
+      await settle();
+      w.letGo();
+      const [a, b] = await Promise.all(both);
+      expect(a!.valuation?.sources[0]?.sizeUnknown).toBe(true);
+      expect(b).toEqual(a);
+      expect(w.state.spent).toBe(round);
+      expect(w.valuations).toHaveLength(round);
+    }
+  });
+});
 
 describe.each(KINDS)("a $kind is paid for once", ({ kind, ask, rows }) => {
   it("two requests at the same moment: one AI call, one row, and both get the answer", async () => {
@@ -435,7 +459,8 @@ describe.each(KINDS)("a $kind is paid for once", ({ kind, ask, rows }) => {
   });
 
   it("too little of the claim is left for a paid call: none is started", async () => {
-    const seconds = (CLAIM_RESERVE_MS + PAID_CALL_MS.research) / 1_000 - 1;
+    const seconds =
+      (CLAIM_RESERVE_MS + PAID_CALL_MS[kind === "value" ? "valuation" : "research"]) / 1_000 - 1;
     const w = world({ seconds });
     await expect(w.request()[ask]("v1")).rejects.toMatchObject({ code: "AI_UNAVAILABLE" });
     expect(w.calls).toHaveLength(0);

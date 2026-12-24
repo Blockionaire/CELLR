@@ -3,6 +3,7 @@ import type { VintageDetail } from "@cellr/domain";
 import type { Db } from "@/server/db/clients";
 import { createInsightsRepository, MAX_VALUATIONS } from "./repository";
 import { createInsightsService, type InsightsDeps } from "./service";
+import { createStatsService } from "../stats/service";
 
 vi.mock("server-only", () => ({}));
 
@@ -26,6 +27,11 @@ function database(tables: Record<string, Row[]>): Db {
         rows.sort((a, b) => sign * String(a[column]).localeCompare(String(b[column])));
         return query;
       },
+      not: (column: string, _: string, value: unknown) => {
+        rows = rows.filter((r) => r[column] !== value);
+        return query;
+      },
+      range: async (from: number, to: number) => ({ data: rows.slice(from, to + 1), error: null }),
       limit: async (count: number) => ({ data: rows.slice(0, count), error: null }),
       maybeSingle: async () => ({ data: rows[0] ?? null, error: null }),
     };
@@ -55,6 +61,93 @@ describe("the values looked up for a vintage", () => {
       database({ vintage_valuations: [...history(3), ...history(5, "v2")] }),
     );
     expect((await repo.listValuations("h1", "v1"))?.map((v) => v.lowCents)).toEqual([0, 1, 2]);
+  });
+
+  it("what was said about a page's price comes back: size not stated, an auction, converted", async () => {
+    const [row] = history(1);
+    const page = { name: "Shop", url: "https://shop.example/w" };
+    const repo = createInsightsRepository(
+      database({
+        vintage_valuations: [
+          {
+            ...row,
+            sources: [
+              { ...page, sizeUnknown: true },
+              { ...page, auction: true, converted: true },
+              { ...page, sizeUnknown: "x", auction: false, other: true },
+            ],
+          },
+        ],
+      }),
+    );
+    expect((await repo.listValuations("h1", "v1"))![0]!.sources).toEqual([
+      { ...page, sizeUnknown: true },
+      { ...page, auction: true, converted: true },
+      page,
+    ]);
+  });
+
+  it("one of an unsure bottle size is shown with its page, and is in no total, value over time or history", async () => {
+    const page = { name: "Shop", url: "https://shop.example/w" };
+    const at = (id: string, vintage: string, days: number, cents: number, unsure: boolean) => ({
+      ...history(1, vintage)[0],
+      id,
+      low_cents: cents,
+      high_cents: cents,
+      valued_at: new Date(NOW - days * DAY).toISOString(),
+      sources: [unsure ? { ...page, sizeUnknown: true } : page],
+    });
+    const guess = {
+      ...{ summary: "", style: "", grapes: [], tasting: "", serving: null, decantMinutes: null },
+      ...{ pairings: [], aging: "", confidence: "high", version: 1 },
+      value: { lowCents: 7, highCents: 7, currency: "EUR", basis: "" },
+    };
+    const repo = createInsightsRepository(
+      database({
+        vintage_valuations: [
+          at("1", "v1", 100, 2000, false),
+          at("2", "v1", 60, 2200, false),
+          at("3", "v1", 1, 9900, true),
+          at("4", "v2", 1, 8800, true),
+        ],
+        // an older guess inside the profile does not take the place of what was looked up
+        vintage_insights: [
+          { household_id: "h1", vintage_id: "v2", my_value_cents: null, output: guess },
+          { household_id: "h1", vintage_id: "v3", my_value_cents: null, output: guess },
+        ],
+      }),
+    );
+    expect(await repo.listValues("h1")).toEqual([
+      { vintageId: "v1", valueCents: 2200, currency: "EUR" },
+      { vintageId: "v3", valueCents: 7, currency: "EUR" },
+    ]);
+    expect((await repo.allValuations("h1"))!.map((v) => v.cents)).toEqual([2000, 2200]);
+
+    const service = createInsightsService({
+      repo,
+      household: async () => ({ id: "h1", currency: "EUR" }),
+      vintage: async () => ({}),
+      now: () => new Date(NOW),
+    } as unknown as InsightsDeps);
+    const view = await service.get("v1");
+    expect(view.valuation).toMatchObject({ lowCents: 9900, sources: [{ sizeUnknown: true }] });
+    expect(view.valueHistory.map((h) => h.cents)).toEqual([2000, 2200]);
+    // and nobody waits a month for a better one
+    expect(view.nextValuationAt).toBeNull();
+
+    const stats = await createStatsService({
+      household: async () => ({ id: "h1", currency: "EUR" }) as never,
+      rows: async () => [],
+      opened: async () => [],
+      scores: async () => [],
+      values: async (id) => (await repo.listValues(id)) ?? [],
+      valuations: async (id) => (await repo.allValuations(id)) ?? [],
+      spans: async () =>
+        ["v1", "v2"].map((vintageId) => ({ vintageId, from: "2026-12-01T00:00:00Z", until: null })),
+      now: () => new Date(NOW),
+    }).overview();
+    // two bottles, one of them with a value
+    expect(stats.valueByMonth).toEqual([{ month: "2026-12", cents: 2200, bottles: 2, valued: 1 }]);
   });
 
   it("of more than the limit the newest are kept, still oldest first", async () => {

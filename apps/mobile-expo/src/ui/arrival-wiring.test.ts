@@ -106,8 +106,13 @@ describe("the message pill", () => {
   it("comes on the web's spring with the overlay's shadow, and only appears under Reduce Motion", () => {
     expect(banner).toContain("useNativeDriver: true, ...springs.snap");
     expect(banner).toContain("boxShadow: shadows.overlay[scheme]");
-    expect(banner).toMatch(/if \(this\.reduced\) \{\s+this\.y\.setValue\(0\);/);
+    expect(banner).toMatch(/if \(this\.reduced\) \{\s+this\.shown\.setValue\(1\);\s+return;/);
     expect(banner).not.toMatch(/useNativeDriver: false/);
+  });
+
+  it("rises from below the screen's edge and never fades: a blur may not draw under a fading parent", () => {
+    expect(banner).toMatch(/const move = reduced\s+\? \{ opacity: shown \}\s+: \{\s+transform: \[/);
+    expect(banner.match(/opacity/g)).toHaveLength(1);
   });
 
   it("keeps Undo a button of its own beside the words, large enough to hit", () => {

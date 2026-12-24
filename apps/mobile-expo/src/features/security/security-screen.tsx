@@ -1,4 +1,9 @@
-import { OtpCodeSchema, type PinStatus } from "@cellr/domain";
+import {
+  OtpCodeSchema,
+  SIGN_IN_CODE_EXAMPLE,
+  SIGN_IN_CODE_FIELD_LENGTH,
+  type PinStatus,
+} from "@cellr/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
@@ -284,13 +289,13 @@ export function SecurityScreen({ runtime, userId }: { runtime: Runtime; userId: 
                     autoFocus
                     editable={!busy}
                     inputMode="numeric"
-                    maxLength={7}
+                    maxLength={SIGN_IN_CODE_FIELD_LENGTH}
                     onChangeText={(value) => {
                       setCode(value);
                       if (problem) setProblem(null);
                     }}
                     onSubmitEditing={() => void confirmCode()}
-                    placeholder="123456"
+                    placeholder={SIGN_IN_CODE_EXAMPLE}
                     placeholderTextColor={colors.ink3}
                     returnKeyType="done"
                     style={shared.input}
