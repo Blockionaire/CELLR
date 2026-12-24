@@ -214,10 +214,15 @@ const useStyles = makeStyles(({ colors, scheme }) => ({
     paddingVertical: space.xxs,
     borderRadius: radii.pill,
     borderCurve: "continuous",
+    borderWidth: 1,
+    borderColor: "transparent",
   },
-  // the web's sliding pill: the surface, with the raised shadow on paper
+  // The web's sliding pill: the surface, with the raised shadow on paper. On noir the surface is barely darker than
+  // the track (about 1.1 : 1), so the chosen one also has an edge in the third ink (about 5 : 1), where the web has
+  // none.
   segmentOn: {
     backgroundColor: colors.surface,
+    borderColor: scheme === "dark" ? colors.ink3 : "transparent",
     boxShadow: scheme === "dark" ? undefined : shadows.raised,
   },
   centered: { textAlign: "center" },

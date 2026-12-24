@@ -3,16 +3,12 @@ import { View } from "react-native";
 import { Card } from "./card";
 import { Eyebrow, Text } from "./text";
 import { makeStyles } from "./theme";
-import { fonts, MIN_TOUCH, space } from "./tokens";
+import { MIN_TOUCH, space } from "./tokens";
 
 export interface SectionProps {
   title: string;
   /** One quiet line under the title. */
   description?: string;
-  /** The small bronze line above the title (the web's `eyebrow`). */
-  eyebrow?: string;
-  /** How many things the section holds, quietly beside the title (the web's SectionHeader `count`). */
-  count?: number;
   /** One link or button at the far end of the title ("See all"). */
   action?: ReactNode;
   /**
@@ -36,8 +32,6 @@ export interface SectionProps {
 export function Section({
   title,
   description,
-  eyebrow,
-  count,
   action,
   variant = "plain",
   tone = "default",
@@ -61,7 +55,6 @@ export function Section({
   const header = (
     <View style={[styles.header, variant === "page" ? styles.pageHeader : null]}>
       <View style={styles.fill}>
-        {eyebrow ? <Eyebrow>{eyebrow}</Eyebrow> : null}
         <Text
           accessibilityRole="header"
           serif
@@ -72,11 +65,6 @@ export function Section({
           variant={variant === "page" ? "headline" : "title"}
         >
           {title}
-          {count !== undefined ? (
-            <Text style={styles.count} tone="ink3" variant="small">
-              {`  ${count}`}
-            </Text>
-          ) : null}
         </Text>
         {description ? (
           <Text tone="ink2" variant="small">
@@ -115,7 +103,6 @@ const useStyles = makeStyles(({ colors }) => ({
   page: { gap: space.md, paddingTop: space.lg },
   card: { gap: space.lg },
   cardTitle: { fontSize: 24, lineHeight: 28 },
-  count: { fontFamily: fonts.sans, fontVariant: ["tabular-nums"] },
   group: { gap: space.sm },
   danger: { color: colors.danger },
 }));

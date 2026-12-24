@@ -4,6 +4,7 @@ import Svg, { Circle, Text as SvgText } from "react-native-svg";
 import { useTheme } from "../../ui/theme";
 import { fonts } from "../../ui/tokens";
 import { WINE_TINT } from "./kinds";
+import { DOT_STEP as STEP, dotMapSize } from "./model";
 
 /**
  * A place's tile as the web draws it (apps/web/src/features/cellar/racks-view.tsx, FillRing and SlotPreview): how full
@@ -56,18 +57,14 @@ export function FillRing({ unit }: { unit: RackUnit }) {
   );
 }
 
-const STEP = 9;
-/** The dot map is never wider than this; a wide place's dots shrink to fit. */
-const PREVIEW_MAX = 144;
-
 export function SlotPreview({ unit }: { unit: RackUnit }) {
   const { colors } = useTheme();
   if (unit.rows <= 0 || unit.cols <= 0) return null;
   const filled = new Map<string, RackUnit["bottles"][number]["type"]>();
   for (const b of unit.bottles)
     if (b.row !== null && b.col !== null) filled.set(`${b.row}:${b.col}`, b.type);
-  const width = Math.min(unit.cols * STEP, PREVIEW_MAX);
-  const height = (width / (unit.cols * STEP)) * unit.rows * STEP;
+  // never wider than 144 or taller than 72 points: a wide or a tall place's dots shrink to fit (model.ts)
+  const { width, height } = dotMapSize(unit.rows, unit.cols);
   return (
     <View
       accessibilityElementsHidden

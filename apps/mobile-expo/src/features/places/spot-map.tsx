@@ -1,11 +1,14 @@
-import type { RackUnit } from "@cellr/domain";
-import { useMemo } from "react";
+import type { RackUnit, WineType } from "@cellr/domain";
+import { memo, useCallback, useLayoutEffect, useMemo, useRef } from "react";
 import { Pressable, ScrollView, View } from "react-native";
-import { BottleGlyph, useStage } from "../../ui/bottle";
+import Svg, { Path, Rect } from "react-native-svg";
+import { useStage } from "../../ui/bottle";
+import { useReducedMotion } from "../../ui/motion";
 import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { space } from "../../ui/tokens";
 import { spotLabel, type Translate } from "./copy";
+import { WINE_TINT } from "./kinds";
 import { shelvesOf, type Cell } from "./model";
 
 /** The web's 44 px round slot (rack-grid.tsx), Apple's minimum target too, 6 points apart. */
@@ -14,7 +17,9 @@ const GAP = 6;
 const PITCH = SPOT + GAP;
 /** The bottle standing in a taken slot (the web's h-9). */
 const BOTTLE = 36;
-/** The shelf and position numbers stay inside their 36 points at the largest Dynamic Type sizes. */
+/** A tall, narrow place (a column of 30 shelves) scrolls inside this height instead of making the page that long. */
+const MAX_HEIGHT = 560;
+/** The shelf and position numbers stay inside their narrow cells at the largest Dynamic Type sizes. */
 const NUMBER_SCALE = 1.3;
 const SHELF_NUMBER = 24;
 const COL_NUMBER = 20;
@@ -37,8 +42,10 @@ export interface SpotMapProps {
  * docs/mobile/NATIVE-APP-PLAN.md §2). Shelves top to bottom, each with a board under its bottles, positions left to
  * right, numbered on both edges, so a spot can be found in a 30 by 30 rack too; a wide place scrolls sideways. A taken
  * spot is a round slot on its wine's stage with the bottle standing in it; a free one is a dashed circle, with a plus
- * in the accent where a bottle can go; the bottle being moved has the accent ring. Every spot is a VoiceOver element of its own ("Shelf 2, spot 5: Producer · Wine 2019"),
- * and the list (spot-list.tsx) reads the same place shelf by shelf. Nothing moves: no animation to reduce.
+ * in the accent where a bottle can go; the bottle being moved has the accent ring. Every spot is a VoiceOver element
+ * of its own ("Shelf 2, spot 5: Producer · Wine 2019"), and the list (spot-list.tsx) reads the same place shelf by
+ * shelf. A pressed spot shrinks a little, or dims under Reduce Motion, as a card does. A place of hundreds of spots
+ * stays light: each spot is drawn again only when it changes, and its bottle is one flat shape.
  */
 export function SpotMap({
   unit,
@@ -51,65 +58,95 @@ export function SpotMap({
 }: SpotMapProps) {
   const styles = useStyles();
   const shelves = useMemo(() => shelvesOf(unit), [unit]);
+  // One tap for every spot, the same across renders, so that a spot is drawn again only when it changes; it calls
+  // the newest `onTap`.
+  const latest = useRef(onTap);
+  useLayoutEffect(() => {
+    latest.current = onTap;
+  }, [onTap]);
+  const tap = useCallback((cell: Cell) => latest.current?.(cell), []);
   return (
-    <ScrollView
-      accessibilityLabel={t("placement.pickerLabel", { unit: unit.label })}
-      contentContainerStyle={styles.scroller}
-      horizontal
-      showsHorizontalScrollIndicator
-    >
-      <View>
-        <View
-          accessibilityElementsHidden
-          importantForAccessibility="no-hide-descendants"
-          style={styles.row}
-        >
-          <View style={styles.corner} />
-          {shelves[0]?.map((cell) => (
-            <View key={cell.col} style={styles.colNumber}>
-              <Text maxFontSizeMultiplier={NUMBER_SCALE} tone="ink3" variant="micro">
-                {cell.col}
-              </Text>
-            </View>
-          ))}
-        </View>
-        {shelves.map((cells, i) => (
-          <View key={i}>
-            <View style={styles.row}>
+    <ScrollView nestedScrollEnabled style={styles.tall}>
+      <ScrollView
+        accessibilityLabel={t("placement.pickerLabel", { unit: unit.label })}
+        contentContainerStyle={styles.scroller}
+        horizontal
+        showsHorizontalScrollIndicator
+      >
+        <View>
+          <View
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+            style={styles.row}
+          >
+            <View style={styles.corner} />
+            {shelves[0]?.map((cell) => (
+              <View key={cell.col} style={styles.colNumber}>
+                <Text maxFontSizeMultiplier={NUMBER_SCALE} tone="ink3" variant="micro">
+                  {cell.col}
+                </Text>
+              </View>
+            ))}
+          </View>
+          {shelves.map((cells, i) => (
+            <View key={i}>
+              <View style={styles.row}>
+                <View
+                  accessibilityElementsHidden
+                  importantForAccessibility="no-hide-descendants"
+                  style={styles.shelfNumber}
+                >
+                  <Text maxFontSizeMultiplier={NUMBER_SCALE} tone="ink3" variant="micro">
+                    {i + 1}
+                  </Text>
+                </View>
+                {cells.map((cell) => (
+                  <Spot
+                    cell={cell}
+                    current={cell.bottle !== null && cell.bottle.bottleId === currentBottleId}
+                    disabled={disabled}
+                    hint={hint}
+                    key={cell.col}
+                    label={spotLabel(t, cell, currentBottleId)}
+                    onTap={onTap && canTap(cell) ? tap : undefined}
+                  />
+                ))}
+              </View>
               <View
                 accessibilityElementsHidden
                 importantForAccessibility="no-hide-descendants"
-                style={styles.shelfNumber}
-              >
-                <Text maxFontSizeMultiplier={NUMBER_SCALE} tone="ink3" variant="micro">
-                  {i + 1}
-                </Text>
-              </View>
-              {cells.map((cell) => (
-                <Spot
-                  cell={cell}
-                  current={cell.bottle !== null && cell.bottle.bottleId === currentBottleId}
-                  disabled={disabled}
-                  hint={hint}
-                  key={cell.col}
-                  label={spotLabel(t, cell, currentBottleId)}
-                  onTap={onTap && canTap(cell) ? () => onTap(cell) : undefined}
-                />
-              ))}
+                style={[styles.board, { width: cells.length * PITCH - GAP }]}
+              />
             </View>
-            <View
-              accessibilityElementsHidden
-              importantForAccessibility="no-hide-descendants"
-              style={[styles.board, { width: cells.length * PITCH - GAP }]}
-            />
-          </View>
-        ))}
-      </View>
+          ))}
+        </View>
+      </ScrollView>
     </ScrollView>
   );
 }
 
-function Spot({
+/**
+ * The bottle in a taken spot: one flat shape in its wine's colour with a pale label (no shading, no shadow), light
+ * enough for a place of hundreds of spots. Also the legend's (place-screen.tsx).
+ */
+export function FlatBottle({ type, height }: { type: WineType; height: number }) {
+  return (
+    <Svg height={height} viewBox="0 0 100 320" width={(height * 100) / 320}>
+      <Path
+        d="M40 4h20v92c0 24 26 36 26 66v140a14 14 0 0 1-14 14H28a14 14 0 0 1-14-14V162c0-30 26-42 26-66z"
+        fill={WINE_TINT[type]}
+      />
+      <Rect fill="#fbf4ea" height={64} opacity={0.9} rx={4} width={56} x={22} y={196} />
+    </Svg>
+  );
+}
+
+/** The look of a spot, shared with the legend (place-screen.tsx) so that both say the same. */
+export function useSpotLook() {
+  return useStyles();
+}
+
+const Spot = memo(function Spot({
   cell,
   label,
   current,
@@ -122,9 +159,10 @@ function Spot({
   current: boolean;
   hint: string | undefined;
   disabled: boolean;
-  onTap: (() => void) | undefined;
+  onTap: ((cell: Cell) => void) | undefined;
 }) {
   const styles = useStyles();
+  const reduced = useReducedMotion();
   const bottle = cell.bottle;
   const stage = useStage(bottle?.type ?? "red");
   const look = [
@@ -132,7 +170,7 @@ function Spot({
     bottle ? [styles.taken, { backgroundColor: stage }] : onTap ? styles.free : styles.idle,
   ];
   const inside = bottle ? (
-    <BottleGlyph height={BOTTLE} type={bottle.type} />
+    <FlatBottle height={BOTTLE} type={bottle.type} />
   ) : onTap ? (
     <Text maxFontSizeMultiplier={NUMBER_SCALE} tone="accent" variant="title">
       +
@@ -156,17 +194,21 @@ function Spot({
         accessibilityRole="button"
         accessibilityState={{ disabled }}
         disabled={disabled}
-        onPress={onTap}
-        style={({ pressed }) => [...look, pressed ? styles.pressed : null]}
+        onPress={() => onTap(cell)}
+        style={({ pressed }) => [
+          ...look,
+          pressed ? (reduced ? styles.pressedStill : styles.pressed) : null,
+        ]}
       >
         {inside}
       </Pressable>
       {ring}
     </View>
   );
-}
+});
 
 const useStyles = makeStyles(({ colors }) => ({
+  tall: { maxHeight: MAX_HEIGHT, flexGrow: 0 },
   scroller: { paddingVertical: space.xs, paddingHorizontal: space.xs, paddingRight: space.lg },
   row: { flexDirection: "row" },
   corner: { width: SHELF_NUMBER, height: COL_NUMBER },
@@ -195,8 +237,9 @@ const useStyles = makeStyles(({ colors }) => ({
     borderColor: colors.accentFg,
     backgroundColor: colors.raised,
   },
-  // A free spot that cannot be tapped here (the place's own map): a quieter outline.
-  idle: { borderWidth: 1, borderStyle: "dashed", borderColor: colors.ink3, opacity: 0.6 },
+  // A free spot that cannot be tapped here (the place's own map): a quieter outline, still 3:1 or more against the
+  // page in both themes (the third ink), where the web's fainter one is not.
+  idle: { borderWidth: 1.5, borderStyle: "dashed", borderColor: colors.ink3 },
   ring: {
     position: "absolute",
     width: SPOT + 6,
@@ -213,5 +256,16 @@ const useStyles = makeStyles(({ colors }) => ({
     marginBottom: 8,
     backgroundColor: colors.hairline,
   },
-  pressed: { transform: [{ scale: 0.95 }], opacity: 0.85 },
+  // the card's rule (wine-card.tsx): a little smaller, or dimmed under Reduce Motion
+  pressed: { transform: [{ scale: 0.95 }] },
+  pressedStill: { opacity: 0.7 },
+  // the legend's swatches: a spot drawn small
+  swatch: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+  },
 }));

@@ -3,9 +3,10 @@ import { memo } from "react";
 import { Pressable, View } from "react-native";
 import { useTranslations } from "use-intl";
 import { Icon } from "../../ui/icon";
+import { useReducedMotion } from "../../ui/motion";
 import { Eyebrow, Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
-import { radii, shadows, space } from "../../ui/tokens";
+import { MIN_TOUCH, radii, shadows, space } from "../../ui/tokens";
 import type { PictureToken } from "./image-source";
 import { placeLineOf } from "./list";
 import { PhaseLabel } from "./parts";
@@ -15,9 +16,17 @@ import { WinePicture } from "./picture";
  * One wine of the cellar, in the web's two ways (apps/web/src/features/cellar/wine-card.tsx): a card of the grid, its
  * picture on the wine stage with how many and its rating on it, and under it who made it, the name in full, the year
  * and where it is from, how ready it is and where it lies; or a compact row with the same words. Either is one button
- * for VoiceOver that says all of it, and opens the wine's page. The heart only shows a favourite: it is set on the
- * wine's page, as before.
+ * for VoiceOver that says all of it, and opens the wine's page; beside it, never inside it, the heart is a button of
+ * its own (the web's FavoriteButton) that stars or un-stars the wine and does not open it.
  */
+
+/** The heart of one wine: whether it is a favourite, whether that is being sent, and how to change it. */
+export interface Favorite {
+  on: boolean;
+  busy: boolean;
+  /** Absent where the person cannot change it now (offline): the heart only shows a favourite then. */
+  onToggle: ((wineId: string, next: boolean) => void) | undefined;
+}
 
 interface WineProps {
   item: CellarItem;
@@ -25,6 +34,43 @@ interface WineProps {
   base: string;
   accessToken: PictureToken | null;
   onOpen: (vintageId: string) => void;
+  favorite: Favorite;
+}
+
+/**
+ * The heart, 44 points round: a toggle button with the wine's name and its state for VoiceOver, pressed in a little
+ * (dimmed under Reduce Motion), filled in the accent when on. Without a way to change it, a favourite is only marked.
+ */
+function FavoriteHeart({ item, favorite }: { item: CellarItem; favorite: Favorite }) {
+  const styles = useStyles();
+  const t = useTranslations("favorite");
+  const reduced = useReducedMotion();
+  const { on, busy, onToggle } = favorite;
+  if (!onToggle)
+    return on ? (
+      <View
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+        style={styles.heart}
+      >
+        <Icon name="heart.fill" size={18} />
+      </View>
+    ) : null;
+  return (
+    <Pressable
+      accessibilityLabel={t("label", { wine: `${item.producer} ${item.wineName}` })}
+      accessibilityRole="togglebutton"
+      accessibilityState={{ checked: on, busy }}
+      disabled={busy}
+      onPress={() => onToggle(item.wineId, !on)}
+      style={({ pressed }) => [
+        styles.heart,
+        pressed ? (reduced ? styles.pressedStill : styles.heartPressed) : null,
+      ]}
+    >
+      <Icon color={on ? "accentFg" : "ink2"} name={on ? "heart.fill" : "heart"} size={18} />
+    </Pressable>
+  );
 }
 
 /** "Wine fridge", "Wine fridge +1" or "No place yet": one short line, as the web's card. */
@@ -54,75 +100,85 @@ function useWineLabel(item: CellarItem, from: string | null, lies: string): stri
     .join(", ");
 }
 
-/** The grid's card. `width` is the column's width in points; the picture is 4:5 of it, as on the web. */
+/**
+ * The grid's card. `width` is the column's width in points; the picture is 4:5 of it, as on the web, and never
+ * taller than `pictureHeight` (grid.ts: one column at the largest text sizes).
+ */
 export const WineCard = memo(function WineCard({
   item,
   locale,
   base,
   accessToken,
   onOpen,
+  favorite,
   width,
-}: WineProps & { width: number }) {
+  pictureHeight,
+}: WineProps & { width: number; pictureHeight: number }) {
   const styles = useStyles();
+  const reduced = useReducedMotion();
   const lies = usePlaces(item);
   const from = item.region ?? placeLine(null, item.countryCode, locale);
   const label = useWineLabel(item, from, lies);
   const year = formatVintage(item.year);
-  const height = (width * 5) / 4;
+  const height = pictureHeight;
   return (
-    <Pressable
-      accessibilityLabel={label}
-      accessibilityRole="button"
-      onPress={() => onOpen(item.vintageId)}
-      style={({ pressed }) => [styles.card, { width }, pressed ? styles.cardPressed : null]}
-    >
-      <View style={styles.lift}>
-        <WinePicture
-          accessToken={accessToken}
-          base={base}
-          bottle={Math.round(height * 0.8)}
-          size="thumb"
-          stage="wine"
-          style={[styles.picture, { width, height }]}
-          wine={item}
-        />
-        <View style={styles.badges}>
-          <View style={styles.badge}>
-            <Text variant="caption" weight="semibold">
-              ×{item.count}
-            </Text>
-          </View>
-          {item.rating ? (
-            <View style={[styles.badge, styles.rating]}>
-              <Icon color="accentFg" name="star.fill" size={12} />
-              <Text variant="caption" weight="medium">
-                {item.rating.average}
+    <View style={[styles.card, { width }]}>
+      <Pressable
+        accessibilityLabel={label}
+        accessibilityRole="button"
+        onPress={() => onOpen(item.vintageId)}
+        style={({ pressed }) => [
+          styles.cardBody,
+          pressed ? (reduced ? styles.pressedStill : styles.cardPressed) : null,
+        ]}
+      >
+        <View style={styles.lift}>
+          <WinePicture
+            accessToken={accessToken}
+            base={base}
+            bottle={Math.round(height * 0.8)}
+            size="thumb"
+            stage="wine"
+            style={[styles.picture, { width, height }]}
+            wine={item}
+          />
+          <View style={styles.badges}>
+            <View style={styles.badge}>
+              <Text variant="caption" weight="semibold">
+                ×{item.count}
               </Text>
             </View>
-          ) : null}
-        </View>
-        {item.favorite ? (
-          <View style={styles.heart}>
-            <Icon name="heart.fill" size={16} />
+            {item.rating ? (
+              <View style={[styles.badge, styles.rating]}>
+                <Icon color="accentFg" name="star.fill" size={12} />
+                <Text variant="caption" weight="medium">
+                  {item.rating.average}
+                </Text>
+              </View>
+            ) : null}
           </View>
-        ) : null}
-      </View>
-      <View style={styles.words}>
-        <Eyebrow numberOfLines={2}>{item.producer}</Eyebrow>
-        <Text numberOfLines={3} serif variant="title">
-          {item.wineName}
-        </Text>
-        <Text style={styles.year} tone="ink2" variant="small">
-          {from ? `${year} · ${from}` : year}
-        </Text>
-        <View style={styles.phase}>
-          <PhaseLabel phase={item.drink.phase} />
         </View>
-        <Text numberOfLines={1} style={styles.year} tone="ink3" variant="caption">
-          {lies}
-        </Text>
+        <View style={styles.words}>
+          <Eyebrow numberOfLines={2}>{item.producer}</Eyebrow>
+          <Text numberOfLines={3} serif variant="title">
+            {item.wineName}
+          </Text>
+          <Text style={styles.year} tone="ink2" variant="small">
+            {from ? `${year} · ${from}` : year}
+          </Text>
+          <View style={styles.phase}>
+            <PhaseLabel phase={item.drink.phase} />
+          </View>
+          <Text numberOfLines={1} style={styles.year} tone="ink3" variant="caption">
+            {lies}
+          </Text>
+        </View>
+      </Pressable>
+      {/* After the card's button, not inside it: its own VoiceOver element, and a tap on it never opens the wine. */}
+      <View style={styles.heartOnPicture}>
+        <FavoriteHeart favorite={favorite} item={item} />
       </View>
-    </Pressable>
+    </View>
   );
 });
 
@@ -133,6 +189,7 @@ export const WineRow = memo(function WineRow({
   base,
   accessToken,
   onOpen,
+  favorite,
 }: WineProps) {
   const styles = useStyles();
   const lies = usePlaces(item);
@@ -140,52 +197,64 @@ export const WineRow = memo(function WineRow({
   const label = useWineLabel(item, from, lies);
   const year = formatVintage(item.year);
   return (
-    <Pressable
-      accessibilityLabel={label}
-      accessibilityRole="button"
-      onPress={() => onOpen(item.vintageId)}
-      style={({ pressed }) => [styles.row, pressed ? styles.rowPressed : null]}
-    >
-      <WinePicture
-        accessToken={accessToken}
-        base={base}
-        bottle={80}
-        size="thumb"
-        stage="wine"
-        style={styles.thumb}
-        wine={item}
-      />
-      <View style={styles.rowText}>
-        <Eyebrow numberOfLines={1}>{item.producer}</Eyebrow>
-        <Text numberOfLines={2} serif variant="title">
-          {item.wineName}
-        </Text>
-        <Text numberOfLines={1} tone="ink2" variant="small">
-          {from ? `${year} · ${from}` : year}
-          {item.rating ? `  ★ ${item.rating.average}` : ""}
-        </Text>
-        <View style={styles.rowMeta}>
-          <Text numberOfLines={1} tone="ink3" variant="caption">
-            {lies}
+    <View style={styles.rowLine}>
+      <Pressable
+        accessibilityLabel={label}
+        accessibilityRole="button"
+        onPress={() => onOpen(item.vintageId)}
+        style={({ pressed }) => [styles.row, pressed ? styles.rowPressed : null]}
+      >
+        <WinePicture
+          accessToken={accessToken}
+          base={base}
+          bottle={80}
+          size="thumb"
+          stage="wine"
+          style={styles.thumb}
+          wine={item}
+        />
+        <View style={styles.rowText}>
+          <Eyebrow numberOfLines={1}>{item.producer}</Eyebrow>
+          <Text numberOfLines={2} serif variant="title">
+            {item.wineName}
           </Text>
-          <PhaseLabel phase={item.drink.phase} />
+          {/* A long origin is cut short; the rating after it never is. */}
+          <View style={styles.originLine}>
+            <Text numberOfLines={1} style={styles.origin} tone="ink2" variant="small">
+              {from ? `${year} · ${from}` : year}
+            </Text>
+            {item.rating ? (
+              <Text style={styles.rowRating} tone="ink2" variant="small">
+                ★ {item.rating.average}
+              </Text>
+            ) : null}
+          </View>
+          <View style={styles.rowMeta}>
+            <Text numberOfLines={1} tone="ink3" variant="caption">
+              {lies}
+            </Text>
+            <PhaseLabel phase={item.drink.phase} />
+          </View>
         </View>
-      </View>
-      <View style={styles.rowEnd}>
-        {item.favorite ? <Icon name="heart.fill" size={16} /> : null}
-        <View style={styles.badge}>
-          <Text variant="caption" weight="semibold">
-            ×{item.count}
-          </Text>
+        <View style={styles.rowEnd}>
+          <View style={styles.badge}>
+            <Text variant="caption" weight="semibold">
+              ×{item.count}
+            </Text>
+          </View>
         </View>
-      </View>
-    </Pressable>
+      </Pressable>
+      <FavoriteHeart favorite={favorite} item={item} />
+    </View>
   );
 });
 
 const useStyles = makeStyles(({ colors, scheme }) => ({
-  card: { gap: space.md, paddingBottom: space.lg },
+  card: { paddingBottom: space.lg },
+  cardBody: { gap: space.md },
+  // the web's active:scale-[0.97]; one Reduce Motion rule for card, heart and spot: dim instead
   cardPressed: { transform: [{ scale: 0.97 }] },
+  pressedStill: { opacity: 0.7 },
   // the web's shadow-raised: a lift on paper, none on noir
   lift: { borderRadius: 20, boxShadow: scheme === "dark" ? undefined : shadows.raised },
   picture: {
@@ -210,32 +279,40 @@ const useStyles = makeStyles(({ colors, scheme }) => ({
     boxShadow: scheme === "dark" ? undefined : shadows.raised,
   },
   rating: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 8 },
+  // the web's FavoriteButton on the card: top right of the picture, a round 44 on the surface at 80 %
+  heartOnPicture: { position: "absolute", top: space.xs, right: space.xs },
   heart: {
-    position: "absolute",
-    top: 8,
-    right: 8,
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: MIN_TOUCH,
+    height: MIN_TOUCH,
+    borderRadius: MIN_TOUCH / 2,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: colors.surface,
-    opacity: 0.92,
+    backgroundColor: colors.surface + "cc",
   },
+  heartPressed: { transform: [{ scale: 0.9 }] },
   // the web's mt-0.5, mt-1, mt-1.5 and mt-1 between the lines
   words: { gap: space.xxs, paddingHorizontal: 2 },
   year: { marginTop: space.xxs },
   phase: { marginTop: space.xs },
+  rowLine: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.xs,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.hairline,
+  },
   row: {
+    flex: 1,
     minHeight: 88,
     flexDirection: "row",
     alignItems: "center",
     gap: space.lg,
     paddingVertical: space.md,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.hairline,
   },
   rowPressed: { opacity: 0.7 },
+  originLine: { flexDirection: "row", alignItems: "baseline", gap: space.sm },
+  origin: { flexShrink: 1 },
+  rowRating: { flexShrink: 0, fontVariant: ["tabular-nums"] },
   thumb: {
     width: 72,
     height: 96,

@@ -6,9 +6,11 @@ import { useReducedMotion } from "./motion";
 import { makeStyles } from "./theme";
 import { fonts, MIN_TOUCH, radii, space } from "./tokens";
 
-/** The web's chip is 36 points high; the touch target above and below it makes up the 44. */
+/**
+ * The web's chip is drawn 36 points high inside a target of 44 (a `hitSlop` would not reach past a parent that
+ * clips, as a scrolling strip does): the 4 points above and below are part of the button.
+ */
 const HEIGHT = 36;
-const SLOP = (MIN_TOUCH - HEIGHT) / 2;
 
 export interface ChipProps {
   label: string;
@@ -58,27 +60,32 @@ export function Chip({
             : { checked: selected, disabled }
       }
       disabled={disabled}
-      hitSlop={{ top: SLOP, bottom: SLOP }}
       onPress={onPress}
-      style={({ pressed }) => [
-        styles.chip,
-        selected ? styles.chipOn : null,
-        pressed ? (reduced ? styles.pressedStill : styles.pressed) : null,
-        disabled && !selected ? styles.disabled : null,
-      ]}
+      style={styles.target}
     >
-      {dot ? <View style={[styles.dot, { backgroundColor: dot }]} /> : null}
-      <Text tone={tone} variant="small" weight="medium">
-        {label}
-      </Text>
-      {count === undefined ? null : (
-        <Text style={styles.count} tone={tone} variant="caption">
-          {count}
-        </Text>
+      {({ pressed }) => (
+        <View
+          style={[
+            styles.chip,
+            selected ? styles.chipOn : null,
+            pressed ? (reduced ? styles.pressedStill : styles.pressed) : null,
+            disabled && !selected ? styles.disabled : null,
+          ]}
+        >
+          {dot ? <View style={[styles.dot, { backgroundColor: dot }]} /> : null}
+          <Text tone={tone} variant="small" weight="medium">
+            {label}
+          </Text>
+          {count === undefined ? null : (
+            <Text style={styles.count} tone={tone} variant="caption">
+              {count}
+            </Text>
+          )}
+          {role === "remove" ? (
+            <Icon color={selected ? "accentInk" : "ink2"} name="xmark" size={12} />
+          ) : null}
+        </View>
       )}
-      {role === "remove" ? (
-        <Icon color={selected ? "accentInk" : "ink2"} name="xmark" size={12} />
-      ) : null}
     </Pressable>
   );
 }
@@ -116,6 +123,7 @@ export function ChipGroup({
 }
 
 const useStyles = makeStyles(({ colors }) => ({
+  target: { minHeight: MIN_TOUCH, justifyContent: "center" },
   chip: {
     minHeight: HEIGHT,
     borderCurve: "continuous",
@@ -137,5 +145,6 @@ const useStyles = makeStyles(({ colors }) => ({
   disabled: { opacity: 0.5 },
   dot: { width: 10, height: 10, borderRadius: 5 },
   group: { gap: space.sm },
-  wrap: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
+  // the targets' own 4 points above and below make the 8 between two rows of pills
+  wrap: { flexDirection: "row", flexWrap: "wrap", columnGap: space.sm },
 }));

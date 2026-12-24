@@ -25,6 +25,7 @@
     "free": "({count} vrij)",
     "full": "(vol)",
     "hint": "Zet de fles hier",
+    "choose": "Welke plek",
     "notPlaced": "Nog geen plek"
   },
   "place": {
