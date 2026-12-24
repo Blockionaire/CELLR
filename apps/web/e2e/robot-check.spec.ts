@@ -133,7 +133,7 @@ test.describe("with a site key", () => {
     expect(sent[1]!.captchaToken).not.toBe(sent[0]!.captchaToken);
 
     // typing the code asks no check
-    await page.getByLabel("6-digit code").fill(await codeFor(email));
+    await page.getByLabel("Sign-in code").fill(await codeFor(email));
     await expect(page.getByTestId("pin-offer")).toBeVisible();
   });
 

@@ -71,7 +71,7 @@ export async function signIn(page: Page, email: string) {
   await page.getByLabel("Email").fill(email);
   await page.getByRole("button", { name: "Send me a code" }).click();
   await expect(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
-  await page.getByLabel("6-digit code").fill(await codeFor(email));
+  await page.getByLabel("Sign-in code").fill(await codeFor(email));
   // Without a PIN the app offers one first: not now.
   await page.waitForFunction(
     () =>

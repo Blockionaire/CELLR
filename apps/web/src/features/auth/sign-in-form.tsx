@@ -4,7 +4,13 @@ import { useMutation } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { ERROR_MESSAGES, OtpCodeSchema, OtpRequestSchema, type PinStatus } from "@cellr/domain";
+import {
+  ERROR_MESSAGES,
+  isCompleteSignInCode,
+  OtpCodeSchema,
+  OtpRequestSchema,
+  type PinStatus,
+} from "@cellr/domain";
 import { api, ApiError, errorMessage } from "@/lib/api";
 import { Button } from "@/ui/button";
 import { CodeField, Field } from "@/ui/field";
@@ -20,7 +26,7 @@ const RESEND_SECONDS = 30;
 type Step = "email" | "code" | "pin" | "offer" | "setPin";
 
 /**
- * Email → 6-digit code (typed in the app, not a link, so it works from an installed iPhone app). After that,
+ * Email → a code (typed in the app, not a link, so it works from an installed iPhone app). After that,
  * an optional PIN: next time, on this phone or any other, the PIN is enough.
  */
 export function SignInForm({ next, footer }: { next: string; footer?: ReactNode }) {
@@ -97,7 +103,7 @@ export function SignInForm({ next, footer }: { next: string; footer?: ReactNode 
   async function verifyCode(raw: string) {
     setError(null);
     const parsed = OtpCodeSchema.safeParse(raw);
-    if (!parsed.success) return;
+    if (!parsed.success) return setError(te("errors.known.otpCode"));
     try {
       const { pin: status } = await verify.mutateAsync({ email, code: parsed.data });
       const noOffer = memory?.email === email && memory.noOffer === true;
@@ -190,14 +196,13 @@ export function SignInForm({ next, footer }: { next: string; footer?: ReactNode 
           <CodeField
             label={t("codeLabel")}
             autoFocus
-            placeholder="123456"
             inputClassName={PILL_INPUT}
             error={error}
             value={code}
             onChange={(e) => {
               const value = e.target.value;
               setCode(value);
-              if (/^\d{6}$/.test(value.replace(/[\s-]+/g, ""))) void verifyCode(value);
+              if (isCompleteSignInCode(value)) void verifyCode(value);
             }}
           />
           <Button type="submit" size="lg" block loading={verify.isPending}>

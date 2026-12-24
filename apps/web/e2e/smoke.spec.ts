@@ -99,7 +99,7 @@ test.describe("sign-in screen", () => {
     await page.getByRole("button", { name: "Send me a code" }).click();
     await expect(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
     await expect(page.getByText("joost@example.com", { exact: false })).toBeVisible();
-    await expect(page.getByLabel("6-digit code")).toBeFocused();
+    await expect(page.getByLabel("Sign-in code")).toBeFocused();
     await expect(page.getByRole("button", { name: /Send a new code in \d+s/ })).toBeDisabled();
     await page.screenshot({
       path: shot(`sign-in-code-${test.info().project.name}`),
@@ -126,10 +126,42 @@ test.describe("sign-in screen", () => {
     );
     await page.getByLabel("Email").fill("joost@example.com");
     await page.getByRole("button", { name: "Send me a code" }).click();
-    await page.getByLabel("6-digit code").fill("123 456");
+    await page.getByLabel("Sign-in code").fill("123 456");
     await expect(page.locator("form").getByRole("alert")).toHaveText(
       "That code didn't work. Check it, or ask for a new one.",
     );
+  });
+
+  test("a code of 6 or 8 digits is sent whole and by itself, 5 or 9 not at all", async ({
+    page,
+  }) => {
+    const tried: string[] = [];
+    await page.goto("/sign-in");
+    await page.route("**/api/v1/auth/otp/request", (route) =>
+      route.fulfill({ status: 200, json: { ok: true } }),
+    );
+    await page.route("**/api/v1/auth/otp/verify", (route) => {
+      tried.push((route.request().postDataJSON() as { code: string }).code);
+      return route.fulfill({
+        status: 422,
+        json: { error: { code: "OTP_INVALID", message: "No.", retryable: false } },
+      });
+    });
+    await page.getByLabel("Email").fill("joost@example.com");
+    await page.getByRole("button", { name: "Send me a code" }).click();
+    const code = page.getByLabel("Sign-in code");
+    for (const wrong of ["12345", "123456789"]) {
+      await code.fill(wrong);
+      await code.press("Enter");
+      await expect(page.locator("form").getByRole("alert")).toHaveText(
+        "Enter the whole code from your email.",
+      );
+    }
+    expect(tried).toEqual([]);
+    await code.fill("1234 5678");
+    await expect.poll(() => tried).toEqual(["12345678"]);
+    await code.fill("123 456");
+    await expect.poll(() => tried).toEqual(["12345678", "123456"]);
   });
 
   for (const scheme of ["dark", "light"] as const) {

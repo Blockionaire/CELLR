@@ -49,7 +49,7 @@ export function RobotCheckView({ check, baseUrl }: { check: RobotCheck; baseUrl:
           onError={failed}
           onHttpError={failed}
           onMessage={({ nativeEvent }) => check.hear(run.id, nativeEvent.data, nativeEvent.url)}
-          onOpenWindow={() => undefined}
+          onOpenWindow={openNothing}
           onShouldStartLoadWithRequest={(request) => mayLoad(request, url)}
           originWhitelist={["*"]}
           renderError={() => <View />}
@@ -63,6 +63,9 @@ export function RobotCheckView({ check, baseUrl }: { check: RobotCheck; baseUrl:
     </View>
   );
 }
+
+/** The page asked for a second window: there is none. */
+const openNothing = (): void => undefined;
 
 const useStyles = makeStyles(() => ({
   check: { gap: space.sm },
