@@ -34,12 +34,17 @@ export function pinStatusKeys(status: Pick<PinStatus, "enabled" | "locked">): {
   return { text: "pin.sectionOff", action: "pin.offerYes" };
 }
 
-/** An API failure on this screen, as a key of the catalogue: the web's own sentence for its code. */
-export type ApiErrorKey = `errors.${(typeof ERROR_CODES)[number] | "network"}`;
+/**
+ * An API failure on this screen, as a key of the catalogue: the web's own sentence for its code. Not for a failed robot
+ * check, where the web says to reload the page.
+ */
+export type ApiErrorKey =
+  `errors.${(typeof ERROR_CODES)[number] | "network"}` | "mobile.security.signIn.checkFailed";
 
 export function apiErrorKey(error: unknown): ApiErrorKey {
   if (!(error instanceof ApiError)) return "errors.INTERNAL";
   if (error.code === "NETWORK") return "errors.network";
+  if (error.code === "CHECK_FAILED") return "mobile.security.signIn.checkFailed";
   return `errors.${error.code}`;
 }
 

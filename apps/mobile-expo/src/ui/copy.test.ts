@@ -53,6 +53,9 @@ describe("the sign-in screen's wording, in both languages", () => {
     expect(signInMessage(new SignInError("NETWORK"))).toBe("errors.network");
     expect(signInMessage(new SignInError("PIN_INVALID"))).toBe("errors.PIN_INVALID");
     expect(signInMessage(new SignInError("SIGNUP_CLOSED"))).toBe("errors.SIGNUP_CLOSED");
+    expect(signInMessage(new SignInError("CHECK_FAILED"))).toBe(
+      "mobile.security.signIn.checkFailed",
+    );
     expect(signInMessage(new Error("anything else"))).toBe("errors.INTERNAL");
     for (const failure of [
       "RATE_LIMITED",

@@ -85,7 +85,7 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   PIN_INVALID:
     "That PIN didn't work. After five wrong tries the PIN switches off and you sign in with an email code.",
   CHECK_FAILED:
-    "We couldn't check that you're not a robot, so no code was sent. Try again. If it keeps happening, turn off your ad blocker or try another network.",
+    "We couldn't check that you're not a robot, so no code was sent. Reload the page and try again. If it keeps happening, turn off your ad blocker or try another network.",
   REAUTH_REQUIRED: "First confirm it's you with a code we email you.",
   SIGNUP_CLOSED: "CELLR is invite-only for now, and this email isn't on the list yet.",
   CONSENT_REQUIRED:

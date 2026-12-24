@@ -365,7 +365,7 @@
     "INVITE_INVALID": "Die uitnodigingscode werkte niet. Controleer hem, of vraag een nieuwe.",
     "OTP_INVALID": "Die code werkte niet. Controleer hem, of vraag een nieuwe.",
     "PIN_INVALID": "Die pincode klopt niet. Na vijf foute pogingen gaat de pincode uit en log je in met een code per e-mail.",
-    "CHECK_FAILED": "We konden niet controleren of je geen robot bent, dus er is geen code verstuurd. Probeer het opnieuw. Blijft het misgaan, zet dan je advertentieblokker uit of probeer een ander netwerk.",
+    "CHECK_FAILED": "We konden niet controleren of je geen robot bent, dus er is geen code verstuurd. Laad de pagina opnieuw en probeer het nog eens. Blijft het misgaan, zet dan je advertentieblokker uit of probeer een ander netwerk.",
     "REAUTH_REQUIRED": "Bevestig eerst dat jij het bent, met een code die we je mailen.",
     "SIGNUP_CLOSED": "CELLR is voorlopig alleen op uitnodiging en dit e-mailadres staat nog niet op de lijst.",
     "CONSENT_REQUIRED": "Hiervoor is de AI nodig, en daarvoor eerst je toestemming. Je kunt die geven, of verder zonder.",
