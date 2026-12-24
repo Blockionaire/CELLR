@@ -3157,7 +3157,7 @@ const edges: SystemEdge[] = [
     "web-research",
     "external-call",
     "web_search tool",
-    web("server/ai/openai.ts", 'tools: [{ type: "web_search" }]'),
+    web("server/ai/openai.ts", 'type: "web_search",'),
   ),
   edge(
     "rate-limiter",
