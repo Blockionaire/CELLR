@@ -5,10 +5,11 @@ import {
   type WineSummary,
 } from "@cellr/domain";
 import { QueryClient } from "@tanstack/react-query";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { fetchInsight, fetchMe } from "../../api/cellar";
 import { ApiError, createApiClient, type Fetch } from "../../api/client";
 import { createUnsureWithdrawals } from "../../api/consent";
+import { PAID_ASK_TIMEOUT_MS } from "../../api/insight";
 import { withWriteFaults } from "../../api/faults";
 import { meKey, wineInsightKey } from "../../api/keys";
 import { createPersonRecovery, type PersonRecovery } from "../../auth/person-recovery";
@@ -30,10 +31,12 @@ import { wipeCleaners } from "../../wipe";
 import { createCellarWrites } from "./actions";
 import { errorText } from "./errors";
 import {
+  ASK_SLOW_MS,
   ASK_WAIT,
   askProblem,
   createInsightAsk,
   markOf,
+  offersAgain,
   settledAsk,
   type AskKind,
 } from "./insight-ask";
@@ -134,7 +137,13 @@ async function stack(kind: AskKind, options: { consent?: "given" | "none" } = {}
   const network = vi.fn<Fetch>(async (input, init) => {
     const path = new URL(input).pathname.replace("/api/v1", "");
     const answer = line.cut(init.method ?? "GET", path) ?? (await server.fetch(input, init));
-    if (init.method === "POST" && line.slow) await line.slow;
+    if (init.method === "POST" && line.slow)
+      await Promise.race([
+        line.slow,
+        new Promise((_, reject) =>
+          init.signal?.addEventListener("abort", () => reject(new Error("aborted"))),
+        ),
+      ]);
     return answer;
   });
   const { fetch, faults } = withWriteFaults(network);
@@ -419,6 +428,71 @@ describe("asking the AI about a wine", () => {
   });
 });
 
+describe("an answer that takes long (the paid asks wait longer than other requests)", () => {
+  /** The server has the request at once, and its answer comes after `ms`. */
+  async function slow(kind: AskKind, ms: number) {
+    const s = await stack(kind);
+    vi.useFakeTimers();
+    s.line.slow = new Promise<void>((answer) => setTimeout(answer, ms));
+    return s;
+  }
+  afterEach(() => void vi.useRealTimers());
+
+  it("no trustworthy price after 40 s: one request, that sentence, and no second try offered with it", async () => {
+    const s = await slow("value", 40_000);
+    s.h.ai = () => null;
+    const asked = s.ask.ask();
+    await vi.advanceTimersByTimeAsync(40_000);
+    const state = await asked;
+    expect(state).toMatchObject({ step: "failed", uncertain: false });
+    if (state.step !== "failed") return;
+    expect(askProblem("value", state.error)).toBe("noPrice");
+    expect(offersAgain("value", state)).toBe(false);
+    expect(s.steps).toEqual(["asking", "waiting", "failed"]);
+    expect(s.posts()).toHaveLength(1);
+    expect(s.server.aiCalls).toHaveLength(1);
+    expect(s.sleep).not.toHaveBeenCalled(); // nothing stored is looked for: the server said how it ended
+  });
+
+  it.each(["profile", "value"] as const)(
+    "a %s that comes after 50 s is shown; meanwhile the page may be left and opened again",
+    async (kind) => {
+      const s = await slow(kind, 50_000);
+      const asked = s.ask.ask();
+      await vi.advanceTimersByTimeAsync(ASK_SLOW_MS - 1);
+      expect(s.ask.state()).toEqual({ step: "asking" });
+      await vi.advanceTimersByTimeAsync(1);
+      expect(s.ask.state()).toEqual({ step: "waiting" });
+      s.ask.leave();
+      const again = s.open();
+      expect(again.state()).toEqual({ step: "waiting" });
+      const tapped = again.ask();
+      await vi.advanceTimersByTimeAsync(50_000);
+      expect(await Promise.all([asked, tapped])).toEqual([{ step: "done" }, { step: "done" }]);
+      expect(s.posts()).toHaveLength(1);
+      expect(s.server.aiCalls).toHaveLength(1);
+      expect(markOf(kind, s.shown())).toBe("2026-12-20T10:00:00Z");
+    },
+  );
+
+  it("longer than the app waits: what the server stored is read, and nothing is sent again", async () => {
+    const s = await slow("profile", 200_000);
+    const asked = s.ask.ask();
+    await vi.advanceTimersByTimeAsync(PAID_ASK_TIMEOUT_MS);
+    expect(await asked).toEqual({ step: "done" });
+    expect(s.posts()).toHaveLength(1);
+    expect(s.server.aiCalls).toHaveLength(1);
+  });
+
+  it("an answer in time never shows it as waiting", async () => {
+    const s = await slow("value", ASK_SLOW_MS - 1);
+    const asked = s.ask.ask();
+    await vi.advanceTimersByTimeAsync(ASK_SLOW_MS * 2);
+    expect(await asked).toEqual({ step: "done" });
+    expect(s.steps).toEqual(["asking", "done"]);
+  });
+});
+
 describe("an ask is held outside the page", () => {
   it.each(["profile", "value"] as const)(
     "a %s: left while it is on its way and opened again, the page shows it, and a tap sends nothing more",
@@ -566,6 +640,17 @@ describe("a tap after an ask that ended unclear", () => {
     expect(s.posts()).toEqual([]);
   });
 
+  it("no trustworthy price on that tap is a definite answer: nothing stays unclear", async () => {
+    const s = await unclear();
+    s.h.ai = () => null;
+    const state = await s.page.ask();
+    expect(state).toMatchObject({ step: "failed", uncertain: false });
+    if (state.step === "failed") expect(offersAgain("value", state)).toBe(false);
+    expect(s.posts()).toHaveLength(1);
+    s.page.leave();
+    expect(s.open().state()).toEqual({ step: "idle" });
+  });
+
   it("asks once more when nothing was stored", async () => {
     const s = await unclear();
     expect(await s.page.ask()).toEqual({ step: "done" });
@@ -584,6 +669,18 @@ describe("what the page says in its own words", () => {
     expect(askProblem("value", none)).toBe("noPrice");
     expect(askProblem("profile", none)).toBeNull();
     expect(askProblem("value", refusal("NOT_FOUND", "We couldn't find that wine."))).toBeNull();
+  });
+
+  it("only a definite failure that says nothing about the wine offers to ask again", () => {
+    const failed = (error: ApiError, uncertain = false) =>
+      ({ step: "failed", error, uncertain, before: null }) as const;
+    const away = new ApiError("AI_UNAVAILABLE", "", true);
+    expect(offersAgain("value", failed(away))).toBe(true);
+    expect(offersAgain("profile", failed(away))).toBe(true);
+    expect(offersAgain("value", failed(away, true))).toBe(false);
+    expect(offersAgain("value", failed(refusal("CONFLICT", "")))).toBe(false);
+    const none = refusal("NOT_FOUND", "No price with a trustworthy source was found.");
+    expect(offersAgain("value", failed(none))).toBe(false);
   });
 
   it("a value looked up already that cannot be read is said by the app, never as the server's sentence", async () => {

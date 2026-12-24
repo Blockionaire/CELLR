@@ -10,6 +10,7 @@ import {
   createApiClient,
   MAX_UPLOAD_BYTES,
   PersonChangedError,
+  REQUEST_TIMEOUT_MS,
   retrySeconds,
   type Fetch,
 } from "./client";
@@ -135,20 +136,27 @@ describe("a call to /api/v1", () => {
     await expect(api.get("/me")).rejects.toMatchObject({ code: "NETWORK" });
   });
 
-  it("waits longer for a request that says so, and only for that one", async () => {
-    const fetch = vi.fn(
-      (_url: string, init: RequestInit) =>
-        new Promise<Response>((resolve, reject) => {
-          const timer = setTimeout(() => resolve(jsonResponse(200, { ok: 1 })), 60);
-          init.signal?.addEventListener("abort", () => {
-            clearTimeout(timer);
-            reject(new Error("aborted"));
-          });
-        }),
-    );
-    const api = createApiClient({ baseUrl: BASE, session: fakeSession(), fetch, timeoutMs: 5 });
-    await expect(api.get("/export", { timeoutMs: 5_000 })).resolves.toEqual({ ok: 1 });
-    await expect(api.get("/me")).rejects.toMatchObject({ code: "NETWORK" });
+  it("a request may name a time of its own; the others keep the client's", async () => {
+    vi.useFakeTimers();
+    try {
+      const fetch = vi.fn(
+        (_url: string, init: RequestInit) =>
+          new Promise<Response>((_, reject) => {
+            init.signal?.addEventListener("abort", () => reject(new Error("aborted")));
+          }),
+      );
+      const api = createApiClient({ baseUrl: BASE, session: fakeSession(), fetch });
+      const ended: string[] = [];
+      void api.post("/usual", {}).catch(() => ended.push("usual"));
+      void api.post("/long", {}, { timeoutMs: 70_000 }).catch(() => ended.push("long"));
+      await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
+      expect(ended).toEqual(["usual"]);
+      await vi.advanceTimersByTimeAsync(70_000 - REQUEST_TIMEOUT_MS);
+      expect(ended).toEqual(["usual", "long"]);
+      expect(fetch).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("gives up on a body that never comes after the headers did, and aborts the request", async () => {

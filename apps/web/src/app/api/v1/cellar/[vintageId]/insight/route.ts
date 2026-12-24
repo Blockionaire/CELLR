@@ -2,6 +2,12 @@ import { SaveMyValueSchema } from "@cellr/domain";
 import { authed, readJson, uuidParam } from "@/server/http";
 import { servicesFor } from "@/server/services";
 
+/**
+ * As long as the plan allows, which is also the platform's default: written down because a paid AI answer must be kept
+ * before the function is stopped (../route-time.test.ts holds the two together). A limit, not a cost of its own.
+ */
+export const maxDuration = 300;
+
 type Params = { vintageId: string };
 
 /** GET → the saved AI profile of this vintage and the household's own value, if any. */
