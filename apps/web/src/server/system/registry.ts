@@ -4093,7 +4093,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.55.1",
+  version: "1.55.2",
   reviewedOn: "2026-12-24",
   repository: "Blockionaire/CELLR",
   components,

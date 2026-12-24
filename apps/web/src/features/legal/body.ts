@@ -30,13 +30,14 @@ export const LEGAL_DOCS = {
     "recipients",
     "sees",
     "device",
+    "iphone",
     "retention",
     "deletion",
     "rights",
     "changes",
   ],
   terms: ["what", "account", "content", "ai", "drinking", "service", "ending", "changes"],
-  support: ["contact", "signIn", "delete", "export", "privacy"],
+  support: ["contact", "signIn", "delete", "export", "iphone", "privacy"],
 } as const;
 export type LegalDoc = keyof typeof LEGAL_DOCS;
 
