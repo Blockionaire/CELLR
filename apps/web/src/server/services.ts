@@ -518,8 +518,8 @@ export function servicesFor(ctx: RequestContext) {
         await removePin(ctx.userId);
         return pinStatus(ctx.userId, signIn);
       },
-      sendCode: async () => {
-        await (await getAuthService()).sendPinStepUpCode(stepUpCaller);
+      sendCode: async (captchaToken?: string) => {
+        await (await getAuthService()).sendPinStepUpCode(stepUpCaller, captchaToken);
         return { ok: true };
       },
       confirmCode: async (code: string) => {

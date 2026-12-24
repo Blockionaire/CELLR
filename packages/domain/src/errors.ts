@@ -14,6 +14,8 @@ export const ERROR_CODES = [
   "INVITE_INVALID",
   "OTP_INVALID",
   "PIN_INVALID",
+  /** Supabase Auth wanted a robot check that was missing or did not hold (./robot-check): no code was sent. */
+  "CHECK_FAILED",
   "REAUTH_REQUIRED",
   "SIGNUP_CLOSED",
   /** The person has not (or no longer) agreed to send this to the AI provider (./ai-consent). Not retryable. */
@@ -54,6 +56,7 @@ export const ERROR_HTTP_STATUS: Record<ErrorCode, number> = {
   INVITE_INVALID: 422,
   OTP_INVALID: 422,
   PIN_INVALID: 422,
+  CHECK_FAILED: 422,
   REAUTH_REQUIRED: 403,
   SIGNUP_CLOSED: 403,
   CONSENT_REQUIRED: 403,
@@ -80,6 +83,8 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   OTP_INVALID: "That code didn't work. Check it, or ask for a new one.",
   PIN_INVALID:
     "That PIN didn't work. After five wrong tries the PIN switches off and you sign in with an email code.",
+  CHECK_FAILED:
+    "We couldn't check that you're not a robot, so no code was sent. Try again. If it keeps happening, turn off your ad blocker or try another network.",
   REAUTH_REQUIRED: "First confirm it's you with a code we email you.",
   SIGNUP_CLOSED: "CELLR is invite-only for now, and this email isn't on the list yet.",
   CONSENT_REQUIRED:
