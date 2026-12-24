@@ -83,8 +83,16 @@ export async function signIn(page: Page, email: string) {
   await page.waitForURL((url) => !url.pathname.startsWith("/sign-in"));
 }
 
-/** First-run: create a household, then give your name. Ends on Home. */
+/** First-run, for a new person: the question before anything else. Ends on the household step (or the name's). */
+export async function confirmAge(page: Page) {
+  await expect(page.getByRole("heading", { name: "First, one question" })).toBeVisible();
+  await page.getByRole("checkbox", { name: "I am 18 or older" }).check();
+  await page.getByRole("button", { name: "Continue" }).click();
+}
+
+/** First-run: say you are 18 or older, create a household, then give your name. Ends on Home. */
 export async function onboardCreate(page: Page, household: string, name: string) {
+  await confirmAge(page);
   await expect(page.getByRole("heading", { name: "Who shares this cellar?" })).toBeVisible();
   await page.getByLabel("Household name").fill(household);
   await page.getByRole("button", { name: "Create household" }).click();

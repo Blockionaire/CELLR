@@ -169,6 +169,8 @@ export async function adminOverview(session: AdminSession, now = new Date()) {
   return {
     metrics,
     watch,
+    /** What one person may use of the AI per UTC day, in micro-USD; null: no limit. */
+    personLimit: getAiBudgetEnv().personDailyUsdMicro,
     /** What waits for the admin; "missing" until 20261111000034 is applied, null without the service role. */
     queue,
     spendToday: typeof today === "object" && today ? summarizeAiCosts(today) : today,

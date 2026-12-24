@@ -6,7 +6,7 @@ import { signIn, uniqueEmail } from "./helpers";
 test("after signing in, no script on the page can read the session cookies", async ({ page }) => {
   // A new account ends on the first-run screen, after a redirect of its own: wait for it, before and after the reload,
   // so nothing below runs while the page is still on its way.
-  const firstRun = page.getByRole("heading", { name: "Who shares this cellar?" });
+  const firstRun = page.getByRole("heading", { name: "First, one question" });
   await signIn(page, uniqueEmail("cookies"));
   await expect(firstRun).toBeVisible();
   await page.reload(); // a page request through the proxy as well

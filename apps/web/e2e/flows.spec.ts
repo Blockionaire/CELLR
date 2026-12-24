@@ -9,6 +9,7 @@ import {
 import {
   api,
   APP_URL,
+  confirmAge,
   onboardCreate,
   PUBLISHABLE_KEY,
   sessionToken,
@@ -45,7 +46,13 @@ test.describe("first run", () => {
     const email = uniqueEmail("joost");
     await signIn(page, email);
     await expect(page).toHaveURL(/\/onboarding$/);
-    await page.screenshot({ path: shot(`onboarding-household-${project()}`) });
+    await page.screenshot({ path: shot(`onboarding-age-${project()}`) });
+    // Without the tick nobody goes on, and it says why.
+    await page.getByRole("button", { name: "Continue" }).click();
+    await expect(page.locator("form").getByRole("alert")).toHaveText(
+      "Confirm that you are 18 or older to go on.",
+    );
+    await expect(page.getByRole("heading", { name: "Who shares this cellar?" })).toHaveCount(0);
 
     await onboardCreate(page, "Joost & Merel", "Joost");
     await expect(page.getByRole("heading", { level: 1 })).toContainText(
@@ -151,6 +158,7 @@ test.describe("households: invite, join, remove", () => {
 
       // Bob joins with that code (typed in capitals, as someone might read it out).
       await signIn(bob.page, bob.email);
+      await confirmAge(bob.page);
       await bob.page.getByRole("radio", { name: "Join with a code" }).click();
       await bob.page.getByLabel("Invite code").fill(code.toUpperCase());
       await bob.page.getByRole("button", { name: "Join household" }).click();
@@ -176,6 +184,10 @@ test.describe("households: invite, join, remove", () => {
       await expect(alice.page.getByText("Bob")).toHaveCount(0);
       await bob.page.goto("/");
       await expect(bob.page).toHaveURL(/\/onboarding$/);
+      // He has a name, so he has been here before: the age question is not asked again.
+      await expect(
+        bob.page.getByRole("heading", { name: "Who shares this cellar?" }),
+      ).toBeVisible();
     } finally {
       await alice.context.close();
       await bob.context.close();
@@ -184,6 +196,7 @@ test.describe("households: invite, join, remove", () => {
 
   test("a wrong invite code is refused kindly", async ({ page }) => {
     await signIn(page, uniqueEmail("lost"));
+    await confirmAge(page);
     await page.getByRole("radio", { name: "Join with a code" }).click();
     await page.getByLabel("Invite code").fill("0000-0000-0000");
     await page.getByRole("button", { name: "Join household" }).click();

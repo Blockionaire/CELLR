@@ -14,13 +14,16 @@ import {
 export type ErrorKey =
   | `errors.${ErrorCode | "network"}`
   | `errors.known.${KnownKey}`
-  | `errors.limit.short.${HourlyLimit}`;
+  | `errors.limit.short.${NamedLimit}`;
 
-/** The hourly limits a person meets while digitising a cellar; each has its own short message (see limit-message). */
-const HOURLY_LIMITS = ["scans", "uploads", "insights"] as const;
-type HourlyLimit = (typeof HOURLY_LIMITS)[number];
-const isHourlyLimit = (name: string): name is HourlyLimit =>
-  (HOURLY_LIMITS as readonly string[]).includes(name);
+/**
+ * The limits with a short message of their own: the hourly ones a person meets while digitising a cellar (see
+ * limit-message), and the sign-in codes' (server/privileged/sign-in-budget.ts), which take longer than "a minute".
+ */
+const NAMED_LIMITS = ["scans", "uploads", "insights", "sign_in_code", "sign_in_check"] as const;
+type NamedLimit = (typeof NAMED_LIMITS)[number];
+const isNamedLimit = (name: string): name is NamedLimit =>
+  (NAMED_LIMITS as readonly string[]).includes(name);
 
 /** A failed API call, with a code the UI can translate. `NETWORK` means we never reached the server. */
 export class ApiError extends Error {
@@ -216,9 +219,9 @@ export function errorMessage(
 ): string {
   if (error instanceof ApiError) {
     if (error.code === "NETWORK") return t("errors.network");
-    // An hourly limit says which one, everywhere; the screens that know the locale also say at what time
+    // A named limit says which one, everywhere; the screens that know the locale also say at what time
     // (lib/limit-message.ts).
-    if (error.limit && isHourlyLimit(error.limit.name))
+    if (error.limit && isNamedLimit(error.limit.name))
       return t(`errors.limit.short.${error.limit.name}`);
     const known = knownMessage(error.serverMessage);
     if (known) return t(`errors.known.${known}`);

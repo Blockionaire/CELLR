@@ -12,7 +12,9 @@ let warned = false;
  * about it. RATE_LIMITED, with the seconds to wait (a quarter of an hour at most, unless a whole hour's or day's
  * budget is gone), when one is used up. The database keeps only salted hashes that last about a day.
  *
- * `source`: the visitor's address as the platform saw it (`clientSource`), or null when the server cannot know it.
+ * `source`: the visitor's address as the platform saw it (`clientSource`). Null when the server cannot know it, and the
+ * same for "unknown" and "unreadable": the PIN gives those one shared bucket, but here that would let one missing header
+ * keep everybody from a code. Only the address's own budget then applies.
  *
  * It fails OPEN, unlike the PIN's budget: a code still has Supabase Auth's own limits behind it, and without this count
  * people must still be able to sign in. Until the migration is applied that is one log line per server instance.
@@ -27,7 +29,7 @@ export async function spendSignInBudget(
   const { data, error } = await db.rpc("sign_in_budget", {
     p_step: step,
     p_email: email,
-    p_source: source ?? "",
+    p_source: source?.includes(":") ? source : "", // "v4:…" or "v6:…"
   });
   if (error) {
     if (!isMissingFunction(error)) logError("sign_in_budget_failed", error);

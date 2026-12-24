@@ -293,6 +293,15 @@ export default async function AdminAiPage({
               <Kpis>
                 <BudgetKpi label="Today" use={budget.day} />
                 <BudgetKpi label="This month" use={budget.month} />
+                <Kpi
+                  label={`One person, today: ${data.person.limit === null ? "no limit set" : `limit ${usd(data.person.limit)}`}`}
+                  value={usd(data.person.most)}
+                  hint={
+                    data.person.most === null
+                      ? "Unknown: needs 20270111000092_open_signup_guards.sql"
+                      : "The most one person used today, never who"
+                  }
+                />
                 <Kpi label="Outstanding holds" value={num(budget.openHolds)} hint="This month" />
               </Kpis>
             ) : (

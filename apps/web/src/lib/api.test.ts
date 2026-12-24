@@ -133,7 +133,7 @@ describe("api client", () => {
 });
 
 describe("errorMessage", () => {
-  it("names an hourly limit wherever the error is shown, and leaves other limits generic", () => {
+  it("names a limit with words of its own wherever the error is shown, and leaves other limits generic", () => {
     const t = (k: string) => k;
     const hourly = (name: string) =>
       new ApiError("RATE_LIMITED", ERROR_MESSAGES.RATE_LIMITED, true, {
@@ -144,6 +144,12 @@ describe("errorMessage", () => {
       });
     expect(errorMessage(hourly("uploads"), t, ERROR_MESSAGES)).toBe("errors.limit.short.uploads");
     expect(errorMessage(hourly("insights"), t, ERROR_MESSAGES)).toBe("errors.limit.short.insights");
+    expect(errorMessage(hourly("sign_in_code"), t, ERROR_MESSAGES)).toBe(
+      "errors.limit.short.sign_in_code",
+    );
+    expect(errorMessage(hourly("sign_in_check"), t, ERROR_MESSAGES)).toBe(
+      "errors.limit.short.sign_in_check",
+    );
     expect(errorMessage(hourly("events"), t, ERROR_MESSAGES)).toBe("errors.RATE_LIMITED");
   });
   const t = (key: string) => `T(${key})`;

@@ -514,12 +514,12 @@ const components = [
     status: "implemented",
     summary: "E-mail code, magic link, PIN, sign-out",
     responsibility:
-      "Sign-in by e-mail code (OTP) or magic link through Supabase Auth, the optional account PIN, signup allowlist and sign-out. Sign-out ends the browser's cookie session, or for a native caller the session of its verified bearer token (no cookie client, Supabase Auth logout with the caller's own token, local scope, no service role); only Auth's session_not_found or user_not_found counts as already signed out, and a token Auth no longer takes (bad_jwt) is a 401. PIN sign-in has a native branch (contract S4): a request with x-cellr-client: native and none of a browser's headers (Origin, Cookie, Sec-Fetch-*, Authorization) gets the same PIN check and lockout, and the one-time token is exchanged by a Supabase client with no cookie store, so the session comes back in the body ({ access_token, refresh_token, expires_at }, no-store) and never as a cookie; the header with another value, or on a browser-looking request, is a 403 before any PIN is checked. Since 1.35.0 (review of WP1, migration 0083) both branches spend the same budgets before the PIN is looked up: 10 attempts per 15 minutes and 30 per UTC day per source, 1,000 per hour for all sources; the source is Vercel's x-vercel-forwarded-for, read only when VERCEL is 1 (an IPv6 address as its /64; off Vercel no header is trusted and only the global budget applies), stored only as a hash under a salt of the UTC day; the hourly pg_cron job pin-attempts-purge deletes the counts a day old and the salts of past days (and expired proofs, PIN step-up events past their 15 minutes and reservations left open), so a pseudonym can be tied to an address only during its day and up to an hour after. Each attempt is reserved (a row of its own) before its scrypt check and finished by that reservation only against the same PIN hash; reservations and finished failures together never pass five, five finished failures lock the PIN (the row stays) and a reservation left open counts as a failure after two minutes; every attempt makes the same calls with one scrypt (a fixed decoy when there is nothing to check), any database error refuses, and the one-time token is made only after a finish that said yes, for the address the person has now (read by user id), and only when Auth's link is for that same user id; the token is exchanged on a client with no cookie store and the session kept only when it is that person's (otherwise ended at once, no cookie, PIN_INVALID), and only then does the web branch write its cookies (setSession). A locked PIN is shown as locked, and only a new PIN set with a proof replaces it. Setting or changing a PIN (PUT /me/pin) needs a proof of an e-mail code that this server verified for this very session in the last 10 minutes: recorded when POST /auth/otp/verify signs in with a code (for the session id of the token Auth just issued), or by POST /me/pin/code and /me/pin/confirm (sent and checked with a Supabase client with no cookie store; the session Auth makes for the code is ended at once); nothing is inferred from the token's amr, and without a proof the answer is 403 REAUTH_REQUIRED. A proof allows one change: pin_set uses it up in the same transaction, compares its expiry with the clock after its row lock, and takes it only while the session still exists in auth.sessions; after a lost answer a new code is needed. Removing a PIN needs no code.",
+      "Sign-in by e-mail code (OTP) or magic link through Supabase Auth, the optional account PIN, signup allowlist and sign-out. Sign-out ends the browser's cookie session, or for a native caller the session of its verified bearer token (no cookie client, Supabase Auth logout with the caller's own token, local scope, no service role); only Auth's session_not_found or user_not_found counts as already signed out, and a token Auth no longer takes (bad_jwt) is a 401. PIN sign-in has a native branch (contract S4): a request with x-cellr-client: native and none of a browser's headers (Origin, Cookie, Sec-Fetch-*, Authorization) gets the same PIN check and lockout, and the one-time token is exchanged by a Supabase client with no cookie store, so the session comes back in the body ({ access_token, refresh_token, expires_at }, no-store) and never as a cookie; the header with another value, or on a browser-looking request, is a 403 before any PIN is checked. Since 1.35.0 (review of WP1, migration 0083) both branches spend the same budgets before the PIN is looked up: 10 attempts per 15 minutes and 30 per UTC day per source, 1,000 per hour for all sources; the source is Vercel's x-vercel-forwarded-for, read only when VERCEL is 1 (an IPv6 address as its /64; off Vercel no header is trusted and only the global budget applies), stored only as a hash under a salt of the UTC day; the hourly pg_cron job pin-attempts-purge deletes the counts a day old and the salts of past days (and expired proofs, PIN step-up events past their 15 minutes and reservations left open), so a pseudonym can be tied to an address only during its day and up to an hour after. Each attempt is reserved (a row of its own) before its scrypt check and finished by that reservation only against the same PIN hash; reservations and finished failures together never pass five, five finished failures lock the PIN (the row stays) and a reservation left open counts as a failure after two minutes; every attempt makes the same calls with one scrypt (a fixed decoy when there is nothing to check), any database error refuses, and the one-time token is made only after a finish that said yes, for the address the person has now (read by user id), and only when Auth's link is for that same user id; the token is exchanged on a client with no cookie store and the session kept only when it is that person's (otherwise ended at once, no cookie, PIN_INVALID), and only then does the web branch write its cookies (setSession). A locked PIN is shown as locked, and only a new PIN set with a proof replaces it. Setting or changing a PIN (PUT /me/pin) needs a proof of an e-mail code that this server verified for this very session in the last 10 minutes: recorded when POST /auth/otp/verify signs in with a code (for the session id of the token Auth just issued), or by POST /me/pin/code and /me/pin/confirm (sent and checked with a Supabase client with no cookie store; the session Auth makes for the code is ended at once); nothing is inferred from the token's amr, and without a proof the answer is 403 REAUTH_REQUIRED. A proof allows one change: pin_set uses it up in the same transaction, compares its expiry with the clock after its row lock, and takes it only while the session still exists in auth.sessions; after a lost answer a new code is needed. Removing a PIN needs no code. Since 1.65.1 (migration 0092) asking for a code and trying one are counted before the address is looked up (POST /auth/otp/request and /otp/verify; sign_in_budget): per visitor and address 5 codes and 10 tries per 15 minutes, per visitor 30 and 60 per 15 minutes and 200 and 400 per UTC day, per address 25 and 60 per hour, so the refusal is the same with or without an account. The visitor is the PIN's source; when it is not known, only the address counts. Only hashes under a daily salt are stored. It fails open, unlike the PIN's budget: without the migration, the service role or an answer the request goes on, with Supabase Auth's own limits behind it. Codes the iPhone app asks for go to Supabase Auth directly and are never counted here.",
     inputs: [
       "E-mail address, code or PIN",
       "Bearer token (native sign-out)",
       "x-cellr-client: native (native PIN sign-in)",
-      "x-vercel-forwarded-for on Vercel (PIN budget per source)",
+      "x-vercel-forwarded-for on Vercel (PIN and sign-in code budgets per source)",
       "Verified session id (proof of an e-mail code for a PIN change)",
     ],
     outputs: ["Session cookies", "Native session in the body (PIN)", "Ended native session"],
@@ -530,7 +530,7 @@ const components = [
         title:
           "Open sign-up: anyone can have sign-in codes sent, at Supabase Auth directly or through CELLR",
         detail:
-          "Applies from the day the sign-up list is emptied; until then an unknown address is refused before an e-mail is sent. Supabase Auth can be called directly with the public key (the native app does), past any firewall rule or count on CELLR's own routes: a script can then use up the project's e-mails of the hour, so that nobody can sign in with a code, and send mail to strangers. Only Supabase's own limits hold there, and CAPTCHA, which is advised before or on the day and is not built (web, native app, PIN step-up codes). On CELLR's own routes, POST /api/v1/auth/otp/request and /otp/verify count nothing themselves, unlike the PIN (migration 0083). Supabase Auth limits codes per address (minimum interval), per caller address and per project (e-mails an hour), but a browser's request reaches it from the web server's address, so the per-caller limit is shared by everybody who signs in on the web, and one script can use it, or the hour's e-mails, up. The native app calls Supabase Auth itself and has the caller's own address. The settings that day, CAPTCHA with its size, and the fix for the own routes (a per-source budget in the database, or forwarding the caller's address): docs/OPEN-SIGNUP.md.",
+          "Applies from the day the sign-up list is emptied; until then an unknown address is refused before an e-mail is sent. Supabase Auth can be called directly with the public key (the native app does), past any firewall rule or count on CELLR's own routes: a script can then use up the project's e-mails of the hour, so that nobody can sign in with a code, and send mail to strangers. Only Supabase's own limits hold there, and CAPTCHA, which is advised before or on the day and is not built (web, native app, PIN step-up codes). CELLR's own routes, POST /api/v1/auth/otp/request and /otp/verify, count per visitor and per address since 1.65.1, once migration 0092 is applied (until then they count nothing); many addresses together still pass that. Supabase Auth limits codes per address (minimum interval), per caller address and per project (e-mails an hour), but a browser's request reaches it from the web server's address, so the per-caller limit is shared by everybody who signs in on the web. The native app calls Supabase Auth itself and has the caller's own address. /admin warns about many codes on the web, many refusals and many new accounts (packages/domain/src/admin.ts, WATCH), only to whoever opens it. The settings that day and CAPTCHA with its size: docs/OPEN-SIGNUP.md.",
       },
       {
         id: "R-AUTH-2",
@@ -538,7 +538,7 @@ const components = [
         title:
           "Open sign-up: accounts that never finish are kept, and one person can use up the AI budget",
         detail:
-          "Asking for a code creates the auth user and its profile before the code is typed (shouldCreateUser), and no job removes one that was never confirmed. AI is limited per person per hour in calls and for everybody together in money per day and month; there is no money limit per person, so a few accounts can spend the day's budget, after which everybody gets the no-AI path until the next UTC day. Both, with their size: docs/OPEN-SIGNUP.md.",
+          "Asking for a code creates the auth user and its profile before the code is typed (shouldCreateUser), and no job removes one that was never confirmed. /admin counts them. AI is limited per person per hour in calls, for everybody together in money per day and month and, since 1.65.1, per person in money per UTC day (AI_BUDGET_PERSON_DAILY_USD, ai_budget_hold_for, migration 0092). That limit does nothing while the variable is unset or the migration is not applied (whether the hosted deployment has them is not visible here), and somebody with several accounts has several shares: then a few accounts can still spend the day's budget, after which everybody gets the no-AI path until the next UTC day. docs/OPEN-SIGNUP.md.",
       },
       {
         id: "R-NAT-9",
@@ -1144,7 +1144,7 @@ const components = [
     status: "implemented",
     summary: "Model per task, strict JSON, consent, budget, fallback, pricing",
     responsibility:
-      "One LLM provider for every task, bound to the request's verified person: before anything else, and again immediately before every request to the provider (the first attempt, the one repair, the research call), it checks that person's current consent for the task's purpose (wine or sommelier, server/ai/consent.ts; fail closed: none, withdrawn, outdated or unreadable is no, and nothing is sent, held or recorded). The provider cannot be built without that check; only the evaluations of fixtures (scripts/, the opt-in live test) use a separate, plainly named construction without a person (server/ai/evaluation.ts), which no code of the app may import. Then it picks the model per task, enforces a strict JSON schema, holds room in the platform budget before a call, prices usage and falls back where configured.",
+      "One LLM provider for every task, bound to the request's verified person: before anything else, and again immediately before every request to the provider (the first attempt, the one repair, the research call), it checks that person's current consent for the task's purpose (wine or sommelier, server/ai/consent.ts; fail closed: none, withdrawn, outdated or unreadable is no, and nothing is sent, held or recorded). The provider cannot be built without that check; only the evaluations of fixtures (scripts/, the opt-in live test) use a separate, plainly named construction without a person (server/ai/evaluation.ts), which no code of the app may import. Then it picks the model per task, enforces a strict JSON schema, holds room in the person's own daily share and in the platform budget before a call (one database step, one lock; the person's share only when AI_BUDGET_PERSON_DAILY_USD is set), prices usage and falls back where configured.",
     inputs: ["Task, prompt, schema", "AI settings"],
     outputs: [
       "Structured result + usage",
@@ -1158,6 +1158,7 @@ const components = [
       "AI_REASONING_EFFORT",
       "AI_BUDGET_DAILY_USD",
       "AI_BUDGET_MONTHLY_USD",
+      "AI_BUDGET_PERSON_DAILY_USD",
     ],
     sources: [
       W + "server/ai/index.ts",
@@ -1345,10 +1346,14 @@ const components = [
     status: "implemented",
     summary: "Profiles, households, members, invites, PINs, AI consent",
     responsibility:
-      "Who someone is and which household they belong to: the base of every RLS policy. Also a person's own consent to send data to the AI provider, per purpose (wine recognition and information; the Sommelier), which only they read and only the server writes, through set_ai_consent, dated at the moment of the write: a consent is kept only while the record is at the revision the person saw and the database in the generation they saw it in (ai_consent_generation, replaced by ai_consent_after_restore after a restore, an owner-only step), a withdrawal always (WP3, migration 0082).",
+      "Who someone is and which household they belong to: the base of every RLS policy. Also a person's own consent to send data to the AI provider, per purpose (wine recognition and information; the Sommelier), which only they read and only the server writes, through set_ai_consent, dated at the moment of the write: a consent is kept only while the record is at the revision the person saw and the database in the generation they saw it in (ai_consent_generation, replaced by ai_consent_after_restore after a restore, an owner-only step), a withdrawal always (WP3, migration 0082). The counts of sign-in codes and their daily salts are in private.sign_in_uses and private.sign_in_salts (migration 0092, outside the generated types; reached only through functions of the service role; hashes and hourly totals, no address and no account).",
     inputs: [],
     outputs: [],
-    sources: [M + "20261010000002_identity_households.sql", M + "20270101000082_ai_consent.sql"],
+    sources: [
+      M + "20261010000002_identity_households.sql",
+      M + "20270101000082_ai_consent.sql",
+      M + "20270111000092_open_signup_guards.sql",
+    ],
     tables: [
       "account_pins",
       "ai_consent_generation",
@@ -1660,7 +1665,7 @@ const components = [
     layer: "platform",
     status: "implemented",
     summary:
-      "Purges: scan reads, conversations, health history, scan sessions, PIN budgets, old reports",
+      "Purges: scan reads, conversations, health history, scan sessions, PIN and sign-in counts, old reports",
     responsibility: "Scheduled database jobs defined in migrations.",
     inputs: [],
     outputs: ["Deleted expired rows"],
@@ -1671,6 +1676,7 @@ const components = [
       M + "20261210000060_scan_sessions.sql",
       M + "20270102000083_pin_attempts.sql",
       M + "20270105000086_social_safety.sql",
+      M + "20270111000092_open_signup_guards.sql",
     ],
     cronJobs: [
       "catalog-scan-reads-purge",
@@ -1678,6 +1684,7 @@ const components = [
       "health-samples-purge",
       "pin-attempts-purge",
       "scan-sessions-purge",
+      "sign-in-counts-purge",
       "sommelier-conversations-purge",
     ],
     risks: [
@@ -1969,7 +1976,7 @@ const components = [
         severity: "low",
         title: "Anyone can learn whether an address is on the guest list",
         detail:
-          "POST /api/v1/auth/otp/request answers SIGNUP_CLOSED for an address that is neither on the list nor registered, before Supabase Auth is called, so no budget applies: CELLR has no rate limit for anonymous callers, and a caller outside a browser sets the Origin header the origin check wants. Once the publishable key is distributed (contract §1.1), Supabase Auth itself answers a refused address's code request with a server error, within its own per-IP limits; the native client turns that answer into 'not on the list yet' (contract S5). The owner accepted that this message reveals list membership. A dedicated, silent pre-check route was specified, not built: it would need a budget for anonymous callers first. The list stops telling anything once it is empty (open sign-up).",
+          "POST /api/v1/auth/otp/request answers SIGNUP_CLOSED for an address that is neither on the list nor registered, before Supabase Auth is called. Since 1.65.1 such a request spends the same sign-in code budget as any other (migration 0092, once applied: 30 per 15 minutes and 200 a day per visitor), which slows a list of guesses down and does not stop it; a caller outside a browser sets the Origin header the origin check wants. Once the publishable key is distributed (contract §1.1), Supabase Auth itself answers a refused address's code request with a server error, within its own per-IP limits; the native client turns that answer into 'not on the list yet' (contract S5). The owner accepted that this message reveals list membership. A dedicated, silent pre-check route was specified, not built. The list stops telling anything once it is empty (open sign-up).",
       },
       {
         id: "R-NAT-3",
@@ -2599,7 +2606,7 @@ const edges: SystemEdge[] = [
     "svc-households",
     "request",
     "the consent check of the request's own person, per purpose, before every AI attempt (fail closed)",
-    web(SERVICES, "getLlmProvider(aiConsentCheck(ctx.db, ctx.userId))"),
+    web(SERVICES, "getLlmProvider(aiConsentCheck(ctx.db, ctx.userId), ctx.userId)"),
   ),
   edge(
     "svc-households",
@@ -2641,6 +2648,7 @@ const edges: SystemEdge[] = [
     "request",
     "PIN, its step-up budget and proofs, and signup allowlist",
     web("server/auth/service.ts", "@/server/privileged/pin"),
+    web("server/auth/service.ts", "@/server/privileged/sign-in-budget"),
   ),
 
   // Images and bottle library
@@ -3277,6 +3285,7 @@ const edges: SystemEdge[] = [
     web("server/privileged/server-calls.ts", '.from("beta_feedback")'),
     web("server/privileged/ai-usage.ts", '.from("ai_usage")'),
     web("server/privileged/ai-budget.ts", '.rpc("ai_budget_hold"'),
+    web("server/privileged/ai-budget.ts", '.rpc("ai_budget_hold_for"'),
   ),
   edge(
     "privileged-ops",
@@ -3359,7 +3368,7 @@ const edges: SystemEdge[] = [
     "privileged-ops",
     "data-identity",
     "data-write",
-    "account PINs, attempts, budgets and proofs of an e-mail code; a person's AI consent and its withdrawal, for the verified person only (0082)",
+    "account PINs, attempts, budgets and proofs of an e-mail code; counts of sign-in codes per visitor and address, and the totals /admin watches (0092); a person's AI consent and its withdrawal, for the verified person only (0082)",
     web("server/privileged/pin.ts", '.from("account_pins")'),
     web("server/privileged/pin.ts", 'db.rpc("pin_attempt_begin"'),
     web("server/privileged/pin.ts", 'db.rpc("pin_attempt_finish"'),
@@ -3369,6 +3378,8 @@ const edges: SystemEdge[] = [
     web("server/privileged/pin.ts", 'rpc("pin_step_up_allowed"'),
     ev(M + "20270102000083_pin_attempts.sql", "create table if not exists private.pin_proofs"),
     web("server/privileged/server-calls.ts", 'rpc("set_ai_consent"'),
+    web("server/privileged/sign-in-budget.ts", 'db.rpc("sign_in_budget"'),
+    web("server/privileged/admin.ts", '"admin_sign_up_watch"'),
   ),
   edge(
     "privileged-ops",
@@ -3486,9 +3497,13 @@ const edges: SystemEdge[] = [
     "pg-cron",
     "data-identity",
     "ops",
-    "deletes PIN budget counts a day old, the salts of past days and expired proofs (hourly)",
+    "deletes PIN budget and sign-in code counts a day old, the salts of past days and expired proofs (hourly)",
     ev(M + "20270102000083_pin_attempts.sql", "cron.schedule('pin-attempts-purge', '7 * * * *'"),
     ev(M + "20270102000083_pin_attempts.sql", "create or replace function public.pin_purge()"),
+    ev(
+      M + "20270111000092_open_signup_guards.sql",
+      "cron.schedule('sign-in-counts-purge', '12 * * * *'",
+    ),
   ),
   edge(
     "pg-cron",
@@ -4129,7 +4144,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.64.0",
+  version: "1.65.1",
   reviewedOn: "2026-12-24",
   repository: "Blockionaire/CELLR",
   components,
