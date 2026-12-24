@@ -42,7 +42,7 @@ export interface InsightsRepository {
   } | null>;
   saveMyValue(householdId: string, vintageId: string, cents: number | null): Promise<boolean>;
 
-  /** Every value looked up for a vintage, oldest first (null = not switched on). */
+  /** The values looked up for a vintage, oldest first; of a very long history the newest (null = not switched on). */
   listValuations(householdId: string, vintageId: string): Promise<Valuation[] | null>;
   addValuation(
     householdId: string,

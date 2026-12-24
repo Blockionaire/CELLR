@@ -13,6 +13,9 @@ import { allRows } from "@/server/db/paging";
 import type { ProfileWrites } from "@/server/privileged/server-calls";
 import type { InsightRow, InsightsRepository } from "./types";
 
+/** The value history of one vintage goes back this far: twenty years of a lookup every month. */
+export const MAX_VALUATIONS = 240;
+
 const isEmpty = (e: BottleExtras) =>
   e.acquiredHow === null &&
   e.giftFrom === null &&
@@ -148,11 +151,13 @@ export function createInsightsRepository(db: Db, writes?: ProfileWrites): Insigh
         .select("low_cents, high_cents, currency, basis, sources, valued_at")
         .eq("household_id", householdId)
         .eq("vintage_id", vintageId)
-        .order("valued_at")
-        .limit(240);
+        // The newest ones are taken, then turned round: the last value decides what is shown and whether another may be
+        // looked up (and paid for), so it must never be the one that is cut off.
+        .order("valued_at", { ascending: false })
+        .limit(MAX_VALUATIONS);
       if (error && isMissingTable(error)) return null;
       if (error) throw mapDbError(error);
-      return data.map((r) => ({
+      return data.reverse().map((r) => ({
         lowCents: r.low_cents,
         highCents: r.high_cents,
         currency: r.currency,
