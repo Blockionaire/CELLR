@@ -21,6 +21,17 @@ export const noteOf = (said: Said | null): string | null =>
 /** How long a saved banner stays before it goes by itself. */
 export const BANNER_MS = 3500;
 
+/** What the banner's shadow reaches past its own edge (0 6px 18px), with room to spare. */
+export const BANNER_SHADOW = 32;
+
+/**
+ * How far down the banner waits, out of sight: the distance to the screen's edge (`bottom`), its own measured height
+ * (`tall`, so two or three lines at the largest text size go out of sight too) and its shadow. Before it has been
+ * measured, the screen's height (`screen`): never in sight, whatever it holds.
+ */
+export const bannerAway = (bottom: number, tall: number | null, screen: number): number =>
+  bottom + (tall ?? screen) + BANNER_SHADOW;
+
 /** What the banner needs from the outside world: its fade, a timer, and a way to say it has gone. */
 export interface BannerHost {
   fadeIn(): void;

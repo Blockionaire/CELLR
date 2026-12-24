@@ -3,6 +3,7 @@ import {
   drawnGlass,
   drawnWidth,
   Grip,
+  pictureBody,
   pictureBox,
   reachOf,
   sheenOf,
@@ -114,6 +115,32 @@ describe("where the light glides", () => {
     const wide = pictureBox(192, 280, 2);
     expect(wide.height).toBeCloseTo(96, 6);
     expect(wide.top + wide.height).toBeLessThanOrEqual(280);
+  });
+
+  it("on a bottle picture, shades only the body, never the page beside a cut-out's neck, and stays in the picture", () => {
+    const within = (inner: ReturnType<typeof pictureBox>, outer: ReturnType<typeof pictureBox>) => {
+      expect(inner.left).toBeGreaterThanOrEqual(outer.left);
+      expect(inner.top).toBeGreaterThanOrEqual(outer.top);
+      expect(inner.left + inner.width).toBeLessThanOrEqual(outer.left + outer.width + 1e-9);
+      expect(inner.top + inner.height).toBeLessThanOrEqual(outer.top + outer.height + 1e-9);
+    };
+    // a tall cut-out: the middle of the body, below the shoulders (44% down) and above the base (90%)
+    const tall = pictureBox(192, 280, 0.32);
+    const body = pictureBody(192, 280, 0.32);
+    within(body, tall);
+    expect(body.top).toBeCloseTo(280 * 0.44, 6);
+    expect(body.top + body.height).toBeCloseTo(280 * 0.9, 6);
+    expect(body.left).toBeCloseTo(tall.left + tall.width * 0.24, 6);
+    expect(body.width).toBeCloseTo(tall.width * 0.52, 6);
+    // the neck's side: nothing in the top part of the picture, nor at its edges
+    expect(body.top).toBeGreaterThan(tall.height * 0.4);
+    expect(body.left).toBeGreaterThan(tall.left);
+    // a wide picture: inside it, not in the empty box above or below
+    const wide = pictureBox(192, 280, 2);
+    const wideBody = pictureBody(192, 280, 2);
+    within(wideBody, wide);
+    expect(wideBody.top).toBeCloseTo(wide.top + 96 * 0.44, 6);
+    within(pictureBody(192, 280, 1), pictureBox(192, 280, 1));
   });
 
   it("is gone at rest and slides the other way to the turn", () => {
