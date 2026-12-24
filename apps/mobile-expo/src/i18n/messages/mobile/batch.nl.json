@@ -36,7 +36,7 @@
   "bottles": "{count, plural, one {# fles} other {# flessen}}",
   "actions": {
     "check": "Controleren",
-    "closeEditor": "Klaar",
+    "closeEditor": "Sluiten",
     "countWith": "Tel mee bij foto {n}",
     "countWithHint": "Dezelfde wijn en hetzelfde jaar als foto {n}: hun flessen worden samen geteld",
     "separate": "Apart tellen",
@@ -49,7 +49,7 @@
     "confirmHint": "Deze fles klopt: hij wordt met de andere toegevoegd",
     "confirmNeeds": "Kies eerst de wijn en het jaar."
   },
-  "lostBody": "De foto is misschien verstuurd, maar er kwam geen antwoord terug. Hij wordt niet opnieuw verstuurd, zodat hij nooit twee keer wordt gelezen of betaald: {app} vraagt in plaats daarvan om het antwoord, vanzelf en als je op de knop hieronder tikt. Komt er nooit een antwoord, laat de foto dan weg en voeg deze fles met de hand toe, of scan hem apart.",
+  "lostBody": "De foto is misschien verstuurd, maar er kwam geen antwoord terug. Hij wordt niet opnieuw verstuurd, zodat hij nooit twee keer wordt gelezen: {app} vraagt in plaats daarvan om het antwoord, vanzelf en als je op de knop hieronder tikt. Komt er nooit een antwoord, laat de foto dan weg en voeg deze fles met de hand toe, of scan hem apart.",
   "lostNoBatch": "De foto is misschien verstuurd, maar er kwam geen antwoord terug. Hij wordt niet opnieuw verstuurd, zodat hij nooit twee keer wordt gelezen. Laat hem weg en voeg deze fles met de hand toe, of scan hem apart.",
   "stop": {
     "limit": "De limiet per uur voor het lezen van etiketten van je huishouden is bereikt. De wachtende foto's blijven hier staan.",
@@ -81,7 +81,8 @@
     "placing": "Plaatsen…",
     "placedOn": "Geplaatst: {where}",
     "placeFailed": "Niet geplaatst. {reason}",
-    "cancel": "Annuleren"
+    "cancel": "Annuleren",
+    "replayedDifferent": "{count, plural, one {# foto was} other {# foto's waren}} al toegevoegd, zoals op {count, plural, one {de kaart} other {de kaarten}} staat: daarvoor is nu niets toegevoegd of veranderd."
   },
   "openCellar": "Kelder openen",
   "end": "Reeks beëindigen",
@@ -96,15 +97,16 @@
     "look": "{count, plural, one {# foto moet} other {# foto's moeten}} nog worden nagekeken.",
     "reading": "{count, plural, one {# foto wordt} other {# foto's worden}} nog gelezen.",
     "added": "{count, plural, one {# foto is} other {# foto's zijn}} toegevoegd.",
-    "nextLook": "Volgende stap: foto {n}. Kijk na wat er op de kaart staat en tik op Bevestigen.",
     "nextWait": "Volgende stap: wacht tot de foto's gelezen zijn.",
     "nextAdd": "Volgende stap: kijk waar elke fles heen gaat en tik dan op de knop onderaan.",
-    "nextNone": "Maak of kies een foto om te beginnen."
+    "nextNone": "Maak of kies een foto om te beginnen.",
+    "nextConfirm": "Volgende stap: foto {n}. Kijk na wat er op de kaart staat en tik op Bevestigen.",
+    "nextYear": "Volgende stap: foto {n}. Op het etiket staat geen jaar: tik op Geen jaar (NV) of op Jaar invullen.",
+    "nextCheck": "Volgende stap: foto {n}. Tik op Controleren en vul in wat ontbreekt."
   },
   "place": {
     "label": "Plek",
     "proposed": "Voorstel: {where}",
-    "chosen": "{where}",
     "more": "{count, plural, one {en # op de volgende vrije plek} other {en # op de volgende vrije plekken}}",
     "partial": "{place} is vol: {count, plural, one {# fles krijgt} other {# flessen krijgen}} geen plek.",
     "none": "Geen plek",
@@ -115,13 +117,12 @@
     "gone": "{place} bestaat niet meer. Kies een andere plek.",
     "change": "Plek wijzigen",
     "changeHint": "Kies een andere plek voor deze fles, of geen plek",
-    "close": "Klaar",
+    "close": "Sluiten",
     "auto": "Laat {app} een plek voorstellen",
     "unit": "{place}, volgende vrije plek",
     "unitDetail": "{count, plural, one {# vrije plek} other {# vrije plekken}}",
     "spotsTitle": "Of tik op een vrije plek:",
     "plannedFor": "Foto {n}",
-    "added": "{where}",
     "group": "Waar de flessen van deze foto heen gaan"
   },
   "putAll": {
@@ -146,10 +147,18 @@
     "missing": {
       "producer": "De producent kon niet worden gelezen. Tik op Controleren om hem in te vullen.",
       "name": "De naam van de wijn kon niet worden gelezen. Tik op Controleren om hem in te vullen.",
-      "type": "Het soort wijn kon niet worden gelezen. Tik op Controleren om het te kiezen.",
-      "other": "Een deel van de wijn kon niet worden gelezen. Tik op Controleren om het in te vullen.",
-      "wine": "Het etiket wijkt af van de gevonden wijn. Tik op Controleren om te zien wat er verschilt."
+      "type": "De wijnsoort kon niet worden gelezen. Tik op Controleren om die te kiezen.",
+      "other": "Een deel van de wijn kon niet worden gelezen. Tik op Controleren om het in te vullen."
     },
-    "counted": "Klaar zodra foto {n} klaar is: wijn en jaar zijn die van die foto."
-  }
+    "counted": "Klaar zodra foto {n} klaar is: wijn en jaar zijn die van die foto.",
+    "labelReads": "Op het etiket staat: {reads}",
+    "typed": "Nieuwe wijn, zoals je hem invulde: {wine}",
+    "oneOfThese": "Is het een van deze?",
+    "oneOfTheseHint": "{count, plural, one {Vergelijk hem met # wijn die je al hebt} other {Vergelijk hem met # wijnen die je al hebt}}"
+  },
+  "confirmed": "Foto {n} is bevestigd en klaar om toe te voegen.",
+  "confirmedNext": "Foto {n} is bevestigd. Foto {next} staat nu open om na te kijken.",
+  "look": "Kijk in mijn kelder",
+  "lookHint": "Toont je kelder; deze reeks blijft bewaard en je kunt erop terugkomen",
+  "wineCreated": "Deze wijn is al aangemaakt bij een eerdere poging. Opnieuw proberen voegt de flessen aan die wijn toe, dus de wijn kan hier niet meer worden gewijzigd."
 }

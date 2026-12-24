@@ -36,7 +36,7 @@
   "bottles": "{count, plural, one {# bottle} other {# bottles}}",
   "actions": {
     "check": "Check",
-    "closeEditor": "Done",
+    "closeEditor": "Close",
     "countWith": "Count with photo {n}",
     "countWithHint": "Same wine and vintage as photo {n}: their bottles are counted together",
     "separate": "Count separately",
@@ -49,7 +49,7 @@
     "confirmHint": "This bottle is right: it is added with the others",
     "confirmNeeds": "Choose the wine and the vintage first."
   },
-  "lostBody": "The photo may have been sent, but no answer came back. It isn't sent again, so it is never read or paid for twice: {app} asks for its answer instead, by itself and when you tap the button below. If no answer ever comes, leave the photo out and add this bottle by hand, or scan it on its own.",
+  "lostBody": "The photo may have been sent, but no answer came back. It isn't sent again, so it is never read twice: {app} asks for its answer instead, by itself and when you tap the button below. If no answer ever comes, leave the photo out and add this bottle by hand, or scan it on its own.",
   "lostNoBatch": "The photo may have been sent, but no answer came back. It isn't sent again, so it is never read twice. Leave it out and add this bottle by hand, or scan it on its own.",
   "stop": {
     "limit": "Your household's hourly limit for reading labels is reached. The photos still waiting stay here.",
@@ -81,7 +81,8 @@
     "placing": "Placing…",
     "placedOn": "Placed: {where}",
     "placeFailed": "Not placed. {reason}",
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "replayedDifferent": "{count, plural, one {# photo had} other {# photos had}} already been added, as {count, plural, one {its card shows} other {their cards show}}: nothing was added or changed for {count, plural, one {it} other {them}} now."
   },
   "openCellar": "Open cellar",
   "end": "End batch",
@@ -96,15 +97,16 @@
     "look": "{count, plural, one {# photo needs} other {# photos need}} checking.",
     "reading": "{count, plural, one {# photo is} other {# photos are}} still being read.",
     "added": "{count, plural, one {# photo is} other {# photos are}} added.",
-    "nextLook": "Next: photo {n}. Check what its card says and tap Confirm.",
     "nextWait": "Next: wait until the photos are read.",
     "nextAdd": "Next: check where each bottle goes, then tap the button at the bottom.",
-    "nextNone": "Take or choose a photo to begin."
+    "nextNone": "Take or choose a photo to begin.",
+    "nextConfirm": "Next: photo {n}. Check what its card says and tap Confirm.",
+    "nextYear": "Next: photo {n}. Its label shows no year: tap No vintage (NV), or Enter the year.",
+    "nextCheck": "Next: photo {n}. Tap Check and fill in what is missing."
   },
   "place": {
     "label": "Place",
     "proposed": "Proposed: {where}",
-    "chosen": "{where}",
     "more": "{count, plural, one {and # more on the next free spot} other {and # more on the next free spots}}",
     "partial": "{place} is full: {count, plural, one {# bottle gets} other {# bottles get}} no spot.",
     "none": "No place",
@@ -115,13 +117,12 @@
     "gone": "{place} no longer exists. Choose another place.",
     "change": "Change place",
     "changeHint": "Choose another place or spot for this bottle, or no place",
-    "close": "Done",
+    "close": "Close",
     "auto": "Let {app} propose a place",
     "unit": "{place}, next free spot",
     "unitDetail": "{count, plural, one {# free spot} other {# free spots}}",
     "spotsTitle": "Or tap a free spot:",
     "plannedFor": "Photo {n}",
-    "added": "{where}",
     "group": "Where this photo's bottles go"
   },
   "putAll": {
@@ -147,9 +148,17 @@
       "producer": "The producer couldn't be read. Tap Check to fill it in.",
       "name": "The wine's name couldn't be read. Tap Check to fill it in.",
       "type": "The kind of wine couldn't be read. Tap Check to choose it.",
-      "other": "Part of the wine couldn't be read. Tap Check to fill it in.",
-      "wine": "The label differs from the wine found. Tap Check to see what differs."
+      "other": "Part of the wine couldn't be read. Tap Check to fill it in."
     },
-    "counted": "Ready when photo {n} is: its wine and vintage are that photo's."
-  }
+    "counted": "Ready when photo {n} is: its wine and vintage are that photo's.",
+    "labelReads": "The label reads: {reads}",
+    "typed": "New wine, as you filled it in: {wine}",
+    "oneOfThese": "Is it one of these?",
+    "oneOfTheseHint": "{count, plural, one {Compare it with # wine you already have} other {Compare it with # wines you already have}}"
+  },
+  "confirmed": "Photo {n} is confirmed and ready to add.",
+  "confirmedNext": "Photo {n} is confirmed. Photo {next} is open now, to check.",
+  "look": "Look in my cellar",
+  "lookHint": "Shows your cellar; this batch is kept, and you can come back to it",
+  "wineCreated": "This wine was already made on an earlier try. Trying again adds the bottles to that wine, so the wine can't be changed here any more."
 }

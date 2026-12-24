@@ -2,10 +2,27 @@ import type { RackUnit, RackView, ScanAccess } from "@cellr/domain";
 import { useQuery } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { AccessibilityInfo, Alert, Linking, ScrollView, StyleSheet, View } from "react-native";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ComponentRef,
+  type Ref,
+} from "react";
+import {
+  AccessibilityInfo,
+  Alert,
+  findNodeHandle,
+  Linking,
+  ScrollView,
+  StyleSheet,
+  View,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocale } from "use-intl";
+import { ApiError } from "../../api/client";
 import { scanAccessKey } from "../../api/keys";
 import { fetchScanAccess } from "../../api/scan-sessions";
 import {
@@ -21,6 +38,7 @@ import {
   ready,
   sameWineAs,
   savable,
+  sendableOf,
   stateOf,
   summaryOf,
   type AddResult,
@@ -31,7 +49,6 @@ import {
 import {
   AUTO_PLACE,
   planPlaces,
-  savePlaceOf,
   unitsForPicking,
   type PlaceChoice,
   type PlannedPlace,
@@ -51,7 +68,15 @@ import { useRacks, useText } from "../places/hooks";
 import { findBottle } from "../places/model";
 import { PlacePicker } from "../places/place-picker";
 import { LoadFailed, useOffline } from "../places/states";
-import { addErrorText, clockTime, savedLines, unreadText, type Translate } from "./copy";
+import {
+  addErrorText,
+  clockTime,
+  replayText,
+  savedLines,
+  savedWine,
+  unreadText,
+  type Translate,
+} from "./copy";
 import { CountPriceDate } from "./count-price-date";
 import { checkDetails, type DetailsProblem, type DetailsText } from "./details";
 import { useAddScope, useMounted, type AddScope } from "./hooks";
@@ -138,6 +163,8 @@ function BatchScan({ scope }: { scope: AddScope }) {
             access={access.data}
             batch={batch}
             onCellar={() => ending(() => router.dismissTo("/cellar"))}
+            // a look only: the batch stays (closing this screen keeps it), and the scanner offers to go on with it
+            onLook={() => router.dismissTo("/cellar")}
             onEnd={() => ending(() => router.back())}
             scope={scope}
             t={t}
@@ -164,6 +191,7 @@ function Workspace({
   batch,
   access,
   onCellar,
+  onLook,
   onEnd,
   t,
 }: {
@@ -171,6 +199,7 @@ function Workspace({
   batch: Batch | null;
   access: ScanAccess;
   onCellar: () => void;
+  onLook: () => void;
   onEnd: () => void;
   t: Translate;
 }) {
@@ -184,20 +213,40 @@ function Workspace({
   // Where every bottle goes: planned over the places as they are (scan/batch-places.ts), the same plan `save` sends.
   const racks = useRacks(scope);
   const units = useMemo(() => racks.data?.units ?? [], [racks.data]);
-  const planItems = useMemo(() => (batch ? planItemsOf(batch, units) : []), [batch, units]);
+  const planItems = useMemo(
+    () => (batch ? planItemsOf(batch, units, racks.data?.unplaced ?? []) : []),
+    [batch, units, racks.data],
+  );
   const plan = useMemo(() => planPlaces(planItems, units), [planItems, units]);
-  /** After a photo is confirmed in its review: the next one that needs checking opens, so the way through is plain. */
-  const nextLook = (after: string) => {
+  const progressRef = useRef<ComponentRef<typeof View>>(null);
+  /**
+   * After a photo is confirmed. In its review: the next one that needs checking opens (earlier or later in the
+   * list), and VoiceOver is told which. On its card: VoiceOver hears it is ready, and goes on at the list's next step.
+   */
+  const confirmed = (after: string, fromCard: boolean) => {
     if (!batch) return setOpen(null);
     const from = batch.items.findIndex((i) => i.key === after);
+    const done = batch.items[from];
     const next = [...batch.items.slice(from + 1), ...batch.items.slice(0, from)].find(
-      (i) => stateOf(batch, i) === "check",
+      (i) => i.key !== after && stateOf(batch, i) === "check",
     );
+    if (fromCard) {
+      AccessibilityInfo.announceForAccessibility(t("mobile.batch.confirmed", { n: done?.n ?? 0 }));
+      const tag = progressRef.current ? findNodeHandle(progressRef.current) : null;
+      if (tag) AccessibilityInfo.setAccessibilityFocus(tag);
+      return;
+    }
     setOpen(next ? { key: next.key, focus: null } : null);
+    AccessibilityInfo.announceForAccessibility(
+      next
+        ? t("mobile.batch.confirmedNext", { n: done?.n ?? 0, next: next.n })
+        : t("mobile.batch.confirmed", { n: done?.n ?? 0 }),
+    );
   };
   const active = batch?.items.filter((i) => !i.dropped).length ?? 0;
   const limit = batch?.limit ?? access.batchLimit;
   const full = active >= limit;
+  useAnnounce(full ? t("mobile.batch.full", { limit }) : null);
 
   const add = async (source: PhotoSource) => {
     setNotice(null);
@@ -227,9 +276,7 @@ function Workspace({
       {batch?.stop ? <Stopped batch={batch} scope={scope} t={t} /> : null}
 
       <View style={styles.section}>
-        <Text accessibilityLiveRegion="polite" tone="ink2">
-          {t("mobile.batch.counter", { count: active, limit })}
-        </Text>
+        <Text tone="ink2">{t("mobile.batch.counter", { count: active, limit })}</Text>
         <Button
           disabled={full || batch?.saving === true}
           icon="camera"
@@ -251,7 +298,7 @@ function Workspace({
         {notice ? <AddNotice limit={limit} result={notice} t={t} /> : null}
       </View>
 
-      {batch && items.length > 0 ? <Progress batch={batch} t={t} /> : null}
+      {batch && items.length > 0 ? <Progress batch={batch} t={t} viewRef={progressRef} /> : null}
 
       {batch
         ? items.map((item) => (
@@ -261,7 +308,8 @@ function Workspace({
               key={item.key}
               focus={open?.key === item.key ? open.focus : null}
               onClose={() => setOpen(null)}
-              onConfirmed={() => nextLook(item.key)}
+              onConfirmed={(fromCard) => confirmed(item.key, fromCard)}
+              onLook={onLook}
               onOpen={(focus) => setOpen({ key: item.key, focus })}
               open={open?.key === item.key}
               planItems={planItems}
@@ -277,7 +325,14 @@ function Workspace({
         : null}
 
       {batch && items.some(placeChangeable) ? (
-        <PutAllIn batch={batch} scope={scope} t={t} units={units} />
+        <PutAllIn
+          batch={batch}
+          plan={plan}
+          planItems={planItems}
+          scope={scope}
+          t={t}
+          units={units}
+        />
       ) : null}
       {batch && items.length > 0 ? (
         <SaveAll
@@ -287,7 +342,7 @@ function Workspace({
           racksError={racks.error}
           onRetryRacks={() => void racks.refetch()}
           onSave={async () => {
-            await flow.save(units);
+            await flow.save(racks.data ?? units);
             // a spot taken meanwhile, a place that filled: the plan is made again over the places as they are now
             void racks.refetch();
           }}
@@ -299,6 +354,8 @@ function Workspace({
           batch={batch}
           onCellar={onCellar}
           onRefresh={() => void racks.refetch()}
+          plan={plan}
+          planItems={planItems}
           racks={racks.data}
           scope={scope}
           t={t}
@@ -317,19 +374,21 @@ function Workspace({
 }
 
 function AddNotice({ result, limit, t }: { result: AddResult; limit: number; t: Translate }) {
-  if (result.status === "full")
-    return (
-      <Text accessibilityLiveRegion="assertive" tone="danger">
-        {t("mobile.batch.full", { limit })}
-      </Text>
-    );
+  const denied = result.status === "failed" && result.error instanceof PermissionDeniedError;
+  const text =
+    result.status === "full"
+      ? t("mobile.batch.full", { limit })
+      : result.status === "failed"
+        ? denied
+          ? t("mobile.add.camera.denied")
+          : t("mobile.add.camera.failed")
+        : null;
+  useAnnounce(text);
+  if (result.status === "full") return <Text tone="danger">{text}</Text>;
   if (result.status !== "failed") return null;
-  const denied = result.error instanceof PermissionDeniedError;
   return (
     <Card>
-      <Text accessibilityLiveRegion="assertive" tone="danger">
-        {denied ? t("mobile.add.camera.denied") : t("mobile.add.camera.failed")}
-      </Text>
+      <Text tone="danger">{text}</Text>
       {denied ? (
         <Button
           kind="secondary"
@@ -346,6 +405,16 @@ function Stopped({ batch, scope, t }: { batch: Batch; scope: AddScope; t: Transl
   const locale = useLocale();
   const flow = scope.runtime.batch;
   const stop = batch.stop!;
+  const text =
+    stop.reason === "consent"
+      ? t("mobile.batch.state.consent")
+      : stop.reason === "limit"
+        ? stop.until !== null
+          ? t("mobile.batch.stop.limitUntil", { time: clockTime(stop.until, locale) })
+          : t("mobile.batch.stop.limit")
+        : t(`mobile.batch.stop.${stop.reason}`);
+  // the pause, a refusal of the whole batch, a connection lost: VoiceOver hears it once
+  useAnnounce(text);
   if (stop.reason === "consent")
     return (
       <ScanConsent
@@ -356,17 +425,16 @@ function Stopped({ batch, scope, t }: { batch: Batch; scope: AddScope; t: Transl
         userId={batch.userId}
       />
     );
-  const text =
-    stop.reason === "limit"
-      ? stop.until !== null
-        ? t("mobile.batch.stop.limitUntil", { time: clockTime(stop.until, locale) })
-        : t("mobile.batch.stop.limit")
-      : t(`mobile.batch.stop.${stop.reason}`);
   return (
     <Card>
-      <Text accessibilityLiveRegion="assertive">{text}</Text>
+      <Text>{text}</Text>
       {stop.reason !== "refused" ? (
-        <Button kind="secondary" label={t("mobile.batch.actions.goOn")} onPress={flow.resume} />
+        <Button
+          disabled={batch.saving}
+          kind="secondary"
+          label={t("mobile.batch.actions.goOn")}
+          onPress={flow.resume}
+        />
       ) : null}
     </Card>
   );
@@ -400,6 +468,7 @@ function Row({
   onOpen,
   onClose,
   onConfirmed,
+  onLook,
   planned,
   plan,
   planItems,
@@ -414,7 +483,8 @@ function Row({
   focus: Focus;
   onOpen: (focus: Focus) => void;
   onClose: () => void;
-  onConfirmed: () => void;
+  onConfirmed: (fromCard: boolean) => void;
+  onLook: () => void;
   planned: PlannedPlace | null;
   plan: ReadonlyMap<string, PlannedPlace>;
   planItems: readonly PlanItem[];
@@ -451,7 +521,15 @@ function Row({
         : state === "notSaved"
           ? `${addErrorText(t, item.saveError, { offline, locale }) ?? ""} ${t("mobile.batch.retryNote")}`
           : state === "unsure"
-            ? t("mobile.batch.unsureBody")
+            ? // why it was not certain, when the server said something: still perhaps in the cellar
+              [
+                item.saveError instanceof ApiError && item.saveError.status !== null
+                  ? addErrorText(t, item.saveError, { offline, locale })
+                  : null,
+                t("mobile.batch.unsureBody"),
+              ]
+                .filter(Boolean)
+                .join(" ")
             : item.read === "read" && item.result?.outcome === "unread"
               ? unreadText(t, item.result.reason)
               : null;
@@ -476,15 +554,24 @@ function Row({
           </Text>
           {item.read === "read" ? (
             <Text tone="ink2" variant="small">
-              {[
-                quickNamesWine ? null : wineLine(batch, item, t),
-                !item.mergedInto
-                  ? t("mobile.batch.bottles", { count: countOf(batch, item) })
-                  : null,
-              ]
-                .filter(Boolean)
-                .join(" · ")}
+              {item.saved
+                ? // what the server added (after a repeat: the first add's, whatever this photo says now)
+                  [
+                    savedWine(item.saved),
+                    t("mobile.batch.bottles", { count: item.saved.bottleIds.length }),
+                  ].join(" · ")
+                : [
+                    quickNamesWine ? null : wineLine(batch, item, t),
+                    !item.mergedInto
+                      ? t("mobile.batch.bottles", { count: countOf(batch, item) })
+                      : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
             </Text>
+          ) : null}
+          {item.saved && replayText(t, item.saved) ? (
+            <Text variant="small">{replayText(t, item.saved)}</Text>
           ) : null}
           {note ? (
             <Text
@@ -501,13 +588,21 @@ function Row({
           ) : null}
           {item.saved ? (
             <Text tone="ink2" variant="small">
-              {t("mobile.batch.place.added", { where: savedWhere(t, item, racks) })}
+              {savedWhere(t, item, racks)}
             </Text>
           ) : null}
         </View>
       </View>
       {quickShown ? (
-        <QuickConfirm batch={batch} item={item} onOpen={onOpen} quick={quick} scope={scope} t={t} />
+        <QuickConfirm
+          batch={batch}
+          item={item}
+          onConfirmed={() => onConfirmed(true)}
+          onOpen={onOpen}
+          quick={quick}
+          scope={scope}
+          t={t}
+        />
       ) : null}
       {placeChangeable(item) && planned ? (
         <PlaceLine
@@ -534,12 +629,14 @@ function Row({
           <Button
             accessibilityHint={t("mobile.batch.actions.countWithHint", { n: same.n })}
             kind="secondary"
+            disabled={batch.saving}
             label={t("mobile.batch.actions.countWith", { n: same.n })}
             onPress={() => flow.merge(item.key)}
           />
         ) : null}
         {changeable && item.mergedInto ? (
           <Button
+            disabled={batch.saving}
             kind="quiet"
             label={t("mobile.batch.actions.separate")}
             onPress={() => flow.unmerge(item.key)}
@@ -555,9 +652,19 @@ function Row({
         ) : null}
         {state === "lost" && item.sentIn ? (
           <Button
+            disabled={batch.saving}
             kind="secondary"
             label={t("mobile.batch.actions.checkAnswer")}
             onPress={() => void flow.check(item.key)}
+          />
+        ) : null}
+        {state === "unsure" ? (
+          // never a dead end: the main button tries again with the same key; the cellar shows whether it is there
+          <Button
+            accessibilityHint={t("mobile.batch.lookHint")}
+            kind="secondary"
+            label={t("mobile.batch.look")}
+            onPress={onLook}
           />
         ) : null}
         {!item.dropped &&
@@ -567,6 +674,7 @@ function Row({
         item.read !== "reading" ? (
           <Button
             kind="quiet"
+            disabled={batch.saving}
             label={t("mobile.batch.actions.drop")}
             onPress={() => void flow.drop(item.key)}
           />
@@ -577,7 +685,7 @@ function Row({
           batch={batch}
           focus={focus}
           item={item}
-          onConfirmed={onConfirmed}
+          onConfirmed={() => onConfirmed(false)}
           scope={scope}
           t={t}
         />
@@ -701,6 +809,8 @@ function Editor({
       )}
       result={item.result!}
       t={t}
+      // its new wine was made on an add that did not go through: the next try adds to that one, never to a second
+      wineLockedNote={item.createdWine ? t("mobile.batch.wineCreated") : null}
     />
   );
 }
@@ -716,6 +826,7 @@ function QuickConfirm({
   quick,
   scope,
   onOpen,
+  onConfirmed,
   t,
 }: {
   batch: Batch;
@@ -723,6 +834,7 @@ function QuickConfirm({
   quick: QuickLook;
   scope: AddScope;
   onOpen: (focus: Focus) => void;
+  onConfirmed: () => void;
   t: Translate;
 }) {
   const styles = useStyles();
@@ -741,13 +853,22 @@ function QuickConfirm({
     ]
       .filter(Boolean)
       .join(" · ");
-  const hardToRead =
-    item.result?.facts !== null &&
-    item.result?.facts !== undefined &&
-    Object.values(item.result.facts.confidence).includes("low");
+  const facts = item.result?.facts ?? null;
+  const hardToRead = facts !== null && Object.values(facts.confidence).includes("low");
+  // what the label itself reads, always: a match is never shown without what it was matched from
+  const reads = facts
+    ? [facts.producer, facts.name, facts.appellation ?? facts.region, facts.year]
+        .filter((part) => part !== null && part !== "")
+        .join(" · ")
+    : "";
   return (
     <View style={styles.place}>
       <View accessible>
+        {reads ? (
+          <Text tone="ink2" variant="small">
+            {t("mobile.batch.quick.labelReads", { reads })}
+          </Text>
+        ) : null}
         {wine ? (
           wine.source === "match" ? (
             <Text weight="medium">
@@ -755,15 +876,20 @@ function QuickConfirm({
             </Text>
           ) : wine.choice.kind === "new" ? (
             <Text weight="medium">
-              {t("mobile.batch.quick.reading", { wine: described(wine.choice) })}
+              {t(
+                wine.source === "typed" ? "mobile.batch.quick.typed" : "mobile.batch.quick.reading",
+                {
+                  wine: described(wine.choice),
+                },
+              )}
             </Text>
           ) : null
         ) : (
           <Text weight="medium">{t(`mobile.batch.quick.missing.${quick.missing ?? "other"}`)}</Text>
         )}
-        {wine && wine.others > 0 ? (
+        {wine && wine.source === "match" && quick.others > 0 ? (
           <Text tone="ink2" variant="small">
-            {t("mobile.batch.quick.others", { count: wine.others })}
+            {t("mobile.batch.quick.others", { count: quick.others })}
           </Text>
         ) : null}
         {wine && hardToRead ? <Text variant="small">{t("scan.hardToRead")}</Text> : null}
@@ -791,7 +917,20 @@ function QuickConfirm({
           disabled={batch.saving || quick.vintageMissing || item.detailsHeld}
           icon="checkmark"
           label={t("mobile.batch.actions.confirm")}
-          onPress={() => flow.confirm(item.key, true)}
+          onPress={() => {
+            flow.confirm(item.key, true);
+            onConfirmed();
+          }}
+        />
+      ) : null}
+      {wine && wine.source !== "match" && wine.source !== "chosen" && quick.others > 0 ? (
+        // the household has wines like it: the second choice, never the one tap
+        <Button
+          accessibilityHint={t("mobile.batch.quick.oneOfTheseHint", { count: quick.others })}
+          disabled={batch.saving}
+          kind="secondary"
+          label={t("mobile.batch.quick.oneOfThese")}
+          onPress={() => onOpen(null)}
         />
       ) : null}
     </View>
@@ -841,11 +980,7 @@ function placeText(
       const parts: string[] = [];
       if (first) {
         const where = whereLabel(t, { unit: planned.label, ...first });
-        parts.push(
-          planned.proposed
-            ? t("mobile.batch.place.proposed", { where })
-            : t("mobile.batch.place.chosen", { where }),
-        );
+        parts.push(planned.proposed ? t("mobile.batch.place.proposed", { where }) : where);
         if (planned.slots.length > 1)
           parts.push(t("mobile.batch.place.more", { count: planned.slots.length - 1 }));
       }
@@ -900,6 +1035,10 @@ function PlaceLine({
     setOpen(false);
   };
   const place = item.place;
+  // the spots planned for the other photos read as taken ("Photo 2"), and the free counts leave them out
+  const picking = unitsForPicking(units, plan, planItems, item.key, (n) =>
+    t("mobile.batch.place.plannedFor", { n }),
+  );
   return (
     <View style={styles.place}>
       <View accessible>
@@ -932,7 +1071,7 @@ function PlaceLine({
               onPress={() => choose({ kind: "none" })}
               selected={place.kind === "none"}
             />
-            {units.map((unit) => (
+            {picking.map((unit) => (
               <Choice
                 detail={t("mobile.batch.place.unitDetail", { count: unit.free })}
                 disabled={batch.saving}
@@ -946,7 +1085,6 @@ function PlaceLine({
           {units.length > 0 ? (
             <>
               <Text weight="medium">{t("mobile.batch.place.spotsTitle")}</Text>
-              {/* the spots planned for the other photos read as taken ("Photo 2"), so no spot is picked twice */}
               <PlacePicker
                 disabled={batch.saving}
                 onPick={(spot, label) =>
@@ -958,9 +1096,7 @@ function PlaceLine({
                     col: spot.col,
                   })
                 }
-                units={unitsForPicking(units, plan, planItems, item.key, (n) =>
-                  t("mobile.batch.place.plannedFor", { n }),
-                )}
+                units={picking}
               />
             </>
           ) : null}
@@ -973,11 +1109,15 @@ function PlaceLine({
 /** "Put all in…": the shortcut, one choice for every bottle whose place may still change. */
 function PutAllIn({
   batch,
+  plan,
+  planItems,
   scope,
   units,
   t,
 }: {
   batch: Batch;
+  plan: ReadonlyMap<string, PlannedPlace>;
+  planItems: readonly PlanItem[];
   scope: AddScope;
   units: readonly RackUnit[];
   t: Translate;
@@ -985,6 +1125,15 @@ function PutAllIn({
   const styles = useStyles();
   const flow = scope.runtime.batch;
   const open = batch.items.filter(placeChangeable);
+  // free as it is for these photos: the spots held for photos added (or perhaps added) are not free
+  const changing = new Set(open.map((i) => i.key));
+  const free = unitsForPicking(
+    units,
+    plan,
+    planItems.filter((i) => !changing.has(i.key)),
+    "",
+    () => "",
+  );
   const all = (test: (place: PlaceChoice) => boolean) =>
     open.length > 0 && open.every((i) => test(i.place));
   return (
@@ -1008,7 +1157,7 @@ function PutAllIn({
           onPress={() => flow.setPlaceForAll({ kind: "none" })}
           selected={all((p) => p.kind === "none")}
         />
-        {units.map((unit) => (
+        {free.map((unit) => (
           <Choice
             detail={t("mobile.batch.placeFree", { count: unit.free })}
             disabled={batch.saving}
@@ -1035,7 +1184,15 @@ function useAnnounce(text: string | null) {
 }
 
 /** Which photos are ready, which need checking, which are still read or added, and the one next step. */
-function Progress({ batch, t }: { batch: Batch; t: Translate }) {
+function Progress({
+  batch,
+  viewRef,
+  t,
+}: {
+  batch: Batch;
+  viewRef?: Ref<ComponentRef<typeof View>>;
+  t: Translate;
+}) {
   const styles = useStyles();
   const shown = batch.items.filter((i) => !i.dropped);
   const states = shown.map((i) => ({ item: i, state: stateOf(batch, i) }));
@@ -1043,9 +1200,16 @@ function Progress({ batch, t }: { batch: Batch; t: Translate }) {
   const look = states.filter((s) => s.state === "check");
   const reading = states.filter((s) => s.state === "waiting" || s.state === "reading").length;
   const added = states.filter((s) => s.state === "saved").length;
+  const first = look[0]?.item;
+  const quick = first ? quickLookOf(first) : null;
+  // the step names the button that is there on that photo's card
   const next =
-    look.length > 0
-      ? t("mobile.batch.progress.nextLook", { n: look[0]!.item.n })
+    first && quick
+      ? quick.wine && quick.vintageMissing
+        ? t("mobile.batch.progress.nextYear", { n: first.n })
+        : quick.wine
+          ? t("mobile.batch.progress.nextConfirm", { n: first.n })
+          : t("mobile.batch.progress.nextCheck", { n: first.n })
       : reading > 0
         ? t("mobile.batch.progress.nextWait")
         : readyCount > 0
@@ -1062,7 +1226,7 @@ function Progress({ batch, t }: { batch: Batch; t: Translate }) {
   // VoiceOver hears the next step once, when it changes (a live region on a view says nothing on iOS)
   useAnnounce(next);
   return (
-    <View accessible style={styles.section}>
+    <View accessible ref={viewRef} style={styles.section}>
       {lines.map((line) => (
         <Text key={line} tone="ink2">
           {line}
@@ -1096,12 +1260,8 @@ function SaveAll({
 }) {
   const styles = useStyles();
   const candidates = batch.items.filter((i) => ready(batch, i));
-  const waiting = (i: BatchItem) => {
-    if (i.mayHaveSaved && i.sent) return false;
-    const planned = plan.get(i.key);
-    return planned !== undefined && savePlaceOf(planned) === "hold";
-  };
-  const sendable = candidates.filter((i) => !waiting(i));
+  // exactly what `save` sends when pressed now (scan/batch.ts), so the count is what is added
+  const sendable = sendableOf(batch, plan);
   const heldPlace = candidates.length - sendable.length;
   const bottles = sendable.reduce(
     (sum, i) => sum + (i.mayHaveSaved && i.sent ? i.sent.quantity : i.quantity),
@@ -1163,6 +1323,8 @@ function SaveAll({
  */
 function Summary({
   batch,
+  plan,
+  planItems,
   racks,
   scope,
   onCellar,
@@ -1170,6 +1332,8 @@ function Summary({
   t,
 }: {
   batch: Batch;
+  plan: ReadonlyMap<string, PlannedPlace>;
+  planItems: readonly PlanItem[];
   racks: RackView | undefined;
   scope: AddScope;
   onCellar: () => void;
@@ -1186,8 +1350,11 @@ function Summary({
     .map((i) => bottlesNowOf(i, racks) ?? placedCountsOf(i));
   const placedNow = counts.reduce((sum, c) => sum + c.placed, 0);
   const unplacedNow = counts.reduce((sum, c) => sum + c.unplaced, 0);
+  // added again with a key the server knew: what it added the first time, which this photo may no longer say
+  const replayed = batch.items.filter((i) => i.saved?.replayedDifferent).length;
   const lines = [
-    t("mobile.batch.summary.saved", { count: s.saved, wines: s.wines }),
+    s.saved > 0 ? t("mobile.batch.summary.saved", { count: s.saved, wines: s.wines }) : null,
+    replayed > 0 ? t("mobile.batch.summary.replayedDifferent", { count: replayed }) : null,
     placedNow > 0 ? t("mobile.batch.summary.placed", { count: placedNow }) : null,
     unplacedNow > 0 ? t("mobile.batch.summary.unplaced", { count: unplacedNow }) : null,
     s.unsure > 0 ? t("mobile.batch.summary.unsure", { count: s.unsure }) : null,
@@ -1206,6 +1373,12 @@ function Summary({
       )
       .map((id) => ({ item, id })),
   );
+  // the spots planned for photos not added yet read as taken here too, so placing a bottle never takes one
+  const picking = racks
+    ? unitsForPicking(racks.units, plan, planItems, "", (n) =>
+        t("mobile.batch.place.plannedFor", { n }),
+      )
+    : [];
   return (
     <Card>
       <View accessible>
@@ -1228,6 +1401,7 @@ function Summary({
               item={item}
               key={id}
               onRefresh={onRefresh}
+              picking={picking}
               racks={racks}
               scope={scope}
               t={t}
@@ -1244,6 +1418,7 @@ function Summary({
 function Unplaced({
   item,
   bottleId,
+  picking,
   racks,
   scope,
   onRefresh,
@@ -1251,6 +1426,8 @@ function Unplaced({
 }: {
   item: BatchItem;
   bottleId: string;
+  /** The places to pick from: as read, with the spots planned for photos not added yet taken. */
+  picking: readonly RackUnit[];
   racks: RackView;
   scope: AddScope;
   onRefresh: () => void;
@@ -1323,7 +1500,7 @@ function Unplaced({
             setOpen(false);
             void flow.placeBottle(item.key, bottleId, spot).then(onRefresh);
           }}
-          units={racks.units}
+          units={picking}
         />
       ) : null}
     </View>

@@ -1,4 +1,5 @@
 import {
+  knownMessage,
   MAX_BOTTLES_PER_ADD,
   normalizeText,
   SCAN_BATCH_LIMIT,
@@ -10,6 +11,7 @@ import {
   type ScanResult,
   type ScanSessionSummary,
   type Slot,
+  type WineSummary,
 } from "@cellr/domain";
 import { addBottles, createWine, type Spot } from "../api/bottles";
 import { ApiError, PersonChangedError, type ApiClient, type RequestOptions } from "../api/client";
@@ -22,6 +24,7 @@ import {
   savePlaceOf,
   sendOrder,
   type PlaceChoice,
+  type PlannedPlace,
   type PlanItem,
 } from "./batch-places";
 import type { AiConsentGate } from "./consent-gate";
@@ -33,7 +36,14 @@ import {
   type PhotoFiles,
   type PhotoSource,
 } from "./flow";
-import { EMPTY_FIELDS, fieldsProblem, newWineOf, reviewOf } from "./review";
+import {
+  conflictsOf,
+  EMPTY_FIELDS,
+  existingOrigins,
+  fieldsProblem,
+  newWineOf,
+  reviewOf,
+} from "./review";
 import type { WineChoice } from "./store";
 
 /**
@@ -150,6 +160,11 @@ export interface BatchItem {
   confirmed: boolean;
   /** Its bottles placed after the add (`placeBottle`), by bottle id. */
   moves: Record<string, BottleMove>;
+  /**
+   * The new wine created for this photo by a try to add it (`POST /wines`), whether or not that add went through: from
+   * then on the photo is that wine, which cannot be renamed or swapped here, so no second wine is ever left behind.
+   */
+  createdWine: WineSummary | null;
   /** The key of the earlier photo whose wine and year this one follows ("the same wine twice"). */
   mergedInto: string | null;
   /** Left out by the person: not saved. */
@@ -265,53 +280,98 @@ function looked(batch: Batch, item: BatchItem): boolean {
   return item.confirmed || confident(item);
 }
 
-/** What is missing before a wine can be accepted: a field of the new wine, or a look at a match the label contradicts. */
-export type MissingField = "producer" | "name" | "type" | "other" | "wine";
+/** What is missing before a wine can be accepted: a field of the new wine the label did not give. */
+export type MissingField = "producer" | "name" | "type" | "other";
 
 /**
- * What one tap on Confirm accepts for a photo that needs a look, shown on its card before the tap: the wine chosen;
- * else the best match among the wines the household has (outcome "choose"); else the label as read, as a new wine.
- * A match the label contradicts is never accepted this way (`missing` "wine": the review shows what differs), nor a
- * reading without a usable name (`missing`: the first field to fill in). Without a year on the label the vintage is
- * a choice of its own (`vintageMissing`): a year, or no vintage.
+ * What one tap on Confirm accepts for a photo that needs checking, shown on its card before the tap (with what the
+ * label reads, always):
+ * - the wine chosen;
+ * - else the best match among the household's wines, but only when the label contradicts none of it (producer, name,
+ *   kind, region, country): "Domaine X, Puligny-Montrachet" never becomes the household's "Domaine X, Bourgogne
+ *   Blanc" by one tap;
+ * - else the label as read, as a new wine, with the household's wines it might be (`others`) as the second choice,
+ *   "Is it one of these?", in the review;
+ * - a new wine the person started (`editingNew`) is theirs: never replaced by a match;
+ * - nothing, when the label gives no usable name (`missing`: the first field to fill in).
+ * Without a year on the label the vintage is a choice of its own (`vintageMissing`): a year, or no vintage.
  */
 export interface QuickLook {
-  wine: { choice: WineChoice; source: "chosen" | "match" | "reading"; others: number } | null;
+  wine: { choice: WineChoice; source: "chosen" | "match" | "reading" | "typed" } | null;
+  /** The household's wines it might also be: to compare in the review (never accepted by the one tap). */
+  others: number;
   vintageMissing: boolean;
   missing: MissingField | null;
 }
 
+/** Whether the label says something else than this wine about any of its parts. */
+const labelContradicts = (wine: WineSummary, result: ScanResult): boolean =>
+  conflictsOf(existingOrigins(wine, result)).length > 0;
+
+const sameFields = (a: DraftFields, b: DraftFields) =>
+  a.producer === b.producer &&
+  a.name === b.name &&
+  a.type === b.type &&
+  a.countryCode === b.countryCode &&
+  a.region === b.region;
+
 export function quickLookOf(item: BatchItem): QuickLook {
   const vintageMissing = !item.vintageSet;
-  if (item.choice)
-    return {
-      wine: { choice: item.choice, source: "chosen", others: 0 },
-      vintageMissing,
-      missing: null,
-    };
+  const none = (others = 0): QuickLook => ({
+    wine: null,
+    others,
+    vintageMissing,
+    missing: fieldsProblem(item.fields) ?? "other",
+  });
   const result = item.result;
-  if (!result || result.outcome === "unread")
-    return { wine: null, vintageMissing, missing: fieldsProblem(item.fields) ?? "other" };
-  const review = reviewOf(result);
-  if (review.status === "choose" && review.offered[0])
+  const review = result && result.outcome !== "unread" ? reviewOf(result) : null;
+  // a new wine being written: as read, or as the person typed it; the household's wines like it as a second choice
+  if (item.choice?.kind === "new" && item.editingNew && review)
     return {
       wine: {
-        choice: { kind: "existing", wine: review.offered[0] },
-        source: "match",
-        others: review.offered.length - 1,
+        choice: item.choice,
+        source: sameFields(item.fields, review.start) ? "reading" : "typed",
       },
+      others: review.offered.length,
       vintageMissing,
       missing: null,
     };
-  if (review.match && !review.reliable) return { wine: null, vintageMissing, missing: "wine" };
-  const wine = newWineOf(item.fields);
-  return wine
+  if (item.choice)
+    return {
+      wine: { choice: item.choice, source: "chosen" },
+      others: 0,
+      vintageMissing,
+      missing: null,
+    };
+  if (!result || !review) return none();
+  const asRead = newWineOf(item.fields);
+  if (item.editingNew) {
+    const typed = !sameFields(item.fields, review.start);
+    return asRead
+      ? {
+          wine: { choice: { kind: "new", wine: asRead }, source: typed ? "typed" : "reading" },
+          others: review.offered.length,
+          vintageMissing,
+          missing: null,
+        }
+      : none(review.offered.length);
+  }
+  const best = review.status === "choose" ? review.offered[0] : undefined;
+  if (best && !labelContradicts(best, result))
+    return {
+      wine: { choice: { kind: "existing", wine: best }, source: "match" },
+      others: review.offered.length - 1,
+      vintageMissing,
+      missing: null,
+    };
+  return asRead
     ? {
-        wine: { choice: { kind: "new", wine }, source: "reading", others: 0 },
+        wine: { choice: { kind: "new", wine: asRead }, source: "reading" },
+        others: review.offered.length,
         vintageMissing,
         missing: null,
       }
-    : { wine: null, vintageMissing, missing: fieldsProblem(item.fields) ?? "other" };
+    : none(review.offered.length);
 }
 
 /**
@@ -324,6 +384,19 @@ export function ready(batch: Batch, item: BatchItem): boolean {
   return savable(batch, item) && looked(batch, item);
 }
 
+/**
+ * The photos the main button adds, and counts: ready, and not waiting for another place (a spot that clashes, a place
+ * that is gone); a photo perhaps added is always sent again as it was.
+ */
+export function sendableOf(batch: Batch, plan: ReadonlyMap<string, PlannedPlace>): BatchItem[] {
+  return batch.items.filter((i) => {
+    if (!ready(batch, i)) return false;
+    if (i.mayHaveSaved && i.sent) return true;
+    const planned = plan.get(i.key);
+    return !planned || savePlaceOf(planned) !== "hold";
+  });
+}
+
 /** Its place may still be changed: not added, not on its way, not perhaps added, not left out. */
 export const placeChangeable = (item: BatchItem): boolean =>
   !item.dropped && !item.saved && !item.saving && !item.mayHaveSaved;
@@ -333,7 +406,11 @@ export const placeChangeable = (item: BatchItem): boolean =>
  * no place when they are all without one, or undefined when the places read do not know them yet (read before the
  * add): then the spot they were sent with stands.
  */
-function whereNow(item: BatchItem, units: readonly RackUnit[]): PlaceChoice | undefined {
+function whereNow(
+  item: BatchItem,
+  units: readonly RackUnit[],
+  unplaced: readonly { bottleId: string }[],
+): PlaceChoice | undefined {
   const ids = new Set(item.saved?.bottleIds ?? []);
   if (ids.size === 0) return undefined;
   let at: PlaceChoice | undefined;
@@ -353,7 +430,10 @@ function whereNow(item: BatchItem, units: readonly RackUnit[]): PlaceChoice | un
       row: spot.row,
       col: spot.col,
     };
-  return placed.length > 0 ? { kind: "none" } : undefined;
+  // without a spot now (moved off it since, here or anywhere else): the spot it was sent with is free again
+  if (placed.length > 0 || [...ids].every((id) => unplaced.some((b) => b.bottleId === id)))
+    return { kind: "none" };
+  return undefined;
 }
 
 /**
@@ -361,7 +441,11 @@ function whereNow(item: BatchItem, units: readonly RackUnit[]): PlaceChoice | un
  * an added photo holds the spot its bottles are on now (never the spot of a bottle moved since); one on its way or
  * perhaps added holds the spot it was sent with.
  */
-export function planItemsOf(batch: Batch, units: readonly RackUnit[] = []): PlanItem[] {
+export function planItemsOf(
+  batch: Batch,
+  units: readonly RackUnit[] = [],
+  unplaced: readonly { bottleId: string }[] = [],
+): PlanItem[] {
   return batch.items
     .filter((i) => !i.dropped || i.saved || i.mayHaveSaved)
     .map((i) => {
@@ -373,7 +457,7 @@ export function planItemsOf(batch: Batch, units: readonly RackUnit[] = []): Plan
       const place: PlaceChoice = !fixed
         ? i.place
         : i.saved
-          ? (whereNow(i, units) ?? sentAt)
+          ? (whereNow(i, units, unplaced) ?? sentAt)
           : sentAt;
       return {
         key: i.key,
@@ -664,7 +748,7 @@ export interface BatchFlow {
    * Adds every photo that is ready (`ready`), one after another, each on the place planned for it over `units`
    * (`GET /racks` as the screen has it; scan/batch-places.ts). A retry sends the same keys.
    */
-  save(units?: readonly RackUnit[]): Promise<void>;
+  save(places?: RackView | readonly RackUnit[]): Promise<void>;
   /** Gives a bottle of an added photo a spot, or none, afterwards (`PATCH /bottles/:id`). */
   placeBottle(key: string, bottleId: string, to: Spot | null): Promise<void>;
   /** Ends the batch: tells the server what it came to (best effort), forgets it and deletes its files. */
@@ -714,6 +798,20 @@ class BatchUnreachedError extends Error {
 export const SETTLE_MS = 15_000;
 
 /** A save whose answer was not a refusal (no answer, a server error): it may have gone through. */
+/** The server's "that spot was just taken": a 409 of that kind only (another 409 says something else). */
+const spotTaken = (error: unknown): boolean =>
+  error instanceof ApiError &&
+  error.code === "CONFLICT" &&
+  knownMessage(error.serverMessage) === "spotTaken";
+
+/** The places as `save` is given them: `GET /racks` as the screen has it, or only its places (tests, older callers). */
+const placesOf = (
+  places: RackView | readonly RackUnit[],
+): { units: readonly RackUnit[]; unplaced: readonly { bottleId: string }[] } =>
+  Array.isArray(places)
+    ? { units: places as readonly RackUnit[], unplaced: [] }
+    : { units: (places as RackView).units, unplaced: (places as RackView).unplaced };
+
 const saveMayHaveReached = (error: unknown): boolean =>
   !(error instanceof ApiError && error.status !== null && error.status < 500);
 
@@ -998,7 +1096,8 @@ export function createBatchFlow(deps: {
   const edit = (key: string, change: (item: BatchItem) => Partial<BatchItem> | null) => {
     const batch = store.get();
     const item = batch?.items.find((i) => i.key === key);
-    if (!batch || !item || !editable(item)) return;
+    // nothing of a photo changes while adding runs: what the button counted is what is sent
+    if (!batch || !item || !editable(item) || batch.saving) return;
     const next = change(item);
     if (next) patch(batch, key, { ...next, wineId: null, saveError: null });
   };
@@ -1076,6 +1175,7 @@ export function createBatchFlow(deps: {
         place: AUTO_PLACE,
         confirmed: false,
         moves: {},
+        createdWine: null,
         mergedInto: null,
         dropped: false,
         wineId: null,
@@ -1131,11 +1231,14 @@ export function createBatchFlow(deps: {
     },
 
     choose(key, choice) {
-      edit(key, () => ({ choice, editingNew: choice.kind === "new" }));
+      edit(key, (item) =>
+        item.createdWine ? null : { choice, editingNew: choice.kind === "new" },
+      );
     },
 
     editNew(key, fields) {
-      edit(key, () => {
+      edit(key, (item) => {
+        if (item.createdWine) return null;
         const wine = newWineOf(fields);
         return { fields, editingNew: true, choice: wine ? { kind: "new", wine } : null };
       });
@@ -1173,7 +1276,7 @@ export function createBatchFlow(deps: {
     merge(key) {
       const batch = store.get();
       const item = batch?.items.find((i) => i.key === key);
-      if (!batch || !item || !editable(item) || item.mergedInto) return;
+      if (!batch || !item || !editable(item) || item.mergedInto || batch.saving) return;
       const into = sameWineAs(batch, item);
       if (!into) return;
       // what followed this photo follows the earlier one now: a count is never a chain
@@ -1188,7 +1291,7 @@ export function createBatchFlow(deps: {
     unmerge(key) {
       const batch = store.get();
       const item = batch?.items.find((i) => i.key === key);
-      if (!batch || !item?.mergedInto || !editable(item)) return;
+      if (!batch || !item?.mergedInto || !editable(item) || batch.saving) return;
       // its own reading again: it needs its own look, whatever was confirmed while it was counted
       patch(batch, key, { mergedInto: null, wineId: null, confirmed: false });
     },
@@ -1196,7 +1299,16 @@ export function createBatchFlow(deps: {
     async drop(key) {
       const batch = store.get();
       const item = batch?.items.find((i) => i.key === key);
-      if (!batch || !item || item.dropped || item.saved || item.saving || item.mayHaveSaved) return;
+      if (
+        !batch ||
+        !item ||
+        batch.saving ||
+        item.dropped ||
+        item.saved ||
+        item.saving ||
+        item.mayHaveSaved
+      )
+        return;
       store.update(batch.id, (b) => ({
         ...b,
         items: b.items.map((i) =>
@@ -1213,13 +1325,13 @@ export function createBatchFlow(deps: {
     setPlaceFor(key, place) {
       const batch = store.get();
       const item = batch?.items.find((i) => i.key === key);
-      if (!batch || !item || !placeChangeable(item)) return;
+      if (!batch || !item || !placeChangeable(item) || batch.saving) return;
       patch(batch, key, { place });
     },
 
     setPlaceForAll(place) {
       const batch = store.get();
-      if (!batch) return;
+      if (!batch || batch.saving) return;
       store.update(batch.id, (b) => ({
         ...b,
         items: b.items.map((i) => (placeChangeable(i) ? { ...i, place } : i)),
@@ -1230,7 +1342,8 @@ export function createBatchFlow(deps: {
       const batch = store.get();
       const item = batch?.items.find((i) => i.key === key);
       // a counted photo follows its first photo's look (`looked`): there is nothing of its own to confirm
-      if (!batch || !item || !editable(item) || item.mergedInto || item.detailsHeld) return;
+      if (!batch || !item || !editable(item) || item.mergedInto || item.detailsHeld || batch.saving)
+        return;
       // the wine its card showed (`quickLookOf`), accepted only when the tap was on that card
       const quick = acceptShown && !item.choice ? quickLookOf(item).wine : null;
       const choice = quick ? quick.choice : item.choice;
@@ -1268,16 +1381,20 @@ export function createBatchFlow(deps: {
       }
     },
 
-    async save(units = []) {
+    async save(places = []) {
       const batch = store.get();
       if (!batch || batch.saving) return;
       if (foreign(batch)) return dropBatch(batch);
+      let view = placesOf(places);
+      // The places, planned over every photo still to be added: what the screen showed is what is sent.
+      const planItems = planItemsOf(batch, view.units, view.unplaced);
+      let plan = planPlaces(planItems, view.units);
+      // The photos the button counted (`sendableOf`), fixed at the press: one that becomes ready during the run waits
+      // for the next press, and nothing of a photo can be changed while the run is on (every change is refused).
+      const pressed = new Set(sendableOf(batch, plan).map((i) => i.key));
       patchBatch(batch, { saving: true });
       const generation = api.generation();
       let saved = 0;
-      // The places, planned once, over every photo still to be added: what the screen showed is what is sent.
-      const planItems = planItemsOf(batch, units);
-      const plan = planPlaces(planItems, units);
       try {
         // exact spots first (scan/batch-places.ts), a photo perhaps added on its spot among them, so that no other
         // bottle takes that spot first; then photo order. A photo's wine is created once, also for those following it.
@@ -1285,7 +1402,7 @@ export function createBatchFlow(deps: {
           const current = store.get();
           if (current?.id !== batch.id) break;
           const item = current.items.find((i) => i.key === key);
-          if (!item || !ready(current, item)) continue;
+          if (!pressed.has(key) || !item || !ready(current, item)) continue;
           // a save that may have gone through is sent again exactly as it was
           const frozen = item.mayHaveSaved ? item.sent : null;
           const planned = plan.get(key);
@@ -1300,13 +1417,24 @@ export function createBatchFlow(deps: {
             let body: SentAdd;
             if (frozen) body = frozen;
             else {
-              const wineId =
-                known ??
-                (choice!.kind === "existing"
-                  ? choice!.wine.id
-                  : (await createWine(api, choice!.wine, requestFor(batch))).id);
+              let wineId = known ?? (choice!.kind === "existing" ? choice!.wine.id : null);
+              if (wineId === null && choice!.kind === "new") {
+                const created = await createWine(api, choice!.wine, requestFor(batch));
+                ensure(batch);
+                wineId = created.id;
+                // the photo whose wine this is holds it from now on, as a wine that exists (never renamed into a
+                // second one); the photo this one follows uses it rather than creating it again
+                const owner = into ?? item;
+                patch(batch, owner.key, {
+                  choice: { kind: "existing", wine: created },
+                  editingNew: false,
+                  createdWine: created,
+                  wineId,
+                });
+              }
+              // never reached: a photo that is ready has a wine chosen (savable)
+              if (wineId === null) throw new Error("No wine was chosen.");
               ensure(batch);
-              // the photo this one follows uses the wine just created, rather than creating it again
               if (into && !into.wineId) patch(batch, into.key, { wineId });
               const place = where as Exclude<typeof where, "hold">;
               body = {
@@ -1333,6 +1461,20 @@ export function createBatchFlow(deps: {
             );
             ensure(batch);
             patch(batch, key, { saving: false, saved: result, mayHaveSaved: false });
+            // The server put this photo's other bottles on its own next free spots, which may be spots planned for a
+            // photo still to send: the rest are planned again over the places as they are now (best effort).
+            if (body.locationId) {
+              try {
+                view = placesOf(await api.get<RackView>("/racks", requestFor(batch)));
+                ensure(batch);
+                const now = store.get();
+                if (now?.id === batch.id)
+                  plan = planPlaces(planItemsOf(now, view.units, view.unplaced), view.units);
+              } catch (error) {
+                if (error instanceof BatchGoneError || error instanceof PersonChangedError)
+                  throw error;
+              }
+            }
             // the photos that follow this one use its wine without creating it again
             store.update(batch.id, (b) => ({
               ...b,
@@ -1347,21 +1489,20 @@ export function createBatchFlow(deps: {
               await dropBatch(batch);
               break;
             }
-            // A certain refusal (an answer below 500) means this key added nothing: the server looks a key up first and
-            // answers a known one with what it added. A photo perhaps added is then no longer frozen: its reason is
-            // shown, its place can change (a spot taken since is planned anew) and it can be left out. Its key stays,
-            // so a later try can still never add it twice.
-            const refused = sent && !saveMayHaveReached(error);
-            const taken =
-              refused &&
-              error instanceof ApiError &&
-              error.code === "CONFLICT" &&
-              item.place.kind === "spot";
+            // Only "that spot was just taken" is certain to come after the server looked the key up and found it
+            // unused (it answers a known key with what it added, before any spot is worked out): nothing was added,
+            // so a photo perhaps added is no longer frozen, its place is planned anew and it can be left out. Every
+            // other refusal (a session, a household, a limit, a body refused before that look-up) leaves a photo that
+            // may already be in the cellar as it was: frozen, tried again with the same key. A photo never sent
+            // before, refused, added nothing: its key was never kept.
+            const taken = sent && spotTaken(error);
             patch(batch, key, {
               saving: false,
               saveError: error,
-              mayHaveSaved: refused ? false : item.mayHaveSaved || sent,
-              ...(refused && frozen ? { sent: null } : {}),
+              mayHaveSaved: taken
+                ? false
+                : item.mayHaveSaved || (sent && saveMayHaveReached(error)),
+              ...(taken && frozen ? { sent: null } : {}),
               // that spot is somebody else's now: the next free spot of the same place is proposed instead
               ...(taken && item.place.kind === "spot"
                 ? {

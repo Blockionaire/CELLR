@@ -48,6 +48,7 @@ export function ScanReview({
   t,
   footer,
   focus = null,
+  wineLockedNote = null,
 }: {
   draft: ReviewDraft;
   result: ScanResult;
@@ -57,6 +58,11 @@ export function ScanReview({
   footer: (vintageReady: boolean) => ReactNode;
   /** Opened for one field (a batch photo's card named what is missing): the keyboard comes up on it. */
   focus?: "producer" | "name" | "year" | null;
+  /**
+   * The wine can no longer be changed, only the vintage and what is under it (a batch photo whose new wine was made
+   * already, on an add that did not go through): said in this note.
+   */
+  wineLockedNote?: string | null;
 }) {
   const styles = useStyles();
   const locale = useLocale();
@@ -67,6 +73,7 @@ export function ScanReview({
   // As on the web: a vintage, or NV. A year the label did not give is typed or set to NV first.
   const vintageReady = parseYear(yearText, nv) !== undefined;
   const locked = draft.busy !== null || draft.saved !== null;
+  const wineLocked = locked || wineLockedNote !== null;
   const status = statusText(t, review, result);
   const chosen = draft.choice?.kind === "existing" ? draft.choice.wine : null;
   const wineLine = (w: WineSummary) => `${w.producer} · ${w.name}`;
@@ -90,13 +97,14 @@ export function ScanReview({
 
       <Card>
         <Eyebrow accessibilityRole="header">{t("scan.review.wineTitle")}</Eyebrow>
+        {wineLockedNote ? <Text variant="small">{wineLockedNote}</Text> : null}
 
         {review.offered.length > 0 ? (
           <View accessibilityRole="radiogroup" style={styles.list}>
             {review.offered.map((wine) => (
               <WineOption
                 detail={detailOf(wine)}
-                disabled={locked}
+                disabled={wineLocked}
                 key={wine.id}
                 onPress={() => flow.choose({ kind: "existing", wine })}
                 selected={!draft.editingNew && chosen?.id === wine.id}
@@ -133,7 +141,7 @@ export function ScanReview({
               </Text>
             ) : null}
             <NewWineFields
-              disabled={locked}
+              disabled={wineLocked}
               fields={draft.fields}
               focus={focus === "producer" || focus === "name" ? focus : null}
               onChange={(fields) => flow.editNew(fields)}
@@ -144,7 +152,7 @@ export function ScanReview({
           </View>
         ) : null}
 
-        {!locked ? (
+        {!wineLocked ? (
           <View style={styles.list}>
             {review.match && review.reliable && chosen?.id !== review.match.id ? (
               <Button
