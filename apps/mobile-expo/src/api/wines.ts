@@ -1,15 +1,21 @@
 import {
+  MergeWineSchema,
   SetFavoriteSchema,
   UpdateWineSchema,
+  type MergeWineResult,
   type UpdateWine,
   type WineDetail,
+  type WineRatingsData,
+  type WineSourcesData,
 } from "@cellr/domain";
 import type { ApiClient } from "./client";
 
 /**
- * The writes on a wine, through the web's /api/v1 routes. Both state the whole new value, so sending one again
- * (after an answer that was lost) changes nothing more: the API offers no key for them and needs none. Each body is
- * checked with the domain's own schema before it is sent, as the server will check it.
+ * A wine itself, through the web's /api/v1 routes: its favourite, its facts, merging it into another, and what is
+ * known about its sources and ratings. A favourite and an edit state the whole new value, so sending one again (after
+ * an answer that was lost) changes nothing more: the API offers no key for them and needs none. A merge cannot be
+ * repeated: the wine is gone after it (features/cellar/merge.ts). Each body is checked with the domain's own schema
+ * before it is sent, as the server will check it.
  */
 
 const at = (id: string) => encodeURIComponent(id);
@@ -32,3 +38,34 @@ export const updateWine = async (
   patch: UpdateWine,
 ): Promise<WineDetail> =>
   api.patch<WineDetail>(`/wines/${at(wineId)}`, UpdateWineSchema.parse(patch));
+
+/**
+ * `POST /wines/:id/merge { intoWineId, year }`: everything kept about this wine moves to the other, and this one
+ * disappears. For good. `year` is the vintage on screen: the answer says where that one is now.
+ */
+export const mergeWine = async (
+  api: ApiClient,
+  wineId: string,
+  intoWineId: string,
+  year: number | null,
+): Promise<MergeWineResult> =>
+  api.post<MergeWineResult>(
+    `/wines/${at(wineId)}/merge`,
+    MergeWineSchema.parse({ intoWineId, year }),
+  );
+
+/** `GET /wines/:id/sources`: which sources may be credited now. 404 while the server does not show them. */
+export const fetchSources = (
+  api: ApiClient,
+  wineId: string,
+  signal?: AbortSignal,
+): Promise<WineSourcesData> =>
+  api.get<WineSourcesData>(`/wines/${at(wineId)}/sources`, signal ? { signal } : undefined);
+
+/** `GET /wines/:id/ratings`: the numbers per vintage. 404 while the server does not show them. */
+export const fetchRatings = (
+  api: ApiClient,
+  wineId: string,
+  signal?: AbortSignal,
+): Promise<WineRatingsData> =>
+  api.get<WineRatingsData>(`/wines/${at(wineId)}/ratings`, signal ? { signal } : undefined);

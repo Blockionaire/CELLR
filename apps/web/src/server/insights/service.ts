@@ -102,6 +102,9 @@ export interface InsightsDeps {
  */
 export const SHARED_WAIT = { everyMs: 2_000, forMs: 60_000 } as const;
 
+/** How long one call to the model may take. With web search it is one attempt; without, there may be one repair. */
+export const PAID_CALL_MS = { research: 60_000, plain: 40_000, valuation: 60_000 } as const;
+
 const STATUS: Record<
   AiErrorKind,
   "error" | "timeout" | "invalid_output" | "rate_limited" | "budget_exhausted"
@@ -330,7 +333,7 @@ export function createInsightsService(deps: InsightsDeps) {
             jsonSchema: INSIGHT_SCHEMA,
             parse: parseInsight,
             maxOutputTokens: 1200,
-            timeoutMs: research ? 60_000 : 40_000,
+            timeoutMs: research ? PAID_CALL_MS.research : PAID_CALL_MS.plain,
             temperature: 0.2,
             // One bounded research call per profile: it must search (at most twice) before it answers.
             ...(research ? { webSearch: true, maxSearches: 2, requireSearch: true } : {}),
@@ -457,7 +460,7 @@ export function createInsightsService(deps: InsightsDeps) {
         jsonSchema: VALUATION_SCHEMA,
         parse: parseValuation,
         maxOutputTokens: 700,
-        timeoutMs: 60_000,
+        timeoutMs: PAID_CALL_MS.valuation,
         temperature: 0,
         webSearch: true,
         maxSearches: 4,

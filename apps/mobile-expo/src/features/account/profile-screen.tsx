@@ -1,20 +1,28 @@
 import Constants from "expo-constants";
 import { useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
+import { useEffect, useRef, useState } from "react";
 import { Alert, RefreshControl, View } from "react-native";
+import { ApiError } from "../../api/client";
 import { wineConsentOf } from "../../api/consent";
 import { APP_NAME } from "../../config/app-name";
+import { exportDevice } from "../../device/export-file";
 import { useLocaleChoice } from "../../i18n/provider";
 import { Button } from "../../ui/button";
 import { ListRow } from "../../ui/list-row";
 import { Loading } from "../../ui/loading";
 import { Screen } from "../../ui/screen";
+import { Notice } from "../../ui/states";
 import { Text } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
 import { space } from "../../ui/tokens";
 import { consentStatusText } from "../consent/copy";
 import { useUnsureWithdrawal } from "../consent/hooks";
 import { FriendsEntry } from "../friends/entry";
+import { errorText } from "../places/copy";
+import { sessionGone } from "../places/writes";
+import { AvatarEditor } from "./avatar-editor";
+import { exportMyData } from "./export";
 import { useAccountScope, useText, type AccountScope } from "./hooks";
 import { legalUrl, versionLine, type LegalDoc } from "./model";
 import { Section } from "../../ui/section";
@@ -23,11 +31,13 @@ import { DELETE_ACCOUNT_ROUTES } from "./routes";
 import { useSignOut } from "./use-sign-out";
 
 /**
- * PROFILE (WP8), after the web's Profile: who I am (name, e-mail), my household and the others, the ways into the
+ * PROFILE (WP8), after the web's Profile: who I am (photo, name, e-mail), my household and the others, the ways into the
  * wishlist, my ratings, my taste profile and Insights (features/wishlist, ratings, taste, insights), the language, the
- * rows to sign-in and security (WP1) and label reading (WP3), feedback, the privacy policy, terms and support, the
- * app's version, signing out, and deleting the account: findable without scrolling past anything hidden, and marked
- * as what cannot be undone.
+ * rows to sign-in and security (WP1) and label reading (WP3), feedback, the privacy policy, terms and support, a copy
+ * of my data (export.ts), the app's version, signing out, and deleting the account: findable without scrolling past
+ * anything hidden, and marked as what cannot be undone.
+ *
+ * The profile photo is shown, taken or chosen, replaced and taken off (avatar-editor.tsx).
  */
 export function ProfileScreen() {
   const scope = useAccountScope();
@@ -87,6 +97,7 @@ function Profile({ scope }: { scope: AccountScope }) {
       }
     >
       <Section variant="group" title={t("profile.accountSection")}>
+        <AvatarEditor me={data} scope={scope} />
         <ListRow
           accessibilityHint={t("mobile.profile.name.hint")}
           icon="person"
@@ -193,6 +204,8 @@ function Profile({ scope }: { scope: AccountScope }) {
         ))}
       </Section>
 
+      <YourData scope={scope} />
+
       <Button
         busy={signingOut}
         kind="secondary"
@@ -217,6 +230,62 @@ function Profile({ scope }: { scope: AccountScope }) {
         </Text>
       </View>
     </Screen>
+  );
+}
+
+/** "Download my data": one readable file through the iOS share sheet (export.ts). */
+function YourData({ scope }: { scope: AccountScope }) {
+  const t = useText();
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const running = useRef(false);
+  const [state, setState] = useState<{ busy: boolean; error: unknown }>({
+    busy: false,
+    error: null,
+  });
+  const run = async () => {
+    if (running.current) return;
+    running.current = true;
+    setState({ busy: true, error: null });
+    let error: unknown = null;
+    try {
+      await exportMyData({
+        api: scope.api,
+        files: scope.runtime.files,
+        device: exportDevice,
+        current: () => mounted.current,
+      });
+    } catch (failure) {
+      if (!sessionGone(failure)) error = failure;
+    } finally {
+      running.current = false;
+    }
+    if (mounted.current) setState({ busy: false, error });
+  };
+  return (
+    <Section variant="group" title={t("profile.dataSection")}>
+      <Text tone="ink2">{t("profile.exportBody")}</Text>
+      <Button
+        accessibilityHint={t("mobile.profile.exportHint")}
+        busy={state.busy}
+        icon="square.and.arrow.up"
+        kind="secondary"
+        label={state.busy ? t("profile.exporting") : t("profile.exportLink")}
+        onPress={() => void run()}
+      />
+      {state.error ? (
+        <Notice
+          message={
+            state.error instanceof ApiError ? errorText(t, state.error) : t("profile.exportFailed")
+          }
+        />
+      ) : null}
+    </Section>
   );
 }
 

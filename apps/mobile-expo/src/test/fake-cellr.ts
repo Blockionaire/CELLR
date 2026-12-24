@@ -7,6 +7,7 @@ import {
   NO_PREFERENCES,
   OTHER_PERSON_MESSAGE,
   aiConsentViews,
+  avatarUrl,
   buildStats,
   buildTasteProfile,
   slotsFor,
@@ -14,6 +15,7 @@ import {
   type AddWish,
   type AiConsentRecord,
   type AddBottlesResult,
+  type BottleExtras,
   type BottleView,
   type CatalogSearchHit,
   type CatalogSearchResponse,
@@ -21,6 +23,7 @@ import {
   type HistoryView,
   type HomeView,
   type HouseholdSummary,
+  type ImageRef,
   type JournalView,
   type Me,
   type Reminder,
@@ -33,6 +36,8 @@ import {
   type TasteProfileView,
   type TastingView,
   type VintageDetail,
+  type WineRatingsData,
+  type WineSourcesData,
   type VintageInsightView,
   type WineSummary,
   type WishlistItem,
@@ -63,6 +68,15 @@ import { parseMultipart, partBytes } from "./parse-multipart";
  * - a profile is written once (a second ask answers the stored one), a value at most once until `nextValuationAt`
  *   (else 409); without a current wine consent both answer 403 CONSENT_REQUIRED and the AI is not asked;
  * - a tasting is one per person and bottle (`PUT` replaces it), only for an opened bottle; a favourite is per person;
+ * - what was paid (`PATCH /cellar/:id/purchase`) goes on every bottle of the vintage in the cellar; what is known about
+ *   a bottle (`PUT /bottles/:id/extras`) replaces what was known;
+ * - `POST /images` keeps a photo each time it is called; `PUT /cellar/:id/photo` puts one the household keeps on a
+ *   vintage it has (else 404), and `DELETE` takes it off, also when there is none;
+ * - `POST /wines/:id/merge` moves everything to the other wine and removes this one: a repeat answers 404;
+ * - sources and ratings answer 404 until a test gives them (the server's switches are off);
+ * - `PATCH /bottles/:id { action: "setYear" }` moves one bottle that is in the cellar (else 409) to that year of its wine,
+ *   and names that vintage, also when it has it already;
+ * - `PUT /me/avatar` takes a multipart `photo` as the person's one photo, `DELETE` answers `Me` without one; `GET /export` is the active household's;
  * - the wishlist: one wish per wine and vintage in a household (409, "That wine is already on your wishlist."), and a
  *   wish that is not there is 404; the ratings are the person's own per household, the taste answers the
  *   person's own in every household; the taste profile, the
@@ -95,7 +109,7 @@ export interface FakeBottle {
   priceCents?: number | null;
   purchasedAt?: string | null;
   /** In the cellar unless set. */
-  status?: "in_cellar" | "opened";
+  status?: "in_cellar" | "opened" | "gifted" | "removed";
   openedAt?: string | null;
 }
 
@@ -126,6 +140,15 @@ export interface FakeHousehold {
   favorites: Set<string>;
   /** What `GET /reminders` answers. */
   reminders: Reminder[];
+  /** What is known about a bottle, by its id. */
+  extras: Map<string, BottleExtras>;
+  /** The photos the household keeps, in the order they came. */
+  images: string[];
+  /** `${vintageId}:${side}` → the photo the wine wears. */
+  photos: Map<string, string>;
+  /** Undefined: the server does not show them (404). */
+  sources?: WineSourcesData;
+  ratings?: WineRatingsData;
   /** What is stored of a vintage's profile and value (nothing: `NO_INSIGHT`). */
   insights: Map<string, Partial<VintageInsightView>>;
   /** What the AI would answer when it is asked; null: nothing useful (a 404 for a value). */
@@ -207,6 +230,7 @@ export function fakeCellr() {
   const invites = new Map<string, FakeInvite>(); // code → invite
   const roles = new Map<string, "owner" | "member">(); // "user@household", or "user" for all → role (owner unless set)
   const emails = new Map<string, string>(); // user id → e-mail address
+  const avatars = new Map<string, string>(); // user id → the photo's path in the API
   const deletedUsers = new Set<string>();
   /**
    * AI consent (#294): off, the server sends no `aiConsent` and reads every label (a server from before it); on,
@@ -249,6 +273,9 @@ export function fakeCellr() {
       }),
       catalog: [],
       reminders: [],
+      extras: new Map(),
+      images: [],
+      photos: new Map(),
       insights: new Map(),
       ai: () => null,
       wishes: [],
@@ -332,6 +359,10 @@ export function fakeCellr() {
     if (!first) return null;
     const wine = wineOf(h, first.wineId);
     const ids = new Set(bottles.map((b) => b.id));
+    const photo = (side: "front" | "back"): ImageRef | null => {
+      const imageId = h.photos.get(`${vintageId}:${side}`);
+      return imageId ? { id: imageId, blurColor: null, width: 1200, height: 1600 } : null;
+    };
     return {
       vintageId,
       drink: {
@@ -348,10 +379,10 @@ export function fakeCellr() {
       },
       wine: { ...wine, appellation: null, favorite: h.favorites.has(`${userId}:${wine.id}`) },
       year: first.year,
-      image: null,
-      backImage: null,
+      image: photo("front"),
+      backImage: photo("back"),
       bottles: bottles.filter(inCellar).map((b) => bottleView(h, b)),
-      opened: bottles.filter((b) => !inCellar(b)).map((b) => bottleView(h, b)),
+      opened: bottles.filter((b) => b.status === "opened").map((b) => bottleView(h, b)),
       tastings: h.tastings
         .filter((t) => ids.has(t.bottleId))
         .map((t) => tastingView(t, vintageId, userId)),
@@ -373,7 +404,7 @@ export function fakeCellr() {
           wineName: wine.name,
           type: wine.type,
           year: b.year,
-          status: "opened" as const,
+          status: b.status as "opened" | "gifted" | "removed",
           at: b.openedAt ?? "2026-12-02T20:00:00Z",
           myScore: mine?.score ?? null,
         };
@@ -442,7 +473,7 @@ export function fakeCellr() {
     userId,
     email: emails.get(userId) ?? null,
     displayName: names.get(userId) ?? null,
-    avatarUrl: null,
+    avatarUrl: avatars.get(userId) ?? null,
     locale: "en",
     activeHouseholdId: activeOf(userId),
     households: [...(belongs.get(userId) ?? [])]
@@ -655,6 +686,16 @@ export function fakeCellr() {
       if (displayName !== undefined) names.set(userId, displayName.trim());
       return jsonResponse(200, meOf(userId));
     }
+    if (method === "PUT" && path === "/me/avatar") {
+      const photo = (body as ReceivedUpload).files?.get("photo");
+      if (!photo) return error(422, "VALIDATION");
+      avatars.set(userId, avatarUrl(userId, `${userId}/${next++}.jpg`)!);
+      return jsonResponse(200, meOf(userId));
+    }
+    if (method === "DELETE" && path === "/me/avatar") {
+      avatars.delete(userId);
+      return jsonResponse(200, meOf(userId));
+    }
     if (method === "POST" && path === "/households") {
       const made = household((body as { name: string }).name.trim());
       join(userId, made.id, "owner");
@@ -784,6 +825,86 @@ export function fakeCellr() {
             : error(503, "AI_UNAVAILABLE");
       }
     }
+    const extrasOf = /^\/cellar\/([^/]+)\/extras$/.exec(path);
+    if (method === "GET" && extrasOf) {
+      const vintageId = decodeURIComponent(extrasOf[1]!);
+      return jsonResponse(200, {
+        ready: true,
+        items: h.bottles
+          .filter((b) => vintageOf(b) === vintageId && h.extras.has(b.id))
+          .map((b) => ({ bottleId: b.id, ...h.extras.get(b.id)! })),
+      });
+    }
+    const aboutBottle = /^\/bottles\/([^/]+)\/extras$/.exec(path);
+    if (method === "PUT" && aboutBottle) {
+      const bottleId = decodeURIComponent(aboutBottle[1]!);
+      if (!h.bottles.some((b) => b.id === bottleId)) return error(404, "NOT_FOUND");
+      h.extras.set(bottleId, body as BottleExtras);
+      return jsonResponse(200, { bottleId, ...(body as BottleExtras) });
+    }
+    const purchase = /^\/cellar\/([^/]+)\/purchase$/.exec(path);
+    if (method === "PATCH" && purchase) {
+      const vintageId = decodeURIComponent(purchase[1]!);
+      const bottles = h.bottles.filter((b) => vintageOf(b) === vintageId && inCellar(b));
+      if (bottles.length === 0) return error(404, "NOT_FOUND");
+      for (const b of bottles) Object.assign(b, body as Partial<FakeBottle>);
+      return jsonResponse(200, { updated: bottles.length });
+    }
+    if (method === "POST" && path === "/images") {
+      const upload = body as ReceivedUpload | undefined;
+      if (!upload?.files || upload.contentLength !== String(upload.byteLength))
+        return error(400, "VALIDATION");
+      if (!upload.files.get("photo")?.bytes.byteLength) return error(400, "VALIDATION");
+      const imageId = id("image");
+      h.images.push(imageId);
+      return jsonResponse(201, { id: imageId, blurColor: null, width: 1200, height: 1600 });
+    }
+    const wear = /^\/cellar\/([^/]+)\/photo$/.exec(path);
+    if (wear && (method === "PUT" || method === "DELETE")) {
+      const vintageId = decodeURIComponent(wear[1]!);
+      if (!h.bottles.some((b) => vintageOf(b) === vintageId)) return error(404, "NOT_FOUND");
+      if (method === "DELETE") {
+        h.photos.delete(`${vintageId}:${query.get("side") ?? "front"}`);
+        return new Response(null, { status: 204 });
+      }
+      const { imageId, side } = body as { imageId: string; side: string };
+      if (!h.images.includes(imageId))
+        return error(404, "NOT_FOUND", "We couldn't find that photo.");
+      h.photos.set(`${vintageId}:${side}`, imageId);
+      return jsonResponse(200, { vintageId, imageId, attached: true });
+    }
+    const merge = /^\/wines\/([^/]+)\/merge$/.exec(path);
+    if (method === "POST" && merge) {
+      const source = decodeURIComponent(merge[1]!);
+      const { intoWineId, year } = body as { intoWineId: string; year: number | null };
+      if (!h.wines.some((w) => w.id === source) || !h.wines.some((w) => w.id === intoWineId))
+        return error(404, "NOT_FOUND", "We couldn't find that wine.");
+      const moved = h.bottles.filter((b) => b.wineId === source);
+      for (const b of moved) b.wineId = intoWineId;
+      h.wines = h.wines.filter((w) => w.id !== source);
+      return jsonResponse(200, {
+        moved: moved.length,
+        wineId: intoWineId,
+        vintageId: vintageOf({ wineId: intoWineId, year }),
+      });
+    }
+    const about = /^\/wines\/([^/]+)\/(sources|ratings)$/.exec(path);
+    if (method === "GET" && about) {
+      const answer = h[about[2] as "sources" | "ratings"];
+      return answer ? jsonResponse(200, answer) : error(404, "NOT_FOUND");
+    }
+    if (method === "GET" && path === "/export")
+      return jsonResponse(200, {
+        app: "cellr",
+        version: 1,
+        exportedAt: "2026-12-22T19:00:00.000Z",
+        household: { name: h.name, currency: "EUR" },
+        places: [],
+        bottles: h.bottles.map((b) => ({ wine: wineOf(h, b.wineId).name, vintage: b.year })),
+        tastings: [],
+        favorites: [],
+        wishlist: [],
+      });
     const one = /^\/cellar\/([^/]+)$/.exec(path);
     if (method === "GET" && one) {
       const detail = vintage(h, userId, decodeURIComponent(one[1]!));
@@ -1033,8 +1154,10 @@ export function fakeCellr() {
     if (method === "PATCH" && move) {
       const bottle = h.bottles.find((b) => b.id === decodeURIComponent(move[1]!));
       if (!bottle) return error(404, "NOT_FOUND");
-      const { action, to } = body as {
-        action: "move" | "open" | "restore";
+      const { action, to, year, reason } = body as {
+        action: "move" | "open" | "remove" | "restore" | "setYear";
+        reason?: "removed" | "gifted";
+        year: number | null;
         to: { locationId: string | null; row: number | null; col: number | null };
       };
       const previous = { locationId: bottle.locationId, row: bottle.row, col: bottle.col };
@@ -1044,6 +1167,18 @@ export function fakeCellr() {
           return error(409, "CONFLICT", "That bottle has already been opened.");
         Object.assign(bottle, { status: "opened", openedAt: "2026-12-22T19:00:00Z" });
         return jsonResponse(200, view());
+      }
+      if (action === "remove") {
+        if (!inCellar(bottle))
+          return error(409, "CONFLICT", "That bottle is no longer in the cellar.");
+        bottle.status = reason === "gifted" ? "gifted" : "removed";
+        return jsonResponse(200, view());
+      }
+      if (action === "setYear") {
+        if (!inCellar(bottle))
+          return error(409, "CONFLICT", "That bottle is no longer in the cellar.");
+        bottle.year = year;
+        return jsonResponse(200, { ...view(), vintageId: vintageOf(bottle) });
       }
       if (action === "restore") {
         if (inCellar(bottle)) return jsonResponse(200, view()); // a second Undo is harmless
@@ -1183,6 +1318,10 @@ export function fakeCellr() {
     /** The person's e-mail address, which `DELETE /me` asks for. */
     email(userId: string, address: string) {
       emails.set(userId, address);
+    },
+    /** The person's profile photo, as the API names it. */
+    avatar(userId: string, path: string) {
+      avatars.set(userId, path);
     },
     /** Whether `DELETE /me` deleted this person. */
     deleted: (userId: string) => deletedUsers.has(userId),

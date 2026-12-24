@@ -2,7 +2,13 @@ import { describe, expect, it, vi } from "vitest";
 import { SessionEndedError, SignedOutError } from "../auth/tokens";
 import { deferred } from "../test/fakes";
 import { ApiError } from "./client";
-import { createWrite, mayHaveHappened, sessionGone, type WriteState } from "./write-runner";
+import {
+  createWrite,
+  mayHaveHappened,
+  sessionGone,
+  unsettled,
+  type WriteState,
+} from "./write-runner";
 
 /**
  * THE ONE WRITE RUNNER, with every rule of both runners it replaced (features/cellar/write.ts and
@@ -27,6 +33,24 @@ function bound(onScreen = () => true) {
   });
   return { write, refresh, changes };
 }
+
+describe("an outcome that is still open", () => {
+  it("is a write on its way or one that may have been done, not a refusal or an answer", async () => {
+    const { write } = bound();
+    expect(unsettled(write.state())).toBe(false);
+    const gate = deferred<string>();
+    const running = write.run(() => gate.promise);
+    expect(unsettled(write.state())).toBe(true);
+    gate.reject(lost());
+    await running;
+    expect(unsettled(write.state())).toBe(true);
+    await write.run(() => Promise.resolve("done"));
+    expect(unsettled(write.state())).toBe(false);
+    write.reset();
+    await write.run(() => Promise.reject(refused()));
+    expect(unsettled(write.state())).toBe(false);
+  });
+});
 
 describe("the one write runner", () => {
   describe("what used to be the places' rules only", () => {

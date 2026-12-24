@@ -2,11 +2,13 @@ import {
   HouseholdNameSchema,
   InviteCodeSchema,
   knownMessage,
+  UpdateHouseholdSchema,
   UpdateProfileSchema,
   type HouseholdDetail,
   type HouseholdSummary,
   type KnownKey,
   type Me,
+  type UpdateHousehold,
 } from "@cellr/domain";
 
 /**
@@ -132,6 +134,23 @@ export function checkName(raw: string): Checked<string> {
 /** A household's name, as `POST /households` takes it. */
 export const checkHouseholdName = (raw: string): Checked<string> =>
   check<string>(HouseholdNameSchema.safeParse(raw));
+
+/**
+ * What the owner changed about the household, as `PATCH /households/:id` takes it (the web's household settings,
+ * apps/web/src/features/account/household-settings.tsx): only the fields that differ from what is saved, the name
+ * trimmed; `null` when nothing differs (there is nothing to save).
+ */
+export function householdChanges(
+  saved: Pick<HouseholdSummary, "name" | "currency">,
+  name: string,
+  currency: string,
+): Checked<UpdateHousehold | null> {
+  const patch: UpdateHousehold = {};
+  if (name.trim() !== saved.name) patch.name = name;
+  if (currency !== saved.currency) patch.currency = currency;
+  if (Object.keys(patch).length === 0) return { ok: true, value: null };
+  return check<UpdateHousehold>(UpdateHouseholdSchema.safeParse(patch));
+}
 
 /** An invite code, typed any way ("ABCD-EF01-2345", spaces…), as `POST /households/join` takes it. */
 export const checkInviteCode = (raw: string): Checked<string> =>

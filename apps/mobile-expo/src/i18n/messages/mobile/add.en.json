@@ -9,7 +9,7 @@
   },
   "scan": {
     "pending": "The last bottle may already be saved. Finish or discard that scan first.",
-    "one": "One bottle per scan. More of the same wine? Add them by hand.",
+    "one": "After the scan you say how many bottles of the wine, their price and where they go. Several different wines? Scan them in a row.",
     "saveAgain": "Try saving again",
     "discard": "Discard this scan",
     "discardTitle": "Discard this scan?",

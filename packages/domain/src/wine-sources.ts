@@ -16,6 +16,18 @@ import type { FactOrigin, SourceNotice } from "./provenance";
  * "Verified" is only ever said of CELLR's own catalogue check. A public dataset listing a wine verifies nothing.
  */
 
+/**
+ * How long a credit may be shown from a client's memory (the web's sources section and the app's). A source can be
+ * switched off at any moment (its rights withdrawn); the server stops crediting it at once, so what matters here is
+ * how soon an open page asks again:
+ *  - older than `freshMs` when the section is opened, the page is opened again or gets the focus: asked again before
+ *    it is trusted;
+ *  - an open, visible page asks again every `everyMs` by itself.
+ * So a withdrawn source's credit can stay on an open page for at most `everyMs`, and is never brought back from
+ * memory after `freshMs`. Nothing is stored beyond the page.
+ */
+export const SOURCES_FRESHNESS = { freshMs: 15_000, everyMs: 60_000 } as const;
+
 /** A page CELLR's catalogue check of a wine rests on (`wine_sources`). */
 export interface CatalogSourceRef {
   name: string;
