@@ -1,12 +1,15 @@
 import {
+  PHASE_TONE,
   formatVintage,
   reminderWhen,
   type CellarItem,
+  type DrinkPhase,
   type DrinkSummary,
   type HomeView,
   type OpenedEntry,
   type Reminder,
 } from "@cellr/domain";
+import type { Palette } from "../../ui/tokens";
 import type { Translate } from "../places/copy";
 import { daysSince, partOfDay } from "./model";
 import { uncountedLine } from "../insights/copy";
@@ -70,6 +73,12 @@ export const wineLine = (wine: Pick<CellarItem, "producer" | "year">): string =>
 export function phaseWord(t: Translate, drink: DrinkSummary): string | null {
   if (drink.phase === "unknown") return null;
   return t(`drink.phase.${drink.phase}`);
+}
+
+/** The domain's tone of a phase (maturity.ts), as a colour of the palette. */
+export function phaseColour(phase: DrinkPhase): keyof Palette {
+  const tone = PHASE_TONE[phase];
+  return tone === "muted" ? "ink3" : tone;
 }
 
 /** Why tonight's bottle: "At its best · 2020–2030 · You have 3." (the web's PickWords). */

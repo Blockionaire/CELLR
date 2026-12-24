@@ -7,6 +7,7 @@ import { ERROR_MESSAGES, isCompleteSignInCode, OtpCodeSchema, type PinStatus } f
 import { api, errorMessage } from "@/lib/api";
 import { Button } from "@/ui/button";
 import { CodeField } from "@/ui/field";
+import { RobotCheckStopped, useRobotCheck } from "./robot-check";
 
 /**
  * Before a PIN is set or changed: confirm it is you with a code sent to your email (`POST /me/pin/code`, then
@@ -26,8 +27,12 @@ export function PinStepUp({
   const [error, setError] = useState<string | null>(null);
   const message = (e: unknown) => errorMessage(e, (k) => te(k), ERROR_MESSAGES);
 
+  const robot = useRobotCheck();
   const send = useMutation({
-    mutationFn: () => api.post("/me/pin/code", {}),
+    mutationFn: async () => {
+      const captchaToken = await robot.token();
+      return api.post("/me/pin/code", captchaToken ? { captchaToken } : {});
+    },
     meta: { refresh: false },
   });
   const confirm = useMutation({
@@ -42,7 +47,7 @@ export function PinStepUp({
       setSent(true);
       setCode("");
     } catch (e) {
-      setError(message(e));
+      if (!(e instanceof RobotCheckStopped)) setError(message(e));
     }
   }
 
@@ -109,6 +114,7 @@ export function PinStepUp({
           </Button>
         </form>
       )}
+      {robot.box}
     </div>
   );
 }
