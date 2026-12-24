@@ -867,27 +867,45 @@ The production guard works in both directions, on the SHA-256 of each URL's host
 `src/config/env.test.ts` tests both directions with made-up hosts. The host is compared as DNS names it; see "Which
 environment the phone can reach", below, for what the guard does not catch.
 
-Three more variables are read by `app.config.ts` when a build is configured, and are not inlined into the bundle:
+Two more variables are read by `app.config.ts` when a build is configured, and are not inlined into the bundle:
 
-| Variable               | What                                                                                                                                                  |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `CELLR_APP_VARIANT`    | `development`, `preview` or `production` (unset). The bundle identifier is `com.blockionaire.winecellar`, with `.dev` or `.preview` for the first two |
-| `CELLR_IOS_BUNDLE_ID`  | Replaces that bundle identifier, whole                                                                                                                |
-| `CELLR_EAS_PROJECT_ID` | The EAS project id, once the app is linked to the owner's Expo account. Unset, no project id is written                                               |
+| Variable               | What                                                                                                                                                                                                |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CELLR_APP_VARIANT`    | `development`, `preview` or `production` (unset); each profile of `eas.json` sets its own. The first two add `.dev` or `.preview` to the bundle identifier                                          |
+| `CELLR_EAS_PROJECT_ID` | The EAS project id, once the app is linked to the owner's Expo account. Set in the shell that runs `eas` (it does not read `.env.local`); on EAS's own machine `EAS_BUILD_PROJECT_ID` says the same |
 
-The name people see is in one place, `src/config/app-name.json` (`APP_NAME`): `app.config.ts` uses it for the Home
-Screen and the permission prompts, and the app's own copy writes it as `{app}`. The bundle identifier, the slug
-(`winecellar`) and the URL scheme (the bundle identifier) become permanent once an App Store Connect record or an
-Expo project uses them; neither exists yet. The Keychain item (`cellr.session.<environment>`, `src/auth/token-store.ts`)
-and the install marker (`cellr-installed`) keep the proof's names: renaming either needs a migration that moves the
-stored session, or a phone that runs the proof is signed out and its old item is left behind. Renaming the cleaned
-marker (`cellr-cleaned`) only has the next launch run the cleaners once more.
+The name people see and the bundle identifier are in one place, `src/config/app-name.json`. `app.config.ts` uses the
+name (`APP_NAME`) for the Home Screen and the permission prompts, and the app's own copy writes it as `{app}`. **The
+identifier there is a placeholder** (`com.example.…`) until the owner has decided it, and no build starts with it. The
+bundle identifier, the slug (`winecellar`) and the URL scheme (the bundle identifier) become permanent once an App Store
+Connect record or an Expo project uses them; neither exists yet. The Keychain item (`cellr.session.<environment>`,
+`src/auth/token-store.ts`) and the install marker (`cellr-installed`) keep the proof's names: renaming either needs a
+migration that moves the stored session, or a phone that runs the proof is signed out and its old item is left behind.
+Renaming the cleaned marker (`cellr-cleaned`) only has the next launch run the cleaners once more.
 
-`eas.json` has three build profiles, each setting `CELLR_APP_VARIANT`, and `EXPO_PUBLIC_CELLR_FRIENDS` as `on` in
-`preview` and `off` in `production`: `development` (internal), `preview` (store,
-`EXPO_PUBLIC_CELLR_ENV=staging`) and `production` (store, `EXPO_PUBLIC_CELLR_ENV=production`). Each profile reads the
-other variables from the EAS environment of the same name. None of them has run: that needs the owner's Expo and
-Apple accounts.
+`eas.json` has three build profiles:
+
+| Profile       | For                                                                                                                                          | Environment | Friends area |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | ------------ |
+| `development` | A phone registered with Apple, without TestFlight. Not needed for build 1, and not a development client (`expo-dev-client` is not installed) | staging     | on           |
+| `preview`     | TestFlight                                                                                                                                   | staging     | on           |
+| `production`  | TestFlight and the App Store                                                                                                                 | production  | off          |
+
+Each reads the three addresses and keys (`EXPO_PUBLIC_API_BASE_URL`, `EXPO_PUBLIC_SUPABASE_URL`,
+`EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY`) from the EAS environment of its own name. None of the profiles has run: that
+needs the owner's Expo and Apple accounts, step by step in `docs/mobile/FIRST-BUILD.md`.
+
+**A build that is not ready does not start** (`src/config/build-check.ts`, called by `app.config.ts`). It names every
+variable that is missing, still a placeholder, or of the wrong environment, and never a value. Production with
+staging's hosts is refused, and so is the other way round, by the same rules the app applies when it opens. On your own
+computer the three EAS variables can only be judged once EAS has fetched them; on EAS's machine everything has to be
+there. To know before a build is spent:
+
+```bash
+npx eas-cli@latest env:exec preview "pnpm build:check preview"   # in apps/mobile-expo; builds and uploads nothing
+```
+
+Expo Go, the tests and `expo export` set no variant and need none of this.
 
 Copy [`.env.example`](.env.example) to `.env.local` in this directory and fill it in. `.env*` files are ignored by
 Git. Never put a service-role key, an `sb_secret_` key, any other server variable or a production URL in it: the
@@ -1113,7 +1131,9 @@ R-NAT-4), resuming an add interrupted by closing the app (R-NAT-5) and linking t
 
 - **Store readiness (WP9)**: the icon (light, dark, tinted) and the splash glass are generated by `pnpm icons`
   (`scripts/generate-icons.mjs`, into `assets/`; never edit them by hand). The camera text in English and Dutch, the
-  privacy manifest and export compliance are in `app.config.ts`. Store texts, App Privacy and age-rating answers,
+  privacy manifest and export compliance are in `app.config.ts`, held by `src/config/store-config.test.ts` and
+  `src/config/privacy-manifest.test.ts` (a new native package, or a new file in `src/api`, fails there until it has been
+  looked at). The first build: `docs/mobile/FIRST-BUILD.md` and `docs/mobile/BUILD-1-TEST.md`. Store texts, App Privacy and age-rating answers,
   review notes, the screenshot plan and the release gates: `docs/mobile/STORE-SUBMISSION.md`.
 - **Remember a failed cleaner across a restart: done** (`src/auth/session.ts`, rule 8; `src/auth/cleanup-record.ts`).
   Every wipe takes a second empty marker, `cellr-cleaned`, away before it starts (a sign-out already when it begins)
