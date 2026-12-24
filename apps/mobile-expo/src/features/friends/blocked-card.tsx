@@ -58,29 +58,36 @@ export function BlockedCard({
       {said ? <Notice message={t("safety.unblocked")} tone="ok" /> : null}
       {failed ? (
         <Notice
-          message={safetyErrorText(t, failed.error, "block")}
+          message={safetyErrorText(t, failed.error)}
           note={failed.uncertain ? t("mobile.friends.safeAgain") : null}
         />
       ) : null}
     </>
   );
-  // Without the list there is no way to unblock: say so, rather than showing nobody.
-  if (!blocks.data && blocks.error)
+  // What is shown may be a part of the list (someone just blocked, before it was ever read), or nobody: say so, because
+  // without the list there is no way to unblock.
+  const unread = blocks.error ? (
+    <Notice
+      action={{
+        label: t("common.retry"),
+        onPress: () => void blocks.refetch(),
+        busy: blocks.isFetching,
+      }}
+      message={t("mobile.report.blockedFailed")}
+    />
+  ) : null;
+  if (people.length === 0)
     return (
-      <Notice
-        action={{
-          label: t("common.retry"),
-          onPress: () => void blocks.refetch(),
-          busy: blocks.isFetching,
-        }}
-        message={t("mobile.report.blockedFailed")}
-      />
+      <>
+        {outcome}
+        {unread}
+      </>
     );
-  if (people.length === 0) return outcome;
   return (
     <Section title={t("safety.listTitle")} variant="card">
       <View style={styles.list}>
         {outcome}
+        {unread}
         {people.map((person) => (
           <PersonRow key={person.userId} person={person} t={t}>
             <Button

@@ -63,8 +63,8 @@ function Friends({ scope }: { scope: FriendScope }) {
   };
   const view = friends.data;
   // The first refresh that failed over an answer that is still on screen.
-  const stale =
-    [friends, recommendations, sharing, blocks].find((q) => q.data && q.error)?.error ?? null;
+  // The list of blocked people says it itself, with a way to try again (blocked-card.tsx).
+  const stale = [friends, recommendations, sharing].find((q) => q.data && q.error)?.error ?? null;
 
   return (
     <View style={styles.screen}>
@@ -121,7 +121,7 @@ function Friends({ scope }: { scope: FriendScope }) {
             />
             <IncomingCard onSafety={setSafety} requests={view.incoming} scope={scope} />
             <FriendsCard friends={view.friends} />
-            <OutgoingCard requests={view.outgoing} scope={scope} />
+            <OutgoingCard onSafety={setSafety} requests={view.outgoing} scope={scope} />
             <SharingCard friends={view.friends} scope={scope} sharing={sharing} />
             <BlockedCard blocks={blocks} scope={scope} />
           </>
@@ -233,8 +233,16 @@ function FriendsCard({ friends }: { friends: FriendEntry[] }) {
   );
 }
 
-/** Requests I sent that nobody has answered: withdraw one, after a confirmation. */
-function OutgoingCard({ scope, requests }: { scope: FriendScope; requests: FriendEntry[] }) {
+/** Requests I sent that nobody has answered: withdraw one, after a confirmation, or report or block. */
+function OutgoingCard({
+  scope,
+  requests,
+  onSafety,
+}: {
+  scope: FriendScope;
+  requests: FriendEntry[];
+  onSafety: (about: SafetyAbout) => void;
+}) {
   const t = useText();
   const client = useQueryClient();
   const styles = useStyles();
@@ -271,6 +279,7 @@ function OutgoingCard({ scope, requests }: { scope: FriendScope; requests: Frien
               label={t("friends.withdraw")}
               onPress={() => withdraw(r)}
             />
+            <SafetyButton about={{ kind: "person", id: r.userId, person: r }} onOpen={onSafety} />
           </PersonRow>
         ))}
       </View>

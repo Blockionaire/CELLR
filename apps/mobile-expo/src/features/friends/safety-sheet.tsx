@@ -23,15 +23,18 @@ export interface SafetyAbout extends Pick<ContentReport, "kind" | "id"> {
 /** "Report or block", beside a person or something they wrote. The screen holds the sheet (`SafetySheet`). */
 export function SafetyButton({
   about,
+  hint,
   onOpen,
 }: {
   about: SafetyAbout;
+  /** What it stands beside, for VoiceOver, when that is more than the person. */
+  hint?: string;
   onOpen: (about: SafetyAbout) => void;
 }) {
   const t = useText();
   return (
     <Button
-      accessibilityHint={nameOf(t, about.person)}
+      accessibilityHint={hint ?? nameOf(t, about.person)}
       kind="quiet"
       label={t("safety.open")}
       onPress={() => onOpen(about)}
@@ -86,9 +89,10 @@ function Safety({
   const notReady = useBlocks(scope).data?.ready === false;
   const reported = useReported(scope.userId).includes(reportKey(about));
   const [reporting, setReporting] = useState(false);
-  const block = useFriendWrite<{ ok: true }>(() =>
-    refreshFriends(client, scope.userId, AFTER_BLOCK),
-  );
+  // The block itself cleared what was held of them; the lists are read again without keeping the sheet waiting.
+  const block = useFriendWrite<{ ok: true }>(async () => {
+    void refreshFriends(client, scope.userId, AFTER_BLOCK).catch(() => undefined);
+  });
   const { person } = about;
   const name = nameOf(t, person);
   const blocked = block.state.status === "done";
@@ -105,6 +109,7 @@ function Safety({
 
   return (
     <Sheet
+      locked={reporting || block.busy}
       onClose={onClose}
       open
       title={t("safety.title", { name })}
@@ -146,7 +151,7 @@ function Safety({
                 <Text tone="ink2">{t("safety.blockBody")}</Text>
                 {failed ? (
                   <Notice
-                    message={safetyErrorText(t, failed.error, "block")}
+                    message={safetyErrorText(t, failed.error)}
                     note={failed.uncertain ? t("mobile.friends.safeAgain") : null}
                   />
                 ) : null}

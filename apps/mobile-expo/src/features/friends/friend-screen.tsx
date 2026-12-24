@@ -406,7 +406,14 @@ function RatingCard({
           <View style={styles.note}>
             <Text>{rating.note}</Text>
           </View>
-          <SafetyButton about={{ kind: "note", id: rating.id, person }} onOpen={onSafety} />
+          <SafetyButton
+            about={{ kind: "note", id: rating.id, person }}
+            hint={t("mobile.report.noteHint", {
+              name: nameOf(t, person),
+              wine: [rating.producer, rating.wine, rating.year].filter(Boolean).join(" "),
+            })}
+            onOpen={onSafety}
+          />
         </>
       ) : null}
     </Card>

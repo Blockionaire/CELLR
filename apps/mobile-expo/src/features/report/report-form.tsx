@@ -55,7 +55,8 @@ export function ReportForm({
   body: string;
   after?: string;
   disabled?: boolean;
-  onBusy?: (busy: boolean) => void;
+  /** While it is being sent the sheet stays open, so that a failure is always told. */
+  onBusy: (busy: boolean) => void;
 }) {
   const t = useText();
   const client = useQueryClient();
@@ -75,11 +76,11 @@ export function ReportForm({
     );
 
   const send = async (words: ReportWords) => {
-    onBusy?.(true);
+    onBusy(true);
     await write.run(reportKey(subject), () =>
       reportAndRemember(api, client, userId, subject, words),
     );
-    onBusy?.(false);
+    onBusy(false);
   };
   const failed = write.state.status === "failed" ? write.state : null;
   return (
@@ -107,7 +108,7 @@ export function ReportForm({
       />
       {failed ? (
         <Notice
-          message={safetyErrorText(t, failed.error, subject)}
+          message={safetyErrorText(t, failed.error)}
           note={failed.uncertain ? t("mobile.report.uncertain") : null}
         />
       ) : null}

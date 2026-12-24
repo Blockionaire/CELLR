@@ -11,8 +11,9 @@ import { ApiError, type ApiClient, type RequestOptions } from "./client";
  * - `POST /reports`: the first report stands while it is open; a second about the same thing is answered `ok` and not
  *   kept. The server does not say which of the two happened. Every send counts towards the day's limit.
  *
- * A server without migration 0086 has nothing to keep these in: reading says `ready: false`, and a write is refused
- * with `SafetyNotReadyError`. That is a definite no: nothing was kept, so it is never "may have happened".
+ * A server without migration 0086 has nothing to keep these in, and one older than these routes answers a 404 page:
+ * reading says `ready: false`, and a write is refused with `SafetyNotReadyError`. That is a definite no: nothing was kept,
+ * so it is never "may have happened".
  */
 export class SafetyNotReadyError extends Error {
   constructor() {
@@ -21,8 +22,17 @@ export class SafetyNotReadyError extends Error {
   }
 }
 
+/**
+ * `POST /reports` refused this report: the day's limit (429), or nothing of someone else's under that id (404). Told
+ * apart from the same codes of another route, which mean something else to the person.
+ */
+export class ReportRefusedError extends ApiError {}
+
+/** The route is not there: the web's 404 page has no error body, which the client words as INTERNAL (client.ts). */
+const noRoute = (error: ApiError) => error.code === "INTERNAL" && error.status === 404;
+
 const refusal = (error: unknown): unknown =>
-  error instanceof ApiError && knownMessage(error.serverMessage) === "notReady"
+  error instanceof ApiError && (knownMessage(error.serverMessage) === "notReady" || noRoute(error))
     ? new SafetyNotReadyError()
     : error;
 
@@ -34,13 +44,12 @@ async function write<T>(call: Promise<T>): Promise<T> {
   }
 }
 
-/** `GET /api/v1/blocks`: whom I block. A server that does not know the route at all is not ready either. */
+/** `GET /api/v1/blocks`: whom I block. */
 export async function fetchBlocks(api: ApiClient, options?: RequestOptions): Promise<BlocksView> {
   try {
     return await api.get<BlocksView>("/blocks", options);
   } catch (error) {
-    if (error instanceof ApiError && error.code === "NOT_FOUND")
-      return { ready: false, people: [] };
+    if (refusal(error) instanceof SafetyNotReadyError) return { ready: false, people: [] };
     throw error;
   }
 }
@@ -61,8 +70,22 @@ export const unblockPerson = (
   write(api.delete<{ ok: true }>(`/blocks/${encodeURIComponent(userId)}`, options));
 
 /** `POST /api/v1/reports`: 404 when nothing of someone else's is visible to me under that id; 429 after the day's limit. */
-export const sendContentReport = (
+export async function sendContentReport(
   api: ApiClient,
   report: ContentReport,
   options?: RequestOptions,
-): Promise<{ ok: true }> => write(api.post<{ ok: true }>("/reports", report, options));
+): Promise<{ ok: true }> {
+  try {
+    return await write(api.post<{ ok: true }>("/reports", report, options));
+  } catch (error) {
+    if (error instanceof ApiError && (error.code === "RATE_LIMITED" || error.code === "NOT_FOUND"))
+      throw new ReportRefusedError(
+        error.code,
+        error.serverMessage ?? "",
+        error.retryable,
+        error.retryAfterSeconds,
+        error.status,
+      );
+    throw error;
+  }
+}

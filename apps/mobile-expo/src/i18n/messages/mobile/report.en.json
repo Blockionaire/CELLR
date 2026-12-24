@@ -10,6 +10,7 @@
     "photo": "The people who run {app} get which photo this is and who added it, not the photo itself. That person is not told."
   },
   "household": "In a household, an owner can remove a member, and a member can leave it. The only owner of a household that others are still in can leave only after removing them, or by deleting the household.",
+  "noteHint": "About the note {name} wrote with {wine}",
   "pickReason": "First choose what is wrong",
   "already": "You reported this already. We have it and will look at it.",
   "uncertain": "It may have arrived already. A report that arrives twice is no problem.",

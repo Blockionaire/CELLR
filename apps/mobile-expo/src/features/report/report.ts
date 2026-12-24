@@ -5,10 +5,10 @@ import {
   type SubmitFeedback,
 } from "@cellr/domain";
 import type { QueryClient } from "@tanstack/react-query";
-import { ApiError, type ApiClient } from "../../api/client";
+import type { ApiClient } from "../../api/client";
 import { sendFeedback } from "../../api/feedback";
 import { reportedKey } from "../../api/keys";
-import { SafetyNotReadyError, sendContentReport } from "../../api/safety";
+import { ReportRefusedError, SafetyNotReadyError, sendContentReport } from "../../api/safety";
 import { errorText, type Translate } from "../places/copy";
 
 /**
@@ -150,12 +150,13 @@ export async function reportAndRemember(
   return done;
 }
 
-/** A report or a block that failed, in words (the feedback route's hourly limit has its own). Null: the session ended. */
-export function safetyErrorText(t: Translate, error: unknown, about: ReportSubject | "block") {
+/**
+ * A report or a block that failed, in words: those of the route that refused. The feedback route's limit is an hour's,
+ * also when a household's note went there because the server cannot take reports yet. Null: the session ended.
+ */
+export function safetyErrorText(t: Translate, error: unknown): string | null {
   if (error instanceof SafetyNotReadyError) return t("mobile.report.notReady");
-  if (error instanceof ApiError && about !== "block" && forReports(about)) {
-    if (error.code === "RATE_LIMITED") return t("mobile.report.limit");
-    if (error.code === "NOT_FOUND") return t("mobile.report.gone");
-  }
+  if (error instanceof ReportRefusedError)
+    return error.code === "RATE_LIMITED" ? t("mobile.report.limit") : t("mobile.report.gone");
   return errorText(t, error);
 }

@@ -3,9 +3,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createTranslator } from "use-intl/core";
 import { describe, expect, it } from "vitest";
-import { ApiError } from "../../api/client";
-import { SafetyNotReadyError } from "../../api/safety";
+import { blockPerson, SafetyNotReadyError } from "../../api/safety";
 import { catalog } from "../../i18n/catalog";
+import { jsonResponse } from "../../test/fakes";
 import { friendsApp, ME } from "../../test/friends-app";
 import { createFriendWriter } from "../friends/writes";
 import type { Translate } from "../places/copy";
@@ -76,6 +76,37 @@ describe("a report belongs to one item", () => {
   });
 });
 
+// As above: what the screens must keep doing is read from their source.
+describe("the outcome is always told", () => {
+  const read = (...path: string[]) => readFileSync(join(__dirname, "..", "..", ...path), "utf8");
+  const button = read("features", "report", "report-button.tsx");
+  const form = read("features", "report", "report-form.tsx");
+  const safety = read("features", "friends", "safety-sheet.tsx");
+
+  it("a sheet cannot be closed while a report or a block is on its way", () => {
+    expect(button).toContain("locked={sending}");
+    expect(button).toContain("onBusy={setSending}");
+    expect(safety).toContain("locked={reporting || block.busy}");
+    expect(safety).toContain("onBusy={setReporting}");
+    const sheet = read("ui", "sheet.tsx");
+    expect(sheet).toContain("if (!locked) onClose();");
+    expect(sheet.match(/(onRequestClose|onPress)=\{close\}/g)).toHaveLength(2);
+  });
+
+  it("done and failed are notices, and a notice is said to VoiceOver when it appears", () => {
+    expect(read("ui", "states.tsx")).toMatch(/export function Notice[\s\S]*?useAnnounce\(message/);
+    for (const [source, ...words] of [
+      [form, 't("safety.reported")', "safetyErrorText(t, failed.error)"],
+      [safety, 't("safety.blocked")', "safetyErrorText(t, failed.error)"],
+    ] as const)
+      for (const word of words) {
+        const at = source.indexOf(word);
+        expect(at).toBeGreaterThan(0);
+        expect(source.slice(source.lastIndexOf("<", at), at)).toMatch(/^<Notice\b/);
+      }
+  });
+});
+
 describe("where a report goes", () => {
   it("a person, a recommendation and a friend's note go to the reports, in a body the server accepts", async () => {
     const { api, friends, sent, network } = friendsApp();
@@ -122,9 +153,15 @@ describe("where a report goes", () => {
     expect(friends.feedback).toHaveLength(1);
     const refused = await sendReport(api, { kind: "person", id: OTHER }, RUDE).catch((e) => e);
     expect(refused).toBeInstanceOf(SafetyNotReadyError);
-    expect(safetyErrorText(t, refused, { kind: "person", id: OTHER })).toBe(
-      catalog.en.mobile.report.notReady,
-    );
+    expect(safetyErrorText(t, refused)).toBe(catalog.en.mobile.report.notReady);
+  });
+
+  it("so it does on a server older than the route, which answers a page and no error body", async () => {
+    const { api, sent, friends, network } = friendsApp();
+    network.mockImplementationOnce(async () => new Response("<html></html>", { status: 404 }));
+    await sendReport(api, note, RUDE);
+    expect(sent()).toEqual(["POST /reports", "POST /feedback"]);
+    expect(friends.feedback).toHaveLength(1);
   });
 
   it("does not turn to feedback for any other failure", async () => {
@@ -224,14 +261,28 @@ describe("what came of it", () => {
   it("says that the day's limit is reached, and that something is gone", async () => {
     const { api, friends } = friendsApp();
     const gone = await sendReport(api, { kind: "note", id: "x" }, RUDE).catch((e) => e);
-    expect(safetyErrorText(t, gone, note)).toBe(catalog.en.mobile.report.gone);
+    expect(safetyErrorText(t, gone)).toBe(catalog.en.mobile.report.gone);
     friends.rules.reportsLeft = 0;
     const limit = await sendReport(api, person, RUDE).catch((e) => e);
-    expect(safetyErrorText(t, limit, person)).toBe(catalog.en.mobile.report.limit);
-    // the feedback route's limit is an hour's, and blocking has its own
-    for (const about of [photo, "block"] as const)
-      expect(safetyErrorText(t, new ApiError("RATE_LIMITED", "", false), about)).toBe(
-        catalog.en.errors.RATE_LIMITED,
-      );
+    expect(safetyErrorText(t, limit)).toBe(catalog.en.mobile.report.limit);
+  });
+
+  it("uses the words of the route that refused: feedback has an hour's limit, blocking its own", async () => {
+    const { api, friends, network, sent } = friendsApp();
+    friends.rules.safety = false; // a household's note falls back to feedback, which refuses it
+    const answer = network.getMockImplementation()!;
+    network.mockImplementation(async (input, init) =>
+      input.endsWith("/feedback") || input.endsWith("/blocks")
+        ? jsonResponse(429, { error: { code: "RATE_LIMITED", message: "", retryable: true } })
+        : answer(input, init),
+    );
+    const failures = [
+      await sendReport(api, note, RUDE).catch((e: unknown) => e),
+      await sendReport(api, photo, RUDE).catch((e: unknown) => e),
+      await blockPerson(api, OTHER).catch((e: unknown) => e),
+    ];
+    expect(sent()).toEqual(["POST /reports", "POST /feedback", "POST /feedback", "POST /blocks"]);
+    for (const failure of failures)
+      expect(safetyErrorText(t, failure)).toBe(catalog.en.errors.RATE_LIMITED);
   });
 });

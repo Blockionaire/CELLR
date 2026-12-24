@@ -26,6 +26,7 @@ interface ReportButtonProps {
 function ReportAction({ api, userId, target }: ReportButtonProps) {
   const t = useText();
   const [open, setOpen] = useState(false);
+  const [sending, setSending] = useState(false);
   const reported = useReported(userId).includes(reportKey(target));
   if (!canReport(target, userId)) return null;
   const close = () => setOpen(false);
@@ -44,6 +45,7 @@ function ReportAction({ api, userId, target }: ReportButtonProps) {
       />
       {open ? (
         <Sheet
+          locked={sending}
           onClose={close}
           open
           subtitle={t(`mobile.report.title.${target.kind}`)}
@@ -54,6 +56,7 @@ function ReportAction({ api, userId, target }: ReportButtonProps) {
             after={t("mobile.report.household")}
             api={api}
             body={body}
+            onBusy={setSending}
             subject={target}
             userId={userId}
           />

@@ -1,5 +1,6 @@
 import { BlockSchema, ContentReportSchema } from "@cellr/domain";
 import { describe, expect, it, vi } from "vitest";
+import { friendsApp } from "../test/friends-app";
 import { ApiError, type ApiClient } from "./client";
 import { isHouseholdWrite } from "./household-header";
 import {
@@ -60,8 +61,33 @@ describe("blocking and reporting: the web's routes, in bodies the server's schem
     await expect(fetchBlocks(answering(failed).api)).rejects.toBe(failed);
   });
 
-  it("a server that does not know the route is not ready either", async () => {
-    const { api } = answering(new ApiError("NOT_FOUND", "", false));
+  // What the real client makes of the web's 404 page: no error body, so INTERNAL with the status.
+  it("a server older than the routes is not ready either, and that is a definite no too", async () => {
+    const { api, network } = friendsApp();
+    network.mockImplementation(
+      async () =>
+        new Response("<!DOCTYPE html><title>404</title>", {
+          status: 404,
+          headers: { "content-type": "text/html" },
+        }),
+    );
+    expect(await api.get("/blocks").catch((e: unknown) => e)).toMatchObject({
+      code: "INTERNAL",
+      status: 404,
+    });
     expect(await fetchBlocks(api)).toEqual({ ready: false, people: [] });
+    for (const call of [
+      blockPerson(api, ANN),
+      unblockPerson(api, ANN),
+      sendContentReport(api, { kind: "person", id: ANN, reason: "spam", detail: "" }),
+    ])
+      await expect(call).rejects.toBeInstanceOf(SafetyNotReadyError);
+  });
+
+  it("a server error with another status stays one, and may have happened", async () => {
+    const failed = new ApiError("INTERNAL", "", true, null, 500);
+    const error = await blockPerson(answering(failed).api, ANN).catch((e: unknown) => e);
+    expect(error).toBe(failed);
+    expect(mayHaveHappened(error)).toBe(true);
   });
 });
