@@ -1018,6 +1018,13 @@ every case.
 target `pnpm exec supabase migration list --linked` shows `20270108000089` (0089) as the last version applied remotely.
 **Anything else: stop**, and compare with §5.
 
+**The branch must first contain 0088 and 0089 from `main`, before any push to a database.** Merge `main` into the pull
+request's branch once they are merged, and look: `ls supabase/migrations` shows the files of 0088 and 0089 before
+`20270109000090`. Then generate the database types again (`pnpm db:types`), commit them, and wait for green checks on
+that head. Push from a checkout of exactly that head. Without those files the history of the database and the checkout
+differ, `db push` stops, and `pnpm db:types:check` compares with types that miss their tables and functions. **Never
+answer that with `migration repair`.**
+
 **Apply it, staging first, then production,** as in §2: `migration list`, `db push --linked --dry-run --skip-vault`
 (exactly `20270109000090_price_lookup_outcomes.sql`), `db push --linked --skip-vault`, then `migration list` again and
 `pnpm db:types:check`. Then, read-only:
