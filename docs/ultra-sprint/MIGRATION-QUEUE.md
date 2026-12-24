@@ -32,7 +32,7 @@ Each step needs the owner's go. Once 0070 is applied, `db push` refuses any vers
 | 0086      | `20270105000086_social_safety.sql`                                                | #318              | Applied 2026-12-24; #343 live; `../MIGRATIONS.md` §2g                     |
 | 0087      | `20270106000087_ai_spend_claim.sql`                                               | #321              | Applied 2026-12-24; #343 live; `../MIGRATIONS.md` §2h                     |
 | 0088      | `20270107000088_deleted_people_in_feedback_reports.sql`                           | this release PR   | Own release, from `release/feedback-reports-0088`; `../MIGRATIONS.md` §2i |
-| 0089      | `20270108000089_account_avatar_and_wish_merge.sql`                                | #347              | Own release after 0088; `../MIGRATIONS.md` §2j |
+| 0089      | `20270108000089_account_avatar_and_wish_merge.sql`                                | #347              | Own release after 0088; `../MIGRATIONS.md` §2j                            |
 
 SEC-2 (`../MIGRATIONS.md` §2b, 2026-12-20) takes 0076–0078 next. Once any of them is applied, 0064 and 0066–0069 must
 take versions above the newest one applied.

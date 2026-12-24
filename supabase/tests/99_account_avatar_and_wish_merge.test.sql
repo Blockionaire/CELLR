@@ -157,8 +157,9 @@ begin
   perform test.as_service();
   perform test.rec('the server is told what to remove: the replaced photo, never the one on the profile',
     public.avatar_files_listed(test.uid(6)) = array[q1]);
-  perform test.rec('...and crosses it off once removed', public.account_avatar_done(test.uid(6), array[q1]) = 1
-    and public.avatar_files_listed(test.uid(6)) = '{}'::text[]);
+  -- two statements: avatar_files_listed reads as of the start of the statement that calls it
+  perform test.rec('...and crosses it off once removed', public.account_avatar_done(test.uid(6), array[q1]) = 1);
+  perform test.rec('...after which nothing is listed', public.avatar_files_listed(test.uid(6)) = '{}'::text[]);
   perform test.as_user(6);
   update public.profiles set avatar_path = null where id = test.uid(6);
   perform test.as_service();
