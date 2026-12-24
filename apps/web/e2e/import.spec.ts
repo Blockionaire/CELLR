@@ -68,7 +68,7 @@ const BACKUP = {
   ],
   notities: [
     { flesId: "a", datum: "2026-03-01", score: 4.5, tekst: "Prachtig", geur: "cassis" },
-    { flesId: "gone", datum: "2025-12-24", score: 4, tekst: "" },
+    { flesId: "gone", datum: "2025-12-24", score: 4.2, tekst: "" },
     { flesId: "nobody", datum: "2025-01-01", score: 3, tekst: "?" },
   ],
   wenslijst: [
@@ -216,7 +216,7 @@ test.describe("bringing a cellar over from Wijnkelder", () => {
       [householdId],
     );
     expect(tastings).toEqual([
-      { score: 8, note: null, tasted: "2025-12-24", bottle: true },
+      { score: 8.4, note: null, tasted: "2025-12-24", bottle: true },
       { score: 9, note: "Prachtig\nNose: cassis", tasted: "2026-03-01", bottle: true },
     ]);
 

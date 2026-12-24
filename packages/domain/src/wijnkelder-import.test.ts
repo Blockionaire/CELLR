@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { ScoreSchema, starsOf } from "./tasting";
 import {
   detectScoreScale,
   ImportRequestSchema,
@@ -7,7 +8,7 @@ import {
   planWijnkelderImport,
   slimBackupTooBig,
   slimWijnkelderBackup,
-  toHalfStars,
+  toScore,
   utf8Bytes,
   withoutExtras,
   type WijnkelderBackup,
@@ -62,14 +63,31 @@ describe("scores", () => {
     expect(detectScoreScale([88, 91, 85])).toBe(100);
     expect(detectScoreScale([0, null as never])).toBeNull();
   });
-  it("become half stars (1..10)", () => {
-    expect(toHalfStars(4.5, 5)).toBe(9);
-    expect(toHalfStars(7, 10)).toBe(7);
-    expect(toHalfStars(88, 100)).toBe(9);
-    expect(toHalfStars(0, 10)).toBeNull();
-    expect(toHalfStars(null, 10)).toBeNull();
-    expect(toHalfStars(5, null)).toBeNull();
-    expect(toHalfStars(500, 100)).toBe(10); // never above five stars
+  it("the old app's own five stars, kept out of 100, are the same stars here", () => {
+    const stars = [20, 40, 60, 80, 100];
+    expect(stars.map((s) => detectScoreScale([s]))).toEqual([100, 100, 100, 100, 100]);
+    expect(stars.map((s) => starsOf(toScore(s, 100)!))).toEqual([1, 2, 3, 4, 5]);
+  });
+  it("keep a tenth of a star, on every scale", () => {
+    expect(toScore(84, 100)).toBe(8.4); // 4.2 stars, not 4
+    expect(toScore(8.4, 10)).toBe(8.4);
+    expect(toScore(4.2, 5)).toBe(8.4);
+    expect(toScore(87, 100)).toBe(8.8); // 4.35 stars: up, to 4.4
+    expect(toScore(1, 100)).toBe(1); // never under what a rating here can be
+    // whatever is in a file, the result is a rating that could have been given here
+    for (const scale of [5, 10, 100] as const)
+      for (let n = 1; n <= 200; n += 1) {
+        const score = toScore((scale * n) / 200, scale);
+        expect(ScoreSchema.parse(score), `${n / 2}% of ${scale}`).toBe(score);
+      }
+  });
+  it("become scores of 1 to 10, two to a star", () => {
+    expect(toScore(4.5, 5)).toBe(9);
+    expect(toScore(7, 10)).toBe(7);
+    expect(toScore(0, 10)).toBeNull();
+    expect(toScore(null, 10)).toBeNull();
+    expect(toScore(5, null)).toBeNull();
+    expect(toScore(500, 100)).toBe(10); // never above five stars
   });
 });
 
@@ -257,7 +275,7 @@ describe("planning the move", () => {
     expect(plan.report.scoreScale).toBe(100);
     expect(plan.tastings).toEqual([
       expect.objectContaining({
-        score: 9,
+        score: 8.8,
         bottleKey: null,
         note: null,
         tastedAt: "2024-01-05T12:00:00.000Z",

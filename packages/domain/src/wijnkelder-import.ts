@@ -371,7 +371,7 @@ export interface PlannedTasting {
   year: number | null;
   /** The opened bottle it is about, when it could be told. */
   bottleKey: string | null;
-  /** 1..10 (half stars). */
+  /** 1..10, a tenth of a star in steps of 0.2 (`ScoreSchema`). */
   score: number | null;
   note: string | null;
   tastedAt: string;
@@ -529,6 +529,11 @@ export interface ImportStatus {
 export const IMPORTED_BEFORE =
   "This file was brought over into this cellar before. Look at that first, then choose.";
 
+/**
+ * What the scores in a file were out of. The old app kept them out of 100 and its stars gave only 20, 40, 60, 80 or 100
+ * (`koppelSterren` in its onderdelen.js), so a backup it made is always told right. The other two are for a
+ * file that was changed or made by hand; there it is a guess, which the review shows and the person can change.
+ */
 export function detectScoreScale(scores: readonly number[]): ScoreScale | null {
   const positive = scores.filter((s) => s > 0);
   if (positive.length === 0) return null;
@@ -536,11 +541,14 @@ export function detectScoreScale(scores: readonly number[]): ScoreScale | null {
   return max <= 5 ? 5 : max <= 10 ? 10 : 100;
 }
 
-/** An old score to half stars (1..10), on the scale the old app was used with. */
-export function toHalfStars(score: number | null, scale: ScoreScale | null): number | null {
+/**
+ * An old score as a CELLR score (1..10, stars = score / 2), to a tenth of a star as a rating given here
+ * (`ScoreSchema`): 84 out of 100 is 4.2 stars, 8.4.
+ */
+export function toScore(score: number | null, scale: ScoreScale | null): number | null {
   if (score === null || score <= 0 || scale === null) return null;
-  const stars = scale === 5 ? score * 2 : scale === 10 ? score : score / 10;
-  return Math.min(10, Math.max(1, Math.round(stars)));
+  const tenths = Math.round((score * 50) / scale); // of a star
+  return Math.min(10, Math.max(1, tenths / 5));
 }
 
 interface WineFacts {
@@ -946,7 +954,7 @@ export function planWijnkelderImport(
     }
     const wine = known?.wine ?? wineFor(facts!);
     const year = known ? known.year : facts!.year;
-    const score = toHalfStars(num(n.score), scale);
+    const score = toScore(num(n.score), scale);
     const note = [text(n.tekst), line(words.nose, text(n.geur)), line(words.palate, text(n.smaak))]
       .filter(Boolean)
       .join("\n");
@@ -968,7 +976,7 @@ export function planWijnkelderImport(
     });
   }
   for (const f of backup.flessen) {
-    const score = toHalfStars(num(f.score), scale);
+    const score = toScore(num(f.score), scale);
     const known = typeof f.id === "string" ? idToWine.get(f.id) : undefined;
     if (score === null || !known) continue;
     tastings.push({

@@ -68,7 +68,7 @@ begin
       jsonb_build_object('vintage_id', v2, 'format_ml', 750, 'opened', true, 'opened_at', '2020-05-01T12:00:00Z')),
     'tastings', jsonb_build_array(
       jsonb_build_object('vintage_id', v2, 'bottle', 3, 'score', 9, 'note', 'Prachtig', 'tasted_at', '2020-05-01T12:00:00Z'),
-      jsonb_build_object('vintage_id', v1, 'score', 8, 'tasted_at', '2020-06-01T12:00:00Z')),
+      jsonb_build_object('vintage_id', v1, 'score', 8.4, 'tasted_at', '2020-06-01T12:00:00Z')),
     'favorites', jsonb_build_array(w1),
     'wishes', jsonb_build_array(jsonb_build_object('wine_id', w2, 'year', null, 'note', 'Voor Kerst', 'max_price_cents', 2000),
                                 jsonb_build_object('wine_id', w1, 'year', 2016)),
@@ -142,6 +142,8 @@ begin
   perform test.rec('import once: the opened bottle has its own day and its own note',
     exists (select 1 from public.bottles b join public.tastings t on t.bottle_id = b.id
              where b.status = 'opened' and b.opened_at = '2020-05-01T12:00:00Z' and b.vintage_id = v2 and t.score = 9 and t.note = 'Prachtig'));
+  perform test.rec('import once: a rating keeps its tenth of a star',
+    exists (select 1 from public.tastings t where t.household_id = h1 and t.vintage_id = v1 and t.bottle_id is null and t.score = 8.4));
   perform test.rec('import once: a wish that was there stays as it was, a new one keeps its note and price',
     (select note from public.wishlist_items where household_id = h1 and wine_id = w1 and year = 2016) = 'Stond er al'
     and exists (select 1 from public.wishlist_items where household_id = h1 and wine_id = w2 and year is null and note = 'Voor Kerst' and max_price_cents = 2000));

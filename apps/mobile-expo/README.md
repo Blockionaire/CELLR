@@ -729,8 +729,9 @@ the domain's own parser, on the web's route (`POST /api/v1/import/wijnkelder`).
   the next visit says so. A picker that fails says so; only closing it is silent. **Not proven**: the time and memory
   a large file takes on a real iPhone.
 - **Nothing is written before the confirm.** A dry run on the server gives the review: the counts, what was understood
-  only partly, what is left out, the scale of the old scores, and what never comes over: label photos, classifications
-  and alcohol percentages.
+  only partly, what is left out, the scale of the old scores (the old app's were out of 100, in whole stars; a file
+  changed by hand keeps a tenth of a star), and what never comes over: label photos, classifications and alcohol
+  percentages.
 - **More than bottles.** With migration 0091 the wishlist and the own current values come along; without it the server
   says that they stay behind. A wish that is on the list already and an own value that is there already are never
   replaced. What CELLR has no field for becomes a line in the bottle's note, in the app's language (`language` in the

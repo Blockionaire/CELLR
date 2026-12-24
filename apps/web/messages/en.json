@@ -1600,7 +1600,7 @@
     "scaleQuestion": "What were your old scores out of?",
     "scaleLabel": "Score scale",
     "scaleOption": "Out of {max}",
-    "scaleHint": "We worked it out from your scores. Change it if we got it wrong; everything becomes half stars.",
+    "scaleHint": "We worked it out from your scores. Change it if we got it wrong; everything becomes stars, to a tenth.",
     "warningsTitle": "Worth knowing",
     "skippedTitle": "Left out",
     "notOverTitle": "Stays behind",

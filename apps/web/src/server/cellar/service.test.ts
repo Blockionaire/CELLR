@@ -1226,7 +1226,7 @@ describe("moving house from Wijnkelder", () => {
           historie: [{ type: "gedronken", flesId: "f1", aantal: 1, datum: "2026-03-01" }],
           notities: [
             { flesId: "f1", datum: "2026-03-01", score: 4.5, tekst: "Prachtig" },
-            { flesId: "f1", datum: "2026-04-01", score: 4 },
+            { flesId: "f1", datum: "2026-04-01", score: 4.2 },
           ],
         }),
       }) as never,
@@ -1258,7 +1258,7 @@ describe("moving house from Wijnkelder", () => {
     // Of the two tasting notes, the first belongs to the opened bottle.
     expect(state.tastings.map((t) => [t.bottleId, t.score, t.tastedAt])).toEqual([
       ["b1-2", 9, "2026-03-01T12:00:00.000Z"],
-      [null, 8, "2026-04-01T12:00:00.000Z"],
+      [null, 8.4, "2026-04-01T12:00:00.000Z"], // to a tenth of a star
     ]);
     expect(state.favorites.size).toBe(1);
   });

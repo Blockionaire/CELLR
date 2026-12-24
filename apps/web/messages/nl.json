@@ -1600,7 +1600,7 @@
     "scaleQuestion": "Op hoeveel waren je oude scores?",
     "scaleLabel": "Scoreschaal",
     "scaleOption": "Uit {max}",
-    "scaleHint": "We hebben het uit je scores afgeleid. Pas het aan als we het fout hebben; alles wordt halve sterren.",
+    "scaleHint": "We hebben het uit je scores afgeleid. Pas het aan als we het fout hebben; alles wordt sterren, tot op een tiende.",
     "warningsTitle": "Goed om te weten",
     "skippedTitle": "Weggelaten",
     "notOverTitle": "Blijft achter",

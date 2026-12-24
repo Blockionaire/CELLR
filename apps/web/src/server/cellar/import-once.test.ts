@@ -31,7 +31,7 @@ const backup = (over: Record<string, unknown> = {}) => ({
     { id: "f2", naam: "Wit", producent: "Verzonnen", kleur: "wit", aantal: 1, formaat: "magnum" },
   ],
   historie: [{ type: "gedronken", flesId: "f1", aantal: 1, datum: "2025-03-01" }],
-  notities: [{ flesId: "f1", datum: "2025-03-01", score: 4, tekst: "Lekker" }],
+  notities: [{ flesId: "f1", datum: "2025-03-01", score: 4.2, tekst: "Lekker" }],
   ...over,
 });
 
@@ -200,7 +200,7 @@ describe("bringing a backup over once", () => {
       notes: "Cadeau",
     });
     expect(plan!.bottles[2]).toMatchObject({ format_ml: 1500, currency: null });
-    expect(plan!.tastings).toMatchObject([{ vintage_id: "v:w:Rood:2019", bottle: 3, score: 8 }]);
+    expect(plan!.tastings).toMatchObject([{ vintage_id: "v:w:Rood:2019", bottle: 3, score: 8.4 }]);
     expect(plan!.favorites).toEqual(["w:Rood"]);
   });
 
