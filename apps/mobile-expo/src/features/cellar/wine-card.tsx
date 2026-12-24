@@ -2,6 +2,7 @@ import { formatVintage, placeLine, type CellarItem } from "@cellr/domain";
 import { memo } from "react";
 import { Pressable, View } from "react-native";
 import { useTranslations } from "use-intl";
+import { useStarsNumber } from "../../i18n/stars";
 import { Icon } from "../../ui/icon";
 import { PRESSED, PRESSED_STILL } from "../../ui/motion";
 import { Eyebrow, Text } from "../../ui/text";
@@ -97,6 +98,7 @@ function useWineLabel(item: CellarItem, from: string | null, lies: string): stri
   const tDrink = useTranslations("drink");
   const tCellar = useTranslations("mobile.cellar");
   const tTasting = useTranslations("tasting");
+  const number = useStarsNumber();
   return [
     `${item.wineName} ${formatVintage(item.year)}`,
     item.producer,
@@ -104,7 +106,7 @@ function useWineLabel(item: CellarItem, from: string | null, lies: string): stri
     t("bottlesLabel", { count: item.count }),
     lies,
     item.drink.phase === "unknown" ? null : tDrink(`phase.${item.drink.phase}`),
-    item.rating ? tTasting("rated", { stars: item.rating.average }) : null,
+    item.rating ? tTasting("rated", { stars: number.stars(item.rating.average) }) : null,
     item.favorite ? tCellar("favoriteMark") : null,
   ]
     .filter(Boolean)
@@ -132,6 +134,7 @@ export const WineCard = memo(function WineCard({
   const lies = usePlaces(item);
   const from = item.region ?? placeLine(null, item.countryCode, locale);
   const label = useWineLabel(item, from, lies);
+  const number = useStarsNumber();
   const year = formatVintage(item.year);
   const height = pictureHeight;
   return (
@@ -165,7 +168,7 @@ export const WineCard = memo(function WineCard({
               <View style={[styles.badge, styles.rating]}>
                 <Icon color="accentFg" name="star.fill" size={12} />
                 <Text variant="caption" weight="medium">
-                  {item.rating.average}
+                  {number.stars(item.rating.average)}
                 </Text>
               </View>
             ) : null}
@@ -217,6 +220,7 @@ export const WineRow = memo(function WineRow({
   const lies = usePlaces(item);
   const from = placeLine(item.region, item.countryCode, locale);
   const label = useWineLabel(item, from, lies);
+  const number = useStarsNumber();
   const year = formatVintage(item.year);
   return (
     <View style={styles.rowLine}>
@@ -247,7 +251,7 @@ export const WineRow = memo(function WineRow({
             </Text>
             {item.rating ? (
               <Text style={styles.rowRating} tone="ink2" variant="small">
-                ★ {item.rating.average}
+                ★ {number.stars(item.rating.average)}
               </Text>
             ) : null}
           </View>

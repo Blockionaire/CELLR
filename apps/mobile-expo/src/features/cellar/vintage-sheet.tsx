@@ -74,6 +74,7 @@ export function VintageSheet({
   return (
     <Sheet
       footer={<Button busy={busy} label={t("save")} onPress={() => void submit()} />}
+      locked={busy}
       onClose={close}
       open
       subtitle={`${detail.wine.name} ${formatVintage(detail.year)}`}

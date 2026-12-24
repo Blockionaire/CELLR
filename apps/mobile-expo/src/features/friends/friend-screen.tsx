@@ -42,6 +42,7 @@ import {
 import { PersonAvatar, Quiet, WineRow, Words } from "./parts";
 import { SafetyButton, SafetySheet, type SafetyAbout } from "./safety-sheet";
 import { Taste } from "./taste";
+import { starsNumber } from "../../i18n/stars";
 
 /**
  * A FRIEND'S PAGE (`/friends/:userId`), as the web's (apps/web/src/features/friends/friend-screen.tsx): their taste,
@@ -394,7 +395,11 @@ function RatingCard({
   return (
     <Card>
       <WineRow
-        label={rating.stars === null ? null : t("friends.starsLabel", { stars: rating.stars })}
+        label={
+          rating.stars === null
+            ? null
+            : t("friends.starsLabel", { stars: starsNumber(t, rating.stars) })
+        }
         under={under}
         wine={rating}
       >
