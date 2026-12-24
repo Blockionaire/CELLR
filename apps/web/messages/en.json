@@ -1604,6 +1604,14 @@
     "confirm": "Bring it all over",
     "nothingToBring": "There is nothing to bring over",
     "chooseOther": "Choose another file",
+    "earlier": {
+      "title": "This file came over before",
+      "mine": "You brought it over on {date}: {count, plural, one {# bottle} other {# bottles}}.",
+      "other": "Someone else here brought it over on {date}: {count, plural, one {# bottle} other {# bottles}}.",
+      "twice": "Nothing is replaced: whatever is still here would be here twice.",
+      "accept": "Add everything once more"
+    },
+    "safeAgain": "If the connection drops, press the button again. Nothing comes in twice.",
     "onlyOnce": "Do this once. Doing it again would add everything a second time.",
     "doneTitle": "Your cellar is here",
     "doneBody": "{bottles, plural, one {# bottle} other {# bottles}} now in your cellar, {opened, plural, =0 {none} other {# more}} already opened, with {tastings, plural, =0 {no ratings} one {# rating or note} other {# ratings and notes}}.",

@@ -1604,6 +1604,14 @@
     "confirm": "Haal alles over",
     "nothingToBring": "Er valt niets over te halen",
     "chooseOther": "Kies een ander bestand",
+    "earlier": {
+      "title": "Dit bestand kwam al eerder over",
+      "mine": "Je haalde het over op {date}: {count, plural, one {# fles} other {# flessen}}.",
+      "other": "Iemand anders hier haalde het over op {date}: {count, plural, one {# fles} other {# flessen}}.",
+      "twice": "Er wordt niets vervangen: wat hier nog staat, staat er dan twee keer.",
+      "accept": "Voeg alles nog een keer toe"
+    },
+    "safeAgain": "Valt de verbinding weg, druk dan opnieuw op de knop. Er komt niets dubbel binnen.",
     "onlyOnce": "Doe dit één keer. Nogmaals doen zou alles een tweede keer toevoegen.",
     "doneTitle": "Je kelder staat hier",
     "doneBody": "{bottles, plural, one {# fles} other {# flessen}} nu in je kelder, {opened, plural, =0 {geen} other {# meer}} al geopend, met {tastings, plural, =0 {geen beoordelingen} one {# beoordeling of notitie} other {# beoordelingen en notities}}.",

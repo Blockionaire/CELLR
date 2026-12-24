@@ -42,6 +42,7 @@
   },
   "look": {
     "wait": "Nog niet alles staat er, maar het is misschien nog onderweg. Kijk over een minuut opnieuw.",
+    "running": "Je kelder wordt op dit moment overgehaald. Kijk over een minuut opnieuw.",
     "waitOpened": "De geopende flessen in dit bestand zijn misschien nog onderweg. Kijk over een minuut opnieuw.",
     "almost": "Je flessen staan er. We weten nog niet zeker of alles klaar is, dus kijk over een minuut opnieuw.",
     "unfinished": "Je flessen zijn overgekomen, maar het stopte halverwege: {count, plural, one {# fles die je al had geopend staat} other {# flessen die je al had geopend staan}} in je kelder alsof ze nog vol zijn, en er kunnen beoordelingen ontbreken. Haal het bestand niet opnieuw over. Kijk eerst in je kelder, en laat het ons weten met Feedback geven in Profiel als je hulp nodig hebt.",

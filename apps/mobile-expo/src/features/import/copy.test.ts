@@ -50,26 +50,44 @@ describe("what the import says", () => {
       "stoppedReading",
     ] as const)
       expect(problemText(t, { kind }, locale)).toBeTruthy();
-    for (const kind of ["wait", "waitOpened", "almost", "cannotTell"] as const)
+    for (const kind of ["wait", "running", "waitOpened", "almost", "cannotTell"] as const)
       expect(lookText(t, { kind }, locale)).toBeTruthy();
     for (const state of ["sent", "done"] as const)
       expect(
-        cautionLines(t, { already: 2, of: 5, earlier: { at: 0, state }, places: 1 }, locale),
+        cautionLines(
+          t,
+          { already: 2, of: 5, earlier: { at: 0, state }, known: null, places: 1 },
+          locale,
+        ),
       ).toHaveLength(3);
   });
 
   it("counts what is here already, one and more", () => {
-    expect(cautionLines(en, { already: 1, of: 5, earlier: null, places: 0 }, "en")).toEqual([
-      "1 bottle out of the 5 bottles in this file is already in your cellar.",
-    ]);
-    expect(cautionLines(nl, { already: 5, of: 5, earlier: null, places: 0 }, "nl")).toEqual([
-      "5 flessen van de 5 flessen in dit bestand staan al in je kelder.",
-    ]);
+    expect(
+      cautionLines(en, { already: 1, of: 5, earlier: null, known: null, places: 0 }, "en"),
+    ).toEqual(["1 bottle out of the 5 bottles in this file is already in your cellar."]);
+    expect(
+      cautionLines(nl, { already: 5, of: 5, earlier: null, known: null, places: 0 }, "nl"),
+    ).toEqual(["5 flessen van de 5 flessen in dit bestand staan al in je kelder."]);
     expect(lookText(en, { kind: "partly", got: 3, of: 5 }, "en")).toContain("3 of the 5 bottles");
     expect(lookText(en, { kind: "unfinished", count: 1 }, "en")).toContain(
       "1 bottle you had opened stands",
     );
     expect(problemText(nl, { kind: "onlyPlaces", count: 2 }, "nl")).toContain("2 nieuwe plekken");
+  });
+
+  it("says who brought this file over before, and how much", () => {
+    const counts = { units: 1, wines: 2, bottles: 5, opened: 1, tastings: 1, favorites: 0 };
+    const known = (mine: boolean) => ({
+      ...{ already: 0, of: 5, earlier: null, places: 0 },
+      known: { key: "k", at: "2027-01-10T12:00:00.000Z", mine, counts },
+    });
+    expect(cautionLines(en, known(true), "en")).toEqual([
+      "You brought it over on January 10, 2027: 6 bottles.",
+    ]);
+    expect(cautionLines(nl, known(false), "nl")).toEqual([
+      "Iemand anders hier haalde het over op 10 januari 2027: 6 flessen.",
+    ]);
   });
 
   it("a backup refused for its size says so, also when the answer is not ours", () => {

@@ -12,8 +12,7 @@ import { api } from "@/lib/api";
 export function useImportWijnkelder() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (input: Pick<ImportRequest, "backup" | "dryRun" | "scoreScale">) =>
-      api.post<ImportOutcome>("/import/wijnkelder", input),
+    mutationFn: (input: ImportRequest) => api.post<ImportOutcome>("/import/wijnkelder", input),
     onSuccess: async (outcome) => {
       if (!outcome.committed) return;
       track("import_completed");

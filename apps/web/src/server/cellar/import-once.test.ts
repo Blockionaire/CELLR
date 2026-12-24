@@ -1,0 +1,292 @@
+import { describe, expect, it, vi } from "vitest";
+import { IMPORTED_BEFORE, slimWijnkelderBackup, type EarlierImport } from "@cellr/domain";
+import { backupHash, createImportOnce, type ImportOnce } from "./import-once";
+import { createCellarService } from "./service";
+import type { CellarRepository } from "./types";
+
+const counts = { units: 1, wines: 2, bottles: 3, opened: 1, tastings: 1, favorites: 1 };
+const AT = "2027-01-10T12:00:00.000Z";
+const K1 = "11111111-1111-4111-8111-111111111111";
+const K2 = "22222222-2222-4222-8222-222222222222";
+const imported = (key: string, mine = true): EarlierImport => ({ key, at: AT, mine, counts });
+
+/** An invented backup: three bottles of one wine in a rack, one opened with a note, and one bottle without a spot. */
+const backup = (over: Record<string, unknown> = {}) => ({
+  app: "wijnkelder" as const,
+  flessen: [
+    {
+      ...{ id: "f1", naam: "Rood", producent: "Verzonnen", kleur: "rood", jaargang: 2019 },
+      ...{
+        aantal: 2,
+        aankoopPrijs: 12.5,
+        leverancier: "Winkel",
+        notitie: "Cadeau",
+        favoriet: true,
+      },
+      locatie: { kelder: "Kelder", rek: "1", rij: 1, vak: 1 },
+    },
+    { id: "f2", naam: "Wit", producent: "Verzonnen", kleur: "wit", aantal: 1, formaat: "magnum" },
+  ],
+  historie: [{ type: "gedronken", flesId: "f1", aantal: 1, datum: "2025-03-01" }],
+  notities: [{ flesId: "f1", datum: "2025-03-01", score: 4, tekst: "Lekker" }],
+  ...over,
+});
+
+describe("what the database says of an import", () => {
+  type Answer = { data?: unknown; error?: { code: string; message?: string } | null };
+  const db = (answer: Answer) => {
+    const rpc = vi.fn(async (_name: string, _args: Record<string, unknown>) => ({
+      data: answer.data ?? null,
+      error: answer.error ?? null,
+    }));
+    return {
+      rpc,
+      once: createImportOnce({ rpc } as unknown as Parameters<typeof createImportOnce>[0]),
+    };
+  };
+  const plan = {
+    wines: 0,
+    units: [],
+    bottles: [],
+    tastings: [],
+    favorites: [],
+    wishes: [],
+    values: [],
+  };
+  const claim = { key: K1, hash: "h", seen: null };
+  const row = {
+    key: K1,
+    at: "2027-01-10T13:00:00+01:00",
+    mine: true,
+    counts: { ...counts, wishes: 0 },
+  };
+
+  it.each(["PGRST202", "42883"])(
+    "before the database step (%s) both calls answer null",
+    async (code) => {
+      const { once } = db({ error: { code } });
+      expect(await once.lookup("h1", { key: K1 })).toBeNull();
+      expect(await once.write("h1", claim, plan)).toBeNull();
+    },
+  );
+
+  it("any other failure is a failure, never 'before the step'", async () => {
+    const { once } = db({ error: { code: "57014", message: "canceling statement" } });
+    await expect(once.lookup("h1", { key: K1 })).rejects.toMatchObject({ code: "INTERNAL" });
+    await expect(once.write("h1", claim, plan)).rejects.toMatchObject({ code: "INTERNAL" });
+  });
+
+  it("reads what is known, and what was written", async () => {
+    const known = db({ data: { running: false, key: { ...row, hash: "h" }, file: null } });
+    expect(await known.once.lookup("h1", { key: K1 })).toEqual({
+      running: false,
+      byKey: { hash: "h", import: imported(K1) },
+      byFile: null,
+    });
+    expect(known.rpc).toHaveBeenCalledWith("wijnkelder_import_lookup", {
+      p_household: "h1",
+      p_key: K1,
+      p_file_hash: null,
+    });
+    const { once } = db({ data: { status: "added", import: row } });
+    expect(await once.write("h1", claim, plan)).toEqual({ status: "added", import: imported(K1) });
+  });
+
+  it("an answer that is not shaped as expected is an error, never guessed at", async () => {
+    for (const data of [null, {}, { running: false, key: { ...row } }])
+      await expect(db({ data }).once.lookup("h1", { key: K1 })).rejects.toMatchObject({
+        code: "INTERNAL",
+      });
+    for (const data of [
+      null,
+      { status: "maybe", import: row },
+      { status: "added", import: { ...row, counts: { bottles: 3 } } },
+    ])
+      await expect(db({ data }).once.write("h1", claim, plan)).rejects.toMatchObject({
+        code: "INTERNAL",
+      });
+  });
+});
+
+describe("the hash of a backup", () => {
+  it("is of what is imported: photos, dates of saving and settings do not make it another file", () => {
+    const file = backup();
+    const withMore = {
+      ...file,
+      gemaakt: "2026-12-24",
+      instellingen: { valuta: "EUR" },
+      flessen: file.flessen.map((f) => ({ ...f, foto: "data:image/jpeg;base64,AAAA" })),
+    };
+    expect(backupHash(withMore)).toBe(backupHash(file));
+    expect(backupHash(slimWijnkelderBackup(file))).toBe(backupHash(file)); // what the clients send
+    expect(backupHash(backup({ notities: [] }))).not.toBe(backupHash(file));
+  });
+});
+
+/** The parts of the repository an import touches, and a list of what was asked of it. */
+function cellar(labels: string[] = []) {
+  const asked: string[] = [];
+  const taken = [...labels];
+  const repo = {
+    getActiveHousehold: async () => ({ id: "h1", name: "Home", currency: "EUR", role: "owner" }),
+    findOrCreateProducer: async (_: string, name: string) => (asked.push("producer"), `p:${name}`),
+    findOrCreateWine: async (_: string, __: string, w: { name: string }) => ({ id: `w:${w.name}` }),
+    findOrCreateVintage: async (wine: string, year: number | null) => `v:${wine}:${year}`,
+    listStorage: async () => taken.map((label) => ({ label })),
+    createStorage: async () => (asked.push("createStorage"), { id: "u1" }),
+    insertBottles: async (_: string, rows: unknown[]) => (
+      asked.push("insertBottles"),
+      rows.map((__, i) => `b${i}`)
+    ),
+    markOpened: async () => 1,
+    addFavorites: async () => undefined,
+    insertTastings: async (rows: unknown[]) => rows.length,
+  };
+  return { repo: repo as unknown as CellarRepository, asked, taken };
+}
+
+/** The database's two functions in memory: the claim's rules, and what it was given to write. */
+function memory() {
+  const kept: Array<{ hash: string; import: EarlierImport }> = [];
+  const plans: Array<Parameters<ImportOnce["write"]>[2]> = [];
+  const once: ImportOnce = {
+    lookup: async (_, { key, hash }) => ({
+      running: false,
+      byKey: kept.find((k) => k.import.key === key) ?? null,
+      byFile: kept.findLast((k) => k.hash === hash)?.import ?? null,
+    }),
+    write: async (_, { key, hash }, plan) => {
+      plans.push(plan);
+      kept.push({ hash, import: imported(key) });
+      return { status: "added", import: imported(key) };
+    },
+  };
+  return { once, kept, plans };
+}
+const service = (repo: CellarRepository, once?: ImportOnce) =>
+  createCellarService(repo, { userId: "me", ...(once ? { importOnce: once } : {}) });
+const real = (over: Record<string, unknown> = {}) =>
+  ({ backup: backup(), dryRun: false, ...over }) as never;
+
+describe("bringing a backup over once", () => {
+  it("writes everything in one call, with the ids of its wines and the numbers of its bottles and places", async () => {
+    const { repo, asked } = cellar(["rack 1"]);
+    const { once, plans } = memory();
+    const outcome = await service(repo, once).importWijnkelder(real({ idempotencyKey: K1 }));
+    expect(outcome).toMatchObject({
+      committed: true,
+      written: { ...counts, tastingsSkipped: false },
+      once: { earlier: null, replayed: false },
+    });
+    expect(asked).not.toContain("createStorage");
+    expect(asked).not.toContain("insertBottles");
+    const [plan] = plans;
+    expect(plan!.units).toEqual([{ label: "Rack 1 (2)", kind: "rack", rows: 1, cols: 2 }]);
+    expect(plan!.bottles.map((b) => [b.vintage_id, b.unit, b.loc_col, b.opened])).toEqual([
+      ["v:w:Rood:2019", 0, 1, false],
+      ["v:w:Rood:2019", 0, 2, false],
+      ["v:w:Wit:null", null, null, false],
+      ["v:w:Rood:2019", null, null, true],
+    ]);
+    expect(plan!.bottles[0]).toMatchObject({
+      purchase_price_cents: 1250,
+      currency: "EUR",
+      purchased_from: "Winkel",
+      notes: "Cadeau",
+    });
+    expect(plan!.bottles[2]).toMatchObject({ format_ml: 1500, currency: null });
+    expect(plan!.tastings).toMatchObject([{ vintage_id: "v:w:Rood:2019", bottle: 3, score: 8 }]);
+    expect(plan!.favorites).toEqual(["w:Rood"]);
+  });
+
+  it("the same request again gets the first answer: nothing is looked up or made", async () => {
+    const { repo, asked } = cellar();
+    const { once, plans } = memory();
+    await service(repo, once).importWijnkelder(real({ idempotencyKey: K1 }));
+    asked.length = 0;
+    const again = await service(repo, once).importWijnkelder(real({ idempotencyKey: K1 }));
+    expect(again).toMatchObject({ committed: true, written: counts, once: { replayed: true } });
+    expect(plans).toHaveLength(1);
+    expect(asked).toEqual([]);
+  });
+
+  it("the same file with another key, or without one, is refused until that import was seen", async () => {
+    const { repo, asked } = cellar();
+    const { once, plans } = memory();
+    const s = service(repo, once);
+    await s.importWijnkelder(real({ idempotencyKey: K1 }));
+    asked.length = 0;
+    for (const over of [{ idempotencyKey: K2 }, {}, { idempotencyKey: K2, again: K2 }])
+      await expect(s.importWijnkelder(real(over))).rejects.toMatchObject({
+        code: "CONFLICT",
+        message: IMPORTED_BEFORE,
+      });
+    expect(asked).toEqual([]);
+    const shown = await s.importWijnkelder(real({ dryRun: true }));
+    expect(shown).toMatchObject({ committed: false, once: { earlier: { key: K1 } } });
+    await s.importWijnkelder(real({ idempotencyKey: K2, again: K1 }));
+    expect(plans).toHaveLength(2);
+  });
+
+  it("a key that was used for another file is refused", async () => {
+    const { repo } = cellar();
+    const { once } = memory();
+    const s = service(repo, once);
+    await s.importWijnkelder(real({ idempotencyKey: K1 }));
+    await expect(
+      s.importWijnkelder(real({ idempotencyKey: K1, backup: backup({ notities: [] }) })),
+    ).rejects.toMatchObject({ code: "CONFLICT", message: expect.stringContaining("another file") });
+  });
+
+  it("someone takes the name of a place in the same moment: another name, a few times at most", async () => {
+    const { repo, taken } = cellar();
+    const { once, plans } = memory();
+    const write = vi.fn(once.write);
+    const nameTaken = async () => {
+      taken.push(`Rack 1${taken.length ? ` (${taken.length + 1})` : ""}`);
+      const { DomainError } = await import("@cellr/domain");
+      throw new DomainError("CONFLICT", "That already exists.");
+    };
+    write.mockImplementationOnce(nameTaken);
+    const s = service(repo, { ...once, write });
+    await s.importWijnkelder(real({ idempotencyKey: K1 }));
+    expect(plans[0]!.units[0]!.label).toBe("Rack 1 (2)");
+    write.mockClear();
+    write.mockImplementation(nameTaken);
+    await expect(s.importWijnkelder(real({ idempotencyKey: K2, again: K1 }))).rejects.toMatchObject(
+      { code: "CONFLICT" },
+    );
+    expect(write).toHaveBeenCalledTimes(3);
+  });
+
+  it("says what became of a key", async () => {
+    const { repo } = cellar();
+    const { once } = memory();
+    const s = service(repo, once);
+    expect(await s.importStatus(K1)).toEqual({ state: "unknown", import: null });
+    await s.importWijnkelder(real({ idempotencyKey: K1 }));
+    expect(await s.importStatus(K1)).toEqual({ state: "done", import: imported(K1) });
+    const busy = { ...once, lookup: async () => ({ running: true, byKey: null, byFile: null }) };
+    expect(await service(repo, busy).importStatus(K2)).toEqual({ state: "running", import: null });
+  });
+});
+
+describe("a server whose database does not have the step yet", () => {
+  const none: ImportOnce = { lookup: async () => null, write: async () => null };
+
+  it.each([
+    ["without the functions", none],
+    ["without this part of the server", undefined],
+  ])("imports as before (%s), key or no key, every time", async (_, once) => {
+    const { repo, asked } = cellar();
+    const s = service(repo, once);
+    for (const over of [{}, { idempotencyKey: K1 }, { idempotencyKey: K1 }]) {
+      const outcome = await s.importWijnkelder(real(over));
+      expect(outcome).toMatchObject({ committed: true, written: { bottles: 3, opened: 1 } });
+      expect(outcome).not.toHaveProperty("once");
+    }
+    expect(asked.filter((a) => a === "insertBottles")).toHaveLength(3);
+    expect(await s.importWijnkelder(real({ dryRun: true }))).not.toHaveProperty("once");
+    expect(await s.importStatus(K1)).toEqual({ state: "unavailable", import: null });
+  });
+});

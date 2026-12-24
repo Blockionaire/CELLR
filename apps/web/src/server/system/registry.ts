@@ -351,7 +351,7 @@ const components = [
     status: "implemented",
     summary: "Bottles, wines, places, tastings, Tonight, import",
     responsibility:
-      'The household\'s physical bottles and where they are, wines and vintages, tastings, favourites, the Wijnkelder import and "what shall we drink tonight" (deterministic ranking from the domain rules, never invented by AI). An add that carries a key happens once: a retry with the same key gets the first answer back (bottle_add_lookup, add_bottles_once; the keys are in private.bottle_add_requests, migration 0060, kept 30 days), adds into one place go one after the other (an advisory lock per place inside add_bottles_once), and without those functions bottles are added as before. A batch that is picked up again asks which of its keys already went through (POST /bottles/lookup, server/cellar/add-lookup.ts, bottle_adds_known): a read as the signed-in person, for their own household only.',
+      'The household\'s physical bottles and where they are, wines and vintages, tastings, favourites, the Wijnkelder import and "what shall we drink tonight" (deterministic ranking from the domain rules, never invented by AI). An add that carries a key happens once: a retry with the same key gets the first answer back (bottle_add_lookup, add_bottles_once; the keys are in private.bottle_add_requests, migration 0060, kept 30 days), adds into one place go one after the other (an advisory lock per place inside add_bottles_once), and without those functions bottles are added as before. A Wijnkelder import happens once the same way, in one transaction (import_wijnkelder_once, wijnkelder_import_lookup; private.wijnkelder_imports, migration 0091, not applied yet; without it as before, R-IMP-1). A batch that is picked up again asks which of its keys already went through (POST /bottles/lookup, server/cellar/add-lookup.ts, bottle_adds_known): a read as the signed-in person, for their own household only.',
     inputs: ["Household scope", "Bottle art", "Drink windows and reservations"],
     outputs: ["Inventory, racks, Tonight picks", "Bottle and tasting writes", "Scan confirmations"],
     sources: [W + "server/cellar/"],
@@ -381,9 +381,9 @@ const components = [
       {
         id: "R-IMP-1",
         severity: "medium",
-        title: "The server cannot tell a repeated Wijnkelder import from a first one",
+        title: "A repeated Wijnkelder import is only recognised once migration 0091 is applied",
         detail:
-          "POST /api/v1/import/wijnkelder has no idempotency key and keeps no trace of a backup: every import adds its places and bottles again (server/cellar/import-run.ts). It writes in several requests, takes its own rows back only when an error is caught, and may run 60 s (maxDuration), so one that is cut off can leave a part. Since 1.62.0 the iPhone app lowers the chance, on that phone only: one import per tap, resent only when the server refused the token (401, before the route does anything); the backup compared with GET /cellar before the review and right before the send, with GET /me read before and after so that it is this household's (api/import.ts, features/import/overlap.ts); the files this phone sent remembered per person and household until a sign-out (features/import/marks.ts); and after a lost answer only a look in the cellar and its places, which concludes nothing until 75 s after the phone gave up (features/import/flow.ts). That rests on maxDuration ending the route, which the hosting platform enforces and no test here shows. Not covered: two devices or members at the same moment; a backup with only opened bottles after a sign-out or on another phone, because GET /cellar does not show those; bottles moved, opened or added by someone else during the wait, which the comparison by wine and vintage cannot tell apart; and the web screen, which only says to do it once. What a cut-off import leaves is named, not cleaned up. Closing it needs a key claimed in the database and one transaction, as add_bottles_once has.",
+          "Migration 0091 (written, not applied anywhere yet) makes an import one transaction with a claimed key: sent again it gets its first answer, the same file into the same household is refused until the person was shown the earlier import and chose to add it again, and one that is cut off leaves nothing (server/cellar/import-once.ts, import-run.ts runImportOnce). Without it the server does what it did before (runImport): every import adds its places and bottles again, in several requests, takes its own rows back only when an error is caught, and may run 60 s (maxDuration), so one that is cut off can leave a part. There the iPhone app lowers the chance on that phone only: the backup compared with GET /cellar before the review and right before the send, the files this phone sent remembered until a sign-out (features/import/marks.ts), and after a lost answer a look in the cellar that concludes nothing until 75 s after the phone gave up (features/import/flow.ts). Not covered there: two devices or members at the same moment, opened bottles, and the web screen. With 0091 what is left: a file is known by the hash of its contents, so a backup saved again after a change in the old app is another file; the app still compares it with the bottles in the cellar, the web does not. Imports from before 0091 are not known either.",
       },
     ],
   },
@@ -2084,7 +2084,7 @@ const edges: SystemEdge[] = [
     expo("api/import.ts", '"/import/wijnkelder",'),
     expo(
       "features/import/flow.ts",
-      "outcome = await deps.write(backup, report.scoreScale, () => {",
+      "outcome = await deps.write(",
     ),
     expo("api/catalog.ts", "`/catalog/search?${params.toString()}`"),
     expo("api/catalog.ts", 'api.get<WineSummary[]>("/wines"'),
@@ -2362,17 +2362,25 @@ const edges: SystemEdge[] = [
     web("server/cellar/repository.ts", '.from("bottles")'),
     web("server/cellar/repository.ts", '.rpc("swap_bottles"'),
     web("server/cellar/repository.ts", '.rpc("add_bottles_once"'),
+    web("server/cellar/import-once.ts", '.rpc("import_wijnkelder_once"'),
   ),
   edge(
     "svc-cellar",
     "supabase-postgres",
     "data-write",
-    "add-request keys in a private table: an add happens once per key, one add at a time per place; which keys already went through is a read",
+    "add-request keys in a private table: an add happens once per key, one add at a time per place; which keys already went through is a read. Wijnkelder imports in another one (hash, counts, person, time; nothing of the backup): once per key, all of it in one transaction, one at a time per household (0091; without it as before)",
     web("server/cellar/repository.ts", '.rpc("bottle_add_lookup"'),
     web("server/cellar/repository.ts", '.rpc("add_bottles_once"'),
     web("server/cellar/add-lookup.ts", '.rpc("bottle_adds_known"'),
     ev(M + "20261210000060_scan_sessions.sql", "create table private.bottle_add_requests"),
     ev(M + "20261210000060_scan_sessions.sql", "'cellr.add_bottles_once:' || place::text"),
+    web("server/cellar/import-once.ts", '.rpc("import_wijnkelder_once"'),
+    web("server/cellar/import-once.ts", '.rpc("wijnkelder_import_lookup"'),
+    ev(M + "20270110000091_wijnkelder_import_once.sql", "create table private.wijnkelder_imports"),
+    ev(
+      M + "20270110000091_wijnkelder_import_once.sql",
+      "'cellr.wijnkelder_import:' || p_household::text",
+    ),
   ),
   edge(
     "svc-cellar",
@@ -3508,10 +3516,13 @@ const edges: SystemEdge[] = [
     "github-actions",
     "svc-cellar",
     "verifies",
-    "adding bottles exactly once under real concurrency, on a throwaway database, on every PR",
+    "adding bottles exactly once, and bringing a Wijnkelder backup over exactly once, under real concurrency (also when one dies in the middle), on a throwaway database, on every PR",
     ev(".github/workflows/ci.yml", "bash scripts/db-add-once-concurrency.sh"),
     ev("package.json", '"db:test:add-once": "bash scripts/db-add-once-concurrency.sh"'),
     ev("scripts/db-add-once-concurrency.sh", "add_bottles_once"),
+    ev(".github/workflows/ci.yml", "bash scripts/db-wijnkelder-import-concurrency.sh"),
+    ev("package.json", '"db:test:wijnkelder": "bash scripts/db-wijnkelder-import-concurrency.sh"'),
+    ev("scripts/db-wijnkelder-import-concurrency.sh", "import_wijnkelder_once"),
   ),
   edge(
     "github-actions",
@@ -4111,7 +4122,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.62.0",
+  version: "1.65.0",
   reviewedOn: "2026-12-24",
   repository: "Blockionaire/CELLR",
   components,

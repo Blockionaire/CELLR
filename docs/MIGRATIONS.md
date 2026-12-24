@@ -997,6 +997,62 @@ minutes; then the next one takes it over. Nothing has to be cleaned by hand.
 With `canceling statement due to lock timeout` `households` or `wine_vintages` was busy: 0087's only locks on existing
 tables are on those two, for the foreign keys of the new table. Rerun at a quieter moment.
 
+## 2i. Release 0091 (a Wijnkelder backup comes over once): in either order, the migration first by preference
+
+One pull request (#357) and two steps, each with the owner's go for that step. `20270110000091_wijnkelder_import_once.sql`
+only adds: one private table (`private.wijnkelder_imports`, no client role, not even the service role), three private
+helpers, and two functions for a signed-in person on their own household (`import_wijnkelder_once`, which runs with that
+person's own rights and row-level security, and `wijnkelder_import_lookup`). No existing table, function, policy or right
+changes, so the server that is live before the release keeps working against it unchanged.
+
+What it does: an import is one transaction with a claimed key. The same request again gets the first answer; the same file
+into the same household is refused until the person was shown the earlier import and chose to add it once more; an import
+that is cut off leaves nothing and holds nothing. Kept per import: a SHA-256 of what was imported, eight counts, who and
+when. Nothing of the backup itself. It goes with the household and with the account.
+
+**It does not fail closed.** Without the functions the new server imports as the old one did, and the website and the
+iPhone app say and do what they did (risk R-IMP-1). So a merge before the migration breaks nothing; it only protects
+nobody yet.
+
+**Version order.** `db push` refuses a version older than the newest applied one. 0088, 0089 and 0090 are numbers of open
+work; 0091 needs none of them. Once 0091 is applied, whichever of them is not applied yet must take a version above
+`20270110000091` before it ships. The owner decides which goes first.
+
+**Before you start.** The pull request is approved; a recent production backup is checked (`BACKUP-RECOVERY.md`). On
+each target `pnpm exec supabase migration list --linked` shows `20270106000087` (0087) as the last version applied
+remotely, or one of 0088–0090 when the owner let that go first. **Anything else: stop**, and compare with §5.
+
+**Step 1. Apply 0091, staging first, then production,** from a checkout of the pull request's head, as in §2:
+`migration list`, `db push --linked --dry-run --skip-vault` (exactly `20270110000091_wijnkelder_import_once.sql`),
+`db push --linked --skip-vault`, then `migration list` again and `pnpm db:types:check`. Then, read-only:
+
+```sql
+select p.proname, p.prosecdef as definer,
+       has_function_privilege('authenticated', p.oid, 'execute') as signed_in,
+       has_function_privilege('anon', p.oid, 'execute')          as visitor,
+       has_function_privilege('service_role', p.oid, 'execute')  as server
+from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+where n.nspname = 'public' and p.proname in ('import_wijnkelder_once', 'wijnkelder_import_lookup') order by 1;
+
+select relrowsecurity as rls,
+       has_table_privilege('authenticated', oid, 'select,insert,update,delete') as signed_in,
+       has_table_privilege('anon', oid, 'select,insert,update,delete')          as visitor,
+       has_table_privilege('service_role', oid, 'select,insert,update,delete')  as server
+from pg_class where oid = 'private.wijnkelder_imports'::regclass;
+```
+
+gives `import_wijnkelder_once, f, t, f, f` and `wijnkelder_import_lookup, t, t, f, f`, and then `t, f, f, f`.
+
+**Step 2. Merge the pull request** (Vercel deploys it). Then, with a test household and an invented backup on staging:
+bring it over, and choose the same file again. The review says when it came over and asks for a tick.
+
+**Rolling back: the app only.** The server from before ignores the functions and works against 0091 unchanged (and can add
+twice again), so the migration stays. Removing it is a later forward migration, after no deployment uses it.
+
+**If step 1 aborts.** `db push` applies the file with its history row in one transaction: nothing of 0091 is applied. With
+`canceling statement due to lock timeout` `households` or `auth.users` was busy: 0091's only locks on existing tables are
+on those two, for the foreign keys of the new table, and it waits at most 5 seconds for them. Rerun at a quieter moment.
+
 ## 3. Production inventory (verified read-only, 2026-11-02; re-verified 2026-11-17 and 2026-11-18)
 
 Production (the project listed as protected in `scripts/storage-backup/src/config.ts`) was built up to 0036 by pasting every migration into the

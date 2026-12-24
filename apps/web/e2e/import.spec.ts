@@ -207,6 +207,49 @@ test.describe("bringing a cellar over from Wijnkelder", () => {
     }
   });
 
+  test("the same file again asks first; the same request again adds nothing", async ({
+    page,
+    request,
+  }) => {
+    const { email, householdId } = await arrive(page, "imptwice");
+    const { call, token } = await apiClient(request, email);
+    const bottles = async () =>
+      (await sql("select 1 from public.bottles where household_id = $1", [householdId])).length;
+    const key = "3f0c7f5e-6b1f-4c55-9d43-0d4f0a3e7a11";
+    const real = { backup: BACKUP, dryRun: false, idempotencyKey: key };
+    type Answer = { written: { bottles: number }; once?: { replayed: boolean } };
+
+    const first = (await call<Answer>("post", "/import/wijnkelder", real, 200)).body;
+    expect(first).toMatchObject({ written: { bottles: 6 }, once: { replayed: false } });
+    const again = (await call<Answer>("post", "/import/wijnkelder", real, 200)).body;
+    expect(again).toMatchObject({ written: { bottles: 6 }, once: { replayed: true } });
+    expect(await bottles()).toBe(9);
+    const { body: status } = await call<Record<string, unknown>>(
+      "get",
+      `/import/wijnkelder?key=${key}`,
+      undefined,
+      200,
+    );
+    expect(status).toMatchObject({ state: "done", import: { key, mine: true } });
+    const without = await api(request, token, "post", "/import/wijnkelder", {
+      backup: BACKUP,
+      dryRun: false,
+    });
+    expect(without.status()).toBe(409);
+
+    // On the page: it says when it came over, and nothing goes before the tick.
+    await page.goto("/profile/import");
+    await upload(page, JSON.stringify(BACKUP));
+    await expect(page.getByRole("heading", { name: "This file came over before" })).toBeVisible();
+    await expect(page.getByText(/You brought it over on .+: 9 bottles\./)).toBeVisible();
+    const confirm = page.getByRole("button", { name: "Bring it all over" });
+    await expect(confirm).toBeDisabled();
+    await page.getByRole("checkbox", { name: "Add everything once more" }).check();
+    await confirm.click();
+    await expect(page.getByRole("heading", { name: "Your cellar is here" })).toBeVisible();
+    expect(await bottles()).toBe(18);
+  });
+
   test("it is yours alone: another household sees none of it, and strangers are turned away", async ({
     page,
     browser,

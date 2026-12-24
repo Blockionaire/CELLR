@@ -42,6 +42,7 @@
   },
   "look": {
     "wait": "It isn't all there yet, but it may still be on its way. Look again in a minute.",
+    "running": "Your cellar is coming over right now. Look again in a minute.",
     "waitOpened": "The opened bottles in this file may still be on their way. Look again in a minute.",
     "almost": "Your bottles are there. We're not sure yet that everything is finished, so look again in a minute.",
     "unfinished": "Your bottles came over, but it stopped halfway: {count, plural, one {# bottle you had opened stands} other {# bottles you had opened stand}} in your cellar as if still full, and ratings may be missing. Don't bring the file over again. Look in your cellar first, and tell us with Share feedback in Profile if you need help.",

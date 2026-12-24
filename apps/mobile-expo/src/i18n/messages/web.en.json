@@ -443,6 +443,8 @@
       "notReady": "This part isn't quite ready yet. Please try again later.",
       "notSwitchedOn": "This isn't switched on yet.",
       "onlyOwnerOf": "You are the only owner of a household that still has other people in it. Remove them or delete the household first.",
+      "importedBefore": "This file was brought over into this cellar before. Look at that first, then choose.",
+      "importOtherFile": "This import was started for another file. Choose your file again.",
       "importTooBig": "That is more than we can bring in at once. Try a smaller file.",
       "settingNotYet": "This setting is not available yet.",
       "aiConsentChanged": "The text about the AI has changed. Read it again and choose.",
@@ -785,6 +787,14 @@
     "confirm": "Bring it all over",
     "nothingToBring": "There is nothing to bring over",
     "chooseOther": "Choose another file",
+    "earlier": {
+      "title": "This file came over before",
+      "mine": "You brought it over on {date}: {count, plural, one {# bottle} other {# bottles}}.",
+      "other": "Someone else here brought it over on {date}: {count, plural, one {# bottle} other {# bottles}}.",
+      "twice": "Nothing is replaced: whatever is still here would be here twice.",
+      "accept": "Add everything once more"
+    },
+    "safeAgain": "If the connection drops, press the button again. Nothing comes in twice.",
     "onlyOnce": "Do this once. Doing it again would add everything a second time.",
     "doneTitle": "Your cellar is here",
     "doneBody": "{bottles, plural, one {# bottle} other {# bottles}} now in your cellar, {opened, plural, =0 {none} other {# more}} already opened, with {tastings, plural, =0 {no ratings} one {# rating or note} other {# ratings and notes}}.",

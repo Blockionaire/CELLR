@@ -689,13 +689,18 @@ the domain's own parser, on the web's route (`POST /api/v1/import/wijnkelder`).
 - **Nothing is written before the confirm.** A dry run on the server gives the review: the counts, what was understood
   only partly, what is left out, the scale of the old scores. The app also says what the old app has and CELLR does not
   take: label photos, the wishlist, own drinking dates and values.
-- **Never twice without asking.** The server adds everything again for every import (register: R-IMP-1). So the app sends
+- **Never twice without asking, with migration 0091 on the server** (the dry run's answer says so: `once`). The review
+  has a key that goes with every try of it. The server knows the file again, also when another member or the website
+  brought it over, and refuses it (409) until the person saw that import and ticked it. After a lost answer the app asks
+  what became of the key (`GET /import/wijnkelder?key=`): in, being written, or not in, and then it may be tried again
+  at once: with the same key it never comes in twice. Nothing is kept on the phone.
+- **Without 0091** the server adds everything again for every import (register: R-IMP-1). So the app sends
   once and never resends (only a refused token is renewed and the request sent again, as everywhere); compares the
   backup with `GET /cellar` before the review and again right before the send, with `GET /me` before and after each
   look, so that it is never another household's cellar; and remembers in a Keychain item
   (`cellr.imports.<environment>`: person, household, a fingerprint, when it was sent, until when the server may be busy
   with it, whether an answer came) which files this phone sent. Anything found has to be ticked first.
-- **A lost answer** leads to a step without a second try: "Look in my cellar". It concludes nothing while the
+- **A lost answer, without 0091,** leads to a step without a second try: "Look in my cellar". It concludes nothing while the
   server may still be working on it: until 75 s after the phone gave up (not after it began: a wait for a token, a
   renewal and the upload come first), as the route may run for 60. The server can still take everything back until
   then, so all bottles there is "look again in a minute". After it: all there is done; a part, or opened bottles that

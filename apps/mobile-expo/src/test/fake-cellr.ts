@@ -25,6 +25,8 @@ import {
   type HomeView,
   type HouseholdSummary,
   type ImageRef,
+  IMPORTED_BEFORE,
+  type ImportCounts,
   type ImportRequest,
   type JournalView,
   type Me,
@@ -125,6 +127,15 @@ export interface FakeTasting {
   note: string | null;
 }
 
+/** An import this household keeps (migration 0091). */
+interface FakeImport {
+  key: string;
+  file: string;
+  by: string;
+  at: string;
+  counts: ImportCounts;
+}
+
 export interface FakeHousehold {
   id: string;
   name: string;
@@ -133,6 +144,8 @@ export interface FakeHousehold {
   units: Omit<RackUnit, "bottles" | "used" | "free" | "capacity">[];
   /** idempotencyKey → the request it came with and the first answer. */
   adds: Map<string, { request: string; answer: AddBottlesResult }>;
+  /** The Wijnkelder backups brought over; undefined: a server from before migration 0091. */
+  imports?: FakeImport[];
   /** What the next photo is read as. */
   scan: (imageId: string) => Omit<ScanResult, "image">;
   /** Records of external sources the search finds besides the household's wines. */
@@ -1164,10 +1177,29 @@ export function fakeCellr() {
       return jsonResponse(201, answer);
     }
     if (method === "POST" && path === "/import/wijnkelder") {
-      const { backup, dryRun, scoreScale } = body as ImportRequest;
+      const { backup, dryRun, scoreScale, idempotencyKey, again } = body as ImportRequest;
       const plan = planWijnkelderImport(backup, { scoreScale });
+      const file = JSON.stringify(backup);
+      const tell = ({ file: _, by, ...kept }: FakeImport) => ({ ...kept, mine: by === userId });
+      const before = h.imports?.findLast((i) => i.file === file) ?? null;
+      const once = (replayed: boolean) =>
+        h.imports ? { once: { earlier: before && !replayed ? tell(before) : null, replayed } } : {};
       if (dryRun)
-        return jsonResponse(200, { committed: false, report: plan.report, written: null });
+        return jsonResponse(200, {
+          committed: false,
+          report: plan.report,
+          written: null,
+          ...once(false),
+        });
+      const same = h.imports?.find((i) => i.key === idempotencyKey);
+      if (same)
+        return jsonResponse(200, {
+          committed: true,
+          report: plan.report,
+          written: { ...same.counts, tastingsSkipped: false },
+          ...once(true),
+        });
+      if (before && before.key !== again) return error(409, "CONFLICT", IMPORTED_BEFORE);
       const wineIds = new Map<string, string>();
       for (const wine of plan.wines) {
         const known = h.wines.find((w) => w.producer === wine.producer && w.name === wine.name);
@@ -1195,18 +1227,36 @@ export function fakeCellr() {
           openedAt: bottle.openedAt,
         });
       const { counts } = plan.report;
+      const written = {
+        units: counts.units,
+        wines: counts.wines,
+        bottles: counts.bottlesInCellar,
+        opened: counts.bottlesOpened,
+        tastings: counts.tastings,
+        favorites: counts.favorites,
+      };
+      h.imports?.push({
+        key: idempotencyKey ?? id("import"),
+        file,
+        by: userId,
+        at: "2027-01-10T12:00:00.000Z",
+        counts: written,
+      });
       return jsonResponse(200, {
         committed: true,
         report: plan.report,
-        written: {
-          units: counts.units,
-          wines: counts.wines,
-          bottles: counts.bottlesInCellar,
-          opened: counts.bottlesOpened,
-          tastings: counts.tastings,
-          favorites: counts.favorites,
-          tastingsSkipped: false,
-        },
+        written: { ...written, tastingsSkipped: false },
+        ...once(false),
+      });
+    }
+    if (method === "GET" && path === "/import/wijnkelder") {
+      const kept = h.imports?.find((i) => i.key === query.get("key"));
+      if (!kept)
+        return jsonResponse(200, { state: h.imports ? "unknown" : "unavailable", import: null });
+      const { key, at, counts, by } = kept;
+      return jsonResponse(200, {
+        state: "done",
+        import: { key, at, counts, mine: by === userId },
       });
     }
 
