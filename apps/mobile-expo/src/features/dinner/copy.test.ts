@@ -74,13 +74,20 @@ describe("dinner's words", () => {
     const [pick] = pairDinner([unknown], "steak").picks;
     expect(pick!.level).toBe("could-work");
     expect(pickLabel(en, pick!, "2020", false)).toContain("We only know its colour.");
+    // nothing is claimed about the taste of a wine we do not know
+    expect(whyLines(en, pick!)).toEqual([
+      { text: en("mobile.dinner.reason.colour"), against: false },
+    ]);
     const heavy = wine("c", {
       wineName: "Cabernet Sauvignon",
       region: "Napa Valley",
       countryCode: "US",
     });
     const [other] = pairDinner([heavy], "chicken").picks;
-    expect(whyLines(en, other!).at(-1)).toBe(en("mobile.dinner.caution.tannin-firm"));
+    expect(whyLines(en, other!).at(-1)).toEqual({
+      text: en("mobile.dinner.caution.tannin-firm"),
+      against: true,
+    });
   });
 
   it("say why a wine that suits is not for tonight", () => {

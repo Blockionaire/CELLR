@@ -256,6 +256,25 @@ describe("food and wine", () => {
     expect(match(amarone, "stew").level).toMatch(/great|good/);
   });
 
+  it("claims nothing about the taste of a wine it does not know", () => {
+    for (const w of [unknownRed, wine("red", "Rosso", null, "IT")])
+      for (const id of DISH_IDS) {
+        const match = matchFood(w, dishById(id)!);
+        if (match.level === null) continue;
+        expect(match.reasons.filter((r) => r.code !== "colour")).toEqual([]);
+        expect(match.cautions.filter((c) => c !== "unusual-colour")).toEqual([]);
+      }
+    // that a dessert wine is sweet is in its kind
+    const sweet = matchFood(wine("dessert", "Huiswijn"), dishById("blue-cheese")!);
+    expect(sweet.reasons.map((r) => r.code)).toContain("salty");
+  });
+
+  it("says what holds a wine back that only could work", () => {
+    const champagne = matchFood(wine("sparkling", "Brut", "Champagne", "FR"), dishById("pizza")!);
+    expect(champagne.level).toBe("could-work");
+    expect(champagne.cautions).toEqual(["unusual-colour"]);
+  });
+
   it("vouches for no wine it knows by colour alone, and never calls a country a great match", () => {
     for (const dish of DISH_IDS)
       for (const type of ["red", "white", "rose", "sparkling", "orange"] as const) {

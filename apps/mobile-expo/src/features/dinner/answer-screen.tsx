@@ -275,8 +275,8 @@ function PickCard({
         </View>
         <View style={styles.lines}>
           {whyLines(t, pick).map((why) => (
-            <Line icon="fork.knife" key={why}>
-              {why}
+            <Line icon={why.against ? "minus.circle" : "fork.knife"} key={why.text}>
+              {why.text}
             </Line>
           ))}
           {ripeness ? <Line icon="clock">{ripeness}</Line> : null}

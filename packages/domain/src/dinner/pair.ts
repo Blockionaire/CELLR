@@ -240,7 +240,23 @@ export function matchFood(wine: PairingWine, d: Dish): FoodMatch {
   // Nobody can vouch for a wine of which nothing is recorded.
   else if (level !== null && knowledge === "colour") level = "could-work";
   else if (level === "great" && knowledge === "country") level = "good";
-  return { score, level, reasons: reasons.slice(0, 3), cautions, knowledge };
+  // "Could work" always says what holds it back.
+  if (level === "could-work" && cautions.length === 0 && colour < 0.9)
+    cautions.push("unusual-colour");
+  // Without a grape or a region the four axes are an average of the colour: enough to put a wine in its order, not
+  // to say of this one that it is firm or fresh. Only that a sweet wine is sweet is in its kind.
+  const vouched = (code: DinnerReason["code"] | DinnerCaution) =>
+    knowledge === "known" ||
+    code === "colour" ||
+    code === "unusual-colour" ||
+    (wine.type === "dessert" && ["sweetness", "salty", "too-sweet"].includes(code));
+  return {
+    score,
+    level,
+    reasons: reasons.filter((r) => vouched(r.code)).slice(0, 3),
+    cautions: clash ? cautions : cautions.filter(vouched),
+    knowledge,
+  };
 }
 
 export function ripenessOf(drink: CellarItem["drink"]): DinnerRipeness {

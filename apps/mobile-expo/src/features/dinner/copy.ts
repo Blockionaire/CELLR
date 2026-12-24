@@ -44,14 +44,25 @@ function reasonText(t: Translate, reason: DinnerReason, item: CellarItem): strin
   }
 }
 
+/** One line of why; `against` when it is what holds the wine back. */
+export interface WhyLine {
+  text: string;
+  against: boolean;
+}
+
 /**
  * Why this bottle, and what is against it: the reasons the engine gives, then its strongest objection where the
  * wine is only "could work", or where the objection is all there is to say.
  */
-export function whyLines(t: Translate, pick: DinnerPick): string[] {
-  const reasons = pick.reasons.map((r) => reasonText(t, r, pick.item));
+export function whyLines(t: Translate, pick: DinnerPick): WhyLine[] {
+  const reasons = pick.reasons.map((r) => ({
+    text: reasonText(t, r, pick.item),
+    against: false,
+  }));
   const caution = pick.level === "great" ? undefined : pick.cautions[0];
-  return caution ? [...reasons.slice(0, 2), t(`mobile.dinner.caution.${caution}`)] : reasons;
+  return caution
+    ? [...reasons.slice(0, 2), { text: t(`mobile.dinner.caution.${caution}`), against: true }]
+    : reasons;
 }
 
 /** How ripe it is, in words. A wine without a year has no window to speak of: nothing is said. */
@@ -97,7 +108,7 @@ export function pickLabel(t: Translate, pick: DinnerPick, year: string, first: b
     `${pick.item.wineName} ${year}`,
     pick.item.producer,
     t(`mobile.dinner.level.${pick.level}`),
-    ...whyLines(t, pick),
+    ...whyLines(t, pick).map((why) => why.text),
     ripenessText(t, pick),
     knowledgeText(t, pick),
     placeText(t, pick.item),
