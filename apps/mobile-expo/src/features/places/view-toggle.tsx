@@ -1,8 +1,5 @@
 import { useState } from "react";
-import { Pressable, View } from "react-native";
-import { Text } from "../../ui/text";
-import { makeStyles } from "../../ui/theme";
-import { MIN_TOUCH, radii, space } from "../../ui/tokens";
+import { Segmented } from "../../ui/choice";
 import type { Translate } from "./copy";
 import { useScreenReader } from "./hooks";
 
@@ -18,7 +15,10 @@ export function usePlaceView(): [PlaceView, (view: PlaceView) => void] {
   return [chosen ?? (screenReader ? "list" : "map"), setChosen];
 }
 
-/** Two buttons side by side, as iOS's segmented control: the selected one filled. */
+/**
+ * Map or list, with the same segmented switch as the cellar's Grid/List (ui/choice.tsx): one kind of view switch
+ * in the app, a radio group for VoiceOver.
+ */
 export function ViewToggle({
   value,
   onChange,
@@ -28,44 +28,15 @@ export function ViewToggle({
   onChange: (view: PlaceView) => void;
   t: Translate;
 }) {
-  const styles = useStyles();
   return (
-    <View accessibilityLabel={t("mobile.places.view.label")} style={styles.group}>
-      {(["map", "list"] as const).map((view) => {
-        const selected = value === view;
-        return (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{ selected }}
-            key={view}
-            onPress={() => onChange(view)}
-            style={[styles.option, selected ? styles.selected : null]}
-          >
-            <Text tone={selected ? "onAccent" : "accent"} weight="medium">
-              {t(`mobile.places.view.${view}`)}
-            </Text>
-          </Pressable>
-        );
-      })}
-    </View>
+    <Segmented
+      label={t("mobile.places.view.label")}
+      onChange={onChange}
+      options={[
+        { value: "map", label: t("mobile.places.view.map") },
+        { value: "list", label: t("mobile.places.view.list") },
+      ]}
+      value={value}
+    />
   );
 }
-
-const useStyles = makeStyles(({ colors }) => ({
-  group: {
-    flexDirection: "row",
-    alignSelf: "flex-start",
-    borderRadius: radii.pill,
-    borderWidth: 1,
-    borderColor: colors.accentFg,
-    overflow: "hidden",
-  },
-  option: {
-    minHeight: MIN_TOUCH,
-    minWidth: MIN_TOUCH * 2,
-    paddingHorizontal: space.lg,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  selected: { backgroundColor: colors.accent },
-}));

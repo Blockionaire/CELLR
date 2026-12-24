@@ -270,6 +270,12 @@ function CellarList({ context }: { context: CellarContext }) {
         </Pressable>
       </View>
 
+      {/* Above the list, not in its header: an old list and a failed heart are seen however far it scrolled. */}
+      {cellar.error ? (
+        <View style={styles.above}>
+          <StaleNote message={errorMessage(cellar.error)} stale={tCellar("stale")} />
+        </View>
+      ) : null}
       {favorite.state.status === "failed" && wish ? (
         <View style={styles.above}>
           <Notice
@@ -292,7 +298,7 @@ function CellarList({ context }: { context: CellarContext }) {
         // One list for both views (grid.ts, linesOf): the header and its switch stay as they are when it changes.
         keyExtractor={(line) => line.key}
         // The switch and the chips scroll away with the wines, so that a small phone shows more than one row of
-        // cards; the search field stays above the list and keeps the keyboard.
+        // cards; the search field, a stale note and a failed heart stay above the list.
         ListHeaderComponent={
           <View style={styles.listHeader}>
             <View style={styles.viewRow}>
@@ -355,12 +361,6 @@ function CellarList({ context }: { context: CellarContext }) {
                     />
                   );
                 })}
-              </View>
-            ) : null}
-
-            {cellar.error ? (
-              <View style={styles.stale}>
-                <StaleNote message={errorMessage(cellar.error)} stale={tCellar("stale")} />
               </View>
             ) : null}
           </View>
@@ -509,7 +509,6 @@ const useStyles = makeStyles(({ colors }) => ({
     paddingHorizontal: spacing.gutter,
     paddingTop: space.xs,
   },
-  stale: { paddingHorizontal: spacing.gutter, paddingTop: space.sm },
   viewRow: { paddingHorizontal: spacing.gutter, paddingBottom: space.sm },
   columns: { flexDirection: "row", gap: space.lg },
   above: { paddingHorizontal: spacing.gutter, paddingBottom: space.sm },
