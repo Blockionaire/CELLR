@@ -31,6 +31,7 @@ import { Button } from "../../ui/button";
 import { Icon } from "../../ui/icon";
 import { Loading } from "../../ui/loading";
 import { SavedBanner } from "../../ui/banner";
+import { bannerOf, noted, noteOf, saved as success, type Said } from "../../ui/said";
 import { FLOATING_BAR, FloatingBar, RoundButton } from "../../ui/floating";
 import { Eyebrow, Text } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
@@ -161,7 +162,6 @@ function Wine({
   if (!wine.data) {
     return (
       <View style={styles.screen}>
-        <Stack.Screen options={{ title: "", headerShown: false }} />
         {wine.error ? (
           <View style={[styles.centered, { paddingTop: insets.top + FLOATING_BAR }]}>
             <LoadFailed
@@ -193,6 +193,8 @@ function Wine({
         <RefreshControl
           onRefresh={() => void refresh()}
           refreshing={pulling}
+          // the page has no bar: the spinner comes below the clock and the Dynamic Island
+          progressViewOffset={insets.top}
           tintColor={colors.accentFg}
         />
       }
@@ -255,8 +257,13 @@ function Loaded({
 
   const [sheet, setSheet] = useState<SheetName>(null);
   const [rating, setRating] = useState<BottleView | null>(null);
-  const [said, setSaid] = useState<string | null>(() =>
-    merged !== null ? tMerge("done", { count: merged }) : corrected ? tEdit("saved") : null,
+  // A real save is the banner at the foot; "nothing has changed" and the like stay a Notice in the page (said.ts).
+  const [said, setSaid] = useState<Said | null>(() =>
+    merged !== null
+      ? success(tMerge("done", { count: merged }))
+      : corrected
+        ? success(tEdit("saved"))
+        : null,
   );
   const navigation = useNavigation();
   const mounted = useRef(true);
@@ -282,10 +289,10 @@ function Loaded({
     enabled: context.householdId !== null,
   });
   const extrasOf = (bottleId: string) => extras.data?.items.find((e) => e.bottleId === bottleId);
-  const saved = (message: string) => {
+  const saved = (message: string, kind: Said["kind"] = "saved") => {
     setSheet(null);
     setAbout(null);
-    announce(message, setSaid);
+    setSaid({ text: message, kind });
   };
   const [opened, setOpened] = useState<Opened | null>(null);
   const undo = useWrite<BottleActionResult>();
@@ -315,8 +322,7 @@ function Loaded({
   const toggleFavorite = async (next: boolean) => {
     setWanted(next);
     const outcome = await favorite.run(() => writes.setFavorite(wine.id, next));
-    if (outcome.status === "done")
-      announce(next ? tFavorite("add") : tFavorite("removed"), setSaid);
+    if (outcome.status === "done") setSaid(success(next ? tFavorite("add") : tFavorite("removed")));
   };
 
   const onOpened = (result: Opened) => {
@@ -344,7 +350,7 @@ function Loaded({
     if (done.empties && navigation.isFocused()) {
       AccessibilityInfo.announceForAccessibility(text); // spoken here: the page that would say it is about to go
       leaveEmpty();
-    } else announce(text, setSaid);
+    } else setSaid(done.taken.status === "elsewhere" ? noted(text) : success(text));
   };
   /** More bottles of this wine and vintage: add by hand, with both filled in (features/add/start.ts). */
   const openOnce = useOpenOnce();
@@ -416,7 +422,7 @@ function Loaded({
   return (
     <View style={styles.screen}>
       {/* No bar over the wine: its stage reaches the top, with round buttons floating over it (FloatingBar). */}
-      <Stack.Screen options={{ title: vintage, headerShown: false }} />
+      <Stack.Screen options={{ title: vintage }} />
       <ScrollView
         contentContainerStyle={[styles.content, { paddingTop: insets.top + spacing.gutter }]}
         refreshControl={refreshControl}
@@ -572,6 +578,7 @@ function Loaded({
             tone={undo.state.status === "failed" ? "danger" : "ok"}
           />
         ) : null}
+        <Notice message={noteOf(said)} tone="info" />
 
         <View style={styles.actions}>
           {facts.count > 0 ? (
@@ -759,7 +766,7 @@ function Loaded({
           averageCents={facts.averageCents}
           context={context}
           key={`worth-${detail.vintageId}`}
-          onSaid={(message) => announce(message, setSaid)}
+          onSaid={(message) => setSaid(success(message))}
           title={`${wine.name} ${vintage}`}
           view={insight.data}
           vintageId={detail.vintageId}
@@ -828,7 +835,7 @@ function Loaded({
           accessToken={accessToken}
           context={context}
           detail={detail}
-          onSaid={(message) => announce(message, setSaid)}
+          onSaid={(message) => setSaid(success(message))}
         />
 
         {facts.history.length > 0 ? (
@@ -869,7 +876,7 @@ function Loaded({
             merging.start();
             setSheet("merge");
           }}
-          onSaid={(message) => announce(message, setSaid)}
+          onSaid={(message) => setSaid(success(message))}
         />
       </ScrollView>
       <FloatingBar>
@@ -881,11 +888,7 @@ function Loaded({
           state={{ checked: shownFavorite, busy: favorite.state.status === "pending" }}
         />
       </FloatingBar>
-      <SavedBanner
-        message={said}
-        onGone={() => setSaid(null)}
-        top={insets.top + FLOATING_BAR + space.xs}
-      />
+      <SavedBanner onGone={() => setSaid(null)} said={bannerOf(said)} />
 
       {sheet === "open" ? (
         <OpenSheet
@@ -955,7 +958,7 @@ function Loaded({
           onClose={() => setRating(null)}
           onSaved={(message) => {
             setRating(null);
-            announce(message, setSaid);
+            setSaid(success(message));
           }}
           title={`${wine.name} ${vintage}`}
           writes={writes}
@@ -966,10 +969,6 @@ function Loaded({
 }
 
 /** Shows it on the page until the next one; the notice says it for VoiceOver (ui/states.tsx). */
-function announce(message: string, show: (message: string) => void) {
-  show(message);
-}
-
 /** When to drink it: the phase, the years left, the window as a bar with today on it, and what that means. */
 function DrinkSection({ detail, facts }: { detail: VintageDetail; facts: WineFacts }) {
   const styles = useStyles();

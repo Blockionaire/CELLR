@@ -4,6 +4,7 @@ import {
   linesOf,
   MAX_PICTURE,
   ONE_COLUMN_SCALE,
+  staleNoteAt,
   renderCounts,
   startView,
 } from "./grid";
@@ -52,5 +53,16 @@ describe("the lines one list draws for both views", () => {
     expect(linesOf(wines, "grid", 2).map((l) => l.key)).toEqual(["a|b", "c"]);
     expect(linesOf(wines, "grid", 1).map((l) => l.key)).toEqual(["a", "b", "c"]);
     expect(linesOf([], "grid", 2)).toEqual([]);
+  });
+});
+
+describe("the note that the list may be out of date", () => {
+  it("is pinned above the list, in its header at the largest text sizes, and not there while offline", () => {
+    expect(staleNoteAt(false, false, 1)).toBeNull();
+    expect(staleNoteAt(true, false, 1)).toBe("above");
+    expect(staleNoteAt(true, false, ONE_COLUMN_SCALE)).toBe("header");
+    // the offline line already says it
+    expect(staleNoteAt(true, true, 1)).toBeNull();
+    expect(staleNoteAt(true, true, ONE_COLUMN_SCALE)).toBeNull();
   });
 });

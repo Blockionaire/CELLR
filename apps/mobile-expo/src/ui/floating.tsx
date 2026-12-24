@@ -1,4 +1,5 @@
 import type { SFSymbol } from "expo-symbols";
+import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
 import type { ReactNode } from "react";
 import { Pressable, View, type AccessibilityRole, type AccessibilityState } from "react-native";
@@ -7,7 +8,8 @@ import { useTranslations } from "use-intl";
 import { Icon } from "./icon";
 import { useReducedMotion } from "./motion";
 import { OfflineBanner } from "./offline-banner";
-import { makeStyles } from "./theme";
+import { useOpenOnce } from "./open-once";
+import { makeStyles, useTheme } from "./theme";
 import { MIN_TOUCH, space, spacing } from "./tokens";
 
 /**
@@ -54,33 +56,47 @@ export const FLOATING_BAR = MIN_TOUCH + space.xs * 2;
 
 /**
  * The top of a page without a navigation bar: a round back button on the left, the page's own round buttons on the
- * right, floating over the page; the offline line under them. The page hides the native header
- * (`headerShown: false`) and keeps the back swipe; a page opened without one before it goes back to Home.
+ * right, floating over the page; the offline line under them. Behind the clock and the Dynamic Island the page's own
+ * colour, fading out below them, so text scrolling up never runs through the status bar. The route hides the native
+ * header (`headerShown: false`) and keeps the back swipe; a page opened without one before it goes back to Home, and
+ * a double tap goes back once.
  */
 export function FloatingBar({ children }: { children?: ReactNode }) {
   const styles = useStyles();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const t = useTranslations("common");
+  const { colors } = useTheme();
+  const once = useOpenOnce();
+  const back = () => once(() => (router.canGoBack() ? router.back() : router.replace("/")));
   return (
-    <View pointerEvents="box-none" style={[styles.bar, { top: insets.top }]}>
-      <View pointerEvents="box-none" style={styles.row}>
-        <RoundButton
-          icon="chevron.left"
-          label={t("back")}
-          onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))}
-        />
-        <View pointerEvents="box-none" style={styles.right}>
-          {children}
+    <>
+      <View pointerEvents="none" style={[styles.status, { height: insets.top }]}>
+        <View style={[styles.fill, { backgroundColor: colors.canvas }]} />
+        <LinearGradient colors={[colors.canvas, `${colors.canvas}00`]} style={styles.fade} />
+      </View>
+      <View pointerEvents="box-none" style={[styles.bar, { top: insets.top }]}>
+        <View pointerEvents="box-none" style={styles.row}>
+          <RoundButton icon="chevron.left" label={t("back")} onPress={back} />
+          <View pointerEvents="box-none" style={styles.right}>
+            {children}
+          </View>
+        </View>
+        {/* Read by VoiceOver, but a finger on it drags the page under it. */}
+        <View pointerEvents="none">
+          <OfflineBanner />
         </View>
       </View>
-      <OfflineBanner />
-    </View>
+    </>
   );
 }
 
 const useStyles = makeStyles(({ colors, scheme }) => ({
   bar: { position: "absolute", left: 0, right: 0, gap: space.xs },
+  status: { position: "absolute", top: 0, left: 0, right: 0 },
+  fill: { flex: 1 },
+  // below the status bar, the page's colour fades out over a short distance
+  fade: { position: "absolute", top: "100%", left: 0, right: 0, height: space.md },
   row: {
     flexDirection: "row",
     justifyContent: "space-between",
