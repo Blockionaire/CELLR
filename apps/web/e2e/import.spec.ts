@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { expect, test, type BrowserContextOptions } from "@playwright/test";
 import { api, apiClient, arrive, audit, sessionToken, sql } from "./helpers";
 
@@ -254,7 +255,7 @@ test.describe("bringing a cellar over from Wijnkelder", () => {
     const { call, token } = await apiClient(request, email);
     const bottles = async () =>
       (await sql("select 1 from public.bottles where household_id = $1", [householdId])).length;
-    const key = "3f0c7f5e-6b1f-4c55-9d43-0d4f0a3e7a11";
+    const key = randomUUID();
     const real = { backup: BACKUP, dryRun: false, idempotencyKey: key };
     type Answer = { written: { bottles: number }; once?: { replayed: boolean } };
 

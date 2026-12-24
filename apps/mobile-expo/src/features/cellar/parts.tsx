@@ -67,17 +67,29 @@ export function usePhaseColours(phase: DrinkPhase) {
   return { dot: colors[tone.dot], bg: colors[tone.bg], ink: colors[tone.ink] };
 }
 
-/** "● At its best", as a pill. */
+/**
+ * "● At its best", as the web's tinted pill (`web/features/cellar/drink-chart.tsx` `PhasePill`): on a solid surface
+ * underneath, so the translucent Noir tints never take the colour of what is behind them. "Past its best" is the
+ * web's drink-soon tint with a dot in the danger colour.
+ */
 export function PhasePill({ phase }: { phase: DrinkPhase }) {
   const styles = useStyles();
   const t = useTranslations("drink");
+  const { colors } = useTheme();
   const colour = usePhaseColours(phase);
+  const past = phase === "past";
   return (
-    <View style={[styles.pill, { backgroundColor: colour.bg }]}>
-      <View style={[styles.dot, { backgroundColor: colour.dot }]} />
-      <Text style={{ color: colour.ink }} variant="caption" weight="semibold">
-        {t(`phase.${phase}`)}
-      </Text>
+    <View style={styles.pillUnder}>
+      <View style={[styles.pill, { backgroundColor: past ? colors.fadingBg : colour.bg }]}>
+        <View style={[styles.dot, { backgroundColor: colour.dot }]} />
+        <Text
+          style={{ color: past ? colors.fadingInk : colour.ink }}
+          variant="caption"
+          weight="semibold"
+        >
+          {t(`phase.${phase}`)}
+        </Text>
+      </View>
     </View>
   );
 }
@@ -463,10 +475,10 @@ export function Facts({ rows }: { rows: readonly (readonly [string, string])[] }
 
 const useStyles = makeStyles(({ colors }) => ({
   fill: { flex: 1 },
-  dot: { width: 10, height: 10, borderRadius: 5 },
+  dot: { width: 8, height: 8, borderRadius: 4 },
   group: { gap: space.sm },
+  pillUnder: { alignSelf: "flex-start", borderRadius: radii.pill, backgroundColor: colors.surface },
   pill: {
-    alignSelf: "flex-start",
     flexDirection: "row",
     alignItems: "center",
     gap: space.xs + 2,

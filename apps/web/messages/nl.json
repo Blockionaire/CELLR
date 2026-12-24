@@ -3484,6 +3484,11 @@
       "registrationLabel": "Inschrijvingsnummer",
       "missing": "nog niet ingevuld"
     },
+    "descriptions": {
+      "privacy": "Welke persoonsgegevens CELLR bewaart, waarom, wie ze nog meer krijgt, hoe lang ze blijven en hoe je ze verwijdert.",
+      "terms": "De voorwaarden die gelden als je CELLR gebruikt.",
+      "support": "Hulp bij CELLR: inloggen, je gegevens, de iPhone-app en hoe je ons bereikt."
+    },
     "links": {
       "label": "Privacy, voorwaarden en hulp",
       "privacy": "Privacybeleid",
@@ -3549,7 +3554,8 @@
       "intro": "Deze voorwaarden gelden als je CELLR gebruikt. Door CELLR te gebruiken ga je ermee akkoord.",
       "what": {
         "title": "Wat CELLR is",
-        "body": "CELLR helpt je je wijn bij te houden: wat je hebt, waar het ligt, wanneer je het drinkt en wat je ervan vond, alleen of met je huishouden. CELLR is nog in ontwikkeling en voorlopig alleen op uitnodiging. Functies kunnen veranderen, worden uitgezet of fouten bevatten. CELLR is op dit moment gratis."
+        "body": "CELLR helpt je je wijn bij te houden: wat je hebt, waar het ligt, wanneer je het drinkt en wat je ervan vond, alleen of met je huishouden. CELLR is nog in ontwikkeling en voorlopig alleen op uitnodiging. Functies kunnen veranderen, worden uitgezet of fouten bevatten. CELLR is op dit moment gratis.",
+        "bodyOpen": "CELLR helpt je je wijn bij te houden: wat je hebt, waar het ligt, wanneer je het drinkt en wat je ervan vond, alleen of met je huishouden. Iedereen van 18 jaar of ouder kan een account maken. Functies kunnen veranderen, worden uitgezet of fouten bevatten. CELLR is op dit moment gratis."
       },
       "account": {
         "title": "Je account",
@@ -3589,7 +3595,8 @@
       },
       "signIn": {
         "title": "Inloggen",
-        "body": "CELLR mailt je een code om in te loggen. Geen code gekregen? Kijk in je spammap en wacht een minuut voordat je een nieuwe vraagt.\n\nCELLR is voorlopig alleen op uitnodiging: staat je adres nog niet op de lijst, dan kun je je nog niet aanmelden.\n\nMet een pincode zetten vijf verkeerde pogingen de pincode uit. Log dan in met een code per e-mail en stel in Profiel een nieuwe pincode in als je die wilt."
+        "body": "CELLR mailt je een code om in te loggen. Geen code gekregen? Kijk in je spammap en wacht een minuut voordat je een nieuwe vraagt.\n\nCELLR is voorlopig alleen op uitnodiging: staat je adres nog niet op de lijst, dan kun je je nog niet aanmelden.\n\nMet een pincode zetten vijf verkeerde pogingen de pincode uit. Log dan in met een code per e-mail en stel in Profiel een nieuwe pincode in als je die wilt.",
+        "bodyOpen": "CELLR mailt je een code om in te loggen. Geen code gekregen? Kijk in je spammap en wacht een minuut voordat je een nieuwe vraagt.\n\nNieuw bij CELLR? Log in met je e-mailadres en de code: de eerste keer maak je daarmee je account.\n\nMet een pincode zetten vijf verkeerde pogingen de pincode uit. Log dan in met een code per e-mail en stel in Profiel een nieuwe pincode in als je die wilt."
       },
       "delete": {
         "title": "Je account verwijderen",
@@ -3624,5 +3631,55 @@
     "reported": "Gemeld",
     "failedTitle": "Melding niet verstuurd",
     "failedBody": "De melding is misschien niet aangekomen. Controleer je verbinding en probeer het opnieuw; komt een melding twee keer aan, dan is dat geen probleem."
+  },
+  "welcome": {
+    "metaTitle": "CELLR: houd je wijnkelder bij",
+    "metaDescription": "CELLR houdt je wijn bij: wat je hebt, waar elke fles ligt en wanneer je hem drinkt. Alleen of met je huishouden.",
+    "title": "Elke fles op zijn plek.",
+    "lead": "CELLR houdt je wijn bij: wat je hebt, waar het ligt en wanneer je het drinkt.",
+    "signIn": "Inloggen",
+    "appStore": "Download de iPhone-app",
+    "status": {
+      "invite": "CELLR is nog in ontwikkeling en voorlopig alleen op uitnodiging.",
+      "open": "Nieuw hier? Log in met je e-mailadres: de eerste keer maak je daarmee je account."
+    },
+    "whatTitle": "Wat CELLR doet",
+    "scan": {
+      "title": "Scan het etiket",
+      "body": "Maak een foto van het etiket. AI leest het, nadat je dat hebt toegestaan, en jij controleert wat er is ingevuld. Een wijn met de hand toevoegen kan ook altijd.",
+      "read": "Van het etiket gelezen"
+    },
+    "place": {
+      "title": "Zie waar hij ligt",
+      "body": "Richt je rekken, koelkasten en planken in zoals ze thuis zijn. CELLR laat van elke fles de plek zien.",
+      "rack": "Rek",
+      "fridge": "Wijnkoelkast",
+      "shelf": "Plank"
+    },
+    "drink": {
+      "title": "Weet wanneer je hem drinkt",
+      "body": "Een wijn kan een drinkvenster hebben, zodat je ziet wat nu op dronk is en wat nog even kan wachten.",
+      "young": "Nog jong",
+      "best": "Op zijn best",
+      "past": "Over zijn hoogtepunt"
+    },
+    "taste": {
+      "title": "Onthoud wat je ervan vond",
+      "body": "Geef een wijn sterren en schrijf op wat je proefde. De volgende keer weet je of je hem weer koopt.",
+      "note": "Kers, een beetje rook. Heerlijk bij paddenstoelen."
+    },
+    "share": {
+      "title": "Deel één kelder",
+      "body": "Houd de kelder samen met je huishouden bij. Iedereen ziet dezelfde flessen, op dezelfde plek.",
+      "name": "Onze kelder"
+    },
+    "example": {
+      "title": "Rek bij de keuken",
+      "wine": "Domaine Exemple 2019",
+      "spot": "Rij 2, plek 3"
+    },
+    "aiTitle": "AI, alleen als jij het toestaat",
+    "aiBody": "Om een etiket te lezen, stuurt CELLR de foto naar OpenAI, een AI-dienst. CELLR vraagt het je eerst, en zonder je toestemming wordt er niets verstuurd. Je kunt die altijd intrekken in je profiel.",
+    "adults": "CELLR is voor mensen van 18 jaar en ouder. Geniet van wijn met mate."
   }
 }
