@@ -22,10 +22,11 @@ async function asAdmin(browser: Browser, width = 390, phone = true) {
 }
 
 /**
- * A catalogue wine, a correction from a scan, and a bottle photo waiting for review: all under one fresh name.
- * The correction and the photo belong to the test admin, so the admin's auth user is made first: on a fresh
- * database nothing else has made it yet (signing in does that, and comes after the seed), and the foreign keys
- * from catalog_scan_signals and bottle_photo_submissions to auth.users would refuse the rows.
+ * A catalogue wine, a correction from a scan, a bottle photo waiting for review, and a reported tasting note: all
+ * under one fresh name. The correction, the photo and the reported note belong to the test admin, so the admin's auth
+ * user is made first: on a fresh database nothing else has made it yet (signing in does that, and comes after the
+ * seed), and the foreign keys from catalog_scan_signals, bottle_photo_submissions and content_reports to auth.users
+ * would refuse the rows.
  */
 async function seed() {
   await ensureAdmin();
@@ -64,6 +65,23 @@ async function seed() {
      values ($1, $2, $3, 'red', $4, 900, 1600, now(), 'pending', $5) returning id`,
     [ADMIN_ID, `Domaine Mobile ${m}`, `Cuvée Pouce ${m}`, `${ADMIN_ID}/mobile-${m}.jpg`, w!.id],
   );
+  // its reporter's account is gone; the text holds a word no phone can fit on one line
+  await sql(
+    `insert into private.content_reports (subject_id, kind, ref_id, reason, detail, content)
+     values ($1, 'note', gen_random_uuid(), 'offensive', $2, $3::jsonb)`,
+    [
+      ADMIN_ID,
+      `Reported on a phone ${m}`,
+      JSON.stringify({
+        displayName: `Person ${m}`,
+        handle: "mobile_reported",
+        text: `Not nice. https://example.invalid/${"long".repeat(40)}`,
+        producer: `Domaine Mobile ${m}`,
+        wine: `Cuvée Pouce ${m}`,
+        year: 2019,
+      }),
+    ],
+  );
   return { m, wineId: w!.id, signalId: signal!.id, photoId: photo!.id };
 }
 
@@ -94,6 +112,7 @@ test.describe("the admin portal on a phone", () => {
         "/admin/product",
         "/admin/ai",
         "/admin/feedback",
+        "/admin/reports",
         "/admin/system",
         "/admin/system/health",
       ];
@@ -161,7 +180,7 @@ test.describe("the admin portal on a phone", () => {
 
     // the menu lists every page of the portal, and returns focus to the menu button when closed
     await page.getByTestId("admin-menu-button").tap();
-    await expect(sheet.getByRole("link")).toHaveCount(13);
+    await expect(sheet.getByRole("link")).toHaveCount(14);
     await expect(sheet.getByRole("link", { name: "Corrections" })).toHaveAttribute(
       "aria-current",
       "page",
@@ -184,6 +203,7 @@ test.describe("the admin portal on a phone", () => {
       ["Product analytics", /\/admin\/product$/],
       ["AI & costs", /\/admin\/ai$/],
       ["Beta feedback", /\/admin\/feedback$/],
+      ["Reports", /\/admin\/reports$/],
       ["Architecture", /\/admin\/system$/],
       ["Health", /\/admin\/system\/health$/],
       ["Overview", /\/admin$/],
@@ -510,12 +530,14 @@ test.describe("the admin portal on a phone", () => {
 
   test("the phone pages pass the accessibility checks", async ({ browser }) => {
     test.setTimeout(120_000);
+    await seed();
     const { page, close } = await asAdmin(browser);
     for (const route of [
       "/admin",
       "/admin/wines",
       "/admin/catalog/corrections",
       "/admin/users",
+      "/admin/reports",
       "/admin/system",
       "/admin/system/health",
     ]) {
