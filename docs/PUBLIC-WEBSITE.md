@@ -35,6 +35,9 @@ Server only, in Vercel's **Production** environment, never in the repository. Al
 | `CELLR_PUBLIC_INDEXING` | exactly `on` lets search engines index the four public pages                                     | nothing is indexed                       |
 | `CELLR_APP_STORE_URL`   | the app's page in Apple's App Store (an `apps.apple.com` address); anything else counts as unset | no App Store button                      |
 
+What the pages say about creating an account ("invite-only", or that anyone can) follows `CELLR_SIGNUP_TEXTS`:
+[OPEN-SIGNUP.md](OPEN-SIGNUP.md).
+
 The rule is in `apps/web/src/lib/public-site.ts`. `CELLR_PUBLIC_INDEXING=on` opens nothing by itself. It also needs a
 valid `CELLR_SITE_URL`, a Vercel production deployment and production's own database. So previews, `cellr-staging` and
 every local build stay out of search engines whatever is set there.

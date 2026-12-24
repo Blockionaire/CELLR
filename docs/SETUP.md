@@ -156,6 +156,9 @@ delete from private.allowed_signups where entry = 'tom@example.com';
 are never locked out by changes to the list. Someone not on the list sees: _"CELLR is invite-only for now,
 and this email isn't on the list yet."_ (no email is sent to them).
 
+Do not empty the list to "try it": opening sign-up for everybody has its own runbook, with what to set and check
+first and how to go back: [OPEN-SIGNUP.md](OPEN-SIGNUP.md).
+
 ## 5. Deploy on Vercel
 
 The free **Hobby** plan is meant for personal, non-commercial use, which fits a friends-and-family project.

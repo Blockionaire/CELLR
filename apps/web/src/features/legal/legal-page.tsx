@@ -6,8 +6,9 @@ import { DocumentLanguage } from "@/i18n/document-language";
 import { pageLocale } from "@/i18n/page-locale";
 import { publicPageMetadata } from "@/lib/public-metadata";
 import type { PublicSite } from "@/lib/public-site";
+import type { SignupTexts } from "@/lib/signup-texts";
 import { PageHeader } from "@/ui/page-header";
-import { LEGAL_DOCS, LEGAL_PATHS, LEGAL_TEXT_DATE, parseLegalBody, type LegalDoc } from "./body";
+import { LEGAL_DOCS, LEGAL_PATHS, legalTextDate, parseLegalBody, type LegalDoc } from "./body";
 
 /**
  * Who runs CELLR, as the page (app/) reads it from the server's environment: only the name and the contact e-mail
@@ -64,20 +65,27 @@ export async function LegalPage({
   doc,
   lang,
   who,
+  signup,
 }: {
   doc: LegalDoc;
   lang: string | undefined;
   who: LegalWho;
+  /** What to say about creating an account: a section with a `bodyOpen` shows that one once sign-up is open. */
+  signup: SignupTexts;
 }) {
   const locale = await pageLocale(lang);
   const t = await getTranslations({ locale, namespace: "legal" });
   // the texts are plain strings (no placeholders): read as written
   const raw = (key: string) => t.raw(key as never) as string;
+  const bodyOf = (section: string) => {
+    const open = `${doc}.${section}.bodyOpen`;
+    return raw(signup.say === "open" && t.has(open as never) ? open : `${doc}.${section}.body`);
+  };
   const missing = <span className="italic text-ink-3">{t("common.missing")}</span>;
   const date = new Intl.DateTimeFormat(locale === "nl" ? "nl-NL" : "en-GB", {
     dateStyle: "long",
     timeZone: "UTC",
-  }).format(new Date(LEGAL_TEXT_DATE + "T00:00:00Z"));
+  }).format(new Date(legalTextDate(doc, signup) + "T00:00:00Z"));
 
   return (
     <article lang={locale} className="mx-auto max-w-2xl px-4 pb-24">
@@ -130,7 +138,7 @@ export async function LegalPage({
       {LEGAL_DOCS[doc].map((section) => (
         <section key={section} className="border-t border-hairline py-6 first-of-type:mt-6">
           <h2 className="font-serif text-title text-ink">{raw(`${doc}.${section}.title`)}</h2>
-          <Body text={raw(`${doc}.${section}.body`)} />
+          <Body text={bodyOf(section)} />
         </section>
       ))}
 

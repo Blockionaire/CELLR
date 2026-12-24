@@ -94,6 +94,16 @@ describe("getPublicSite (the public website)", () => {
   });
 });
 
+describe("getSignupTexts (CELLR_SIGNUP_TEXTS)", () => {
+  it("unset: the invite-only texts; open: the open ones", async () => {
+    vi.stubEnv("CELLR_SIGNUP_TEXTS", undefined);
+    const { getSignupTexts } = await load();
+    expect(getSignupTexts()).toEqual({ say: "invite" });
+    vi.stubEnv("CELLR_SIGNUP_TEXTS", "open 2027-01-31");
+    expect(getSignupTexts()).toEqual({ say: "open", since: "2027-01-31" });
+  });
+});
+
 describe("getLegalIdentity (who runs CELLR, for the legal pages)", () => {
   const set = (name?: string, email?: string, registration?: string) => {
     vi.stubEnv("CELLR_LEGAL_NAME", name);

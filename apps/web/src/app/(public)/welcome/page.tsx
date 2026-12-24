@@ -4,7 +4,7 @@ import { WelcomePage } from "@/features/welcome/welcome-page";
 import { isLocale } from "@/i18n/config";
 import { pageLocale } from "@/i18n/page-locale";
 import { publicPageMetadata } from "@/lib/public-metadata";
-import { getPublicSite } from "@/server/env";
+import { getPublicSite, getSignupTexts } from "@/server/env";
 
 type Props = { searchParams: Promise<{ lang?: string }> };
 
@@ -30,6 +30,7 @@ export default async function Page({ searchParams }: Props) {
       locale={await pageLocale(lang)}
       asked={isLocale(lang) ? lang : undefined}
       site={getPublicSite()}
+      signup={getSignupTexts()}
     />
   );
 }

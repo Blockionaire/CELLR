@@ -71,6 +71,8 @@ const components = [
     // who runs CELLR, shown on the public privacy, terms and support pages (features/legal/); while the name or
     // the contact e-mail is missing those pages say they are a draft and are not indexed (the registration
     // number is optional, and left out when unset); no postal address or phone number is shown
+    // CELLR_SIGNUP_TEXTS only chooses what the welcome, terms and support pages say about creating an account; who may
+    // is the database's sign-up list (docs/OPEN-SIGNUP.md)
     // the public website: its own address (canonical links, Open Graph, the sitemap) and the app's page in the App
     // Store (no button until it is set); the switch for search engines is a gate below
     env: [
@@ -80,6 +82,7 @@ const components = [
       "CELLR_LEGAL_REGISTRATION",
       "CELLR_SITE_URL",
       "CELLR_APP_STORE_URL",
+      "CELLR_SIGNUP_TEXTS",
     ],
     // a plain link on the ratings page (the X-Wines paper's DOI); nothing is fetched from it
     hosts: ["doi.org"],
@@ -521,6 +524,22 @@ const components = [
     ],
     outputs: ["Session cookies", "Native session in the body (PIN)", "Ended native session"],
     risks: [
+      {
+        id: "R-AUTH-1",
+        severity: "medium",
+        title:
+          "Open sign-up: anyone can have sign-in codes sent, at Supabase Auth directly or through CELLR",
+        detail:
+          "Applies from the day the sign-up list is emptied; until then an unknown address is refused before an e-mail is sent. Supabase Auth can be called directly with the public key (the native app does), past any firewall rule or count on CELLR's own routes: a script can then use up the project's e-mails of the hour, so that nobody can sign in with a code, and send mail to strangers. Only Supabase's own limits hold there, and CAPTCHA, which is advised before or on the day and is not built (web, native app, PIN step-up codes). On CELLR's own routes, POST /api/v1/auth/otp/request and /otp/verify count nothing themselves, unlike the PIN (migration 0083). Supabase Auth limits codes per address (minimum interval), per caller address and per project (e-mails an hour), but a browser's request reaches it from the web server's address, so the per-caller limit is shared by everybody who signs in on the web, and one script can use it, or the hour's e-mails, up. The native app calls Supabase Auth itself and has the caller's own address. The settings that day, CAPTCHA with its size, and the fix for the own routes (a per-source budget in the database, or forwarding the caller's address): docs/OPEN-SIGNUP.md.",
+      },
+      {
+        id: "R-AUTH-2",
+        severity: "medium",
+        title:
+          "Open sign-up: accounts that never finish are kept, and one person can use up the AI budget",
+        detail:
+          "Asking for a code creates the auth user and its profile before the code is typed (shouldCreateUser), and no job removes one that was never confirmed. AI is limited per person per hour in calls and for everybody together in money per day and month; there is no money limit per person, so a few accounts can spend the day's budget, after which everybody gets the no-AI path until the next UTC day. Both, with their size: docs/OPEN-SIGNUP.md.",
+      },
       {
         id: "R-NAT-9",
         severity: "low",
@@ -1950,7 +1969,7 @@ const components = [
         severity: "low",
         title: "Anyone can learn whether an address is on the guest list",
         detail:
-          "POST /api/v1/auth/otp/request answers SIGNUP_CLOSED for an address that is neither on the list nor registered, before Supabase Auth is called, so no budget applies: CELLR has no rate limit for anonymous callers, and a caller outside a browser sets the Origin header the origin check wants. Once the publishable key is distributed (contract §1.1), Supabase Auth itself answers a refused address's code request with a server error, within its own per-IP limits; the native client turns that answer into 'not on the list yet' (contract S5). The owner accepted that this message reveals list membership. A dedicated, silent pre-check route was specified, not built: it would need a budget for anonymous callers first.",
+          "POST /api/v1/auth/otp/request answers SIGNUP_CLOSED for an address that is neither on the list nor registered, before Supabase Auth is called, so no budget applies: CELLR has no rate limit for anonymous callers, and a caller outside a browser sets the Origin header the origin check wants. Once the publishable key is distributed (contract §1.1), Supabase Auth itself answers a refused address's code request with a server error, within its own per-IP limits; the native client turns that answer into 'not on the list yet' (contract S5). The owner accepted that this message reveals list membership. A dedicated, silent pre-check route was specified, not built: it would need a budget for anonymous callers first. The list stops telling anything once it is empty (open sign-up).",
       },
       {
         id: "R-NAT-3",
@@ -4110,7 +4129,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.63.0",
+  version: "1.64.0",
   reviewedOn: "2026-12-24",
   repository: "Blockionaire/CELLR",
   components,

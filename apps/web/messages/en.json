@@ -3531,7 +3531,8 @@
       "intro": "These terms apply when you use CELLR. By using CELLR you agree to them.",
       "what": {
         "title": "What CELLR is",
-        "body": "CELLR helps you keep track of your wine: what you have, where it is, when to drink it and what you thought of it, alone or with your household. CELLR is still being built and is invite-only for now. Features can change, be switched off or contain mistakes. CELLR is free to use at the moment."
+        "body": "CELLR helps you keep track of your wine: what you have, where it is, when to drink it and what you thought of it, alone or with your household. CELLR is still being built and is invite-only for now. Features can change, be switched off or contain mistakes. CELLR is free to use at the moment.",
+        "bodyOpen": "CELLR helps you keep track of your wine: what you have, where it is, when to drink it and what you thought of it, alone or with your household. Anyone aged 18 or older can create an account. Features can change, be switched off or contain mistakes. CELLR is free to use at the moment."
       },
       "account": {
         "title": "Your account",
@@ -3571,7 +3572,8 @@
       },
       "signIn": {
         "title": "Signing in",
-        "body": "CELLR e-mails you a code to sign in. No code? Check your spam folder and wait a minute before you ask for a new one.\n\nCELLR is invite-only for now: if your address is not on the list yet, you cannot sign up.\n\nWith a PIN, five wrong tries switch the PIN off. Then sign in with an e-mail code, and set a new PIN in Profile if you want one."
+        "body": "CELLR e-mails you a code to sign in. No code? Check your spam folder and wait a minute before you ask for a new one.\n\nCELLR is invite-only for now: if your address is not on the list yet, you cannot sign up.\n\nWith a PIN, five wrong tries switch the PIN off. Then sign in with an e-mail code, and set a new PIN in Profile if you want one.",
+        "bodyOpen": "CELLR e-mails you a code to sign in. No code? Check your spam folder and wait a minute before you ask for a new one.\n\nNew to CELLR? Sign in with your e-mail address and the code: the first time, this creates your account.\n\nWith a PIN, five wrong tries switch the PIN off. Then sign in with an e-mail code, and set a new PIN in Profile if you want one."
       },
       "delete": {
         "title": "Deleting your account",
@@ -3614,7 +3616,10 @@
     "lead": "CELLR keeps track of your wine: what you have, where it lies and when to drink it.",
     "signIn": "Sign in",
     "appStore": "Get the iPhone app",
-    "status": "CELLR is still being built and is invite-only for now.",
+    "status": {
+      "invite": "CELLR is still being built and is invite-only for now.",
+      "open": "New here? Sign in with your e-mail address: the first time, this creates your account."
+    },
     "whatTitle": "What CELLR does",
     "scan": {
       "title": "Scan the label",

@@ -21,6 +21,7 @@ import { demoOriginsIn } from "@/lib/demo-origins";
 import { getPublicEnv, type PublicEnv } from "@/lib/public-env";
 import { environmentLabelIn } from "@/lib/database-isolation";
 import { publicSiteIn, type PublicSite } from "@/lib/public-site";
+import { signupTextsIn, type SignupTexts } from "@/lib/signup-texts";
 import { APPROVED_STAGING_DATABASE_HOSTS } from "@/lib/staging-databases";
 import { logWarn } from "./log";
 
@@ -373,4 +374,12 @@ export function getLegalIdentity(): LegalIdentity {
  */
 export function getPublicSite(): PublicSite {
   return publicSiteIn(process.env);
+}
+
+/**
+ * What the public pages say about creating an account (CELLR_SIGNUP_TEXTS: "open" and the day, or the invite-only texts). Texts
+ * only: access is the database's sign-up list, and nothing here opens or closes it (docs/OPEN-SIGNUP.md).
+ */
+export function getSignupTexts(): SignupTexts {
+  return signupTextsIn(process.env);
 }

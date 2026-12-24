@@ -3531,7 +3531,8 @@
       "intro": "Deze voorwaarden gelden als je CELLR gebruikt. Door CELLR te gebruiken ga je ermee akkoord.",
       "what": {
         "title": "Wat CELLR is",
-        "body": "CELLR helpt je je wijn bij te houden: wat je hebt, waar het ligt, wanneer je het drinkt en wat je ervan vond, alleen of met je huishouden. CELLR is nog in ontwikkeling en voorlopig alleen op uitnodiging. Functies kunnen veranderen, worden uitgezet of fouten bevatten. CELLR is op dit moment gratis."
+        "body": "CELLR helpt je je wijn bij te houden: wat je hebt, waar het ligt, wanneer je het drinkt en wat je ervan vond, alleen of met je huishouden. CELLR is nog in ontwikkeling en voorlopig alleen op uitnodiging. Functies kunnen veranderen, worden uitgezet of fouten bevatten. CELLR is op dit moment gratis.",
+        "bodyOpen": "CELLR helpt je je wijn bij te houden: wat je hebt, waar het ligt, wanneer je het drinkt en wat je ervan vond, alleen of met je huishouden. Iedereen van 18 jaar of ouder kan een account maken. Functies kunnen veranderen, worden uitgezet of fouten bevatten. CELLR is op dit moment gratis."
       },
       "account": {
         "title": "Je account",
@@ -3571,7 +3572,8 @@
       },
       "signIn": {
         "title": "Inloggen",
-        "body": "CELLR mailt je een code om in te loggen. Geen code gekregen? Kijk in je spammap en wacht een minuut voordat je een nieuwe vraagt.\n\nCELLR is voorlopig alleen op uitnodiging: staat je adres nog niet op de lijst, dan kun je je nog niet aanmelden.\n\nMet een pincode zetten vijf verkeerde pogingen de pincode uit. Log dan in met een code per e-mail en stel in Profiel een nieuwe pincode in als je die wilt."
+        "body": "CELLR mailt je een code om in te loggen. Geen code gekregen? Kijk in je spammap en wacht een minuut voordat je een nieuwe vraagt.\n\nCELLR is voorlopig alleen op uitnodiging: staat je adres nog niet op de lijst, dan kun je je nog niet aanmelden.\n\nMet een pincode zetten vijf verkeerde pogingen de pincode uit. Log dan in met een code per e-mail en stel in Profiel een nieuwe pincode in als je die wilt.",
+        "bodyOpen": "CELLR mailt je een code om in te loggen. Geen code gekregen? Kijk in je spammap en wacht een minuut voordat je een nieuwe vraagt.\n\nNieuw bij CELLR? Log in met je e-mailadres en de code: de eerste keer maak je daarmee je account.\n\nMet een pincode zetten vijf verkeerde pogingen de pincode uit. Log dan in met een code per e-mail en stel in Profiel een nieuwe pincode in als je die wilt."
       },
       "delete": {
         "title": "Je account verwijderen",
@@ -3614,7 +3616,10 @@
     "lead": "CELLR houdt je wijn bij: wat je hebt, waar het ligt en wanneer je het drinkt.",
     "signIn": "Inloggen",
     "appStore": "Download de iPhone-app",
-    "status": "CELLR is nog in ontwikkeling en voorlopig alleen op uitnodiging.",
+    "status": {
+      "invite": "CELLR is nog in ontwikkeling en voorlopig alleen op uitnodiging.",
+      "open": "Nieuw hier? Log in met je e-mailadres: de eerste keer maak je daarmee je account."
+    },
     "whatTitle": "Wat CELLR doet",
     "scan": {
       "title": "Scan het etiket",
