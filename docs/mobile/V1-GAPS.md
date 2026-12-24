@@ -40,7 +40,7 @@ because code comments point to them.
 | **Scan one label**: read, review, count, price, date, place (`app/features/add`)               | done  | Open: searching one's own wines when the suggestions are wrong (5), saving to the wishlist instead (10), a back label during the scan (on the wine's page it works)                                                     | no            |
 | **Bulk Scan** (`app/scan/batch.ts`)                                                            | done  | Every photo is confirmed and every bottle gets its own place (#350). Open: an unfinished batch is gone when the app closes, and the screen says so; the web keeps it for days (17)                                      | no            |
 | **Add by hand**, from the catalogue or a new wine                                              | done  | Open: making a new place halfway. With no places yet the scanner has a button for it; adding by hand only says so                                                                                                       | no            |
-| **Places**: list, map, new, change, delete, move, bottles without a place                      | done  | Changing a place's kind and size (14, #340); the web's look of the rack (#341). dragging a bottle to another spot, and swapping two (7, #363). Open: adding a bottle on a free spot that is tapped                      | no            |
+| **Places**: list, map, new, change, delete, move, bottles without a place                      | done  | Changing a place's kind and size (14, #340); the web's look of the rack (#341); dragging a bottle to another spot, and swapping two (7, #363). Open: adding a bottle on a free spot that is tapped                      | no            |
 | **Wishlist, my ratings, taste profile, Insights**                                              | done  | #313                                                                                                                                                                                                                    | —             |
 | **Profile**: name, photo, language, PIN, AI consent, feedback, download my data                | done  | The photo: #312                                                                                                                                                                                                         | —             |
 | **Household**: name, currency, members, invite, leave, delete, switch, join                    | done  | Name and currency: #325                                                                                                                                                                                                 | —             |
@@ -68,13 +68,15 @@ Whether a reviewer asks for more in a household app is a judgement, not somethin
 
 Everything else is a **no** above and can follow version 1: search one's own wines from a scan (5, M), move from the
 wine's page (6, S), several bottles at once (8, M), "Where is it?" (9, S), scan to wishlist and shortcuts from the cellar
-(10, S), profiles after an add or a batch (16, M), a batch that survives closing the app (17, L). Wishes that are not web gaps: a rating shown as a bottle that fills, built in #366 (open), and
-short introduction screens in the app, not built.
+(10, S), profiles after an add or a batch (16, M), a batch that survives closing the app (17, L).
+
+Wishes that are not web gaps: a rating shown as a bottle that fills, built in #366 (open), and short introduction
+screens in the app, not built.
 
 Done since the first version of this list: 1 (take a bottle out, #312 and #326), 2 (several bottles from one scan, #322),
-3 (rename the household and its currency, #325), 4 (correct a vintage, #312), 7 (swap two bottles, #363), 11 (profile photo, #312), 13 (send the code
-again), 14 (a place's kind and size), 15 (add more from the wine's page), 18 (the privacy policy and support page speak
-of the iPhone app) and 19 (version `1.0.0`), the last five in #340.
+3 (rename the household and its currency, #325), 4 (correct a vintage, #312), 7 (swap two bottles, #363),
+11 (profile photo, #312), 13 (send the code again), 14 (a place's kind and size), 15 (add more from the wine's page), 18
+(the privacy policy and support page speak of the iPhone app) and 19 (version `1.0.0`), the last five in #340.
 
 **Migrations 0085, 0086 and 0087** (deleting an account completely, reports and blocking, one payment per question to the
 AI) are applied on staging and production since 2026-12-24.
