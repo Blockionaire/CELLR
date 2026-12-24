@@ -25,6 +25,7 @@
     "free": "({count} free)",
     "full": "(full)",
     "hint": "Puts the bottle here",
+    "choose": "Which place",
     "notPlaced": "Not placed yet"
   },
   "place": {
