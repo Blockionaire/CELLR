@@ -36,7 +36,7 @@ All of this can be done, and checked, while CELLR is still invite-only.
       Supabase Auth itself (gap 1): with it on, Supabase sends no code without a solved check, whoever asks. Supabase
       Auth supports [Cloudflare Turnstile and hCaptcha](https://supabase.com/docs/guides/auth/auth-captcha), and both
       have a free variant ([Turnstile's](https://developers.cloudflare.com/turnstile/plans/)). It is **not built**: size
-      **M**, about three to five days with testing (gap 1 says what). The iPhone app has to know it **before** it is
+      **M**, about three to five days with testing. Section 6 compares the two and gives the advice. The iPhone app has to know it **before** it is
       switched on: a version without it can then no longer ask for a code. So it belongs in the version that goes to
       the App Store first. Opening without it is possible; it means accepting gap 1.
 - [ ] **Supabase → Authentication → Rate Limits.** _Emails per hour_ is the one limit that holds whoever asks, so it is
@@ -176,13 +176,7 @@ web. Size: S is up to a day, M a few days.
      address (section 2). What stops a script: **CAPTCHA**.
 
    While CELLR is invite-only, an address that is not on the list gets no e-mail either way.
-   - **CAPTCHA, M** (advised, before or on the day). To build: the check on the web's sign-in form, passed on by
-     `/api/v1/auth/otp/request`, with its host in the Content-Security-Policy; the same in the app, which needs a page in
-     a web view ([Turnstile has no native version](https://developers.cloudflare.com/turnstile/get-started/mobile-implementation/))
-     and so a new native part; the code that confirms setting a PIN, which the server asks for on both; the privacy policy
-     and `docs/TOOLS.md`, because it is a new service; test keys for the end-to-end tests. To prove on staging first:
-     that signing in with a PIN and staying signed in need no check. It stops scripts, not a patient person: the
-     limits stay.
+   - **CAPTCHA, M** (advised, before or on the day): section 6. It stops scripts, not a patient person: the limits stay.
 
 2. **Accounts that never finish stay for ever** (R-AUTH-2), **S**. Asking for a code makes the account before the code is
    typed, also for an address somebody else typed in. `/admin` counts them ("Unfinished accounts"); nothing removes them.
@@ -200,3 +194,73 @@ web. Size: S is up to a day, M a few days.
    (the AI budget, the e-mails per hour) still hold. CAPTCHA makes it more work; nothing prevents it.
 6. **Nobody is told when the page is not open.** The warnings are on `/admin` only. A message by e-mail or push is **S to M**,
    and asks which channel the owner wants.
+
+## 6. The robot check (CAPTCHA): comparison and advice
+
+Read on 2026-12-24 from the services' own pages. A proposal: there is no account and no code, and the owner decides.
+
+**Advice: Cloudflare Turnstile, free plan, in "managed" mode, and built into the first version in the App Store.** Supabase
+Auth supports [two services](https://supabase.com/docs/guides/auth/auth-captcha), so the choice is between these:
+
+|                     | Cloudflare Turnstile                                                                                                                        | hCaptcha                                                                                            |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| Free plan           | [Unlimited checks](https://developers.cloudflare.com/turnstile/plans/), 20 widgets, 10 host names each                                      | [10,000 requests a month](https://www.hcaptcha.com/terms) (§7); above that they may end the service |
+| Next plan up        | Enterprise, price on request                                                                                                                | [Pro, $139 a month, or $99 paid yearly](https://www.hcaptcha.com/pricing)                           |
+| What a person sees  | Usually nothing to do; sometimes [a box to tick, never a picture puzzle](https://developers.cloudflare.com/turnstile/concepts/widget/)      | On the free plan a [traditional puzzle](https://www.hcaptcha.com/pricing); rarely one only from Pro |
+| Role under the GDPR | [Processor](https://www.cloudflare.com/turnstile-privacy-policy/) for the check, but a controller of its own for improving the detection    | [Processor](https://docs.hcaptcha.com/faq)                                                          |
+| Data to the US      | US company; [EU-US framework, standard clauses, and a processing agreement in its normal terms](https://www.cloudflare.com/trust-hub/gdpr/) | US company; [the same framework and clauses](https://www.hcaptcha.com/gdpr)                         |
+| iPhone              | A page of ours in a [web view](https://developers.cloudflare.com/turnstile/get-started/mobile-implementation/)                              | A [ready-made part](https://github.com/hCaptcha/react-native-hcaptcha), a web view inside           |
+
+On paper hCaptcha's privacy role is a little simpler. Turnstile still fits better: no puzzle, and no monthly number that a
+script can use up, after which nobody could sign in. Neither company is European; Supabase offers no other.
+
+**What a person sees.** Under the e-mail field a small line, "Checking that you are not a robot", mostly for a moment. Now and
+then a box to tick. If the check cannot load: "The check did not load. Try again, or sign in with your PIN." It is asked
+only when a code is sent. Typing the code, the PIN and staying signed in ask nothing: in
+[Supabase's code](https://github.com/supabase/auth/blob/master/internal/api/api.go) `/verify` and the renewal of a session
+have no check.
+
+**What the iPhone app needs.** `react-native-webview`, and a small page on our own website that holds the check and hands its
+answer (valid for five minutes, once) to the app. [Expo Go contains that part](https://docs.expo.dev/versions/v58.0.0/sdk/webview/),
+so it can be tried there. A real build has it only when it was made with it: a version without it cannot get it without
+an update from the store. In the App Store,
+[data collected in a web view must be declared](https://developer.apple.com/app-store/app-privacy-details/), so the App Privacy
+answers are looked at again.
+
+**What the web needs.** The check on the sign-in form, its answer passed on by `/api/v1/auth/otp/request`, and
+`challenges.cloudflare.com` as a frame in the Content-Security-Policy (`apps/web/src/lib/csp.ts`). The code that confirms
+setting a PIN goes through our server on both, and needs the check too. Cloudflare has
+[test keys](https://developers.cloudflare.com/turnstile/troubleshooting/testing/) for the automatic tests.
+
+**The order, so that nobody is locked out.** Supabase has one switch, for the web and the app together:
+
+1. The owner says yes and makes the account. The secret key goes into Supabase only, never into the repository.
+2. The web and the app get the check and send its answer along. While the switch is off Supabase ignores it, and a check
+   that does not load stops nobody.
+3. **Staging: switch on, and prove** a code on the web, in Expo Go and in a real build; the PIN, setting a PIN, and
+   staying signed in; a request without the check is refused. Also that a code asked for on the web passes: Supabase tells
+   the service the address of our server, not the visitor's.
+4. **The first version in the App Store has the check in it**, also if the switch stays off for now.
+5. **Production: switch on** once no version without the check is in use, before or on the day sign-up opens. Watch `/admin`
+   and Supabase's Auth log. Trouble: the same switch turns it off at once.
+
+If version 1 goes out **without** it, switching on later stops everybody who has not updated from getting a code. They would
+see a general error, because the app cannot tell them to update. Only their PIN and open sessions would go on working.
+
+**The privacy text it asks for** (the owner approves it; `docs/TOOLS.md` gets the service too):
+
+> When you ask for a sign-in code, Cloudflare Turnstile checks that you are a person and not a script. For that, Cloudflare
+> (an American company) receives your internet address and technical details of your browser or phone, not your e-mail
+> address or anything in your cellar. It does this for us, and also uses these details to improve its detection of
+> scripts. The basis is our legitimate interest in keeping CELLR safe and working. More: Cloudflare's Turnstile privacy
+> addendum.
+
+> Als je een inlogcode aanvraagt, controleert Cloudflare Turnstile of je een mens bent en geen script. Daarvoor krijgt
+> Cloudflare (een Amerikaans bedrijf) je internetadres en technische gegevens van je browser of telefoon, niet je
+> e-mailadres of iets uit je kelder. Dat doet het voor ons, en het gebruikt die gegevens ook om scripts beter te
+> herkennen. De grondslag is ons gerechtvaardigd belang om CELLR veilig en werkend te houden. Meer: het
+> privacy-addendum van Cloudflare Turnstile.
+
+**Not certain.** Whether Dutch law wants consent for what the check reads from a device: Cloudflare calls it strictly
+necessary, and a lawyer has not looked at it. Which App Privacy type covers it. And whether point 3 holds on the hosted
+Supabase, which only staging can show.
