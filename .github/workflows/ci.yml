@@ -233,9 +233,10 @@ jobs:
       - name: Blocking a person under concurrency (0086)
         run: bash scripts/db-block-concurrency.sh
       # A profile photo put on at the moment its owner's account deletion takes it (0089): waited for and taken, or
-      # refused; never a photo on the profile, or a file, that nothing lists.
-      - name: Profile photo during an account deletion under concurrency (0089)
-        run: bash scripts/db-account-avatar-concurrency.sh
+      # refused; never a photo on the profile, or a file, that nothing lists. A wish added to either wine at the moment
+      # two wines are merged: waited for, or the merge undone to be tried again; never a wish's note lost unseen.
+      - name: Profile photo during an account deletion, and merging wines, under concurrency (0089)
+        run: bash scripts/db-avatar-and-merge-concurrency.sh
       - name: Upgrade rehearsal · existing places and bottles are not touched
         run: bash scripts/db-smart-cellar-upgrade.sh
       # The review cellars of the staging project (docs/review-environment/REVIEW-DATASET.md): the real seed against

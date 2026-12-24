@@ -430,6 +430,7 @@
       "deleteAccountUnfinished": "Je account is nog niet helemaal verwijderd: een deel is al gedaan. Probeer het opnieuw om het af te maken.",
       "accountDeleting": "Je account wordt verwijderd, dus er kan nu niets aan worden toegevoegd. Maak het verwijderen af, of probeer het over 15 minuten opnieuw.",
       "householdClosing": "Dat huishouden wordt verwijderd, dus je kunt er niet bij.",
+      "mergeRaced": "Iemand veranderde op hetzelfde moment de verlanglijst, dus er is niets samengevoegd. Probeer het opnieuw.",
       "wishNotesDiffer": "Beide wijnen staan voor hetzelfde jaar op je verlanglijst, en hun notities zijn niet gelijk. Geef beide wensen dezelfde notitie, of maak de notitie bij de wens van deze wijn leeg, en voeg ze daarna opnieuw samen.",
       "saveFailed": "We konden dat niet opslaan.",
       "placeExists": "Je hebt al een plek met die naam.",

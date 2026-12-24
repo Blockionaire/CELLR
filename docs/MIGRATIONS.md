@@ -1023,12 +1023,20 @@ as its base only to show its own difference. The order, each step with the owner
 - **Merging two wines that are both wished for the same year.** The extra's wish was not copied and went with the extra,
   with its note. `merge_wines` (0085's text, one check added; same signature, grants and settings) now refuses the merge
   (`wish_notes_differ`, a sentence of its own in English and Dutch that names no person and no note) when that note has
-  words the wish that stays does not hold. Empty notes and the same words merge as before.
+  words the wish that stays does not hold. Empty notes and the same words merge as before. A wish added at the moment
+  of the merge no longer slips past either: the extra wine is locked, so a wish being added to it is waited for and
+  copied (one added later is refused, its wine gone); and when a wish being added to the other wine, for a year the
+  extra is wished for, keeps one of the extra's wishes from being copied, the whole merge is undone
+  (`merge_wishes_changed`, SQLSTATE 40001, nothing changed). The server answers that with a sentence of its own
+  ("try again"), and trying again gives the right answer.
 
-**The server works on both sides of it.** Without 0089 it takes the profile photo off as before (it removes the file the
-profile names), and an upload it cannot assign nor remove stays as before. A server from before this release, against
-0089, has a new photo refused while a deletion runs and otherwise works unchanged. So the order above is for the
-guarantee, not to keep anything working.
+**The server works on both sides of it, and the order above still matters.** Without 0089 the new server takes the
+profile photo off as before (it removes the file the profile names), and an upload it cannot assign nor remove stays as
+before. A server from before this release, against 0089, has a new photo refused while a deletion runs, and a merge
+refused (`wish_notes_differ`) or undone (`merge_wishes_changed`): it knows neither, so the person gets the generic
+failure, with nothing changed. Otherwise it works unchanged. 0089 goes before the code for the guarantee, and because
+the new merge dialog says that differing notes are to be sorted out first: against a database without 0089 such a merge
+drops the wish silently, and the dialog would be untrue.
 
 **Before you start.** The pull request is approved; a recent production backup is checked (`BACKUP-RECOVERY.md`). On each
 target `pnpm exec supabase migration list --linked` shows `20270107000088` as the last version applied remotely.
@@ -1061,8 +1069,11 @@ with a test account that has a profile photo: delete the account; afterwards
 with different notes: merging them is refused with the new sentence, and nothing moves; with one of the notes cleared it
 merges.
 
-**Rolling the app back** needs no step in the database: the server from before works against 0089. Do not drop the new
-functions while a server that calls them is live; removing them is a later forward migration.
+**Rolling the app back** needs no step in the database: the server from before works against 0089. One thing waits for
+the new server, though: someone whose deletion has a profile photo file listed (a photo whose file the new server could not
+remove, or an upload it could neither assign nor remove) cannot finish deleting their account until a new server is back, because the
+last check counts that file and only the new server removes it. Do not drop the new functions while a server that calls
+them is live; removing them is a later forward migration.
 
 **If step 1 aborts.** `db push` applies the file with its history row in one transaction: nothing of 0089 is applied.
 With `canceling statement due to lock timeout`, `profiles` (the new trigger) or `private.storage_deletions` (the bucket
@@ -1081,6 +1092,13 @@ check) was busy. Rerun later.
 - During a deployment, while servers from before and after this release both run: an upload listed by the new server
   (only when it could neither assign nor remove it) is counted by the last check, and only the new server takes it. A
   deletion handled by an old server then stays unfinished until a new one handles the next try.
+- A listed profile photo file whose owner's sign-in is deleted outside this flow (by hand in Supabase, or by anything
+  other than the account deletion of `server/account/content.ts`): its list entry loses its person (`user_id` becomes
+  null) and nothing takes it again, so the file stays. As with 0085's bottle photos (R-DEL-1).
+- A profile photo path that is not the server's own form (`{user}/{uuid}.jpg`) is not listed by
+  `avatar_file_unassigned`. Every upload of the apps has that form.
+- A wish of the extra that is not copied because the other wine is wished for that year too goes with the extra, with
+  its maximum price, as before; only its note is guarded. The merge dialog does not say so.
 
 **0084** (the postponed Sommelier) needs a version above `20270108000089`.
 

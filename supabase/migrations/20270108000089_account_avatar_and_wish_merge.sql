@@ -16,8 +16,9 @@
 --       (avatar_file_unassigned): never a file nobody knows of.
 -- 2. Merging two wines that are both wished for the same year: the extra's wish was skipped and went with the extra,
 --    with its note. Now the merge is refused (wish_notes_differ) when that note has words the wish that stays does
---    not hold; empty notes and the same words merge as before. merge_wines is replaced with 0085's text and this one
---    check; its signature, grants and settings stay.
+--    not hold; empty notes and the same words merge as before. A wish added to either wine at the moment of the
+--    merge is waited for, or undoes the merge (40001, to be tried again). merge_wines is replaced with 0085's text and
+--    these checks; its signature, grants and settings stay.
 -- No function of 0085 to 0088 is replaced except merge_wines.
 set local lock_timeout = '5s';
 
@@ -95,9 +96,10 @@ begin
 end $$;
 
 -- ---- 2. Merging two wines never drops a wish's note unseen ------------------------------------------------------------
--- As 20270104000085, with one change: the wishes of both wines are locked, and the merge is refused when a wish of the
--- extra would go while its note holds words the other wine's wish for that year does not. Same signature and grants
--- (create or replace keeps them).
+-- As 20270104000085, with these changes: the extra is locked; the wishes of both wines are locked, and the merge is
+-- refused when a wish of the extra would go while its note holds words the other wine's wish for that year does not;
+-- and when a wish added to the other wine at that moment keeps one of the extra's wishes from being copied, the merge
+-- is undone (40001), to be tried again. Same signature and grants (create or replace keeps them).
 create or replace function public.merge_wines(p_source uuid, p_target uuid) returns int
   language plpgsql security definer set search_path = '' as $$
 declare
@@ -110,6 +112,7 @@ declare
   tv uuid;
   moved int := 0;
   n int;
+  uncopied int;
 begin
   if uid is null then raise exception 'not_authenticated' using errcode = '42501'; end if;
   if p_source is null or p_target is null or p_source = p_target then
@@ -133,6 +136,9 @@ begin
   if tgt.status = 'provisional' and tgt.owner_household_id is distinct from hid then
     raise exception 'not_yours' using errcode = '42501';
   end if;
+  -- The extra itself is locked (0089): a wish being added to it right now finishes first and is seen below, and one
+  -- added later waits and then finds the extra gone. Without this, such a wish went with the extra, note and all.
+  perform 1 from public.wines w where w.id = p_source for update;
 
   for sv in select id, year from public.wine_vintages where wine_id = p_source loop
     select id into tv from public.wine_vintages where wine_id = p_target and year is not distinct from sv.year;
@@ -160,6 +166,17 @@ begin
   -- when its note has words that the wish that stays does not hold, the merge is refused (0089), never a note lost
   -- unseen and never two people's words joined. An empty note, or the same words, merge as before.
   perform 1 from public.wishlist_items where household_id = hid and wine_id in (p_source, p_target) order by id for update;
+  -- The other wine's wishes that are not there yet cannot be locked: one being added to it right now, for a year the
+  -- extra is wished for, is not seen by the check below, and the copy then waits for it and skips the extra's wish.
+  -- So the extra's wishes without a counterpart are counted first, before the check: a wish of the other wine that
+  -- is there by the count is seen by the check too, and when fewer are copied than counted the merge is undone as a
+  -- whole (40001, nothing changed); trying again sees the new wish and gives the right answer (0089). The extra's own
+  -- wishes cannot change in between: they are locked, and a new one waits for the extra's lock above.
+  select count(*) into uncopied from public.wishlist_items s
+   where s.household_id = hid and s.wine_id = p_source
+     and not exists (select 1 from public.wishlist_items t
+                      where t.household_id = s.household_id and t.wine_id = p_target
+                        and coalesce(t.year, 0) = coalesce(s.year, 0));
   if exists (select 1 from public.wishlist_items s
                join public.wishlist_items t
                  on t.household_id = s.household_id and t.wine_id = p_target
@@ -174,7 +191,11 @@ begin
     select household_id, p_target, year, note, max_price_cents, added_by, note_by
       from public.wishlist_items where household_id = hid and wine_id = p_source
     on conflict do nothing;
+  get diagnostics n = row_count;
   perform pg_catalog.set_config('cellr.copied_note', '', true);
+  if n < uncopied then
+    raise exception 'merge_wishes_changed' using errcode = '40001';
+  end if;
   insert into public.favorites (user_id, wine_id)
     select f.user_id, p_target from public.favorites f
      where f.wine_id = p_source and f.user_id in (select user_id from public.household_members where household_id = hid)

@@ -11,7 +11,7 @@ interface DbError {
  * Codes we raise ourselves: 54000 rate_limited · P0001 last_owner, not_found · 23514 slot_out_of_bounds / location_in_use,
  * and since migrations 0043-0045 (Smart Cellar 3D): 23514 slot_index_ambiguous / layout_semantics_change /
  * zones_not_a_split / depth_not_enabled, and 55P03 zone_place_busy; since 0085 P0001 account_deleting / household_closing;
- * since 0089 P0001 wish_notes_differ.
+ * since 0089 P0001 wish_notes_differ (and 40001 merge_wishes_changed, answered in server/cellar/repository.ts).
  */
 export function mapDbError(error: DbError): DomainError {
   const code = error.code ?? "";

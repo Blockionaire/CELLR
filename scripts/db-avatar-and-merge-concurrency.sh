@@ -8,8 +8,13 @@
 #   c. 10 rounds of a new photo and the deletion's start (its step, then the taking) at once, in no order: no
 #      deadlock, no error but the refusal, and afterwards the profile names no photo, and the photo that was put on
 #      it, if any, is listed: never a photo that nothing lists.
+# Merging two wines (migration 0089) at the moment a wish is added to one of them:
+#   d. a wish being added to the wine that stays, for the year the extra is wished for: the merge waits for it, is
+#      then undone as a whole (40001, nothing changed), and trying again refuses it (the notes differ); both notes are
+#      still there;
+#   e. a wish being added to the extra: the merge waits for it and moves it with the rest, note and all.
 # Uses a throwaway Postgres like scripts/db-test.sh; never point it anywhere else.
-#   bash scripts/db-account-avatar-concurrency.sh
+#   bash scripts/db-avatar-and-merge-concurrency.sh
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=lib/temp-cluster.sh
@@ -111,3 +116,55 @@ for round in $(seq 1 10); do
   [ "$(on_profile)" = none ] || fail "c: round $round: the profile still names a photo: $(on_profile)"
 done
 ok "c: 10 rounds of a new photo and the deletion's start at once: no deadlock, every photo that got on the profile is listed"
+
+# ---- d and e: merging two wines while a wish is added -------------------------------------------------------------
+su "delete from private.account_deletions; delete from private.storage_deletions" >/dev/null
+H="$(psql "$PGURL" -X -qtA -v ON_ERROR_STOP=1 -c "begin; select test.as_user(1); select public.create_household('Merging'); commit;" | grep -E '^[0-9a-f-]{36}$')"
+[ -n "$H" ] || fail "d: no household"
+wine() {
+  su "with p as (insert into public.producers (name, country_code, owner_household_id) values ('Domaine $1', 'FR', '$H') returning id)
+      insert into public.wines (producer_id, name, wine_type, country_code, owner_household_id)
+      select id, '$1', 'red', 'FR', '$H' from p returning id"
+}
+wish() { echo "insert into public.wishlist_items (household_id, wine_id, year, note) values ('$H', '$1', $2, '$3')"; }
+merge() { psql "$PGURL" -X -qtA -v ON_ERROR_STOP=1 -c "begin; select test.as_service(); select public.merge_wines_as_user($U1, '$1', '$2'); commit;" 2>&1; }
+notes_of() { su "select coalesce(string_agg(note, ',' order by note), '') from public.wishlist_items where wine_id = '$1'"; }
+
+# d. a wish being added to the wine that stays
+A_W="$(wine "Extra D")"; B_W="$(wine "Right D")"
+psql "$PGURL" -X -qtA -v ON_ERROR_STOP=1 -c "begin; select test.as_user(1); $(wish "$A_W" 2018 'mine'); commit;" >/dev/null
+gate_close
+held 1 "$(wish "$B_W" 2018 'theirs')" "select 1" >"$OUT/wish" &
+A=$!
+parked "$A"
+( export PGAPPNAME=cellr_second; merge "$A_W" "$B_W" >"$OUT/merge" ) &
+B=$!
+blocked_or_done "$B"
+[ "$BLOCKED" = 1 ] || { cat "$OUT/merge"; fail "d: the merge did not wait for the wish being added"; }
+gate_open
+wait "$A"; wait "$B" || true
+grep -qi error "$OUT/wish" && { cat "$OUT/wish"; fail "d: the new wish failed"; }
+grep -q "merge_wishes_changed" "$OUT/merge" || { cat "$OUT/merge"; fail "d: the merge went through and dropped the extra's wish"; }
+[ "$(su "select count(*) from public.wines where id = '$A_W'")" = 1 ] || fail "d: the extra is gone"
+[ "$(notes_of "$A_W")" = "mine" ] || fail "d: the extra's note is lost: '$(notes_of "$A_W")'"
+[ "$(notes_of "$B_W")" = "theirs" ] || fail "d: the new wish is not there"
+merge "$A_W" "$B_W" >"$OUT/merge" || true
+grep -q "wish_notes_differ" "$OUT/merge" || { cat "$OUT/merge"; fail "d: trying again did not refuse the merge"; }
+ok "d: a wish added to the wine that stays during the merge: the merge waits, is undone, and the next try is refused; no note lost"
+
+# e. a wish being added to the extra
+A_W="$(wine "Extra E")"; B_W="$(wine "Right E")"
+gate_close
+held 1 "$(wish "$A_W" 2019 'new on the extra')" "select 1" >"$OUT/wish" &
+A=$!
+parked "$A"
+( export PGAPPNAME=cellr_second; merge "$A_W" "$B_W" >"$OUT/merge" ) &
+B=$!
+blocked_or_done "$B"
+[ "$BLOCKED" = 1 ] || { cat "$OUT/merge"; fail "e: the merge did not wait for the wish being added"; }
+gate_open
+wait "$A"; wait "$B"
+grep -qi error "$OUT/wish" "$OUT/merge" && { cat "$OUT/wish" "$OUT/merge"; fail "e: the wish or the merge failed"; }
+[ "$(su "select count(*) from public.wines where id = '$A_W'")" = 0 ] || fail "e: the extra was not merged"
+[ "$(notes_of "$B_W")" = "new on the extra" ] || fail "e: the wish added during the merge was lost: '$(notes_of "$B_W")'"
+ok "e: a wish added to the extra during the merge: the merge waits for it and moves it, note and all"

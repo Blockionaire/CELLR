@@ -37,6 +37,14 @@ const refused = (reason: string) =>
  * `/api/v1/avatars/{userId}`, as the viewer, so the storage policies decide who sees it.
  */
 export function createAvatarService(repo: AvatarRepository, userId: string) {
+  /** A file of mine that no profile names (any more): removed, and when that fails, listed so that it goes with my
+   * account at the latest (0089). Never throws. */
+  const removeOrList = (path: string) =>
+    repo
+      .remove([path])
+      .catch(() => repo.listUnassigned(path))
+      .catch(() => {});
+
   return {
     async set(bytes: Uint8Array): Promise<void> {
       const clean = sanitizeJpeg(bytes, AVATAR_LIMITS.bytes);
@@ -56,20 +64,17 @@ export function createAvatarService(repo: AvatarRepository, userId: string) {
       } catch (error) {
         // refused (my account is being deleted) or failed: the new file goes; when even that fails, it is listed, so
         // that it goes with my account at the latest
-        await repo
-          .remove([path])
-          .catch(() => repo.listUnassigned(path))
-          .catch(() => {});
+        await removeOrList(path);
         throw error;
       }
-      if (before) await repo.remove([before]).catch(() => {});
+      if (before) await removeOrList(before);
     },
 
     async remove(): Promise<void> {
       const before = await repo.getPath(userId);
       if (!before) return;
       if (!(await repo.setPath(userId, null))) throw new DomainError("NOT_FOUND");
-      await repo.remove([before]).catch(() => {});
+      await removeOrList(before);
     },
 
     /** Someone's photo, if the viewer may see it; anything else is "not found". */

@@ -430,6 +430,7 @@
       "deleteAccountUnfinished": "Deleting your account isn't finished yet: part of it is done. Try again to finish it.",
       "accountDeleting": "Your account is being deleted, so nothing can be added to it right now. Finish deleting it, or try again in 15 minutes.",
       "householdClosing": "That household is being deleted, so it can't be joined.",
+      "mergeRaced": "Someone changed the wishlist at the same moment, so nothing was merged. Try again.",
       "wishNotesDiffer": "Both wines are on your wishlist for the same year, and their notes are not the same. Give both wishes the same note, or clear the note on this wine's wish, then merge again.",
       "saveFailed": "We couldn't save that.",
       "placeExists": "You already have a place with that name.",

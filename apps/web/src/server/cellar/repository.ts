@@ -813,6 +813,17 @@ export function createCellarRepository(
             "INTERNAL",
             "Merging wines needs one more database step before it works. Everything else is fine. See docs/SETUP.md, “Updating the database”.",
           );
+        // A wish added to one of the two wines at that very moment (0089): the whole merge was undone, and trying again
+        // gives the right answer.
+        if (error.code === "40001")
+          throw new DomainError(
+            "CONFLICT",
+            "Someone changed the wishlist at the same moment, so nothing was merged. Try again.",
+            {
+              cause: error,
+              retryable: true,
+            },
+          );
         throw mapDbError(error);
       }
       return Number(data ?? 0);

@@ -132,6 +132,20 @@ describe("a profile photo", () => {
     expect(state.files.has(state.listed[0]!)).toBe(true);
   });
 
+  it("a replaced or removed photo whose file can't be removed is listed too, and the change still stands", async () => {
+    const { service, state } = fake();
+    await service.set(jpeg(512, 512));
+    const first = state.paths.get("me")!;
+    state.failRemove = true;
+    await service.set(jpeg(400, 400));
+    const second = state.paths.get("me")!;
+    expect(second).not.toBe(first);
+    expect(state.listed).toEqual([first]);
+    await service.remove();
+    expect(state.paths.get("me")).toBeNull();
+    expect(state.listed).toEqual([first, second]);
+  });
+
   it("someone I can't see, or a path outside their own folder, is simply not found", async () => {
     const { service } = fake("me", { stranger: null, sneaky: "me/elsewhere.jpg" });
     await expect(service.file("stranger")).rejects.toMatchObject({ code: "NOT_FOUND" });
