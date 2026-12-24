@@ -497,7 +497,9 @@
       "short": {
         "scans": "Je hebt de uurlimiet voor etiketherkenningen bereikt. Binnen een uur kun je verder; wat je al deed, blijft bewaard.",
         "uploads": "Je hebt de uurlimiet voor foto’s bereikt. Binnen een uur kun je verder; wat je al deed, blijft bewaard.",
-        "insights": "Je hebt de uurlimiet voor wijnprofielen bereikt. Binnen een uur kun je verder; wat je al deed, blijft bewaard."
+        "insights": "Je hebt de uurlimiet voor wijnprofielen bereikt. Binnen een uur kun je verder; wat je al deed, blijft bewaard.",
+        "sign_in_code": "Dat zijn veel codes in korte tijd. Wacht minstens een kwartier en vraag dan een nieuwe aan. Heb je een pincode, dan kun je daar nu mee inloggen.",
+        "sign_in_check": "Dat zijn veel pogingen in korte tijd. Wacht minstens een kwartier en vraag dan een nieuwe code aan. Heb je een pincode, dan kun je daar nu mee inloggen."
       }
     }
   },
@@ -979,6 +981,15 @@
     "notice": "Je bent offline. Wat je ziet kan verouderd zijn."
   },
   "onboarding": {
+    "age": {
+      "title": "Eerst één vraag",
+      "body": "CELLR gaat over wijn en is daarom alleen voor mensen van 18 jaar en ouder.",
+      "confirm": "Ik ben 18 jaar of ouder",
+      "required": "Bevestig dat je 18 jaar of ouder bent om verder te gaan.",
+      "continue": "Verder",
+      "notKept": "CELLR bewaart dit antwoord nog niet, dus misschien vragen we het later opnieuw.",
+      "under": "Jonger dan 18? Dan is CELLR nog niet voor jou. Je kunt hieronder uitloggen."
+    },
     "householdTitle": "Wie delen deze kelder?",
     "householdSubtitle": "Een huishouden is de groep mensen die één kelder delen. Je kunt altijd anderen uitnodigen.",
     "modeLabel": "Huishouden",

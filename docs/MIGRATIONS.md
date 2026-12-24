@@ -997,6 +997,58 @@ minutes; then the next one takes it over. Nothing has to be cleaned by hand.
 With `canceling statement due to lock timeout` `households` or `wine_vintages` was busy: 0087's only locks on existing
 tables are on those two, for the foreign keys of the new table. Rerun at a quieter moment.
 
+## 2m. Release 0092 (protections for an open sign-up): after 0088-0091, before sign-up opens
+
+`20270111000092_open_signup_guards.sql` only adds: two private tables of counts and salts (`private.sign_in_uses`,
+`private.sign_in_salts`), one nullable column with an index (`ai_budget_holds.user_id`), four functions for the service
+role only (`sign_in_budget`, `ai_budget_hold_for`, `admin_sign_up_watch`, `sign_in_purge`), two in `private`, and an
+hourly pg_cron job (`sign-in-counts-purge`). No existing function or right changes and no row is changed.
+
+**The app works on both sides of it.** The server from before never calls these functions. The server of the pull request
+works without 0092, with less protection: sign-in codes are not counted, a limit per person is not applied (only the
+total holds), `/admin` says that the numbers need this file, and System › Health misses the new job. So there is no
+hurry, and no order between the app and the migration. **It has to be in before sign-up opens** (`OPEN-SIGNUP.md` §2).
+
+**Order of the versions.** 0088-0091 are other people's work and come first: `db push` refuses a version older than the
+newest applied one. 0092 depends on nothing in them. If one of them is dropped, 0092 can go without it; if one still has
+to come after 0092 is applied, it gets a new, later version (§1). Never `--include-all`.
+
+**Before you start.** The owner has said yes to applying this file; the pull request is approved; a recent production
+backup is checked (`BACKUP-RECOVERY.md`). `pnpm exec supabase migration list --linked` shows, on each target, the last
+of 0088-0091 that goes before it as the last version applied remotely. **Anything else: stop**, and compare with §5.
+
+**Step 1. Apply it, staging first, then production,** as in §2: `migration list`, `db push --linked --dry-run
+--skip-vault` (exactly `20270111000092_open_signup_guards.sql`), `db push --linked --skip-vault`, `migration list` again
+and `pnpm db:types:check`. Then, read-only:
+
+```sql
+-- one row, '12 * * * *', active: without it the privacy policy's "about a day" is not true
+select jobname, schedule, active from cron.job where jobname = 'sign-in-counts-purge';
+-- two rows, both true
+select relname, relrowsecurity from pg_class
+ where oid in ('private.sign_in_uses'::regclass, 'private.sign_in_salts'::regclass);
+-- four rows, each t, f, f
+select p.proname, has_function_privilege('service_role', p.oid, 'execute')  as server,
+       has_function_privilege('authenticated', p.oid, 'execute') as signed_in,
+       has_function_privilege('anon', p.oid, 'execute')          as visitor
+  from pg_proc p where p.pronamespace = 'public'::regnamespace
+   and p.proname in ('sign_in_budget', 'ai_budget_hold_for', 'admin_sign_up_watch', 'sign_in_purge');
+```
+
+**Step 2. Check, once the app is there too.** `/admin` shows "Sign-up and spending" with numbers. Ask for a code on the web:
+the number of codes goes up by one. Six codes for one address within a quarter of an hour (30 seconds apart): the sixth
+is refused with a sentence that says how long to wait. An hour later System › Health shows the job as `succeeded`.
+
+**Step 3. The limit per person** is off until `AI_BUDGET_PERSON_DAILY_USD` is set in Vercel (`SETUP.md`) and the app is
+redeployed. The owner decides the amount.
+
+**Rolling the app back** is safe and needs no step; the migration stays. **Too strict after all?** The numbers are in
+`sign_in_budget`: a later migration replaces it. At once, without one: `delete from private.sign_in_uses;` gives everybody
+a fresh start.
+
+**If step 1 aborts.** The file goes in one transaction with its history row: nothing of it is applied. With `canceling
+statement due to lock timeout` `ai_budget_holds` or `auth.users` was busy: rerun at a quieter moment.
+
 ## 3. Production inventory (verified read-only, 2026-11-02; re-verified 2026-11-17 and 2026-11-18)
 
 Production (the project listed as protected in `scripts/storage-backup/src/config.ts`) was built up to 0036 by pasting every migration into the

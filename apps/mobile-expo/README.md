@@ -342,8 +342,9 @@ Hermes has no `Intl.RelativeTimeFormat`, so "3 days ago" is a message of the app
    (`profiles` has no column for it, and `PATCH /me` takes only a name and a language), so the app keeps nothing of
    it either, and the screen says it may be asked again. Recording it would take a migration (for example
    `profiles.adult_confirmed_at timestamptz`), `adultConfirmed: true` in `UpdateProfileSchema` with the service
-   setting the timestamp, the field in `Me`, the same step on the web's onboarding, and the owner's approval for the
-   migration on staging and production. Not done here.
+   setting the timestamp, the field in `Me`, and the owner's approval for the
+   migration on staging and production. Not done here. The web's onboarding asks the same question, in the same words,
+   and keeps nothing of it either (1.65.1).
 2. **A name** (`PATCH /me { displayName, locale }`, as the web sends it), skipped when the person has one.
 3. **A household**: start one (`POST /households`), join one with an invite code (`POST /households/join`), or open
    one they already belong to (`PUT /households/active`, through `ApiClient.put`). It comes last

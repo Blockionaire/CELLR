@@ -102,8 +102,9 @@ per search field used and one per Koopcheck. Deleting an account deletes its eve
 
 ## Platform AI budget
 
-Optional server environment variables, plain dollars: `AI_BUDGET_DAILY_USD` and `AI_BUDGET_MONTHLY_USD`.
-Unset, empty or invalid means no limit of that kind. Calendar day and month are counted in UTC.
+Optional server environment variables, plain dollars: `AI_BUDGET_DAILY_USD` and `AI_BUDGET_MONTHLY_USD`, and
+`AI_BUDGET_PERSON_DAILY_USD` for what one person may use of them per day (migration 0092). Unset, empty or invalid
+means no limit of that kind. Calendar day and month are counted in UTC.
 
 - Before every AI call, a deliberately high estimate is **held** with `public.ai_budget_hold`. Holds are
   serialised by an advisory lock, so simultaneous calls cannot both take the last room
@@ -160,6 +161,12 @@ Read-only, for allowlisted admins (`CELLR_ADMIN_USER_IDS`). It shows the figures
   aliases and vintages; bottles added in the window on catalogue wines vs the households' own wines (the share is
   the practical "found in the catalogue" rate: scans and typed wines both end in a bottle); own wines created.
   Counts only, nothing per person.
+- **Sign-up and spending** (overview, 20270111000092_open_signup_guards.sql): accounts made in the last hour, the last 24
+  hours and the seven days before those (every new `auth.users` row, also one that never finished, on the web and in the
+  app); accounts older than 7 days that were never confirmed and never signed in; sign-in codes asked for and requests
+  refused on CELLR's own server (whole UTC hours; codes the iPhone app asks for go to Supabase directly and are **not**
+  in it); and the most one person used of the AI this UTC day, never who. The warnings above it compare these with the
+  thresholds in `packages/domain/src/admin.ts` (`WATCH`). They are shown on the page, not sent.
 - **Platform budget**: recorded usage (cost, or hold when unknown) plus outstanding holds, against
   `AI_BUDGET_DAILY_USD` / `AI_BUDGET_MONTHLY_USD`. A hold is deleted when its usage is recorded, so nothing is
   counted twice (apart from the instant between the two writes). It is an application guard, not a provider cap.

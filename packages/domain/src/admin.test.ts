@@ -16,6 +16,9 @@ import {
   compareRecognitionPeriods,
   summarizeSharedProfiles,
   catalogShare,
+  WATCH,
+  watchWarnings,
+  type AdminSignUpWatch,
 } from "./admin";
 
 const A = "0b6f2c1e-6a1d-4f7e-9a3b-2c4d5e6f7a8b";
@@ -342,5 +345,49 @@ describe("per-person rate limits", () => {
     const rows = summarizeRateLimits(settings, [], 3600);
     expect(rows[2]).toMatchObject({ calls: null, busiestShare: null });
     expect(summarizeRateLimits(settings, null, 3600).every((r) => r.calls === null)).toBe(true);
+  });
+});
+
+describe("watching an open sign-up", () => {
+  const quiet: AdminSignUpWatch = {
+    accounts_1h: 0,
+    accounts_24h: 0,
+    accounts_week_before: 0,
+    unfinished: 0,
+    codes_1h: 0,
+    codes_24h: 0,
+    refused_24h: 0,
+    ai_person_day: 0,
+  };
+  const budget = (day: number, limit: number | null = 100) => ({
+    day: { recorded: day, held: 0, total: day, limit, share: limit === null ? null : day / limit },
+    month: { recorded: day, held: 0, total: day, limit: null, share: null },
+    openHolds: 0,
+  });
+  const kinds = (watch: Partial<AdminSignUpWatch>, b = budget(0), ai = true) =>
+    watchWarnings({ ...quiet, ...watch }, b, ai).map((w) => w.kind);
+
+  it("says nothing on a quiet day, nor on a good one", () => {
+    expect(kinds({})).toEqual([]);
+    // a launch with a few friends of friends: under every threshold
+    expect(kinds({ accounts_1h: 5, accounts_24h: 19, codes_1h: 10, codes_24h: 40 })).toEqual([]);
+    // busy, and as busy as the week before: growth, not a wave
+    expect(kinds({ accounts_24h: 30, accounts_week_before: 140 })).toEqual([]);
+  });
+  it("warns from each threshold on", () => {
+    expect(kinds({ codes_1h: WATCH.codesHour })).toEqual(["codes"]);
+    expect(kinds({ codes_24h: WATCH.codesDay })).toEqual(["codes"]);
+    expect(kinds({ accounts_1h: WATCH.accountsHour })).toEqual(["accounts"]);
+    expect(kinds({ accounts_24h: WATCH.accountsDay, accounts_week_before: 7 })).toEqual([
+      "accounts",
+    ]);
+    expect(kinds({ refused_24h: WATCH.refusedDay })).toEqual(["refused"]);
+  });
+  it("the AI: close to a limit, or no limit at all; not when there is no AI, or its budget is unknown", () => {
+    expect(kinds({}, budget(79))).toEqual([]);
+    expect(kinds({}, budget(80))).toEqual(["budget"]);
+    expect(kinds({}, budget(5, null))).toEqual(["budget-unset"]);
+    expect(kinds({}, budget(5, null), false)).toEqual([]);
+    expect(watchWarnings(quiet, null, true)).toEqual([]);
   });
 });

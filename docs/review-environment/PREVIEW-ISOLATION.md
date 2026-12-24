@@ -139,6 +139,7 @@ ticked for both is what this document exists to prevent, for everything in the f
 | `SUPABASE_SERVICE_ROLE_KEY` (Sensitive)        | production's secret key | staging's secret key                                                          |
 | `OPENAI_API_KEY` (Sensitive)                   | the production key      | a key of a separate test project at the provider, with an enforced hard limit |
 | `AI_BUDGET_DAILY_USD`, `AI_BUDGET_MONTHLY_USD` | production's amounts    | small amounts                                                                 |
+| `AI_BUDGET_PERSON_DAILY_USD` (when used)       | production's amount     | a small amount, or unset                                                      |
 | `CELLR_ADMIN_USER_IDS`                         | production's user ids   | the reviewers' user ids **in staging** (ids differ per project)               |
 | `CELLR_SCAN_BETA_USER_IDS` (when used)         | production's user ids   | staging's, or unset                                                           |
 
