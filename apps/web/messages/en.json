@@ -3436,7 +3436,7 @@
     },
     "privacy": {
       "title": "Privacy policy",
-      "intro": "CELLR is an app for your wine cellar: you keep track of your bottles, alone or with the people in your household. This page explains which personal data CELLR keeps, why, who else receives it, how long it is kept and how you delete it. It describes what the app does today.",
+      "intro": "CELLR is an app for your wine cellar: you keep track of your bottles, alone or with the people in your household. This page explains which personal data CELLR keeps, why, who else receives it, how long it is kept and how you delete it. It covers CELLR in the browser and the CELLR app for iPhone, and describes what they do today.",
       "who": {
         "title": "Who is responsible",
         "body": "The person or business named under “Who runs CELLR” above is responsible for your data (the “controller” in the GDPR). Send questions, requests and complaints to the e-mail address given there."
@@ -3463,7 +3463,11 @@
       },
       "device": {
         "title": "Cookies and storage on your device",
-        "body": "CELLR stores only what it needs to work. There are no advertising or analytics cookies.\n- Sign-in cookies keep you signed in.\n- Cookies remember your language, your light or dark theme and how you view your cellar, for a year.\n- Your browser remembers the e-mail address you last signed in with and whether it has a PIN, so signing in again is quicker.\n- An unfinished batch scan is kept in your browser so you can pick it up again: 7 days after you last touched it, 14 days at most."
+        "body": "This is about CELLR in your browser; the iPhone app has its own part below. CELLR stores only what it needs to work. There are no advertising or analytics cookies.\n- Sign-in cookies keep you signed in.\n- Cookies remember your language, your light or dark theme and how you view your cellar, for a year.\n- Your browser remembers the e-mail address you last signed in with and whether it has a PIN, so signing in again is quicker.\n- An unfinished batch scan is kept in your browser so you can pick it up again: 7 days after you last touched it, 14 days at most."
+      },
+      "iphone": {
+        "title": "The CELLR app for iPhone",
+        "body": "The iPhone app uses the same account, the same server and the same services as CELLR in the browser, so the rest of this page applies to it too. This is what is different.\n\nWhat stays on your iPhone:\n- Your sign-in: the keys that keep you signed in, when they expire and your account id. They are in the iPhone's Keychain, can only be read while the phone is unlocked and are not copied to another device or a backup.\n- A note in the Keychain if you withdrew your consent for label reading and no answer came back, so that no label photo is sent until it is certain.\n- Copies of wine and label pictures the app has shown, so that they appear faster.\n- A photo you take or choose, in the app's own temporary folder until it is saved or thrown away. If the app is closed before that, it is deleted the next time the app starts.\n\nYour cellar and a batch scan you have not finished are only in the app's memory. The app does not remember your e-mail address for the next sign-in.\n\nSigning out deletes all of this from the phone. If you delete the app without signing out first, the iPhone can keep your sign-in in the Keychain; the app deletes it when you install it again, before it reads anything.\n\nCamera and photos: the app asks for the camera only to photograph labels and, if you want one, your profile photo. It does not ask for access to your photo library: you choose a photo in the iPhone's own picker, and the app receives only that photo. It does not ask for your location, your contacts or the microphone.\n\nPIN: a PIN you type is sent to CELLR to check or set it and is never kept on the phone.\n\nThe AI: the app asks you before the first label photo goes to the AI. The choice is in Profile, under “Label reading”, and also covers wine profiles and value estimates. The app does not read a label's text on the phone itself, and it does not have the Sommelier.\n\nNo tracking: the app has no analytics, no advertising and no cookies. It does not send the notes about which features you use. The records of AI tasks and the counts that prevent abuse are kept for the app too, because our server makes them. The app sends no notifications.\n\n“Download my data” makes a file for the iPhone's share sheet, where you choose where it goes. The app deletes its own copy when the sheet closes."
       },
       "retention": {
         "title": "How long we keep it",
@@ -3523,7 +3527,7 @@
       "intro": "Help with CELLR, and how to reach the people who run it.",
       "contact": {
         "title": "Contact",
-        "body": "Write to the e-mail address at the top of this page. Tell us what you were doing, what you expected and what happened, and which device and browser you use. Never send your sign-in code or PIN. You can also send feedback from Profile in the app."
+        "body": "Write to the e-mail address at the top of this page. Tell us what you were doing, what you expected and what happened, and which device you use, with your browser or, in the iPhone app, the version shown at the bottom of Profile. Never send your sign-in code or PIN. You can also send feedback from Profile in the app."
       },
       "signIn": {
         "title": "Signing in",
@@ -3536,6 +3540,10 @@
       "export": {
         "title": "Downloading your data",
         "body": "In Profile, “Download my data” gives you a file with your active household's places, bottles, tastings, favourites and wishlist."
+      },
+      "iphone": {
+        "title": "The iPhone app",
+        "body": "- To delete your account, choose “Delete my account” at the bottom of Profile and type your e-mail address to confirm.\n- To withdraw your consent for the AI, open “Label reading” in Profile.\n- If you refused the camera, you can allow it in the iPhone's settings, under CELLR. You can also choose a photo you already have, or add a wine by hand.\n- “Download my data” in Profile opens the iPhone's share sheet, where you choose where the file goes."
       },
       "privacy": {
         "title": "Privacy",

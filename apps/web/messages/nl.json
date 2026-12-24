@@ -3436,7 +3436,7 @@
     },
     "privacy": {
       "title": "Privacybeleid",
-      "intro": "CELLR is een app voor je wijnkelder: je houdt bij welke flessen je hebt, alleen of met de mensen in je huishouden. Op deze pagina lees je welke persoonsgegevens CELLR bewaart, waarom, wie ze nog meer krijgt, hoe lang ze blijven en hoe je ze verwijdert. Het beschrijft wat de app nu doet.",
+      "intro": "CELLR is een app voor je wijnkelder: je houdt bij welke flessen je hebt, alleen of met de mensen in je huishouden. Op deze pagina lees je welke persoonsgegevens CELLR bewaart, waarom, wie ze nog meer krijgt, hoe lang ze blijven en hoe je ze verwijdert. Dat geldt voor CELLR in de browser en voor de CELLR-app voor iPhone; de tekst beschrijft wat ze nu doen.",
       "who": {
         "title": "Wie verantwoordelijk is",
         "body": "De persoon of het bedrijf onder “Wie CELLR beheert” hierboven is verantwoordelijk voor je gegevens (de “verwerkingsverantwoordelijke” in de AVG). Stuur vragen, verzoeken en klachten naar het e-mailadres dat daar staat."
@@ -3463,7 +3463,11 @@
       },
       "device": {
         "title": "Cookies en opslag op je apparaat",
-        "body": "CELLR bewaart alleen wat nodig is om te werken. Er zijn geen advertentie- of analysecookies.\n- Inlogcookies houden je ingelogd.\n- Cookies onthouden een jaar lang je taal, je lichte of donkere weergave en hoe je je kelder bekijkt.\n- Je browser onthoudt met welk e-mailadres je het laatst inlogde en of dat een pincode heeft, zodat opnieuw inloggen sneller gaat.\n- Een onafgemaakte reeks scans blijft in je browser bewaard zodat je verder kunt gaan: 7 dagen nadat je hem voor het laatst gebruikte, hooguit 14 dagen."
+        "body": "Dit gaat over CELLR in je browser; de iPhone-app heeft hieronder een eigen deel. CELLR bewaart alleen wat nodig is om te werken. Er zijn geen advertentie- of analysecookies.\n- Inlogcookies houden je ingelogd.\n- Cookies onthouden een jaar lang je taal, je lichte of donkere weergave en hoe je je kelder bekijkt.\n- Je browser onthoudt met welk e-mailadres je het laatst inlogde en of dat een pincode heeft, zodat opnieuw inloggen sneller gaat.\n- Een onafgemaakte reeks scans blijft in je browser bewaard zodat je verder kunt gaan: 7 dagen nadat je hem voor het laatst gebruikte, hooguit 14 dagen."
+      },
+      "iphone": {
+        "title": "De CELLR-app voor iPhone",
+        "body": "De iPhone-app gebruikt hetzelfde account, dezelfde server en dezelfde diensten als CELLR in de browser. De rest van deze pagina geldt dus ook voor de app. Dit is er anders.\n\nWat op je iPhone blijft:\n- Je inlog: de sleutels waarmee je ingelogd blijft, wanneer ze verlopen en je account-ID. Ze staan in de sleutelhanger van de iPhone, zijn alleen te lezen als de telefoon ontgrendeld is en worden niet gekopieerd naar een ander apparaat of een reservekopie.\n- Een aantekening in de sleutelhanger als je je toestemming voor etiketten lezen introk en er geen antwoord kwam, zodat er geen etiketfoto wordt verstuurd tot dat zeker is.\n- Kopieën van wijn- en etiketfoto’s die de app heeft laten zien, zodat ze sneller verschijnen.\n- Een foto die je maakt of kiest, in de eigen tijdelijke map van de app, tot hij is bewaard of weggegooid. Wordt de app eerder gesloten, dan wordt hij verwijderd als de app weer start.\n\nJe kelder en een reeks scans die je nog niet afmaakte, staan alleen in het geheugen van de app. De app onthoudt je e-mailadres niet voor de volgende keer inloggen.\n\nUitloggen verwijdert dit allemaal van de telefoon. Verwijder je de app zonder eerst uit te loggen, dan kan de iPhone je inlog in de sleutelhanger bewaren; de app verwijdert hem als je CELLR opnieuw installeert, voordat er iets wordt gelezen.\n\nCamera en foto’s: de app vraagt om de camera, alleen om etiketten te fotograferen en, als je dat wilt, je profielfoto te maken. De app vraagt geen toegang tot je fotobibliotheek: je kiest een foto in de fotokiezer van de iPhone zelf, en de app krijgt alleen die foto. De app vraagt niet om je locatie, je contacten of de microfoon.\n\nPincode: een pincode die je typt, wordt naar CELLR gestuurd om hem te controleren of in te stellen, en blijft nooit op de telefoon staan.\n\nDe AI: de app vraagt het je voordat de eerste etiketfoto naar de AI gaat. De keuze staat in Profiel, bij “Etiketten lezen”, en geldt ook voor wijnprofielen en waardeschattingen. De app leest de tekst van een etiket niet op de telefoon zelf, en heeft de Sommelier niet.\n\nGeen tracking: de app heeft geen analyse, geen advertenties en geen cookies. De app stuurt niet door welke functies je gebruikt. De gegevens over AI-taken en de tellingen tegen misbruik worden ook voor de app bewaard, omdat onze server die maakt. De app stuurt geen meldingen.\n\n“Download mijn gegevens” maakt een bestand voor het deelmenu van de iPhone, waar jij kiest waar het heen gaat. De app verwijdert zijn eigen kopie als het deelmenu sluit."
       },
       "retention": {
         "title": "Hoe lang we het bewaren",
@@ -3523,7 +3527,7 @@
       "intro": "Hulp bij CELLR, en hoe je de mensen bereikt die het beheren.",
       "contact": {
         "title": "Contact",
-        "body": "Schrijf naar het e-mailadres bovenaan deze pagina. Vertel wat je deed, wat je verwachtte en wat er gebeurde, en welk apparaat en welke browser je gebruikt. Stuur nooit je inlogcode of pincode mee. Je kunt ook feedback sturen vanuit Profiel in de app."
+        "body": "Schrijf naar het e-mailadres bovenaan deze pagina. Vertel wat je deed, wat je verwachtte en wat er gebeurde, en welk apparaat je gebruikt, met je browser of, in de iPhone-app, de versie die onderaan Profiel staat. Stuur nooit je inlogcode of pincode mee. Je kunt ook feedback sturen vanuit Profiel in de app."
       },
       "signIn": {
         "title": "Inloggen",
@@ -3536,6 +3540,10 @@
       "export": {
         "title": "Je gegevens downloaden",
         "body": "In Profiel geeft “Download mijn gegevens” je een bestand met de plekken, flessen, proefnotities, favorieten en verlanglijst van je actieve huishouden."
+      },
+      "iphone": {
+        "title": "De iPhone-app",
+        "body": "- Je account verwijderen: kies onderaan Profiel “Mijn account verwijderen” en typ je e-mailadres om te bevestigen.\n- Je toestemming voor de AI intrekken: open “Etiketten lezen” in Profiel.\n- Heb je de camera geweigerd, dan kun je hem toestaan in de instellingen van de iPhone, bij CELLR. Je kunt ook een foto kiezen die je al hebt, of een wijn met de hand toevoegen.\n- “Download mijn gegevens” in Profiel opent het deelmenu van de iPhone, waar je kiest waar het bestand heen gaat."
       },
       "privacy": {
         "title": "Privacy",
