@@ -148,13 +148,16 @@ function AskConsent({ ask, context }: { ask: Ask; context: CellarContext }) {
 export function SourceLinks({ sources }: { sources: readonly ValuationSource[] }) {
   const styles = useStyles();
   const { colors } = useTheme();
+  const t = useTranslations("insights");
+  const label = (source: ValuationSource) =>
+    source.sizeUnknown ? `${source.name} (${t("valueSizeUnknown")})` : source.name;
   return (
     <View style={styles.wrap}>
       {sources
         .filter((source) => source.url.startsWith("https://"))
         .map((source) => (
           <Pressable
-            accessibilityLabel={source.name}
+            accessibilityLabel={label(source)}
             accessibilityRole="link"
             key={source.url}
             onPress={() =>
@@ -164,7 +167,7 @@ export function SourceLinks({ sources }: { sources: readonly ValuationSource[] }
             }
             style={({ pressed }) => [styles.link, pressed ? styles.pressed : null]}
           >
-            <Text variant="small">{`${source.name} ↗`}</Text>
+            <Text variant="small">{`${label(source)} ↗`}</Text>
           </Pressable>
         ))}
     </View>

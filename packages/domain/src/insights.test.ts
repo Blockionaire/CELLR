@@ -18,8 +18,10 @@ import {
   currentValueCents,
   daysUntil,
   reminderWhen,
+  type PriceMissReason,
   type RawInsight,
   type RawValuation,
+  RawValuationSchema,
   type Valuation,
   type VintageInsightView,
 } from "./insights";
@@ -309,8 +311,6 @@ describe("what a bottle is worth, with sources", () => {
     ...over,
   });
   const found: RawValuation = {
-    low: 169,
-    high: 269,
     basis: "  Shops \n in France. ",
     sources: [
       offer(),
@@ -319,8 +319,16 @@ describe("what a bottle is worth, with sources", () => {
       offer({ name: "Plain http", url: "http://auction.example/lot/1", price: 50 }),
     ],
   };
+  /** An answer with these pages that gives no value. */
+  const miss = (sources: RawValuation["sources"]) => {
+    const { valuation, ...rest } = checkValuation({ ...found, sources }, "EUR", consulted, 2015);
+    expect(valuation).toBeNull();
+    return rest;
+  };
   it("the range rests only on fitting pages the search really opened, from their own prices", () => {
-    const v = checkValuation(found, "EUR", consulted, 2015)!;
+    const { valuation, ...rest } = checkValuation(found, "EUR", consulted, 2015);
+    const v = valuation!;
+    expect(rest).toEqual({ otherVintages: null, reason: null });
     expect(v).toEqual({
       lowCents: 16900,
       highCents: 18900,
@@ -335,34 +343,110 @@ describe("what a bottle is worth, with sources", () => {
   });
   it("same site is not the same page", () => {
     const other = offer({ url: "https://shop.example/p/margaux-2016" });
-    expect(checkValuation({ ...found, sources: [other] }, "EUR", consulted, 2015)).toBeNull();
+    expect(miss([other])).toEqual({ reason: "not_opened", otherVintages: null });
     expect(samePageKey("https://WWW.Shop.example/p/x/?b=2&a=1&gclid=z#top")).toBe(
       "shop.example/p/x?a=1&b=2",
     );
   });
-  it("another vintage, another size, another cuvée or no price does not count", () => {
-    for (const bad of [
-      offer({ vintage: 2016 }),
-      offer({ bottle_ml: 1500 }),
-      offer({ bottle_ml: null }),
-      offer({ same_wine: false }),
-      offer({ price: null }),
-    ])
-      expect(checkValuation({ ...found, sources: [bad] }, "EUR", consulted, 2015)).toBeNull();
+  it("another vintage, another size, another cuvée or no price does not count, and says which it was", () => {
+    const cases: Array<[Partial<RawValuation["sources"][number]>, PriceMissReason]> = [
+      [{ vintage: 2016 }, "other_vintage"],
+      [{ vintage: null }, "vintage_not_stated"],
+      [{ bottle_ml: 1500 }, "other_size"],
+      [{ bottle_ml: 375 }, "other_size"],
+      [{ same_wine: false }, "other_wine"],
+      [{ price: null }, "no_price"],
+      [{ price: 0 }, "no_price"],
+    ];
+    for (const [over, reason] of cases) expect(miss([offer(over)]).reason).toBe(reason);
+    expect(miss([]).reason).toBe("no_source");
+    // The check after which nothing was left, not the first page's own problem.
+    expect(miss([offer({ same_wine: false }), offer({ bottle_ml: 1500 })]).reason).toBe(
+      "other_size",
+    );
+  });
+  it("a page that does not state the size counts, and says so; another known size beside it never does", () => {
+    const { valuation } = checkValuation(
+      {
+        ...found,
+        sources: [
+          offer({ bottle_ml: null }),
+          offer({ name: "Cave", url: "https://cave.example/margaux-2015", price: 189 }),
+          offer({ name: "Lot", url: "https://auction.example/lot/1", price: 380, bottle_ml: 1500 }),
+        ],
+      },
+      "EUR",
+      consulted,
+      2015,
+    );
+    expect(valuation).toMatchObject({ lowCents: 16900, highCents: 18900 });
+    expect(valuation!.sources).toEqual([
+      { name: "Shop", url: "https://shop.example/p/margaux-2015", sizeUnknown: true },
+      { name: "Cave", url: "https://cave.example/margaux-2015" },
+    ]);
+  });
+  it("other vintages are an indication with their years and pages, only when the own vintage has no price", () => {
+    const others = [
+      offer({ vintage: 2018, price: 20 }),
+      offer({ name: "Cave", url: "https://cave.example/margaux-2015", vintage: 2020, price: 16 }),
+      offer({ name: "Lot", url: "https://auction.example/lot/1", vintage: 2019, price: 18 }),
+      offer({ name: "Made up", url: "https://elsewhere.example/p", vintage: 1990, price: 90 }),
+    ];
+    expect(miss(others)).toEqual({
+      reason: "other_vintage",
+      otherVintages: {
+        cents: 1800,
+        currency: "EUR",
+        fromYear: 2018,
+        toYear: 2020,
+        sources: [
+          { name: "Shop", url: "https://shop.example/p/margaux-2015" },
+          { name: "Cave", url: "https://cave.example/margaux-2015" },
+          { name: "Lot", url: "https://auction.example/lot/1" },
+        ],
+      },
+    });
+    expect(miss(others.slice(0, 2)).otherVintages?.cents).toBe(1800);
+    const both = checkValuation(
+      { ...found, sources: [offer({ vintage: 2018, price: 20 }), offer()] },
+      "EUR",
+      consulted,
+      2015,
+    );
+    expect(both).toMatchObject({ valuation: { lowCents: 16900 }, otherVintages: null });
+    // prices that cannot be one wine's say nothing
+    expect(
+      miss([offer({ vintage: 2018, price: 5 }), { ...others[1]!, price: 500 }]).otherVintages,
+    ).toBeNull();
+  });
+  it("without a vintage only a page that names none counts; pages of a year are an indication", () => {
+    const at = (vintage: number | null) =>
+      checkValuation({ ...found, sources: [offer({ vintage })] }, "EUR", consulted, null);
+    expect(at(null).valuation).toMatchObject({ lowCents: 16900 });
+    expect(at(2019)).toMatchObject({ valuation: null, otherVintages: { fromYear: 2019 } });
+  });
+  it("good pages count whatever range of its own the model gives, or none", () => {
+    for (const range of [{}, { low: null, high: null }, { low: 1, high: 2 }])
+      expect(
+        checkValuation(RawValuationSchema.parse({ ...found, ...range }), "EUR", consulted, 2015)
+          .valuation,
+      ).toMatchObject({ lowCents: 16900, highCents: 18900 });
   });
   it("one shop is kept, honestly as one shop's asking price", () => {
-    const v = checkValuation({ ...found, sources: [offer()] }, "EUR", consulted, 2015)!;
+    const v = checkValuation({ ...found, sources: [offer()] }, "EUR", consulted, 2015).valuation!;
     expect(v).toMatchObject({ lowCents: 16900, highCents: 16900 });
     expect(valuationKind(v)).toBe("single_offer");
   });
   it("no real source or no price found, no value; nor an absurd spread", () => {
-    expect(checkValuation(found, "EUR", [], 2015)).toBeNull();
-    expect(checkValuation({ ...found, low: null, high: null }, "EUR", consulted, 2015)).toBeNull();
+    expect(checkValuation(found, "EUR", [], 2015)).toMatchObject({
+      valuation: null,
+      reason: "not_opened",
+    });
     const spread = [
       offer({ price: 10 }),
       offer({ url: "https://cave.example/margaux-2015", price: 500 }),
     ];
-    expect(checkValuation({ ...found, sources: spread }, "EUR", consulted, 2015)).toBeNull();
+    expect(miss(spread)).toEqual({ reason: "price_spread", otherVintages: null });
   });
   it("can be looked up again a month after the last time", () => {
     const now = new Date("2026-10-18T12:00:00Z");

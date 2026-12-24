@@ -42,7 +42,7 @@ export interface GenerateObjectRequest<T> {
   temperature?: number;
   /** Let the model search the web first (for facts that change, like prices); the pages it opened come back. */
   webSearch?: boolean;
-  /** With `webSearch`: at most this many searches (the budget holds this many; default 3). */
+  /** With `webSearch`: at most this many web calls, searching and opening pages together (the budget holds this many; default 3). */
   maxSearches?: number;
   /** With `webSearch`: the model must search before it answers (it may otherwise answer without). */
   requireSearch?: boolean;
@@ -86,7 +86,7 @@ export type AiResult<T> =
       ok: true;
       value: T;
       usage: AiUsage;
-      /** With `webSearch`: the addresses of the pages the search actually opened. */
+      /** With `webSearch`: the addresses of the pages the searches found and the ones the model opened. */
       consulted?: string[];
     }
   | { ok: false; kind: AiErrorKind; usage: AiUsage };

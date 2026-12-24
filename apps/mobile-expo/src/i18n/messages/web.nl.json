@@ -878,7 +878,8 @@
     "valueSingleShop": "Vraagprijzen van één winkel: {low} tot {high}.",
     "research": "Opnieuw opzoeken",
     "researchHint": "Dit profiel is geschreven zonder zoekactie op het web (die lukte niet). Het kan nog een keer proberen.",
-    "valueSourcesNote": "Prijzen zoals de AI ze op deze pagina's las; kijk bij de winkel voor de details."
+    "valueSourcesNote": "Prijzen zoals de AI ze op deze pagina's las; kijk bij de winkel voor de details.",
+    "valueSizeUnknown": "flesformaat niet vermeld"
   },
   "insightsPage": {
     "title": "Inzichten",

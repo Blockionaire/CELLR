@@ -554,9 +554,8 @@ export function mergeInsight(stored: InsightOutput, fresh: InsightOutput): Insig
 /** A new value may be looked up at most this often per vintage: prices move slowly, and a lookup costs money. */
 export const VALUATION_INTERVAL_DAYS = 30;
 
+/** What the AI read on the pages it found. A range of its own, which older answers have, is not read. */
 export const RawValuationSchema = z.object({
-  low: z.number().nullable(),
-  high: z.number().nullable(),
   basis: z.string(),
   sources: z.array(
     z.object({
@@ -578,6 +577,8 @@ export type RawValuation = z.infer<typeof RawValuationSchema>;
 export interface ValuationSource {
   name: string;
   url: string;
+  /** The page does not say which bottle size its price is for; absent when it says 750 ml. */
+  sizeUnknown?: true;
 }
 
 export interface Valuation {
@@ -589,6 +590,36 @@ export interface Valuation {
   sources: ValuationSource[];
   valuedAt: string;
 }
+
+/**
+ * What OTHER vintages of the same wine cost, when no page had the person's own: an indication with its pages. Never a
+ * value: it is no `Valuation`, and no total, history or export reads it.
+ */
+export interface OtherVintages {
+  /** The middle one of the prices found, per bottle. */
+  cents: number;
+  currency: string;
+  /** The oldest and the youngest vintage those prices are for. */
+  fromYear: number;
+  toYear: number;
+  sources: ValuationSource[];
+}
+
+/**
+ * Why no page counted: the check, in this order, after which none was left. `price_spread`: pages did fit, but their
+ * prices were too far apart to be one bottle's.
+ */
+export const PRICE_MISS_REASONS = [
+  "no_source",
+  "not_opened",
+  "other_wine",
+  "no_price",
+  "other_size",
+  "other_vintage",
+  "vintage_not_stated",
+  "price_spread",
+] as const;
+export type PriceMissReason = (typeof PRICE_MISS_REASONS)[number];
 
 /** A page address without tracking bits, or null when it is not a plain https page. */
 function cleanUrl(value: string): URL | null {
@@ -642,6 +673,31 @@ function verifiedSources(
   return out;
 }
 
+type RawOffer = RawValuation["sources"][number];
+const BOTTLE_ML = 750;
+
+/** The pages of these offers and the prices read on them, low to high; null when they cannot be one bottle's. */
+function pricesOn(
+  offers: readonly RawOffer[],
+  consulted: readonly string[],
+): { cents: number[]; offers: RawOffer[]; sources: ValuationSource[] } | null {
+  const pages = verifiedSources(offers, consulted);
+  const keys = new Set(pages.map((s) => samePageKey(s.url)));
+  const read = offers.filter((s) => keys.has(samePageKey(s.url)));
+  const sizeUnknown = new Set(
+    read.filter((s) => s.bottle_ml === null).map((s) => samePageKey(s.url)),
+  );
+  const sources = pages.map((s) =>
+    sizeUnknown.has(samePageKey(s.url)) ? { ...s, sizeUnknown: true as const } : s,
+  );
+  const cents = read.map((s) => Math.round(s.price! * 100)).sort((a, b) => a - b);
+  const low = cents[0];
+  const high = cents.at(-1);
+  if (low === undefined || high === undefined) return null;
+  if (low < 1 || high > MAX_PRICE_CENTS || high > low * 10) return null;
+  return { cents, offers: read, sources };
+}
+
 /** A value from one shop's asking price, or a market range seen at several independent sites. */
 export type ValuationKind = "single_offer" | "market";
 
@@ -652,40 +708,81 @@ export function valuationKind(v: Pick<Valuation, "sources">): ValuationKind {
   return hosts.size >= 2 ? "market" : "single_offer";
 }
 
+export interface ValuationCheck {
+  /** Null when no page counted. */
+  valuation: Omit<Valuation, "valuedAt"> | null;
+  /** Only without a valuation. */
+  otherVintages: OtherVintages | null;
+  /** Null with a valuation. */
+  reason: PriceMissReason | null;
+}
+
 /**
- * What the AI found a bottle sells for, checked in code. A page counts only when the search provider reports
- * that exact page among the ones it consulted, and the AI read it as this producer's wine, the same vintage, a
- * 750 ml bottle, with a price. The range is the lowest and highest of those prices (never the model's own
- * range): one site is that shop's asking price, two or more a market range. The price, vintage and size are
- * what the AI read from the page, not independently checked. No such page, no value.
+ * What the AI found a bottle sells for, checked in code. A page counts only when the search provider reports that exact
+ * page among the ones it found or opened, and the AI read it as this producer's wine, the same vintage, with a price,
+ * and not of another bottle size. A page that does not state the size counts and says so (`sizeUnknown`). The range is
+ * the lowest and highest of those prices: one site is that shop's asking price, two or more a market range. That the
+ * page was in the search is proven; the price, vintage and size are what the AI read there. No such page, no value.
+ *
+ * Without one, pages that pass everything but the vintage give `otherVintages`. A page that names no vintage gives
+ * nothing: it may be any.
  */
 export function checkValuation(
   raw: RawValuation,
   currency: string,
-  /** The pages the search provider reports it consulted. */
+  /** The pages the search provider reports it found or opened. */
   consulted: readonly string[],
   /** The vintage asked about (null = non-vintage). */
   year: number | null = null,
-): Omit<Valuation, "valuedAt"> | null {
-  if (raw.low === null || raw.high === null) return null;
-  const fitting = raw.sources.filter(
-    (s) =>
-      s.same_wine &&
-      s.price !== null &&
-      s.price > 0 &&
-      s.bottle_ml === 750 &&
-      (year === null ? s.vintage === null : s.vintage === year),
-  );
-  const sources = verifiedSources(fitting, consulted);
-  if (sources.length === 0) return null;
-  const keys = new Set(sources.map((s) => samePageKey(s.url)));
-  const prices = fitting
-    .filter((s) => keys.has(samePageKey(s.url)))
-    .map((s) => Math.round(s.price! * 100));
-  const low = Math.min(...prices);
-  const high = Math.max(...prices);
-  if (low < 1 || high > MAX_PRICE_CENTS || high > low * 10) return null;
-  return { lowCents: low, highCents: high, currency, basis: clean(raw.basis, 300), sources };
+): ValuationCheck {
+  const miss = (
+    reason: PriceMissReason,
+    otherVintages: OtherVintages | null = null,
+  ): ValuationCheck => ({ valuation: null, otherVintages, reason });
+  const seen = new Set(consulted.flatMap((u) => samePageKey(u) ?? []));
+  const checks: ReadonlyArray<[PriceMissReason, (s: RawOffer) => boolean]> = [
+    ["not_opened", (s) => seen.has(samePageKey(s.url) ?? "")],
+    ["other_wine", (s) => s.same_wine],
+    ["no_price", (s) => s.price !== null && s.price > 0],
+    ["other_size", (s) => s.bottle_ml === null || s.bottle_ml === BOTTLE_ML],
+  ];
+  let left: readonly RawOffer[] = raw.sources;
+  if (left.length === 0) return miss("no_source");
+  for (const [reason, passes] of checks) {
+    left = left.filter(passes);
+    if (left.length === 0) return miss(reason);
+  }
+
+  const exact = left.filter((s) => s.vintage === year);
+  if (exact.length > 0) {
+    const found = pricesOn(exact, consulted);
+    if (!found) return miss("price_spread");
+    return {
+      valuation: {
+        lowCents: found.cents[0]!,
+        highCents: found.cents.at(-1)!,
+        currency,
+        basis: clean(raw.basis, 300),
+        sources: found.sources,
+      },
+      otherVintages: null,
+      reason: null,
+    };
+  }
+
+  const others = left.filter((s) => Number.isInteger(s.vintage) && s.vintage! > 1800);
+  if (others.length === 0) return miss("vintage_not_stated");
+  const found = pricesOn(others, consulted);
+  if (!found) return miss("other_vintage");
+  const years = found.offers.map((s) => s.vintage!);
+  const middle = (found.cents.length - 1) / 2;
+  return miss("other_vintage", {
+    cents: Math.round((found.cents[Math.floor(middle)]! + found.cents[Math.ceil(middle)]!) / 2),
+    currency,
+    fromYear: Math.min(...years),
+    toYear: Math.max(...years),
+    sources: found.sources,
+  });
 }
 
 /** When a new value may be looked up again (ISO), or null when that may happen now. */

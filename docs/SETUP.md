@@ -259,11 +259,14 @@ creates it is migration 0005, which you have already run.
 ### What a bottle is worth (value with sources)
 
 With `OPENAI_API_KEY` set and the database step `20261019000014_valuations.sql` run, the app looks up what one
-bottle sells for today: the AI searches the web (shops, merchants, auctions) and only pages the search provider reports
-as consulted count as sources (the exact page, not just the site); the price, vintage and bottle size are what the AI
-read on those pages, not independently checked. Without such a page nothing is kept. Each lookup is kept, so the cellar's value can be shown over
-time. A new lookup is possible at most once a month per wine (and about 30 per hour per person); one lookup costs
-roughly 3 cents. The first lookup happens by itself after a wine is added; the wine page has a button for the
+bottle sells for today: the AI searches the web (shops, merchants, auctions; first in the person's market, which is
+derived from their currency and language) and only pages the search provider reports as found or opened count as sources
+(the exact page, not just the site); the price, vintage and bottle size are what the AI read on those pages, not
+independently checked. A page that does not state the bottle size counts and is marked so; another size or vintage
+never does. Without such a page nothing is kept. Each lookup is kept, so the cellar's value can be shown over time. A
+new lookup is possible at most once a month per wine (and about 30 per hour per person); one lookup costs roughly
+3 cents and is held at most at 5: four web calls (searches and opened pages together), 700 tokens of answer, one attempt.
+How often it finds a price can be measured with `scripts/price-eval` (paid, only with the owner's approval). The first lookup happens by itself after a wine is added; the wine page has a button for the
 next one. Values from older wine profiles become the first entry of each history when the step is run.
 
 The wine profile itself (description, taste, aromas, dishes) is written once and then stays as it is; asking again

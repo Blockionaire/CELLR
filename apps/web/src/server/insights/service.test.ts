@@ -8,6 +8,9 @@ import {
   type VintageDetail,
 } from "@cellr/domain";
 import type { AiResult, LlmProvider } from "@/server/ai";
+import { planCall } from "@/server/ai/models";
+import { estimateCost } from "@/server/ai/pricing";
+import { marketOf } from "@/server/ai/prompts/valuation";
 import { createInsightsService, type InsightsDeps } from "./service";
 import { memorySpendClaims } from "./spend-claims.testkit";
 import type { InsightsRepository } from "./types";
@@ -282,8 +285,6 @@ describe("what a bottle is worth", () => {
     same_wine: true,
   });
   const found = {
-    low: 40,
-    high: 60,
     basis: "Two shops.",
     sources: [offer("https://shop.example/w", 40), offer("https://cave.example/w", 60)],
   };
@@ -312,8 +313,74 @@ describe("what a bottle is worth", () => {
       "test-model",
     );
     const call = vi.mocked(s.llm.generateObject).mock.calls[0]![0];
-    expect(call).toMatchObject({ task: "wine_valuation", webSearch: true, maxSearches: 4 });
+    expect(call).toMatchObject({
+      task: "wine_valuation",
+      webSearch: true,
+      requireSearch: true,
+      maxSearches: 4,
+    });
     expect(s.recorded).toEqual(["ok"]);
+  });
+
+  it("asks in the person's market, from the currency and language it sends anyway", async () => {
+    const s = setup({}, answer(["https://shop.example/w"]));
+    await s.service.valuate("v1");
+    const sent = vi.mocked(s.llm.generateObject).mock.calls[0]![0].user;
+    expect(sent).toContain("Person's market: Netherlands and Belgium");
+    // the wine's own country is not where the person shops
+    expect(sent).toContain("Made in: FR");
+    expect(marketOf("EUR", "English")).toBe("euro area");
+    expect(marketOf("GBP", "Dutch")).toBe("United Kingdom");
+    expect(marketOf("XYZ", "English")).toBeNull();
+  });
+
+  it("one lookup is never held at more than before: 4 web calls, 700 tokens, no longer a prompt", async () => {
+    const s = setup({}, answer(["https://shop.example/w"]));
+    await s.service.valuate("v1");
+    const call = vi.mocked(s.llm.generateObject).mock.calls[0]![0];
+    const env = {
+      visionModel: "gpt-6-luna",
+      chatModel: "gpt-6-luna",
+      adviceModel: "gpt-6-luna",
+      reasoningEffort: "low",
+    } as const;
+    const { model, maxOutputTokens } = planCall(env, call);
+    const held = (promptChars: number, searches = call.maxSearches!, out = maxOutputTokens) =>
+      estimateCost({
+        model,
+        promptChars,
+        images: 0,
+        maxOutputTokens: out,
+        webSearch: true,
+        searches,
+      });
+    // v2: a system prompt of 1,496 characters, no market line, 4 calls, 700 + 2,000 (reasoning) tokens.
+    const market = "Person's market: Netherlands and Belgium\n";
+    const before = held(1_496 + call.user.length - market.length, 4, 2_700);
+    expect(held(call.system.length + call.user.length)).toBeLessThanOrEqual(before);
+    expect(before).toBeLessThan(50_000); // micro-USD
+  });
+
+  it("a page without a bottle size is kept as such", async () => {
+    const page = { ...offer("https://shop.example/w", 40), bottle_ml: null };
+    const s = setup(
+      {},
+      {
+        ok: true,
+        value: { ...found, sources: [page] },
+        usage,
+        consulted: [page.url],
+      },
+    );
+    await s.service.valuate("v1");
+    expect(s.repo.addValuation).toHaveBeenCalledWith(
+      "h1",
+      "v1",
+      expect.objectContaining({
+        sources: [{ name: "Shop", url: page.url, sizeUnknown: true }],
+      }),
+      "test-model",
+    );
   });
 
   it("without a page the search really opened, nothing is kept", async () => {

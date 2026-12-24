@@ -547,6 +547,9 @@ export function WorthFacts({
                           className="inline-flex min-h-9 items-center gap-1 rounded-full bg-raised px-3 text-small text-ink underline-offset-2 hover:underline"
                         >
                           {s.name}
+                          {s.sizeUnknown && (
+                            <span className="text-ink-2">({t("valueSizeUnknown")})</span>
+                          )}
                           <span aria-hidden="true">↗</span>
                         </a>
                       </li>

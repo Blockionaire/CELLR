@@ -1852,7 +1852,8 @@
     "valueSingleShop": "One shop's asking prices: {low} to {high}.",
     "research": "Look it up again",
     "researchHint": "This profile was written without its web search (the search did not go through). It can try once more.",
-    "valueSourcesNote": "Prices as the AI read them on these pages; check the shop for the details."
+    "valueSourcesNote": "Prices as the AI read them on these pages; check the shop for the details.",
+    "valueSizeUnknown": "bottle size not stated"
   },
   "framer": {
     "title": "Show us where the label is",

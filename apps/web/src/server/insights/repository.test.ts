@@ -57,6 +57,28 @@ describe("the values looked up for a vintage", () => {
     expect((await repo.listValuations("h1", "v1"))?.map((v) => v.lowCents)).toEqual([0, 1, 2]);
   });
 
+  it("a page that did not state the bottle size comes back saying so", async () => {
+    const [row] = history(1);
+    const page = { name: "Shop", url: "https://shop.example/w" };
+    const repo = createInsightsRepository(
+      database({
+        vintage_valuations: [
+          {
+            ...row,
+            sources: [
+              { ...page, sizeUnknown: true },
+              { ...page, sizeUnknown: "x" },
+            ],
+          },
+        ],
+      }),
+    );
+    expect((await repo.listValuations("h1", "v1"))![0]!.sources).toEqual([
+      { ...page, sizeUnknown: true },
+      page,
+    ]);
+  });
+
   it("of more than the limit the newest are kept, still oldest first", async () => {
     const repo = createInsightsRepository(
       database({ vintage_valuations: history(MAX_VALUATIONS + 10) }),

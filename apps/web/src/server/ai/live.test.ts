@@ -23,6 +23,7 @@ import {
 } from "./prompts/insight";
 import {
   parseValuation,
+  VALUATION_LIMITS,
   VALUATION_SCHEMA,
   VALUATION_SYSTEM,
   valuationUserMessage,
@@ -322,14 +323,15 @@ describe.skipIf(process.env.LIVE_AI !== "1")(
           schemaName: "wine_valuation",
           jsonSchema: VALUATION_SCHEMA,
           parse: parseValuation,
-          maxOutputTokens: 700,
+          ...VALUATION_LIMITS,
           timeoutMs: 90_000,
           temperature: 0,
           webSearch: true,
+          requireSearch: true,
         });
         expect(result.ok).toBe(true);
         if (!result.ok) return;
-        const v = checkValuation(result.value, "EUR", result.consulted ?? []);
+        const v = checkValuation(result.value, "EUR", result.consulted ?? [], 2015).valuation;
         console.log(JSON.stringify({ v, consulted: result.consulted }, null, 1));
         expect(v?.sources.length).toBeGreaterThan(0);
       },

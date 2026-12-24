@@ -385,6 +385,45 @@ describe("gpt-6-luna for scans and valuations", () => {
     });
   });
 
+  it("a page the model opened or looked through is a source too, not one that failed to open", async () => {
+    const { fetcher } = fakeFetch(
+      searched([
+        {
+          type: "web_search_call",
+          status: "completed",
+          action: { type: "search", sources: [{ url: "https://shop.example/list" }] },
+        },
+        {
+          type: "web_search_call",
+          status: "completed",
+          action: { type: "open_page", url: "https://shop.example/margaux" },
+        },
+        {
+          type: "web_search_call",
+          status: "completed",
+          action: { type: "find_in_page", url: "https://cave.example/margaux", pattern: "2015" },
+        },
+        {
+          type: "web_search_call",
+          status: "failed",
+          action: { type: "open_page", url: "https://gone.example/margaux" },
+        },
+        { type: "web_search_call", status: "completed", action: { type: "open_page", url: null } },
+        { type: "message", content: [{ type: "output_text", text: '{"producer":"X"}' }] },
+      ]),
+    );
+    expect(await createOpenAiProvider(luna, fetcher).generateObject(valuation)).toMatchObject({
+      ok: true,
+      consulted: [
+        "https://shop.example/list",
+        "https://shop.example/margaux",
+        "https://cave.example/margaux",
+      ],
+      // every one of them is counted, and priced, as a search
+      usage: { webSearchCalls: 5 },
+    });
+  });
+
   it("a bounded research call caps the searches it may run", async () => {
     const { fetcher, calls } = fakeFetch(
       searched([{ type: "message", content: [{ type: "output_text", text: '{"producer":"X"}' }] }]),

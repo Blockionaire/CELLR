@@ -32,6 +32,7 @@ import {
 } from "@/server/ai/prompts/insight";
 import {
   parseValuation,
+  VALUATION_LIMITS,
   VALUATION_SCHEMA,
   VALUATION_SYSTEM,
   valuationUserMessage,
@@ -588,12 +589,13 @@ export function createInsightsService(deps: InsightsDeps) {
           schemaName: "wine_valuation",
           jsonSchema: VALUATION_SCHEMA,
           parse: parseValuation,
-          maxOutputTokens: 700,
+          ...VALUATION_LIMITS,
           timeoutMs: PAID_CALL_MS.valuation,
           timeLeftMs: leftMs,
           temperature: 0,
           webSearch: true,
-          maxSearches: 4,
+          // never an answer from what the model remembers
+          requireSearch: true,
         });
         if (!sentNothing(result))
           await deps
@@ -606,7 +608,7 @@ export function createInsightsService(deps: InsightsDeps) {
             .catch(() => {});
         if (!result.ok && result.kind === "consent") throw consentRequired();
         if (!result.ok) throw new DomainError("AI_UNAVAILABLE", undefined, { retryable: true });
-        const valuation = checkValuation(
+        const { valuation } = checkValuation(
           result.value,
           currency,
           result.consulted ?? [],

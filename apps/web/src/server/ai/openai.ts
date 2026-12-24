@@ -10,7 +10,9 @@ type Message = { role: "system" | "user" | "assistant"; content: unknown };
 interface ResponsesResponse {
   output?: Array<{
     type?: string;
-    action?: { sources?: Array<{ url?: string }> };
+    status?: string;
+    /** A search with what it found, or a page the model opened or looked through (`url`). */
+    action?: { type?: string; url?: string | null; sources?: Array<{ url?: string }> };
     content?: Array<{ type?: string; text?: string; refusal?: string }>;
   }>;
   model?: string;
@@ -207,9 +209,12 @@ export function createOpenAiProvider(
         );
         const items = body.output ?? [];
         usage.webSearchCalls = items.filter((o) => o.type === "web_search_call").length;
+        // What the searches found and what was opened from there, unless that call failed.
         const consulted = items.flatMap((o) =>
-          o.type === "web_search_call"
-            ? (o.action?.sources ?? []).flatMap((s) => (s.url ? [s.url] : []))
+          o.type === "web_search_call" && o.status !== "failed"
+            ? [o.action?.url, ...(o.action?.sources ?? []).map((s) => s.url)].flatMap((url) =>
+                url ? [url] : [],
+              )
             : [],
         );
         const parts = items.flatMap((o) => (o.type === "message" ? (o.content ?? []) : []));
