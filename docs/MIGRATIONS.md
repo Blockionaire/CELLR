@@ -728,8 +728,9 @@ safety; neither is needed here):
   never deleted for anyone; emptied and written anew, it is the new writer's. Existing notes get no author, anywhere,
   and are never deleted for anyone: nothing in the database proves who wrote them (an owner can delete a used invite,
   a member can leave and a note can be edited, so a household that looks as if only its creator was ever in it may
-  hold someone else's words). The deletion screens and the privacy text say that such notes stay, and that a person can
-  delete them themselves first;
+  hold someone else's words). The deletion screens and the privacy text say that such notes stay, that a note on a
+  wish can be removed by the person, and that an older note on a bottle is removed on request before the deletion, by
+  hand (`docs/BETA-OPERATIONS.md` §9);
 - four tables in `private` (no client role, not the service role either): `account_deletions` (a deletion under way,
   a 15-minute lease), `household_closures` (a household claimed because only the person is in it),
   `storage_deletions` (the durable list of label photo files to remove) and `bottle_art_sources` (which contributions a

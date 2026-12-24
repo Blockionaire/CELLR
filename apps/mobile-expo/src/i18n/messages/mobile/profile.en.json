@@ -67,7 +67,7 @@
       "unknown": "{household}: we couldn't check it right now. The server checks it when you delete."
     },
     "staysTitle": "What stays",
-    "stays": "Bottles, wines and places in households you share stay, with a drawn bottle where your photo was, and so does what was filled in about a bottle, such as who gave it, the occasion and where it was bought. A note someone else also wrote in stays, and so do notes written before {app} began recording who wrote a note, also ones only you wrote: delete them yourself first if you want them gone. Deleted data can remain in a backup for a while: the privacy policy says how long. Nothing of yours stays on this iPhone.",
+    "stays": "Bottles, wines and places in households you share stay, with a drawn bottle where your photo was, and so does what was filled in about a bottle, such as who gave it, the occasion and where it was bought. A note someone else also wrote in stays, and so do notes written before {app} began recording who wrote a note, also ones only you wrote. You can remove a note on a wish yourself. To have an older note on a bottle removed, ask us through “Share feedback” in Profile before you delete your account, and delete it once we have told you it is done. Deleted data can remain in a backup for a while: the privacy policy says how long. Nothing of yours stays on this iPhone.",
     "blockingTitle": "Sort this out first",
     "blockingBody": "You are the only owner of a household that still has other people in it. Remove them, or delete the household, then come back here.",
     "sortOut": "Go to {household}",
