@@ -1,4 +1,4 @@
-import { wholeMoney } from "../insights/copy";
+import { leftOutWords, wholeMoney } from "../insights/copy";
 import type { Translate } from "../places/copy";
 import type { Shown } from "./list";
 
@@ -9,11 +9,11 @@ import type { Shown } from "./list";
 export interface ShownWords {
   /** "Value of this selection", or of the whole cellar while nothing narrows it. */
   title: string;
-  /** The amount in whole units; null when nothing shown has a known value or price. */
+  /** The amount in whole units; null when nothing shown has a known value. */
   amount: string | null;
   /** "12 bottles · 8 wines". */
   count: string;
-  /** What the amount rests on and what it leaves out; empty when every bottle counts at today's value. */
+  /** The bottles the amount leaves out, in Insights' words; empty when every bottle counts. */
   notes: string[];
 }
 
@@ -25,20 +25,11 @@ export function shownWords(
   const { worth } = shown;
   const amount =
     worth && worth.cents !== null && currency ? wholeMoney(worth.cents, currency, locale) : null;
-  const note = (key: "atPrice" | "unknown" | "otherCurrency", count: number) =>
-    count > 0 ? [t(`mobile.cellar.shown.${key}`, { count })] : [];
   return {
     title: t(narrowed ? "mobile.cellar.shown.selection" : "mobile.cellar.shown.cellar"),
     amount,
     count: t("cellar.summary", { bottles: shown.bottles, wines: shown.wines }),
-    notes:
-      amount && worth
-        ? [
-            ...note("atPrice", worth.atPrice),
-            ...note("unknown", worth.unknown),
-            ...note("otherCurrency", worth.otherCurrency),
-          ]
-        : [],
+    notes: amount ? leftOutWords(t, worth) : [],
   };
 }
 
@@ -48,7 +39,5 @@ export function worthWords(
   cents: number | null | undefined,
   { currency, locale }: { currency: string | null; locale: string },
 ): string {
-  return cents != null && currency
-    ? wholeMoney(cents, currency, locale)
-    : t("mobile.cellar.shown.noWorth");
+  return cents != null && currency ? wholeMoney(cents, currency, locale) : t("cellar.noWorth");
 }

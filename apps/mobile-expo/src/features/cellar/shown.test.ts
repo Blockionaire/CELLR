@@ -4,6 +4,7 @@ import { createTranslator } from "use-intl/core";
 import { describe, expect, it } from "vitest";
 import { catalog } from "../../i18n/catalog";
 import { LOCALES } from "../../i18n/locale";
+import { leftOutWords } from "../insights/copy";
 import type { Translate } from "../places/copy";
 import { shownWords, worthWords } from "./shown";
 
@@ -19,7 +20,6 @@ const plain = (text: string | null) => text?.replace(/\u00a0/g, " ") ?? null;
 const worth = (over = {}) => ({
   cents: 124000,
   counted: 10,
-  atPrice: 0,
   unknown: 0,
   otherCurrency: 0,
   ...over,
@@ -41,23 +41,19 @@ describe("the line above the list", () => {
     ).toBe("Value of your cellar");
   });
 
-  it("says what the amount rests on and leaves out, in both languages", () => {
-    const shown = {
-      wines: 4,
-      bottles: 14,
-      worth: worth({ atPrice: 3, unknown: 1, otherCurrency: 2 }),
-    };
+  it("names the bottles the amount leaves out, in both languages and in Insights' words", () => {
+    const shown = { wines: 4, bottles: 31, worth: worth({ unknown: 20, otherCurrency: 1 }) };
     expect(shownWords(words("en"), shown, at).notes).toEqual([
-      "3 bottles count at the price paid.",
-      "1 bottle without a known value or price not included.",
-      "2 bottles in another currency not included.",
+      "Without 20 bottles whose value is not known.",
+      "1 bottle valued in another currency not included.",
     ]);
+    expect(leftOutWords(words("en"), { unknown: 0, otherCurrency: 0 })).toEqual([]);
+    expect(leftOutWords(words("en"), undefined)).toEqual([]);
     const nl = shownWords(words("nl"), shown, { ...at, locale: "nl" });
     expect(plain(nl.amount)).toBe("€ 1.240");
     expect(nl.notes).toEqual([
-      "3 flessen tellen mee tegen de aankoopprijs.",
-      "1 fles zonder bekende waarde of prijs niet meegeteld.",
-      "2 flessen in een andere munt niet meegeteld.",
+      "Zonder 20 flessen waarvan de waarde niet bekend is.",
+      "1 fles met een waarde in een andere munt niet meegeteld.",
     ]);
   });
 
@@ -86,7 +82,10 @@ describe("the ripeness strip and the line on screen", () => {
   it("are on the list itself, and a change is said once it has settled", () => {
     expect(screen).toContain("<RipenessStrip");
     expect(screen).toContain("<ShownLine words={shown} />");
-    expect(screen).toContain("useAnnounceSettled(");
+    // a new search is answered also when it leaves as many wines as the last one
+    expect(screen).toContain("`${query} ${JSON.stringify(choice.filters)}`,");
+    const announce = readFileSync(join(__dirname, "..", "..", "ui", "announce.ts"), "utf8");
+    expect(announce).toContain("}, [message, about]);");
   });
 
   it("roll the amount to its new value, and read as one sentence", () => {

@@ -156,7 +156,7 @@ export function servicesFor(ctx: RequestContext) {
     drinkWindows: () => insights.windows(),
     // only the cellar's own list asks for these two (cellar.browse)
     foundBy: createFoundBy(ctx.db),
-    values: async (householdId) => (await insightsRepo.listValues(householdId)) ?? [],
+    profiles: (householdId) => insightsRepo.listForCellar(householdId),
   });
   const smartCellarAccess = getSmartCellarAccess();
   const smartCellarRepo = { ...createSmartCellarRepository(ctx.db), ...writer.smart };

@@ -320,9 +320,12 @@ export interface CellarItem {
   drink: DrinkSummary;
   /** Some of these bottles are kept for an occasion. */
   reserved?: Reservation | null;
-  /** Its grapes, each with the other names it goes by, only to search by. Only in the cellar's own list. */
+  /** Its grapes, each by one name, only to search by. Only in the cellar's own list. */
   grapes?: string[];
-  /** What the household wrote about it (its bottles, its tastings), only to search by. Only in the cellar's own list. */
+  /**
+   * What the household wrote about it (its bottles, its tastings), only to search by: a long note is cut short. Only
+   * in the cellar's own list.
+   */
   notes?: string[];
   /** What its bottles are worth together (worth.ts). Only in the cellar's own list; absent when it could not be read. */
   worth?: Worth;
@@ -332,6 +335,8 @@ export interface CellarView {
   items: CellarItem[];
   /** The household's currency, which every `worth` is in. Only in the cellar's own list. */
   currency?: string;
+  /** The other names of the grapes in `items` ("Syrah": "Shiraz"), once for the whole list. */
+  grapeNames?: Record<string, string[]>;
   /** Total bottles currently in the cellar (the sum of every item's count). */
   bottleCount: number;
 }
@@ -513,14 +518,18 @@ export function matchesSearch(haystack: readonly string[], query: string): boole
  * What a wine of the cellar is found by, on the web and in the app alike: who made it, its name, year, region,
  * appellation, country (in words), grapes, places, and what the household wrote about it.
  */
-export const cellarSearchFields = (item: CellarItem, country: string | null): string[] => [
+export const cellarSearchFields = (
+  item: CellarItem,
+  country: string | null,
+  grapeNames: Readonly<Record<string, readonly string[]>> = {},
+): string[] => [
   item.producer,
   item.wineName,
   formatVintage(item.year),
   item.region ?? "",
   item.appellation ?? "",
   country ?? "",
-  ...(item.grapes ?? []),
+  ...(item.grapes ?? []).flatMap((grape) => [grape, ...(grapeNames[grape] ?? [])]),
   ...item.places,
   ...(item.notes ?? []),
 ];
@@ -532,11 +541,13 @@ export const cellarSearchIndex = (
   items: readonly CellarItem[],
   /** The country in the person's language. */
   country: (code: string | null) => string | null,
+  /** The other names of the grapes (`CellarView.grapeNames`). */
+  grapeNames?: Readonly<Record<string, readonly string[]>>,
 ): CellarSearchIndex =>
   new Map(
     items.map((item) => [
       item.vintageId,
-      normalizeText(cellarSearchFields(item, country(item.countryCode)).join(" ")),
+      normalizeText(cellarSearchFields(item, country(item.countryCode), grapeNames).join(" ")),
     ]),
   );
 

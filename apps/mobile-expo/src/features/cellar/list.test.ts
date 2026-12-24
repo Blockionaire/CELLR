@@ -64,9 +64,10 @@ describe("the cellar list", () => {
   it("finds a wine by its appellation, its grapes under any name, and the household's own notes", () => {
     const wines = [
       item({ vintageId: "a", appellation: "Gevrey-Chambertin", grapes: ["Pinot Noir"] }),
-      item({ vintageId: "b", grapes: ["Syrah", "Shiraz"], notes: ["Van tante Mien, met kerst"] }),
+      item({ vintageId: "b", grapes: ["Syrah"], notes: ["Van tante Mien, met kerst"] }),
     ];
-    const index = searchIndex(wines, nl);
+    // the other names come once, for the whole list
+    const index = searchIndex(wines, nl, { Syrah: ["Shiraz"] });
     const find = (query: string) =>
       visibleItems(wines, index, { ...START, query }).map((i) => i.vintageId);
     expect(find("gevrey")).toEqual(["a"]);
@@ -166,7 +167,6 @@ describe("the cellar list", () => {
     const worth = (cents: number) => ({
       cents,
       counted: 2,
-      atPrice: 1,
       unknown: 1,
       otherCurrency: 0,
     });
@@ -175,7 +175,7 @@ describe("the cellar list", () => {
     ).toEqual({
       wines: 2,
       bottles: 6,
-      worth: { cents: 1200, counted: 4, atPrice: 2, unknown: 2, otherCurrency: 0 },
+      worth: { cents: 1200, counted: 4, unknown: 2, otherCurrency: 0 },
     });
     expect(shownOf([item({ count: 3 })])).toEqual({ wines: 1, bottles: 3, worth: null });
     expect(shownOf([]).worth).toBeNull();

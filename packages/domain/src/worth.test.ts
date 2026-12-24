@@ -1,93 +1,60 @@
 import { describe, expect, it } from "vitest";
-import { addWorth, worthOf, type WorthBottle } from "./worth";
+import { addWorth, worthEach, worthOf } from "./worth";
 
-const bottle = (over: Partial<WorthBottle> = {}): WorthBottle => ({
-  priceCents: null,
-  currency: "EUR",
-  formatMl: 750,
-  ...over,
-});
+const bottle = (formatMl?: number) => (formatMl === undefined ? {} : { formatMl });
+const MAGNUM = bottle(1500);
+const HALF = bottle(375);
 const lookedUp = (valueCents: number, currency = "EUR") => ({ valueCents, currency });
 const own = (valueCents: number) => ({ valueCents, currency: null });
+const none = { cents: null, counted: 0, unknown: 0, otherCurrency: 0 };
 
 describe("what bottles are worth together", () => {
-  it("counts today's value where it is known, not what was paid", () => {
-    expect(worthOf([bottle({ priceCents: 2000 }), bottle()], lookedUp(3500), "EUR")).toEqual({
+  it("a looked-up value is one 75 cl bottle's: a magnum or a half bottle has none", () => {
+    expect(worthOf([bottle(), bottle(750), MAGNUM, HALF], lookedUp(3500), "EUR")).toEqual({
       cents: 7000,
       counted: 2,
-      atPrice: 0,
-      unknown: 0,
+      unknown: 2,
       otherCurrency: 0,
     });
+    expect(worthOf([MAGNUM], lookedUp(3500), "EUR")).toEqual({ ...none, unknown: 1 });
   });
 
-  it("falls back on the price paid, bottle by bottle, and says so", () => {
-    expect(worthOf([bottle({ priceCents: 2000 }), bottle()], null, "EUR")).toEqual({
-      cents: 2000,
-      counted: 1,
-      atPrice: 1,
+  it("the household's own value is of the bottles they have, whatever size those are", () => {
+    expect(worthOf([MAGNUM, MAGNUM], own(12000), "EUR")).toMatchObject({
+      cents: 24000,
+      counted: 2,
+    });
+    // of several sizes it can only be meant for the standard one
+    expect(worthEach([MAGNUM, bottle()], own(5000), "EUR")).toEqual(["unknown", 5000]);
+    expect(worthOf([MAGNUM, HALF], own(5000), "EUR")).toEqual({ ...none, unknown: 2 });
+  });
+
+  it("a value in another currency is never added, and said apart from one that is not known", () => {
+    expect(worthOf([bottle(), MAGNUM], lookedUp(20000, "SEK"), "EUR")).toEqual({
+      ...none,
       unknown: 1,
-      otherCurrency: 0,
-    });
-  });
-
-  it("a looked-up value is of a 75 cl bottle: a magnum counts at what it cost, a half without a price not", () => {
-    expect(
-      worthOf(
-        [bottle(), bottle({ formatMl: 1500, priceCents: 9000 }), bottle({ formatMl: 375 })],
-        lookedUp(4000),
-        "EUR",
-      ),
-    ).toEqual({ cents: 13000, counted: 2, atPrice: 1, unknown: 1, otherCurrency: 0 });
-  });
-
-  it("the household's own value counts for bottles of one size, whichever it is; else for the standard ones", () => {
-    const magnum = bottle({ formatMl: 1500 });
-    expect(worthOf([magnum, magnum], own(12000), "EUR").cents).toBe(24000);
-    expect(worthOf([magnum, bottle()], own(5000), "EUR")).toMatchObject({
-      cents: 5000,
-      counted: 1,
-      unknown: 1,
-    });
-  });
-
-  it("never adds another currency, and never converts one", () => {
-    expect(
-      worthOf(
-        [bottle({ priceCents: 20000, currency: "SEK" }), bottle({ priceCents: 1500 })],
-        null,
-        "EUR",
-      ),
-    ).toEqual({ cents: 1500, counted: 1, atPrice: 1, unknown: 0, otherCurrency: 1 });
-    // a value in another currency gives way to a price in the household's
-    expect(worthOf([bottle({ priceCents: 1500 })], lookedUp(20000, "SEK"), "EUR")).toMatchObject({
-      cents: 1500,
-      atPrice: 1,
-    });
-    expect(worthOf([bottle()], lookedUp(20000, "SEK"), "EUR")).toMatchObject({
-      cents: null,
       otherCurrency: 1,
     });
   });
 
-  it("a price without a currency is the household's; a price of zero says nothing about worth", () => {
-    expect(worthOf([bottle({ priceCents: 900, currency: null })], null, "SEK").cents).toBe(900);
-    expect(worthOf([bottle({ priceCents: 0 })], null, "EUR")).toMatchObject({
-      cents: null,
-      unknown: 1,
-    });
+  it("nothing is known without a value: a price paid does not stand in for one", () => {
+    const paid = { formatMl: 750, priceCents: 9000 };
+    expect(worthOf([paid], null, "EUR")).toEqual({ ...none, unknown: 1 });
   });
+});
 
-  it("adds vintages up; every bottle is in exactly one of the counts", () => {
-    const a = worthOf([bottle({ priceCents: 1000 }), bottle()], null, "EUR");
-    const b = worthOf([bottle({ priceCents: 1000, currency: "SEK" })], null, "EUR");
-    const sum = addWorth([a, b])!;
-    expect(sum).toEqual({ cents: 1000, counted: 1, atPrice: 1, unknown: 1, otherCurrency: 1 });
-    expect(sum.counted + sum.unknown + sum.otherCurrency).toBe(3);
-    expect(addWorth([b])!.cents).toBeNull();
+describe("several wines together", () => {
+  it("adds up what is known and what is left out", () => {
+    expect(
+      addWorth([
+        worthOf([bottle(), MAGNUM], lookedUp(1000), "EUR"),
+        worthOf([bottle()], lookedUp(1000, "SEK"), "EUR"),
+      ]),
+    ).toEqual({ cents: 1000, counted: 1, unknown: 1, otherCurrency: 1 });
+    expect(addWorth([])).toEqual(none);
   });
 
   it("an answer that says no worth for one of them says none for the whole", () => {
-    expect(addWorth([worthOf([bottle({ priceCents: 1000 })], null, "EUR"), undefined])).toBeNull();
+    expect(addWorth([worthOf([bottle()], own(1000), "EUR"), undefined])).toBeNull();
   });
 });

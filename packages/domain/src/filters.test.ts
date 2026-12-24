@@ -7,6 +7,7 @@ import {
   facetsOf,
   NO_FILTERS,
   sortItems,
+  sortsFor,
   vintageBand,
   type CellarFilters,
 } from "./filters";
@@ -256,11 +257,17 @@ describe("sorting", () => {
       "Unknown",
     ]);
   });
+  it("by worth only where the answer says a worth, known or not", () => {
+    const worth = { cents: null, counted: 0, unknown: 1, otherCurrency: 0 };
+    expect(sortsFor([item({}), item({ worth })])).toContain("value");
+    expect(sortsFor([item({})])).not.toContain("value");
+    expect(sortsFor([item({})])).toContain("recent");
+  });
+
   it("by what its bottles are worth together, most first; without a known worth last", () => {
     const worth = (cents: number | null) => ({
       cents,
       counted: 1,
-      atPrice: 0,
       unknown: 0,
       otherCurrency: 0,
     });

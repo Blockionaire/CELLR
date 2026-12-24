@@ -12,8 +12,10 @@ import { isMissingTable } from "./repository";
  * never for Home, the Sommelier or anything else that reads the inventory.
  */
 export interface FoundBy {
-  grapes: string[];
-  notes: string[];
+  /** By vintage: its grapes, each by one name, and the notes to search in. */
+  wines: ReadonlyMap<string, { grapes: string[]; notes: string[] }>;
+  /** The other names of every grape in `wines`, once for the whole answer ("Syrah": "Shiraz"). */
+  grapeNames: Record<string, string[]>;
 }
 
 /** A grape of the reference list: its name and the other names it goes by ("Syrah", "Shiraz"). */
@@ -23,101 +25,186 @@ export interface GrapeRow {
   aliases: readonly string[];
 }
 
+/** One wine in the cellar, with the grapes the household's own profile of it names. */
+export interface SearchedWine {
+  vintageId: string;
+  wineId: string;
+  profileGrapes: readonly string[];
+}
+
 export interface FoundByRows {
-  /** The bottles in the cellar: what was noted on them, and the grapes the catalogue has for their wine. */
-  bottles: ReadonlyArray<{ vintageId: string; note: string | null; grapeIds: readonly number[] }>;
-  /** What the household's members wrote about a wine they opened. */
-  tastings: ReadonlyArray<{ vintageId: string; note: string | null }>;
-  /** The grapes in the household's own wine profiles, by name. */
-  profiles: ReadonlyArray<{ vintageId: string; grapes: readonly string[] }>;
+  wines: readonly SearchedWine[];
+  /** The grapes the catalogue has for a wine. */
+  wineGrapes: ReadonlyArray<{ wineId: string; grapeId: number }>;
+  /** What was noted on the bottles, and what the household's members wrote when they opened one. */
+  notes: ReadonlyArray<{ vintageId: string; note: string | null }>;
   grapes: readonly GrapeRow[];
 }
 
-/** Per vintage in the cellar: every grape with its other names, and every note once. */
-export function foundByOf(rows: FoundByRows): Map<string, FoundBy> {
+/** Of one note, this much is searched at most: a note is a line or two, not a letter. */
+export const NOTE_LENGTH = 400;
+/** And of all notes in one answer together: the list stays a list, however much a household writes. */
+export const NOTES_BUDGET = 60_000;
+/** However many there are, the start of a note is worth sending from this length on. */
+const SHORTEST = 40;
+
+/** How much of each note is sent, so that together they stay within the budget: the longest give way first. */
+export function noteLength(lengths: readonly number[], budget = NOTES_BUDGET): number {
+  let most = NOTE_LENGTH;
+  const total = () => lengths.reduce((sum, n) => sum + Math.min(n, most), 0);
+  while (most > SHORTEST && total() > budget) most = Math.max(SHORTEST, Math.floor(most / 2));
+  return most;
+}
+
+/** Per vintage in the cellar: every grape by its one name, and every note once, within the budget. */
+export function foundByOf(rows: FoundByRows, budget = NOTES_BUDGET): FoundBy {
   const byId = new Map(rows.grapes.map((g) => [g.id, g]));
   const byName = new Map(
     rows.grapes.flatMap((g) =>
       [g.name, ...g.aliases].map((name) => [normalizeText(name), g] as const),
     ),
   );
-  const names = (g: GrapeRow) => [g.name, ...g.aliases];
-  const found = new Map<string, { grapes: Set<string>; notes: Set<string> }>();
-  const noted = (vintageId: string, note: string | null) => {
-    const text = note?.trim();
-    if (text) found.get(vintageId)?.notes.add(text);
-  };
-  for (const b of rows.bottles) {
-    if (!found.has(b.vintageId))
-      found.set(b.vintageId, { grapes: new Set<string>(), notes: new Set<string>() });
-    for (const id of b.grapeIds) {
-      const grape = byId.get(id);
-      if (grape) for (const name of names(grape)) found.get(b.vintageId)!.grapes.add(name);
-    }
-    noted(b.vintageId, b.note);
+  const ofWine = new Map<string, GrapeRow[]>();
+  for (const { wineId, grapeId } of rows.wineGrapes) {
+    const grape = byId.get(grapeId);
+    if (grape) ofWine.set(wineId, [...(ofWine.get(wineId) ?? []), grape]);
   }
-  // A vintage that is not in the cellar any more is in `found` neither for its profile nor for its tastings.
-  for (const p of rows.profiles)
-    for (const name of p.grapes) {
-      const grape = byName.get(normalizeText(name));
-      for (const n of grape ? names(grape) : [name]) found.get(p.vintageId)?.grapes.add(n);
-    }
-  for (const t of rows.tastings) noted(t.vintageId, t.note);
-  return new Map([...found].map(([id, f]) => [id, { grapes: [...f.grapes], notes: [...f.notes] }]));
+  const grapeNames: Record<string, string[]> = {};
+  const nameOf = (g: GrapeRow) => {
+    if (g.aliases.length > 0) grapeNames[g.name] = [...g.aliases];
+    return g.name;
+  };
+
+  // A wine that is not in the cellar any more is not in `wines`: a note on it does not come along.
+  const notes = new Map(rows.wines.map((w) => [w.vintageId, new Set<string>()]));
+  for (const { vintageId, note } of rows.notes) {
+    const text = note?.trim();
+    if (text) notes.get(vintageId)?.add(text);
+  }
+  const most = noteLength(
+    [...notes.values()].flatMap((set) => [...set].map((n) => n.length)),
+    budget,
+  );
+  let left = budget;
+  const sent = (all: ReadonlySet<string>) =>
+    [...all].flatMap((note) => {
+      const text = note.slice(0, most);
+      if (text.length > left) return [];
+      left -= text.length;
+      return [text];
+    });
+
+  return {
+    wines: new Map(
+      rows.wines.map((w) => [
+        w.vintageId,
+        {
+          grapes: [
+            ...new Set([
+              ...(ofWine.get(w.wineId) ?? []).map(nameOf),
+              ...w.profileGrapes.map((name) => {
+                const grape = byName.get(normalizeText(name));
+                return grape ? nameOf(grape) : name;
+              }),
+            ]),
+          ],
+          notes: sent(notes.get(w.vintageId)!),
+        },
+      ]),
+    ),
+    grapeNames,
+  };
 }
 
-/** A profile's list of grapes as stored (JSON), read defensively. */
-const textList = (value: unknown): string[] =>
-  Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
+/** The grapes are a reference list, the same for everyone and hardly ever changed: read once an hour per server. */
+const GRAPES_FOR = 60 * 60_000;
+let kept: { at: number; grapes: readonly GrapeRow[] } | null = null;
+/** Only for tests: the next read asks the database again. */
+export const forgetGrapes = () => {
+  kept = null;
+};
 
-export function createFoundBy(db: Db) {
-  return async (householdId: string): Promise<ReadonlyMap<string, FoundBy>> => {
-    const [bottles, tastings, profiles, grapes] = await Promise.all([
+/** How many ids one request asks for at once. */
+const IDS = 100;
+
+export function createFoundBy(db: Db, now: () => number = Date.now) {
+  /** Rows of some ids, a request per hundred. A step of the database that was not taken yet has nothing to find. */
+  const perIds = async <T>(
+    ids: readonly string[],
+    read: (
+      batch: string[],
+      from: number,
+      to: number,
+    ) => PromiseLike<{ data: T[] | null; error: unknown }>,
+  ): Promise<T[]> => {
+    const batches = Array.from({ length: Math.ceil(ids.length / IDS) }, (_, i) =>
+      ids.slice(i * IDS, (i + 1) * IDS),
+    );
+    const found = await Promise.all(
+      batches.map((batch) => allRows((from, to) => read(batch, from, to))),
+    );
+    return found.flatMap(({ data, error }) => checked(data, error));
+  };
+  const checked = <T>(data: T[], error: unknown): T[] => {
+    if (!error) return data;
+    if (isMissingTable(error as Parameters<typeof isMissingTable>[0])) return [];
+    throw mapDbError(error as Parameters<typeof mapDbError>[0]);
+  };
+  const grapes = async (): Promise<readonly GrapeRow[]> => {
+    if (kept && now() - kept.at < GRAPES_FOR) return kept.grapes;
+    const { data, error } = await allRows((from, to) =>
+      db.from("grapes").select("id, name, aliases").order("id").range(from, to),
+    );
+    const read = checked(data, error);
+    // An empty list is a step not taken yet: asked again next time.
+    if (read.length > 0) kept = { at: now(), grapes: read };
+    return read;
+  };
+
+  return async (householdId: string, wines: readonly SearchedWine[]): Promise<FoundBy> => {
+    const vintageIds = wines.map((w) => w.vintageId);
+    const wineIds = [...new Set(wines.map((w) => w.wineId))];
+    const [reference, wineGrapes, bottles, tastings] = await Promise.all([
+      grapes(),
+      perIds(wineIds, (batch, from, to) =>
+        db
+          .from("wine_grapes")
+          .select("wine_id, grape_id")
+          .in("wine_id", batch)
+          .order("wine_id")
+          .order("grape_id")
+          .range(from, to),
+      ),
+      // only the bottles that have one: most do not
       allRows((from, to) =>
         db
           .from("bottles")
-          .select("id, vintage_id, notes, wine_vintages!inner(wines!inner(wine_grapes(grape_id)))")
+          .select("id, vintage_id, notes")
           .eq("household_id", householdId)
           .eq("status", "in_cellar")
+          .not("notes", "is", null)
           .order("id")
           .range(from, to),
-      ),
-      allRows((from, to) =>
+      ).then(({ data, error }) => checked(data, error)),
+      perIds(vintageIds, (batch, from, to) =>
         db
           .from("tastings")
           .select("id, vintage_id, note")
           .eq("household_id", householdId)
+          .in("vintage_id", batch)
           .not("note", "is", null)
           .order("id")
           .range(from, to),
       ),
-      allRows((from, to) =>
-        db
-          .from("vintage_insights")
-          .select("vintage_id, grapes:output->grapes")
-          .eq("household_id", householdId)
-          .order("vintage_id")
-          .range(from, to),
-      ),
-      allRows((from, to) =>
-        db.from("grapes").select("id, name, aliases").order("id").range(from, to),
-      ),
     ]);
-    // A step of the database that was not taken yet means there is nothing of it to find; anything else is an error.
-    for (const { error } of [bottles, tastings, profiles, grapes])
-      if (error && !isMissingTable(error)) throw mapDbError(error);
     return foundByOf({
-      bottles: bottles.data.map((b) => ({
-        vintageId: b.vintage_id,
-        note: b.notes,
-        grapeIds: b.wine_vintages.wines.wine_grapes.map((g) => g.grape_id),
-      })),
-      tastings: tastings.data.map((t) => ({ vintageId: t.vintage_id, note: t.note })),
-      profiles: profiles.data.map((p) => ({
-        vintageId: p.vintage_id,
-        grapes: textList(p.grapes),
-      })),
-      grapes: grapes.data,
+      wines,
+      wineGrapes: wineGrapes.map((g) => ({ wineId: g.wine_id, grapeId: g.grape_id })),
+      notes: [
+        ...bottles.map((b) => ({ vintageId: b.vintage_id, note: b.notes })),
+        ...tastings.map((t) => ({ vintageId: t.vintage_id, note: t.note })),
+      ],
+      grapes: reference,
     });
   };
 }

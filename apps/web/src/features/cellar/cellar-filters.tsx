@@ -7,7 +7,7 @@ import {
   DRINK_FILTERS,
   facetsOf,
   NO_FILTERS,
-  SORTS,
+  sortsFor,
   VINTAGE_BANDS,
   WINE_TYPES,
   type CellarFilters,
@@ -162,7 +162,7 @@ export function FilterSheet({
     <Sheet open={open} onClose={onClose} title={t("title")}>
       <div className="flex flex-col gap-7">
         <Group title={t("sortBy")}>
-          {SORTS.map((s) => (
+          {sortsFor(items).map((s) => (
             <Chip key={s} selected={sort === s} onClick={() => onSort(s)}>
               {t(`sort.${s}`)}
             </Chip>

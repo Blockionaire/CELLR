@@ -194,6 +194,7 @@
     "emptyAction": "Voeg je eerste fles toe",
     "searchLabel": "Zoek in je kelder",
     "searchPlaceholder": "Wijn, druif, streek of notitie",
+    "noWorth": "Waarde onbekend",
     "viewLabel": "Weergave kelder",
     "viewGrid": "Raster",
     "viewList": "Lijst",
@@ -937,7 +938,14 @@
     "valueSingleShop": "Vraagprijzen van één winkel: {low} tot {high}.",
     "research": "Opnieuw opzoeken",
     "researchHint": "Dit profiel is geschreven zonder zoekactie op het web (die lukte niet). Het kan nog een keer proberen.",
-    "valueSourcesNote": "Prijzen zoals de AI ze op deze pagina's las; kijk bij de winkel voor de details."
+    "valueSourcesNote": "Prijzen zoals de AI ze op deze pagina's las; kijk bij de winkel voor de details.",
+    "valueSizeUnknown": "flesformaat niet vermeld",
+    "valueSizeUnsure": "Geen pagina zegt voor welk flesformaat deze prijs is: het kan een halve fles, een magnum of een doos zijn. Hij telt niet mee in je totalen.",
+    "valueConverted": "omgerekend uit een andere munt",
+    "valueExTax": "zonder verkoopbelasting",
+    "valueAuctionNote": "veiling",
+    "valueAuctionOffer": "Prijs op één veiling: {price}.",
+    "valueAuctionRange": "Prijzen op veilingen: {low} tot {high}."
   },
   "insightsEntry": {
     "title": "Inzichten",
@@ -960,6 +968,8 @@
     "valuedNote": "{count} van {total, plural, one {# fles} other {# flessen}} gewaardeerd",
     "gainNote": "{amount} meer dan betaald ({count, plural, one {# fles} other {# flessen}})",
     "lossNote": "{amount} minder dan betaald ({count, plural, one {# fles} other {# flessen}})",
+    "withoutValue": "Zonder {count, plural, one {# fles} other {# flessen}} waarvan de waarde niet bekend is.",
+    "withoutOtherCurrency": "{count, plural, one {# fles} other {# flessen}} met een waarde in een andere munt niet meegeteld.",
     "typesTitle": "Wat je hebt",
     "whereTitle": "Waar het vandaan komt",
     "countries": "Landen",
@@ -2098,12 +2108,14 @@
       "own": "Je eigen waarde",
       "market": "Schatting uit gevonden prijzen",
       "offer": "Vraagprijs van één winkel",
+      "auction": "Veilingprijs",
       "ai": "AI-schatting"
     },
     "method": {
       "own": "Deze waarde heb je zelf ingevuld; hij is niet opgezocht.",
       "market": "De AI las vraagprijzen voor deze wijn en jaargang op de pagina's hierboven; de waarde is het midden van die prijzen.",
       "offer": "Gebaseerd op de vraagprijs van één winkel: één aanbod, geen marktprijs.",
+      "auction": "Alleen gebaseerd op veilingen, zoals de AI ze las; er is geen winkelprijs gevonden. De koper betaalt vaak nog kosten bovenop.",
       "ai": "Geschat door de AI op basis van wat die van deze wijn weet, zonder gecontroleerde bronnen."
     },
     "paidTitle": "Wat je betaalde",

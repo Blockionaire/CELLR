@@ -14,6 +14,7 @@ import {
   searchCellar,
   sortItems,
   type CellarFilters,
+  type CellarItem,
   type CellarSort,
   type CellarView,
 } from "@cellr/domain";
@@ -219,13 +220,24 @@ export function CellarScreen({
   const [moreOpen, setMoreOpen] = useState(false);
 
   const index = useMemo(
-    () => cellarSearchIndex(data.items, (code) => countryName(code, locale)),
-    [data.items, locale],
+    () => cellarSearchIndex(data.items, (code) => countryName(code, locale), data.grapeNames),
+    [data.grapeNames, data.items, locale],
   );
   const items = useMemo(
     () => sortItems(applyFilters(searchCellar(data.items, index, query), filters), sort),
     [data.items, index, query, filters, sort],
   );
+  // What the list is ordered by, said on each wine while it is: an order nobody can check is a guess.
+  const worthLine = (item: CellarItem) =>
+    sort !== "value" || !item.worth
+      ? undefined
+      : item.worth.cents === null || !data.currency
+        ? t("noWorth")
+        : new Intl.NumberFormat(locale, {
+            style: "currency",
+            currency: data.currency,
+            maximumFractionDigits: 0,
+          }).format(item.worth.cents / 100);
   const activeCount = activeFilterCount(filters) + (sort === "recent" ? 0 : 1);
   const typeFacets = useMemo(() => facetsOf(data.items).types, [data.items]);
 
@@ -455,7 +467,7 @@ export function CellarScreen({
           {items.map((item, i) => (
             <Card key={item.vintageId} id={item.vintageId} animate={animate}>
               <li className="reveal" style={{ "--i": Math.min(i, 8) } as React.CSSProperties}>
-                <WineCard item={item} locale={locale} shared={animate} />
+                <WineCard item={item} locale={locale} shared={animate} worth={worthLine(item)} />
               </li>
             </Card>
           ))}
@@ -465,7 +477,7 @@ export function CellarScreen({
           {items.map((item) => (
             <Card key={item.vintageId} id={item.vintageId} animate={animate}>
               <li className="border-b border-hairline last:border-b-0">
-                <WineRow item={item} locale={locale} shared={animate} />
+                <WineRow item={item} locale={locale} shared={animate} worth={worthLine(item)} />
               </li>
             </Card>
           ))}

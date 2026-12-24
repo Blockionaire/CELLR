@@ -24,6 +24,7 @@ import {
   type ImageRef,
   type TastingView,
   type VintageDetail,
+  valueSizeUnsure,
   worthAgainstPaid,
 } from "@cellr/domain";
 import { BulkBar } from "./bulk-bottles";
@@ -324,6 +325,9 @@ export function VintageScreen({
                 maximumFractionDigits: 0,
               }).format(delta)}
             </span>
+          )}
+          {insight.data && valueSizeUnsure(insight.data) && (
+            <span className="block">{tInsights("valueSizeUnknown")}</span>
           )}
         </>
       ),

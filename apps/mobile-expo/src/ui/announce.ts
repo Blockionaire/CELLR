@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { AccessibilityInfo } from "react-native";
 
 /**
@@ -24,13 +24,13 @@ const SETTLED_MS = 900;
 
 /**
  * The same for a message that changes with every key or tap (how many wines a search leaves): said once it has stood
- * still, so VoiceOver is not talked over while someone types.
+ * still, so VoiceOver is not talked over while someone types. `about` is what it answers (the search and the
+ * filters): another question is answered too when the answer is the same.
  */
-export function useAnnounceSettled(message: string | null): void {
-  const [settled, setSettled] = useState<string | null>(null);
+export function useAnnounceSettled(message: string | null, about: string): void {
   useEffect(() => {
-    const timer = setTimeout(() => setSettled(message), message ? SETTLED_MS : 0);
+    if (!message) return;
+    const timer = setTimeout(() => AccessibilityInfo.announceForAccessibility(message), SETTLED_MS);
     return () => clearTimeout(timer);
-  }, [message]);
-  useAnnounce(settled);
+  }, [message, about]);
 }

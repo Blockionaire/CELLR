@@ -154,7 +154,11 @@ function CellarList({ context }: { context: CellarContext }) {
 
   const country = useCallback((code: string | null) => countryName(code, locale), [locale]);
   const all = cellar.data?.items;
-  const index = useMemo(() => searchIndex(all ?? [], country), [all, country]);
+  const grapeNames = cellar.data?.grapeNames;
+  const index = useMemo(
+    () => searchIndex(all ?? [], country, grapeNames),
+    [all, country, grapeNames],
+  );
   const items = useMemo(
     () => visibleItems(all ?? [], index, { ...choice, query }),
     [all, index, choice, query],
@@ -186,6 +190,7 @@ function CellarList({ context }: { context: CellarContext }) {
   // What a search or a filter left, said once the person stops: iOS reads nothing by itself when a list changes.
   useAnnounceSettled(
     cellar.data && narrowed ? (items.length > 0 ? shown.count : t("noMatchTitle")) : null,
+    `${query} ${JSON.stringify(choice.filters)}`,
   );
 
   const refresh = async () => {
