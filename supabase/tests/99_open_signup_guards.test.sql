@@ -50,6 +50,16 @@ begin
   perform test.rec('thirty addresses from one visitor in 15 minutes', r.allowed);
   select * into r from public.sign_in_budget('code', 'p31@example.test', 'v4:192.0.2.1');
   perform test.rec('...not one more', not r.allowed);
+  perform test.su();
+  n := (select count(*) from private.sign_in_uses where scope <> 'code:refused');
+  perform test.as_service();
+  for i in 1..200 loop select * into r from public.sign_in_budget('code', 'fresh' || i || '@example.test', 'v4:192.0.2.1'); end loop;
+  perform test.su();
+  perform test.rec('two hundred refused requests, each with an address of its own, make no row',
+    not r.allowed and (select count(*) from private.sign_in_uses where scope <> 'code:refused') = n
+    and (select count(*) from private.sign_in_uses where scope = 'code:refused') = 1
+    and (select used from private.sign_in_uses where scope = 'code:refused') = 201);
+  perform test.as_service();
   select * into r from public.sign_in_budget('code', 'p31@example.test', 'v4:192.0.2.9');
   perform test.rec('...while another visitor is not held up', r.allowed);
   perform test.su();
@@ -61,20 +71,31 @@ begin
   select * into r from public.sign_in_budget('code', 'q1@example.test', 'v4:192.0.2.1');
   perform test.rec('two hundred a day from one visitor, then until the UTC day is over',
     not r.allowed and r.retry_after between 1 and 86400);
+  perform test.su();
+  n := (select count(*) from private.sign_in_uses);
+  perform test.as_service();
+  for i in 1..20 loop perform public.sign_in_budget('code', 'late' || i || '@example.test', 'v4:192.0.2.1'); end loop;
+  perform test.su();
+  perform test.rec('...and past the day''s budget no row either', (select count(*) from private.sign_in_uses) = n);
 
   perform test.su();
   delete from private.sign_in_uses;
   perform test.as_service();
-  for i in 1..25 loop select * into r from public.sign_in_budget('code', 'user1@example.test', 'v4:198.51.100.' || i); end loop;
-  perform test.rec('twenty-five codes an hour for one address, from anywhere', r.allowed);
+  for i in 1..25 loop perform public.sign_in_budget('code', 'user1@example.test', 'v4:198.51.100.' || i); end loop;
+  perform test.su();
+  perform test.rec('/admin sees twenty-five codes for one address in an hour, long before it is refused',
+    (public.admin_sign_up_watch() ->> 'code_address_hour')::int = 25 and public.admin_sign_up_watch()::text !~ '@|[0-9a-f]{64}');
+  perform test.as_service();
+  for i in 26..100 loop select * into r from public.sign_in_budget('code', 'user1@example.test', 'v4:198.51.100.' || i); end loop;
+  perform test.rec('a hundred codes an hour for one address, from anywhere', r.allowed);
   select * into r from public.sign_in_budget('code', 'user1@example.test', 'v4:203.0.113.1');
   perform test.rec('...not one more, within the hour', not r.allowed and r.retry_after between 1 and 3600);
   select * into r from public.sign_in_budget('code', 'user2@example.test', null);
   perform test.rec('a visitor the server cannot name: only the address counts', r.allowed);
   perform test.su();
-  -- 26: the twenty-five, and the one the address had no room left for
+  -- 101: the hundred, and the one the address had no room left for
   perform test.rec('...and nothing is counted for a visitor then',
-    (select count(*) from private.sign_in_uses where scope = 'code:source') = 26);
+    (select count(*) from private.sign_in_uses where scope = 'code:source') = 101);
 
   -- ---- trying a code: somebody who mistypes is not shut out ----------------------------------------------------------
   delete from private.sign_in_uses;
@@ -89,6 +110,10 @@ begin
   perform test.as_service();
   select * into r from public.sign_in_budget('check', 'user1@example.test', 'v4:192.0.2.1');
   perform test.rec('...and then it works again', r.allowed);
+  for i in 1..289 loop select * into r from public.sign_in_budget('check', 'user1@example.test', 'v4:198.51.' || i / 200 || '.' || i % 200); end loop;
+  perform test.rec('three hundred tries an hour for one address, from anywhere', r.allowed);
+  select * into r from public.sign_in_budget('check', 'user1@example.test', 'v4:203.0.113.1');
+  perform test.rec('...not one more', not r.allowed and r.retry_after between 1 and 3600);
 
   -- ---- nothing readable is kept --------------------------------------------------------------------------------------
   perform test.su();
@@ -99,8 +124,8 @@ begin
     (select count(*) from private.sign_in_salts) = 1
     and not exists (select 1 from private.sign_in_salts s join private.pin_budget_salts p on p.salt = s.salt));
   perform test.rec('totals count the allowed and the refused',
-    (select used from private.sign_in_uses where scope = 'check:all') = 11
-    and (select used from private.sign_in_uses where scope = 'check:refused') = 1);
+    (select used from private.sign_in_uses where scope = 'check:all') = 300
+    and (select used from private.sign_in_uses where scope = 'check:refused') = 2);
 
   -- ---- the AI budget per person ----------------------------------------------------------------------------------------
   -- what the total counted before this test (nothing, on a fresh database)
@@ -110,6 +135,12 @@ begin
   insert into public.ai_usage (user_id, task, model, status, cost_hold_usd_micro) values (test.uid(1), 'wine_insight', 'm', 'timeout', 100);
   insert into public.ai_usage (user_id, task, model, status, cost_usd_micro, at)
     values (test.uid(1), 'wine_insight', 'm', 'ok', 5000, date_trunc('day', now(), 'UTC') - interval '1 second');
+  -- 700 of today: the total has room for exactly 100 of 800, and so has the person
+  perform test.rec('a time-out counts for the person at what the total books for it, no more',
+    public.ai_budget_hold('wine_insight', 101, 800, null) is null
+    and public.ai_budget_hold_for('wine_insight', 101, null, null, test.uid(1), 800) = '{"refused": "person"}'::jsonb
+    and (public.ai_budget_hold_for('wine_insight', 100, 800, null, test.uid(1), 800) ->> 'hold') is not null);
+  delete from public.ai_budget_holds;
   hold := public.ai_budget_hold_for('wine_insight', 200, null, null, test.uid(1), 1000);
   perform test.rec('room for one person: a hold, in their name', (hold ->> 'hold') is not null
     and (select user_id from public.ai_budget_holds where id = (hold ->> 'hold')::uuid) = test.uid(1));
@@ -136,7 +167,7 @@ begin
   v_used := (public.admin_sign_up_watch() ->> 'ai_person_day')::bigint;
   perform test.rec('the most one person used today, recorded and held', v_used = 1001);
   w := public.admin_sign_up_watch();
-  perform test.rec('codes and refusals of the last day', (w ->> 'codes_1h')::int = 0 and (w ->> 'refused_24h')::int = 1);
+  perform test.rec('codes and refusals of the last day', (w ->> 'codes_1h')::int = 0 and (w ->> 'refused_24h')::int = 2);
   perform test.as_service();
   perform public.sign_in_budget('code', 'user1@example.test', 'v4:192.0.2.77');
   perform test.su();
@@ -152,7 +183,7 @@ begin
       'accounts_24h', (w ->> 'accounts_24h')::int + 2,
       'accounts_week_before', (w ->> 'accounts_week_before')::int + 2,
       'unfinished', (w ->> 'unfinished')::int + 1,
-      'codes_1h', 1, 'codes_24h', 1)));
+      'codes_1h', 1, 'codes_24h', 1, 'code_address_hour', 1)));
   perform test.rec('...and nobody is named', public.admin_sign_up_watch()::text !~ '@|aaaaaaaa');
 
   -- ---- account deletion: the hold stays, without the person ------------------------------------------------------------

@@ -360,7 +360,7 @@
     "VALIDATION": "Something in that doesn't look right. Please check it and try again.",
     "CONFLICT": "That can't be done right now.",
     "RATE_LIMITED": "That's a lot of tries in a short time. Give it a minute and try again.",
-    "AI_UNAVAILABLE": "Our sommelier is taking a break. Please try again in a moment.",
+    "AI_UNAVAILABLE": "Our sommelier is taking a break. Please try again in a moment. If you've used the AI a lot today, it's back tomorrow.",
     "UPLOAD_REJECTED": "We couldn't use that photo. Try another one.",
     "INVITE_INVALID": "That invite code didn't work. Check it, or ask for a new one.",
     "OTP_INVALID": "That code didn't work. Check it, or ask for a new one.",
@@ -1502,7 +1502,7 @@
       "ai-down": "We couldn’t read this label just now. Your photo is saved: fill the wine in below, or try another photo.",
       "limit": "You have scanned a lot in a short while. Your photo is saved: fill the wine in below.",
       "not-a-label": "That doesn’t look like a wine label. Try another photo, or fill the wine in below.",
-      "budget": "Reading labels is paused for now. Your photo is saved: fill the wine in below.",
+      "budget": "Reading labels is paused for now. Your photo is saved: fill the wine in below. If you've used the AI a lot today, it's back tomorrow.",
       "consent": "Reading the label needs your permission to send the photo to the AI. Your photo is saved: fill the wine in below, or allow it."
     },
     "unreadTitle": "Fill it in yourself",
@@ -1527,7 +1527,7 @@
         "done": "Added"
       },
       "photoN": "Photo {n}",
-      "paused": "Reading stopped: the scan limit or budget is reached. {count, plural, one {# photo was} other {# photos were}} not sent, and nothing was charged for {count, plural, one {it} other {them}}.",
+      "paused": "Reading stopped: the scan limit or budget is reached. {count, plural, one {# photo was} other {# photos were}} not sent, and nothing was charged for {count, plural, one {it} other {them}}. If you've used the AI a lot today, it's back tomorrow.",
       "resume": "Read {count, plural, one {it} other {them}} now",
       "pausedHint": "Waiting until you resume",
       "notSent": "Not read yet",

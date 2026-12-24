@@ -13,6 +13,7 @@ const numbers = {
   codes_1h: 3,
   codes_24h: 12,
   refused_24h: 5,
+  code_address_hour: 2,
   ai_person_day: 250_000,
 };
 const html = (watch: Parameters<typeof SignUpWatch>[0]["watch"], personLimit: number | null) =>
@@ -31,6 +32,7 @@ describe("what /admin says about an open sign-up", () => {
       { kind: "budget-unset" },
       { kind: "budget", period: "day", share: 0.83 },
       { kind: "codes", hour: 22, day: 71 },
+      { kind: "address", hour: 25 },
       { kind: "accounts", hour: 12, day: 30, usual: 1 },
       { kind: "refused", day: 26 },
     ] as const;

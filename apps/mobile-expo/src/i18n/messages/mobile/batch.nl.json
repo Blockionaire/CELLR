@@ -56,7 +56,7 @@
   "stop": {
     "limit": "De limiet per uur voor het lezen van etiketten van je huishouden is bereikt. De wachtende foto's blijven hier staan.",
     "limitUntil": "De limiet per uur voor het lezen van etiketten van je huishouden is bereikt. De wachtende foto's blijven hier staan; je kunt na {time} verder.",
-    "budget": "Etiketten lezen is even gepauzeerd. De wachtende foto's blijven hier staan; probeer het later opnieuw.",
+    "budget": "Etiketten lezen is even gepauzeerd. De wachtende foto's blijven hier staan; probeer het later opnieuw. Heb je de AI vandaag veel gebruikt, dan kan het morgen weer.",
     "refused": "Meerdere flessen scannen is nu niet beschikbaar voor dit huishouden. Laat de foto's weg en scan ze een voor een.",
     "unreached": "{app} was niet bereikbaar. De wachtende foto's blijven hier staan."
   },

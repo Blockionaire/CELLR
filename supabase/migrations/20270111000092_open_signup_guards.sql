@@ -4,9 +4,10 @@
 --
 -- 1. Sign-in codes that pass CELLR's own server (asking for one, and trying one) are counted per visitor and per e-mail
 --    address, before anything about the address is looked up: the answer is the same whether it has an account or not.
---      asking for a code    5 per 15 minutes for one address from one visitor; 30 per 15 minutes and 200 per UTC day
---                           for one visitor; 25 per hour for one address from anywhere
---      trying a code        10, 60, 400 and 60, the same way
+--      asking for a code    30 per 15 minutes and 200 per UTC day for one visitor; 5 per 15 minutes for one address from
+--                           one visitor; 100 per hour for one address from anywhere
+--      trying a code        60, 400, 10 and 300, the same way
+--    The one per address is wide on purpose: whoever spends it keeps a person from a code. /admin warns well before it.
 --    Codes the iPhone app asks for go to Supabase Auth directly and are not seen here.
 --    Neither the address nor the visitor is stored: only sha256(salt of the UTC day | value), as in 0083, under a salt
 --    of its own, so these counts cannot be tied to the PIN's.
@@ -86,22 +87,23 @@ begin
     raise exception 'invalid_arguments' using errcode = '22023';
   end if;
   if p_step = 'code' then
-    l_pair := 5;  l_source := 30; l_source_day := 200; l_address := 25;
+    l_pair := 5;  l_source := 30; l_source_day := 200; l_address := 100;
   else
-    l_pair := 10; l_source := 60; l_source_day := 400; l_address := 60;
+    l_pair := 10; l_source := 60; l_source_day := 400; l_address := 300;
   end if;
-  -- One after the other, the narrowest first: a visitor past their own budget spends nothing of the address's, so one
-  -- stranger cannot use up the codes of somebody else.
+  -- One after the other, the visitor's own first: past those, a request makes no row, however many addresses it names,
+  -- and it spends nothing of an address's budget. So a visitor makes a bounded number of rows a day, and one stranger
+  -- cannot use up the codes of somebody else.
   if v_source is not null then
-    if not private.sign_in_spend(p_step || ':pair', private.sign_in_pseudonym('pair|' || v_source || '|' || v_email),
-                                 v_quarter, l_pair) then
-      v_ends := v_quarter + interval '15 minutes';
-    elsif not private.sign_in_spend(p_step || ':source', private.sign_in_pseudonym('source|' || v_source),
-                                    v_quarter, l_source) then
+    if not private.sign_in_spend(p_step || ':source', private.sign_in_pseudonym('source|' || v_source),
+                                 v_quarter, l_source) then
       v_ends := v_quarter + interval '15 minutes';
     elsif not private.sign_in_spend(p_step || ':source-day', private.sign_in_pseudonym('source|' || v_source),
                                     v_day, l_source_day) then
       v_ends := v_day + interval '1 day';
+    elsif not private.sign_in_spend(p_step || ':pair', private.sign_in_pseudonym('pair|' || v_source || '|' || v_email),
+                                    v_quarter, l_pair) then
+      v_ends := v_quarter + interval '15 minutes';
     end if;
   end if;
   if v_ends is null and not private.sign_in_spend(p_step || ':address', private.sign_in_pseudonym('address|' || v_email),
@@ -123,7 +125,8 @@ alter table public.ai_budget_holds
 create index if not exists ai_budget_holds_user_idx on public.ai_budget_holds (user_id, at) where user_id is not null;
 
 -- ai_budget_hold for one person: {"hold": id}, or {"refused": "person" | "total"}. p_person_daily null: no limit per
--- person. Spent by a person = as the total counts it (0017), for this person's calls of the UTC day.
+-- person. Spent by a person = as the total counts it (0017), for this person's calls of the UTC day: a call whose cost is
+-- unknown (a time-out) at the amount the total books for it, no more.
 create or replace function public.ai_budget_hold_for(
     p_task text, p_estimate bigint, p_daily bigint, p_monthly bigint, p_user uuid, p_person_daily bigint)
   returns jsonb language plpgsql security definer set search_path = '' as $$
@@ -156,7 +159,8 @@ end $$;
 -- ---- 3. What /admin watches ------------------------------------------------------------------------------------------
 -- Numbers only. New accounts are auth.users rows, so an address that asked for a code and never finished counts too, on
 -- the web and in the app. Codes and refusals: CELLR's own server only (1). Hours are whole UTC hours, the newest one
--- included. ai_person_day: the most one person used this UTC day, without saying who.
+-- included. code_address_hour: the most codes asked for in one hour of the last day for one address, without
+-- saying which. ai_person_day: the most one person used this UTC day, without saying who.
 create or replace function public.admin_sign_up_watch(p_now timestamptz default now())
   returns jsonb language sql stable security definer set search_path = '' as $$
   with counts as (
@@ -165,6 +169,10 @@ create or replace function public.admin_sign_up_watch(p_now timestamptz default 
            coalesce(sum(s.used) filter (where s.scope in ('code:refused', 'check:refused')), 0) as refused_24h
       from private.sign_in_uses s
      where s.pseudonym = '*' and s.window_start > p_now - interval '24 hours' and s.window_start <= p_now
+  ),
+  one_address as (
+    select coalesce(max(s.used), 0) as most from private.sign_in_uses s
+     where s.scope = 'code:address' and s.window_start > p_now - interval '24 hours' and s.window_start <= p_now
   ),
   spent as (
     select x.user_id, sum(x.cost) as cost from (
@@ -185,6 +193,7 @@ create or replace function public.admin_sign_up_watch(p_now timestamptz default 
     'codes_1h', c.codes_1h,
     'codes_24h', c.codes_24h,
     'refused_24h', c.refused_24h,
+    'code_address_hour', (select o.most from one_address o),
     'ai_person_day', (select coalesce(max(s.cost), 0) from spent s)
   ) from counts c;
 $$;

@@ -1,5 +1,8 @@
 import "server-only";
 import { isOnVercel } from "@/server/env";
+import { logWarn } from "@/server/log";
+
+let warned = false;
 
 /**
  * Who is asking, for the per-visitor budgets of the PIN (migration 0083) and of sign-in codes (migration 0092): the caller's address as the platform saw it, or
@@ -14,7 +17,8 @@ import { isOnVercel } from "@/server/env";
  *
  * The address is reduced to what one caller cannot vary at will: an IPv4 address whole, an IPv6 address to its /64
  * (one connection usually holds a whole /64). On Vercel without a usable header, every such request shares one
- * bucket, so a missing or broken header is not a way around the budget. The database stores only a salted hash of the
+ * bucket, so a missing or broken header is not a way around the budget; that is logged once per server instance, because
+ * the budgets per visitor then do not work as meant. The database stores only a salted hash of the
  * result, with a salt per UTC day: the hourly clean-up deletes that salt within an hour after its day ends, so a hash
  * can be tied to an address only during its own day and up to an hour after it. The hashed counts themselves go within
  * an hour after they are a day old: at most two days and an hour after their day began.
@@ -22,8 +26,14 @@ import { isOnVercel } from "@/server/env";
 export function clientSource(request: Request, onVercel: boolean = isOnVercel()): string | null {
   if (!onVercel) return null;
   const first = request.headers.get("x-vercel-forwarded-for")?.split(",")[0]?.trim() ?? "";
-  if (!first) return "unknown";
-  return ipv4(first) ?? ipv6Prefix(first) ?? "unreadable";
+  const source = first ? (ipv4(first) ?? ipv6Prefix(first)) : null;
+  if (source) return source;
+  const reason = first ? "unreadable" : "unknown";
+  if (!warned) {
+    warned = true;
+    logWarn("client_source_unusable", { reason }); // never the value
+  }
+  return reason;
 }
 
 function ipv4(value: string): string | null {

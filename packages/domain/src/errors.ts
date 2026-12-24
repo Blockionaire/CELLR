@@ -74,7 +74,8 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   VALIDATION: "Something in that doesn't look right. Please check it and try again.",
   CONFLICT: "That can't be done right now.",
   RATE_LIMITED: "That's a lot of tries in a short time. Give it a minute and try again.",
-  AI_UNAVAILABLE: "Our sommelier is taking a break. Please try again in a moment.",
+  AI_UNAVAILABLE:
+    "Our sommelier is taking a break. Please try again in a moment. If you've used the AI a lot today, it's back tomorrow.",
   UPLOAD_REJECTED: "We couldn't use that photo. Try another one.",
   INVITE_INVALID: "That invite code didn't work. Check it, or ask for a new one.",
   OTP_INVALID: "That code didn't work. Check it, or ask for a new one.",

@@ -357,6 +357,7 @@ describe("watching an open sign-up", () => {
     codes_1h: 0,
     codes_24h: 0,
     refused_24h: 0,
+    code_address_hour: 0,
     ai_person_day: 0,
   };
   const budget = (day: number, limit: number | null = 100) => ({
@@ -382,6 +383,8 @@ describe("watching an open sign-up", () => {
       "accounts",
     ]);
     expect(kinds({ refused_24h: WATCH.refusedDay })).toEqual(["refused"]);
+    expect(kinds({ code_address_hour: WATCH.codesAddressHour })).toEqual(["address"]);
+    expect(kinds({ code_address_hour: WATCH.codesAddressHour - 1 })).toEqual([]);
   });
   it("the AI: close to a limit, or no limit at all; not when there is no AI, or its budget is unknown", () => {
     expect(kinds({}, budget(79))).toEqual([]);

@@ -31,6 +31,11 @@ export function warningText(w: WatchWarning): { text: string; href: string; link
         text: `Many sign-in codes: ${num(w.hour)} this hour, ${num(w.day)} in 24 hours, on the website alone. Check how many e-mails the plan still allows today: when they run out, nobody gets a code.`,
         ...users,
       };
+    case "address":
+      return {
+        text: `${num(w.hour)} sign-in codes were asked for in one hour of the last day for one and the same e-mail address. Somebody may be bothering its owner. CELLR does not keep which address.`,
+        ...users,
+      };
     case "accounts":
       return {
         text: `Many new accounts: ${num(w.hour)} in the last hour, ${num(w.day)} in 24 hours. The week before it was about ${num(w.usual)} a day.`,

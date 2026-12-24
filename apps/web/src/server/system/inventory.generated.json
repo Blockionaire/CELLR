@@ -1137,6 +1137,7 @@
     { "from": "server/analytics/", "to": "server/ratelimit/" },
     { "from": "server/auth/", "to": "server/db/" },
     { "from": "server/auth/", "to": "server/env.ts" },
+    { "from": "server/auth/", "to": "server/log.ts" },
     { "from": "server/auth/", "to": "server/privileged/" },
     { "from": "server/bottle-library/", "to": "server/db/" },
     { "from": "server/bottle-library/", "to": "server/log.ts" },

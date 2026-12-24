@@ -165,8 +165,9 @@ Read-only, for allowlisted admins (`CELLR_ADMIN_USER_IDS`). It shows the figures
   hours and the seven days before those (every new `auth.users` row, also one that never finished, on the web and in the
   app); accounts older than 7 days that were never confirmed and never signed in; sign-in codes asked for and requests
   refused on CELLR's own server (whole UTC hours; codes the iPhone app asks for go to Supabase directly and are **not**
-  in it); and the most one person used of the AI this UTC day, never who. The warnings above it compare these with the
-  thresholds in `packages/domain/src/admin.ts` (`WATCH`). They are shown on the page, not sent.
+  in it); the most codes asked for in one hour of the last day for one address, never which (only as a warning); and the
+  most one person used of the AI this UTC day, never who. The warnings above it compare these with the thresholds in
+  `packages/domain/src/admin.ts` (`WATCH`). They are shown on the page, not sent.
 - **Platform budget**: recorded usage (cost, or hold when unknown) plus outstanding holds, against
   `AI_BUDGET_DAILY_USD` / `AI_BUDGET_MONTHLY_USD`. A hold is deleted when its usage is recorded, so nothing is
   counted twice (apart from the instant between the two writes). It is an application guard, not a provider cap.

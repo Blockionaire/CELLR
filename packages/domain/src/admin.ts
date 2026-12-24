@@ -407,6 +407,8 @@ export const AdminSignUpWatchSchema = z.object({
   codes_1h: Count,
   codes_24h: Count,
   refused_24h: Count,
+  /** The most codes asked for in one hour of those 24 for one address, never which address. */
+  code_address_hour: Count,
   /** The most one person used of the AI today, in micro-USD. */
   ai_person_day: Count,
 });
@@ -423,6 +425,8 @@ export const WATCH = {
   accountsTimesUsual: 3,
   codesHour: 20,
   codesDay: 70,
+  /** For one address in one hour. It is refused at 100 (migration 0092); somebody who mistypes asks for two or three. */
+  codesAddressHour: 25,
   refusedDay: 25,
   budgetShare: 0.8,
 } as const;
@@ -430,6 +434,7 @@ export const WATCH = {
 export type WatchWarning =
   | { kind: "accounts"; hour: number; day: number; usual: number }
   | { kind: "codes"; hour: number; day: number }
+  | { kind: "address"; hour: number }
   | { kind: "refused"; day: number }
   | { kind: "budget"; period: "day" | "month"; share: number }
   | { kind: "budget-unset" };
@@ -455,6 +460,8 @@ export function watchWarnings(
   }
   if (watch.codes_1h >= WATCH.codesHour || watch.codes_24h >= WATCH.codesDay)
     warnings.push({ kind: "codes", hour: watch.codes_1h, day: watch.codes_24h });
+  if (watch.code_address_hour >= WATCH.codesAddressHour)
+    warnings.push({ kind: "address", hour: watch.code_address_hour });
   const usual = watch.accounts_week_before / 7;
   if (
     watch.accounts_1h >= WATCH.accountsHour ||

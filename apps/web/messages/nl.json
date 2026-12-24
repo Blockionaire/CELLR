@@ -182,7 +182,7 @@
       "ai-down": "We konden dit etiket nu niet lezen. Je foto is bewaard: vul de wijn hieronder in, of probeer een andere foto.",
       "limit": "Je hebt veel gescand in korte tijd. Je foto is bewaard: vul de wijn hieronder in.",
       "not-a-label": "Dit lijkt geen wijnetiket. Probeer een andere foto, of vul de wijn hieronder in.",
-      "budget": "Etiketten lezen is even gepauzeerd. Je foto is bewaard: vul de wijn hieronder in.",
+      "budget": "Etiketten lezen is even gepauzeerd. Je foto is bewaard: vul de wijn hieronder in. Heb je de AI vandaag veel gebruikt, dan kan het morgen weer.",
       "consent": "Voor het lezen van het etiket is je toestemming nodig om de foto naar de AI te sturen. Je foto is bewaard: vul de wijn hieronder in, of geef toestemming."
     },
     "unreadTitle": "Vul het zelf in",
@@ -207,7 +207,7 @@
         "done": "Toegevoegd"
       },
       "photoN": "Foto {n}",
-      "paused": "Lezen gestopt: de scanlimiet of het budget is bereikt. {count, plural, one {# foto is} other {# foto’s zijn}} niet verstuurd, en daarvoor is niets gerekend.",
+      "paused": "Lezen gestopt: de scanlimiet of het budget is bereikt. {count, plural, one {# foto is} other {# foto’s zijn}} niet verstuurd, en daarvoor is niets gerekend. Heb je de AI vandaag veel gebruikt, dan kan het morgen weer.",
       "resume": "{count, plural, one {Nu lezen} other {Alle # nu lezen}}",
       "pausedHint": "Wacht tot je verdergaat",
       "notSent": "Nog niet gelezen",
@@ -980,7 +980,7 @@
     "VALIDATION": "Er klopt iets niet. Controleer het en probeer opnieuw.",
     "CONFLICT": "Dat kan nu niet.",
     "RATE_LIMITED": "Dat zijn veel pogingen in korte tijd. Wacht even en probeer opnieuw.",
-    "AI_UNAVAILABLE": "Onze sommelier pakt even pauze. Probeer het zo opnieuw.",
+    "AI_UNAVAILABLE": "Onze sommelier pakt even pauze. Probeer het zo opnieuw. Heb je de AI vandaag veel gebruikt, dan kan het morgen weer.",
     "UPLOAD_REJECTED": "We konden die foto niet gebruiken. Probeer een andere.",
     "INVITE_INVALID": "Die uitnodigingscode werkte niet. Controleer hem, of vraag een nieuwe.",
     "OTP_INVALID": "Die code werkte niet. Controleer hem, of vraag een nieuwe.",
@@ -2556,7 +2556,7 @@
       "ai-off": "Etiketten lezen is nu niet beschikbaar. Typ de wijn hieronder in.",
       "ai-down": "Het etiket kon nu niet gelezen worden. Typ de wijn hieronder in.",
       "limit": "Je hebt kort na elkaar veel etiketten laten lezen. Typ de wijn hieronder in.",
-      "budget": "Etiketten lezen staat even stil. Typ de wijn hieronder in.",
+      "budget": "Etiketten lezen staat even stil. Typ de wijn hieronder in. Heb je de AI vandaag veel gebruikt, dan kan het morgen weer.",
       "not-a-label": "Dat lijkt geen wijnetiket. Typ de wijn hieronder in.",
       "consent": "Voor het lezen van het etiket is je toestemming nodig om de foto naar de AI te sturen. Typ de wijn hieronder in, of geef toestemming."
     },
@@ -3407,7 +3407,7 @@
     "elsewhere": "Deze profielen worden in een ander tabblad geschreven.",
     "halt": {
       "limit": "Je limiet voor profielen is voor dit uur bereikt. De rest kan later.",
-      "unavailable": "De AI geeft nu even geen antwoord. Er is niets kwijt: probeer het straks opnieuw.",
+      "unavailable": "De AI geeft nu even geen antwoord. Er is niets kwijt: probeer het straks opnieuw. Heb je de AI vandaag veel gebruikt, dan kan het morgen weer.",
       "offline": "Geen verbinding. Dit gaat verder zodra je weer online bent.",
       "aiOff": "Wijnprofielen staan hier nog niet aan.",
       "error": "Er ging iets mis. Er is niets kwijt: probeer het straks opnieuw.",

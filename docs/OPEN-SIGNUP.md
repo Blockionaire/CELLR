@@ -115,8 +115,8 @@ Read from the code on 2026-12-24. Hosted settings are not visible from the repos
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------- |
 | Codes to one e-mail address      | one per 30 seconds                                                                                                                                                                         | hosted: Supabase, minimum interval per user    |
 | Codes and checks per IP address  | Supabase's own, by default 30 sign-ins and 30 checks per 5 minutes. On the web everybody shares them (gap 1); the app, and anyone who calls Supabase directly, has an address of their own | hosted: Supabase, Rate Limits                  |
-| Codes through CELLR's own server | per visitor and address 5 per 15 minutes; per visitor 30 per 15 minutes and 200 a day; per address 25 an hour                                                                              | migration 0092                                 |
-| Tries of a code, the same way    | 10 per 15 minutes; 60 per 15 minutes and 400 a day; 60 an hour                                                                                                                             | migration 0092                                 |
+| Codes through CELLR's own server | per visitor and address 5 per 15 minutes; per visitor 30 per 15 minutes and 200 a day; per address 100 an hour, from anywhere                                                              | migration 0092                                 |
+| Tries of a code, the same way    | 10 per 15 minutes; 60 per 15 minutes and 400 a day; 300 an hour                                                                                                                            | migration 0092                                 |
 | E-mails in total                 | per hour at Supabase, per day and month at Resend                                                                                                                                          | hosted                                         |
 | A code                           | 6 digits, valid 15 minutes                                                                                                                                                                 | hosted: Supabase, as in `docs/SETUP.md` §3     |
 | PIN                              | five wrong tries lock it; per IP address 10 in 15 minutes and 30 a day; 1,000 an hour for everybody                                                                                        | migration 0083                                 |
@@ -135,23 +135,30 @@ Read from the code on 2026-12-24. Hosted settings are not visible from the repos
 
 **Why these numbers for codes.** Somebody who mistypes needs two or three tries, and a new code perhaps twice: 10 tries and
 5 codes in a quarter of an hour leave room, and after at most a quarter of an hour it goes on. A family, an office or a
-mobile network can share one address on the internet: hence 30 different people in a quarter of an hour. The 25 codes an
-hour for one address, wherever they are asked from, protect a stranger's inbox. The price: somebody with several internet
-addresses can use those 25 up, and that person then cannot ask for a code on the web for the rest of the hour. A PIN, the
-app and a session that is open keep working. The refusal is the same with or without an account.
+mobile network can share one address on the internet: hence 30 different people in a quarter of an hour.
+
+The limit per e-mail address, wherever the requests come from, is wide on purpose: whoever uses it up keeps that person
+from a code on the web for the rest of the hour. The 100 codes take twenty internet addresses at once, or five that keep
+at it for the hour; the 300 tries take thirty, or eight. `/admin` warns at 25 codes. Before that, a stranger's inbox is
+protected by Supabase's own limit, one code per address per 30 seconds. A PIN, the app and a session that is open keep
+working. The refusal is the same with or without an account.
+
+A visitor's own limits are counted first. Past those, a request writes nothing new and uses up nothing of any address, so
+a script that makes up a new address every time does not fill the database.
 
 **What does not pass our server, and so is not counted:** every code the iPhone app asks for or tries, and every call a
 script makes to Supabase Auth directly (gap 1). Off Vercel, or when Vercel names no address, only the address counts.
 
 **What `/admin` warns about** ("Sign-up and spending"; `WATCH` in `packages/domain/src/admin.ts`):
 
-| Warning                 | From                                                                             | Why there                                                          |
-| ----------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| Many sign-in codes      | 20 in an hour or 70 in 24 hours, on the web alone                                | under the 30 e-mails an hour and 100 a day of the free plan        |
-| Many new accounts       | 10 in an hour, or 20 in 24 hours and three times the week before's daily average | growth is not a warning, a wave is                                 |
-| Many refusals           | 25 in 24 hours                                                                   | one person gives a few                                             |
-| AI close to its limit   | 80% of the day's or the month's total                                            | time to raise it, or to look who, before everybody goes without AI |
-| No total for the AI set | always, while the AI is on                                                       | with open sign-up nothing else bounds the bill                     |
+| Warning                    | From                                                                             | Why there                                                          |
+| -------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| Many sign-in codes         | 20 in an hour or 70 in 24 hours, on the web alone                                | under the 30 e-mails an hour and 100 a day of the free plan        |
+| Many new accounts          | 10 in an hour, or 20 in 24 hours and three times the week before's daily average | growth is not a warning, a wave is                                 |
+| Many codes for one address | 25 in one hour of the last 24, on the web alone; which address is not kept       | somebody who mistypes asks for two or three                        |
+| Many refusals              | 25 in 24 hours                                                                   | one person gives a few                                             |
+| AI close to its limit      | 80% of the day's or the month's total                                            | time to raise it, or to look who, before everybody goes without AI |
+| No total for the AI set    | always, while the AI is on                                                       | with open sign-up nothing else bounds the bill                     |
 
 ## 5. What is missing
 
