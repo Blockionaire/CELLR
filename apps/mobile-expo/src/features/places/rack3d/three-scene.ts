@@ -319,20 +319,27 @@ export function createRackRenderer(
 
   // A room mirrored in the glass and the metal, as on the website, where the phone can draw it (it needs a
   // floating-point picture to draw into); without it the lights above still give the place its shape.
+  // A failure halfway leaves the renderer drawing into the generator's own target: it is pointed back at the view.
   let room: THREE.Texture | null = null;
-  try {
-    const ext = renderer.extensions;
-    if (ext.has("EXT_color_buffer_float") || ext.has("EXT_color_buffer_half_float")) {
-      const pmrem = new THREE.PMREMGenerator(renderer);
-      const studio = new RoomEnvironment();
+  const ext = renderer.extensions;
+  if (ext.has("EXT_color_buffer_float") || ext.has("EXT_color_buffer_half_float")) {
+    let pmrem: THREE.PMREMGenerator | null = null;
+    let studio: RoomEnvironment | null = null;
+    try {
+      pmrem = new THREE.PMREMGenerator(renderer);
+      studio = new RoomEnvironment();
       room = pmrem.fromScene(studio, 0.04).texture;
-      studio.dispose();
-      pmrem.dispose();
       world.environment = room;
       world.environmentIntensity = 0.65;
+    } catch {
+      room?.dispose();
+      room = null;
+      world.environment = null;
+      renderer.setRenderTarget(null);
+    } finally {
+      studio?.dispose();
+      pmrem?.dispose();
     }
-  } catch {
-    room = null;
   }
 
   // Behind a bottle on display the place goes dark, as the website's does: a veil just in front of the camera.

@@ -3,7 +3,7 @@ import { GLView, type ExpoWebGLRenderingContext } from "expo-gl";
 import { useIsFocused } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocale } from "use-intl";
-import { AppState, Pressable, View, type LayoutChangeEvent } from "react-native";
+import { AppState, PixelRatio, Pressable, View, type LayoutChangeEvent } from "react-native";
 import {
   GestureDetector,
   useExclusiveGestures,
@@ -24,11 +24,11 @@ import {
   frontOrbit,
   limitsFor,
   moveBy,
-  pickBottle,
   spinOf,
   spinning,
   startOrbit,
   STILL,
+  tapAt,
   turn,
   zoom,
   type Limits,
@@ -49,7 +49,9 @@ import {
   type Showcase,
 } from "./showcase";
 import { createRackRenderer, type RackRenderer } from "./three-scene";
+import { createTouches } from "./touches";
 import { advance, orbitAt, SWING_SECONDS, tween, type Tween } from "./tween";
+import { glBox, msaaFor } from "./view-layout";
 
 export interface Rack3DProps {
   unit: RackUnit;
@@ -64,6 +66,8 @@ export interface Rack3DProps {
   onFailed: () => void;
   /** A finger is on the view: the page holds still under it. */
   onTouching: (touching: boolean) => void;
+  /** Where the card of a bottle just taken out is, from the top of this view: the page scrolls it into view. */
+  onCard?: (card: { y: number; height: number }) => void;
 }
 
 /** The last bottle taken out of each place, for the gold ring round its spot (as long as the app runs). */
@@ -110,8 +114,11 @@ const NO_LIMITS = {
  *
  * It draws only while something moves, and nothing at all while the screen is out of view or the app is in the
  * background (draw-loop.ts). Under Reduce Motion nothing moves by itself: no swing in, no spin after a flick, and the
- * bottle is on display, and home again, at once. Loaded only when it is opened (place-screen.tsx), so it adds nothing
- * to starting the app. With VoiceOver the map and the list stay the way in: this view says so.
+ * bottle is on display, and home again, at once. Loaded only when 3D is chosen on the Cellar screen (lazy-3d.tsx), so
+ * it adds nothing to starting the app. With VoiceOver the grid and the list stay the way in: this view says so.
+ *
+ * A tap on a spot too small on the screen to be sure which bottle was meant (a big rack seen whole) brings that part
+ * of the place closer first (camera.ts, tapAt). Drawn with at most two pixels per point (view-layout.ts).
  */
 export default function Rack3DView({
   unit,
@@ -121,6 +128,7 @@ export default function Rack3DView({
   onDetails,
   onFailed,
   onTouching,
+  onCard,
 }: Rack3DProps) {
   const locale = useLocale();
   const styles = useStyles();
@@ -149,11 +157,29 @@ export default function Rack3DView({
     size: { width: 1, height: 1 },
   });
   // What a frame or a gesture reads that React holds: the newest values, without new callbacks.
-  const live = useRef({ reduced, scheme, canvas: colors.canvas, onFailed });
+  const live = useRef({ reduced, scheme, canvas: colors.canvas, onFailed, onTouching });
   useEffect(() => {
-    live.current = { reduced, scheme, canvas: colors.canvas, onFailed };
+    live.current = { reduced, scheme, canvas: colors.canvas, onFailed, onTouching };
   });
   const active = useRef(true);
+  /** The view is gone: a GL surface that is only ready now is left alone. */
+  const gone = useRef(false);
+  // the turn, the pinch and the two-finger move each hold the page; it moves again when all are over
+  const [touches] = useState(createTouches);
+  /** Tells the page when a finger came onto the view or the last one left (null: no change). */
+  const say = (change: boolean | null) => {
+    if (change !== null) onTouching(change);
+  };
+  // the frame's size in points, for the GL view's own box (view-layout.ts)
+  const [box, setBox] = useState<{ width: number; height: number } | null>(null);
+
+  /** The graphics gave out (at the start or in a frame): everything stops, and the screen shows another view. */
+  const fail = () => {
+    loop.current?.stop();
+    renderer.current?.dispose();
+    renderer.current = null;
+    if (!gone.current) live.current.onFailed();
+  };
 
   const step = (dt: number): boolean => {
     const m = motion.current;
@@ -195,6 +221,7 @@ export default function Rack3DView({
   };
 
   const onContextCreate = (gl: ExpoWebGLRenderingContext) => {
+    if (gone.current) return;
     try {
       const m = motion.current;
       const { scheme: look, canvas } = live.current;
@@ -212,13 +239,12 @@ export default function Rack3DView({
         cancelFrame: (h) => cancelAnimationFrame(h),
         step,
         draw,
+        onError: fail,
       });
       if (active.current) loop.current.invalidate();
       else loop.current.pause();
     } catch {
-      renderer.current?.dispose();
-      renderer.current = null;
-      live.current.onFailed();
+      fail();
     }
   };
 
@@ -269,18 +295,23 @@ export default function Rack3DView({
     loop.current?.invalidate();
   }, [reduced]);
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+      if (touches.clear() === false) live.current.onTouching(false);
       loop.current?.stop();
       renderer.current?.dispose();
       renderer.current = null;
-    },
-    [],
-  );
+    };
+  }, [touches]);
 
   const onLayout = (e: LayoutChangeEvent) => {
     const { width, height } = e.nativeEvent.layout;
     motion.current.size = { width, height };
+    setBox((was) =>
+      was && was.width === width && was.height === height ? was : { width, height },
+    );
     renderer.current?.resize();
     loop.current?.invalidate();
   };
@@ -302,7 +333,7 @@ export default function Rack3DView({
     runOnJS: true,
     maxPointers: 1,
     minDistance: TAP_SLOP,
-    onBegin: () => onTouching(true),
+    onBegin: () => say(touches.begin("turn")),
     onActivate: () => {
       const m = motion.current;
       settle();
@@ -344,12 +375,12 @@ export default function Rack3DView({
       m.bottleFrom = null;
       loop.current?.invalidate();
     },
-    onFinalize: () => onTouching(false),
+    onFinalize: () => say(touches.end("turn")),
   });
 
   const pinch = usePinchGesture({
     runOnJS: true,
-    onBegin: () => onTouching(true),
+    onBegin: () => say(touches.begin("pinch")),
     onActivate: () => {
       const m = motion.current;
       if (m.showcase) return; // the bottle on display keeps its size
@@ -367,14 +398,14 @@ export default function Rack3DView({
     onDeactivate: () => {
       motion.current.zoomFrom = null;
     },
-    onFinalize: () => onTouching(false),
+    onFinalize: () => say(touches.end("pinch")),
   });
 
   const slide = usePanGesture({
     runOnJS: true,
     minPointers: 2,
     maxPointers: 2,
-    onBegin: () => onTouching(true),
+    onBegin: () => say(touches.begin("move")),
     onActivate: () => {
       const m = motion.current;
       if (m.showcase) return;
@@ -399,7 +430,7 @@ export default function Rack3DView({
     onDeactivate: () => {
       motion.current.moveFrom = null;
     },
-    onFinalize: () => onTouching(false),
+    onFinalize: () => say(touches.end("move")),
   });
 
   const tap = useTapGesture({
@@ -417,8 +448,25 @@ export default function Rack3DView({
         if (!onIt && m.showcase.heading === "out") goHome();
         return;
       }
-      const hit = pickBottle(m.scene, m.orbit, event.x, event.y, m.size.width, m.size.height);
-      if (!hit) return;
+      const tapped = tapAt(
+        m.scene,
+        m.orbit,
+        event.x,
+        event.y,
+        m.size.width,
+        m.size.height,
+        m.limits,
+      );
+      if (!tapped) return;
+      if ("closer" in tapped) {
+        // too small to be sure which bottle: closer first, to that one
+        if (live.current.reduced) m.orbit = tapped.closer;
+        else m.swing = tween(m.orbit, tapped.closer, SWING_SECONDS);
+        setTurned(true);
+        loop.current?.invalidate();
+        return;
+      }
+      const hit = tapped.take;
       m.showcase = takeOut(hit.bottleId, live.current.reduced);
       lastTaken.set(m.scene.unitId, hit.bottleId);
       renderer.current?.setRing(hit.bottleId);
@@ -455,7 +503,9 @@ export default function Rack3DView({
             onLayout={onLayout}
             style={styles.fill}
           >
-            <GLView onContextCreate={onContextCreate} style={styles.fill} />
+            {box ? (
+              <Surface box={box} detail={scene.detail} onContextCreate={onContextCreate} />
+            ) : null}
           </View>
         </GestureDetector>
         {turned && !picked ? (
@@ -481,7 +531,12 @@ export default function Rack3DView({
         ) : null}
       </View>
       {picked ? (
-        <View style={styles.card}>
+        <View
+          onLayout={(e) =>
+            onCard?.({ y: e.nativeEvent.layout.y, height: e.nativeEvent.layout.height })
+          }
+          style={styles.card}
+        >
           <View accessible style={styles.cardText}>
             <Text tone="bronze" variant="micro" weight="semibold">
               {t("smart3d.how.clear_path").toUpperCase()}
@@ -523,6 +578,37 @@ export default function Rack3DView({
         </Text>
       )}
     </View>
+  );
+}
+
+/**
+ * The GL view: its multisampling chosen per place and fixed for its life (the view is made again for another place),
+ * and drawn with at most two pixels per point (view-layout.ts, glBox).
+ */
+function Surface({
+  box,
+  detail,
+  onContextCreate,
+}: {
+  box: { width: number; height: number };
+  detail: "full" | "light";
+  onContextCreate: (gl: ExpoWebGLRenderingContext) => void;
+}) {
+  const fit = glBox(box.width, box.height, PixelRatio.get());
+  return (
+    <GLView
+      msaaSamples={msaaFor(detail)}
+      onContextCreate={onContextCreate}
+      pointerEvents="none"
+      style={{
+        position: "absolute",
+        left: fit.left,
+        top: fit.top,
+        width: fit.width,
+        height: fit.height,
+        transform: [{ scale: fit.scale }],
+      }}
+    />
   );
 }
 

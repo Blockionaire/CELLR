@@ -4,17 +4,21 @@ import {
   clampOrbit,
   coast,
   eyeOf,
+  hitAt,
   hitBox,
   limitsFor,
   MAX_AZIMUTH,
+  MIN_SPOT,
   moveBy,
   pickBottle,
   project,
   rayThrough,
   spinOf,
   spinning,
+  spotOnScreen,
   startOrbit,
   STILL,
+  tapAt,
   turn,
   zoom,
   type Orbit,
@@ -40,7 +44,9 @@ import {
   turnedBy,
   type Showcase,
 } from "./showcase";
+import { createTouches } from "./touches";
 import { advance, easeOut, orbitAt, tween } from "./tween";
+import { cardScroll, CARD_MARGIN, glBox, MAX_PIXEL_RATIO, msaaFor } from "./view-layout";
 
 const bottle = (
   id: string,
@@ -282,6 +288,62 @@ describe("the camera", () => {
     expect(pickBottle(scene, start, 1, 1, 300, 400)).toBeNull();
   });
 
+  it("takes nothing out from behind the furniture", () => {
+    // seen from high up, the ray to the lower bottle's neck passes the frame and the shelf above it first
+    const high: Orbit = { ...start, elevation: 1.1, distance: limits.fit * 0.7 };
+    const a = scene.bottles.find((b) => b.bottleId === "a")!;
+    const p = project(high, [a.at[0], a.at[1], -rack3d.BOTTLE_LENGTH / 2 + 0.2], 300, 400)!;
+    const { origin, dir } = rayThrough(high, p.x, p.y, 300, 400);
+    // the bottle is on that ray...
+    expect(hitBox(origin, dir, bottleBox(a))).not.toBeNull();
+    // ...but a board is in front of it, so the tap takes nothing
+    expect(hitAt(scene, high, p.x, p.y, 300, 400)).toBeNull();
+  });
+
+  it("says how large a spot looks on the screen", () => {
+    const near = spotOnScreen(5, 400);
+    expect(spotOnScreen(10, 400)).toBeCloseTo(near / 2);
+    expect(spotOnScreen(5, 800)).toBeCloseTo(near * 2);
+  });
+
+  it("takes a bottle out when its spot is large enough to tap", () => {
+    const b = scene.bottles[0]!;
+    const neck = project(start, [b.at[0], b.at[1], rack3d.BOTTLE_LENGTH / 2], 300, 400)!;
+    const tapped = tapAt(scene, start, neck.x, neck.y, 300, 400, limits);
+    expect(tapped).toEqual({ take: b });
+  });
+
+  it("brings a big rack closer first when its spots are too small to tap surely", () => {
+    const big = rackScene(
+      unit({ rows: 30, cols: 30, bottles: [bottle("x", 12, 20), bottle("y", 13, 20)] }),
+    );
+    const l = limitsFor(big, 0.75);
+    const whole = startOrbit(l.fit);
+    const x = big.bottles[0]!;
+    const neck = project(whole, [x.at[0], x.at[1], rack3d.BOTTLE_LENGTH / 2], 300, 400)!;
+    const first = tapAt(big, whole, neck.x, neck.y, 300, 400, l);
+    expect(first && "closer" in first).toBe(true);
+    if (!first || !("closer" in first)) return;
+    // closer, and that bottle in the middle
+    expect(first.closer.distance).toBeLessThan(whole.distance);
+    expect(first.closer.target[0]).toBeCloseTo(x.at[0]);
+    expect(first.closer.target[1]).toBeCloseTo(x.at[1]);
+    const again = project(first.closer, [x.at[0], x.at[1], rack3d.BOTTLE_LENGTH / 2], 300, 400)!;
+    const second = tapAt(big, first.closer, again.x, again.y, 300, 400, l);
+    expect(second).toEqual({ take: x });
+  });
+
+  it("takes the bottle out all the same when the camera cannot come closer", () => {
+    const big = rackScene(unit({ rows: 30, cols: 30, bottles: [bottle("x", 12, 20)] }));
+    const l = limitsFor(big, 0.75);
+    // a view far smaller than any phone's: even at the nearest the spot stays small
+    const x = big.bottles[0]!;
+    const close: Orbit = { ...startOrbit(l.fit), distance: l.near, target: [x.at[0], x.at[1], 0] };
+    const p = project(close, [x.at[0], x.at[1], rack3d.BOTTLE_LENGTH / 2], 30, 40)!;
+    expect(spotOnScreen(l.near, 40)).toBeLessThan(MIN_SPOT);
+    expect(tapAt(big, close, p.x, p.y, 30, 40, l)).toEqual({ take: x });
+  });
+
   it("tests a ray against a box", () => {
     const box = { min: [-1, -1, -1] as const, max: [1, 1, 1] as const };
     expect(hitBox([0, 0, 5], [0, 0, -1], box)).toBeCloseTo(4);
@@ -310,6 +372,7 @@ describe("drawing only while something moves", () => {
       draw: () => {
         draws += 1;
       },
+      onError: () => {},
     });
     let now = 0;
     const tick = () => {
@@ -359,6 +422,32 @@ describe("drawing only while something moves", () => {
     expect(h.waiting()).toBe(0);
   });
 
+  it("stops for good and says so once when a frame throws", () => {
+    const errors: unknown[] = [];
+    let cb: ((now: number) => void) | null = null;
+    let asked = 0;
+    const loop = createDrawLoop({
+      requestFrame: (f) => {
+        asked += 1;
+        cb = f;
+        return asked;
+      },
+      cancelFrame: () => {},
+      step: () => true,
+      draw: () => {
+        throw new Error("context lost");
+      },
+      onError: (e) => errors.push(e),
+    });
+    loop.invalidate();
+    expect(() => cb!(16)).not.toThrow();
+    expect(errors).toHaveLength(1);
+    expect(loop.running).toBe(false);
+    loop.invalidate();
+    loop.resume();
+    expect(asked).toBe(1);
+  });
+
   it("never moves things on by more than a short step after a gap", () => {
     const dts: number[] = [];
     let cb: ((now: number) => void) | null = null;
@@ -373,6 +462,7 @@ describe("drawing only while something moves", () => {
         return dts.length < 3;
       },
       draw: () => {},
+      onError: () => {},
     });
     loop.invalidate();
     cb!(1000);
@@ -514,5 +604,68 @@ describe("a bottle taken out of the rack", () => {
       return bottom.y - top.y;
     };
     expect(size(far, there)).toBeCloseTo(size(orbit, display), 0);
+  });
+});
+
+describe("a finger on the view", () => {
+  it("holds the page from the first gesture until the last is over", () => {
+    const t = createTouches();
+    expect(t.begin("turn")).toBe(true);
+    expect(t.begin("pinch")).toBeNull();
+    expect(t.end("pinch")).toBeNull();
+    expect(t.touching).toBe(true);
+    expect(t.end("turn")).toBe(false);
+  });
+
+  it("changes nothing for a gesture that ends twice or never began", () => {
+    const t = createTouches();
+    expect(t.end("move")).toBeNull();
+    expect(t.begin("turn")).toBe(true);
+    expect(t.end("turn")).toBe(false);
+    expect(t.end("turn")).toBeNull();
+  });
+
+  it("lets the page go when the view goes away mid-gesture", () => {
+    const t = createTouches();
+    t.begin("turn");
+    t.begin("move");
+    expect(t.clear()).toBe(false);
+    expect(t.clear()).toBeNull();
+    expect(t.touching).toBe(false);
+  });
+});
+
+describe("the 3D view on the page", () => {
+  it("draws with the screen's pixels up to two per point", () => {
+    expect(glBox(300, 460, 2)).toEqual({ width: 300, height: 460, left: 0, top: 0, scale: 1 });
+    expect(glBox(300, 460, 1)).toMatchObject({ width: 300, scale: 1 });
+  });
+
+  it("on a 3× screen draws a smaller view enlarged to fill the frame", () => {
+    const fit = glBox(300, 460, 3);
+    expect(fit.scale).toBeCloseTo(3 / MAX_PIXEL_RATIO);
+    expect(fit.width * fit.scale).toBeCloseTo(300);
+    expect(fit.height * fit.scale).toBeCloseTo(460);
+    // enlarged about its middle, it covers the frame exactly
+    expect(fit.left + fit.width / 2).toBeCloseTo(150);
+    expect(fit.top + fit.height / 2).toBeCloseTo(230);
+    // its pixels: two per point of the frame
+    expect(fit.width * 3).toBeCloseTo(300 * MAX_PIXEL_RATIO);
+  });
+
+  it("smooths edges less on a big place", () => {
+    expect(msaaFor("full")).toBe(4);
+    expect(msaaFor("light")).toBe(2);
+  });
+
+  it("scrolls the card into view, no further than needed", () => {
+    // in view already
+    expect(cardScroll(500, 300, 100, 800)).toBeNull();
+    // below the screen: just far enough to show all of it
+    expect(cardScroll(600, 300, 0, 800)).toBe(600 + 300 + CARD_MARGIN - 800);
+    // taller than the screen: its top stays in view
+    expect(cardScroll(600, 1000, 0, 800)).toBe(600 - CARD_MARGIN);
+    // scrolled past it: back up to it
+    expect(cardScroll(100, 200, 400, 800)).toBe(100 - CARD_MARGIN);
   });
 });

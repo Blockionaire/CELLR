@@ -5,6 +5,9 @@
  * completely: no timer, no frame callback left waiting. `pause` (the screen out of view, the app in the background)
  * stops it at once and keeps it stopped until `resume`, which draws one frame, so the view is right when it is back.
  *
+ * A frame that throws (the graphics gave out) stops the loop for good and is handed to `onError` once: the view then
+ * lets the screen fall back, instead of an error that nobody catches on a frame callback.
+ *
  * Pure: the frame callback is passed in, so the tests drive it by hand.
  */
 
@@ -14,6 +17,8 @@ export interface DrawLoopDeps {
   /** Move everything on by `dt` seconds; true while something is still moving and needs another frame. */
   step: (dt: number) => boolean;
   draw: () => void;
+  /** A frame threw: the loop has stopped. */
+  onError: (error: unknown) => void;
 }
 
 export interface DrawLoop {
@@ -40,8 +45,16 @@ export function createDrawLoop(deps: DrawLoopDeps): DrawLoop {
     handle = null;
     if (paused || stopped) return;
     const dt = last === null ? 0 : Math.min(MAX_STEP, Math.max(0, (now - last) / 1000));
-    const moving = deps.step(dt);
-    deps.draw();
+    let moving: boolean;
+    try {
+      moving = deps.step(dt);
+      deps.draw();
+    } catch (error) {
+      stopped = true;
+      last = null;
+      deps.onError(error);
+      return;
+    }
     if (moving) {
       last = now;
       handle = deps.requestFrame(frame);
