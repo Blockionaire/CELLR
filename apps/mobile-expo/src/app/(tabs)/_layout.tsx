@@ -4,7 +4,9 @@ import type { SFSymbol } from "expo-symbols";
 import { SymbolView } from "expo-symbols";
 import type { ColorValue } from "react-native";
 import { useTranslations } from "use-intl";
+import { useBoldText } from "../../ui/bold-text";
 import { AppErrorBoundary } from "../../ui/error-boundary";
+import { iconWeight } from "../../ui/icon-weight";
 import { OfflineBanner } from "../../ui/offline-banner";
 import { useTheme } from "../../ui/theme";
 import { fonts } from "../../ui/tokens";
@@ -77,7 +79,21 @@ export default function TabsLayout() {
   );
 }
 
-/** A tab's SF Symbol, filled when the tab is selected. The tab's label is what VoiceOver reads. */
+/**
+ * A tab's SF Symbol, filled when the tab is selected, in the same weight as every other symbol (icon-weight.ts). The
+ * tab's label is what VoiceOver reads.
+ */
 function TabIcon({ name, color }: { name: SFSymbol; color: ColorValue }) {
-  return <SymbolView accessibilityElementsHidden name={name} size={24} tintColor={color} />;
+  const weight = iconWeight(TAB_ICON, useBoldText());
+  return (
+    <SymbolView
+      accessibilityElementsHidden
+      name={name}
+      size={TAB_ICON}
+      tintColor={color}
+      weight={weight}
+    />
+  );
 }
+
+const TAB_ICON = 24;
