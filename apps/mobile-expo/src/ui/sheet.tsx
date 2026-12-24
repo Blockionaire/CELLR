@@ -47,7 +47,8 @@ export function Sheet({
   const t = useTranslations("common");
   const [held, setHeld] = useState(false);
   const close = () => {
-    if (!locked && !held) onClose();
+    if (held) return; // a finger is on a slide inside the sheet (useSheetHold)
+    if (!locked) onClose();
   };
   return (
     <Modal
