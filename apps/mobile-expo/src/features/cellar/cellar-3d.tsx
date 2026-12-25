@@ -103,7 +103,7 @@ function Page({
         t={t}
       />
     ) : (
-      <Loading label={t("cellar3d.loading")} />
+      <Loading label={t("cellar3d.loading")} shape="rack" />
     );
   else if (!unit)
     body = (

@@ -157,6 +157,21 @@ describe("the web's depth", () => {
     expect(layers(shadows.raised)).toEqual(web);
   });
 
+  it.each(["floating", "overlay"] as const)("the %s level is the web's, in both skins", (level) => {
+    const web = declaration(`shadow-${level}`)
+      .split(/,\s*(?=0 )/)
+      .map((layer) => {
+        const found = /^([^l]+?)\s+light-dark\((.+)\)$/.exec(layer.trim());
+        if (!found) throw new Error(`not a layer this test reads: ${layer}`);
+        const [light, dark] = found[2]!.split(/,\s*/);
+        return { offsets: found[1]!, light: colour(light!), dark: colour(dark!) };
+      });
+    for (const skin of ["light", "dark"] as const)
+      expect(layers(shadows[level][skin])).toEqual(
+        web.filter((layer) => layer[skin][3] > 0).map((layer) => [layer.offsets, layer[skin]]),
+      );
+  });
+
   it("the glow is the web's `glow`: 28 points of --glow on noir (none on paper)", () => {
     const [paper, night] = skins("glow");
     expect(colour(paper)).toEqual([0, 0, 0, 0]);

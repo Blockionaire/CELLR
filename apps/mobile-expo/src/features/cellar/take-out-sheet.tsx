@@ -99,7 +99,7 @@ export function useTakeOutView({
   onChoose: (bottleId: string) => void;
   out: TakeOut;
   /** The page's Undo, the same as after an open. */
-  undo: Write<BottleActionResult>;
+  undo: Pick<Write<BottleActionResult>, "state" | "run">;
   writes: CellarWrites;
   onClose: () => void;
   /** Back to opening a bottle. A try that may have gone through stays held for when this half is chosen again. */

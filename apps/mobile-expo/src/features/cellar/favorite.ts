@@ -8,8 +8,8 @@ export interface HeartWish {
 
 /**
  * What one wine's heart shows in the cellar, as on the wine's page: the person's wish at once while its write is on
- * its way (`busy`), otherwise the cellar's own value. The write reads the cellar again before it answers, so after
- * a success that value is the new one; after a failure, or a write dropped by a sign-out, the heart is back as it
+ * its way (`busy`), otherwise the cellar's own value. The write puts what the server answered in the cellar and reads it
+ * again before it answers (actions.ts), so after a success that value is the new one, also when that reading failed; after a failure, or a write dropped by a sign-out, the heart is back as it
  * was. Only the wine that was tapped changes; every other heart keeps its props, so its card is not drawn again.
  */
 export function heartOf(

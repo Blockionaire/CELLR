@@ -14,7 +14,7 @@ export function Rack3D(props: Rack3DProps & { loading: string }) {
   const { loading, ...rest } = props;
   return (
     <Failsafe onFailed={props.onFailed}>
-      <Suspense fallback={<Loading label={loading} />}>
+      <Suspense fallback={<Loading label={loading} shape="rack" />}>
         <Rack3DView {...rest} />
       </Suspense>
     </Failsafe>
