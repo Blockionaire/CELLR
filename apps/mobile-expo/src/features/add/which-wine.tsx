@@ -168,10 +168,13 @@ function Choose({
 /** What was found, a row each: also for "Search my wines" of a scan (own-wine-search.tsx). */
 export function SearchResults<Hit extends SearchHit>({
   results,
+  bottles: inCellar,
   onPick,
   t,
 }: {
   results: readonly Hit[];
+  /** Bottles per wine in the cellar, for wines the search did not count. */
+  bottles?: ReadonlyMap<string, number>;
   onPick: (hit: Hit) => void;
   t: Translate;
 }) {
@@ -195,7 +198,8 @@ export function SearchResults<Hit extends SearchHit>({
         ]
           .filter(Boolean)
           .join(" · ");
-        const bottles = hit.hit?.bottles ?? 0;
+        const bottles =
+          hit.hit?.bottles ?? (hit.kind === "wine" ? inCellar?.get(hit.wine.id) : undefined) ?? 0;
         return (
           <ListRow
             key={hit.kind === "wine" ? `w:${hit.wine.id}` : `r:${hit.hit.recordId ?? hit.hit.name}`}

@@ -746,6 +746,7 @@ function Editor({
         </>
       )}
       result={item.result!}
+      scope={scope}
       t={t}
       // its new wine was made on an add that did not go through: the next try adds to that one, never to a second
       wineLockedNote={item.createdWine ? t("mobile.batch.wineCreated") : null}

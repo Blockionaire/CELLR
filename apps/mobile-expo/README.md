@@ -438,8 +438,11 @@ TypeScript next to them and in `src/scan/`. The words are the web's (`scan`, `ad
   Places tab's own form in a sheet over the add, so the wine, the details and the add's key stay. The picker then turns
   to the new place; a spot chosen before is let go. The form and its rule against making a place twice
   (`features/places/new-place.ts`) are shared with the screen under Places.
-- **"Which of your wines is it?"** (`features/add/own-wine-search.tsx`, the web's `searchMine`): the search for when a
-  scan's suggestions are wrong, the household's own wines first. Ready for the scan's review, which does not show it yet.
+- **A wine you have already stays one wine** (the review of a scan, one label or a photo of a batch). A wine that is
+  offered says how many are in the cellar and why it is offered. **Already in your cellar? Search your wines** opens the
+  web's `searchMine` as a sheet (`features/add/own-wine-search.tsx`): the producer is filled in, the household's own
+  wines come first, straight from the cellar on the phone, so also while the search is slow or refused. A new wine
+  spelled almost as one in the cellar is pointed out under its fields (`nearlyOwn` in `scan/review.ts`).
 - **Add more** on a wine's page (also when none are left) opens the same screen with `vintage`, the wine and its vintage
   filled in from the page that was just read (`features/add/start.ts`), never the count, price or date of the bottles
   already there. **Done** goes back to the wine's page. When the phone no longer holds that wine (the household changed
@@ -1500,6 +1503,9 @@ dark mode.
     on the phone tap **Add**: "That spot was just taken. Pick another." and the places are reloaded.
 12. **Offline.** With airplane mode on, search: "CELLR can't be reached right now. What you typed is kept."; try to
     add: "You're offline…". Off again, **Try again** works.
+    **Your own wine after a scan.** Scan a label of a wine in the cellar, with part of it covered so that it is read as a
+    new wine. Tap **Search your wines**, pick it and add: the count of that wine goes up and there is no second one. Again,
+    and now type the wine's name yourself with one letter wrong: **Is it one of these?** appears under the fields.
 13. **Too many searches.** On an environment with the search limit, type quickly many different searches: the app
     says it was a lot of searching, resumes by itself after the time the server gives, and the wine can be typed in
     meanwhile.

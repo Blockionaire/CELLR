@@ -83,6 +83,8 @@ export function hitOf(hit: CatalogSearchHit): SearchHit | null {
       type: hit.type,
       countryCode: hit.countryCode,
       region: hit.region,
+      // only the catalogue's wines are verified: a review then says where its details come from
+      ...(hit.verified ? { catalog: true } : {}),
     },
   };
 }

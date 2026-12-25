@@ -2,6 +2,9 @@ import {
   CreateWineSchema,
   draftOrigins,
   existingWineOrigins,
+  MATCH,
+  RESOLVE_REASONS,
+  resolveWine,
   suggestedType,
   suggestWine,
   vintageOrigin,
@@ -10,6 +13,7 @@ import {
   type DraftFields,
   type FieldOrigin,
   type FieldSource,
+  type ResolveReason,
   type ScanResult,
   type WineField,
   type WineSummary,
@@ -179,6 +183,49 @@ export function existingOrigins(
   result: ScanResult,
 ): Record<WineField, FieldOrigin> {
   return existingWineOrigins(wine, result.facts, pathOf(result));
+}
+
+/** Why the server offers this wine: what tells the candidates apart. Empty when it does not say. */
+export const whyOf = (result: ScanResult, wineId: string): ResolveReason[] =>
+  (result.resolution?.reasons[wineId] ?? []).filter((r): r is ResolveReason =>
+    (RESOLVE_REASONS as readonly string[]).includes(r),
+  );
+
+/**
+ * The household's own wines this new wine nearly is, by the server's own rule for one certain answer (`MATCH.strong`):
+ * a misreading put right, or a wine that came into the cellar after this photo was read (an earlier photo of the same
+ * batch). The server keeps one wine for exactly the same producer, name and kind; for a spelling it cannot, so it is
+ * asked here, before there are two. Only once producer and name are both there, and never a wine `shown` already. One
+ * letter in a very short producer's name can be too much of it for this rule: the search is there for that.
+ */
+export function nearlyOwn(
+  fields: DraftFields,
+  own: readonly WineSummary[],
+  shown: readonly WineSummary[],
+): { wine: WineSummary; reasons: ResolveReason[] }[] {
+  const [producer, name] = [fields.producer.trim(), fields.name.trim()];
+  if (producer.length < 2 || name.length < 2) return [];
+  const known = new Set(shown.map((w) => w.id));
+  const { candidates } = resolveWine(
+    {
+      producer,
+      name,
+      type: fields.type,
+      countryCode: fields.countryCode.trim() || null,
+      region: fields.region.trim() || null,
+      year: null,
+      nonVintage: false,
+      appellation: null,
+      grapes: [],
+      abv: null,
+      volumeMl: null,
+      confidence: { producer: "high", name: "high", year: "high" },
+    },
+    own.filter((w) => !known.has(w.id)),
+  );
+  return candidates
+    .filter((c) => c.score >= MATCH.strong)
+    .map(({ wine, reasons }) => ({ wine, reasons }));
 }
 
 /** A wine's parts grouped by where they come from ("From the label: producer, name"), in the fields' order. */

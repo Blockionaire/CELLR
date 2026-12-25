@@ -1,4 +1,10 @@
-import { countryName, placeLine, type ScanResult, type WineSummary } from "@cellr/domain";
+import {
+  countryName,
+  placeLine,
+  type ResolveReason,
+  type ScanResult,
+  type WineSummary,
+} from "@cellr/domain";
 import type { ReactNode } from "react";
 import { useMemo, useState } from "react";
 import { View } from "react-native";
@@ -9,12 +15,15 @@ import {
   existingOrigins,
   fieldsProblem,
   groupedSources,
+  nearlyOwn,
   newWineOrigins,
   reviewOf,
   vintageSource,
+  whyOf,
   type Review,
 } from "../../scan/review";
 import type { ScanDraft } from "../../scan/store";
+import { say } from "../../ui/announce";
 import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";
 import { Icon } from "../../ui/icon";
@@ -25,12 +34,18 @@ import { space } from "../../ui/tokens";
 import type { Translate } from "./copy";
 import { parseYear } from "./details";
 import { NewWineFields, WineOption, YearField } from "./fields";
+import { useOwnCellar, type AddScope } from "./hooks";
+import { OwnWineSearch } from "./own-wine-search";
+import { fieldsAfterSearch, searchStart } from "./own-wines";
 
 /**
  * THE REVIEW AFTER A SCAN (the web's `ScanReview`, for one bottle): what the label says, and how sure each part is.
  * The rules are in scan/review.ts; this only shows them and passes the person's changes to the flow (scan/flow.ts:
  * `choose`, `editNew`, `setYear`), so the draft, its key and its save stay the flow's. A photo of a batch scan
  * (scan/batch.ts) is reviewed the same way, through the same three changes bound to that photo.
+ *
+ * A wine the household has already stays one wine: every wine offered says how many there are in the cellar and why it
+ * is offered; a new wine that is nearly one of theirs says so under its fields; and they can search their own wines.
  */
 
 /** What the review reads of a scan: the single scan's draft, or one photo of a batch. */
@@ -47,6 +62,7 @@ export function ScanReview({
   draft,
   result,
   flow,
+  scope,
   t,
   footer,
   focus = null,
@@ -55,6 +71,7 @@ export function ScanReview({
   draft: ReviewDraft;
   result: ScanResult;
   flow: ReviewActions;
+  scope: AddScope;
   t: Translate;
   /** Under the review: the save, its failures and the ways out. Told whether the vintage is one yet. */
   footer: (vintageReady: boolean) => ReactNode;
@@ -69,6 +86,8 @@ export function ScanReview({
   const styles = useStyles();
   const locale = useLocale();
   const review = useMemo(() => reviewOf(result), [result]);
+  const own = useOwnCellar(scope);
+  const [searching, setSearching] = useState(false);
   // The vintage as typed: a year that is not one yet keeps the save off (the flow holds only a real year or NV).
   const [yearText, setYearText] = useState(() => (draft.year === null ? "" : String(draft.year)));
   const [nv, setNv] = useState(() => draft.year === null && Boolean(result.facts?.nonVintage));
@@ -79,10 +98,30 @@ export function ScanReview({
   const status = statusText(t, review, result);
   const chosen = draft.choice?.kind === "existing" ? draft.choice.wine : null;
   const wineLine = (w: WineSummary) => `${w.producer} · ${w.name}`;
-  const detailOf = (w: WineSummary) =>
-    [t(`wineTypes.${w.type}`), placeLine(w.region, w.countryCode, locale)]
+  // what it is; whether it is in the cellar already; and why it is offered
+  const detailOf = (w: WineSummary, why: ResolveReason[] = whyOf(result, w.id)) => {
+    const bottles = own.bottles.get(w.id) ?? 0;
+    return [
+      [t(`wineTypes.${w.type}`), placeLine(w.region, w.countryCode, locale)]
+        .filter(Boolean)
+        .join(" · "),
+      bottles > 0 ? t("addBottle.inCellar", { count: bottles }) : "",
+      why.map((reason) => t(`scan.why.${reason}`)).join(" · "),
+    ]
       .filter(Boolean)
-      .join(" · ");
+      .join("\n");
+  };
+  const near = useMemo(
+    () =>
+      draft.editingNew && !wineLocked
+        ? nearlyOwn(
+            draft.fields,
+            own.wines,
+            review.match ? [review.match, ...review.offered] : review.offered,
+          )
+        : [],
+    [draft.editingNew, draft.fields, own.wines, review, wineLocked],
+  );
 
   return (
     <View style={styles.review}>
@@ -154,6 +193,28 @@ export function ScanReview({
                 t={t}
               />
               <FieldsProblem draft={draft} t={t} />
+              {near.length > 0 ? (
+                // under the fields, not above them: it comes and goes with what is typed there
+                <View style={styles.list}>
+                  <View style={styles.near}>
+                    <Text accessibilityLiveRegion="polite" variant="title">
+                      {t("scan.chooseTitle")}
+                    </Text>
+                    <Text tone="ink2" variant="small">
+                      {t("scan.chooseBody")}
+                    </Text>
+                  </View>
+                  {near.map(({ wine, reasons }) => (
+                    <WineOption
+                      detail={detailOf(wine, reasons)}
+                      key={wine.id}
+                      onPress={() => flow.choose({ kind: "existing", wine })}
+                      selected={false}
+                      title={wineLine(wine)}
+                    />
+                  ))}
+                </View>
+              ) : null}
             </View>
           ) : null}
 
@@ -175,10 +236,35 @@ export function ScanReview({
                   onPress={() => flow.editNew(draft.fields)}
                 />
               ) : null}
+              <Button
+                icon="magnifyingglass"
+                // the way out of making a wine twice: plainer to see where a new one is about to be made
+                kind={draft.editingNew ? "secondary" : "quiet"}
+                label={t("scan.searchMine")}
+                onPress={() => setSearching(true)}
+              />
             </View>
           ) : null}
         </Card>
       </Reveal>
+      {searching && !wineLocked ? (
+        <OwnWineSearch
+          onClose={() => setSearching(false)}
+          onNew={(typed) => {
+            flow.editNew(fieldsAfterSearch(draft.fields, typed));
+            setSearching(false);
+          }}
+          onPick={(wine) => {
+            flow.choose({ kind: "existing", wine });
+            setSearching(false);
+            say(`${t("wineSearch.chosen")}: ${wineLine(wine)}`);
+          }}
+          own={own}
+          scope={scope}
+          start={searchStart(draft.fields)}
+          t={t}
+        />
+      ) : null}
 
       <Reveal index={2} style={styles.review}>
         <Vintage
@@ -344,5 +430,6 @@ const useStyles = makeStyles(() => ({
   statusText: { flex: 1, gap: space.xs },
   list: { gap: space.md },
   chosen: { gap: space.xxs },
+  near: { gap: space.xxs },
   sources: { gap: space.xs },
 }));

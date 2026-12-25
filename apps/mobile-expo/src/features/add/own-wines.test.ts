@@ -1,7 +1,23 @@
-import type { CatalogSearchHit } from "@cellr/domain";
+import type { CatalogSearchHit, CellarItem, WineSummary } from "@cellr/domain";
 import { describe, expect, it } from "vitest";
-import { ownWinesFirst, searchStart } from "./own-wines";
+import { EMPTY_FIELDS } from "../../scan/review";
+import {
+  fieldsAfterSearch,
+  OWN_AT_REST,
+  ownWinesFirst,
+  ownWinesOf,
+  searchStart,
+} from "./own-wines";
 import { filterWines, hitOf, type SearchHit, type SearchState } from "./search";
+
+const own = (id: string, name = id): WineSummary => ({
+  id,
+  producer: "Château Fictif",
+  name,
+  type: "red",
+  countryCode: null,
+  region: null,
+});
 
 const hit = (id: string, source: CatalogSearchHit["source"]) =>
   hitOf({
@@ -43,21 +59,74 @@ describe("searching my wines from a scan", () => {
   });
 
   it("keeps the household's list as it is where there is no search", () => {
-    const wine = (id: string) => ({
-      id,
-      producer: "Château Fictif",
-      name: id,
-      type: "red" as const,
-      countryCode: null,
-      region: null,
-    });
-    const local = filterWines([wine("a"), wine("b")], "fictif");
+    const local = filterWines([own("a"), own("b")], "fictif");
     expect(ids(ownWinesFirst({ ...found(local), local: true }))).toEqual(["a", "b"]);
+    // that list holds the catalogue's wines too: they are not the household's
+    const mixed = filterWines([{ ...own("a"), catalog: true }, own("b")], "fictif");
+    expect(ids(ownWinesFirst({ ...found(mixed), local: true }))).toEqual(["b", "a"]);
   });
 
-  it("starts with the wine's name as the label gave it, else its producer", () => {
-    expect(searchStart({ name: " Grand Vin ", producer: "Château Fictif" })).toBe("Grand Vin");
-    expect(searchStart({ name: "", producer: "Château Fictif" })).toBe("Château Fictif");
+  it("answers from the cellar on the phone while the search is on its way, waits, or cannot be reached", () => {
+    const cellar = [own("w1", "Grand Vin"), own("w2", "Blanc")];
+    for (const status of ["loading", "limited", "offline", "error"] as const) {
+      const state = ownWinesFirst(
+        { ...found([]), status, query: null, input: "fictif gr" },
+        cellar,
+      );
+      expect(ids(state)).toEqual(["w1"]);
+      expect(state.status).toBe(status); // what is wrong is still said
+    }
+  });
+
+  it("never misses a wine of the cellar the search's short list left out, and shows none twice", () => {
+    const state = ownWinesFirst(found([hit("c1", "catalog"), hit("w1", "owned")]), [
+      own("w1"),
+      own("w2"),
+    ]);
+    expect(ids(state)).toEqual(["w1", "w2", "c1"]);
+  });
+
+  it("with nothing typed, the first wines of the cellar stand there", () => {
+    const many = Array.from({ length: OWN_AT_REST + 3 }, (_, i) => own(`w${i}`));
+    const rest = { ...found([]), input: "", query: null, status: "idle" as const };
+    expect(ids(ownWinesFirst(rest, many))).toEqual(many.slice(0, OWN_AT_REST).map((w) => w.id));
+    expect(ownWinesFirst(rest).results).toEqual([]); // the cellar is not known (yet): nothing is claimed
+  });
+
+  it("counts a wine's vintages together", () => {
+    const item = (wineId: string, year: number, count: number) =>
+      ({
+        vintageId: `${wineId}-${year}`,
+        wineId,
+        producer: "Château Fictif",
+        wineName: wineId,
+        type: "red",
+        year,
+        region: null,
+        countryCode: null,
+        count,
+      }) as CellarItem;
+    const cellar = ownWinesOf([item("w1", 2018, 2), item("w2", 2020, 1), item("w1", 2019, 3)]);
+    expect(cellar.wines).toEqual([own("w1"), own("w2")]);
+    expect([...cellar.bottles]).toEqual([
+      ["w1", 5],
+      ["w2", 1],
+    ]);
+  });
+
+  it("none of them: the new wine keeps its fields; only a label that gave nothing takes what was typed", () => {
+    const read = { ...EMPTY_FIELDS, producer: "Château Fictif", name: "Grand Vin" };
+    expect(fieldsAfterSearch(read, "château")).toBe(read);
+    expect(fieldsAfterSearch(EMPTY_FIELDS, " Grand Vin ")).toEqual({
+      ...EMPTY_FIELDS,
+      name: "Grand Vin",
+    });
+    expect(fieldsAfterSearch(EMPTY_FIELDS, " ")).toBe(EMPTY_FIELDS);
+  });
+
+  it("starts with the producer as the label gave it, as on the web, else the wine's name", () => {
+    expect(searchStart({ name: "Grand Vin", producer: " Château Fictif " })).toBe("Château Fictif");
+    expect(searchStart({ name: "Grand Vin", producer: "" })).toBe("Grand Vin");
     expect(searchStart({ name: "X", producer: null })).toBe("");
   });
 });
