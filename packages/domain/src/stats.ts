@@ -1,6 +1,7 @@
 import { estimateDrinkWindow, type DrinkPhase, drinkStatus } from "./drink-window";
 import type { CellarItem, WineType } from "./cellar";
-import { countsIn, splitByCurrency, type Uncounted } from "./money";
+import type { CellarFigures } from "./cellar-figures";
+import { countsIn, hasPrice, splitByCurrency, type Uncounted } from "./money";
 import { valueFits, worthEach, type LeftOut } from "./worth";
 
 /**
@@ -64,7 +65,7 @@ export interface StatsView {
   wineCount: number;
   openedCount: number;
   money: {
-    /** What the bottles in the cellar cost, from the prices that are known. */
+    /** What the bottles in the cellar cost, from the prices that are known (`hasPrice`: zero is none). */
     spentCents: number | null;
     pricedCount: number;
     averagePriceCents: number | null;
@@ -105,6 +106,8 @@ export interface StatsView {
   ratingByType: Array<{ type: WineType; stars: number; ratings: number }>;
   /** What the cellar was worth at the end of each month, oldest first (empty until values are known). */
   valueByMonth: ValueMonth[];
+  /** Litres, prices, spending, pace and vintages (cellar-figures.ts). Absent from older servers. */
+  figures?: CellarFigures;
 }
 
 /** A bottle's stay in the cellar: from when it came in until it was opened, given away or removed. */
@@ -244,8 +247,8 @@ export function buildStats(input: StatsInput): StatsView {
       if (typeof each === "number") worthOfBottle.set(same[i]!, each);
       else leftOut[each] += 1;
     });
-  const pricedIn = (b: StatsBottle) =>
-    b.priceCents !== null && countsIn(input.currency, b.currency);
+  const pricedIn = (b: StatsBottle): b is StatsBottle & { priceCents: number } =>
+    hasPrice(b) && countsIn(input.currency, b.currency);
   let spent = 0;
   let priced = 0;
   let worth = 0;
@@ -282,7 +285,7 @@ export function buildStats(input: StatsInput): StatsView {
       }
     }
 
-    if (b.priceCents !== null && pricedIn(b)) {
+    if (pricedIn(b)) {
       spent += b.priceCents;
       priced += 1;
     }
@@ -290,7 +293,7 @@ export function buildStats(input: StatsInput): StatsView {
     if (value !== undefined) {
       worth += value;
       valued += 1;
-      if (b.priceCents !== null && pricedIn(b)) {
+      if (pricedIn(b)) {
         comparedPaid += b.priceCents;
         comparedWorth += value;
         compared += 1;
@@ -299,7 +302,7 @@ export function buildStats(input: StatsInput): StatsView {
   }
 
   const { uncounted } = splitByCurrency(
-    bottles.filter((x) => x.priceCents !== null),
+    bottles.filter(hasPrice),
     input.currency,
     (x) => x.currency,
   );
