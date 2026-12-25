@@ -256,22 +256,25 @@ function spendingOf(
 }
 
 function paceOf(lives: readonly BottleLife[], stockMl: number, now: Date): CellarFigures["pace"] {
-  // The very months of the "opened per month" chart, and the same bottles in them: also one opened "later today", as a
-  // day without a time is kept as noon.
+  // The months of the "opened per month" chart, also what is opened "later today" (a day without a time is kept as
+  // noon). The count is what its columns add up to, less the one or two old openings left out below.
   const chart = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 11, 1);
   const chartEnds = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1);
-  const inChart = lives.flatMap((b) => {
-    const at = b.openedAt === null ? NaN : Date.parse(b.openedAt);
-    return at >= chart && at < chartEnds ? [{ at, ml: sizeOf(b) }] : [];
-  });
+  const openings = lives.flatMap((b) =>
+    b.openedAt === null ? [] : [{ at: Date.parse(b.openedAt), ml: sizeOf(b) }],
+  );
   // A cellar kept for four months is not one that drank nothing for eight. Openings from before it was entered here are
-  // a history when there are enough of them (an earlier app's), and then count from their own day; one or two are
-  // memories, which would stretch a young cellar's months: those stay out, with their time.
+  // a history when there are enough of them, however long ago (an earlier app's), and then the months count from the
+  // first of those; one or two are memories, which would stretch a young cellar's months: those stay out, with their
+  // time.
   const entered = lives.reduce((first, b) => Math.min(first, Date.parse(b.addedAt)), now.getTime());
-  const before = inChart.filter((b) => b.at < entered);
-  const began =
-    before.length >= PACE_BOTTLES ? Math.min(...before.map((b) => b.at)) : Math.max(chart, entered);
-  const opened = inChart.filter((b) => b.at >= began);
+  const before = openings.filter((b) => b.at < entered);
+  const kept =
+    before.length >= PACE_BOTTLES
+      ? before.reduce((first, b) => Math.min(first, b.at), entered)
+      : entered;
+  const began = Math.max(chart, kept);
+  const opened = openings.filter((b) => b.at >= began && b.at < chartEnds);
   const exact = (now.getTime() - began) / MONTH_MS;
   const months = exact < 9.95 ? Math.round(exact * 10) / 10 : Math.round(exact);
   const enough = opened.length >= PACE_BOTTLES && months >= PACE_MONTHS;

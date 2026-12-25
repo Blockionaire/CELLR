@@ -256,6 +256,20 @@ describe("how fast it is drunk", () => {
     expect(pace).toMatchObject({ opened: 3, months: 6, perMonth: 0.5, lastsYears: 2 });
   });
 
+  it("does not take a slow year after a long history for a young cellar", () => {
+    const imported = (openedAt: string) => life({ addedAt: "2026-12-24T11:00:00Z", openedAt });
+    const recent = ["2026-08-24", "2026-10-01", "2026-12-01"].map((d) =>
+      imported(`${d}T12:00:00Z`),
+    );
+    const years = times(40, imported("2023-05-01T12:00:00Z"));
+    const { pace } = figures({ bottles: times(12, bottle()), lives: [...years, ...recent] });
+    // three in the chart's twelve months, not three in the four since the first of them
+    expect(pace).toEqual({ opened: 3, months: 12, perMonth: 0.25, lastsYears: 4 });
+    // also when fewer than three of that history lie within the chart
+    const one = figures({ bottles: times(12, bottle()), lives: [...years, recent[0]!] }).pace;
+    expect(one).toMatchObject({ opened: 1, months: 12 });
+  });
+
   it("counts a bottle opened later today or this month as the chart does", () => {
     const lives = [
       ...drunk(2),
