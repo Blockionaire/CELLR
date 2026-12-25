@@ -156,6 +156,17 @@ with "same again". What the old app also had needs this, and nothing of it is bu
 One migration, `tasting_details`, numbered after the last of the queue, with `pnpm db:types:check` and the register in
 the same pull request. Old tastings keep their note as it is: nothing is split or guessed.
 
+**Minus, plus and opening several: for later** (from the review of #406):
+
+- Undo of a plus takes the bottle out as "removed", because the server has no delete for a bottle: it stays in
+  History with a way back, and counts in neither spending nor pace.
+- Undo of several bottles where one fails: each that fails gets its own Notice in the page, but nothing says how
+  many did go back; when the page is left meanwhile, a failure is not seen there (History has the way back).
+- The app killed halfway through opening several: the bottles opened so far stay opened, with no message and no
+  rating saved.
+- The open sheet with its stepper, stars and note at the largest text size, and the Dutch lines' lengths, need the
+  phone.
+
 **Migrations 0085, 0086 and 0087** (deleting an account completely, reports and blocking, one payment per question to the
 AI) are applied on staging and production since 2026-12-24.
 
