@@ -183,7 +183,8 @@ export function createRuntime(config: AppConfig): Runtime {
       insightAsks.clear();
       recommendings.clear();
       if (scans.get()?.userId === userId) await scan.discard();
-      if (batches.get()?.userId === userId) await batch.end();
+      // dropped whatever it is doing: `end` would refuse while a photo is on its way or bottles are being added
+      if (batches.get()?.userId === userId) await batch.scopeChanged(null, undefined);
     },
   });
   // The first GET /me that says consent is not current settles a withdrawal that got no answer, also one kept in the

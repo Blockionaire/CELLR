@@ -8,6 +8,7 @@
   "closing": "This batch is kept on this iPhone only. You can close this screen and come back to it. Closing {app} ends it: photos not saved yet are gone, bottles already saved stay in your cellar.",
   "choose": "Choose photo",
   "counter": "{count} of {limit} photos",
+  "preparing": "Your last photo is still being added to this batch. One moment.",
   "full": "This batch holds {limit} photos. Add these first, or leave one out.",
   "notAllowed": "Scanning several bottles isn't available for this household right now. You can still scan them one at a time.",
   "single": "Scan one bottle",
