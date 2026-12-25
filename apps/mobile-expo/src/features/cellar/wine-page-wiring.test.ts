@@ -296,7 +296,8 @@ describe("opening several bottles, with how it was", () => {
     expect(sheet).toContain("return write.run(() => writes.open(bottle.id, true), settledOpen);");
     expect(sheet.match(/void writes\.refresh\(\)\.catch\(\(\) => undefined\);/g)).toHaveLength(1);
     // the bottles of a run that has begun are held; never more than there are
-    expect(sheet).toMatch(/batch && \(going \|\| allOpen\)\s+\? batch/);
+    expect(sheet).toContain("const continuing = batch !== null && (going || allOpen);");
+    expect(sheet).toContain("const these = continuing ? batch :");
     expect(sheet).toContain("const many = Math.min(count, Math.max(1, bottles.length));");
     expect(sheet).toContain("locked={locked || opened.length > 0}");
     expect(sheet).toContain("disabled={going || busy}");
@@ -304,20 +305,36 @@ describe("opening several bottles, with how it was", () => {
   });
 
   it("keeps what was opened, with its Undo, when the sheet is closed, also after the sheet has gone", () => {
-    expect(sheet).toMatch(/if \(opened\.length > 0\)\s+onOpened\(opened, said\(\{ ratingLost:/);
-    // closed during the open, and then the rating fails: the page still gets the bottles, and is told
+    expect(sheet).toContain("if (opened.length === 0) return onClose();");
     expect(sheet).toContain(
-      "if (gone.current) onOpened(run.opened, { ...base, ratingLost: true });",
+      'onOpened(opened, said({ ratingLost: tasting.state.status === "failed" }));',
     );
+    // closed during the open, and then the rating fails: the page still gets the bottles, and is told
+    expect(sheet).toContain('if (saved.status === "failed" && !gone.current) return;');
+    expect(sheet).toContain("return finish(run.opened, saved, base);");
+  });
+
+  it("sends a rating whose answer was lost once more when nobody is left to try, so Undo knows it", () => {
+    expect(sheet).toMatch(
+      /if \(first\.status === "failed" && first\.uncertain && gone\.current\)\s+return tasting\.run\(\(\) => writes\.saveTasting\(bottleId, input\)\);/,
+    );
+    // closing after such a failure sends it once more first, then tells the page with what it came to
+    expect(sheet).toContain(
+      "void sendRating(sent.bottleId, sent.tasting).then((saved) => finish(opened, saved, said()));",
+    );
+    expect(sheet).toContain("ratingUnsure: failed && saved.uncertain,");
+  });
+
+  it("counts what was skipped per run: a new run starts with nothing carried over", () => {
+    expect(sheet).toContain("opened: continuing ? opened : [],");
+    expect(sheet).toContain("refused: continuing ? refused : [],");
   });
 
   it("saves the rating for one bottle, chosen once, and tries it again with no bottle left to choose", () => {
     expect(sheet).toContain(
       "ratingFor ?? (rated.ok ? ratingTarget(run.opened, detail.tastings) : null)",
     );
-    expect(sheet).toContain(
-      "const saved = await tasting.run(() => writes.saveTasting(target, rated.tasting));",
-    );
+    expect(sheet).toContain("const saved = await sendRating(target, rated.tasting);");
     expect(sheet).toContain("disabled={!selected && !allOpen}");
     expect(sheet).not.toMatch(/const submit = async \(\) => \{\s+if \(!selected\) return;/);
     expect(sheet).toContain('label={allOpen ? tCellar("open.saveRating") : t("submit")}');
@@ -336,7 +353,13 @@ describe("opening several bottles, with how it was", () => {
   });
 
   it("says what else happened: the rating, an older one kept, one lost, bottles skipped", () => {
-    for (const key of ["open.rated", "open.ratedBefore", "open.ratingLost", "open.refused"])
+    for (const key of [
+      "open.rated",
+      "open.ratedBefore",
+      "open.ratingLost",
+      "open.ratingUnsure",
+      "open.refused",
+    ])
       expect(screen).toContain(`tCellar("${key}"`);
   });
 });
@@ -346,21 +369,27 @@ describe("one more, the same again", () => {
   const row = read("features", "cellar", "count-row.tsx");
 
   it("holds its key with its request until it has an answer, so a retry can never add twice", () => {
+    // in a ref: a second tap reuses it at once, never a render late
     expect(screen).toContain(
-      "const request = moreHeld ?? (again ? { key: randomUUID(), again } : null);",
+      "const moreHeld = useRef<{ key: string; again: SameAgain } | null>(null);",
     );
-    expect(screen).toContain("setMoreHeld(request);");
+    expect(screen).toContain(
+      "const request = moreHeld.current ?? (again ? { key: randomUUID(), again } : null);",
+    );
+    expect(screen).toContain("moreHeld.current = request;");
     // let go only when it went through, or was refused for certain (nothing was added)
     expect(screen).toContain(
-      'if (outcome.status === "failed" && !outcome.uncertain) setMoreHeld(null);',
+      'if (outcome.status === "failed" && !outcome.uncertain) moreHeld.current = null;',
     );
-    expect(screen.match(/setMoreHeld\(null\)/g)).toHaveLength(2);
+    expect(screen.match(/moreHeld\.current = null/g)).toHaveLength(2);
     expect(screen).not.toContain("randomUUID();");
   });
 
   it("is the same size, and there is no plus when the size is not known", () => {
     expect(screen).toContain("formatMl: same.formatMl,");
-    expect(screen).toContain("onMore={again || moreHeld ? () => void addSame() : undefined}");
+    expect(screen).toContain("onMore={again ? () => void addSame() : undefined}");
+    // in the person's own notation: 37,5 cl in Dutch
+    expect(screen).toContain("new Intl.NumberFormat(locale).format(told.sizeCl)");
     expect(row).toContain("{onMore ? (");
   });
 

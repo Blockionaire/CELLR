@@ -61,7 +61,8 @@
     "ratingFailed": "{count, plural, one {De fles is open} other {De flessen zijn open}}; alleen de beoordeling is niet bewaard. Probeer het opnieuw, of sluit en beoordeel later.",
     "many": "{count} flessen geopend.",
     "rated": "Je beoordeling is bewaard.",
-    "ratedBefore": "Je eerdere beoordeling van deze fles blijft staan.",
+    "ratedBefore": "Deze fles had al jouw beoordeling, dus de nieuwe is niet bewaard: pas hem aan bij zijn beoordeling hieronder.",
+    "ratingUnsure": "Je beoordeling is misschien niet bewaard: kijk bij zijn fles hieronder.",
     "ratingLost": "Je beoordeling is niet bewaard: beoordeel hem bij zijn fles hieronder.",
     "refused": "{count, plural, one {Eén fles was al uit je kelder, die is overgeslagen.} other {# flessen waren al uit je kelder, die zijn overgeslagen.}}",
     "allGone": "Deze flessen waren al uit je kelder, dus er is er geen geopend."

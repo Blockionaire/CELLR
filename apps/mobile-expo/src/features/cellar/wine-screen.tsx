@@ -472,7 +472,8 @@ function Loaded({
    * definite refusal lets both go. Without a known size (an older server) there is no plus: never a wrong size.
    */
   const more = useWrite<AddBottlesResult>();
-  const [moreHeld, setMoreHeld] = useState<{ key: string; again: SameAgain } | null>(null);
+  // In a ref, not in state: set and read in the same tap, never a render late, so a second tap reuses it at once.
+  const moreHeld = useRef<{ key: string; again: SameAgain } | null>(null);
   const again = sameAgain(detail.bottles, detail.currency, todayLocal());
   const undoMore = async (bottleId: string) => {
     try {
@@ -488,9 +489,9 @@ function Loaded({
   };
   const addSame = async () => {
     if (puttingBack || more.state.status === "pending") return;
-    const request = moreHeld ?? (again ? { key: randomUUID(), again } : null);
+    const request = moreHeld.current ?? (again ? { key: randomUUID(), again } : null);
     if (!request) return;
-    setMoreHeld(request);
+    moreHeld.current = request;
     const { key, again: same } = request;
     const outcome = await more.run(() =>
       addBottles(context.runtime.api, {
@@ -505,9 +506,9 @@ function Loaded({
         idempotencyKey: key,
       }),
     );
-    if (outcome.status === "failed" && !outcome.uncertain) setMoreHeld(null); // nothing was added
+    if (outcome.status === "failed" && !outcome.uncertain) moreHeld.current = null; // nothing was added
     if (outcome.status !== "done") return;
-    setMoreHeld(null);
+    moreHeld.current = null;
     void writes.refresh().catch(() => undefined);
     const told = sameAgainSaid(same, outcome.result);
     const text = outcome.result.replayed
@@ -519,7 +520,9 @@ function Loaded({
               ? tAgain("addedUnplaced")
               : tAgain("added"),
           told.where === "full" && told.place ? tAgain("full", { place: told.place }) : null,
-          told.sizeCl === null ? null : tAgain("size", { cl: told.sizeCl }),
+          told.sizeCl === null
+            ? null
+            : tAgain("size", { cl: new Intl.NumberFormat(locale).format(told.sizeCl) }),
           told.price ? tAgain("price") : null,
           told.today ? tAgain("today") : null,
         ]
@@ -543,6 +546,7 @@ function Loaded({
       said.rated ? tCellar("open.rated") : null,
       said.ratedBefore ? tCellar("open.ratedBefore") : null,
       said.ratingLost ? tCellar("open.ratingLost") : null,
+      said.ratingUnsure ? tCellar("open.ratingUnsure") : null,
       said.refused > 0 ? tCellar("open.refused", { count: said.refused }) : null,
     ].filter(Boolean);
     if (fresh.length === 0 || !last) {
@@ -945,7 +949,7 @@ function Loaded({
                   count={facts.count}
                   disabled={puttingBack}
                   onLess={() => showSheet(true)}
-                  onMore={again || moreHeld ? () => void addSame() : undefined}
+                  onMore={again ? () => void addSame() : undefined}
                 />
                 {more.state.status === "failed" ? (
                   <Notice

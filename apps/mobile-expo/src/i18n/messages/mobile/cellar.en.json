@@ -61,7 +61,8 @@
     "ratingFailed": "{count, plural, one {The bottle is open} other {The bottles are open}}; only the rating was not saved. Try again, or close and rate it later.",
     "many": "{count} bottles opened.",
     "rated": "Your rating is saved.",
-    "ratedBefore": "Your earlier rating of this bottle is kept.",
+    "ratedBefore": "This bottle already had your rating, so the new one was not saved: change it from its rating below.",
+    "ratingUnsure": "Your rating may not have been saved: look at its bottle below.",
     "ratingLost": "Your rating was not saved: rate it from its bottle below.",
     "refused": "{count, plural, one {One bottle had already left your cellar, so it was skipped.} other {# bottles had already left your cellar, so they were skipped.}}",
     "allGone": "These bottles had already left your cellar, so none was opened."

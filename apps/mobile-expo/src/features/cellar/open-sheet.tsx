@@ -2,6 +2,7 @@ import {
   formatVintage,
   MAX_NOTE_LENGTH,
   type BottleActionResult,
+  type SaveTasting,
   type TastingView,
   type VintageDetail,
   type WineType,
@@ -14,7 +15,7 @@ import { Field } from "../../ui/field";
 import { makeStyles } from "../../ui/theme";
 import { space } from "../../ui/tokens";
 import { Text } from "../../ui/text";
-import { unsettled } from "../../api/write-runner";
+import { unsettled, type WriteState } from "../../api/write-runner";
 import { bottlesToOpen, bottleToOpen, settledOpen, type CellarWrites } from "./actions";
 import { BottlePicker } from "./bottle-picker";
 import { Stepper } from "./count-row";
@@ -141,14 +142,53 @@ export function OpenSheet({
     refused: refused.length,
     ...more,
   });
+  // The rating last sent, for the bottle it was meant for: what a lost answer is sent again with.
+  const sentRating = useRef<{ bottleId: string; tasting: SaveTasting } | null>(null);
+
+  /** Tells the page, with the rating's outcome: its answer, for Undo, or that it was not (or may not have been) saved. */
+  const finish = (all: readonly Opened[], saved: WriteState<TastingView>, base: OpenedSaid) => {
+    const target = sentRating.current?.bottleId;
+    if (saved.status === "done") {
+      const ref = saved.result.updatedAt
+        ? { id: saved.result.id, updatedAt: saved.result.updatedAt }
+        : undefined;
+      return onOpened(
+        all.map((o) => (o.bottleId === target && ref ? { ...o, rating: ref } : o)),
+        { ...base, rated: true },
+      );
+    }
+    const failed = saved.status === "failed";
+    onOpened(all, {
+      ...base,
+      ratingLost: failed && !saved.uncertain,
+      ratingUnsure: failed && saved.uncertain,
+    });
+  };
+
+  /**
+   * Sends the rating. When its answer was lost and nobody is left to try again (the sheet is gone), it is sent once
+   * more: a PUT of the same answer, so nothing is saved twice, and Undo learns what was saved.
+   */
+  const sendRating = async (bottleId: string, input: SaveTasting) => {
+    sentRating.current = { bottleId, tasting: input };
+    const first = await tasting.run(() => writes.saveTasting(bottleId, input));
+    if (first.status === "failed" && first.uncertain && gone.current)
+      return tasting.run(() => writes.saveTasting(bottleId, input));
+    return first;
+  };
 
   const close = () => {
     gone.current = true;
     if (locked) void writes.refresh(); // it may have been opened: show what the server holds
-    // what was opened keeps its Undo; a rating that failed is said, so it is not thought kept
-    if (opened.length > 0)
-      onOpened(opened, said({ ratingLost: tasting.state.status === "failed" }));
-    else onClose();
+    if (opened.length === 0) return onClose();
+    // what was opened keeps its Undo. A rating whose answer was lost is sent once more first (the sheet waits for
+    // it), so that Undo knows it; one that failed for certain is said, so it is not thought kept.
+    const sent = sentRating.current;
+    if (tasting.state.status === "failed" && tasting.state.uncertain && sent) {
+      void sendRating(sent.bottleId, sent.tasting).then((saved) => finish(opened, saved, said()));
+      return;
+    }
+    onOpened(opened, said({ ratingLost: tasting.state.status === "failed" }));
   };
 
   const submit = async () => {
@@ -158,19 +198,16 @@ export function OpenSheet({
       return;
     }
     setProblem(null);
-    // the bottles of a run that has begun, else the ones asked for now
-    const these =
-      batch && (going || allOpen)
-        ? batch
-        : selected
-          ? bottlesToOpen(bottles, selected, many)
-          : null;
+    // the bottles of a run that has begun, else the ones asked for now, as a run of their own: what an earlier run
+    // skipped or opened is not carried into it
+    const continuing = batch !== null && (going || allOpen);
+    const these = continuing ? batch : selected ? bottlesToOpen(bottles, selected, many) : null;
     if (!these) return;
     setBatch(these);
     const run = await openEach({
       these,
-      opened,
-      refused,
+      opened: continuing ? opened : [],
+      refused: continuing ? refused : [],
       left: bottles.filter((b) => !these.some((x) => x.id === b.id)).length,
       open: (bottle) => {
         setAttempted(bottle);
@@ -188,21 +225,13 @@ export function OpenSheet({
     const target = ratingFor ?? (rated.ok ? ratingTarget(run.opened, detail.tastings) : null);
     if (rated.ok && target) {
       setRatingFor(target);
-      const saved = await tasting.run(() => writes.saveTasting(target, rated.tasting));
-      if (saved.status === "failed") {
-        // tried again on its own from the sheet; a sheet already closed says it instead
-        if (gone.current) onOpened(run.opened, { ...base, ratingLost: true });
-        return;
-      }
-      if (saved.status !== "done") return;
-      const ref = saved.result.updatedAt
-        ? { id: saved.result.id, updatedAt: saved.result.updatedAt }
-        : undefined;
-      return onOpened(
-        run.opened.map((o) => (o.bottleId === target && ref ? { ...o, rating: ref } : o)),
-        { ...base, rated: true },
-      );
+      const saved = await sendRating(target, rated.tasting);
+      // a failure is tried again on its own from the sheet; a sheet already closed says it instead
+      if (saved.status === "failed" && !gone.current) return;
+      if (saved.status !== "done" && saved.status !== "failed") return; // dropped: the session is gone
+      return finish(run.opened, saved, base);
     }
+    // every bottle opened has a rating of the person's already: that one stays, the new one is not saved
     onOpened(run.opened, { ...base, ratedBefore: rated.ok && target === null });
   };
 

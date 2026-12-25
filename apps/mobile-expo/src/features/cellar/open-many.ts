@@ -22,7 +22,9 @@ export interface OpenedSaid {
   rated: boolean;
   /** They were asked for but could not be saved, and the sheet is gone: said, so they are not thought kept. */
   ratingLost: boolean;
-  /** Each bottle opened had a rating of the person's already: that one was kept, not replaced. */
+  /** Their answer was lost, also when sent once more: they may have been saved, without an Undo of their own. */
+  ratingUnsure: boolean;
+  /** Each bottle opened had a rating of the person's already: that one was kept, and the new one not saved. */
   ratedBefore: boolean;
   /** Bottles that had left the cellar meanwhile (opened elsewhere, taken out): skipped, not opened. */
   refused: number;
@@ -31,6 +33,7 @@ export interface OpenedSaid {
 export const NOTHING_MORE: OpenedSaid = {
   rated: false,
   ratingLost: false,
+  ratingUnsure: false,
   ratedBefore: false,
   refused: 0,
 };
