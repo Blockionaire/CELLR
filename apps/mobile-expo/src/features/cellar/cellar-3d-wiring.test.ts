@@ -66,3 +66,33 @@ describe("the real label on the 3D view (label-cache.ts)", () => {
     expect(screen).toContain("files: runtime.files");
   });
 });
+
+describe("an empty place in 3D", () => {
+  it("says it at the foot of the picture, as the website's 3D view, in place of the gesture hint", () => {
+    expect(view).toContain("const empty = unit.bottles.length === 0;");
+    expect(view).toContain('{t("smart3d.empty")}');
+    expect(view).toContain(") : empty ? null : (");
+    // the sentence and its button lie over the picture without taking its gestures away
+    expect(view).toContain('<View pointerEvents="box-none" style={styles.empty}>');
+    // the sentence itself neither: only the button takes a tap
+    expect(view).toContain('<View pointerEvents="none" style={styles.emptyPill}>');
+    expect(view).toContain("maxFontSizeMultiplier={EMPTY_MAX_SCALE}");
+  });
+
+  it("puts a bottle on display back when a new reading of the place no longer has it, so an Undo leaves no card", () => {
+    expect(view).toContain("if (sceneSeen !== scene) {");
+    expect(view).toContain(
+      "if (pickedId && !scene.bottles.some((b) => b.bottleId === pickedId)) setPickedId(null);",
+    );
+  });
+
+  it("offers Place a bottle there, and only there, when the place has a free spot", () => {
+    expect(view).toContain(
+      '<Button kind="secondary" label={t("placement.placeHere")} onPress={onPlace} />',
+    );
+    expect(page).toContain("onPlace={unit.free > 0 ? placeHere : undefined}");
+    // the button under the view is for a place with bottles in it: never twice
+    expect(page).toContain("{unit.free > 0 && unit.bottles.length > 0 ? (");
+    expect(page).toContain('router.push({ pathname: "/places/[id]", params: { id: unit.id } })');
+  });
+});

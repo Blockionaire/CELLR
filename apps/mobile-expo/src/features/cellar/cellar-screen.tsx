@@ -37,6 +37,7 @@ import { Eyebrow, Text } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
 import { MIN_TOUCH, radii, space, spacing } from "../../ui/tokens";
 import { Cellar3DPage } from "./cellar-3d";
+import { CellarRacksPage } from "./cellar-racks";
 import { FilterSheet } from "./filter-sheet";
 import { useAccessToken, useCellarContext, type CellarContext } from "./hooks";
 import {
@@ -137,15 +138,18 @@ function CellarList({ context }: { context: CellarContext }) {
   // The web's first view, the grid (the list from the largest text sizes on); the list for those who like to see more
   // at once. Kept while the tab lives.
   // Or the cellar in 3D (cellar-3d.tsx): never the first view, and the list again when its graphics will not start.
-  const [chosenView, setChosenView] = useState<CellarView | "3d">(() => startView(fontScale));
+  // Or the places as racks, each a leaning floor plan (cellar-racks.tsx).
+  const [chosenView, setChosenView] = useState<CellarView | "3d" | "racks">(() =>
+    startView(fontScale),
+  );
   const [failed3d, setFailed3d] = useState(false);
   const [scrolled] = useState(() => new Animated.Value(0));
-  const view: CellarView = chosenView === "3d" ? "grid" : chosenView;
-  const choose = (next: CellarView | "3d") => {
+  const view: CellarView = chosenView === "3d" || chosenView === "racks" ? "grid" : chosenView;
+  const choose = (next: CellarView | "3d" | "racks") => {
     setFailed3d(false);
     setChosenView(next);
     // the page comes back from 3D at its top: the bar must not think it sticks still
-    if (next === "3d") scrolled.setValue(0);
+    if (next === "3d" || next === "racks") scrolled.setValue(0);
   };
   const { columns, cardWidth, pictureHeight } = gridLayout(screenWidth, fontScale);
   const counts = renderCounts(view, columns);
@@ -171,6 +175,12 @@ function CellarList({ context }: { context: CellarContext }) {
 
   const country = useCallback((code: string | null) => countryName(code, locale), [locale]);
   const all = cellar.data?.items;
+  // The ripeness of each vintage, for the racks' "Ready now" (cellar-racks.tsx).
+  const phases = useMemo(
+    () => new Map((all ?? []).map((item) => [item.vintageId, item.drink.phase])),
+    [all],
+  );
+  const phaseOf = useCallback((vintageId: string) => phases.get(vintageId), [phases]);
   // An answer that says no worth cannot be ordered by it: the list, its chip and the count then say "recent".
   const sort = sortFor(all ?? [], chosen.sort);
   const choice = useMemo<ListChoice>(() => ({ ...chosen, sort }), [chosen, sort]);
@@ -403,6 +413,7 @@ function CellarList({ context }: { context: CellarContext }) {
   const views = [
     { value: "grid", label: t("viewGrid") },
     { value: "list", label: t("viewList") },
+    { value: "racks", label: t("viewRacks") },
     { value: "3d", label: t("view3d") },
   ] as const;
   // Four short words on one line on a phone (ui/segment-width.ts); two to a line at large type.
@@ -415,6 +426,19 @@ function CellarList({ context }: { context: CellarContext }) {
       value={chosenView}
     />
   );
+
+  if (chosenView === "racks")
+    return (
+      <SafeAreaView edges={["top"]} style={styles.screen}>
+        <CellarRacksPage
+          header={header}
+          phaseOf={phaseOf}
+          phasesKnown={all !== undefined}
+          refreshControl={refreshControl}
+          viewSwitch={viewSwitch}
+        />
+      </SafeAreaView>
+    );
 
   if (chosenView === "3d")
     return (

@@ -118,9 +118,9 @@ export const FLOATING_BAR = MIN_TOUCH + space.xs * 2;
  * right, floating over the page; the offline line under them. Behind the clock and the Dynamic Island the page's own
  * colour, fading out below them, so text scrolling up never runs through the status bar. The route hides the native
  * header (`headerShown: false`) and keeps the back swipe; a page opened without one before it goes back to Home, and
- * a double tap goes back once.
+ * a double tap goes back once. `title`: what stands between the buttons (a wine's name once its own has scrolled away).
  */
-export function FloatingBar({ children }: { children?: ReactNode }) {
+export function FloatingBar({ children, title }: { children?: ReactNode; title?: ReactNode }) {
   const styles = useStyles();
   const insets = useSafeAreaInsets();
   const router = useRouter();
@@ -137,6 +137,7 @@ export function FloatingBar({ children }: { children?: ReactNode }) {
       <View pointerEvents="box-none" style={[styles.bar, { top: insets.top }]}>
         <View pointerEvents="box-none" style={styles.row}>
           <RoundButton icon="chevron.left" label={t("back")} onPress={back} />
+          {title}
           <View pointerEvents="box-none" style={styles.right}>
             {children}
           </View>
