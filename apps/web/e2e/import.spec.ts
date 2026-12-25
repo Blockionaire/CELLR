@@ -69,10 +69,16 @@ const BACKUP = {
   ],
 };
 
-const upload = (page: import("@playwright/test").Page, content: string, name = "backup.json") =>
-  page
+const upload = async (
+  page: import("@playwright/test").Page,
+  content: string,
+  name = "backup.json",
+) => {
+  await page.waitForLoadState("networkidle"); // choosing a file before the page has hydrated does nothing
+  await page
     .locator('input[type="file"]')
     .setInputFiles({ name, mimeType: "application/json", buffer: Buffer.from(content) });
+};
 
 test.describe("bringing a cellar over from Wijnkelder", () => {
   test("choose the file, read what would come over, confirm: it is all there", async ({
