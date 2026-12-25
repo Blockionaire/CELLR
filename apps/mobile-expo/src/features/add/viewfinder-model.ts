@@ -71,10 +71,12 @@ export interface Ways {
   /**
    * Takes this way: `first` is waited for (the photo inside the camera), then `go`. Only one is taken at a time, from
    * the tap on, drawn or not: another tap, on whichever button, does nothing. After the list all are open again. After
-   * a way that leaves the scanner they open only if the scanner is still in front `LEFT_MS` later (nothing came of it),
-   * as it can still be tapped while it slides away; or at once when leaving failed.
+   * a way that leaves the scanner they open only if the scanner is in front `LEFT_MS` later, or comes in front again
+   * after that (nothing came of it), as it can still be tapped while it slides away; or at once when leaving failed.
    */
   take(way: Way, go: () => Promise<void> | void, first?: () => Promise<void>): Promise<void>;
+  /** The scanner is in front, again. */
+  back(): void;
 }
 
 /** Longer than a screen takes to slide away. */
@@ -88,12 +90,20 @@ export function createWays(deps: {
 }): Ways {
   const later = deps.later ?? ((run: () => void, ms: number) => void setTimeout(run, ms));
   let taking: Way | null = null;
+  /** It had its time to leave the scanner: in front from now on, the scanner was not left. */
+  let overdue = false;
   const listeners = new Set<() => void>();
   const set = (way: Way | null) => {
     taking = way;
     for (const listener of [...listeners]) listener();
   };
+  const back = () => {
+    if (!overdue || !deps.inFront()) return;
+    overdue = false;
+    set(null);
+  };
   return {
+    back,
     get: () => taking,
     subscribe(listener) {
       listeners.add(listener);
@@ -111,7 +121,11 @@ export function createWays(deps: {
         left = way !== "review";
       } finally {
         if (!left) set(null);
-        else later(() => deps.inFront() && set(null), LEFT_MS);
+        else
+          later(() => {
+            overdue = true;
+            back();
+          }, LEFT_MS);
       }
     },
   };

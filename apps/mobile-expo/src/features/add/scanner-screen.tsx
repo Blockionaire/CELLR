@@ -1,7 +1,7 @@
 import type { RackView } from "@cellr/domain";
 import { useQuery } from "@tanstack/react-query";
 import { Image } from "expo-image";
-import { Stack, useNavigation, useRouter } from "expo-router";
+import { Stack, useIsFocused, useNavigation, useRouter } from "expo-router";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Alert, Linking, ScrollView, StyleSheet, Switch, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -79,6 +79,10 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
   /** Close, by hand and Review: one at a time, and the button that waits for the photo inside the camera shows so. */
   const [ways] = useState(() => createWays({ inFront: () => mounted() && navigation.isFocused() }));
   const waiting = useSyncExternalStore(ways.subscribe, ways.get);
+  const focused = useIsFocused();
+  useEffect(() => {
+    if (focused) ways.back();
+  }, [focused, ways]);
   const [mode, setMode] = useState(first);
   const [notice, setNotice] = useState<StartResult | null>(null);
   const [added, setAdded] = useState<AddResult | null>(null);

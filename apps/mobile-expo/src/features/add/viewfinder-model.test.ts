@@ -516,6 +516,28 @@ describe("the ways out of the viewfinder", () => {
     expect(go).toHaveBeenCalledTimes(1);
   });
 
+  it("a way out that came to nothing under another screen opens them once the scanner is in front again", async () => {
+    const { ways, at, settle } = guard();
+    const go = vi.fn();
+    await ways.take("close", go);
+    ways.back(); // in front, and still within its time: it may be going
+    expect(ways.get()).toBe("close");
+    at.front = false; // another screen covers it across the deadline
+    settle();
+    expect(ways.get()).toBe("close");
+    ways.back(); // said too early: it is not in front yet
+    expect(ways.get()).toBe("close");
+    at.front = true;
+    ways.back();
+    expect(ways.get()).toBeNull();
+
+    // and the next way has its own time again
+    await ways.take("byHand", go);
+    ways.back();
+    expect(ways.get()).toBe("byHand");
+    expect(go).toHaveBeenCalledTimes(2);
+  });
+
   it("a way out that came to nothing, without a word, opens them again; not while the scanner slides away", async () => {
     const { ways, at, settle } = guard();
     const back = vi.fn();
