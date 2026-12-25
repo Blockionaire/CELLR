@@ -1,4 +1,4 @@
-import type { RackUnit, RackView } from "@cellr/domain";
+import type { RackUnit, RackView, WineSummary } from "@cellr/domain";
 import { Image } from "expo-image";
 import { useEffect, useMemo, useRef, useState, type ComponentRef, type Ref } from "react";
 import {
@@ -18,6 +18,8 @@ import {
   countOf,
   editable,
   effective,
+  madeIn,
+  nearOf,
   placeChangeable,
   placedCountsOf,
   planItemsOf,
@@ -70,7 +72,7 @@ import {
 } from "./copy";
 import { CountPriceDate } from "./count-price-date";
 import { checkDetails, type DetailsProblem, type DetailsText } from "./details";
-import { useMounted, type AddScope } from "./hooks";
+import { useMounted, useOwnCellar, type AddScope } from "./hooks";
 import { ScanConsent } from "./scan-consent";
 import { ScanReview } from "./scan-review";
 
@@ -123,6 +125,7 @@ export function BatchList({
   );
   const plan = useMemo(() => planPlaces(planItems, units), [planItems, units]);
   const progressRef = useRef<ComponentRef<typeof View>>(null);
+  const { wines: own } = useOwnCellar(scope);
   /**
    * After a photo is confirmed. In its review: the next one that needs checking opens (earlier or later in the
    * list), and VoiceOver is told which. On its card: VoiceOver hears it is ready, and goes on at the list's next step.
@@ -185,7 +188,7 @@ export function BatchList({
         </Text>
       </View>
 
-      {items.length > 0 ? <Progress batch={batch} t={t} viewRef={progressRef} /> : null}
+      {items.length > 0 ? <Progress batch={batch} own={own} t={t} viewRef={progressRef} /> : null}
 
       {items.map((item, index) => (
         <Reveal index={index} key={item.key}>
@@ -198,6 +201,7 @@ export function BatchList({
             onLook={onLook}
             onOpen={(focus) => setOpen({ key: item.key, focus })}
             open={open?.key === item.key}
+            own={own}
             planItems={planItems}
             // no plan shown before the places are read: "you have no places" would not be true
             planned={racks.data ? (plan.get(item.key) ?? null) : null}
@@ -385,6 +389,7 @@ function Row({
   onClose,
   onConfirmed,
   onLook,
+  own,
   planned,
   plan,
   planItems,
@@ -401,6 +406,8 @@ function Row({
   onClose: () => void;
   onConfirmed: (fromCard: boolean) => void;
   onLook: () => void;
+  /** The wines in the cellar now. */
+  own: readonly WineSummary[];
   planned: PlannedPlace | null;
   plan: ReadonlyMap<string, PlannedPlace>;
   planItems: readonly PlanItem[];
@@ -414,6 +421,7 @@ function Row({
   const flow = scope.runtime.batch;
   const state = stateOf(batch, item);
   const quick = quickLookOf(item);
+  const near = useMemo(() => nearOf(batch, item, own).length, [batch, item, own]);
   // a photo that needs checking says on its card what one tap on Confirm accepts, or what is missing
   const quickShown = state === "check" && !item.mergedInto && editable(item) && !open;
   // the card below names the wine (a match, or the label as a new wine): the line above does not repeat it
@@ -513,6 +521,7 @@ function Row({
         <QuickConfirm
           batch={batch}
           item={item}
+          near={near}
           onConfirmed={() => onConfirmed(true)}
           onOpen={onOpen}
           quick={quick}
@@ -660,6 +669,7 @@ function Editor({
     date: item.purchasedAt ?? "",
   }));
   const [problem, setProblem] = useState<DetailsProblem | null>(null);
+  const made = useMemo(() => madeIn(batch), [batch]);
   /** The count, price and date read; the vintage as typed reads (ScanReview's `vintageReady`). */
   const [detailsOk, setDetailsOk] = useState(true);
   const [vintageOk, setVintageOk] = useState(true);
@@ -745,7 +755,9 @@ function Editor({
           {confirm}
         </>
       )}
+      made={made}
       result={item.result!}
+      scope={scope}
       t={t}
       // its new wine was made on an add that did not go through: the next try adds to that one, never to a second
       wineLockedNote={item.createdWine ? t("mobile.batch.wineCreated") : null}
@@ -762,6 +774,7 @@ function QuickConfirm({
   batch,
   item,
   quick,
+  near,
   scope,
   onOpen,
   onConfirmed,
@@ -770,6 +783,8 @@ function QuickConfirm({
   batch: Batch;
   item: BatchItem;
   quick: QuickLook;
+  /** How many wines of the household this new one nearly is, that came after the photo was read (`nearOf`). */
+  near: number;
   scope: AddScope;
   onOpen: (focus: Focus) => void;
   onConfirmed: () => void;
@@ -831,6 +846,7 @@ function QuickConfirm({
           </Text>
         ) : null}
         {wine && hardToRead ? <Text variant="small">{t("scan.hardToRead")}</Text> : null}
+        {near > 0 ? <Text>{t("scan.chooseBody")}</Text> : null}
         {quick.vintageMissing ? <Text>{t("mobile.batch.quick.noYear")}</Text> : null}
       </View>
       {quick.vintageMissing ? (
@@ -849,7 +865,15 @@ function QuickConfirm({
           />
         </View>
       ) : null}
-      {wine ? (
+      {near > 0 ? (
+        // nothing is confirmed unseen: the review shows the wine it may be, and confirms it as that or as a new one
+        <Button
+          accessibilityHint={t("mobile.batch.quick.oneOfTheseHint", { count: near })}
+          disabled={batch.saving}
+          label={t("mobile.batch.quick.oneOfThese")}
+          onPress={() => onOpen(null)}
+        />
+      ) : wine ? (
         <Button
           accessibilityHint={t("mobile.batch.quick.confirmHint")}
           disabled={batch.saving || quick.vintageMissing || item.detailsHeld}
@@ -861,7 +885,11 @@ function QuickConfirm({
           }}
         />
       ) : null}
-      {wine && wine.source !== "match" && wine.source !== "chosen" && quick.others > 0 ? (
+      {near === 0 &&
+      wine &&
+      wine.source !== "match" &&
+      wine.source !== "chosen" &&
+      quick.others > 0 ? (
         // the household has wines like it: the second choice, never the one tap
         <Button
           accessibilityHint={t("mobile.batch.quick.oneOfTheseHint", { count: quick.others })}
@@ -1176,10 +1204,12 @@ function Thumb({ uri, label, reading }: { uri: string; label: string; reading: b
 /** Which photos are ready, which need checking, which are still read or added, and the one next step. */
 function Progress({
   batch,
+  own,
   viewRef,
   t,
 }: {
   batch: Batch;
+  own: readonly WineSummary[];
   viewRef?: Ref<ComponentRef<typeof View>>;
   t: Translate;
 }) {
@@ -1196,11 +1226,13 @@ function Progress({
   // the step names the button that is there on that photo's card
   const next =
     first && quick
-      ? quick.wine && quick.vintageMissing
-        ? t("mobile.batch.progress.nextYear", { n: first.n })
-        : quick.wine
-          ? t("mobile.batch.progress.nextConfirm", { n: first.n })
-          : t("mobile.batch.progress.nextCheck", { n: first.n })
+      ? nearOf(batch, first, own).length > 0
+        ? t("mobile.batch.progress.nextNear", { n: first.n })
+        : quick.wine && quick.vintageMissing
+          ? t("mobile.batch.progress.nextYear", { n: first.n })
+          : quick.wine
+            ? t("mobile.batch.progress.nextConfirm", { n: first.n })
+            : t("mobile.batch.progress.nextCheck", { n: first.n })
       : unclear
         ? t("mobile.batch.progress.nextUnclear", { n: unclear.n })
         : reading > 0

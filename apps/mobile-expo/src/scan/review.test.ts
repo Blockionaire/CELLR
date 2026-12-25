@@ -6,10 +6,12 @@ import {
   existingOrigins,
   fieldsProblem,
   groupedSources,
+  nearlyOwn,
   newWineOf,
   newWineOrigins,
   reviewOf,
   vintageSource,
+  whyOf,
 } from "./review";
 
 const WINE: WineSummary = {
@@ -156,6 +158,55 @@ describe("the new wine's fields", () => {
     expect(newWineOf({ ...fields, countryCode: "  ", region: "" })).not.toHaveProperty(
       "countryCode",
     );
+  });
+});
+
+describe("a wine the household has already", () => {
+  const typed = {
+    producer: "Domaine Fictif",
+    name: "Cuvée Exemple",
+    type: "red" as const,
+    countryCode: "FR",
+    region: "",
+  };
+  const near = (fields: Partial<typeof typed>, own = [WINE], shown: WineSummary[] = []) =>
+    nearlyOwn({ ...typed, ...fields }, own, shown).map((n) => n.wine.id);
+
+  it("is pointed out under a new wine that is the same, or only spelled otherwise", () => {
+    expect(near({})).toEqual([WINE.id]);
+    expect(near({ name: "Cuvee Exemples" })).toEqual([WINE.id]);
+    const estate = { ...WINE, producer: "Château Exemplaire" };
+    expect(near({ producer: "Chateau Exemplair" }, [estate])).toEqual([WINE.id]);
+    expect(nearlyOwn(typed, [WINE], [])[0]!.reasons).toEqual(["own_identity"]);
+    expect(nearlyOwn({ ...typed, name: "Cuvée Exemples" }, [WINE], [])[0]!.reasons).toEqual([
+      "own_similar",
+    ]);
+  });
+
+  it("is not every wine of that producer, nor one from another country", () => {
+    expect(near({ name: "Vieilles Vignes" })).toEqual([]);
+    expect(near({ countryCode: "IT" })).toEqual([]);
+  });
+
+  it("is not offered a second time, nor before producer and name are both there", () => {
+    expect(near({}, [WINE], [WINE])).toEqual([]);
+    expect(near({ name: " " })).toEqual([]);
+    expect(near({ producer: "D" })).toEqual([]);
+    expect(near({}, [])).toEqual([]);
+  });
+
+  it("says why the server offers it, and nothing for a reason this app does not know", () => {
+    const scan = result({
+      outcome: "choose",
+      matches: [{ wine: WINE, score: 0.8 }],
+      resolution: {
+        status: "ambiguous",
+        reasons: { [WINE.id]: ["type_differs", "later_reason", "own_similar"] },
+      },
+    });
+    expect(whyOf(scan, WINE.id)).toEqual(["type_differs", "own_similar"]);
+    expect(whyOf(scan, OTHER.id)).toEqual([]);
+    expect(whyOf(result(), WINE.id)).toEqual([]);
   });
 });
 

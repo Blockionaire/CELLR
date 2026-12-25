@@ -614,6 +614,7 @@ function Draft(props: {
           )}
           key={draft.id}
           result={result}
+          scope={scope}
           t={t}
         />
       ) : null}

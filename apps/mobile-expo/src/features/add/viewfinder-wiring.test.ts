@@ -13,6 +13,30 @@ const reading = read("reading.tsx");
 const screen = read("scanner-screen.tsx");
 const list = read("batch-screen.tsx");
 const live = read("..", "..", "device", "live-camera.tsx");
+const review = read("scan-review.tsx");
+const search = read("own-wine-search.tsx");
+
+describe("one's own wines in the review", () => {
+  it("can be searched from every review, single and in a batch, until the wine is locked", () => {
+    expect(review).toMatch(/\{!wineLocked \? \([\s\S]*label=\{t\("scan\.searchMine"\)\}/);
+    expect(review).toContain("{searching && !wineLocked ? (");
+    for (const at of [screen, list]) expect(at).toMatch(/<ScanReview[\s\S]*?scope=\{scope\}/);
+  });
+
+  it("is a sheet: nothing can be added under it, and no keyboard covers wines already found", () => {
+    expect(search).toContain("<Sheet onClose={onClose} open");
+    expect(search).toContain("autoFocus={!start}");
+  });
+
+  it("takes the place of a photo's one tap when its new wine nearly is one of theirs", () => {
+    expect(list).toContain("nearOf(batch, item, own).length");
+    expect(list).toContain("near={near}");
+    expect(list).toMatch(
+      /\{near > 0 \? \([\s\S]*?quick\.oneOfThese"\)\}\s+onPress=\{\(\) => onOpen\(null\)\}[\s\S]*?\) : wine \? \(/,
+    );
+    expect(list).toContain("made={made}"); // the review knows the same wines
+  });
+});
 
 describe("the live camera", () => {
   it("runs only in front of the person: on this screen, the app in the foreground, nothing over it", () => {

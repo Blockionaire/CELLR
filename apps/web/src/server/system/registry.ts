@@ -2219,6 +2219,7 @@ const edges: SystemEdge[] = [
     expo("features/add/copy.ts", "formatVintage(saved.year)"),
     expo("scan/review.ts", "suggestedType(facts)"),
     expo("scan/review.ts", "existingWineOrigins(wine, result.facts, pathOf(result))"),
+    expo("scan/review.ts", "resolveWine("),
     expo("features/add/search.ts", "searchableQuery(state.input)"),
     expo("features/add/details.ts", "parseMoneyToCents(text.price)"),
     expo("scan/flow.ts", "CreateWineSchema.safeParse("),
