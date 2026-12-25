@@ -25,6 +25,8 @@ const REVIEWED: Record<string, Reasons> = {
   "@expo/log-box": NONE,
   expo: NONE,
   "expo-asset": NONE,
+  // 58.0.7: no PrivacyInfo.xcprivacy, and its Swift (UIVisualEffectView) uses no required-reason API (read 2026-12-24)
+  "expo-blur": NONE,
   "expo-camera": NONE,
   "expo-constants": { UserDefaults: ["CA92.1"] },
   "expo-crypto": NONE,
@@ -33,6 +35,7 @@ const REVIEWED: Record<string, Reasons> = {
     FileTimestamp: ["0A2A.1", "3B52.1"],
   },
   "expo-font": NONE,
+  "expo-gl": NONE,
   "expo-glass-effect": NONE,
   "expo-haptics": NONE,
   "expo-image": NONE,

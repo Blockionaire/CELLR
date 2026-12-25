@@ -13,6 +13,16 @@ import { labelMark, shapeFor } from "./wine-visuals";
 interface ItemProps {
   item: CellarItem;
   locale: string;
+  /** What its bottles are worth together, written: only while the list is in that order. */
+  worth?: string | undefined;
+}
+
+function WorthLine({ worth }: { worth: string | undefined }) {
+  return worth ? (
+    <p className="mt-1 text-small font-semibold text-ink tnum" data-testid="wine-worth">
+      {worth}
+    </p>
+  ) : null;
 }
 
 export { STAGE } from "./wine-visuals";
@@ -60,7 +70,12 @@ function CountBadge({ count }: { count: number }) {
  * Grid tile: the wine's picture is the card (its own label photo whenever there is one); beneath it, quietly,
  * who made it, its name in full, the year and where it is from, and how ready it is.
  */
-export function WineCard({ item, locale, shared = false }: ItemProps & { shared?: boolean }) {
+export function WineCard({
+  item,
+  locale,
+  worth,
+  shared = false,
+}: ItemProps & { shared?: boolean }) {
   const places = usePlaces(item);
   const where = item.region ?? placeLine(null, item.countryCode, locale);
   return (
@@ -102,6 +117,7 @@ export function WineCard({ item, locale, shared = false }: ItemProps & { shared?
           {where && <span> · {where}</span>}
         </p>
         <DrinkLabel drink={item.drink} className="mt-1.5" />
+        <WorthLine worth={worth} />
         <p
           className="mt-1 truncate text-caption text-ink-3"
           title={places.all}
@@ -115,7 +131,7 @@ export function WineCard({ item, locale, shared = false }: ItemProps & { shared?
 }
 
 /** Compact row for people who like to see more at once. */
-export function WineRow({ item, locale, shared = false }: ItemProps & { shared?: boolean }) {
+export function WineRow({ item, locale, worth, shared = false }: ItemProps & { shared?: boolean }) {
   const places = usePlaces(item);
   const where = placeLine(item.region, item.countryCode, locale);
   return (
@@ -149,6 +165,7 @@ export function WineRow({ item, locale, shared = false }: ItemProps & { shared?:
             </span>
             <DrinkLabel drink={item.drink} />
           </p>
+          <WorthLine worth={worth} />
         </div>
         <div className="relative z-10 flex shrink-0 flex-col items-end gap-1.5">
           <FavoriteButton

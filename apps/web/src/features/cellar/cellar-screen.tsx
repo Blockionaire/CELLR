@@ -7,13 +7,15 @@ import { startTransition, useEffect, useMemo, useState, ViewTransition } from "r
 import {
   activeFilterCount,
   applyFilters,
+  cellarSearchIndex,
   countryName,
   facetsOf,
-  formatVintage,
-  matchesSearch,
   NO_FILTERS,
+  searchCellar,
+  sortFor,
   sortItems,
   type CellarFilters,
+  type CellarItem,
   type CellarSort,
   type CellarView,
 } from "@cellr/domain";
@@ -201,7 +203,9 @@ export function CellarScreen({
   }, []);
   const [query, setQueryState] = useState(() => memory.query);
   const [filters, setFiltersState] = useState(() => memory.filters);
-  const [sort, setSortState] = useState(() => memory.sort);
+  const [chosenSort, setSortState] = useState(() => memory.sort);
+  // An answer that says no worth cannot be ordered by it: the list, its chip and the count then say "recent".
+  const sort = sortFor(data.items, chosenSort);
   const [filterSheet, setFilterSheet] = useState(false);
   const setQuery = (next: string) => {
     memory.query = next;
@@ -218,29 +222,25 @@ export function CellarScreen({
   };
   const [moreOpen, setMoreOpen] = useState(false);
 
-  const items = useMemo(
-    () =>
-      sortItems(
-        applyFilters(
-          data.items.filter((item) =>
-            matchesSearch(
-              [
-                item.producer,
-                item.wineName,
-                formatVintage(item.year),
-                item.region ?? "",
-                countryName(item.countryCode, locale) ?? "",
-                ...item.places,
-              ],
-              query,
-            ),
-          ),
-          filters,
-        ),
-        sort,
-      ),
-    [data.items, query, filters, sort, locale],
+  const index = useMemo(
+    () => cellarSearchIndex(data.items, (code) => countryName(code, locale), data.grapeNames),
+    [data.grapeNames, data.items, locale],
   );
+  const items = useMemo(
+    () => sortItems(applyFilters(searchCellar(data.items, index, query), filters), sort),
+    [data.items, index, query, filters, sort],
+  );
+  // What the list is ordered by, said on each wine while it is: an order nobody can check is a guess.
+  const worthLine = (item: CellarItem) =>
+    sort !== "value" || !item.worth
+      ? undefined
+      : item.worth.cents === null || !data.currency
+        ? t(item.worth.otherCurrency > 0 ? "worthElsewhere" : "noWorth")
+        : new Intl.NumberFormat(locale, {
+            style: "currency",
+            currency: data.currency,
+            maximumFractionDigits: 0,
+          }).format(item.worth.cents / 100);
   const activeCount = activeFilterCount(filters) + (sort === "recent" ? 0 : 1);
   const typeFacets = useMemo(() => facetsOf(data.items).types, [data.items]);
 
@@ -438,6 +438,10 @@ export function CellarScreen({
       {(view === "grid" || view === "list") && (
         <ActiveFilters filters={filters} onChange={setFilters} />
       )}
+      {/* Only when so much was written that it is so, and only to who searches. */}
+      {collection && data.notesCut && query.trim() !== "" && (
+        <p className="mb-4 text-small text-ink-2">{t("notesCut")}</p>
+      )}
 
       {view === "3d" ? (
         smart3d ? (
@@ -470,7 +474,7 @@ export function CellarScreen({
           {items.map((item, i) => (
             <Card key={item.vintageId} id={item.vintageId} animate={animate}>
               <li className="reveal" style={{ "--i": Math.min(i, 8) } as React.CSSProperties}>
-                <WineCard item={item} locale={locale} shared={animate} />
+                <WineCard item={item} locale={locale} shared={animate} worth={worthLine(item)} />
               </li>
             </Card>
           ))}
@@ -480,7 +484,7 @@ export function CellarScreen({
           {items.map((item) => (
             <Card key={item.vintageId} id={item.vintageId} animate={animate}>
               <li className="border-b border-hairline last:border-b-0">
-                <WineRow item={item} locale={locale} shared={animate} />
+                <WineRow item={item} locale={locale} shared={animate} worth={worthLine(item)} />
               </li>
             </Card>
           ))}
