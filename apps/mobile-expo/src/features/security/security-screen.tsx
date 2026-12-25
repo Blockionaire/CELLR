@@ -33,6 +33,7 @@ import {
   changeMayHaveBeenSaved,
   chosenPinProblem,
   confirmedPinProblem,
+  pinRefused,
   pinStatusKeys,
   type ApiErrorKey,
   type PinProblem,
@@ -204,7 +205,7 @@ export function SecurityScreen({ runtime, userId }: { runtime: Runtime; userId: 
     }
   };
 
-  if (status.isPending) return <Loading label={t("common.loading")} />;
+  if (status.isPending) return <Loading inset label={t("common.loading")} shape="cards" />;
 
   if (status.isError)
     return (
@@ -349,6 +350,7 @@ export function SecurityScreen({ runtime, userId }: { runtime: Runtime; userId: 
                       ? void confirm(step.first, value)
                       : undefined
                 }
+                refused={pinRefused(problem)}
                 value={pin}
               />
               <Button disabled={busy} kind="quiet" label={t("common.cancel")} onPress={reset} />

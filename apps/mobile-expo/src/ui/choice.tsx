@@ -1,6 +1,8 @@
-import { Children, type ReactNode } from "react";
-import { Pressable, View } from "react-native";
+import { Children, useState, type ReactNode } from "react";
+import { Animated, Pressable, View } from "react-native";
+import { useGlide } from "./glide";
 import { Icon, type IconProps } from "./icon";
+import { SEGMENT_MIN } from "./segment-width";
 import { Text } from "./text";
 import { makeStyles } from "./theme";
 import { MIN_TOUCH, radii, shadows, space } from "./tokens";
@@ -93,7 +95,8 @@ export function ChoiceGroup({
 /**
  * Two or three choices side by side, one selected ("Start one" or "Join with a code"): the web's segmented switch
  * (apps/web/src/ui/segmented.tsx), a raised track with the chosen one on a lifted surface pill, 36 points high with a
- * 44-point target.
+ * 44-point target. The pill glides to the next choice (ui/glide.ts). It is drawn where the chosen option was laid out,
+ * so it also finds its way when large type puts the options on two lines; until that is known the option wears it.
  */
 export function Segmented<T extends string>({
   label,
@@ -101,16 +104,27 @@ export function Segmented<T extends string>({
   options,
   onChange,
   disabled = false,
+  minOptionWidth,
 }: {
   label: string;
   value: T;
   options: readonly { value: T; label: string }[];
   onChange: (value: T) => void;
   disabled?: boolean;
+  /**
+   * A narrower minimum per choice than the 120 points, with less padding at the sides, for a switch of four short
+   * words (ui/segment-width.ts). Leave it out for two or three.
+   */
+  minOptionWidth?: number;
 }) {
   const styles = useStyles();
+  const [places, setPlaces] = useState<Partial<Record<T, Place>>>({});
+  const place = places[value];
+  const laidOut = (option: T, { x, y, width, height }: Place) =>
+    setPlaces((known) => ({ ...known, [option]: { x, y, width, height } }));
   return (
     <View accessibilityLabel={label} accessibilityRole="radiogroup" style={styles.segmented}>
+      {place ? <Pill chosen={value} place={place} /> : null}
       {options.map((option) => {
         const selected = option.value === value;
         return (
@@ -121,11 +135,15 @@ export function Segmented<T extends string>({
             disabled={disabled}
             hitSlop={{ top: space.xs, bottom: space.xs }}
             key={option.value}
+            onLayout={(event) => laidOut(option.value, event.nativeEvent.layout)}
             onPress={() => onChange(option.value)}
             style={({ pressed }) => [
               styles.segment,
-              selected ? styles.segmentOn : null,
+              selected && !place ? styles.segmentOn : null,
               pressed && !selected ? styles.pressed : null,
+              minOptionWidth === undefined
+                ? null
+                : { minWidth: minOptionWidth, paddingHorizontal: space.sm },
             ]}
           >
             <Text
@@ -140,6 +158,32 @@ export function Segmented<T extends string>({
         );
       })}
     </View>
+  );
+}
+
+interface Place {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** The lifted surface under the chosen option of a `Segmented`. Decoration: the options say which one is chosen. */
+function Pill({ place, chosen }: { place: Place; chosen: string }) {
+  const styles = useStyles();
+  const at = useGlide(place, chosen);
+  return (
+    <Animated.View
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      pointerEvents="none"
+      style={[
+        styles.pill,
+        styles.segmentOn,
+        { width: place.width, height: place.height },
+        { transform: at.getTranslateTransform() },
+      ]}
+    />
   );
 }
 
@@ -201,13 +245,14 @@ const useStyles = makeStyles(({ colors, scheme }) => ({
     rowGap: space.xs,
     borderCurve: "continuous",
     padding: space.xs,
-    borderRadius: radii.pill,
+    // a pill on one line; on two (large type, three choices) the ends keep the same round corners
+    borderRadius: MIN_TOUCH / 2,
     backgroundColor: colors.raised,
   },
   segment: {
     flexGrow: 1,
     flexBasis: 0,
-    minWidth: 120,
+    minWidth: SEGMENT_MIN,
     // the web's h-9; with the track's 4 points above and below, the target is 44
     minHeight: MIN_TOUCH - 2 * space.xs,
     alignItems: "center",
@@ -218,6 +263,14 @@ const useStyles = makeStyles(({ colors, scheme }) => ({
     borderCurve: "continuous",
     borderWidth: 1,
     borderColor: "transparent",
+  },
+  pill: {
+    position: "absolute",
+    left: 0,
+    top: 0,
+    borderRadius: radii.pill,
+    borderCurve: "continuous",
+    borderWidth: 1,
   },
   // The web's sliding pill: the surface, with the raised shadow on paper. On noir the surface is barely darker than
   // the track (about 1.1 : 1), so the chosen one also has an edge in the third ink (about 5 : 1), where the web has

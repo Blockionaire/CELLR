@@ -5,6 +5,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Loading } from "../../ui/loading";
 import { OfflineBanner } from "../../ui/offline-banner";
 import { Screen } from "../../ui/screen";
+import type { SkeletonShape } from "../../ui/skeleton";
 import { LoadFailed, Notice, StaleNote } from "../../ui/states";
 import { makeStyles, useTheme } from "../../ui/theme";
 import { space, spacing } from "../../ui/tokens";
@@ -21,6 +22,7 @@ export function ReadScreen<T>({
   scope,
   read,
   loading,
+  shape = "figures",
   failed,
   onRefresh,
   pinned,
@@ -31,6 +33,8 @@ export function ReadScreen<T>({
   read: UseQueryResult<T>;
   /** "Opening your wishlist…" */
   loading: string;
+  /** What the page will look like, while it loads (ui/skeleton.tsx). */
+  shape?: SkeletonShape;
   /** "Your wishlist couldn't be loaded" */
   failed: string;
   /** What else to fetch again with the answer itself. */
@@ -68,7 +72,7 @@ export function ReadScreen<T>({
               title={failed}
             />
           ) : (
-            <Loading label={loading} />
+            <Loading label={loading} shape={shape} />
           )}
         </Screen>
       ) : (

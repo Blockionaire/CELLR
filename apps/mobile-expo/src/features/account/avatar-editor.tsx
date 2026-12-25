@@ -1,5 +1,7 @@
 import type { Me } from "@cellr/domain";
 import { useQueryClient } from "@tanstack/react-query";
+import { useFocusEffect } from "expo-router";
+import { useCallback, useState } from "react";
 import { AccessibilityInfo, View } from "react-native";
 import { removeAvatar } from "../../api/me";
 import { Button } from "../../ui/button";
@@ -14,10 +16,12 @@ import { createAvatarPhoto } from "./avatar-photo";
 import { refreshAccount } from "./cache";
 import { useAccountWrite, useText, type AccountScope } from "./hooks";
 import { WriteFailed } from "./parts";
+import { PhotoPlacer } from "./photo-placer";
+import { createPlacer, type ToPlace } from "./placing";
 
 /**
  * MY PROFILE PHOTO, as the web's AvatarEditor (apps/web/src/features/account/avatar.tsx): see it, take or choose another
- * (iOS's own "move and scale" step places it in a square), or take it off.
+ * and place it in the circle (photo-placer.tsx), or take it off.
  */
 export function AvatarEditor({ scope, me }: { scope: AccountScope; me: Me }) {
   const t = useText();
@@ -25,11 +29,20 @@ export function AvatarEditor({ scope, me }: { scope: AccountScope; me: Me }) {
   const client = useQueryClient();
   const accessToken = useAccessToken(scope.runtime.session, scope.userId);
   const remove = useAccountWrite(scope);
+  const [placing, setPlacing] = useState<ToPlace | null>(null);
+  const [placer] = useState(() => createPlacer(setPlacing));
+  // Another page, another tab or signed out: the photo is left, also one that is still being prepared.
+  useFocusEffect(
+    useCallback(() => {
+      placer.enter();
+      return () => placer.leave();
+    }, [placer]),
+  );
   const { state, flow } = usePhotoSave((onChange) => {
     const { runtime, userId } = scope;
     return createAvatarPhoto({
       api: runtime.api,
-      camera: { take: runtime.camera.takeSquare },
+      camera: { take: (source) => runtime.camera.takeSquare(source, placer.begin()) },
       files: runtime.files,
       stillHere: () => runtime.session.getSnapshot().userId === userId,
       refresh: () => refreshAccount(client, userId),
@@ -43,6 +56,8 @@ export function AvatarEditor({ scope, me }: { scope: AccountScope; me: Me }) {
     const result = await remove.run(() => removeAvatar(scope.api));
     if (result.status === "done") AccessibilityInfo.announceForAccessibility(t("avatar.removed"));
   };
+
+  if (placing) return <PhotoPlacer key={placing.uri} onDone={placer.done} photo={placing} />;
 
   return (
     <View style={styles.editor}>

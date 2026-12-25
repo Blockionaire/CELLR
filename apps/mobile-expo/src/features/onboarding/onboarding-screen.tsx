@@ -145,7 +145,7 @@ function Opening({ runtime }: { runtime: Runtime }) {
   const { signingOut, signOut } = useSignOut(runtime);
   return (
     <Screen>
-      <Loading label={t("mobile.onboarding.loading")} />
+      <Loading label={t("mobile.onboarding.loading")} shape="form" />
       <Button
         busy={signingOut}
         kind="quiet"

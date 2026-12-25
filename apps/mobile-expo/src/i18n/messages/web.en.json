@@ -965,6 +965,10 @@
     "valueAuctionOffer": "Price at one auction: {price}.",
     "valueAuctionRange": "Prices at auctions: {low} to {high}."
   },
+  "insightsEntry": {
+    "title": "Insights",
+    "cta": "View insights"
+  },
   "insightsPage": {
     "title": "Insights",
     "subtitle": "Your cellar in numbers, worked out from what you already keep.",

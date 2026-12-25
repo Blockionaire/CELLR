@@ -78,7 +78,7 @@ function Profile({ scope }: { scope: AccountScope }) {
             t={t}
           />
         ) : (
-          <Loading label={t("common.loading")} />
+          <Loading label={t("common.loading")} shape="cards" />
         )}
       </Screen>
     );
