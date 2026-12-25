@@ -88,6 +88,10 @@ function Page({
   const view = racks.data;
   const units = view?.units ?? [];
   const unit = units.find((u) => u.id === chosen) ?? units[0] ?? null;
+  /** Put a bottle in this place: its own page, where a free spot is chosen. */
+  const placeHere = () => {
+    if (unit) router.push({ pathname: "/places/[id]", params: { id: unit.id } });
+  };
 
   let body: ReactNode;
   if (!view)
@@ -165,18 +169,16 @@ function Page({
               router.push({ pathname: "/places/move", params: { bottle: bottle.bottleId } })
             }
             onCard={showCard}
+            onPlace={unit.free > 0 ? placeHere : undefined}
             onTouching={setTouching}
             t={t}
             unit={unit}
           />
         </View>
-        {unit.free > 0 ? (
+        {/* an empty place says it in the picture, with this button there (rack-3d-view.tsx) */}
+        {unit.free > 0 && unit.bottles.length > 0 ? (
           <View style={styles.place}>
-            <Button
-              kind="quiet"
-              label={t("placement.placeHere")}
-              onPress={() => router.push({ pathname: "/places/[id]", params: { id: unit.id } })}
-            />
+            <Button kind="quiet" label={t("placement.placeHere")} onPress={placeHere} />
           </View>
         ) : null}
       </>

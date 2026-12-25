@@ -91,6 +91,11 @@ export interface Rack3DProps {
   onTouching: (touching: boolean) => void;
   /** Where the card of a bottle just taken out is, from the top of this view: the page scrolls it into view. */
   onCard?: (card: { y: number; height: number }) => void;
+  /**
+   * Put a bottle in this place: shown on the empty place, under the sentence that it is empty (as the website's 3D
+   * view says it at the foot of the picture). Left out when there is no free spot.
+   */
+  onPlace?: (() => void) | undefined;
 }
 
 /** The view's height: tall enough to turn a rack in and stand a bottle up, short enough to see the page around it. */
@@ -150,6 +155,7 @@ export default function Rack3DView({
   onTouching,
   pictures,
   onCard,
+  onPlace,
 }: Rack3DProps) {
   const locale = useLocale();
   const styles = useStyles();
@@ -573,6 +579,9 @@ export default function Rack3DView({
     loop.current?.invalidate();
   };
 
+  // no bottle in the place yet: its own furniture stands empty, and the foot of the picture says so
+  const empty = unit.bottles.length === 0;
+
   const year = (b: PlacedBottle) =>
     b.year === null ? t("mobile.places.rack3d.nonVintage") : String(b.year);
 
@@ -614,6 +623,18 @@ export default function Rack3DView({
           >
             <Icon color="ink" name="xmark" size={14} />
           </Pressable>
+        ) : null}
+        {empty ? (
+          <View pointerEvents="box-none" style={styles.empty}>
+            <View style={styles.emptyPill}>
+              <Text tone="ink2" variant="caption">
+                {t("smart3d.empty")}
+              </Text>
+            </View>
+            {onPlace ? (
+              <Button kind="secondary" label={t("placement.placeHere")} onPress={onPlace} />
+            ) : null}
+          </View>
         ) : null}
       </View>
       {picked ? (
@@ -664,7 +685,7 @@ export default function Rack3DView({
           <Button kind="secondary" label={t("showcase.move")} onPress={() => onMove(picked)} />
           <Button kind="quiet" label={t("showcase.putBack")} onPress={goHome} />
         </View>
-      ) : (
+      ) : empty ? null : (
         <Text tone="ink3" variant="caption">
           {t("cellar3d.hint")}
         </Text>
@@ -744,6 +765,22 @@ const useStyles = makeStyles(({ colors }) => ({
     boxShadow: "0 2px 8px rgba(0, 0, 0, 0.16)",
   },
   pressed: { opacity: 0.7 },
+  empty: {
+    position: "absolute",
+    left: space.md,
+    right: space.md,
+    bottom: space.md,
+    alignItems: "center",
+    gap: space.sm,
+  },
+  emptyPill: {
+    paddingHorizontal: space.md,
+    paddingVertical: space.xs,
+    borderRadius: radii.pill,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.hairline,
+  },
   close: {
     position: "absolute",
     top: space.sm,
