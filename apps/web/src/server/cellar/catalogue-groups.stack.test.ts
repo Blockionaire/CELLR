@@ -469,6 +469,33 @@ describe.skipIf(process.env.REAL_STACK !== "1")("in groups, on the real stack", 
     expect(await yearsOf(one, known!)).toEqual([2015]);
   });
 
+  it("one wine by its name: the household's own before the catalogue's, whichever was there first", async () => {
+    const maker = `Both ${tag}`;
+    const producer = await sharedProducer(maker, "FR");
+    const [one, other] = [await person(), await person()];
+    const [hid, elsewhere] = [await household(one), await household(other)];
+    const red = (name: string) => ({ producer: maker, name, type: "red" as const });
+    const ownWine = async (name: string) =>
+      (await one.repo.findOrCreateWine(hid, producer, red(name), true)).id;
+    // Both orders, so that whichever the database happens to come across first, one of the two would be wrong.
+    const ownFirst = await ownWine("Own First");
+    const [first, second] = await sharedWines(producer, ["Own First", "Shared First"]);
+    const ownSecond = await ownWine("Shared First");
+    for (const [name, own, shared] of [
+      ["Own First", ownFirst, first!],
+      ["Shared First", ownSecond, second!],
+    ] as const) {
+      expect(own).not.toBe(shared);
+      const found = await one.repo.findOrCreateWine(hid, producer, red(name));
+      expect(found).toMatchObject({ id: own, created: false });
+      const added = await createCellarService(one.repo, { userId: one.id }).createWine(red(name));
+      expect(added.id).toBe(own);
+      // someone without one of their own gets the catalogue's, and never sees the other's
+      const theirs = await other.repo.findOrCreateWine(elsewhere, producer, red(name));
+      expect(theirs).toMatchObject({ id: shared, created: false, catalog: true });
+    }
+  });
+
   it("nobody adds to the catalogue any other way, signed in or not", async () => {
     const producer = await sharedProducer(`Closed ${tag}`, "FR");
     const [wine] = await sharedWines(producer, ["Closed"], [2015]);

@@ -1096,6 +1096,23 @@ gateway are only seen here:
 2. Open the Vercel Preview of #364 at the commit written down: a Preview runs on staging
    (`review-environment/PREVIEW-ISOLATION.md`). Sign in as a test account made for this, with a household of its own and
    nobody else in it.
+
+   Before the first import, what the database thinks is in the two wine tables, read-only in staging's SQL editor:
+
+   ```sql
+   select c.relname, c.reltuples, c.relpages, s.last_autovacuum, s.last_autoanalyze, s.last_analyze,
+          case c.relname when 'wines' then (select count(*) from public.wines)
+                         else (select count(*) from public.wine_vintages) end as rows_now
+   from pg_class c join pg_stat_user_tables s on s.relid = c.oid
+   where c.oid in ('public.wines'::regclass, 'public.wine_vintages'::regclass) order by 1;
+   ```
+
+   Write it down. **`reltuples` 0 with `relpages` above 0, while `rows_now` is not 0**: the database plans as if the table
+   were empty, which made the largest import take 15 seconds instead of 4 on CI. Then run
+   `analyze public.wines, public.wine_vintages;` and look again. It changes no data, only what the planner knows, and
+   ordinary use does not wait for it. Anything else: go on (-1 is "never counted": the planner then goes by the table's
+   size).
+
 3. Profile → Bring your cellar over → `invented-backup.json`. The review says 4000 bottles in the cellar, 1000 opened, 500
    wines, 5 racks, 500 ratings, 100 wishes and 500 own values, and that 46 bottles shared a spot and 8 have none yet.
    Confirm. It must end in "Your cellar is here", within 60 seconds (the route's own limit). Write down how long it took.
@@ -1129,16 +1146,8 @@ gateway are only seen here:
 
    Write it down, and whether it is over 8000. It must stay well under the function's own 45,000, and with the time
    before it under the route's 60 seconds. On CI the check is 15 seconds; 3.5 to 5.5 is normal there, and 10 to 21 were
-   seen. In the slow run that was taken apart, the database had vacuumed `wines` and `wine_vintages` while they were empty. Over 15,000 here is reported to
-   the owner before step 3, with the answer to this (`reltuples` 0 or far too low beside `rows_now` is that same cause):
-
-   ```sql
-   select c.relname, c.reltuples, c.relpages, s.n_live_tup as rows_now, s.last_autovacuum, s.last_autoanalyze
-   from pg_class c join pg_stat_user_tables s on s.relid = c.oid
-   where c.oid in ('public.wines'::regclass, 'public.wine_vintages'::regclass, 'public.bottles'::regclass);
-   ```
-
-   **Over 8000** and the import came in: the hosted database honours the
+   seen before the test ran `analyze` after filling the two wine tables. Over 15,000 here is reported to
+   the owner before step 3, with what the query of 2 says then. **Over 8000** and the import came in: the hosted database honours the
    function's 45 seconds, because the signed-in role's own limit is 8 (the second query: `statement_timeout=8s`).
    **Under 8000**: that is not shown on the hosted project, and the largest file does not need it. An import that stopped with "canceling statement due to statement timeout" at about 8
    seconds: the 45 seconds are not honoured there; stop, and do not go on to step 3.
@@ -1168,7 +1177,9 @@ Never on production. Only when all of this went as written: step 3.
 **Step 3. Apply 0091 to production.** First once more: the checkout is still the commit written down, its checks are green,
 and its blob is the one above. When `main` has moved on since, merge it, and go through "Before you start" again with the
 new commit; the staging step is done again only when the import's own code changed with it. Then the same commands and the
-same two read-only checks as in step 1. Once staging has the file it no longer changes: what step 2 finds wrong in it is
+same two read-only checks as in step 1. Then the query of step 2.2 in production's SQL editor, before anyone brings a cellar
+over: it only reads. When it says that a table is empty (as in step 2.2) while it is not, ask the owner, and run that
+`analyze` only with their OK; without it an import still works, only slower. Once staging has the file it no longer changes: what step 2 finds wrong in it is
 put right by a new migration, reviewed, and step 2 is done again with it before either goes to production.
 
 **Step 4. Merge both at once.** #364 holds everything of #357: merge #364, at that same commit (Vercel deploys it once), and

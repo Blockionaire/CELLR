@@ -588,6 +588,17 @@ sql(
 sql(
   `insert into public.wine_vintages (wine_id, year) select w.id, y from public.wines w, generate_series(2018, 2019) y where w.owner_household_id = '${h1}' and w.name like 'Invented Cuvee %'`,
 );
+/** What the planner knows of the tables the import touches: its time hangs on it. */
+const known = () =>
+  sql(
+    "select string_agg(concat_ws(' ', c.relname, 'reltuples', c.reltuples, 'relpages', c.relpages, 'pages now', pg_relation_size(c.oid) / 8192, 'autovacuumed', coalesce(to_char(s.last_autovacuum, 'HH24:MI:SS'), 'never'), 'autoanalyzed', coalesce(to_char(s.last_autoanalyze, 'HH24:MI:SS'), 'never')), '; ' order by c.relname) from pg_class c join pg_stat_user_tables s on s.relid = c.oid where c.oid in ('public.bottles'::regclass, 'public.wines'::regclass, 'public.wine_vintages'::regclass)",
+  );
+// Here these two tables go from empty to thousands of rows in a moment. When autovacuum has just passed them empty, the
+// planner plans for no rows, and the check of every row's wine (0074) reads a whole index: 7 seconds instead of 0.1. That
+// is this test's own doing: a hosted database's wine tables are not empty. So the planner is told what is in them, as
+// autoanalyze would in its own time. docs/MIGRATIONS.md §2l reads the same figures before a first import.
+console.log(`INFO  the planner with the wines just made: ${known()}`);
+sql("analyze public.wines, public.wine_vintages");
 const invented = (what) =>
   sql(
     `select string_agg(${what}::text, ' ') from public.wines w join public.wine_vintages v on v.wine_id = w.id where w.owner_household_id = '${h1}' and w.name like 'Invented Cuvee %'`,
@@ -640,14 +651,6 @@ const largest = {
     tasted_at: "2020-05-01T12:00:00Z",
   })),
 };
-/**
- * What the planner knows of the tables the import touches. Its time hangs on wines and wine_vintages: vacuumed while
- * empty (reltuples 0, relpages above 0) and filled since, the check of every row's wine (0074) reads the whole table.
- */
-const known = () =>
-  sql(
-    "select string_agg(concat_ws(' ', c.relname, 'reltuples', c.reltuples, 'relpages', c.relpages, 'pages now', pg_relation_size(c.oid) / 8192, 'autovacuumed', coalesce(to_char(s.last_autovacuum, 'HH24:MI:SS'), 'never'), 'autoanalyzed', coalesce(to_char(s.last_autoanalyze, 'HH24:MI:SS'), 'never')), '; ' order by c.relname) from pg_class c join pg_stat_user_tables s on s.relid = c.oid where c.oid in ('public.bottles'::regclass, 'public.wines'::regclass, 'public.wine_vintages'::regclass)",
-  );
 console.log(`INFO  the planner before the largest import: ${known()}`);
 const started = Date.now();
 const big = await bringOver(one, "a", largest);
