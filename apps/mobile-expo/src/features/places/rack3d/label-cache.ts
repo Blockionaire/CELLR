@@ -7,15 +7,16 @@ import type { LabelPhoto, LabelSource } from "./label-photo";
  * - A label is known by its key (label-photo.ts, `labelKey`): the bottle, its picture and which picture. Only the
  *   label of the bottle on display is fetched; a new key for it (a new photo, another bottle, put back, the token gone,
  *   the view gone) aborts the request before, and a request that ends after that is thrown away. A refreshed token
- *   is the same key: the request goes on (its header was sent already).
- * - A request that failed or ran out of time is tried once more when the view is active again; after that the drawn
- *   label stays until the bottle is taken out again.
+ *   is the same key: the request goes on (its header was sent already), and any later request for it sends the new one.
+ * - A request that failed or ran out of time is tried once more when the view comes back from the background. The
+ *   same label asked for again while no request runs (the place read again, a new token) is fetched afresh at once;
+ *   otherwise the drawn label stays.
  * - Every file a request makes is the photo-file registry's the moment it exists, and deleted when the request is
  *   over, whatever happened (on the GPU, failed, aborted, timed out).
  * - In the background nothing is put on the GPU: a picture that arrives then waits, with its files, until the view
  *   is active again, and is thrown away if it is no longer wanted by then. Its file is looked for right before the
  *   upload (the system may purge the cache meanwhile, and expo-gl would hand the driver nothing): gone, it is fetched
- *   again.
+ *   again, once; gone a second time, the drawn label stays.
  */
 
 /** A request that takes longer than this is aborted: the drawn label stays. */
@@ -50,7 +51,10 @@ export interface LabelLoaderDeps {
 }
 
 export interface LabelLoader {
-  /** The label wanted now; the same key again changes nothing. */
+  /**
+   * The label wanted now. The same key while its request runs changes nothing but the token later requests send; the
+   * same key while none runs fetches it afresh, unless the GPU holds it.
+   */
   want: (next: WantedLabel | null) => void;
   /** In view and in the foreground, or not. */
   setActive: (on: boolean) => void;
@@ -61,9 +65,10 @@ export interface LabelLoader {
 interface Job {
   key: string;
   bottleId: string;
-  wanted: WantedLabel;
   /** 1 for the first request, 2 for its one retry. */
   attempt: number;
+  /** Fetched again because its first picture was purged while it waited: not a second time. */
+  refetched: boolean;
   controller: AbortController;
   files: string[];
   timer: unknown;
@@ -75,12 +80,16 @@ export function createLabelLoader(deps: LabelLoaderDeps): LabelLoader {
   let job: Job | null = null;
   let active = true;
   let disposed = false;
-  /** A label whose request failed, fetched once more when the view is active again. */
-  let retry: WantedLabel | null = null;
+  /** The label asked for last, with the newest token: what a retry or a fetch again sends. */
+  let latest: WantedLabel | null = null;
+  /** The key of a label whose first request failed, fetched once more when the view comes back. */
+  let retry: string | null = null;
 
   const failed = (done: Job) => {
-    if (done.attempt === 1) retry = done.wanted;
+    if (done.attempt === 1) retry = done.key;
   };
+  /** The label as it is asked for now, if it is still this one. */
+  const current = (key: string) => (latest?.key === key ? latest : null);
 
   /** A request is over: its timer stops and its files go, whatever happened. */
   const finish = (done: Job) => {
@@ -96,9 +105,10 @@ export function createLabelLoader(deps: LabelLoaderDeps): LabelLoader {
 
   const upload = (ready: Job, photo: LabelPhoto) => {
     if (!deps.exists(photo.uri)) {
-      // purged while it waited: fetched again, as the same attempt
+      // purged while it waited: fetched again, once, as the same attempt; the drawn label stays otherwise
       cancel(ready);
-      start(ready.wanted, ready.attempt);
+      const again = current(ready.key);
+      if (again && !ready.refetched) start(again, ready.attempt, true);
       return;
     }
     try {
@@ -110,13 +120,13 @@ export function createLabelLoader(deps: LabelLoaderDeps): LabelLoader {
     }
   };
 
-  const start = (next: WantedLabel, attempt = 1) => {
+  const start = (next: WantedLabel, attempt = 1, refetched = false) => {
     const controller = new AbortController();
     const started: Job = {
       key: next.key,
       bottleId: next.bottleId,
-      wanted: next,
       attempt,
+      refetched,
       controller,
       files: [],
       timer: null,
@@ -158,8 +168,9 @@ export function createLabelLoader(deps: LabelLoaderDeps): LabelLoader {
   return {
     want(next) {
       if (disposed) return;
+      latest = next;
       if (job && job.key === next?.key) return;
-      if (retry && retry.key !== next?.key) retry = null;
+      if (retry !== next?.key) retry = null;
       if (job) cancel(job);
       if (!next || deps.has(next.key)) return;
       start(next);
@@ -169,10 +180,10 @@ export function createLabelLoader(deps: LabelLoaderDeps): LabelLoader {
       active = on;
       if (disposed || !on) return;
       if (job?.waiting) upload(job, job.waiting);
-      else if (back && !job && retry && !deps.has(retry.key)) {
-        const again = retry;
+      else if (back && !job && retry && !deps.has(retry)) {
+        const again = current(retry);
         retry = null;
-        start(again, 2);
+        if (again) start(again, 2);
       }
     },
     dispose() {

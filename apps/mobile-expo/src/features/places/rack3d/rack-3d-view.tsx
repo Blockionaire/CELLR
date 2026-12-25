@@ -100,6 +100,8 @@ export interface Rack3DProps {
 
 /** The view's height: tall enough to turn a rack in and stand a bottle up, short enough to see the page around it. */
 const HEIGHT = 460;
+/** The empty place's sentence grows with Dynamic Type, but never so far that it hides the furniture it speaks of. */
+const EMPTY_MAX_SCALE = 1.4;
 /** A tap moves less than this; more is a turn. */
 const TAP_SLOP = 10;
 
@@ -167,7 +169,15 @@ export default function Rack3DView({
   const scene = useMemo(() => rackScene(unit), [unit]);
   const [pickedId, setPickedId] = useState<string | null>(null);
   const [turned, setTurned] = useState(false);
-  // the newest reading of the bottle on display; gone from the place, it is gone from the card
+  // A new reading of the place without the bottle on display (opened, moved): it is no longer on display, and stays
+  // put back if it returns (an Undo), so its card does not show while it lies in its spot. Set while rendering, as
+  // React's "adjusting state when a prop changes"; the scene effect below drops its showcase the same way.
+  const [sceneSeen, setSceneSeen] = useState(scene);
+  if (sceneSeen !== scene) {
+    setSceneSeen(scene);
+    if (pickedId && !scene.bottles.some((b) => b.bottleId === pickedId)) setPickedId(null);
+  }
+  // the newest reading of the bottle on display
   const picked = pickedId ? (unit.bottles.find((b) => b.bottleId === pickedId) ?? null) : null;
 
   const renderer = useRef<RackRenderer | null>(null);
@@ -332,7 +342,7 @@ export default function Rack3DView({
   };
 
   // A new reading of the place: the same camera, the bottles as they are now. A bottle on display that has gone
-  // (opened, moved to another place) is no longer drawn (three-scene.ts).
+  // (opened, moved to another place) is no longer drawn (three-scene.ts), and no longer on display (pickedId above).
   useEffect(() => {
     const m = motion.current;
     m.scene = scene;
@@ -626,8 +636,9 @@ export default function Rack3DView({
         ) : null}
         {empty ? (
           <View pointerEvents="box-none" style={styles.empty}>
-            <View style={styles.emptyPill}>
-              <Text tone="ink2" variant="caption">
+            {/* the sentence takes no touches, as on the website: a turn or pinch on it turns the place */}
+            <View pointerEvents="none" style={styles.emptyPill}>
+              <Text maxFontSizeMultiplier={EMPTY_MAX_SCALE} tone="ink2" variant="caption">
                 {t("smart3d.empty")}
               </Text>
             </View>
@@ -776,7 +787,8 @@ const useStyles = makeStyles(({ colors }) => ({
   emptyPill: {
     paddingHorizontal: space.md,
     paddingVertical: space.xs,
-    borderRadius: radii.pill,
+    // not a full pill: at large text the sentence may take two lines
+    borderRadius: radii.control,
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.hairline,

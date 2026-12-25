@@ -74,6 +74,16 @@ describe("an empty place in 3D", () => {
     expect(view).toContain(") : empty ? null : (");
     // the sentence and its button lie over the picture without taking its gestures away
     expect(view).toContain('<View pointerEvents="box-none" style={styles.empty}>');
+    // the sentence itself neither: only the button takes a tap
+    expect(view).toContain('<View pointerEvents="none" style={styles.emptyPill}>');
+    expect(view).toContain("maxFontSizeMultiplier={EMPTY_MAX_SCALE}");
+  });
+
+  it("puts a bottle on display back when a new reading of the place no longer has it, so an Undo leaves no card", () => {
+    expect(view).toContain("if (sceneSeen !== scene) {");
+    expect(view).toContain(
+      "if (pickedId && !scene.bottles.some((b) => b.bottleId === pickedId)) setPickedId(null);",
+    );
   });
 
   it("offers Place a bottle there, and only there, when the place has a free spot", () => {

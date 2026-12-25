@@ -333,6 +333,45 @@ describe("the label loader, after the first review on main", () => {
   });
 });
 
+describe("the label loader, after the review of #400", () => {
+  const refreshed = (bottleId: string): WantedLabel => ({
+    ...wanted(bottleId),
+    source: { ...source("img-1"), headers: { authorization: "Bearer t2" } },
+  });
+
+  it("sends the newest token with its one retry, not the one stored when it failed", async () => {
+    const r = rig();
+    r.loader.want(wanted("b1"));
+    r.loader.want(refreshed("b1"));
+    await r.fail();
+    r.loader.setActive(false);
+    r.loader.setActive(true);
+    expect(r.requests).toHaveLength(2);
+    expect(r.requests[1]!.source.headers).toEqual({ authorization: "Bearer t2" });
+  });
+
+  it("fetches a purged picture again with the newest token, and only once", async () => {
+    const r = rig();
+    r.loader.want(wanted("b1"));
+    r.loader.setActive(false);
+    r.loader.want(refreshed("b1"));
+    await r.arrive();
+    r.purged.add("file:///cache/ImageManipulator/1.jpg");
+    r.loader.setActive(true);
+    expect(r.requests).toHaveLength(2);
+    expect(r.requests[1]!.source.headers).toEqual({ authorization: "Bearer t2" });
+    // in the background again, and purged again: no third request, nothing on the GPU, no file left
+    r.loader.setActive(false);
+    await r.arrive(1);
+    r.purged.add("file:///cache/ImageManipulator/2.jpg");
+    r.loader.setActive(true);
+    expect(r.requests).toHaveLength(2);
+    expect(r.uploads).toEqual([]);
+    await settle();
+    expect([...r.registered]).toEqual([]);
+  });
+});
+
 describe("the label textures kept on the GPU", () => {
   it("are counted in bytes, with their mipmaps", () => {
     expect(textureBytes(1024, 1024)).toBe(Math.ceil((1024 * 1024 * 16) / 3));
