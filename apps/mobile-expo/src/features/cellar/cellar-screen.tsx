@@ -20,6 +20,7 @@ import { Button } from "../../ui/button";
 import { Segmented } from "../../ui/choice";
 import { Icon } from "../../ui/icon";
 import { Loading } from "../../ui/loading";
+import { narrowSegmentMin } from "../../ui/segment-width";
 import { Eyebrow, Text } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
 import { fonts, MIN_TOUCH, radii, space, spacing, typeScale } from "../../ui/tokens";
@@ -272,15 +273,18 @@ function CellarList({ context }: { context: CellarContext }) {
     );
   }
 
+  const views = [
+    { value: "grid", label: t("viewGrid") },
+    { value: "list", label: t("viewList") },
+    { value: "3d", label: t("view3d") },
+  ] as const;
+  // Four short words on one line on a phone (ui/segment-width.ts); two to a line at large type.
   const viewSwitch = (
     <Segmented
       label={t("viewLabel")}
+      minOptionWidth={narrowSegmentMin(views.length, screenWidth - 2 * spacing.gutter, fontScale)}
       onChange={choose}
-      options={[
-        { value: "grid", label: t("viewGrid") },
-        { value: "list", label: t("viewList") },
-        { value: "3d", label: t("view3d") },
-      ]}
+      options={views}
       value={chosenView}
     />
   );
@@ -290,6 +294,7 @@ function CellarList({ context }: { context: CellarContext }) {
       <SafeAreaView edges={["top"]} style={styles.screen}>
         <Cellar3DPage
           header={header}
+          pictures={{ base: runtime.config.apiBaseUrl, token: accessToken, files: runtime.files }}
           onFailed={() => {
             setChosenView("list");
             setFailed3d(true);

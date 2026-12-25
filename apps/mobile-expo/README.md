@@ -1096,9 +1096,11 @@ Three things in the repository root exist because of this app:
 
 - `pnpm.overrides` in the root `package.json`, in three groups:
   - Three pins: `react-native-reanimated`, `react-native-worklets` and `@react-native/metro-config`. The app does
-    not use them itself: the 3D cellar's gestures run their callbacks on the JavaScript thread (`runOnJS`) and
-    expo-gl draws there too, not in a worklet. They are peer dependencies that pnpm installs on its own
-    (`autoInstallPeers`), and the pins keep them on the versions that belong to SDK 58 and React Native 0.88.
+    not use them itself: the 3D cellar's gestures run their callbacks on the JavaScript thread (`runOnJS`) and it
+    draws there too, not in a worklet. expo-gl does reach for reanimated on its own: it loads it when it is installed
+    (`GLWorkletContextManager`), and every GL view that goes away asks reanimated's UI runtime to forget its
+    context (`runOnUI`). They are peer dependencies that pnpm installs on its own (`autoInstallPeers`), and the pins
+    keep them on the versions that belong to SDK 58 and React Native 0.88.
   - Seven removals (`"-"`), so that the web app and the tools install exactly what they installed before this app
     existed. pnpm links an **optional** peer dependency as soon as any package in the workspace brings it in. With
     Expo in the workspace, that gave `@react-three/fiber` in the web app `expo` and `react-native`, gave `next`
