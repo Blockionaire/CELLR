@@ -1,0 +1,48 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+
+/**
+ * How the 3D cellar is wired, read from the source as drag-wiring.test.ts does: its gestures cannot run in a unit
+ * test, but what they need around them must stay.
+ */
+const read = (path: string) => readFileSync(join(__dirname, path), "utf8").replace(/\r\n/g, "\n");
+const page = read("cellar-3d.tsx");
+const view = read("../places/rack3d/rack-3d-view.tsx");
+
+describe("the 3D cellar's page", () => {
+  it("is a root for the gesture handler around everything the 3D view's gestures are in", () => {
+    // without one, a GestureDetector throws in Expo Go and the screen falls back to the list
+    expect(view).toContain("<GestureDetector gesture={gesture}>");
+    const root = page.indexOf("<GestureHandlerRootView");
+    const end = page.indexOf("</GestureHandlerRootView>");
+    expect(root).toBeGreaterThan(-1);
+    const inside = page.slice(root, end);
+    expect(inside).toContain("<ScrollView");
+    // the 3D view is in the page's body, which the root holds
+    expect(inside).toContain("{body}");
+    expect(page.indexOf("<Rack3D")).toBeGreaterThan(-1);
+  });
+
+  it("reads the places again when the page is pulled down", () => {
+    expect(page).toContain("void racks.refetch()");
+    expect(page).toContain("refreshControl={refresh}");
+  });
+
+  it("lets the page scroll again only when every gesture on the view is over", () => {
+    for (const gesture of ["turn", "pinch", "move"]) {
+      expect(view).toContain(`onBegin: () => say(touches.begin("${gesture}")),`);
+      expect(view).toContain(`onFinalize: () => say(touches.end("${gesture}")),`);
+    }
+    expect(view).not.toContain("onTouching(true)");
+  });
+
+  it("falls back when a frame throws, and leaves a surface that is only ready after the view went", () => {
+    expect(view).toContain("onError: fail,");
+    // freeing the GPU cannot keep the screen from falling back (draw-loop.ts, giveUp)
+    expect(view).toMatch(/const fail = \(\) => \{[\s\S]*?giveUp\(\{/);
+    expect(view).toMatch(
+      /const onContextCreate = \(gl: ExpoWebGLRenderingContext\) => \{\s+if \(gone\.current\) return;/,
+    );
+  });
+});

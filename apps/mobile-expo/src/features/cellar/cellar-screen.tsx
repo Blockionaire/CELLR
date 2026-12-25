@@ -35,6 +35,7 @@ import { Loading } from "../../ui/loading";
 import { Eyebrow, Text } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
 import { MIN_TOUCH, radii, space, spacing } from "../../ui/tokens";
+import { Cellar3DPage } from "./cellar-3d";
 import { FilterSheet } from "./filter-sheet";
 import { useAccessToken, useCellarContext, type CellarContext } from "./hooks";
 import {
@@ -116,6 +117,7 @@ function CellarList({ context }: { context: CellarContext }) {
   const tProfile = useTranslations("profile");
   const tFavorite = useTranslations("favorite");
   const tCommon = useTranslations("common");
+  const t3d = useTranslations("mobile.places.rack3d");
   const errorMessage = useErrorText();
   // Read once for every card and row (each heart and press uses it).
   const reduced = useReducedMotion();
@@ -133,7 +135,17 @@ function CellarList({ context }: { context: CellarContext }) {
   const { width: screenWidth, height: screenHeight, fontScale } = useWindowDimensions();
   // The web's first view, the grid (the list from the largest text sizes on); the list for those who like to see more
   // at once. Kept while the tab lives.
-  const [view, setView] = useState<CellarView>(() => startView(fontScale));
+  // Or the cellar in 3D (cellar-3d.tsx): never the first view, and the list again when its graphics will not start.
+  const [chosenView, setChosenView] = useState<CellarView | "3d">(() => startView(fontScale));
+  const [failed3d, setFailed3d] = useState(false);
+  const [scrolled] = useState(() => new Animated.Value(0));
+  const view: CellarView = chosenView === "3d" ? "grid" : chosenView;
+  const choose = (next: CellarView | "3d") => {
+    setFailed3d(false);
+    setChosenView(next);
+    // the page comes back from 3D at its top: the bar must not think it sticks still
+    if (next === "3d") scrolled.setValue(0);
+  };
   const { columns, cardWidth, pictureHeight } = gridLayout(screenWidth, fontScale);
   const counts = renderCounts(view, columns);
   const staleAt = staleNoteAt(Boolean(cellar.error), offline, fontScale);
@@ -141,7 +153,6 @@ function CellarList({ context }: { context: CellarContext }) {
     <StaleNote message={errorMessage(cellar.error)} stale={tCellar("stale")} />
   ) : null;
   const [pulling, setPulling] = useState(false);
-  const [scrolled] = useState(() => new Animated.Value(0));
   const onScroll = useMemo(
     () =>
       Animated.event([{ nativeEvent: { contentOffset: { y: scrolled } } }], {
@@ -374,6 +385,34 @@ function CellarList({ context }: { context: CellarContext }) {
     );
   }
 
+  const viewSwitch = (
+    <Segmented
+      label={t("viewLabel")}
+      onChange={choose}
+      options={[
+        { value: "grid", label: t("viewGrid") },
+        { value: "list", label: t("viewList") },
+        { value: "3d", label: t("view3d") },
+      ]}
+      value={chosenView}
+    />
+  );
+
+  if (chosenView === "3d")
+    return (
+      <SafeAreaView edges={["top"]} style={styles.screen}>
+        <Cellar3DPage
+          header={header}
+          onFailed={() => {
+            setChosenView("list");
+            setFailed3d(true);
+          }}
+          refreshControl={refreshControl}
+          viewSwitch={viewSwitch}
+        />
+      </SafeAreaView>
+    );
+
   const active = activeChoices(choice);
   const chipName = (chip: FilterChip): string => {
     if (chip.group === "favorites") return tFilters("favorites");
@@ -400,15 +439,14 @@ function CellarList({ context }: { context: CellarContext }) {
           })}
         />
         {/* The full width: it has room for the web's four ways to see a cellar. */}
-        <Segmented
-          label={t("viewLabel")}
-          onChange={setView}
-          options={[
-            { value: "grid", label: t("viewGrid") },
-            { value: "list", label: t("viewList") },
-          ]}
-          value={view}
-        />
+        {viewSwitch}
+        {failed3d ? (
+          <Notice
+            action={{ label: tCommon("close"), onPress: () => setFailed3d(false) }}
+            message={t3d("failed")}
+            tone="info"
+          />
+        ) : null}
       </View>
     </View>
   );

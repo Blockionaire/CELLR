@@ -8,6 +8,7 @@ import { createCamera } from "./camera";
 
 vi.mock("expo-image-picker", () => ({
   requestCameraPermissionsAsync: vi.fn(async () => ({ granted: true })),
+  getCameraPermissionsAsync: vi.fn(async () => ({ granted: false })),
   launchCameraAsync: vi.fn(),
   launchImageLibraryAsync: vi.fn(),
   CameraType: { front: "front", back: "back" },
@@ -217,5 +218,83 @@ describe("a profile photo", () => {
     });
     await expect(createCamera(registry).takeSquare("library")).rejects.toThrow("decode failed");
     expect(registry.pending()).toEqual([]);
+  });
+});
+
+describe("a photo of the app's own viewfinder", () => {
+  // the whole 4:3 photo (viewfinder-model.ts, `previewFrame`), as iOS's own camera gives it
+  const SHOT = { uri: "file:///cache/Camera/shot.jpg", width: 3024, height: 4032 };
+  beforeEach(() => sizes.set(SHOT.uri, SHOT));
+
+  it("becomes the same two JPEGs, without iOS's camera, and its file is deleted", async () => {
+    const disk = fakeFiles([SHOT.uri]);
+    const registry = createPhotoFileRegistry(disk.fs);
+    vi.mocked(ImagePicker.launchCameraAsync).mockClear();
+    const photo = await createCamera(registry).take({ shoot: async () => SHOT });
+
+    expect(resizes).toEqual([{ height: 1600 }, { height: 480 }]);
+    expect(photo).toMatchObject({ width: 1200, height: 1600 });
+    expect(disk.files.has(SHOT.uri)).toBe(false);
+    expect(registry.pending()).toEqual([photo!.uri, photo!.thumbUri]);
+    expect(ImagePicker.launchCameraAsync).not.toHaveBeenCalled();
+  });
+
+  it("is nothing when the viewfinder gave none", async () => {
+    const registry = createPhotoFileRegistry(fakeFiles().fs);
+    expect(await createCamera(registry).take({ shoot: async () => null })).toBeNull();
+    expect(registry.pending()).toEqual([]);
+  });
+
+  it("waits as a file for the one before it: one full photo in memory at a time, in order", async () => {
+    const second = { ...SHOT, uri: "file:///cache/Camera/second.jpg" };
+    sizes.set(second.uri, second);
+    const disk = fakeFiles([SHOT.uri, second.uri]);
+    const registry = createPhotoFileRegistry(disk.fs);
+    const camera = createCamera(registry);
+    vi.mocked(ImageManipulator.manipulate).mockClear();
+    const done: string[] = [];
+    await Promise.all([
+      camera.take({ shoot: async () => SHOT }).then(() => done.push("first")),
+      camera.take({ shoot: async () => second }).then(() => done.push("second")),
+    ]);
+    const read = vi.mocked(ImageManipulator.manipulate).mock.calls.map(([uri]) => uri);
+    expect(read.indexOf(second.uri)).toBe(2); // after both copies of the first
+    expect(done).toEqual(["first", "second"]);
+    expect(registry.pending()).not.toContain(second.uri);
+  });
+
+  it("still waiting when the person signs out is deleted, and never opened", async () => {
+    const second = { ...SHOT, uri: "file:///cache/Camera/second.jpg" };
+    sizes.set(second.uri, second);
+    const disk = fakeFiles([SHOT.uri, second.uri]);
+    const registry = createPhotoFileRegistry(disk.fs);
+    const camera = createCamera(registry);
+    vi.mocked(ImageManipulator.manipulate).mockClear();
+    const both = Promise.all([
+      camera.take({ shoot: async () => SHOT }),
+      camera.take({ shoot: async () => second }),
+    ]);
+    await Promise.resolve();
+    await registry.wipe();
+    expect(await both).toEqual([null, null]);
+    expect(vi.mocked(ImageManipulator.manipulate)).not.toHaveBeenCalledWith(second.uri);
+    expect(registry.pending()).toEqual([]);
+    expect([...disk.files]).toEqual([]);
+  });
+
+  it("that came too late is deleted", async () => {
+    const disk = fakeFiles([SHOT.uri]);
+    const registry = createPhotoFileRegistry(disk.fs);
+    await createCamera(registry).discard(SHOT);
+    expect(disk.files.has(SHOT.uri)).toBe(false);
+    expect(registry.pending()).toEqual([]);
+  });
+
+  it("whether the camera is allowed can be looked up without asking", async () => {
+    const camera = createCamera(createPhotoFileRegistry(fakeFiles().fs));
+    vi.mocked(ImagePicker.requestCameraPermissionsAsync).mockClear();
+    expect(await camera.allowed(false)).toBe(false);
+    expect(ImagePicker.requestCameraPermissionsAsync).not.toHaveBeenCalled();
+    expect(await camera.allowed(true)).toBe(true);
   });
 });
