@@ -7,6 +7,7 @@ import {
   framePlan,
   heightFor,
   inFront,
+  LEFT_MS,
   previewFrame,
   SHOT_MS,
   showsCamera,
@@ -444,13 +445,27 @@ describe("one at a time", () => {
 });
 
 describe("the ways out of the viewfinder", () => {
+  /** The guard, on a screen that a way out leaves (or not: `stays`). */
+  function guard() {
+    const at = { front: true };
+    const due: (() => void)[] = [];
+    const ways = createWays({
+      inFront: () => at.front,
+      later: (run, ms) => {
+        expect(ms).toBe(LEFT_MS);
+        due.push(run);
+      },
+    });
+    return { ways, at, settle: () => due.splice(0).forEach((run) => run()) };
+  }
+
   /** A photo inside the camera, and the three buttons of the screen. */
   async function shooting() {
     const { finder, live } = setup();
     await live();
     const shot = deferred<TakenFile>();
     const taken = finder.shoot(() => shot.promise);
-    const ways = createWays();
+    const { ways } = guard();
     const went: string[] = [];
     const tap = (way: "close" | "byHand" | "review") =>
       ways.take(way, () => void went.push(way), finder.settled);
@@ -490,7 +505,7 @@ describe("the ways out of the viewfinder", () => {
   });
 
   it("a way out that failed can be tapped again, and its button no longer waits", async () => {
-    const ways = createWays();
+    const { ways } = guard();
     const told = vi.fn();
     ways.subscribe(told);
     await expect(ways.take("close", () => Promise.reject(new Error("no")))).rejects.toThrow("no");
@@ -499,5 +514,23 @@ describe("the ways out of the viewfinder", () => {
     const go = vi.fn();
     await ways.take("byHand", go);
     expect(go).toHaveBeenCalledTimes(1);
+  });
+
+  it("a way out that came to nothing, without a word, opens them again; not while the scanner slides away", async () => {
+    const { ways, at, settle } = guard();
+    const back = vi.fn();
+    await ways.take("close", back); // refused: the scanner is still in front
+    await ways.take("close", back);
+    expect(back).toHaveBeenCalledTimes(1); // it might still be going
+    settle();
+    expect(ways.get()).toBeNull();
+    await ways.take("close", () => {
+      back();
+      at.front = false;
+    });
+    settle();
+    await ways.take("byHand", back);
+    expect(back).toHaveBeenCalledTimes(2);
+    expect(ways.get()).toBe("close");
   });
 });

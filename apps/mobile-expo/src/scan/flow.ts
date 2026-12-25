@@ -52,7 +52,8 @@ export interface Camera {
   /**
    * A photo ready to upload, or null when the person cancelled. Throws PermissionDeniedError when the camera may not
    * be used (the screen then leads to the iPhone's Settings), anything else when the photo could not be made.
-   * `taken` is called once there is a photo, before its copies are made.
+   * `taken` is called once there is a photo, before its copies are made. It always answers within a while then
+   * (device/camera.ts), so whoever waits for it is never held up for good.
    */
   take(source: PhotoSource | Viewfinder, taken?: () => void): Promise<LocalPhoto | null>;
 }

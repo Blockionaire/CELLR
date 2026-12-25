@@ -37,6 +37,29 @@ import type { PhotoFileRegistry } from "../scan/photo-files";
 const PHOTO_QUALITY = 0.8;
 const THUMB_QUALITY = 0.7;
 const SQUARE_QUALITY = 0.85;
+/**
+ * How long the copies of one photo may take, in seconds that the app runs: a phone needs one or two. Then the photo has
+ * failed, so that nothing waits for it for ever.
+ */
+export const COPY_SECONDS = 15;
+
+/**
+ * `work`, or a failure once it took that long. Counted second by second: iOS stops the app's timers and the work alike
+ * while the app is away, and that time is not held against a photo.
+ */
+function inTime<T>(work: Promise<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    let left = COPY_SECONDS;
+    let timer: ReturnType<typeof setTimeout>;
+    const second = () => {
+      if (left === 0) return reject(new Error("The photo's copies took too long."));
+      left -= 1;
+      timer = setTimeout(second, 1_000);
+    };
+    second();
+    void work.then(resolve, reject).finally(() => clearTimeout(timer));
+  });
+}
 
 /** The camera of the app: a label photo for the scanner and a wine, or a small square for a profile photo. */
 export interface DeviceCamera extends Camera {
@@ -104,10 +127,13 @@ async function pick(
 }
 
 export function createCamera(registry: PhotoFileRegistry): DeviceCamera {
-  /** The copies on their way: the next photo's wait for them. */
+  /**
+   * The copies on their way: the next photo's wait for them, but never longer than `inTime` allows. Only work on images
+   * goes in here, never a wait for the person: every other photo of the app would wait too.
+   */
   let making: Promise<unknown> = Promise.resolve();
   const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
-    const mine = making.then(work);
+    const mine = making.then(() => inTime(work()));
     making = mine.catch(() => undefined);
     return mine;
   };
@@ -119,8 +145,14 @@ export function createCamera(registry: PhotoFileRegistry): DeviceCamera {
   ): Promise<LocalPhoto | null> {
     const wipes = registry.wipes();
     const made: string[] = [];
+    let over = false;
     const keep = (uri: string) => {
       registry.add(uri);
+      if (over) {
+        // it came after all, once the photo had failed: deleted, and no more is made of it
+        void registry.forget([uri]);
+        throw new Error("The photo had already failed.");
+      }
       made.push(uri);
     };
     keep(asset.uri);
@@ -134,6 +166,7 @@ export function createCamera(registry: PhotoFileRegistry): DeviceCamera {
       await registry.forget([asset.uri]);
       return photo;
     } catch (error) {
+      over = true;
       await registry.forget(made);
       throw error;
     }

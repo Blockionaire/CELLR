@@ -1,10 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as ImagePicker from "expo-image-picker";
 import { ImageManipulator } from "expo-image-manipulator";
 import { PermissionDeniedError } from "../scan/flow";
 import { createPhotoFileRegistry } from "../scan/photo-files";
 import { fakeFiles } from "../test/fakes";
-import { createCamera } from "./camera";
+import { COPY_SECONDS, createCamera } from "./camera";
 
 vi.mock("expo-image-picker", () => ({
   requestCameraPermissionsAsync: vi.fn(async () => ({ granted: true })),
@@ -264,6 +264,81 @@ describe("a photo of the app's own viewfinder", () => {
     expect(read.indexOf(second.uri)).toBe(2); // after both copies of the first
     expect(done).toEqual(["first", "second"]);
     expect(registry.pending()).not.toContain(second.uri);
+  });
+
+  describe("whose copies take too long", () => {
+    beforeEach(() => void vi.useFakeTimers());
+    afterEach(() => void vi.useRealTimers());
+
+    /** A first photo whose copy hangs until `release`, and a second one behind it. */
+    function hanging() {
+      const second = { ...SHOT, uri: "file:///cache/Camera/second.jpg" };
+      sizes.set(second.uri, second);
+      // under a name of its own, as the phone gives every file
+      const late = "file:///cache/ImageManipulator/late.jpg";
+      sizes.set(late, { width: 1200, height: 1600 });
+      const disk = fakeFiles([SHOT.uri, second.uri]);
+      const registry = createPhotoFileRegistry(disk.fs);
+      const camera = createCamera(registry);
+      const real = vi.mocked(ImageManipulator.manipulate).getMockImplementation()!;
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      vi.mocked(ImageManipulator.manipulate).mockClear();
+      vi.mocked(ImageManipulator.manipulate).mockImplementationOnce((uri) => {
+        const context = real(uri);
+        const render = context.renderAsync.bind(context);
+        context.renderAsync = async () => {
+          await held;
+          const image = await render();
+          const save = image.saveAsync.bind(image);
+          image.saveAsync = async (options) => ({
+            ...(await save(options)),
+            uri: late,
+          });
+          return image;
+        };
+        return context;
+      });
+      const told: string[] = [];
+      const take = (shot: typeof SHOT, name: string) =>
+        camera.take({ shoot: async () => shot }).then(
+          (photo) => (told.push(`${name} made`), photo),
+          () => void told.push(`${name} failed`),
+        );
+      return { registry, told, release, first: take(SHOT, "first"), next: take(second, "second") };
+    }
+
+    it("has failed; the next one is made, and a copy that comes later is deleted", async () => {
+      const { registry, told, release, first, next } = hanging();
+      await vi.advanceTimersByTimeAsync((COPY_SECONDS - 1) * 1_000);
+      expect(told).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1_000);
+      await first;
+      const photo = await next;
+      expect(told.sort()).toEqual(["first failed", "second made"]);
+      expect(registry.pending()).toEqual([photo!.uri, photo!.thumbUri]);
+
+      const opened = vi.mocked(ImageManipulator.manipulate).mock.calls.length;
+      release();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(registry.pending()).toEqual([photo!.uri, photo!.thumbUri]); // not the late one
+      expect(ImageManipulator.manipulate).toHaveBeenCalledTimes(opened); // and no second copy of it
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("is not blamed for the time the app was away, and does not get it for free either", async () => {
+      const { told, release, first, next } = hanging();
+      await vi.advanceTimersByTimeAsync(5_000);
+      // iOS stops everything: an hour passes on the clock, and on return one overdue timer runs
+      vi.setSystemTime(Date.now() + 3_600_000);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(told).toEqual([]);
+      release();
+      await vi.advanceTimersByTimeAsync(0);
+      await Promise.all([first, next]);
+      expect(told.sort()).toEqual(["first made", "second made"]);
+      expect(vi.getTimerCount()).toBe(0);
+    });
   });
 
   it("still waiting when the person signs out is deleted, and never opened", async () => {

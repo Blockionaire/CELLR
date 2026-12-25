@@ -26,7 +26,6 @@ import {
   savable,
   ready,
   sessionSummaryOf,
-  PREPARE_MS,
   SETTLE_MS,
   stateOf,
   summaryOf,
@@ -1966,66 +1965,60 @@ describe("photos from the viewfinder", () => {
     expect(await ctx.flow.end()).toBe(true);
   });
 
-  it("copies that never come hold it up for a while only; one that comes later is still added", async () => {
+  it("a photo given up leaves nothing behind: the others are added, and no reading is started for it", async () => {
     const ctx = await viewfinder();
+    await ctx.press(async () => SHOT);
+    await flush();
     const copy = deferred<void>();
     ctx.copiesWaitFor(copy.promise);
-    const first = ctx.press(async () => SHOT);
+    const stuck = ctx.press(async () => SHOT);
+    await flush(); // out of the camera: the next one can be taken
+    const behind = ctx.press(async () => SHOT);
     await flush();
-    await ctx.wait(PREPARE_MS - 1_000);
-    const second = ctx.press(async () => SHOT); // a sign of life: the wait begins again
-    await flush();
-    await ctx.wait(PREPARE_MS - 1_000);
     expect(ctx.batch().preparing).toBe(2);
-    await ctx.wait(1_000);
+    copy.reject(new Error("took too long")); // device/camera.ts
+    expect((await Promise.all([stuck, behind])).map((r) => r.status)).toEqual(["failed", "failed"]);
     expect(ctx.batch().preparing).toBe(0);
-    copy.resolve();
-    expect((await Promise.all([first, second])).map((r) => r.status)).toEqual(["added", "added"]);
+    await ctx.flow.save();
     await flush();
-    expect(ctx.batch().preparing).toBe(0);
-    expect(ctx.tray()).toHaveLength(2);
+    expect(ctx.adds()).toHaveLength(1);
+    expect(ctx.scans()).toHaveLength(1);
+    expect(ctx.tray()).toHaveLength(1);
   });
 
-  it("a photo of a batch dropped meanwhile does not keep the next one held up", async () => {
+  it("each batch counts its own photos: one of a batch dropped meanwhile changes nothing in the next", async () => {
     const ctx = await viewfinder();
-    const [old, never] = [deferred<void>(), deferred<void>()];
+    const [old, own] = [deferred<void>(), deferred<void>()];
     ctx.copiesWaitFor(old.promise);
     const before = ctx.press(async () => SHOT);
     await flush();
     ctx.switchTo("another-household");
     await ctx.flow.scopeChanged("user-a", "another-household");
     ctx.flow.begin("user-a");
-    ctx.copiesWaitFor(never.promise);
-    void ctx.press(async () => SHOT);
+    ctx.copiesWaitFor(own.promise);
+    const after = ctx.press(async () => SHOT);
     await flush();
-    expect(ctx.batch().preparing).toBe(1); // its own, not the other's
+    expect(ctx.batch().preparing).toBe(1);
     old.resolve();
     expect((await before).status).toBe("cancelled");
     expect(ctx.batch().preparing).toBe(1);
-    await ctx.wait(PREPARE_MS);
+    own.resolve();
+    expect((await after).status).toBe("added");
     expect(ctx.batch().preparing).toBe(0);
-    expect(await ctx.flow.end()).toBe(true);
   });
 
-  it("so late that the batch is being added: said to have failed, and its files are gone", async () => {
+  it("is dropped with its batch when the person turns out to be someone else, on its way or not", async () => {
     const ctx = await viewfinder();
-    await ctx.press(async () => SHOT);
-    await flush();
     const copy = deferred<void>();
     ctx.copiesWaitFor(copy.promise);
-    const late = ctx.press(async () => SHOT);
+    const pressed = ctx.press(async () => SHOT);
     await flush();
-    await ctx.wait(PREPARE_MS);
-    const answer = deferred<unknown>();
-    ctx.handlers.bottles = () => answer.promise;
-    const saving = ctx.flow.save();
-    await flush();
-    expect(ctx.batch().saving).toBe(true);
+    expect(await ctx.flow.end()).toBe(false);
+    expect(await ctx.flow.scopeChanged(null, undefined)).toBe(true); // as runtime.ts drops it
+    expect(ctx.store.get()).toBeNull();
     copy.resolve();
-    expect((await late).status).toBe("failed");
-    expect(ctx.disk.files.has("file:///cache/photo-2.jpg")).toBe(false);
-    answer.resolve({ ...added({ wineId: WINE.id, quantity: 1, locationId: null }) });
-    await saving;
+    expect((await pressed).status).toBe("cancelled");
+    expect([...ctx.disk.files]).toEqual([]);
   });
 
   it("one from the library holds it up once chosen, not while someone looks around", async () => {

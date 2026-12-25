@@ -454,9 +454,10 @@ TypeScript next to them and in `src/scan/`. The words are the web's (`scan`, `ad
   leaves the camera on until it is out. The button that waits shows so, only one of them is followed, and the scanner
   cannot be swiped away in that moment. Out of the camera, its two copies are still to be made: until it is in the batch,
   **Add**, **End batch** and **Open cellar** are off, and the list says why.
-- **When a photo is lost all the same.** iOS stops the camera under it; its copies cannot be made; the app is closed while
-  they are; or 20 seconds pass without a sign of it (the buttons work again then) and the batch is added or ended
-  before it comes. A failure is said when the scanner is still open. A single scan that is left is never sent.
+- **When a photo is lost all the same.** iOS stops the camera under it; its copies cannot be made, or take longer than 15
+  seconds that the app runs; or the app is closed while they are made. It has failed then: said when the scanner is still
+  open, its files deleted, also one that comes later, and nothing waits for it any more. A single scan that is left is
+  never sent.
 - **Open: iOS stops the camera while the app stays active** (a video call in picture-in-picture, an overheated phone).
   `expo-camera` does not tell JavaScript, so the shutter stays on. The photo then fails and the camera starts afresh, or,
   if iOS refuses it the hard way, the app ends. Only native code can close this: `docs/mobile/V1-GAPS.md`.

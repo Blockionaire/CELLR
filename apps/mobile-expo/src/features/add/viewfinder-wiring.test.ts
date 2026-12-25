@@ -55,6 +55,7 @@ describe("the live camera", () => {
   it("shows which button waits for the photo, and leaves once", () => {
     for (const way of ["close", "byHand"]) expect(screen).toContain(`busy={waiting === "${way}"}`);
     expect(screen).toContain('reviewing: waiting === "review"');
+    expect(screen).toContain("inFront: () => mounted() && navigation.isFocused()");
     // no way back that goes round it
     const backs = screen.split("router.back()").length - 1;
     expect(backs).toBe(2);

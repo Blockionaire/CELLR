@@ -1,7 +1,7 @@
 import type { RackView } from "@cellr/domain";
 import { useQuery } from "@tanstack/react-query";
 import { Image } from "expo-image";
-import { Stack, useRouter } from "expo-router";
+import { Stack, useNavigation, useRouter } from "expo-router";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Alert, Linking, ScrollView, StyleSheet, Switch, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -68,6 +68,7 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
   const t = useText();
   const styles = useStyles();
   const router = useRouter();
+  const navigation = useNavigation();
   const mounted = useMounted();
   const locale = useLocale();
   const { runtime, userId, householdId } = scope;
@@ -76,15 +77,13 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
   /** One single scan, or one visit to iOS's library or camera, at a time: a double tap starts one. */
   const [once] = useState(createOnce);
   /** Close, by hand and Review: one at a time, and the button that waits for the photo inside the camera shows so. */
-  const [ways] = useState(createWays);
+  const [ways] = useState(() => createWays({ inFront: () => mounted() && navigation.isFocused() }));
   const waiting = useSyncExternalStore(ways.subscribe, ways.get);
   const [mode, setMode] = useState(first);
   const [notice, setNotice] = useState<StartResult | null>(null);
   const [added, setAdded] = useState<AddResult | null>(null);
   /** A single photo is on its way from the camera or the library to its draft. */
   const [preparing, setPreparing] = useState(false);
-  /** Bulk photos taken whose copies are still being made. */
-  const [coming, setComing] = useState(0);
   /** iOS's photo library or camera is open over this screen. */
   const [away, setAway] = useState(false);
   const [about, setAbout] = useState(false);
@@ -131,13 +130,10 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
     setAdded(null);
     // The batch of this person and household: made on the first photo, never before the person asks for one.
     if (!runtime.batch.begin(userId)) return;
-    const shot = typeof source !== "string";
-    if (shot) setComing((n) => n + 1);
-    else setAway(true);
+    if (typeof source === "string") setAway(true);
     const result = await runtime.batch.add(source);
     if (!mounted()) return;
-    if (shot) setComing((n) => n - 1);
-    else setAway(false);
+    if (typeof source === "string") setAway(false);
     setAdded(result);
   };
   const take = async (source: PhotoSource | PhotoFinder) => {
@@ -165,11 +161,11 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
   const done = () =>
     leave("close", async () => {
       await runtime.scan.leave();
-      router.back();
+      if (mounted()) router.back(); // swiped away meanwhile: "back" would leave the screen under it
     });
   const toCellar = async () => {
     await runtime.scan.leave();
-    router.dismissTo("/cellar");
+    if (mounted()) router.dismissTo("/cellar");
   };
   const byHand = () => leave("byHand", () => router.replace("/add"));
   const review = () => ways.take("review", () => setList(true), finder.settled);
@@ -178,7 +174,7 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
     // a photo is still on its way into it: it would be lost, and the question below would not count it
     if (batch.preparing > 0) return;
     const end = async () => {
-      if (await runtime.batch.end()) then();
+      if ((await runtime.batch.end()) && mounted()) then();
     };
     const s = summaryOf(batch);
     // asked whenever a photo is left that was not added: unread, not chosen, refused or perhaps added
@@ -201,6 +197,8 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
 
   const bulk = mode === "bulk";
   const limit = batch?.limit ?? access.data?.batchLimit ?? 0;
+  /** Photos on their way into it, in the camera or being copied. */
+  const coming = batch?.preparing ?? 0;
   const full = bulk && limit > 0 && open.length + coming >= limit;
   /** So many photos are in it: `full` counts those still on their way too, which may yet not come. */
   const landedFull = bulk && limit > 0 && open.length >= limit;
