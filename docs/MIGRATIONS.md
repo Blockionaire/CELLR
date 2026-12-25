@@ -1045,19 +1045,21 @@ day. So the migration goes first.
   ```sql
   -- exactly one row: '23 3 * * *', active = true, command 'select public.content_reports_purge()'
   select jobid, username, schedule, active, command from cron.job where jobname = 'content-reports-purge';
-  -- its last runs, each with the command and database it ran (a job whose command was corrected keeps its history)
-  select d.status, d.start_time, d.command, d.database from cron.job_run_details d join cron.job j using (jobid)
-   where j.jobname = 'content-reports-purge' order by d.start_time desc limit 3;
+  -- its last runs, newest first, each with the command and database it ran (a job whose command was corrected keeps its history)
+  select d.runid, d.status, d.start_time, d.command, d.database from cron.job_run_details d join cron.job j using (jobid)
+   where j.jobname = 'content-reports-purge' order by d.runid desc limit 3;
   -- the gate, t or f: the newest run succeeded, not more than about a day ago, and ran this command on this database
   select coalesce((
     select d.status = 'succeeded' and d.start_time > now() - interval '26 hours'
            and d.command = 'select public.content_reports_purge()' and d.database = current_database()
       from cron.job_run_details d join cron.job j using (jobid)
-     where j.jobname = 'content-reports-purge' order by d.start_time desc limit 1), false) as ready;
+     where j.jobname = 'content-reports-purge' order by d.runid desc limit 1), false) as ready;
   ```
 
   Only `t` passes. A success matched by the job alone is not enough: a run from before the command was corrected, or
-  in another database, says nothing about the job as it is now.
+  in another database, says nothing about the job as it is now. "Newest" is the highest `runid`, not the latest
+  `start_time`: a run without a start time sorts first under `start_time desc`, and the gate would then answer `f` for
+  ever.
 
 - How many reports there are at all, read-only (the most that can go):
 
@@ -1175,10 +1177,19 @@ its base until that is merged, only to show its own difference. The order, each 
   checked again (a wine deleted in the meantime is "not found", one that no longer belongs is "not yours"). A wish
   being added to either wine is waited for and seen; until the merge ends none can be added and no wish of either
   wine can change. Two merges of the same two wines in opposite directions wait for each other and never deadlock.
+  The count of the extra's wishes without a counterpart stays, as a guard: should one still not be copied, the whole
+  merge is undone (`merge_wishes_changed`, SQLSTATE 40001, nothing changed), which the server answers with a sentence
+  of its own ("try again").
   While a merge runs (a moment), adding a bottle or a wish of either wine waits for it, also in other households when
-  the wine that stays is in the shared catalogue. The count of the extra's wishes without a counterpart stays, as a
-  guard: should one still not be copied, the whole merge is undone (`merge_wishes_changed`, SQLSTATE 40001, nothing
-  changed), which the server answers with a sentence of its own ("try again").
+  the wine that stays is in the shared catalogue; and a merge waits for whatever already holds one of the two wines,
+  their vintages or their wishes, until that ends. **Waiting is not all: a deadlock is possible**, and the database
+  then aborts one side whole (SQLSTATE 40P01; the person gets the generic failure, with nothing changed by that side):
+  - a batch add (0060's `add_bottles_once`) with bottles of both wines: the add holds the higher wine while the merge
+    holds the lower one, and each waits for the other. An aborted merge changed nothing and can be tried again; an
+    aborted add is undone with its key, so a retry with the same key adds once;
+  - a household deletion that reaches both wines: likewise, one side is aborted whole, and trying again finishes it;
+  - an import (0091, once it is released), which runs up to 45 s: a merge waits up to that long for it, or one side is
+    aborted whole in the same way; the import is undone with its key, so a retry with the same key imports once.
 
 **What clears the list for people who keep their account.** The new server, after each change of their photo:
 it removes and crosses off everything listed for them that their profile does not name. Nothing else does: the only
@@ -1234,11 +1245,18 @@ select tgname from pg_trigger where tgrelid = 'public.profiles'::regclass
 select has_function_privilege('authenticated', 'public.merge_wines(uuid, uuid)', 'execute');
 ```
 
+On staging, still before the merge, with a test account that has a profile photo: change its photo with the server
+from before this release (a preview of `main` as it is). The trigger lists the old file and that server does not cross
+it off, so it stays listed; that is expected. Step 2 checks that the new server clears it.
+
 **Step 2. Merge the pull request** into `main` (Vercel deploys it), once 0089 is on production. Then check on staging
 with a test account that has a profile photo: delete the account; afterwards
 `select count(*) from private.storage_deletions where bucket = 'user-avatars';` is 0, and the account's folder in the
 `user-avatars` bucket is empty. With another test account, replace its profile photo, then take it off: afterwards
-no entry is listed for that account and its folder in the bucket is empty. And with two test wines of one household that are both on its wishlist for the same year
+no entry is listed for that account and its folder in the bucket is empty. With the test account whose photo the old
+server changed in step 1: change its photo again, now with the new server; afterwards
+`select count(*) from private.storage_deletions where bucket = 'user-avatars';` is 0. And with two test wines of one
+household that are both on its wishlist for the same year
 with different notes: merging them is refused with the new sentence, and nothing moves; with one of the notes cleared it
 merges.
 
@@ -1270,11 +1288,25 @@ check) was busy. Rerun later.
   other than the account deletion of `server/account/content.ts`): its list entry loses its person (`user_id` becomes
   null) and nothing takes it again, so the file stays. As with 0085's bottle photos (R-DEL-1).
 - A profile photo path that is not the server's own form (`{user}/{uuid}.jpg`) is not listed, neither by
-  `avatar_file_unassigned` nor when it is replaced or taken off. Every upload of the apps has that form.
+  `avatar_file_unassigned` nor when it is replaced or taken off. Such a photo is still taken off the profile (by a
+  change of photo, or by the deletion's `account_avatar_take`), but its file is not removed and stays in the bucket.
+  Every upload of the apps has that form.
 - An entry listed for someone who keeps their account and never changes their photo again stays until their account
   is deleted (see "What clears the list"). Its file is usually already gone.
 - A wish of the extra that is not copied because the other wine is wished for that year too goes with the extra, with
   its maximum price, as before; only its note is guarded. The merge dialog does not say so.
+
+**For a later migration (low, not in this release).**
+
+- **The list can be grown without limit by a hand-made client.** A signed-in person may set their own `avatar_path`
+  directly, and every change to another path of the server's form lists the old one. A client that does this in a
+  loop adds an entry each time; nothing bounds the entries per person. The files named need not exist. Each entry is
+  that person's own, and their deletion answers them all, but the table can grow. A fix: a cap per person, or
+  letting only the server set the path.
+- **A lost answer can remove the photo the profile now names.** In `server/households/avatar.ts`, when setting the new
+  path fails, the new file is removed (`removeOrList`). If the update did land and only its answer was lost, the
+  profile names a file that is gone, and the person sees no photo until they set one again. A fix: read the profile
+  again before removing, and remove only when it does not name the new file.
 
 **0084** (the postponed Sommelier) needs a version above `20270108000089`.
 
