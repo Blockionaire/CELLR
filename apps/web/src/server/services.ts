@@ -18,6 +18,7 @@ import {
   type ProfileLanguage,
 } from "@cellr/domain";
 import { createAddLookup, createKnownAddKeys } from "@/server/cellar/add-lookup";
+import { createFoundBy } from "@/server/cellar/found-by";
 import { createBottleAddOnce, createCellarRepository } from "@/server/cellar/repository";
 import { createCellarService } from "@/server/cellar/service";
 import type { RequestContext } from "@/server/context";
@@ -153,6 +154,9 @@ export function servicesFor(ctx: RequestContext) {
     // `insights` is built further down; it is only asked when a suggestion is made, never here.
     reservations: () => insights.reservations(),
     drinkWindows: () => insights.windows(),
+    // only the cellar's own list asks for these two (cellar.browse)
+    foundBy: createFoundBy(ctx.db),
+    profiles: (householdId) => insightsRepo.listForCellar(householdId),
   });
   const smartCellarAccess = getSmartCellarAccess();
   const smartCellarRepo = { ...createSmartCellarRepository(ctx.db), ...writer.smart };
