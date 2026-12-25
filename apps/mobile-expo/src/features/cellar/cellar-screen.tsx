@@ -278,7 +278,7 @@ function CellarList({ context }: { context: CellarContext }) {
     { value: "list", label: t("viewList") },
     { value: "3d", label: t("view3d") },
   ] as const;
-  // Four short words on one line on a phone (ui/segment-width.ts); two to a line at large type.
+  // Short words on one line on a phone, up to four (ui/segment-width.ts); two to a line at large type.
   const viewSwitch = (
     <Segmented
       label={t("viewLabel")}

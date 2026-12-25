@@ -10,6 +10,25 @@ let made = 0;
 /** A name no other download of this launch has: two bottles with the same photo never share a file. */
 const uniqueName = (start: string) => `${start}-${Date.now().toString(36)}-${(made += 1)}.jpg`;
 
+/** Deletes a file now; one that cannot be deleted goes when its request ends, or with the next sweep. */
+const deleteQuietly = (uri: string) => {
+  try {
+    const file = new File(uri);
+    if (file.exists) file.delete();
+  } catch {
+    // deleted later
+  }
+};
+
+/** Whether the file is still there: the system may purge the cache while a picture waits (label-cache.ts). */
+export const labelFileExists = (uri: string): boolean => {
+  try {
+    return new File(uri).exists;
+  } catch {
+    return false;
+  }
+};
+
 const aborted = (signal: AbortSignal) => {
   if (signal.aborted) throw signal.reason ?? new Error("aborted");
 };
@@ -42,6 +61,8 @@ export async function fetchLabel(
 
   // made small and upright, and written anew, by the camera's own manipulator (device/camera.ts)
   const copy = await textureCopy(downloaded.uri, LABEL_EDGE, LABEL_QUALITY, keep);
+  // the full-size download is not needed once the copy exists (it stays registered: deleting it twice is harmless)
+  deleteQuietly(downloaded.uri);
   aborted(signal);
   // what expo-gl will read, checked from the file itself
   const size = jpegSize(await new File(copy.uri).bytes());
