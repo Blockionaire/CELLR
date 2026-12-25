@@ -81,13 +81,19 @@ export function FlightTo({
   as = "picture",
   children,
   style,
+  failed = false,
 }: {
   id: string;
   as?: Landing;
   children?: ReactNode;
   style?: StyleProp<ViewStyle>;
+  /** The page could not be loaded: a picture on its way, or waiting here, fades where it is at once. */
+  failed?: boolean;
 }) {
   const ref = useRef<NativeView>(null);
+  useEffect(() => {
+    if (failed) flights.giveUp(id);
+  }, [failed, id]);
   const hidden = useSyncExternalStore(
     flights.subscribe,
     () => as === "picture" && flights.hidesPicture(id),

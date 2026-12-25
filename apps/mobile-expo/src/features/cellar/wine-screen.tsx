@@ -202,18 +202,16 @@ function Wine({
         ) : (
           <Loading label={tCellar("loadingWine")} />
         )}
-        {wine.error ? null : (
-          // where the stage's bottle will stand (as the loaded page lays it out below)
-          <View
-            pointerEvents="none"
-            style={[
-              styles.place,
-              { top: insets.top + spacing.gutter - space.lg + STAGE_HEIGHT - STAGE_BOTTLE.height },
-            ]}
-          >
-            <FlightTo as="place" id={vintageId} style={STAGE_BOTTLE} />
-          </View>
-        )}
+        {/* where the stage's bottle will stand (as the loaded page lays it out below); a failed page gives it up */}
+        <View
+          pointerEvents="none"
+          style={[
+            styles.place,
+            { top: insets.top + spacing.gutter - space.lg + STAGE_HEIGHT - STAGE_BOTTLE.height },
+          ]}
+        >
+          <FlightTo as="place" failed={Boolean(wine.error)} id={vintageId} style={STAGE_BOTTLE} />
+        </View>
         <FloatingBar lit />
       </View>
     );

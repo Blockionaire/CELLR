@@ -180,6 +180,24 @@ describe("nothing stays behind", () => {
     }
   });
 
+  it("fades at once where it is when the page could not be loaded, instead of hovering over its message", () => {
+    for (const phase of ["waiting", "flying", "parked"] as const) {
+      const { flights, time } = setUp();
+      const id = flights.launch("v1", "card-1", card, "faces")!;
+      if (phase !== "waiting") flights.arrive("v1", place, "place");
+      if (phase === "parked") flights.done(id, 1);
+      flights.giveUp("v2"); // another page's failure is not this flight's
+      expect(flights.get()?.phase).toBe(phase);
+      flights.giveUp("v1");
+      expect(flights.get()?.phase).toBe("fading");
+      expect(flights.hidesCard("card-1")).toBe(false);
+      expect(flights.hidesPicture("v1")).toBe(false);
+      flights.gone(id);
+      expect(flights.get()).toBeNull();
+      expect(time.pending()).toBe(0);
+    }
+  });
+
   it("is replaced by the next card's flight, with no timer of the first left to touch it", () => {
     const { flights, time } = setUp();
     flights.mount("card-2");
@@ -257,6 +275,22 @@ describe("back home to the card, by the page's back button", () => {
     flights.arrive("v1", stage, "picture");
     expect(flights.back("v1", stage)).toBe(false);
     expect(flights.get()?.direction).toBe("in");
+  });
+
+  it("forgets the way back once the page is left, so a page opened later some other way never flies to the old card", () => {
+    const { flights } = landed();
+    // left by a swipe (no flight), or covered by another page
+    flights.leave("v1");
+    // the same wine opened again from History, a scan or the 3D cellar: no card, so its back button does not fly
+    expect(flights.back("v1", stage)).toBe(false);
+    expect(flights.get()).toBeNull();
+  });
+
+  it("flies home once: the next time back needs a card that opened the page again", () => {
+    const { flights } = landed();
+    expect(flights.back("v1", stage)).toBe(true);
+    flights.done(flights.get()!.id, 1);
+    expect(flights.back("v1", stage)).toBe(false);
   });
 });
 

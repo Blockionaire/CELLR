@@ -206,9 +206,22 @@ export function createFlights<Face>(timers: Timers = realTimers) {
       if (flight?.id === id) end();
     },
 
-    /** The page of `key` is no longer in front (left, covered, or gone): a picture on its way there is gone at once. */
+    /**
+     * The page of `key` is no longer in front (left, covered, or gone): a picture on its way there is gone at once, and
+     * the way back is forgotten, so a page of this wine opened later some other way (History, a scan, the 3D cellar)
+     * never flies to the card's old place.
+     */
     leave(key: string): void {
+      from.delete(key);
       if (flight?.key === key && flight.direction === "in") end();
+    },
+
+    /**
+     * The page of `key` could not be loaded: a picture waiting for it, or on the place it kept, fades where it is at
+     * once, instead of hovering over the page's message.
+     */
+    giveUp(key: string): void {
+      if (flight?.key === key && flight.direction === "in") fade();
     },
 
     /**
@@ -221,6 +234,7 @@ export function createFlights<Face>(timers: Timers = realTimers) {
       // still on its way in: it is not where the way back starts (leaving the page simply ends it)
       if (flight?.key === key && flight.direction === "in" && flight.phase !== "fading")
         return false;
+      from.delete(key); // flown once: the next time the page is opened from a card, that card is the way back
       start({
         key,
         source: way.source,

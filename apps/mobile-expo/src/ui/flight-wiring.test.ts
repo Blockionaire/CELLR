@@ -31,21 +31,31 @@ describe("a wine's picture flying from its card to its page (the web's shared el
     const cards = read("features", "cellar", "wine-card.tsx");
     const home = read("features", "home", "home-screen.tsx");
     const tonight = read("features", "home", "tonight.tsx");
-    expect(cards.match(/flight\.launch\(picture\);\s+onOpen\(item\.vintageId\);/g)).toHaveLength(2);
-    expect(home.match(/flight\.launch\(picture\);\s+onPress\(\);/g)).toHaveLength(2);
-    expect(tonight).toMatch(/flight\.launch\([\s\S]*?\);\s+onOpen\(pick\.vintageId\);/);
+    const hook = /const \{\s*ref: flightRef,\s*style: inFlight,\s*launch,?\s*\} = useWineFlight\(/g;
+    expect(cards.match(hook)).toHaveLength(2);
+    expect(home.match(hook)).toHaveLength(2);
+    expect(tonight.match(hook)).toHaveLength(1);
+    // it lifts off first, then the page is opened
+    expect(cards.match(/launch\(picture\);\s+onOpen\(item\.vintageId\);/g)).toHaveLength(2);
+    expect(home.match(/launch\(picture\);\s+onPress\(\);/g)).toHaveLength(2);
+    expect(tonight).toMatch(
+      /launch\(\s+<BottlePortrait[\s\S]*?\/>,\s+\);\s+onOpen\(pick\.vintageId\);/,
+    );
     // the picture it starts as is the card's own, in a view that hides it while it is in the air
     for (const file of [cards, home, tonight]) {
-      expect(file).toContain("ref={");
-      expect(file).toMatch(/collapsable=\{false\}/);
-      expect(file).toContain("flight.style");
+      expect(file).toMatch(/collapsable=\{false\}\s+ref=\{(i === current \? )?flightRef/);
+      expect(file).toContain("inFlight");
     }
   });
 
   it("lands on the stage's bottle, or on its place while the page is still loading", () => {
     expect(wine).toMatch(/<FlightTo id=\{vintageId\}>\s+<TiltStage>/);
-    expect(wine).toContain('<FlightTo as="place" id={vintageId} style={STAGE_BOTTLE} />');
+    expect(wine).toContain(
+      '<FlightTo as="place" failed={Boolean(wine.error)} id={vintageId} style={STAGE_BOTTLE} />',
+    );
     expect(wine).toContain("const flight = useFlightPage(vintageId);");
+    // a page that could not be loaded gives up the bottle waiting on its place at once
+    expect(flight).toContain("if (failed) flights.giveUp(id);");
     // the bottle it lands as is the stage's, the same size
     expect(faces).toContain("height={STAGE_BOTTLE.height}");
     expect(faces).toContain("width={STAGE_BOTTLE.width}");
