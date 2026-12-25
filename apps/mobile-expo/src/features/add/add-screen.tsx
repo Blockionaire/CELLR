@@ -94,7 +94,7 @@ function WineGone({ waiting }: { waiting: boolean }) {
   return (
     <Screen edges={["bottom"]}>
       {waiting ? (
-        <Loading label={t("common.loading")} />
+        <Loading label={t("common.loading")} shape="form" />
       ) : (
         <Card>
           <Text variant="title">{t("mobile.add.wineGone.title")}</Text>
@@ -340,7 +340,7 @@ function Where({
         racks.error ? (
           <LoadFailed error={racks.error} onRetry={() => void refetch()} t={t} />
         ) : (
-          <Loading label={t("mobile.add.where.loading")} />
+          <Loading label={t("mobile.add.where.loading")} shape="lines" />
         )
       ) : (
         <Text tone="ink2" variant="small">

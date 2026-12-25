@@ -17,17 +17,24 @@ here was built with EAS, and no Expo project, account or credential belongs to i
 Routes are files in `src/app` (Expo Router). The root layout (`src/app/_layout.tsx`) loads the fonts, restores the
 session, reads `GET /api/v1/me` and chooses one of three guarded groups (`Stack.Protected`):
 
-| Guard                                   | Shows                                                                                                                                                                            |
-| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Signed out                              | `sign-in`                                                                                                                                                                        |
-| Signed in, no household yet             | `onboarding` (WP7: the 18+ confirmation, a name and a household; "Home and onboarding" below)                                                                                    |
-| Signed in, with a household             | The tabs, and above them `scan`, `scan-batch` and `consent` (modal), `add`, `wine/[vintageId]`, `history`, `wishlist`, `wishlist/add`, `ratings`, `taste-profile` and `insights` |
-| Session being restored, `me` being read | A cover, so no guarded screen flashes                                                                                                                                            |
+| Guard                                   | Shows                                                                                                                                                                                                              |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Signed out                              | `sign-in`                                                                                                                                                                                                          |
+| Signed in, no household yet             | `onboarding` (WP7: the 18+ confirmation, a name and a household; "Home and onboarding" below)                                                                                                                      |
+| Signed in, with a household             | The tabs, and above them `scan`, `scan-batch` and `consent` (modal), `add`, `wine/[vintageId]`, `history`, `wishlist`, `wishlist/add`, `ratings`, `taste-profile` and `insights`                                   |
+| Session being restored, `me` being read | The launch scene (`src/ui/boot.tsx`), over the page that is built underneath, so nobody waits for it; a guard that flips as it dissolves (session ended, no household yet) is a cut, never a slide showing through |
 
 Builds with the friends area ("Friends", below) also have `friends/**` above the tabs.
 
 The tabs (`src/app/(tabs)/_layout.tsx`): Home, Cellar, Scan, Places, Profile. Scan is not a screen of its own: tapping
-it opens the `scan` modal. The offline banner sits above the tab bar.
+it opens the `scan` modal. The offline line stands in the tab bar, under the tabs (`src/ui/tab-bar.tsx`). The
+tabs' pages run on under the bar's glass: a page made of `Screen` leaves the room at its end by itself, one with a
+list of its own asks `useTabBarSpace` (`src/ui/tab-bar-space.ts`) or stands in `AboveTabBar`. On dark,
+`usePageLight` (`src/ui/page-light.tsx`) is the web's light at the top of the page: `Screen` has it, another page adds
+it to the style that carries its colour.
+
+`Loading` draws what is coming in soft blocks (`src/ui/skeleton.tsx`): give it the `shape` of the page or part, or wrap
+the route in `LoadingAs`. `shape="working"` is a spinner with words, for something being done.
 
 Who builds what (`docs/mobile/NATIVE-APP-PLAN.md` §3), each in its own files, so packages can run in parallel without
 touching one another's:
@@ -280,7 +287,8 @@ messages); what only the app says is in `mobile/places.*.json`.
   web: "Remove it from the cellar instead", then why. The server keeps two reasons: `removed` (a mistake, a broken bottle) and
   `gifted`. Neither is an opened bottle, so it does not count as drunk and Home does not ask how it was. The server's refusal
   does not say why a bottle is gone, so after a lost answer History is read before anything is sent again, and nothing is
-  sent when it cannot be read. Undo is the server's own `restore`. A result or an unsettled try is the page's, so the sheet opens on it
+  sent when it cannot be read. Undo is the server's own `restore`. Out as asked, the sheet goes and the pill at the page's foot says it, with
+  Undo, as after an opened bottle (there with its cork). A result with more to read or an unsettled try is the page's, so the sheet opens on it
   again after it was closed; so is a merge whose answer was lost (`useMerging`). When it was the last bottle and none was opened, the
   page has nothing left to show, so closing the sheet goes back to the cellar.
 - **One bottle's vintage** (`vintage-sheet.tsx`, `PATCH /bottles/:id` with `setYear`) is a sheet of its own too: that
@@ -1323,9 +1331,9 @@ with at least three wines, one with two bottles in a place, and one wine from th
 2. **A wine.** Tap the wine with two bottles: its picture (or its colour), producer, name, vintage and place, the
    drinking window when the web shows one, the bottles by place and spot, the prices and worth when the web shows
    them, and the same facts as on the web for that wine.
-3. **Open a bottle.** Tap **Open a bottle**, choose one, confirm: the page says it was opened, with **Undo**; the
+3. **Open a bottle.** Tap **Open a bottle**, choose one, confirm: a pill at the foot says it, its cork lifting off, with **Undo** for eight seconds (they stand still while a sheet is open over it, and a later message waits behind it); the
    count went down by one; back in **Cellar** the list shows one bottle fewer; **History** (top right of Cellar) shows
-   it under this month. Tap **Undo** on the wine's page: the bottle is back in its spot.
+   it under this month. Do it again and tap **Undo** on the pill: the bottle is back in its spot.
 4. **A lost answer.** In the development build, switch on **Drop the next write's answer** (Scan tab), come back
    and open a bottle: the sheet says the answer did not come and that trying again is safe. Tap **Try again**: "It had gone
    through", and only one bottle is opened.

@@ -204,7 +204,7 @@ export function SecurityScreen({ runtime, userId }: { runtime: Runtime; userId: 
     }
   };
 
-  if (status.isPending) return <Loading label={t("common.loading")} />;
+  if (status.isPending) return <Loading inset label={t("common.loading")} shape="cards" />;
 
   if (status.isError)
     return (

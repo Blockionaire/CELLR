@@ -22,6 +22,7 @@ import { PIN_LENGTH } from "../features/security/pin-choice";
 import { PinPad } from "../features/security/pin-pad";
 import { getRuntime, type Runtime } from "../runtime";
 import { Button } from "../ui/button";
+import { usePageLight } from "../ui/page-light";
 import { PrivacyCover } from "../ui/privacy-cover";
 import { RobotCheckView } from "../ui/robot-check-view";
 import { useAnnounce } from "../ui/announce";
@@ -59,9 +60,10 @@ export default function SignInScreen() {
 /** A build without (valid) configuration says which variables are wrong, by name, and does nothing else. */
 function ConfigProblem({ problems }: { problems: readonly string[] }) {
   const styles = useStyles();
+  const light = usePageLight();
   const t = useTranslations("mobile.security.config");
   return (
-    <SafeAreaView style={styles.screen}>
+    <SafeAreaView style={[styles.screen, light]}>
       <ScrollView contentContainerStyle={styles.form}>
         <Text variant="headline">{t("title")}</Text>
         <Text tone="ink2">{t("body")}</Text>
@@ -79,6 +81,7 @@ type Step = "email" | "code" | "pin";
 
 function SignIn({ runtime }: { runtime: Runtime }) {
   const styles = useStyles();
+  const light = usePageLight();
   const { colors, shared } = useTheme();
   const t = useTranslations();
   const { status } = useSession(runtime.session);
@@ -210,7 +213,7 @@ function SignIn({ runtime }: { runtime: Runtime }) {
   };
 
   return (
-    <SafeAreaView style={styles.screen}>
+    <SafeAreaView style={[styles.screen, light]}>
       <KeyboardAvoidingView behavior="padding" style={styles.fill}>
         <ScrollView contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
           <Text variant="display">{APP_NAME}</Text>

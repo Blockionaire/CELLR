@@ -62,7 +62,7 @@ function DeleteAccount({ scope, sortOut }: { scope: AccountScope; sortOut: boole
         <Form machine={machine} me={me} scope={scope} sortOut={sortOut} state={state} />
       ) : (
         <Screen edges={[]}>
-          <Loading label={t("common.loading")} />
+          <Loading label={t("common.loading")} shape="page" />
         </Screen>
       )}
     </>

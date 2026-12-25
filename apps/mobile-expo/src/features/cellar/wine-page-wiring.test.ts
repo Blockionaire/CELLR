@@ -55,7 +55,7 @@ describe("frosted glass", () => {
     );
     expect(glass).toContain('pointerEvents="none"');
     expect(floating).toContain("<GlassFill radius={MIN_TOUCH / 2} />");
-    expect(banner).toContain('<GlassFill radius={radii.pill} tone="raised" />');
+    expect(banner).toContain('<GlassFill radius={radii.sheet} tone="raised" />');
   });
 });
 
@@ -168,5 +168,35 @@ describe("the glance sheets, as the web's", () => {
   it("the value sheet shows its pages and the way to change or look it up", () => {
     expect(worth).toContain("<WorthFacts view={view} />");
     expect(worth).toContain('label={worth === null ? tInsights("valueSet") : t("manage")}');
+  });
+});
+
+describe("a bottle that left the cellar", () => {
+  const screen = read("features", "cellar", "wine-screen.tsx");
+
+  it("is said by the pill: opened with its cork, taken out without, both with Undo", () => {
+    expect(screen).toMatch(/flourish: "uncork",\s+action: undoOnPill\(result\),/);
+    expect(screen).toContain("setSaid(success(takenText(taken), { action: undoOnPill(out) }));");
+    expect(screen.match(/flourish: "uncork"/g)).toHaveLength(1);
+  });
+
+  // what happens to two bottles at once is tested in undo.test.ts, with answers that come in any order
+  it("puts each bottle back by its own Undo, and a failed one in the page, to be tried again for that bottle", () => {
+    expect(screen).toContain(
+      "await undos.run(of, () => writes.restore(of.bottleId, of.previous));",
+    );
+    expect(screen).toContain('else if (status === "failed") undos.show(of.bottleId);');
+    expect(screen).toContain("onPress: () => void putBack(of),");
+    expect(screen).not.toMatch(/undo\.reset|const undo = useWrite/);
+  });
+
+  it("lets no other bottle leave while one is on its way back", () => {
+    expect(screen).toContain("if (puttingBack) return;");
+    expect(screen.match(/disabled=\{puttingBack\}/g)).toHaveLength(2);
+  });
+
+  it("keeps what is more to read in the page or the sheet: gone already, or the last of its vintage", () => {
+    expect(screen).toContain("undos.start(result, result.repeated);");
+    expect(screen).toMatch(/taken\.status === "out" &&\s+!taken\.repeated &&\s+!empties &&/);
   });
 });
