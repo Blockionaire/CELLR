@@ -1296,7 +1296,7 @@ function SaveAll({
             <LoadFailed error={racksError} onRetry={onRetryRacks} t={t} />
           </>
         ) : (
-          <Loading label={t("mobile.batch.placesLoading")} />
+          <Loading label={t("mobile.batch.placesLoading")} shape="lines" />
         )
       ) : null}
       <Button

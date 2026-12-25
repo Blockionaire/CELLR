@@ -105,7 +105,7 @@ export function SourcesSection({
           tone="info"
         />
       ) : !trusted ? (
-        <Loading label={tCommon("loading")} />
+        <Loading label={tCommon("loading")} shape="lines" />
       ) : (
         <Sources view={sourcesOf(detail, sources.data, insight)} />
       )}

@@ -61,7 +61,7 @@ function PlacesList({ scope }: { scope: PlacesScope }) {
       <Screen edges={[]}>
         {header}
         {loading ? (
-          <Loading label={t("mobile.places.loading")} />
+          <Loading label={t("mobile.places.loading")} shape="cards" />
         ) : (
           <LoadFailed
             error={failure}

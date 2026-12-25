@@ -3,6 +3,9 @@ import { useTranslations } from "use-intl";
 import { useAccountScope } from "../../../features/account/hooks";
 import { useLargeTitle, useStackHeader } from "../../../ui/header";
 
+/** A screen of Profile opened from elsewhere (the offer to set a PIN) has Profile under it, to go back to. */
+export const unstable_settings = { anchor: "index" };
+
 /**
  * The Profile tab's own stack (WP8), with an iOS large title on its first screen. `security` is WP1's screen.
  * The stack is keyed by the person and their active household: when either changes (another household chosen, one

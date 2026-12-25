@@ -94,7 +94,7 @@ function Household({ scope, id }: { scope: AccountScope; id: string }) {
             <Button kind="secondary" label={t("common.back")} onPress={() => router.back()} />
           </Card>
         ) : (
-          <Loading label={t("common.loading")} />
+          <Loading label={t("common.loading")} shape="cards" />
         )}
       </Screen>
     );

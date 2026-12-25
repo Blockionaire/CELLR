@@ -18,6 +18,7 @@ import { Segmented } from "../../ui/choice";
 import { Field } from "../../ui/field";
 import { Loading } from "../../ui/loading";
 import { OfflineBanner } from "../../ui/offline-banner";
+import { usePageLight } from "../../ui/page-light";
 import { Screen } from "../../ui/screen";
 import { Section } from "../../ui/section";
 import { LoadFailed, Notice, StaleNote } from "../../ui/states";
@@ -121,7 +122,7 @@ function Friend({ scope, friendId }: { scope: FriendScope; friendId: string }) {
             title={t("mobile.friends.friendFailed")}
           />
         ) : (
-          <Loading label={t("mobile.friends.friendLoading")} />
+          <Loading label={t("mobile.friends.friendLoading")} shape="list" />
         )}
       </Screen>
       {sheet}
@@ -156,6 +157,7 @@ function Page({
   const t = useText();
   const locale = useLocale();
   const styles = useStyles();
+  const light = usePageLight("bar");
   const { colors } = useTheme();
   const client = useQueryClient();
   const [tab, setTab] = useState<ShareItem>(firstShared(view.access) ?? "taste");
@@ -333,7 +335,7 @@ function Page({
           <CellarRow wine={item.wine} />
         )
       }
-      style={styles.screen}
+      style={[styles.screen, light]}
     />
   );
 }

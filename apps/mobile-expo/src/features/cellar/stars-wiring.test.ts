@@ -44,7 +44,9 @@ describe("sliding the stars inside a sheet", () => {
     );
     expect(header).not.toContain("subtitle");
     const body = sheet.slice(sheet.indexOf("<ScrollView"), sheet.indexOf("</ScrollView>"));
-    expect(body).toMatch(/\{subtitle \? \([\s\S]*\{subtitle\}[\s\S]*\) : null\}\s+\{children\}/);
+    expect(body).toMatch(
+      /\{subtitle \? \([\s\S]*\{subtitle\}[\s\S]*\) : null\}\s+<LoadingAs shape="lines">\{children\}<\/LoadingAs>/,
+    );
     expect(sheet).not.toContain("allowSwipeDismissal");
     expect(sheet).toContain("<GestureHandlerRootView");
   });

@@ -11,8 +11,11 @@ import { KeyboardAvoidingView, Modal, Pressable, ScrollView, View } from "react-
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useTranslations } from "use-intl";
+import { cover } from "./covers";
 import { Icon } from "./icon";
 import { useReducedMotion } from "./motion";
+import { sheetOpened } from "./open-sheets";
+import { LoadingAs } from "./skeleton";
 import { Text } from "./text";
 import { SheetHolds } from "./sheet-holds";
 import { makeStyles } from "./theme";
@@ -63,6 +66,8 @@ export function Sheet({
   const t = useTranslations("common");
   const [holds] = useState(() => new SheetHolds());
   const [held, setHeld] = useState(false);
+  useEffect(() => (open ? sheetOpened() : undefined), [open]);
+  useEffect(() => (open ? cover() : undefined), [open]);
   const holdAs = useCallback((who: string, on: boolean) => setHeld(holds.set(who, on)), [holds]);
   // a swipe down (or VoiceOver's escape) waits while a finger is on a slide inside the sheet (useSheetHold)
   const swipe = () => {
@@ -114,7 +119,7 @@ export function Sheet({
                     {subtitle}
                   </Text>
                 ) : null}
-                {children}
+                <LoadingAs shape="lines">{children}</LoadingAs>
               </ScrollView>
               {footer ? <View style={styles.footer}>{footer}</View> : null}
             </KeyboardAvoidingView>
