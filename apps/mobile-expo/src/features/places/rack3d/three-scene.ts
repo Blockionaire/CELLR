@@ -6,7 +6,7 @@ import type { Scheme } from "../../../ui/theme";
 import { labelPaper } from "../../../ui/tokens";
 import { WINE_TINT } from "../kinds";
 import { eyeOf, type Orbit } from "./camera";
-import { evictFor, LABEL_BUDGET, textureBytes } from "./label-cache";
+import { evictionPlan, LABEL_BUDGET, textureBytes } from "./label-cache";
 import { labelFit, type LabelPhoto } from "./label-photo";
 import type { Board, BoardMaterial, RackScene, SceneBottle } from "./scene-model";
 import type { Pose } from "./showcase";
@@ -751,10 +751,12 @@ export function createRackRenderer(
     setLabel: (key, bottleId, photo) => {
       if (wearing.get(bottleId) !== key) return false; // a label it no longer wears
       const bytes = textureBytes(photo.width, photo.height);
-      // room first, then the new texture: the oldest go, never the one on display
+      // room first, then the new texture: the oldest go, never the one on display; one before it is made, the rest
+      // once it is usable (label-cache.ts, evictionPlan)
       const kept = [...labels].map(([k, l]) => ({ key: k, bytes: l.bytes }));
       const onDisplay = hero ? (wearing.get(hero.bottleId) ?? null) : null;
-      for (const old of evictFor(kept, bytes, LABEL_BUDGET, onDisplay)) freeLabel(old);
+      const plan = evictionPlan(kept, bytes, LABEL_BUDGET, onDisplay);
+      for (const old of plan.before) freeLabel(old);
       const fit = labelFit(photo);
       const texture = new THREE.DataTexture(null, photo.width, photo.height);
       // expo-gl reads the picture from the file itself (the way expo-three hands it a file)
@@ -779,6 +781,7 @@ export function createRackRenderer(
         texture.dispose();
         return false;
       }
+      for (const old of plan.after) freeLabel(old);
       freeLabel(key);
       labels.set(key, { texture, aspect: fit.aspect, bytes });
       // the bottle on display puts it on at once (also over a texture of the same key just freed)

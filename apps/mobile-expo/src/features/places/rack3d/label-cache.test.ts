@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   createLabelLoader,
   evictFor,
+  evictionPlan,
   LABEL_BUDGET,
   LABEL_TIMEOUT_MS,
   textureBytes,
@@ -35,6 +36,8 @@ function rig(options: { upload?: (key: string) => boolean } = {}) {
   const registered = new Set<string>();
   const deleted: string[] = [];
   const onGpu = new Set<string>();
+  /** Files the system purged from the cache. */
+  const purged = new Set<string>();
   const uploads: string[] = [];
   let redraws = 0;
   const timers = new Map<number, () => void>();
@@ -55,6 +58,7 @@ function rig(options: { upload?: (key: string) => boolean } = {}) {
         }
       },
     },
+    exists: (uri) => !purged.has(uri),
     has: (key) => onGpu.has(key),
     upload: (key) => {
       uploads.push(key);
@@ -96,6 +100,7 @@ function rig(options: { upload?: (key: string) => boolean } = {}) {
     registered,
     deleted,
     onGpu,
+    purged,
     uploads,
     timers,
     redraws: () => redraws,
@@ -262,6 +267,72 @@ describe("the label loader", () => {
   });
 });
 
+describe("the label loader, after the first review on main", () => {
+  it("a waiting picture whose file the system purged is fetched again, never handed to the GPU", async () => {
+    const r = rig();
+    r.loader.want(wanted("b1"));
+    r.loader.setActive(false);
+    await r.arrive();
+    r.purged.add("file:///cache/ImageManipulator/1.jpg");
+    r.loader.setActive(true);
+    expect(r.uploads).toEqual([]);
+    expect(r.requests).toHaveLength(2);
+    await settle();
+    // the first request's files are gone, the second one's picture goes up
+    expect([...r.registered]).toEqual([]);
+    await r.arrive(1);
+    expect(r.uploads).toEqual(["b1|img-1|photo"]);
+  });
+
+  it("a failed request is tried once more when the view is active again, and not a third time", async () => {
+    const r = rig();
+    r.loader.want(wanted("b1"));
+    await r.fail();
+    // still active: nothing yet
+    r.loader.setActive(true);
+    expect(r.requests).toHaveLength(1);
+    r.loader.setActive(false);
+    r.loader.setActive(true);
+    expect(r.requests).toHaveLength(2);
+    await r.fail(1);
+    r.loader.setActive(false);
+    r.loader.setActive(true);
+    expect(r.requests).toHaveLength(2);
+  });
+
+  it("a request that ran out of time is tried once more on return too", async () => {
+    const r = rig();
+    r.loader.want(wanted("b1"));
+    await r.runTimers();
+    r.loader.setActive(false);
+    r.loader.setActive(true);
+    expect(r.requests).toHaveLength(2);
+    await r.arrive(1);
+    expect(r.uploads).toEqual(["b1|img-1|photo"]);
+  });
+
+  it("no retry for a label no longer wanted", async () => {
+    const r = rig();
+    r.loader.want(wanted("b1"));
+    await r.fail();
+    r.loader.want(null);
+    r.loader.setActive(false);
+    r.loader.setActive(true);
+    expect(r.requests).toHaveLength(1);
+  });
+
+  it("a refreshed token is the same label: the request goes on", () => {
+    const r = rig();
+    r.loader.want(wanted("b1"));
+    r.loader.want({
+      ...wanted("b1"),
+      source: { ...source("img-1"), headers: { authorization: "Bearer t2" } },
+    });
+    expect(r.requests).toHaveLength(1);
+    expect(r.requests[0]!.signal.aborted).toBe(false);
+  });
+});
+
 describe("the label textures kept on the GPU", () => {
   it("are counted in bytes, with their mipmaps", () => {
     expect(textureBytes(1024, 1024)).toBe(Math.ceil((1024 * 1024 * 16) / 3));
@@ -281,5 +352,19 @@ describe("the label textures kept on the GPU", () => {
     expect(evictFor(kept, 7 * mb, 24 * mb, null)).toEqual(["a"]);
     expect(evictFor(kept, 7 * mb, 24 * mb, "a")).toEqual(["b"]);
     expect(evictFor(kept, 20 * mb, 24 * mb, "b")).toEqual(["a", "c"]);
+  });
+
+  it("let a refused picture cost at most one older label: the rest go only once it is usable", () => {
+    const mb = 1024 * 1024;
+    const kept = [
+      { key: "a", bytes: 6 * mb },
+      { key: "b", bytes: 6 * mb },
+      { key: "c", bytes: 6 * mb },
+    ];
+    expect(evictionPlan(kept, 20 * mb, 24 * mb, null)).toEqual({
+      before: ["a"],
+      after: ["b", "c"],
+    });
+    expect(evictionPlan(kept, 6 * mb, 24 * mb, null)).toEqual({ before: [], after: [] });
   });
 });

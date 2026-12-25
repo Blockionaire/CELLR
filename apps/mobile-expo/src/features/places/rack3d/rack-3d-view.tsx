@@ -47,7 +47,7 @@ import {
 } from "./camera";
 import { createDrawLoop, giveUp, type DrawLoop } from "./draw-loop";
 import { createLabelLoader, type LabelLoader, type LabelLoaderDeps } from "./label-cache";
-import { fetchLabel } from "./label-file";
+import { fetchLabel, labelFileExists } from "./label-file";
 import { labelKey, labelSource, wornLabels } from "./label-photo";
 import { lastTaken } from "./last-taken";
 import { rackScene, type RackScene } from "./scene-model";
@@ -225,6 +225,7 @@ export default function Rack3DView({
   useEffect(() => {
     const loader = createLabelLoader({
       fetch: fetchLabel,
+      exists: labelFileExists,
       files: {
         add: (uri) => live.current.pictures.files.add(uri),
         forget: (uris) => live.current.pictures.files.forget(uris),
