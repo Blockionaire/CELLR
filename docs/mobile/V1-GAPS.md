@@ -89,6 +89,12 @@ page scrolls (`app/features/home/tonight.tsx`). To look at on a phone; tests cov
 Also done: the scanner has the web's own viewfinder, for one label and for Bulk, instead of iOS's camera (#381). No
 iPhone has shown it yet: the steps are in the app's README, "Device test: The viewfinder".
 
+Open in it: iOS can stop the camera while the app stays active (a video call in picture-in-picture, an overheated phone).
+`expo-camera` 58.0.15 neither tells JavaScript nor checks that the camera runs before it takes a photo; iOS may then end
+the app. JavaScript cannot close this. An own build could, with a small patch of the package's iOS code: refuse a photo
+while `session.isRunning` is false, and report the capture session's interruption and its end, so that the viewfinder
+starts a new view. Not patched: Expo Go would not have it, and the device test first shows how iOS takes it.
+
 **Migrations 0085, 0086 and 0087** (deleting an account completely, reports and blocking, one payment per question to the
 AI) are applied on staging and production since 2026-12-24.
 
