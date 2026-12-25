@@ -2,8 +2,9 @@ import { space } from "./tokens";
 
 /**
  * How narrow a choice of a `Segmented` (ui/choice.tsx) may be. By default 120 points: two or three side by side on a
- * phone. A switch of four short words (the Cellar's grid, list, racks and 3D) asks for less with `minOptionWidth`, so
- * the four keep one line on a 375-point iPhone; at large type they go two to a line, never three and one.
+ * phone. A switch of short words (the Cellar's views: grid, list and 3D now, and racks when that view comes) asks for
+ * less with `minOptionWidth`, so up to four keep one line on a 375-point iPhone; at large type they go two to a line,
+ * never three and one.
  */
 export const SEGMENT_MIN = 120;
 

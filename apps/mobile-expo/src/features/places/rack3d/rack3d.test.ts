@@ -97,6 +97,18 @@ const overlaps = (a: Board, box: { min: number[]; max: number[] }) =>
   );
 
 describe("a place as a 3D scene", () => {
+  it("stands an empty place as its own furniture, boards and all, with no bottle in it", () => {
+    for (const kind of KINDS) {
+      const scene = rackScene(unit({ kind, rows: 3, cols: 4 }));
+      expect(scene.bottles).toEqual([]);
+      expect(scene.boards.length).toBeGreaterThan(0);
+      // the same furniture as when it is full: only the bottles differ
+      const full = rackScene(unit({ kind, rows: 3, cols: 4, bottles: [bottle("b-1", 1, 1)] }));
+      expect(scene.boards).toEqual(full.boards);
+      expect(scene.bounds).toEqual(full.bounds);
+    }
+  });
+
   it("lays each kind of wine in its own bottle: a Port bottle for a fortified wine", () => {
     const scene = rackScene(
       unit({
