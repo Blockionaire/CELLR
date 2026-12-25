@@ -32,10 +32,18 @@ export function createQueryCacheCleaner(client: QueryClient): Cleaner {
  * `Query.fetch` reuses an in-flight fetch without data, `cancelRefetch` or not), so it is cancelled first. Every
  * group is cancelled before any is fetched again: `invalidateQueries` waits for its refetch, and an old answer of
  * another group must not land as current while that one is slow.
+ *
+ * `known` puts in the cache what the write's own answer said, for when fetching again fails. Between the two: a
+ * cancelled fetch puts back what was there when it started.
  */
-export async function refreshAfterChange(client: QueryClient, userId: string): Promise<void> {
+export async function refreshAfterChange(
+  client: QueryClient,
+  userId: string,
+  known?: () => void,
+): Promise<void> {
   const groups = AFTER_BOTTLE_CHANGE.map((kind) => ({ queryKey: [kind, userId] }));
   await Promise.all(groups.map((filters) => client.cancelQueries(filters)));
+  known?.();
   await Promise.all(groups.map((filters) => client.invalidateQueries(filters)));
 }
 
