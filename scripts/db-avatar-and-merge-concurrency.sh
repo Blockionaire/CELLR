@@ -208,7 +208,8 @@ ok "f: two replacements at once: the second waits, and both photos that are gone
 su "delete from private.account_deletions; delete from private.storage_deletions" >/dev/null
 P="$(photo)"
 su "update public.profiles set avatar_path = '$P' where id = $U1" >/dev/null
-begin_deletion
+# user 1 is in a household by now (d, e), so their deletion is started as its lease alone: all the taking needs
+su "insert into private.account_deletions (user_id) values ($U1)" >/dev/null
 gate_close
 held 1 "update public.profiles set avatar_path = null where id = $U1" "select 1" >"$OUT/off" &
 A=$!
