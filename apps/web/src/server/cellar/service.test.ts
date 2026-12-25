@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   DomainError,
   normalizeText,
@@ -17,6 +17,7 @@ import {
   toDrinkSummary,
   toStorageView,
 } from "./service";
+import type { FoundBy } from "./found-by";
 import type { BottleAddAnswer, BottleAddOnce } from "./repository";
 import type {
   CellarRepository,
@@ -2296,5 +2297,98 @@ describe("the inventory says which sizes are reserved (each reservation is of on
   it("when the bottles do not add up to the count, no sizes are claimed", async () => {
     const item = (await serviceWith(["b1"], 2).inventory()).items[0]!;
     expect(item.reserved).toEqual({ count: 2, title: "Jubileum", on: null });
+  });
+});
+
+describe("the cellar's own list: what a search also looks in, and what each wine is worth", () => {
+  const row = (over: Partial<InventoryRow>): InventoryRow => ({
+    bottleId: "b1",
+    vintageId: "v1",
+    wineId: "w1",
+    producer: "Antinori",
+    wineName: "Tignanello",
+    type: "red",
+    year: 2018,
+    region: "Tuscany",
+    appellation: null,
+    countryCode: "IT",
+    locationId: null,
+    locationLabel: null,
+    row: null,
+    col: null,
+    priceCents: 9000,
+    currency: "EUR",
+    addedAt: "2026-11-01T00:00:00Z",
+    formatMl: 750,
+    image: null,
+    ...over,
+  });
+  type Options = Parameters<typeof createCellarService>[1];
+  const serviceWith = (options: Partial<Options>) => {
+    const { repo } = fakeRepo();
+    repo.listInventory = async () => [
+      row({}),
+      row({ bottleId: "b2", formatMl: 1500, priceCents: 20000 }),
+      row({ bottleId: "b3", vintageId: "v2", wineId: "w2", priceCents: null }),
+    ];
+    return createCellarService(repo, { userId: "me", ...options });
+  };
+  const foundBy = vi.fn<(household: string, wines: unknown) => Promise<FoundBy>>(async () => ({
+    wines: new Map([["v1", { grapes: ["Sangiovese"], notes: ["For our anniversary"] }]]),
+    grapeNames: { Sangiovese: ["Brunello"] },
+    notesCut: false,
+  }));
+  const profiles = async () => ({
+    windows: [{ vintageId: "v1", from: 2030, until: 2040 }],
+    values: [{ vintageId: "v1", valueCents: 12000, currency: "EUR" }],
+    grapes: [{ vintageId: "v2", grapes: ["Merlot"] }],
+  });
+
+  it("carries grapes, notes and a worth per wine, in the household's currency", async () => {
+    const view = await serviceWith({ foundBy, profiles }).browse();
+    expect(view.currency).toBe("EUR");
+    expect(view.grapeNames).toEqual({ Sangiovese: ["Brunello"] });
+    // said only when it is so
+    expect(view).not.toHaveProperty("notesCut");
+    const cut = async () => ({ ...(await foundBy("h1", [])), notesCut: true });
+    expect((await serviceWith({ foundBy: cut, profiles }).browse()).notesCut).toBe(true);
+    // the words are asked for the wines in the cellar only, with the grapes their profiles name
+    expect(foundBy).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.arrayContaining([
+        { vintageId: "v1", wineId: expect.any(String), profileGrapes: [] },
+        { vintageId: "v2", wineId: "w2", profileGrapes: ["Merlot"] },
+      ]),
+    );
+    const [first, second] = ["v1", "v2"].map((id) => view.items.find((i) => i.vintageId === id)!);
+    expect(first).toMatchObject({ grapes: ["Sangiovese"], notes: ["For our anniversary"] });
+    // the AI's window comes from the same reading
+    expect(first!.drink).toMatchObject({ from: 2030, until: 2040 });
+    // the value is of a 75 cl bottle: the magnum is left out, whatever it cost
+    expect(first!.worth).toEqual({ cents: 12000, counted: 1, unknown: 1, otherCurrency: 0 });
+    expect(second).not.toHaveProperty("notes");
+    expect(second!.worth).toMatchObject({ cents: null, unknown: 1 });
+  });
+
+  it("the inventory the Sommelier reads never carries a note or a worth", async () => {
+    const view = await serviceWith({ foundBy, profiles }).inventory();
+    expect(JSON.stringify(view)).not.toContain("anniversary");
+    for (const item of view.items) expect(item).not.toHaveProperty("worth");
+  });
+
+  it("the list still comes when either cannot be read; that is written down without what it was about", async () => {
+    const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const fails = async () => Promise.reject(new Error("For our anniversary"));
+    const view = await serviceWith({ foundBy: fails, profiles: fails }).browse();
+    const lines = said.mock.calls.map(String).join();
+    said.mockRestore();
+    expect(lines).toContain("cellar_list_search_words_failed");
+    expect(lines).toContain("cellar_list_profiles_failed");
+    expect(lines).not.toContain("anniversary");
+    expect(view.items).toHaveLength(2);
+    for (const item of view.items) {
+      expect(item).not.toHaveProperty("worth");
+      expect(item).not.toHaveProperty("grapes");
+    }
   });
 });

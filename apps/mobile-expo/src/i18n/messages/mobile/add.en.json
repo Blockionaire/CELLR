@@ -9,7 +9,9 @@
   "camera": {
     "denied": "{app} may not use the camera. Allow it in Settings, or choose a photo instead.",
     "settings": "Open Settings",
-    "failed": "The photo could not be prepared. Try again."
+    "failed": "The photo could not be prepared. Try again.",
+    "light": "Light",
+    "taken": "Photo taken"
   },
   "scan": {
     "pending": "The last bottle may already be saved. Finish or discard that scan first.",

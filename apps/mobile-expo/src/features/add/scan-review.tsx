@@ -18,6 +18,7 @@ import type { ScanDraft } from "../../scan/store";
 import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";
 import { Icon } from "../../ui/icon";
+import { Reveal } from "../../ui/reveal";
 import { Eyebrow, Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { space } from "../../ui/tokens";
@@ -41,6 +42,7 @@ export type ReviewDraft = Pick<ScanDraft, "choice" | "fields" | "editingNew" | "
 /** The changes the review passes on. */
 export type ReviewActions = Pick<ScanFlow, "choose" | "editNew" | "setYear">;
 
+/* The three blocks (what was found, the wine, what is still asked) rise one after another, as on the web. */
 export function ScanReview({
   draft,
   result,
@@ -84,110 +86,116 @@ export function ScanReview({
 
   return (
     <View style={styles.review}>
-      <View accessible style={styles.status}>
-        {review.status === "found" ? <Icon name="checkmark.circle.fill" size={26} /> : null}
-        <View style={styles.statusText}>
-          <Text accessibilityLiveRegion="polite" variant="headline">
-            {status.title}
-          </Text>
-          <Text tone="ink2">{status.body}</Text>
-          {review.hardToRead ? <Text variant="small">{t("scan.hardToRead")}</Text> : null}
-        </View>
-      </View>
-
-      <Card>
-        <Eyebrow accessibilityRole="header">{t("scan.review.wineTitle")}</Eyebrow>
-        {wineLockedNote ? <Text variant="small">{wineLockedNote}</Text> : null}
-
-        {review.offered.length > 0 ? (
-          <View accessibilityRole="radiogroup" style={styles.list}>
-            {review.offered.map((wine) => (
-              <WineOption
-                detail={detailOf(wine)}
-                disabled={wineLocked}
-                key={wine.id}
-                onPress={() => flow.choose({ kind: "existing", wine })}
-                selected={!draft.editingNew && chosen?.id === wine.id}
-                title={wineLine(wine)}
-              />
-            ))}
-          </View>
-        ) : null}
-
-        {chosen && !review.offered.some((w) => w.id === chosen.id) && !draft.editingNew ? (
-          <View accessible style={styles.chosen}>
-            <Text variant="title">{wineLine(chosen)}</Text>
-            <Text tone="ink2" variant="small">
-              {detailOf(chosen)}
+      <Reveal>
+        <View accessible style={styles.status}>
+          {review.status === "found" ? <Icon name="checkmark.circle.fill" size={26} /> : null}
+          <View style={styles.statusText}>
+            <Text accessibilityLiveRegion="polite" variant="headline">
+              {status.title}
             </Text>
+            <Text tone="ink2">{status.body}</Text>
+            {review.hardToRead ? <Text variant="small">{t("scan.hardToRead")}</Text> : null}
           </View>
-        ) : null}
+        </View>
+      </Reveal>
 
-        {chosen && !draft.editingNew ? <Sources result={result} t={t} wine={chosen} /> : null}
-        {!chosen && !draft.editingNew && review.match && !review.reliable ? (
-          <Sources conflictsOnly result={result} t={t} wine={review.match} />
-        ) : null}
+      <Reveal index={1}>
+        <Card>
+          <Eyebrow accessibilityRole="header">{t("scan.review.wineTitle")}</Eyebrow>
+          {wineLockedNote ? <Text variant="small">{wineLockedNote}</Text> : null}
 
-        {draft.editingNew ? (
-          <View style={styles.list}>
-            {review.status !== "new" && review.status !== "unread" ? (
-              <Text variant="title">{t("scan.newTitle")}</Text>
-            ) : null}
-            {review.typeNote ? (
-              <Text variant="small">
-                {review.typeNote.kind === "suggested"
-                  ? t("scan.typeSuggested", { type: t(`wineTypes.${review.typeNote.type}`) })
-                  : t("scan.typeUnclear")}
+          {review.offered.length > 0 ? (
+            <View accessibilityRole="radiogroup" style={styles.list}>
+              {review.offered.map((wine) => (
+                <WineOption
+                  detail={detailOf(wine)}
+                  disabled={wineLocked}
+                  key={wine.id}
+                  onPress={() => flow.choose({ kind: "existing", wine })}
+                  selected={!draft.editingNew && chosen?.id === wine.id}
+                  title={wineLine(wine)}
+                />
+              ))}
+            </View>
+          ) : null}
+
+          {chosen && !review.offered.some((w) => w.id === chosen.id) && !draft.editingNew ? (
+            <View accessible style={styles.chosen}>
+              <Text variant="title">{wineLine(chosen)}</Text>
+              <Text tone="ink2" variant="small">
+                {detailOf(chosen)}
               </Text>
-            ) : null}
-            <NewWineFields
-              disabled={wineLocked}
-              fields={draft.fields}
-              focus={focus === "producer" || focus === "name" ? focus : null}
-              onChange={(fields) => flow.editNew(fields)}
-              origins={newWineOrigins(review, draft.fields)}
-              t={t}
-            />
-            <FieldsProblem draft={draft} t={t} />
-          </View>
-        ) : null}
+            </View>
+          ) : null}
 
-        {!wineLocked ? (
-          <View style={styles.list}>
-            {review.match && review.reliable && chosen?.id !== review.match.id ? (
-              <Button
-                kind="secondary"
-                label={t("scan.review.useMatch", {
-                  wine: `${review.match.producer} ${review.match.name}`,
-                })}
-                onPress={() => flow.choose({ kind: "existing", wine: review.match! })}
-              />
-            ) : null}
-            {!draft.editingNew ? (
-              <Button
-                kind={review.status === "choose" ? "secondary" : "quiet"}
-                label={review.status === "choose" ? t("scan.noneOfThese") : t("scan.notThisOne")}
-                onPress={() => flow.editNew(draft.fields)}
-              />
-            ) : null}
-          </View>
-        ) : null}
-      </Card>
+          {chosen && !draft.editingNew ? <Sources result={result} t={t} wine={chosen} /> : null}
+          {!chosen && !draft.editingNew && review.match && !review.reliable ? (
+            <Sources conflictsOnly result={result} t={t} wine={review.match} />
+          ) : null}
 
-      <Vintage
-        autoFocus={focus === "year"}
-        draft={draft}
-        flow={flow}
-        nv={nv}
-        onChange={(text, next) => {
-          setYearText(text);
-          setNv(next);
-        }}
-        result={result}
-        t={t}
-        text={yearText}
-      />
-      {footer(vintageReady)}
+          {draft.editingNew ? (
+            <View style={styles.list}>
+              {review.status !== "new" && review.status !== "unread" ? (
+                <Text variant="title">{t("scan.newTitle")}</Text>
+              ) : null}
+              {review.typeNote ? (
+                <Text variant="small">
+                  {review.typeNote.kind === "suggested"
+                    ? t("scan.typeSuggested", { type: t(`wineTypes.${review.typeNote.type}`) })
+                    : t("scan.typeUnclear")}
+                </Text>
+              ) : null}
+              <NewWineFields
+                disabled={wineLocked}
+                fields={draft.fields}
+                focus={focus === "producer" || focus === "name" ? focus : null}
+                onChange={(fields) => flow.editNew(fields)}
+                origins={newWineOrigins(review, draft.fields)}
+                t={t}
+              />
+              <FieldsProblem draft={draft} t={t} />
+            </View>
+          ) : null}
+
+          {!wineLocked ? (
+            <View style={styles.list}>
+              {review.match && review.reliable && chosen?.id !== review.match.id ? (
+                <Button
+                  kind="secondary"
+                  label={t("scan.review.useMatch", {
+                    wine: `${review.match.producer} ${review.match.name}`,
+                  })}
+                  onPress={() => flow.choose({ kind: "existing", wine: review.match! })}
+                />
+              ) : null}
+              {!draft.editingNew ? (
+                <Button
+                  kind={review.status === "choose" ? "secondary" : "quiet"}
+                  label={review.status === "choose" ? t("scan.noneOfThese") : t("scan.notThisOne")}
+                  onPress={() => flow.editNew(draft.fields)}
+                />
+              ) : null}
+            </View>
+          ) : null}
+        </Card>
+      </Reveal>
+
+      <Reveal index={2} style={styles.review}>
+        <Vintage
+          autoFocus={focus === "year"}
+          draft={draft}
+          flow={flow}
+          nv={nv}
+          onChange={(text, next) => {
+            setYearText(text);
+            setNv(next);
+          }}
+          result={result}
+          t={t}
+          text={yearText}
+        />
+        {footer(vintageReady)}
+      </Reveal>
     </View>
   );
 }

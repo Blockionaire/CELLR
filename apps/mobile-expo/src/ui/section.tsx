@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
-import { View } from "react-native";
+import type { ComponentRef, ReactNode, Ref } from "react";
+import { View, type Text as NativeText } from "react-native";
 import { Card } from "./card";
 import { Eyebrow, Text } from "./text";
 import { makeStyles } from "./theme";
@@ -21,6 +21,8 @@ export interface SectionProps {
   variant?: "plain" | "card" | "group" | "page";
   /** `danger` for the part that cannot be undone: the title in the danger colour. */
   tone?: "default" | "danger";
+  /** The title, for moving VoiceOver's focus to it when the page jumps here. */
+  headingRef?: Ref<ComponentRef<typeof NativeText>> | undefined;
   children: ReactNode;
 }
 
@@ -35,13 +37,18 @@ export function Section({
   action,
   variant = "plain",
   tone = "default",
+  headingRef,
   children,
 }: SectionProps) {
   const styles = useStyles();
   if (variant === "group")
     return (
       <View style={styles.group}>
-        <Eyebrow accessibilityRole="header" style={tone === "danger" ? styles.danger : null}>
+        <Eyebrow
+          accessibilityRole="header"
+          ref={headingRef}
+          style={tone === "danger" ? styles.danger : null}
+        >
           {title}
         </Eyebrow>
         <Card>{children}</Card>
@@ -57,6 +64,7 @@ export function Section({
       <View style={styles.fill}>
         <Text
           accessibilityRole="header"
+          ref={headingRef}
           serif
           style={[
             variant === "card" ? styles.cardTitle : null,

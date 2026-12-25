@@ -1,21 +1,29 @@
 import type { SFSymbol } from "expo-symbols";
+import * as Haptics from "expo-haptics";
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
-import type { ReactNode } from "react";
-import { Pressable, View, type AccessibilityRole, type AccessibilityState } from "react-native";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Animated, View, type AccessibilityRole, type AccessibilityState } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTranslations } from "use-intl";
+import { GlassFill } from "./glass";
 import { Icon } from "./icon";
-import { useReducedMotion } from "./motion";
+import { PRESSED_STILL, useReducedMotion } from "./motion";
 import { OfflineBanner } from "./offline-banner";
 import { useOpenOnce } from "./open-once";
+import { Press } from "./press";
+import { springsOn } from "./spring-on";
 import { makeStyles, useTheme } from "./theme";
-import { MIN_TOUCH, space, spacing } from "./tokens";
+import { MIN_TOUCH, shadows, space, spacing } from "./tokens";
 
 /**
- * A round button floating over the page, as the top of a page in Apple's own apps: 44 points, the symbol on a
- * translucent disc of the page's surface with a hairline edge, so it stays readable over a bottle or a photo in both
- * appearances. Pressed it gives a little (only dims under Reduce Motion).
+ * A round button floating over the page, as the top of a page in Apple's own apps: 44 points, the symbol on frosted
+ * glass of the page's surface with a hairline edge (ui/glass.tsx), so it stays readable over a bottle or a photo in
+ * both appearances. Pressed it gives a little, the web's active:scale-[0.92]; under Reduce Motion only its symbol dims
+ * (the glass never sits under a parent's opacity, where a blur may not draw).
+ *
+ * `on`, for a toggle such as the heart: when it turns on, the symbol springs up from small to a little too large and
+ * settles, with a light tap; turning off it simply changes. Not under Reduce Motion, and not when the page opens.
  */
 export function RoundButton({
   icon,
@@ -24,6 +32,7 @@ export function RoundButton({
   role = "button",
   state,
   disabled = false,
+  on,
 }: {
   icon: SFSymbol;
   label: string;
@@ -31,24 +40,74 @@ export function RoundButton({
   role?: AccessibilityRole;
   state?: AccessibilityState;
   disabled?: boolean;
+  on?: boolean;
 }) {
   const styles = useStyles();
   const reduced = useReducedMotion();
+  const size = useSpringOn(on, reduced);
+  const press = () => {
+    if (on === false)
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+    onPress();
+  };
   return (
-    <Pressable
+    <Press
       accessibilityLabel={label}
       accessibilityRole={role}
       accessibilityState={{ ...state, disabled }}
       disabled={disabled}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.round,
-        pressed ? (reduced ? styles.pressedStill : styles.pressed) : null,
-      ]}
+      dims={false}
+      onPress={press}
+      scale={ROUND_PRESSED}
+      style={styles.round}
     >
-      <Icon color="ink" name={icon} size={20} />
-    </Pressable>
+      {({ pressed }) => (
+        <>
+          <GlassFill radius={MIN_TOUCH / 2} />
+          <Animated.View
+            style={[
+              { transform: [{ scale: size }] },
+              reduced && pressed && !disabled ? PRESSED_STILL : null,
+            ]}
+          >
+            <Icon color="ink" name={icon} size={20} />
+          </Animated.View>
+        </>
+      )}
+    </Press>
   );
+}
+
+/** The web's active:scale-[0.92] for a round button. */
+const ROUND_PRESSED = 0.92;
+
+/**
+ * The symbol's size: it springs from SPRING_FROM when `on` turns true, on the native driver (spring-on.ts). Whenever
+ * no spring starts (turned off, a failed write, Reduce Motion) it is its own size at once, also when cut off mid-spring.
+ */
+const SPRING_FROM = 0.6;
+function useSpringOn(on: boolean | undefined, reduced: boolean): Animated.Value {
+  const [size] = useState(() => new Animated.Value(1));
+  const was = useRef(on);
+  useLayoutEffect(() => {
+    const before = was.current;
+    was.current = on;
+    if (!springsOn(before, on, reduced)) {
+      size.stopAnimation();
+      size.setValue(1);
+      return;
+    }
+    size.setValue(SPRING_FROM);
+    const spring = Animated.spring(size, {
+      toValue: 1,
+      useNativeDriver: true,
+      speed: 14,
+      bounciness: 14,
+    });
+    spring.start();
+    return () => spring.stop();
+  }, [on, reduced, size]);
+  return size;
 }
 
 /** The height the floating bar takes at the top of a page, below the status bar: content may start under it. */
@@ -111,10 +170,8 @@ const useStyles = makeStyles(({ colors, scheme }) => ({
     borderRadius: MIN_TOUCH / 2,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: `${colors.surface}${scheme === "dark" ? "d9" : "cc"}`,
     borderWidth: 1,
     borderColor: colors.hairline,
+    boxShadow: scheme === "dark" ? undefined : shadows.raised,
   },
-  pressed: { transform: [{ scale: 0.92 }] },
-  pressedStill: { opacity: 0.7 },
 }));

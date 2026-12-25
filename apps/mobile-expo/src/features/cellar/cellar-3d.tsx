@@ -1,0 +1,218 @@
+import type { RackView } from "@cellr/domain";
+import { useRouter } from "expo-router";
+import { cloneElement, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { ScrollView, View, type RefreshControlProps, type ScrollViewInstance } from "react-native";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
+import { Button } from "../../ui/button";
+import { Chip } from "../../ui/chip";
+import { EmptyState } from "../../ui/empty-state";
+import { Loading } from "../../ui/loading";
+import { Text } from "../../ui/text";
+import { makeStyles } from "../../ui/theme";
+import { space, spacing } from "../../ui/tokens";
+import { usePlacesScope, useRacks, useText, type PlacesScope } from "../places/hooks";
+import { Rack3D } from "../places/rack3d/lazy-3d";
+import { cardScroll } from "../places/rack3d/view-layout";
+import { LoadFailed } from "../places/states";
+
+/** How many bottles of one vintage the places hold, placed or not: the card's "In your cellar". */
+export function bottlesOfVintage(view: RackView, vintageId: string): number {
+  let n = view.unplaced.filter((b) => b.vintageId === vintageId).length;
+  for (const unit of view.units) n += unit.bottles.filter((b) => b.vintageId === vintageId).length;
+  return n;
+}
+
+/**
+ * THE CELLAR IN 3D, the fourth way to see the cellar, as on the website: the places as chips (the rack, the shelving,
+ * the wall rack, the wine fridge), how full the chosen one is with a way to add a bottle, the place itself in 3D
+ * (places/rack3d), and a way to put a bottle in it. Read from the same places as the Places tab; pulling the page
+ * down reads the cellar and the places again.
+ *
+ * The page is a root of its own for the gesture handler (as places/drag-page.tsx): the 3D view's turn, pinch and tap
+ * are gesture-handler gestures, which do nothing (and throw in Expo Go) without one above them.
+ */
+export function Cellar3DPage(props: {
+  viewSwitch: ReactNode;
+  header: ReactNode;
+  refreshControl: ReactElement<RefreshControlProps>;
+  onFailed: () => void;
+}) {
+  const scope = usePlacesScope();
+  if (!scope) return null;
+  return <Page {...props} key={scope.key} scope={scope} />;
+}
+
+function Page({
+  scope,
+  viewSwitch,
+  header,
+  refreshControl,
+  onFailed,
+}: {
+  scope: PlacesScope;
+  viewSwitch: ReactNode;
+  header: ReactNode;
+  refreshControl: ReactElement<RefreshControlProps>;
+  onFailed: () => void;
+}) {
+  const t = useText();
+  const styles = useStyles();
+  const router = useRouter();
+  const racks = useRacks(scope);
+  const [chosen, setChosen] = useState<string | null>(null);
+  // a finger on the 3D view holds the page still
+  const [touching, setTouching] = useState(false);
+  const [pulling, setPulling] = useState(false);
+  const page = useRef<ScrollViewInstance>(null);
+  /** Where the page is scrolled, how tall it is, and where the 3D view begins in it. */
+  const where = useRef({ offset: 0, viewport: 0, body: 0, view: 0 });
+  const refresh = cloneElement(refreshControl, {
+    onRefresh: () => {
+      refreshControl.props.onRefresh?.();
+      setPulling(true);
+      void racks.refetch().finally(() => setPulling(false));
+    },
+    refreshing: refreshControl.props.refreshing || pulling,
+  });
+  /** The card of the bottle just taken out comes into view (view-layout.ts, cardScroll). */
+  const showCard = (card: { y: number; height: number }) => {
+    const w = where.current;
+    const y = cardScroll(w.body + w.view + card.y, card.height, w.offset, w.viewport);
+    if (y !== null) page.current?.scrollTo({ y, animated: true });
+  };
+  const view = racks.data;
+  const units = view?.units ?? [];
+  const unit = units.find((u) => u.id === chosen) ?? units[0] ?? null;
+
+  let body: ReactNode;
+  if (!view)
+    body = racks.error ? (
+      <LoadFailed
+        error={racks.error}
+        onRetry={() => void racks.refetch()}
+        retrying={racks.isFetching}
+        t={t}
+      />
+    ) : (
+      <Loading label={t("cellar3d.loading")} />
+    );
+  else if (!unit)
+    body = (
+      <EmptyState
+        action={
+          <Button label={t("mobile.places.new.title")} onPress={() => router.push("/places/new")} />
+        }
+        body={t("mobile.places.rack3d.noPlaces")}
+        illustration={false}
+        title={t("cellar3d.emptyTitle")}
+      />
+    );
+  else
+    body = (
+      <>
+        <ScrollView
+          accessibilityLabel={t("mobile.places.rack3d.places")}
+          contentContainerStyle={styles.chips}
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.chipStrip}
+        >
+          {units.map((u) => (
+            <Chip
+              key={u.id}
+              label={u.label}
+              onPress={() => setChosen(u.id)}
+              role="radio"
+              selected={u.id === unit.id}
+            />
+          ))}
+        </ScrollView>
+        <View style={styles.line}>
+          <Text style={styles.fill} tone="ink2" variant="small">
+            {t(`storageKinds.${unit.kind}`)} ·{" "}
+            {t("racks.unitMeta", { used: unit.used, capacity: unit.capacity, free: unit.free })}
+          </Text>
+          <Button
+            icon="plus"
+            kind="secondary"
+            label={t("racks.addBottle")}
+            onPress={() => router.push("/add")}
+          />
+        </View>
+        <View
+          onLayout={(e) => {
+            where.current.view = e.nativeEvent.layout.y;
+          }}
+        >
+          <Rack3D
+            key={unit.id}
+            loading={t("cellar3d.loading")}
+            ofVintage={(vintageId) => bottlesOfVintage(view, vintageId)}
+            onDetails={(bottle) =>
+              router.push({
+                pathname: "/wine/[vintageId]",
+                params: { vintageId: bottle.vintageId },
+              })
+            }
+            onFailed={onFailed}
+            onMove={(bottle) =>
+              router.push({ pathname: "/places/move", params: { bottle: bottle.bottleId } })
+            }
+            onCard={showCard}
+            onTouching={setTouching}
+            t={t}
+            unit={unit}
+          />
+        </View>
+        {unit.free > 0 ? (
+          <View style={styles.place}>
+            <Button
+              kind="quiet"
+              label={t("placement.placeHere")}
+              onPress={() => router.push({ pathname: "/places/[id]", params: { id: unit.id } })}
+            />
+          </View>
+        ) : null}
+      </>
+    );
+
+  return (
+    <GestureHandlerRootView style={styles.fill}>
+      <ScrollView
+        contentContainerStyle={styles.page}
+        onLayout={(e) => {
+          where.current.viewport = e.nativeEvent.layout.height;
+        }}
+        onScroll={(e) => {
+          where.current.offset = e.nativeEvent.contentOffset.y;
+        }}
+        ref={page}
+        refreshControl={refresh}
+        scrollEnabled={!touching}
+        scrollEventThrottle={64}
+      >
+        {header}
+        <View
+          onLayout={(e) => {
+            where.current.body = e.nativeEvent.layout.y;
+          }}
+          style={styles.body}
+        >
+          {viewSwitch}
+          {body}
+        </View>
+      </ScrollView>
+    </GestureHandlerRootView>
+  );
+}
+
+const useStyles = makeStyles(() => ({
+  page: { paddingBottom: space.xl },
+  // the header has the screen's gutter of its own
+  body: { paddingHorizontal: spacing.gutter, paddingTop: space.sm, gap: space.md },
+  chipStrip: { flexGrow: 0, marginHorizontal: -spacing.gutter },
+  chips: { gap: space.sm, paddingHorizontal: spacing.gutter },
+  line: { flexDirection: "row", alignItems: "center", gap: space.md },
+  fill: { flex: 1 },
+  place: { alignItems: "flex-start" },
+}));
