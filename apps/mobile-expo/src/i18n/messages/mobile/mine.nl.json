@@ -30,6 +30,34 @@
     "noValues": "Nog geen waarde bekend",
     "bottlesWord": "{count, plural, one {fles} other {flessen}}",
     "wineHint": "Opent de wijn",
-    "valueHint": "Veeg omhoog of omlaag om door de maanden te gaan"
+    "valueHint": "Veeg omhoog of omlaag om door de maanden te gaan",
+    "figures": {
+      "volume": "Liter",
+      "otherSizesCounted": "{count, plural, one {# fles} other {# flessen}} van een andere maat, op eigen maat geteld",
+      "average": "Gemiddelde prijs",
+      "averageNote": "{count, plural, one {van # fles van 75 cl} other {van # flessen van 75 cl}}",
+      "pricesTitle": "Wat een fles kostte",
+      "pricesNote": "Flessen van 75 cl naar betaalde prijs.",
+      "bandBelow": "Onder {below}",
+      "band": "{from} tot {below}",
+      "bandFrom": "{from} en meer",
+      "standOutTitle": "De flessen die eruit springen",
+      "worthMost": "Nu het meest waard",
+      "costMost": "Kostte het meest",
+      "spendingTitle": "Wat je uitgaf",
+      "spendingNote": "Op de dag van aankoop, ook voor flessen die je sindsdien hebt geopend of weggegeven.",
+      "earlier": "Vóór {year}",
+      "pace": "Ongeveer {perMonth} per maand: {count, plural, one {# fles} other {# flessen}} geopend in {months, plural, one {de laatste maand} other {de laatste # maanden}}.",
+      "lastsYears": "In dit tempo, naar inhoud, kun je ongeveer {years} jaar vooruit met je kelder.",
+      "lastsMonths": "In dit tempo, naar inhoud, kun je ongeveer {count, plural, one {# maand} other {# maanden}} vooruit met je kelder.",
+      "lastsLong": "In dit tempo, naar inhoud, kun je meer dan 50 jaar vooruit met je kelder.",
+      "tooEarly": "Hoelang je met je kelder vooruit kunt, is te zeggen na drie geopende flessen in minstens drie maanden.",
+      "without": {
+        "otherSizes": "{count, plural, one {# fles} other {# flessen}} van een andere maat niet meegeteld.",
+        "noPrice": "{count, plural, one {# fles} other {# flessen}} zonder prijs niet meegeteld.",
+        "noDate": "{count, plural, one {# fles} other {# flessen}} zonder geldige aankoopdatum niet meegeteld.",
+        "otherCurrency": "{count, plural, one {# fles} other {# flessen}} met een prijs in een andere munt niet meegeteld."
+      }
+    }
   }
 }

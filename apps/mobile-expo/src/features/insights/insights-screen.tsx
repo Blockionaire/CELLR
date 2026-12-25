@@ -9,19 +9,17 @@ import {
   type StatsView,
 } from "@cellr/domain";
 import { useRouter } from "expo-router";
-import type { ReactNode } from "react";
 import { Pressable, View } from "react-native";
 import { useLocale } from "use-intl";
 import { fetchCellar } from "../../api/cellar";
 import { cellarKey, statsKey } from "../../api/keys";
 import { fetchStats } from "../../api/stats";
 import { Button } from "../../ui/button";
-import { Card } from "../../ui/card";
 import { EmptyState } from "../../ui/empty-state";
 import { ListRow } from "../../ui/list-row";
 import { RollingNumber } from "../../ui/rolling-number";
 import { Section } from "../../ui/section";
-import { Eyebrow, Text, type Tone } from "../../ui/text";
+import { Text } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
 import { MIN_TOUCH, radii, space } from "../../ui/tokens";
 import { useAccountScope, useText, type AccountScope } from "../account/hooks";
@@ -54,6 +52,9 @@ import {
   type MoneyWords,
 } from "./copy";
 import { starsNumber } from "../../i18n/stars";
+import { Pace, Prices, Spending, StandOut } from "./figures";
+import { vintageRows, volumeWords } from "./figures-copy";
+import { Part, Tile } from "./parts";
 
 /**
  * INSIGHTS, the cellar in numbers, as the web's page (apps/web/src/features/stats/insights-screen.tsx): what is in
@@ -114,6 +115,8 @@ function Numbers({
   const money = moneyWords(t, stats, locale);
   const has = stats.bottleCount > 0;
   const types = stats.byType.filter((x) => x.count > 0);
+  const { figures, currency } = stats;
+  const volume = figures ? volumeWords(t, figures.volume, locale) : null;
   const windows = pressingWindows(cellar?.items ?? []);
   const openWine = (vintageId: string) =>
     router.push({ pathname: "/wine/[vintageId]", params: { vintageId } });
@@ -139,6 +142,20 @@ function Numbers({
           noteTone={money.tone}
           value={money.worth ?? "–"}
         />
+        {volume && has ? (
+          <Tile
+            label={t("mobile.mine.insights.figures.volume")}
+            note={volume.note}
+            value={volume.value}
+          />
+        ) : null}
+        {figures && figures.prices.averageCents !== null ? (
+          <Tile
+            label={t("mobile.mine.insights.figures.average")}
+            note={t("mobile.mine.insights.figures.averageNote", { count: figures.prices.counted })}
+            value={wholeMoney(figures.prices.averageCents, currency, locale)}
+          />
+        ) : null}
       </View>
       {/* Prices in another currency are left out of every figure here, never added in (money.ts). */}
       {uncountedLine(t, stats.money.uncounted) ? (
@@ -232,6 +249,14 @@ function Numbers({
 
       {money.worth !== null ? <Value money={money} stats={stats} t={t} /> : null}
 
+      {figures ? (
+        <>
+          <Prices currency={currency} figures={figures} locale={locale} t={t} />
+          <StandOut currency={currency} figures={figures} locale={locale} onOpen={openWine} t={t} />
+          <Spending currency={currency} figures={figures} locale={locale} t={t} />
+        </>
+      ) : null}
+
       {has ? <Where stats={stats} t={t} /> : null}
 
       <Section title={p("drankTitle")} variant="card">
@@ -253,6 +278,7 @@ function Numbers({
           <Text tone="ink2" variant="small">
             {p("openedTotal", { count: stats.openedCount })}
           </Text>
+          {figures ? <Pace figures={figures} locale={locale} t={t} /> : null}
         </View>
       </Section>
 
@@ -470,64 +496,23 @@ function Where({ stats, t }: { stats: StatsView; t: Translate }) {
       <View style={styles.where}>
         {list("countries", stats.byCountry, (key) => countryLabel(t, key, locale))}
         {list("regions", stats.byRegion, (key) => regionLabel(key, locale))}
-        {list("decades", stats.byDecade, (key) => decadeLabel(t, key))}
+        {/* Per year, or per five years when there are many; an older server only knows the decades. */}
+        {stats.figures ? (
+          <Part title={t("insightsPage.decades")}>
+            <BarList rows={vintageRows(t, stats.figures.vintages)} />
+          </Part>
+        ) : (
+          list("decades", stats.byDecade, (key) => decadeLabel(t, key))
+        )}
         {list("producers", stats.byProducer, (key) => key)}
       </View>
     </Section>
   );
 }
 
-function Part({ title, children }: { title: string; children: ReactNode }) {
-  const styles = useStyles();
-  return (
-    <View style={styles.part}>
-      <Eyebrow accessibilityRole="header">{title}</Eyebrow>
-      {children}
-    </View>
-  );
-}
-
-function Tile({
-  label,
-  value,
-  note,
-  noteTone = "ink2",
-  big = false,
-}: {
-  label: string;
-  value: string;
-  note?: string;
-  noteTone?: Tone;
-  big?: boolean;
-}) {
-  const styles = useStyles();
-  return (
-    <Card style={styles.tile}>
-      <View
-        accessibilityLabel={[`${label}: ${value}`, note].filter(Boolean).join(", ")}
-        accessible
-        style={styles.tileText}
-      >
-        <RollingNumber text={value} variant={big ? "display" : "headline"} />
-        <Text tone="ink2" variant="small">
-          {label}
-        </Text>
-        {note ? (
-          <Text tone={noteTone} variant="caption">
-            {note}
-          </Text>
-        ) : null}
-      </View>
-    </Card>
-  );
-}
-
 const useStyles = makeStyles(({ colors }) => ({
   fill: { flex: 1 },
   tiles: { flexDirection: "row", flexWrap: "wrap", gap: space.md },
-  // two to a row; one a row when the type is large
-  tile: { flexGrow: 1, flexBasis: 140, padding: space.lg },
-  tileText: { gap: space.xs },
   content: { gap: space.lg, paddingTop: space.md },
   keys: { flexDirection: "row", flexWrap: "wrap", columnGap: space.xl, rowGap: space.xs },
   part: { gap: space.md, paddingTop: space.xl },

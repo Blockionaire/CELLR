@@ -30,6 +30,34 @@
     "noValues": "No value known yet",
     "bottlesWord": "{count, plural, one {bottle} other {bottles}}",
     "wineHint": "Opens the wine",
-    "valueHint": "Swipe up or down to go through the months"
+    "valueHint": "Swipe up or down to go through the months",
+    "figures": {
+      "volume": "Litres",
+      "otherSizesCounted": "{count, plural, one {# bottle} other {# bottles}} of another size, counted at its own",
+      "average": "Average price",
+      "averageNote": "{count, plural, one {from # bottle of 75 cl} other {from # bottles of 75 cl}}",
+      "pricesTitle": "What a bottle cost",
+      "pricesNote": "Bottles of 75 cl by the price paid.",
+      "bandBelow": "Under {below}",
+      "band": "{from} to {below}",
+      "bandFrom": "{from} and more",
+      "standOutTitle": "The bottles that stand out",
+      "worthMost": "Worth most now",
+      "costMost": "Cost most",
+      "spendingTitle": "What you spent",
+      "spendingNote": "By the day of purchase, also for bottles you have opened or given away since.",
+      "earlier": "Before {year}",
+      "pace": "About {perMonth} a month: {count, plural, one {# bottle} other {# bottles}} opened in {months, plural, one {the last month} other {the last # months}}.",
+      "lastsYears": "At this pace, by volume, your cellar lasts about {years} years.",
+      "lastsMonths": "At this pace, by volume, your cellar lasts about {count, plural, one {# month} other {# months}}.",
+      "lastsLong": "At this pace, by volume, your cellar lasts more than 50 years.",
+      "tooEarly": "How long your cellar lasts can be said after three opened bottles in at least three months.",
+      "without": {
+        "otherSizes": "{count, plural, one {# bottle} other {# bottles}} of another size not included.",
+        "noPrice": "{count, plural, one {# bottle} other {# bottles}} without a price not included.",
+        "noDate": "{count, plural, one {# bottle} other {# bottles}} without a valid purchase date not included.",
+        "otherCurrency": "{count, plural, one {# bottle} other {# bottles}} priced in another currency not included."
+      }
+    }
   }
 }

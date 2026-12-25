@@ -1,5 +1,6 @@
 import { estimateDrinkWindow, type DrinkPhase, drinkStatus } from "./drink-window";
 import type { CellarItem, WineType } from "./cellar";
+import type { CellarFigures } from "./cellar-figures";
 import { countsIn, splitByCurrency, type Uncounted } from "./money";
 import { valueFits, worthEach, type LeftOut } from "./worth";
 
@@ -105,6 +106,8 @@ export interface StatsView {
   ratingByType: Array<{ type: WineType; stars: number; ratings: number }>;
   /** What the cellar was worth at the end of each month, oldest first (empty until values are known). */
   valueByMonth: ValueMonth[];
+  /** Litres, prices, spending, pace and vintages (cellar-figures.ts). Absent from older servers. */
+  figures?: CellarFigures;
 }
 
 /** A bottle's stay in the cellar: from when it came in until it was opened, given away or removed. */
