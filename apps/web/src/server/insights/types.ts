@@ -78,6 +78,16 @@ export interface InsightsRepository {
     householdId: string,
   ): Promise<Array<{ vintageId: string; from: number; until: number }> | null>;
 
+  /**
+   * What the cellar's own list needs of it, in one read (null = not switched on): `listWindows`, `listValues` and the
+   * grapes in each profile.
+   */
+  listForCellar(householdId: string): Promise<{
+    windows: Array<{ vintageId: string; from: number; until: number }>;
+    values: Array<{ vintageId: string; valueCents: number; currency: string | null }>;
+    grapes: Array<{ vintageId: string; grapes: string[] }>;
+  } | null>;
+
   /** Bottles in the cellar that are kept for an occasion (any day), for "this one is reserved" notes. */
   reservedBottles(householdId: string): Promise<Array<{
     bottleId: string;
