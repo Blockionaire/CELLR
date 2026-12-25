@@ -25,7 +25,7 @@ import { saveExtras, updatePurchase } from "../../api/extras";
 import { saveMyValue } from "../../api/insight";
 import { removePhoto } from "../../api/photos";
 import { refreshAfterChange } from "../../api/query-cache";
-import { deleteTasting, saveTasting } from "../../api/tastings";
+import { deleteTasting, saveTasting, type TastingRef } from "../../api/tastings";
 import { setFavorite, updateWine } from "../../api/wines";
 import { knownOf } from "./errors";
 import { takeOut, type OutReason, type TakeOutBottle, type Taken } from "./take-out";
@@ -49,13 +49,15 @@ import { takeOut, type OutReason, type TakeOutBottle, type Taken } from "./take-
  * Two writes have rules of their own and are not here: a new label photo (photo.ts) and a merge (merge.ts).
  */
 export interface CellarWrites {
-  open(bottleId: string): Promise<BottleActionResult>;
+  /** `quiet`: no refresh after it, for several in a row that refresh once at the end. */
+  open(bottleId: string, quiet?: boolean): Promise<BottleActionResult>;
   /** Out of the cellar without being opened. `uncertain`: an earlier try may have gone through, so it looks first. */
   takeOut(bottle: TakeOutBottle, reason: OutReason, uncertain: boolean): Promise<Taken>;
   /** Undo of an open or of taking out, or "put back" from History: back in the cellar, in `to` when it is still free. */
   restore(bottleId: string, to?: Place): Promise<BottleActionResult>;
   saveTasting(bottleId: string, tasting: SaveTasting): Promise<TastingView>;
-  deleteTasting(bottleId: string): Promise<{ deleted: boolean }>;
+  /** With `only`, just the answer that was saved then (tastings.ts). */
+  deleteTasting(bottleId: string, only?: TastingRef): Promise<{ deleted: boolean }>;
   /** The household's own value of one bottle; null goes back to the estimate. A `PUT`: twice is the same. */
   saveMyValue(vintageId: string, cents: number | null): Promise<VintageInsightView>;
   setFavorite(wineId: string, favorite: boolean): Promise<{ wineId: string; favorite: boolean }>;
@@ -111,7 +113,8 @@ export function createCellarWrites(deps: {
   }
 
   return {
-    open: (bottleId) => changed(() => openBottle(api, bottleId)),
+    open: (bottleId, quiet = false) =>
+      quiet ? openBottle(api, bottleId) : changed(() => openBottle(api, bottleId)),
     takeOut: (bottle, reason, uncertain) =>
       changed(() =>
         takeOut(
@@ -123,7 +126,7 @@ export function createCellarWrites(deps: {
       ),
     restore: (bottleId, to) => changed(() => restoreBottle(api, bottleId, to)),
     saveTasting: (bottleId, tasting) => changed(() => saveTasting(api, bottleId, tasting)),
-    deleteTasting: (bottleId) => changed(() => deleteTasting(api, bottleId)),
+    deleteTasting: (bottleId, only) => changed(() => deleteTasting(api, bottleId, only)),
     saveMyValue: (vintageId, cents) => changed(() => saveMyValue(api, vintageId, cents)),
     setFavorite: (wineId, favorite) => changed(() => setFavorite(api, wineId, favorite), keepHeart),
     updateWine: (wineId, patch) => changed(() => updateWine(api, wineId, patch)),
@@ -134,6 +137,18 @@ export function createCellarWrites(deps: {
       await refresh();
     },
   };
+}
+
+/**
+ * The bottles "Open it" opens when more than one is asked for: the chosen one first, then the rest in the list's own
+ * order, the easiest to reach first, never more than there are.
+ */
+export function bottlesToOpen<T extends { id: string }>(
+  bottles: readonly T[],
+  first: T,
+  count: number,
+): T[] {
+  return [first, ...bottles.filter((b) => b.id !== first.id)].slice(0, Math.max(1, count));
 }
 
 /** After an uncertain open: "That bottle has already been opened." means the first try went through. */

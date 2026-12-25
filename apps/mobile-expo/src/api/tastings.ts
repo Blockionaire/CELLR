@@ -16,6 +16,23 @@ export const saveTasting = async (
 ): Promise<TastingView> =>
   api.put<TastingView>(`/bottles/${at(bottleId)}/tasting`, SaveTastingSchema.parse(tasting));
 
-/** `DELETE /bottles/:id/tasting`: `deleted` is false when there was nothing (any more) to take back. */
-export const deleteTasting = (api: ApiClient, bottleId: string): Promise<{ deleted: boolean }> =>
-  api.delete<{ deleted: boolean }>(`/bottles/${at(bottleId)}/tasting`);
+/**
+ * `DELETE /bottles/:id/tasting`: `deleted` is false when there was nothing (any more) to take back. With `only`, just
+ * that answer as it was then (`?id=…&updatedAt=…`): one changed since, or given again, stays.
+ */
+export const deleteTasting = (
+  api: ApiClient,
+  bottleId: string,
+  only?: TastingRef,
+): Promise<{ deleted: boolean }> =>
+  api.delete<{ deleted: boolean }>(
+    `/bottles/${at(bottleId)}/tasting${
+      only ? `?id=${at(only.id)}&updatedAt=${encodeURIComponent(only.updatedAt)}` : ""
+    }`,
+  );
+
+/** One answer as the server held it when it was saved: what an Undo of that save takes back, and nothing else. */
+export interface TastingRef {
+  id: string;
+  updatedAt: string;
+}

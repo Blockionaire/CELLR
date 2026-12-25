@@ -68,6 +68,8 @@ export interface NewBottles {
   purchasedAt: string | null;
   /** The scanned photo the server kept, which the bottles wear (a scan's add); absent for an add by hand. */
   imageId?: string | null;
+  /** Each bottle's size in millilitres; absent: an ordinary bottle (750), as the server takes it. */
+  formatMl?: number;
   /** Made once per add and sent again, unchanged, with every retry of it (contract §3.3). */
   idempotencyKey: string;
 }
@@ -93,6 +95,7 @@ export const addBottles = (
       priceCents: input.priceCents,
       purchasedAt: input.purchasedAt,
       ...(input.imageId ? { imageId: input.imageId } : {}),
+      ...(input.formatMl === undefined ? {} : { formatMl: input.formatMl }),
       idempotencyKey: input.idempotencyKey,
     },
     options,

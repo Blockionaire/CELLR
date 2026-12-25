@@ -254,28 +254,154 @@ describe("a bottle that left the cellar", () => {
   const screen = read("features", "cellar", "wine-screen.tsx");
 
   it("is said by the pill: opened with its cork, taken out without, both with Undo", () => {
-    expect(screen).toMatch(/flourish: "uncork",\s+action: undoOnPill\(result\),/);
+    // all that were opened at once go back by the one Undo on the pill
+    expect(screen).toMatch(/flourish: "uncork",\s+action: undoOnPill\(\.\.\.fresh\)/);
+    expect(screen).toContain("for (const result of all) undos.start(result, result.repeated);");
     expect(screen).toContain("setSaid(success(takenText(taken), { action: undoOnPill(out) }));");
     expect(screen.match(/flourish: "uncork"/g)).toHaveLength(1);
   });
 
   // what happens to two bottles at once is tested in undo.test.ts, with answers that come in any order
   it("puts each bottle back by its own Undo, and a failed one in the page, to be tried again for that bottle", () => {
-    expect(screen).toContain(
-      "await undos.run(of, () => writes.restore(of.bottleId, of.previous));",
-    );
+    expect(screen).toContain("const { status } = await undos.run(of, async () => {");
+    expect(screen).toContain("return writes.restore(of.bottleId, of.previous);");
     expect(screen).toContain('else if (status === "failed") undos.show(of.bottleId);');
+    // several go back one by one: one that fails does not stop the others, and "back" is said only when all are
+    expect(screen).toContain("for (const of of all) {");
+    expect(screen).toContain('if (back) setSaid(success(tOpen("restored")));');
     expect(screen).toContain("onPress: () => void putBack(of),");
     expect(screen).not.toMatch(/undo\.reset|const undo = useWrite/);
   });
 
   it("lets no other bottle leave while one is on its way back", () => {
     expect(screen).toContain("if (puttingBack) return;");
-    expect(screen.match(/disabled=\{puttingBack\}/g)).toHaveLength(2);
+    // the bar's Open, the take-out button in the page, and the count's minus and plus
+    expect(screen.match(/disabled=\{puttingBack\}/g)).toHaveLength(3);
+    expect(screen).toContain('if (puttingBack || more.state.status === "pending") return;');
   });
 
   it("keeps what is more to read in the page or the sheet: gone already, or the last of its vintage", () => {
     expect(screen).toContain("undos.start(result, result.repeated);");
     expect(screen).toMatch(/taken\.status === "out" &&\s+!taken\.repeated &&\s+!empties &&/);
+  });
+});
+
+describe("opening several bottles, with how it was", () => {
+  const sheet = read("features", "cellar", "open-sheet.tsx");
+  const screen = read("features", "cellar", "wine-screen.tsx");
+
+  // the run itself (order, retry with the same bottles, skipping one that left) is tested in open-many.test.ts
+  it("opens them through open-many, quietly, and fetches the cellar once at the end", () => {
+    expect(sheet).toContain("const run = await openEach({");
+    expect(sheet).toContain("return write.run(() => writes.open(bottle.id, true), settledOpen);");
+    expect(sheet.match(/void writes\.refresh\(\)\.catch\(\(\) => undefined\);/g)).toHaveLength(1);
+    // the bottles of a run that has begun are held; never more than there are
+    expect(sheet).toContain("const continuing = batch !== null && (going || allOpen);");
+    expect(sheet).toContain("const these = continuing ? batch :");
+    expect(sheet).toContain("const many = Math.min(count, Math.max(1, bottles.length));");
+    expect(sheet).toContain("locked={locked || opened.length > 0}");
+    expect(sheet).toContain("disabled={going || busy}");
+    expect(sheet).toContain("locked={rating || (busy && (batch?.length ?? 1) > 1)}");
+  });
+
+  it("keeps what was opened, with its Undo, when the sheet is closed, also after the sheet has gone", () => {
+    expect(sheet).toContain("if (opened.length === 0) return onClose();");
+    expect(sheet).toContain(
+      'onOpened(opened, said({ ratingLost: tasting.state.status === "failed" }));',
+    );
+    // closed during the open, and then the rating fails: the page still gets the bottles, and is told
+    expect(sheet).toContain('if (saved.status === "failed" && !gone.current) return;');
+    expect(sheet).toContain("return finish(run.opened, saved, base);");
+  });
+
+  it("sends a rating whose answer was lost once more when nobody is left to try, so Undo knows it", () => {
+    expect(sheet).toMatch(
+      /if \(first\.status === "failed" && first\.uncertain && gone\.current\)\s+return tasting\.run\(\(\) => writes\.saveTasting\(bottleId, input\)\);/,
+    );
+    // closing after such a failure sends it once more first, then tells the page with what it came to
+    expect(sheet).toContain(
+      "void sendRating(sent.bottleId, sent.tasting).then((saved) => finish(opened, saved, said()));",
+    );
+    expect(sheet).toContain("ratingUnsure: failed && saved.uncertain,");
+  });
+
+  it("counts what was skipped per run: a new run starts with nothing carried over", () => {
+    expect(sheet).toContain("opened: continuing ? opened : [],");
+    expect(sheet).toContain("refused: continuing ? refused : [],");
+  });
+
+  it("saves the rating for one bottle, chosen once, and tries it again with no bottle left to choose", () => {
+    expect(sheet).toContain(
+      "ratingFor ?? (rated.ok ? ratingTarget(run.opened, detail.tastings) : null)",
+    );
+    expect(sheet).toContain("const saved = await sendRating(target, rated.tasting);");
+    expect(sheet).toContain("disabled={!selected && !allOpen}");
+    expect(sheet).not.toMatch(/const submit = async \(\) => \{\s+if \(!selected\) return;/);
+    expect(sheet).toContain('label={allOpen ? tCellar("open.saveRating") : t("submit")}');
+    // a note that cannot be saved (a link, too long) is said before anything is opened
+    expect(sheet.indexOf("if (!rated.ok && !rated.empty)")).toBeLessThan(
+      sheet.indexOf("writes.open(bottle.id, true)"),
+    );
+  });
+
+  it("takes back with Undo exactly the rating that open saved, before the bottle goes back", () => {
+    expect(sheet).toContain("{ id: saved.result.id, updatedAt: saved.result.updatedAt }");
+    expect(screen).toContain("if (of.rating) await writes.deleteTasting(of.bottleId, of.rating);");
+    expect(screen.indexOf("writes.deleteTasting(of.bottleId, of.rating)")).toBeLessThan(
+      screen.indexOf("return writes.restore(of.bottleId, of.previous);"),
+    );
+  });
+
+  it("says what else happened: the rating, an older one kept, one lost, bottles skipped", () => {
+    for (const key of [
+      "open.rated",
+      "open.ratedBefore",
+      "open.ratingLost",
+      "open.ratingUnsure",
+      "open.refused",
+    ])
+      expect(screen).toContain(`tCellar("${key}"`);
+  });
+});
+
+describe("one more, the same again", () => {
+  const screen = read("features", "cellar", "wine-screen.tsx");
+  const row = read("features", "cellar", "count-row.tsx");
+
+  it("holds its key with its request until it has an answer, so a retry can never add twice", () => {
+    // in a ref: a second tap reuses it at once, never a render late
+    expect(screen).toContain(
+      "const moreHeld = useRef<{ key: string; again: SameAgain } | null>(null);",
+    );
+    expect(screen).toContain(
+      "const request = moreHeld.current ?? (again ? { key: randomUUID(), again } : null);",
+    );
+    expect(screen).toContain("moreHeld.current = request;");
+    // let go only when it went through, or was refused for certain (nothing was added)
+    expect(screen).toContain(
+      'if (outcome.status === "failed" && !outcome.uncertain) moreHeld.current = null;',
+    );
+    expect(screen.match(/moreHeld\.current = null/g)).toHaveLength(2);
+    expect(screen).not.toContain("randomUUID();");
+  });
+
+  it("is the same size, and there is no plus when the size is not known", () => {
+    expect(screen).toContain("formatMl: same.formatMl,");
+    expect(screen).toContain("onMore={again ? () => void addSame() : undefined}");
+    // in the person's own notation: 37,5 cl in Dutch
+    expect(screen).toContain("new Intl.NumberFormat(locale).format(told.sizeCl)");
+    expect(row).toContain("{onMore ? (");
+  });
+
+  it("says when it may have been added already, or was, and when it has no place", () => {
+    expect(screen).toContain('message={more.state.uncertain ? tAgain("maybe") : tAgain("failed")}');
+    expect(screen).toMatch(/outcome\.result\.replayed\s+\? tAgain\("already"\)/);
+    expect(screen).toContain('tAgain("addedUnplaced")');
+  });
+
+  it("is one adjustable element for VoiceOver in the open sheet, which reads its new number", () => {
+    expect(row).toContain('accessibilityRole="adjustable"');
+    expect(row).toContain("accessibilityValue={{ text: valueText }}");
+    expect(row).toContain('if (nativeEvent.actionName === "increment") more();');
   });
 });
