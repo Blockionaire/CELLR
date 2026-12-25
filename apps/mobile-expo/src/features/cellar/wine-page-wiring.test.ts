@@ -108,3 +108,65 @@ describe("at a glance", () => {
     expect(wine).toContain('accessibilityRole="button"');
   });
 });
+
+describe("the glance sheets, as the web's", () => {
+  const chart = read("features", "cellar", "drink-chart.tsx");
+  const sheet = read("features", "cellar", "drink-sheet.tsx");
+  const worth = read("features", "cellar", "worth-section.tsx");
+
+  it("open from the drinking window and worth tiles; the bottles tile goes to its part", () => {
+    expect(wine).toContain('to === "bottles" ? goTo("bottles") : setGlance(to)');
+    expect(wine).toContain('{glance === "drink" ? (');
+    expect(wine).toContain("<DrinkSheet");
+    expect(wine).toContain('{glance === "worth" ? (');
+    expect(wine).toContain("<ValueSheet");
+    expect(wine).toContain('setTimeout(() => goTo("worth"), MANAGE_AFTER_MS)');
+  });
+
+  it("move through the years on a chart that ticks once per year and holds the sheet while a finger is on it", () => {
+    expect(sheet).toContain(
+      'explore={{ selected: chosen, onSelect: setSelected, label: t("chooseYear") }}',
+    );
+    // after a refresh the chart, the buttons and the words use one year, kept to the window as it is now
+    const keep = "const chosen = keepYear(selected, range);";
+    const kept = sheet.indexOf(keep);
+    expect(kept).toBeGreaterThan(0);
+    // below it, `selected` appears once more, only as `selected: chosen`
+    expect(sheet.slice(kept + keep.length).match(/\bselected\b/g)).toEqual(["selected"]);
+    expect(sheet).toContain("phaseForYear(drink, chosen)");
+    expect(chart).toContain("const next = scrub.to(model.pick, px);");
+    expect(chart).toContain(
+      "if (next === null) return;\n    if (tick) void Haptics.selectionAsync()",
+    );
+    // picking the point up on another year: the firm tick alone, not a year's tick with it
+    expect(chart).toMatch(
+      /ImpactFeedbackStyle\.Light\)\.catch\(\(\) => undefined\);\s+move\(event\.x, false\);/,
+    );
+    expect(chart).toContain("activateAfterLongPress: LONG_PRESS");
+    expect(chart).toContain("failOffsetY: [-SCRUB_SLANT, SCRUB_SLANT]");
+    // the drag and the lift each hold under their own name and let go only of their own
+    expect(chart).toContain("const holdDrag = useSheetHold();");
+    expect(chart).toContain("const holdLift = useSheetHold();");
+    for (const who of ["Drag", "Lift"]) {
+      expect(chart.match(new RegExp(`hold${who}\\(true\\)`, "g"))).toHaveLength(1);
+      expect(chart.match(new RegExp(`hold${who}\\(false\\)`, "g"))).toHaveLength(1);
+    }
+    expect(chart).toMatch(
+      /onFinalize: \(\) => \{\s+setHolding\(\(was\) => \(\{ \.\.\.was, drag: false \}\)\);\s+holdDrag\(false\);/,
+    );
+    expect(chart).toMatch(
+      /onFinalize: \(\) => \{\s+setHolding\(\(was\) => \(\{ \.\.\.was, lift: false \}\)\);\s+holdLift\(false\);/,
+    );
+    expect(chart).not.toMatch(/\bhold\((true|false)\)/);
+    // VoiceOver: an adjustable control with the year and its phase
+    expect(chart).toContain('accessibilityRole="adjustable"');
+    expect(chart).toContain(
+      'accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}',
+    );
+  });
+
+  it("the value sheet shows its pages and the way to change or look it up", () => {
+    expect(worth).toContain("<WorthFacts view={view} />");
+    expect(worth).toContain('label={worth === null ? tInsights("valueSet") : t("manage")}');
+  });
+});
