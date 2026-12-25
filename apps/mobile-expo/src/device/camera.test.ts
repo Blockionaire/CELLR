@@ -4,6 +4,7 @@ import { ImageManipulator } from "expo-image-manipulator";
 import { PermissionDeniedError } from "../scan/flow";
 import { createPhotoFileRegistry } from "../scan/photo-files";
 import { fakeFiles } from "../test/fakes";
+import { createPlacer } from "../features/account/placing";
 import { createCamera, type PlaceSquare } from "./camera";
 
 vi.mock("expo-image-picker", () => ({
@@ -250,5 +251,85 @@ describe("a profile photo", () => {
       "decode failed",
     );
     expect(registry.pending()).toEqual([]);
+  });
+
+  /** The next copy waits until it is let go. */
+  function holdNextCopy() {
+    const real = vi.mocked(ImageManipulator.manipulate).getMockImplementation()!;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    vi.mocked(ImageManipulator.manipulate).mockImplementationOnce((uri) => {
+      const context = real(uri);
+      const render = context.renderAsync.bind(context);
+      context.renderAsync = async () => {
+        await held;
+        return render();
+      };
+      return context;
+    });
+    return release;
+  }
+  const settle = async () => {
+    for (let i = 0; i < 40; i += 1) await Promise.resolve();
+  };
+
+  it("the page left while the copy is still being made: it is never shown, and nothing stays", async () => {
+    const disk = fakeFiles([ASSET.uri]);
+    const registry = createPhotoFileRegistry(disk.fs);
+    const release = holdNextCopy();
+    const shown = vi.fn();
+    const placer = createPlacer(shown);
+    const taking = createCamera(registry).takeSquare("camera", placer.begin());
+    await settle();
+    placer.leave(); // nothing has been asked yet
+    release();
+    expect(await taking).toBeNull();
+    expect(shown).not.toHaveBeenCalled();
+    expect(registry.pending()).toEqual([]);
+  });
+
+  it("signed out while the copy is still being made: the person is not asked, and nothing stays", async () => {
+    const registry = createPhotoFileRegistry(fakeFiles([ASSET.uri]).fs);
+    const release = holdNextCopy();
+    const place = vi.fn(all);
+    const taking = createCamera(registry).takeSquare("camera", place);
+    await settle();
+    await registry.wipe();
+    release();
+    expect(await taking).toBeNull();
+    expect(place).not.toHaveBeenCalled();
+    expect(registry.pending()).toEqual([]);
+  });
+
+  it("does not hold up the scanner while the person places it", async () => {
+    const registry = createPhotoFileRegistry(fakeFiles([ASSET.uri]).fs);
+    const camera = createCamera(registry);
+    let answer!: (crop: null) => void;
+    const placing = camera.takeSquare("camera", () => new Promise((resolve) => (answer = resolve)));
+    await settle();
+    expect(answer).toBeTypeOf("function"); // the person has it now, and takes their time
+    expect(await camera.take("camera")).toMatchObject({ width: 1600 });
+    answer(null);
+    expect(await placing).toBeNull();
+  });
+
+  it("copies one photo at a time, and goes on after one that failed", async () => {
+    const registry = createPhotoFileRegistry(fakeFiles([ASSET.uri]).fs);
+    const camera = createCamera(registry);
+    const release = holdNextCopy();
+    const first = camera.takeSquare("camera", async () => null);
+    await settle();
+    const calls = vi.mocked(ImageManipulator.manipulate).mock.calls.length;
+    const second = camera.take("camera");
+    await settle();
+    expect(vi.mocked(ImageManipulator.manipulate).mock.calls.length).toBe(calls); // waits its turn
+    vi.mocked(ImageManipulator.manipulate).mockImplementationOnce(() => {
+      throw new Error("decode failed");
+    });
+    const failed = expect(second).rejects.toThrow("decode failed");
+    release();
+    expect(await first).toBeNull();
+    await failed;
+    expect(await camera.take("camera")).toMatchObject({ width: 1600 });
   });
 });

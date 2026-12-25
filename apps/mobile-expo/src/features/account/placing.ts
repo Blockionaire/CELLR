@@ -1,4 +1,4 @@
-import type { SquareCrop } from "../../device/camera";
+import type { PlaceSquare, SquareCrop } from "../../device/camera";
 
 /**
  * PLACING A PROFILE PHOTO in its circle, apart from React Native so it runs under Node: a finger moves the photo, two
@@ -111,8 +111,15 @@ export interface ToPlace {
   height: number;
 }
 
-/** The camera asks, the page answers. A page that goes away has answered: leave it. */
+/**
+ * The camera asks, the page answers. Each photo being taken has a placing of its own (`begin`), made before the
+ * camera opens: a page that goes away (`leave`) has answered for that photo, also while it is still being prepared and
+ * nothing has been asked yet. Its question, however late, gets null at once, so the camera deletes the copy. A photo
+ * that starts while the page is away is left from the start.
+ */
 export function createPlacer(onChange: (photo: ToPlace | null) => void) {
+  let away = false;
+  let current: { left: boolean } | null = null;
   let answer: ((crop: SquareCrop | null) => void) | null = null;
   const done = (crop: SquareCrop | null) => {
     const waiting = answer;
@@ -121,14 +128,84 @@ export function createPlacer(onChange: (photo: ToPlace | null) => void) {
     onChange(null);
     waiting(crop);
   };
+  const drop = () => {
+    if (current) current.left = true;
+    current = null;
+    done(null);
+  };
   return {
-    place(photo: ToPlace): Promise<SquareCrop | null> {
-      done(null);
-      return new Promise((resolve) => {
-        answer = resolve;
-        onChange(photo);
-      });
+    /** The page is there (again). */
+    enter() {
+      away = false;
+    },
+    leave() {
+      away = true;
+      drop();
+    },
+    /** For one photo that is about to be taken; one before it is left. */
+    begin(): PlaceSquare {
+      drop();
+      const mine = (current = { left: away });
+      return async (photo) => {
+        if (mine.left) return null;
+        done(null);
+        return new Promise((resolve) => {
+          answer = resolve;
+          onChange(photo);
+        });
+      };
     },
     done,
   };
+}
+
+/**
+ * Whether the photo lies still: no finger on it and nothing on its way. Only then is what will be kept what is seen,
+ * so only then can it be used.
+ */
+export class Stillness {
+  private fingers = 0;
+  private glides = 0;
+  private under = false;
+  private was = true;
+
+  constructor(private readonly onChange: (still: boolean) => void) {}
+
+  get still() {
+    return this.fingers === 0 && !this.under;
+  }
+
+  private tell() {
+    if (this.still === this.was) return;
+    this.was = this.still;
+    this.onChange(this.was);
+  }
+
+  /** A finger takes it up. True for the first. */
+  touch(): boolean {
+    this.fingers += 1;
+    this.tell();
+    return this.fingers === 1;
+  }
+
+  /** A finger lets go. True for the last; it is not still before what follows has ended (`glide`). */
+  lift(): boolean {
+    const last = this.fingers === 1;
+    if (last) this.under = true;
+    this.fingers = Math.max(0, this.fingers - 1);
+    this.tell();
+    return last;
+  }
+
+  /** It is on its way. The answer is to be called when it has arrived; a later glide makes an earlier one's void. */
+  glide(): () => void {
+    const mine = ++this.glides;
+    this.under = true;
+    this.tell();
+    return () => {
+      if (mine !== this.glides) return;
+      this.under = false;
+      this.tell();
+    };
+  }
 }

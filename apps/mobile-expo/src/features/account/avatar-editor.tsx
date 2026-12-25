@@ -1,6 +1,7 @@
 import type { Me } from "@cellr/domain";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useFocusEffect } from "expo-router";
+import { useCallback, useState } from "react";
 import { AccessibilityInfo, View } from "react-native";
 import { removeAvatar } from "../../api/me";
 import { Button } from "../../ui/button";
@@ -30,12 +31,18 @@ export function AvatarEditor({ scope, me }: { scope: AccountScope; me: Me }) {
   const remove = useAccountWrite(scope);
   const [placing, setPlacing] = useState<ToPlace | null>(null);
   const [placer] = useState(() => createPlacer(setPlacing));
-  useEffect(() => () => placer.done(null), [placer]); // the page gone: the photo is left
+  // Another page, another tab or signed out: the photo is left, also one that is still being prepared.
+  useFocusEffect(
+    useCallback(() => {
+      placer.enter();
+      return () => placer.leave();
+    }, [placer]),
+  );
   const { state, flow } = usePhotoSave((onChange) => {
     const { runtime, userId } = scope;
     return createAvatarPhoto({
       api: runtime.api,
-      camera: { take: (source) => runtime.camera.takeSquare(source, placer.place) },
+      camera: { take: (source) => runtime.camera.takeSquare(source, placer.begin()) },
       files: runtime.files,
       stillHere: () => runtime.session.getSnapshot().userId === userId,
       refresh: () => refreshAccount(client, userId),

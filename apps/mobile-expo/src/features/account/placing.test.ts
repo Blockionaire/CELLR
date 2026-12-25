@@ -1,5 +1,6 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-import { createPlacer, MAX_ZOOM, Placing } from "./placing";
+import { createPlacer, MAX_ZOOM, Placing, Stillness } from "./placing";
 
 const FRAME = 240;
 const landscape = { width: 1600, height: 1200 };
@@ -77,7 +78,7 @@ describe("the camera asks, the page answers", () => {
   it("with the square, once", async () => {
     const onChange = vi.fn();
     const placer = createPlacer(onChange);
-    const asked = placer.place(photo);
+    const asked = placer.begin()(photo);
     expect(onChange).toHaveBeenLastCalledWith(photo);
     placer.done({ x: 0, y: 0, size: 10 });
     placer.done(null);
@@ -87,10 +88,99 @@ describe("the camera asks, the page answers", () => {
 
   it("or with nothing, when the page goes away or another photo comes", async () => {
     const placer = createPlacer(() => undefined);
-    const first = placer.place(photo);
-    const second = placer.place(photo);
+    const first = placer.begin()(photo);
+    const second = placer.begin()(photo);
     expect(await first).toBeNull();
-    placer.done(null);
+    placer.leave();
     expect(await second).toBeNull();
+  });
+
+  it("a page that left while the photo was still being prepared has answered: nothing is shown, also not later", async () => {
+    const onChange = vi.fn();
+    const placer = createPlacer(onChange);
+    const place = placer.begin();
+    placer.leave(); // before anything was asked
+    placer.enter(); // and back again: that photo stays left
+    expect(await place(photo)).toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
+
+    const next = placer.begin()(photo);
+    expect(await place(photo)).toBeNull(); // nor does the late one take the new one's place
+    placer.done({ x: 1, y: 1, size: 5 });
+    expect(await next).toEqual({ x: 1, y: 1, size: 5 });
+  });
+
+  it("a photo that starts when the page has gone is left from the start", async () => {
+    const onChange = vi.fn();
+    const placer = createPlacer(onChange);
+    placer.leave();
+    expect(await placer.begin()(photo)).toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
+describe("only a photo that lies still can be used", () => {
+  const make = () => {
+    const told: boolean[] = [];
+    return { told, it: new Stillness((still) => told.push(still)) };
+  };
+
+  it("not under a finger, nor before what follows has arrived", () => {
+    const { told, it: s } = make();
+    expect(s.still).toBe(true);
+    expect(s.touch()).toBe(true);
+    expect(s.touch()).toBe(false); // a second finger
+    expect(s.lift()).toBe(false);
+    expect(s.still).toBe(false);
+    expect(s.lift()).toBe(true);
+    expect(s.still).toBe(false); // let go, not yet on its way
+    const arrived = s.glide();
+    expect(s.still).toBe(false);
+    arrived();
+    expect(s.still).toBe(true);
+    expect(told).toEqual([false, true]);
+  });
+
+  it("two taps on + : only the last one's arrival counts", () => {
+    const { it: s } = make();
+    const first = s.glide();
+    const second = s.glide();
+    first();
+    expect(s.still).toBe(false);
+    second();
+    expect(s.still).toBe(true);
+  });
+
+  it("taken up again on its way: still only after it is let go and has arrived", () => {
+    const { it: s } = make();
+    const first = s.glide();
+    s.touch();
+    first();
+    expect(s.still).toBe(false);
+    s.lift();
+    expect(s.still).toBe(false);
+    s.glide()();
+    expect(s.still).toBe(true);
+  });
+});
+
+describe("the page", () => {
+  const read = (file: string) => readFileSync(new URL(file, import.meta.url), "utf8");
+  it("gives every photo its own placing, and leaves it on blur, not only when it is unmounted", () => {
+    const editor = read("./avatar-editor.tsx");
+    expect(editor).toContain("takeSquare(source, placer.begin())");
+    expect(editor).toMatch(
+      /useFocusEffect\([\s\S]*?placer\.enter\(\);\s*return \(\) => placer\.leave\(\);/,
+    );
+  });
+
+  it("offers Use photo only for a photo that is drawn and still, and a way on when it cannot be drawn", () => {
+    const placer = read("./photo-placer.tsx");
+    expect(placer).toContain('disabled={drawn !== "yes" || !still}');
+    expect(placer).toContain('drawn === "yes" ? hand.chosen() : null');
+    expect(placer).toContain("this.stillness.still ? this.placing.crop() : null");
+    expect(placer).toContain('onLoad={() => setDrawn("yes")}');
+    expect(placer).toContain('onError={() => setDrawn("failed")}');
+    expect(placer).toMatch(/if \(finished\) arrived\(\);/);
   });
 });

@@ -8,19 +8,32 @@ import {
   usePinchGesture,
   useSimultaneousGestures,
 } from "react-native-gesture-handler";
+import { useTranslations } from "use-intl";
 import type { SquareCrop } from "../../device/camera";
 import { useAnnounce } from "../../ui/announce";
 import { Button } from "../../ui/button";
 import { Icon, type IconProps } from "../../ui/icon";
 import { useReducedMotion } from "../../ui/motion";
 import { Press } from "../../ui/press";
+import { Notice } from "../../ui/states";
 import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { MIN_TOUCH, radii, shadows, space, spacing, springs } from "../../ui/tokens";
 import { useText } from "./hooks";
-import { MAX_ZOOM, MOVE_STEP, Placing, ZOOM_STEP, type Placed, type ToPlace } from "./placing";
+import {
+  MAX_ZOOM,
+  MOVE_STEP,
+  Placing,
+  Stillness,
+  ZOOM_STEP,
+  type Placed,
+  type ToPlace,
+} from "./placing";
 
 const FRAME = 260;
+/** Nearer than this it has arrived: less than a pixel, and the photo can be used that much sooner. */
+const NEAR = { restDisplacementThreshold: 0.2, restSpeedThreshold: 4 };
+const NEAR_ZOOM = { restDisplacementThreshold: 0.001, restSpeedThreshold: 0.02 };
 
 /** The photo's place on the screen, and the fingers on it. */
 class Hand {
@@ -29,11 +42,22 @@ class Hand {
   readonly zoom = new Animated.Value(1);
   private reduced = false;
   private onRest: (zoom: number) => void = () => undefined;
-  private fingers = 0;
   private pan = { x: 0, y: 0 };
   private pinch = 1;
 
-  constructor(readonly placing: Placing) {}
+  private readonly stillness: Stillness;
+
+  constructor(
+    readonly placing: Placing,
+    onStill: (still: boolean) => void,
+  ) {
+    this.stillness = new Stillness(onStill);
+  }
+
+  /** The square in the circle, once it is the one that is seen. */
+  chosen(): SquareCrop | null {
+    return this.stillness.still ? this.placing.crop() : null;
+  }
 
   update(reduced: boolean, onRest: (zoom: number) => void) {
     this.reduced = reduced;
@@ -41,7 +65,7 @@ class Hand {
   }
 
   private take() {
-    if (this.fingers++ > 0) return;
+    if (!this.stillness.touch()) return;
     // a photo that is still going back is taken up where it is
     const at: Placed = { ...this.placing.settle() };
     this.x.stopAnimation((x) => (at.x = x));
@@ -58,20 +82,29 @@ class Hand {
   }
 
   letGo() {
-    this.fingers = Math.max(0, this.fingers - 1);
-    if (this.fingers === 0) this.rest();
+    if (this.stillness.lift()) this.rest();
   }
 
   /** To where it may stay, on a spring; at once under Reduce Motion. */
   rest() {
     const { x, y, zoom } = this.placing.settle();
-    for (const [value, toValue] of [
-      [this.x, x],
-      [this.y, y],
-      [this.zoom, zoom],
-    ] as const)
-      if (this.reduced) value.setValue(toValue);
-      else Animated.spring(value, { toValue, useNativeDriver: true, ...springs.snap }).start();
+    const arrived = this.stillness.glide();
+    const to = [
+      [this.x, x, NEAR],
+      [this.y, y, NEAR],
+      [this.zoom, zoom, NEAR_ZOOM],
+    ] as const;
+    if (this.reduced) {
+      for (const [value, toValue] of to) value.setValue(toValue);
+      arrived();
+    } else
+      Animated.parallel(
+        to.map(([value, toValue, near]) =>
+          Animated.spring(value, { toValue, useNativeDriver: true, ...springs.snap, ...near }),
+        ),
+      ).start(({ finished }) => {
+        if (finished) arrived();
+      });
     this.onRest(zoom);
   }
 
@@ -109,7 +142,9 @@ class Hand {
  * PLACE THE PHOTO IN THE CIRCLE, the web's step (apps/web/src/features/account/avatar.tsx): one finger moves it, two
  * zoom it, and − and + do the same for one finger. It gives a little past its edge and springs back. It lies in the
  * page rather than in a sheet, because iOS is still closing the camera when it comes. VoiceOver: one adjustable thing
- * that zooms with a swipe up or down and moves with its actions. Nothing is sent before "Use photo".
+ * that zooms with a swipe up or down and moves with its actions. Nothing is sent before "Use photo", and that waits
+ * until the photo is drawn and lies still: what is kept is what was seen. A photo that cannot be drawn says so, with
+ * "Try again".
  */
 export function PhotoPlacer({
   photo,
@@ -121,11 +156,15 @@ export function PhotoPlacer({
 }) {
   const styles = useStyles();
   const t = useText();
+  const tCommon = useTranslations("common");
   useAnnounce(t("avatar.placeHint")); // it came by itself, after the camera
   const reduced = useReducedMotion();
   const { width } = useWindowDimensions();
   const [frame] = useState(() => Math.min(FRAME, width - spacing.gutter * 4));
-  const [hand] = useState(() => new Hand(new Placing(photo, frame)));
+  const [still, setStill] = useState(true);
+  const [hand] = useState(() => new Hand(new Placing(photo, frame), setStill));
+  const [drawn, setDrawn] = useState<"no" | "yes" | "failed">("no");
+  const [attempt, setAttempt] = useState(0);
   const [zoom, setZoom] = useState(1);
   useEffect(() => hand.update(reduced, setZoom), [hand, reduced]);
 
@@ -156,6 +195,28 @@ export function PhotoPlacer({
     up: () => placing.drag(0, -move),
     down: () => placing.drag(0, move),
   };
+
+  const use = () => {
+    const crop = drawn === "yes" ? hand.chosen() : null;
+    if (crop) onDone(crop);
+  };
+
+  if (drawn === "failed")
+    return (
+      <View style={styles.actions}>
+        <Notice
+          action={{
+            label: tCommon("retry"),
+            onPress: () => {
+              setDrawn("no");
+              setAttempt((n) => n + 1);
+            },
+          }}
+          message={t("avatar.unreadable")}
+        />
+        <Button kind="quiet" label={t("avatar.back")} onPress={() => onDone(null)} />
+      </View>
+    );
 
   return (
     <View style={styles.placer}>
@@ -191,6 +252,9 @@ export function PhotoPlacer({
               <Image
                 cachePolicy="none"
                 contentFit="fill"
+                key={attempt}
+                onError={() => setDrawn("failed")}
+                onLoad={() => setDrawn("yes")}
                 source={{ uri: photo.uri }}
                 style={styles.photo}
               />
@@ -220,7 +284,7 @@ export function PhotoPlacer({
         />
       </View>
       <View style={styles.actions}>
-        <Button label={t("avatar.use")} onPress={() => onDone(placing.crop())} />
+        <Button disabled={drawn !== "yes" || !still} label={t("avatar.use")} onPress={use} />
         <Button kind="quiet" label={t("avatar.back")} onPress={() => onDone(null)} />
       </View>
     </View>
