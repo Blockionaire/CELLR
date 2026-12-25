@@ -37,6 +37,7 @@ import {
   type Camera,
   type PhotoFiles,
   type PhotoSource,
+  type Viewfinder,
 } from "./flow";
 import {
   conflictsOf,
@@ -734,7 +735,7 @@ export interface BatchFlow {
   /** The batch of this person in the active household: the one there is, or a new, empty one. */
   begin(userId: string): Batch | null;
   /** Takes or picks a photo, adds it, and reads it when its turn comes. */
-  add(source: PhotoSource): Promise<AddResult>;
+  add(source: PhotoSource | Viewfinder): Promise<AddResult>;
   /** Reads a photo again after a certain failure (`canReadAgain`): an explicit tap, as it may be paid. */
   readAgain(key: string): void;
   /** Asks the batch for a lost answer (free). */
