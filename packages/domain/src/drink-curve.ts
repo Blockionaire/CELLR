@@ -37,6 +37,25 @@ export function windowStretches(from: number, until: number) {
   };
 }
 
+/**
+ * The stretches as whole calendar years, for words and legends: each one rounded, kept inside the window and in
+ * order, so a short window never reads backwards ("Drink soon 2025–2024" for a window of one year).
+ */
+export function stretchYears(from: number, until: number) {
+  const stretches = windowStretches(from, until);
+  const inside = (v: number) => Math.min(until, Math.max(from, Math.round(v)));
+  const bestFrom = inside(stretches.best[0]);
+  return {
+    opening: [from, inside(stretches.opening[1])] as const,
+    best: [bestFrom, Math.max(bestFrom, inside(stretches.best[1]))] as const,
+    ready: [inside(stretches.ready[0]), until] as const,
+  };
+}
+
+/** A stretch of whole years as it is written: "2026–2030", or one year alone when it starts and ends in the same. */
+export const yearSpan = ([first, last]: readonly [number, number]): string =>
+  first === last ? String(first) : `${first}–${last}`;
+
 /** A calendar year with a fraction, from an ISO date or timestamp (for placing "opened on" on the chart). */
 export function yearFraction(iso: string): number {
   const d = new Date(iso.length === 10 ? `${iso}T00:00:00Z` : iso);

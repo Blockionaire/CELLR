@@ -60,6 +60,101 @@ export function createOnce(): (work: () => Promise<void>) => Promise<void> {
     }
   };
 }
+
+/** The ways out of the viewfinder: the two that leave the scanner, and the list of the photos taken. */
+export type Way = "close" | "byHand" | "review";
+
+export interface Ways {
+  /** The way being taken: its button shows that it waits, and nothing else can be started. */
+  get(): Way | null;
+  subscribe(listener: () => void): () => void;
+  /**
+   * Takes this way: `first` is waited for (the photo inside the camera), then `go`. Only one is taken at a time, from
+   * the tap on, drawn or not: another tap, on whichever button, does nothing. After the list all are open again. After
+   * a way that leaves the scanner they open only if the scanner is in front `LEFT_MS` later, or comes in front again
+   * after that (nothing came of it), as it can still be tapped while it slides away; or at once when leaving failed.
+   */
+  take(way: Way, go: () => Promise<void> | void, first?: () => Promise<void>): Promise<void>;
+  /** The scanner is in front, again. */
+  back(): void;
+}
+
+/** Longer than a screen takes to slide away. */
+export const LEFT_MS = 1_500;
+
+export function createWays(deps: {
+  /** Whether the scanner is the screen in front. */
+  inFront: () => boolean;
+  /** Runs `run` in `ms`. */
+  later?: (run: () => void, ms: number) => void;
+}): Ways {
+  const later = deps.later ?? ((run: () => void, ms: number) => void setTimeout(run, ms));
+  let taking: Way | null = null;
+  /** It had its time to leave the scanner: in front from now on, the scanner was not left. */
+  let overdue = false;
+  const listeners = new Set<() => void>();
+  const set = (way: Way | null) => {
+    taking = way;
+    for (const listener of [...listeners]) listener();
+  };
+  const back = () => {
+    if (!overdue || !deps.inFront()) return;
+    overdue = false;
+    set(null);
+  };
+  return {
+    back,
+    get: () => taking,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    async take(way, go, first) {
+      if (taking) return;
+      set(way);
+      let left = false;
+      try {
+        await first?.();
+        await go();
+        left = way !== "review";
+      } finally {
+        if (!left) set(null);
+        else
+          later(() => {
+            overdue = true;
+            back();
+          }, LEFT_MS);
+      }
+    },
+  };
+}
+
+/** Where the frame begins, and what it leaves free at the foot (`lifted`: under photos in the tray): the web's parts. */
+const PART = { top: 0.16, foot: 0.28, lifted: 0.38 } as const;
+type FrameRoom = Record<keyof typeof PART, number>;
+
+/** The frame in a viewfinder this high; `least` is what stands above and below it, which it never runs into. */
+export const framePlan = (height: number, least: FrameRoom): FrameRoom => ({
+  top: Math.max(height * PART.top, least.top),
+  foot: Math.max(height * PART.foot, least.foot),
+  lifted: Math.max(height * PART.lifted, least.lifted),
+});
+
+/** How high the viewfinder must be for words this high to stand inside its frame (`framePlan`), clear of the foot. */
+export function heightFor(words: number, least: FrameRoom, tray: boolean): number {
+  const foot = tray ? "lifted" : "foot";
+  return Math.ceil(
+    Math.max(
+      words + least.top + least[foot],
+      (words + least[foot]) / (1 - PART.top),
+      (words + least.top) / (1 - PART[foot]),
+      words / (1 - PART.top - PART[foot]),
+    ),
+  );
+}
+
 export const SHOT_MS = 10_000;
 
 export type FinderPhase =
@@ -93,9 +188,13 @@ export interface Finder {
    * no longer is, its camera view goes, and the next one starts when it is again.
    */
   here(now: boolean): void;
+  /** The camera view of this attempt is on the screen. */
+  shown(attempt: number): void;
   /**
-   * The app left the foreground. A camera kept for the photo inside it may have been paused by iOS meanwhile: once that
-   * photo is out (or given up), a new view starts.
+   * The app left the foreground: said in iOS's own event, as coming back at once may never be drawn (`here`). The
+   * camera is stopped then, so its view is done for, and the next one starts. One kept for the photo inside it goes
+   * once that photo is out (or given up). However often it is said in one absence (iOS says "inactive", then
+   * "background"), and `here` after it, there is one next view: one that was never shown is not replaced.
    */
   interrupted(): void;
   /** What the camera view of this attempt says. An earlier one's word counts for nothing. */
@@ -132,6 +231,8 @@ export function createFinder(deps: {
   let isOpen = false;
   let isHere = false;
   let pausedUnderPhoto = false;
+  /** The last attempt whose view was on the screen: only that one can be done for. */
+  let seen = 0;
   let callOff: () => void = () => undefined;
 
   const set = (change: Partial<FinderState>) => {
@@ -151,6 +252,11 @@ export function createFinder(deps: {
     callOff();
     set({ phase: "starting", attempt: state.attempt + 1, light: false });
     if (isHere) wait();
+  };
+
+  /** The view on the screen is done for: the next one is another. */
+  const renew = () => {
+    if (seen === state.attempt) start();
   };
 
   const ask = async (withPrompt: boolean) => {
@@ -196,16 +302,22 @@ export function createFinder(deps: {
       if (state.phase === "refused") {
         if (now) void ask(false); // back from Settings, perhaps
       } else if (state.phase === "starting" || state.phase === "live") {
-        if (now) wait();
-        else start(); // the next view's: this one is gone, and its word counts for nothing any more
+        if (now) return wait();
+        callOff(); // it is not waited for while it is away
+        renew(); // this one is gone, and its word counts for nothing any more
       }
+    },
+    shown(attempt) {
+      if (attempt === state.attempt) seen = attempt;
     },
     interrupted() {
       if (state.shooting) pausedUnderPhoto = true;
+      else if (isOpen && (state.phase === "starting" || state.phase === "live")) renew();
     },
     ready(attempt) {
       if (attempt !== state.attempt || state.phase !== "starting") return;
       callOff();
+      seen = attempt;
       set({ phase: "live" });
     },
     broken(attempt) {

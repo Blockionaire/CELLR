@@ -1,6 +1,7 @@
 import { Children, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
 import { Icon, type IconProps } from "./icon";
+import { SEGMENT_MIN } from "./segment-width";
 import { Text } from "./text";
 import { makeStyles } from "./theme";
 import { MIN_TOUCH, radii, shadows, space } from "./tokens";
@@ -101,12 +102,18 @@ export function Segmented<T extends string>({
   options,
   onChange,
   disabled = false,
+  minOptionWidth,
 }: {
   label: string;
   value: T;
   options: readonly { value: T; label: string }[];
   onChange: (value: T) => void;
   disabled?: boolean;
+  /**
+   * A narrower minimum per choice than the 120 points, with less padding at the sides, for a switch of four short
+   * words (ui/segment-width.ts). Leave it out for two or three.
+   */
+  minOptionWidth?: number;
 }) {
   const styles = useStyles();
   return (
@@ -126,6 +133,9 @@ export function Segmented<T extends string>({
               styles.segment,
               selected ? styles.segmentOn : null,
               pressed && !selected ? styles.pressed : null,
+              minOptionWidth === undefined
+                ? null
+                : { minWidth: minOptionWidth, paddingHorizontal: space.sm },
             ]}
           >
             <Text
@@ -207,7 +217,7 @@ const useStyles = makeStyles(({ colors, scheme }) => ({
   segment: {
     flexGrow: 1,
     flexBasis: 0,
-    minWidth: 120,
+    minWidth: SEGMENT_MIN,
     // the web's h-9; with the track's 4 points above and below, the target is 44
     minHeight: MIN_TOUCH - 2 * space.xs,
     alignItems: "center",

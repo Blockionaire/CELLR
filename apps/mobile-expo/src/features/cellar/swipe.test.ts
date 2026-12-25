@@ -218,8 +218,14 @@ describe("the cellar's list on screen", () => {
 
   it("a swipe a phone took away stars nothing, and nothing is swiped without a way to star", () => {
     expect(swipe).toContain("onDeactivate: (event) => swipe.end(event),");
-    expect(swipe).toContain("enabled: onSwipe !== null,");
+    expect(swipe).toContain("const enabled = onSwipe !== null;");
+    expect(swipe).toMatch(/runOnJS: true,\s+enabled,/);
     expect(swipe).toContain("accessibilityElementsHidden");
+  });
+
+  it("typing sends no row's gesture to the native side again: its config stays the same object", () => {
+    expect(swipe).toContain("[enabled, swipe],");
+    expect(swipe).toContain("usePanGesture(gesture)");
   });
 
   it("the bar is the part that sticks: the first after the page's title", () => {

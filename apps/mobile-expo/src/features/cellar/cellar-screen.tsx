@@ -32,6 +32,7 @@ import { Button } from "../../ui/button";
 import { Segmented } from "../../ui/choice";
 import { Icon } from "../../ui/icon";
 import { Loading } from "../../ui/loading";
+import { narrowSegmentMin } from "../../ui/segment-width";
 import { Eyebrow, Text } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
 import { MIN_TOUCH, radii, space, spacing } from "../../ui/tokens";
@@ -55,7 +56,7 @@ import {
 import { tintOf } from "../../ui/bottle";
 import { Chip } from "../../ui/chip";
 import { EmptyState } from "../../ui/empty-state";
-import { useAnnounceSettled } from "../../ui/announce";
+import { useAnnounce, useAnnounceSettled } from "../../ui/announce";
 import { useReducedMotion } from "../../ui/motion";
 import { LoadFailed, Notice, StaleNote, useOffline } from "../../ui/states";
 import { heartOf, heartTaps, type HeartWish } from "./favorite";
@@ -256,6 +257,20 @@ function CellarList({ context }: { context: CellarContext }) {
       });
   }, []);
   const onToggleFavorite = offline ? undefined : toggleFavorite;
+  const failedAt = noteAt(fontScale);
+  const failedHeart =
+    favorite.state.status === "failed" && wish
+      ? {
+          message: errorMessage(favorite.state.error),
+          note: favorite.state.uncertain ? tCellar("save.uncertain") : null,
+        }
+      : null;
+  // The notice says itself when it is drawn; at the top of a list scrolled far down it is not.
+  useAnnounce(
+    failedHeart && failedAt === "header"
+      ? [failedHeart.message, failedHeart.note].filter(Boolean).join(" ")
+      : null,
+  );
 
   // The same while only the search field changes: typing draws no card again.
   const status = favorite.state.status;
@@ -385,15 +400,18 @@ function CellarList({ context }: { context: CellarContext }) {
     );
   }
 
+  const views = [
+    { value: "grid", label: t("viewGrid") },
+    { value: "list", label: t("viewList") },
+    { value: "3d", label: t("view3d") },
+  ] as const;
+  // Four short words on one line on a phone (ui/segment-width.ts); two to a line at large type.
   const viewSwitch = (
     <Segmented
       label={t("viewLabel")}
+      minOptionWidth={narrowSegmentMin(views.length, screenWidth - 2 * spacing.gutter, fontScale)}
       onChange={choose}
-      options={[
-        { value: "grid", label: t("viewGrid") },
-        { value: "list", label: t("viewList") },
-        { value: "3d", label: t("view3d") },
-      ]}
+      options={views}
       value={chosenView}
     />
   );
@@ -403,6 +421,7 @@ function CellarList({ context }: { context: CellarContext }) {
       <SafeAreaView edges={["top"]} style={styles.screen}>
         <Cellar3DPage
           header={header}
+          pictures={{ base: runtime.config.apiBaseUrl, token: accessToken, files: runtime.files }}
           onFailed={() => {
             setChosenView("list");
             setFailed3d(true);
@@ -451,18 +470,14 @@ function CellarList({ context }: { context: CellarContext }) {
     </View>
   );
 
-  const failedHeart =
-    favorite.state.status === "failed" && wish ? (
+  const failedNotice =
+    failedHeart && wish ? (
       <Notice
-        action={{
-          label: tCommon("retry"),
-          onPress: () => toggleFavorite(wish.wineId, wish.on),
-        }}
-        message={errorMessage(favorite.state.error)}
-        note={favorite.state.uncertain ? tCellar("save.uncertain") : null}
+        action={{ label: tCommon("retry"), onPress: () => toggleFavorite(wish.wineId, wish.on) }}
+        message={failedHeart.message}
+        note={failedHeart.note}
       />
     ) : null;
-  const failedAt = noteAt(fontScale);
 
   const bar = (
     <SearchBar
@@ -474,15 +489,15 @@ function CellarList({ context }: { context: CellarContext }) {
       scrolled={scrolled}
     >
       {staleAt === "above" ? staleNote : null}
-      {failedAt === "above" ? failedHeart : null}
+      {failedAt === "above" ? failedNotice : null}
     </SearchBar>
   );
 
   const choices = (
     <View style={styles.choices}>
       {staleAt === "header" ? <View style={styles.gutter}>{staleNote}</View> : null}
-      {failedAt === "header" && failedHeart ? (
-        <View style={styles.gutter}>{failedHeart}</View>
+      {failedAt === "header" && failedNotice ? (
+        <View style={styles.gutter}>{failedNotice}</View>
       ) : null}
       {strips.types.length > 1 ? (
         <ScrollView

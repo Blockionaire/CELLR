@@ -1,6 +1,10 @@
-import { useLayoutEffect, useState, type ReactNode } from "react";
+import { useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 import { Animated, View } from "react-native";
-import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
+import {
+  GestureDetector,
+  usePanGesture,
+  type PanGestureConfig,
+} from "react-native-gesture-handler";
 import { Icon } from "../../ui/icon";
 import { makeStyles } from "../../ui/theme";
 import { feel } from "../places/feel";
@@ -36,18 +40,24 @@ export function SwipeFavorite({
     () => swipe.update({ favorite, onSwipe, reduced }),
     [swipe, favorite, onSwipe, reduced],
   );
-  const pan = usePanGesture({
-    runOnJS: true,
-    enabled: onSwipe !== null,
-    maxPointers: 1,
-    activeOffsetX: SWIPE_START,
-    failOffsetX: -SWIPE_SLANT,
-    failOffsetY: [-SWIPE_SLANT, SWIPE_SLANT],
-    onBegin: (event) => swipe.begin(event),
-    onActivate: (event) => swipe.activate(event),
-    onUpdate: (event) => swipe.move(event),
-    onDeactivate: (event) => swipe.end(event),
-  });
+  // The same object while nothing in it changes: the handler sends a new one to the native side, for every row.
+  const enabled = onSwipe !== null;
+  const gesture = useMemo<PanGestureConfig>(
+    () => ({
+      runOnJS: true,
+      enabled,
+      maxPointers: 1,
+      activeOffsetX: SWIPE_START,
+      failOffsetX: -SWIPE_SLANT,
+      failOffsetY: [-SWIPE_SLANT, SWIPE_SLANT],
+      onBegin: (event) => swipe.begin(event),
+      onActivate: (event) => swipe.activate(event),
+      onUpdate: (event) => swipe.move(event),
+      onDeactivate: (event) => swipe.end(event),
+    }),
+    [enabled, swipe],
+  );
+  const pan = usePanGesture(gesture);
   return (
     <View style={styles.clip}>
       <GestureDetector gesture={pan}>

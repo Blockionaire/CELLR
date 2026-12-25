@@ -30,6 +30,8 @@ import type { PhotoFileRegistry } from "../scan/photo-files";
  * most AVATAR_EDGE (512) pixels. As for a label, the copy is drawn anew: no location and nothing else of the original's
  * metadata is in it.
  *
+ * `textureCopy` is for the 3D cellar's label photo: a download made small and upright for the GPU, its file registered.
+ *
  * The only file that imports either of those modules (eslint.config.js), so every photo file passes the registry. The
  * permission is iOS's one permission for the camera, asked here for both ways of using it; the microphone never is.
  */
@@ -37,6 +39,29 @@ import type { PhotoFileRegistry } from "../scan/photo-files";
 const PHOTO_QUALITY = 0.8;
 const THUMB_QUALITY = 0.7;
 const SQUARE_QUALITY = 0.85;
+/**
+ * How long the copies of one photo may take, in seconds that the app runs: a phone needs one or two. Then the photo has
+ * failed, so that nothing waits for it for ever.
+ */
+export const COPY_SECONDS = 15;
+
+/**
+ * `work`, or a failure once it took that long. Counted second by second: iOS stops the app's timers and the work alike
+ * while the app is away, and that time is not held against a photo.
+ */
+function inTime<T>(work: Promise<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    let left = COPY_SECONDS;
+    let timer: ReturnType<typeof setTimeout>;
+    const second = () => {
+      if (left === 0) return reject(new Error("The photo's copies took too long."));
+      left -= 1;
+      timer = setTimeout(second, 1_000);
+    };
+    second();
+    void work.then(resolve, reject).finally(() => clearTimeout(timer));
+  });
+}
 
 /** The camera of the app: a label photo for the scanner and a wine, or a small square for a profile photo. */
 export interface DeviceCamera extends Camera {
@@ -73,6 +98,33 @@ async function squareCopy(uri: string, width: number, height: number) {
   return image.saveAsync({ format: SaveFormat.JPEG, compress: SQUARE_QUALITY });
 }
 
+/**
+ * A picture already on the phone made into a texture's JPEG, for the 3D cellar's label (features/places/rack3d/
+ * label-file.ts): decoded at most `edge` pixels on its long side (downsampled while it decodes, so the full-size
+ * picture is never in memory), turned upright and written anew. The new file goes to `keep` (the registry) the
+ * moment it exists. Throws when the picture cannot be read.
+ */
+export async function textureCopy(
+  uri: string,
+  edge: number,
+  quality: number,
+  keep: (uri: string) => void,
+): Promise<{ uri: string; width: number; height: number }> {
+  const context = ImageManipulator.manipulate(uri, { maxWidth: edge, maxHeight: edge });
+  try {
+    const image = await context.renderAsync();
+    try {
+      const saved = await image.saveAsync({ format: SaveFormat.JPEG, compress: quality });
+      keep(saved.uri);
+      return { uri: saved.uri, width: saved.width, height: saved.height };
+    } finally {
+      image.release();
+    }
+  } finally {
+    context.release();
+  }
+}
+
 const allowed = async (ask: boolean): Promise<boolean> =>
   (ask
     ? await ImagePicker.requestCameraPermissionsAsync()
@@ -104,10 +156,13 @@ async function pick(
 }
 
 export function createCamera(registry: PhotoFileRegistry): DeviceCamera {
-  /** The copies on their way: the next photo's wait for them. */
+  /**
+   * The copies on their way: the next photo's wait for them, but never longer than `inTime` allows. Only work on images
+   * goes in here, never a wait for the person: every other photo of the app would wait too.
+   */
   let making: Promise<unknown> = Promise.resolve();
   const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
-    const mine = making.then(work);
+    const mine = making.then(() => inTime(work()));
     making = mine.catch(() => undefined);
     return mine;
   };
@@ -119,8 +174,14 @@ export function createCamera(registry: PhotoFileRegistry): DeviceCamera {
   ): Promise<LocalPhoto | null> {
     const wipes = registry.wipes();
     const made: string[] = [];
+    let over = false;
     const keep = (uri: string) => {
       registry.add(uri);
+      if (over) {
+        // it came after all, once the photo had failed: deleted, and no more is made of it
+        void registry.forget([uri]);
+        throw new Error("The photo had already failed.");
+      }
       made.push(uri);
     };
     keep(asset.uri);
@@ -134,6 +195,7 @@ export function createCamera(registry: PhotoFileRegistry): DeviceCamera {
       await registry.forget([asset.uri]);
       return photo;
     } catch (error) {
+      over = true;
       await registry.forget(made);
       throw error;
     }
@@ -145,9 +207,10 @@ export function createCamera(registry: PhotoFileRegistry): DeviceCamera {
       registry.add(file.uri);
       await registry.forget([file.uri]);
     },
-    async take(source: PhotoSource | Viewfinder) {
+    async take(source: PhotoSource | Viewfinder, taken?: () => void) {
       const asset = await (typeof source === "string" ? pick(source) : source.shoot());
       if (!asset) return null;
+      taken?.();
       return copies(asset, async (keep) => {
         const photo = await jpegCopy(
           asset.uri,

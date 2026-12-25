@@ -1,7 +1,10 @@
 import type { StorageKind, WineType } from "./cellar";
 
-/** The three bottle silhouettes (the web's ui/bottle-glyph.tsx and the app's ui/bottle-shapes.ts use the same). */
-export type BottleShape = "bordeaux" | "burgundy" | "champagne";
+/**
+ * The bottle silhouettes in 3D: the three of the web's ui/bottle-glyph.tsx and the app's ui/bottle-shapes.ts, and a
+ * Port bottle, which only the app's 3D cellar draws so far (`shapeOf`).
+ */
+export type BottleShape = "bordeaux" | "burgundy" | "champagne" | "port";
 
 /**
  * THE 3D CELLAR'S GEOMETRY, shared by the web (apps/web/src/features/cellar/three/) and the iPhone app
@@ -35,7 +38,8 @@ interface ShapeSpec {
 
 /**
  * Real proportions of a 75 cl bottle: a Bordeaux is straight with a short, high, round shoulder; a Burgundy slopes
- * all the way from the middle; a Champagne is stouter, heavier at the heel, with a thick ring for the cork wire.
+ * all the way from the middle; a Champagne is stouter, heavier at the heel, with a thick ring for the cork wire; a
+ * Port is a little slimmer, with a high shoulder, a bulge in its neck and a bar-top stopper.
  */
 export const SHAPES: Record<BottleShape, ShapeSpec> = {
   bordeaux: {
@@ -68,7 +72,30 @@ export const SHAPES: Record<BottleShape, ShapeSpec> = {
     capsuleFrom: 0.72,
     fill: 0.7,
   },
+  port: {
+    radius: 0.41,
+    bodyEnd: 0.58,
+    shoulderEnd: 0.71,
+    neckRadius: 0.13,
+    lip: 1.55,
+    lipHeight: 0.075,
+    capsuleFrom: 0.85,
+    fill: 0.64,
+  },
 };
+
+/**
+ * The shape the 3D cellar gives a kind of wine: sparkling in a Champagne bottle, a fortified wine in a Port bottle,
+ * a red in a Bordeaux, the rest in a Burgundy. (The web's 2D shapes, wine-visuals.ts `shapeFor`, have no Port.)
+ */
+export const shapeOf = (type: WineType): BottleShape =>
+  type === "sparkling"
+    ? "champagne"
+    : type === "fortified"
+      ? "port"
+      : type === "red"
+        ? "bordeaux"
+        : "burgundy";
 
 /** Half-profile of a bottle as [radius, height] pairs from the base up to the mouth, for a lathe. */
 export function lathePoints(shape: BottleShape, length = BOTTLE_LENGTH): Array<[number, number]> {
@@ -91,6 +118,17 @@ export function lathePoints(shape: BottleShape, length = BOTTLE_LENGTH): Array<[
     ]);
   }
   const lipFrom = 1 - s.lipHeight;
+  if (shape === "port") {
+    // the bulge in the neck, between the shoulder and the stopper
+    const bulge = (y: number, r: number): [number, number] => [s.neckRadius * r, y * length];
+    pts.push(
+      bulge(0.79, 1),
+      bulge(0.815, 1.16),
+      bulge(0.84, 1.22),
+      bulge(0.865, 1.12),
+      bulge(0.89, 1),
+    );
+  }
   pts.push(
     [s.neckRadius, (lipFrom - 0.005) * length],
     [s.neckRadius * s.lip, lipFrom * length],
@@ -107,7 +145,7 @@ export function lathePoints(shape: BottleShape, length = BOTTLE_LENGTH): Array<[
  */
 function shoulder(shape: BottleShape, t: number): number {
   const smooth = t * t * (3 - 2 * t);
-  if (shape === "bordeaux") return Math.pow(smooth, 1.35);
+  if (shape === "bordeaux" || shape === "port") return Math.pow(smooth, 1.35);
   return 1 - Math.pow(1 - smooth, 1.25);
 }
 
@@ -339,3 +377,64 @@ export function showcasePhases(progress: number): { slide: number; rise: number;
 
 /** How far in front of the camera the bottle stands on display (scene units). Its size on screen does not depend on it. */
 export const SHOWCASE_DEPTH = 9;
+
+// ---- The label on a bottle on display ------------------------------------------------------------------------
+
+/** A drawn label, and a photo cropped to fill it, have this shape (width over height): the web's label canvas. */
+export const LABEL_ASPECT = 640 / 760;
+
+/** Where the label band sits on a bottle (along its length, from its foot), and how far out from the glass. */
+export function labelBand(shape: BottleShape): { from: number; to: number; radius: number } {
+  const spec = SHAPES[shape];
+  return {
+    from: 0.16 * BOTTLE_LENGTH,
+    to: Math.min(spec.bodyEnd - 0.04, 0.48) * BOTTLE_LENGTH,
+    radius: spec.radius + 0.008,
+  };
+}
+
+/** A piece of cylinder round the glass: angles as three.js's CylinderGeometry takes them (0 faces +z). */
+export interface LabelWrap {
+  radius: number;
+  thetaStart: number;
+  thetaLength: number;
+  /** Its foot and top along the bottle, from the bottle's foot. */
+  bottom: number;
+  top: number;
+}
+
+/**
+ * How far a printed label wraps round the glass so that its picture keeps its proportions (`aspect`, width over
+ * height): the front one centred on the side that faces the viewer, the back one a little smaller and opposite.
+ */
+export function labelWrap(shape: BottleShape, aspect: number, side: "front" | "back"): LabelWrap {
+  const band = labelBand(shape);
+  const radius = band.radius + 0.004;
+  const height = (band.to - band.from) * (side === "front" ? 1 : 0.84);
+  const thetaLength = Math.min(side === "front" ? 2.6 : 2.2, (aspect * height) / radius);
+  return {
+    radius,
+    thetaStart: (side === "front" ? 0 : Math.PI) - thetaLength / 2,
+    thetaLength,
+    bottom: band.from,
+    top: band.from + height,
+  };
+}
+
+/**
+ * The middle of a picture that fills a frame of another shape, as a texture's repeat and offset (uv × repeat +
+ * offset): the frame's width over height, `frame`; the picture's, `picture`. `flipY`: the picture's first row is at
+ * the top of the frame (a texture uploaded without flipping, as expo-gl does with a file).
+ */
+export function coverCrop(
+  picture: number,
+  frame: number,
+  flipY = false,
+): { repeat: [number, number]; offset: [number, number] } {
+  const x = picture > frame ? frame / picture : 1;
+  const y = picture > frame ? 1 : picture / frame;
+  const offset: [number, number] = [(1 - x) / 2, (1 - y) / 2];
+  return flipY
+    ? { repeat: [x, -y], offset: [offset[0], offset[1] + y] }
+    : { repeat: [x, y], offset };
+}
