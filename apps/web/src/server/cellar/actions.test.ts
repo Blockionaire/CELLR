@@ -243,6 +243,7 @@ function fake(
         descriptors: input.descriptors,
         note: input.note,
         tastedAt: "2026-10-12T21:00:00Z",
+        updatedAt: "2026-10-12T21:00:00.000001Z",
       };
       state.tastings.push(row);
       return row;
@@ -250,13 +251,18 @@ function fake(
     async updateTasting(id, patch) {
       const found = state.tastings.find((t) => t.id === id);
       if (!found) return null;
-      Object.assign(found, patch);
-      return found;
+      Object.assign(found, patch, { updatedAt: `${found.updatedAt ?? ""}+` }); // as updated_at moves on
+      return { ...found };
     },
-    async deleteMyTasting(userId, bottleId) {
+    async deleteMyTasting(userId, bottleId, only) {
       const before = state.tastings.length;
       state.tastings = state.tastings.filter(
-        (t) => !(t.userId === userId && t.bottleId === bottleId),
+        (t) =>
+          !(
+            t.userId === userId &&
+            t.bottleId === bottleId &&
+            (!only || (t.id === only.id && t.updatedAt === only.updatedAt))
+          ),
       );
       return state.tastings.length < before;
     },
@@ -755,6 +761,21 @@ describe("how was it? (tastings)", () => {
     expect(await service.deleteTasting("o")).toEqual({ deleted: true });
     expect(state.tastings).toHaveLength(0);
     expect(await service.deleteTasting("o")).toEqual({ deleted: false });
+  });
+
+  it("takes back only the very answer it is given, never one changed since or given again", async () => {
+    const { service, state } = fake([opened]);
+    const first = await service.saveTasting("o", { score: 9, descriptors: [], note: null });
+    const changed = await service.saveTasting("o", { score: 6, descriptors: [], note: null });
+    const as = (t: typeof first) => ({ id: t.id, updatedAt: t.updatedAt ?? "" });
+    expect(await service.deleteTasting("o", as(first))).toEqual({ deleted: false });
+    expect(state.tastings.map((t) => t.score)).toEqual([6]);
+    expect(await service.deleteTasting("o", as(changed))).toEqual({ deleted: true });
+    expect(state.tastings).toHaveLength(0);
+    // given again after it was taken back: a new answer, which an old take-back leaves alone
+    await service.saveTasting("o", { score: 7, descriptors: [], note: null });
+    expect(await service.deleteTasting("o", as(changed))).toEqual({ deleted: false });
+    expect(state.tastings).toHaveLength(1);
   });
 
   it("shows tastings on the wine's page, and the household average on its card", async () => {

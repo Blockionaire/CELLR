@@ -21,7 +21,7 @@
     "less": "Take one out",
     "more": "One more, the same",
     "oneMore": "One more",
-    "moreHint": "Adds a bottle like the one added last: its place, and its price only when every bottle has the same one",
+    "moreHint": "Adds one more of the same size, in the place of the one added last. The price only when every bottle has the same one, the purchase day only when that was today.",
     "added": "One more bottle",
     "addedIn": "One more bottle in {place}",
     "full": "{place} is full: not placed yet",
@@ -29,7 +29,11 @@
     "today": "bought today",
     "undone": "Taken out again",
     "fewer": "One fewer",
-    "failed": "The bottle could not be added."
+    "failed": "The bottle could not be added.",
+    "maybe": "It may have been added already. Trying again is safe: it can't be added twice.",
+    "already": "It was added already: the first try went through. No second bottle was added.",
+    "addedUnplaced": "One more bottle, not placed yet",
+    "size": "a {cl} cl bottle"
   },
   "starsHint": "Swipe up or down to change it by half a star; the actions change it by a tenth.",
   "tenthMore": "A tenth more",
@@ -56,7 +60,11 @@
     "saveRating": "Save the rating",
     "ratingFailed": "{count, plural, one {The bottle is open} other {The bottles are open}}; only the rating was not saved. Try again, or close and rate it later.",
     "many": "{count} bottles opened.",
-    "rated": "Your rating is saved."
+    "rated": "Your rating is saved.",
+    "ratedBefore": "Your earlier rating of this bottle is kept.",
+    "ratingLost": "Your rating was not saved: rate it from its bottle below.",
+    "refused": "{count, plural, one {One bottle had already left your cellar, so it was skipped.} other {# bottles had already left your cellar, so they were skipped.}}",
+    "allGone": "These bottles had already left your cellar, so none was opened."
   },
   "out": {
     "why": "Why?",

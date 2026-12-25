@@ -6,7 +6,7 @@ import {
   type VintageDetail,
   type WineType,
 } from "@cellr/domain";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { useTranslations } from "use-intl";
 import { Button } from "../../ui/button";
@@ -14,7 +14,6 @@ import { Field } from "../../ui/field";
 import { makeStyles } from "../../ui/theme";
 import { space } from "../../ui/tokens";
 import { Text } from "../../ui/text";
-import type { Place } from "../../api/cellar";
 import { unsettled } from "../../api/write-runner";
 import { bottlesToOpen, bottleToOpen, settledOpen, type CellarWrites } from "./actions";
 import { BottlePicker } from "./bottle-picker";
@@ -22,21 +21,14 @@ import { Stepper } from "./count-row";
 import { checkText } from "./errors";
 import { tastingInput, type TastingForm } from "./forms";
 import { useWrite, type Write } from "./hooks";
+import { NOTHING_MORE, openEach, ratingTarget, type Opened, type OpenedSaid } from "./open-many";
 import { Sheet } from "../../ui/sheet";
 import { Notice } from "../../ui/states";
 import { StarsInput, useErrorText, wordError } from "./parts";
 import { failureShown } from "./take-out";
 import { useTakeOutView, type TakeOut, type TakenOut } from "./take-out-sheet";
 
-export interface Opened {
-  bottleId: string;
-  /** Where it was, for Undo. */
-  previous: Place;
-  /** Bottles of this vintage left after it. */
-  remaining: number;
-  /** The first try had gone through; this one only confirmed it. */
-  repeated: boolean;
-}
+export type { Opened, OpenedSaid } from "./open-many";
 
 /**
  * OPEN A BOTTLE, as the web's sheet (apps/web/src/features/cellar/open-bottle-sheet.tsx): which one (the easiest to
@@ -45,9 +37,12 @@ export interface Opened {
  * twice. Closing after such an attempt fetches the cellar again, so the page shows what really happened.
  *
  * As the old Wijnkelder app had it, in the same sheet: how many (the chosen one first, then the easiest to reach), and
- * how it was, stars and a note, saved with the first bottle once they are open. Several are opened one by one, each
- * its own request, so a failure halfway stops there: trying again goes on with the same bottles, never new ones, and
- * closing keeps what was opened, with its Undo. A rating that could not be saved is tried again on its own.
+ * how it was, stars and a note, saved once they are open with the first that has no rating of the person's yet (never
+ * replacing one an Undo could not give back). Several are opened one by one, each its own request (open-many.ts), and
+ * the cellar is fetched once at the end: one that had left the cellar meanwhile is skipped and said, another failure
+ * stops there, and trying again goes on with the same bottles, never new ones. Closing keeps what was opened, with its
+ * Undo, which also takes back the rating saved with it. A rating that could not be saved is tried again on its own,
+ * for the bottle it was meant for, also when no bottle of this vintage is left to choose.
  * The day and the occasion of the old app need a migration first (docs/mobile/V1-GAPS.md).
  *
  * Under it, as on the web, "Remove it from the cellar instead", for a mistake, a gift or a broken bottle: the same sheet
@@ -74,8 +69,8 @@ export function OpenSheet({
    * when it opens the sheet.
    */
   write: Write<BottleActionResult | true>;
-  /** All that were opened, in order; `rated` when the stars or the note were saved with the first. */
-  onOpened: (opened: readonly Opened[], rated: boolean) => void;
+  /** All that were opened, in order, and what else to say: the rating, and bottles that had left meanwhile. */
+  onOpened: (opened: readonly Opened[], said: OpenedSaid) => void;
   /** Taking it out instead, and its Undo, held by the page for the same reason. */
   out: TakeOut;
   undo: Pick<Write<BottleActionResult>, "state" | "run">;
@@ -117,7 +112,18 @@ export function OpenSheet({
   const [problem, setProblem] = useState<string | null>(null);
   const [batch, setBatch] = useState<VintageDetail["bottles"] | null>(null);
   const [opened, setOpened] = useState<readonly Opened[]>([]);
+  const [refused, setRefused] = useState<readonly string[]>([]);
+  // The bottle the rating is for, once chosen: a retry of the rating is for it, whatever the list holds by then.
+  const [ratingFor, setRatingFor] = useState<string | null>(null);
   const tasting = useWrite<TastingView>();
+  // Closed while a run is on its way: what it comes to still reaches the page, with its pill and Undo.
+  const gone = useRef(false);
+  useEffect(
+    () => () => {
+      gone.current = true;
+    },
+    [],
+  );
 
   const bottles = detail.bottles;
   const locked = write.state.status === "failed" && write.state.uncertain;
@@ -126,49 +132,78 @@ export function OpenSheet({
   const busy = write.state.status === "pending";
   const rating = tasting.state.status === "pending";
   const going = opened.length > 0 || held; // the bottles asked for are on their way: no other choice now
-  const allOpen = batch !== null && opened.length === batch.length;
+  const allOpen =
+    batch !== null && opened.length > 0 && opened.length + refused.length === batch.length;
+  // never more than there are, also when bottles left the list while the sheet is open
+  const many = Math.min(count, Math.max(1, bottles.length));
+  const said = (more: Partial<OpenedSaid> = {}): OpenedSaid => ({
+    ...NOTHING_MORE,
+    refused: refused.length,
+    ...more,
+  });
 
   const close = () => {
+    gone.current = true;
     if (locked) void writes.refresh(); // it may have been opened: show what the server holds
-    // what was opened keeps its Undo
-    if (opened.length > 0) onOpened(opened, false);
+    // what was opened keeps its Undo; a rating that failed is said, so it is not thought kept
+    if (opened.length > 0)
+      onOpened(opened, said({ ratingLost: tasting.state.status === "failed" }));
     else onClose();
   };
 
   const submit = async () => {
-    if (!selected) return;
     const rated = tastingInput(form);
     if (!rated.ok && !rated.empty) {
       setProblem(wordError(checkText(rated.message), tErrors));
       return;
     }
     setProblem(null);
-    const these = going && batch ? batch : bottlesToOpen(bottles, selected, count);
+    // the bottles of a run that has begun, else the ones asked for now
+    const these =
+      batch && (going || allOpen)
+        ? batch
+        : selected
+          ? bottlesToOpen(bottles, selected, many)
+          : null;
+    if (!these) return;
     setBatch(these);
-    const left = bottles.filter((b) => !these.some((x) => x.id === b.id)).length;
-    const done = [...opened];
-    for (const [i, bottle] of these.entries()) {
-      if (done.some((o) => o.bottleId === bottle.id)) continue;
-      setAttempted(bottle);
-      const outcome = await write.run(() => writes.open(bottle.id), settledOpen);
-      if (outcome.status !== "done") return setOpened(done);
-      done.push({
-        bottleId: bottle.id,
-        previous:
-          outcome.result === true
-            ? { locationId: bottle.locationId, row: bottle.row, col: bottle.col }
-            : outcome.result.previous,
-        remaining: left + these.length - i - 1,
-        repeated: outcome.repeated,
-      });
+    const run = await openEach({
+      these,
+      opened,
+      refused,
+      left: bottles.filter((b) => !these.some((x) => x.id === b.id)).length,
+      open: (bottle) => {
+        setAttempted(bottle);
+        return write.run(() => writes.open(bottle.id, true), settledOpen);
+      },
+    });
+    setOpened(run.opened);
+    setRefused(run.refused);
+    // once for all of them, also when it stopped halfway: the page shows what really happened
+    if (run.opened.length > 0 || run.refused.length > 0)
+      void writes.refresh().catch(() => undefined);
+    if (run.stopped) return; // its failure is on the sheet, to be tried again
+    const base = { ...NOTHING_MORE, refused: run.refused.length };
+    if (run.opened.length === 0) return setProblem(tCellar("open.allGone"));
+    const target = ratingFor ?? (rated.ok ? ratingTarget(run.opened, detail.tastings) : null);
+    if (rated.ok && target) {
+      setRatingFor(target);
+      const saved = await tasting.run(() => writes.saveTasting(target, rated.tasting));
+      if (saved.status === "failed") {
+        // tried again on its own from the sheet; a sheet already closed says it instead
+        if (gone.current) onOpened(run.opened, { ...base, ratingLost: true });
+        return;
+      }
+      if (saved.status !== "done") return;
+      const ref = saved.result.updatedAt
+        ? { id: saved.result.id, updatedAt: saved.result.updatedAt }
+        : undefined;
+      return onOpened(
+        run.opened.map((o) => (o.bottleId === target && ref ? { ...o, rating: ref } : o)),
+        { ...base, rated: true },
+      );
     }
-    setOpened(done);
-    const first = done[0];
-    if (rated.ok && first) {
-      const saved = await tasting.run(() => writes.saveTasting(first.bottleId, rated.tasting));
-      if (saved.status !== "done") return; // the bottles are open: the rating is tried again on its own
-    }
-    onOpened(done, rated.ok);
+    onOpened(run.opened, { ...base, ratedBefore: rated.ok && target === null });
   };
 
   // One Sheet for both halves: a second one could not slide up while the first is still on its way down.
@@ -180,7 +215,7 @@ export function OpenSheet({
         <>
           <Button
             busy={busy || rating}
-            disabled={!selected}
+            disabled={!selected && !allOpen} // the rating's retry needs no bottle left to choose
             label={allOpen ? tCellar("open.saveRating") : t("submit")}
             onPress={() => void submit()}
           />
@@ -221,11 +256,12 @@ export function OpenSheet({
           </Text>
           <Stepper
             disabled={going || busy}
-            label={tCellar("open.count", { count })}
+            label={tCellar("open.howMany")}
             max={bottles.length}
             min={1}
             onChange={setCount}
-            value={count}
+            value={many}
+            valueText={tCellar("open.count", { count: many })}
           />
         </View>
       ) : null}

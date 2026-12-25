@@ -21,7 +21,8 @@ export function CountRow({
 }: {
   count: number;
   onLess: () => void;
-  onMore: () => void;
+  /** None when it cannot be "the same" (its size is not known): then there is no plus, never a wrong bottle. */
+  onMore?: (() => void) | undefined;
   /** One more is on its way: plus waits for its answer. */
   adding: boolean;
   /** A bottle is on its way back (Undo): nothing else leaves or comes until it is there. */
@@ -35,21 +36,24 @@ export function CountRow({
       <View accessibilityLabel={t("count", { count })} accessible style={styles.middle}>
         <RollingNumber text={String(count)} variant="title" weight="medium" />
       </View>
-      <Step
-        busy={adding}
-        disabled={disabled || adding}
-        hint={t("moreHint")}
-        icon="plus"
-        label={t("more")}
-        onPress={onMore}
-      />
+      {onMore ? (
+        <Step
+          busy={adding}
+          disabled={disabled || adding}
+          hint={t("moreHint")}
+          icon="plus"
+          label={t("more")}
+          onPress={onMore}
+        />
+      ) : null}
     </View>
   );
 }
 
 /**
  * A number between a minus and a plus, as the count's ("how many to open" in the open sheet): it stays within `min` and
- * `max`, and says the number, not the buttons, as its value.
+ * `max`. For VoiceOver it is one adjustable element, as iOS's own steppers are: swiping up or down changes it, and
+ * VoiceOver reads the new number at once (`valueText`); the two buttons are for the finger.
  */
 export function Stepper({
   value,
@@ -57,35 +61,43 @@ export function Stepper({
   max,
   onChange,
   label,
+  valueText,
   disabled = false,
 }: {
   value: number;
   min: number;
   max: number;
   onChange: (value: number) => void;
-  /** What the number is, read with it: "2 bottles to open". */
+  /** What it asks: "How many?". */
   label: string;
+  /** The number as it is read: "2 bottles to open". */
+  valueText: string;
   disabled?: boolean;
 }) {
   const styles = useStyles();
   const t = useTranslations("mobile.cellar.again");
+  const less = () => onChange(Math.max(min, Math.min(max, value) - 1));
+  const more = () => onChange(Math.min(max, value + 1));
   return (
-    <View style={styles.row}>
-      <Step
-        disabled={disabled || value <= min}
-        icon="minus"
-        label={t("fewer")}
-        onPress={() => onChange(Math.max(min, value - 1))}
-      />
-      <View accessibilityLabel={label} accessible style={styles.middle}>
+    <View
+      accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
+      accessibilityLabel={label}
+      accessibilityRole="adjustable"
+      accessibilityState={{ disabled }}
+      accessibilityValue={{ text: valueText }}
+      accessible
+      onAccessibilityAction={({ nativeEvent }) => {
+        if (disabled) return;
+        if (nativeEvent.actionName === "increment") more();
+        else if (nativeEvent.actionName === "decrement") less();
+      }}
+      style={styles.row}
+    >
+      <Step disabled={disabled || value <= min} icon="minus" label={t("fewer")} onPress={less} />
+      <View style={styles.middle}>
         <RollingNumber text={String(value)} variant="title" weight="medium" />
       </View>
-      <Step
-        disabled={disabled || value >= max}
-        icon="plus"
-        label={t("oneMore")}
-        onPress={() => onChange(Math.min(max, value + 1))}
-      />
+      <Step disabled={disabled || value >= max} icon="plus" label={t("oneMore")} onPress={more} />
     </View>
   );
 }

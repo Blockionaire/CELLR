@@ -54,7 +54,7 @@ import { ExtrasSheet } from "./extras-sheet";
 import { useAccessToken, useCellarContext, useUndos, useWrite, type CellarContext } from "./hooks";
 import { LabelsSection } from "./label-photos";
 import { MergeSheet, useMerging } from "./merge-sheet";
-import { OpenSheet, type Opened } from "./open-sheet";
+import { OpenSheet, type Opened, type OpenedSaid } from "./open-sheet";
 import { extrasLine } from "./origins";
 import { Facts, PhasePill, Stars, useErrorText } from "./parts";
 import { tintOf } from "../../ui/bottle";
@@ -76,7 +76,7 @@ import { PairsSection, TasteSection, WineProfile } from "./profile-section";
 import { PurchaseSheet } from "./purchase-sheet";
 import { RatingsSection } from "./ratings-section";
 import { SourcesSection } from "./sources-section";
-import { sameAgain, sameAgainSaid } from "./same-again";
+import { sameAgain, sameAgainSaid, type SameAgain } from "./same-again";
 import { heldTakeOut } from "./take-out";
 import { useTakeOut, useTakenText, type TakenOut } from "./take-out-sheet";
 import { TastingSheet } from "./tasting-sheet";
@@ -449,7 +449,11 @@ function Loaded({
   const putBack = async (...all: Opened[]) => {
     let back = true;
     for (const of of all) {
-      const { status } = await undos.run(of, () => writes.restore(of.bottleId, of.previous));
+      const { status } = await undos.run(of, async () => {
+        // the rating this open saved goes with it: only that one, as it was (never an older or a changed one)
+        if (of.rating) await writes.deleteTasting(of.bottleId, of.rating);
+        return writes.restore(of.bottleId, of.previous);
+      });
       if (status === "done") undos.over(of.bottleId);
       else if (status === "failed") undos.show(of.bottleId);
       back = back && status === "done";
@@ -463,10 +467,13 @@ function Loaded({
 
   /**
    * The plus by the count: one more bottle "the same again" (same-again.ts), said with what it kept and an Undo, which
-   * takes it out again as a mistake. A retry of a failed one is the same request (its key), so it is never added twice.
+   * takes it out again as a mistake. Its key is held with its request until it has an answer: a retry after a failure,
+   * also one that may have gone through, sends the very same request with the same key, so it is never added twice; a
+   * definite refusal lets both go. Without a known size (an older server) there is no plus: never a wrong size.
    */
   const more = useWrite<AddBottlesResult>();
-  const [moreKey, setMoreKey] = useState<string | null>(null);
+  const [moreHeld, setMoreHeld] = useState<{ key: string; again: SameAgain } | null>(null);
+  const again = sameAgain(detail.bottles, detail.currency, todayLocal());
   const undoMore = async (bottleId: string) => {
     try {
       await writes.takeOut(
@@ -480,36 +487,44 @@ function Loaded({
     }
   };
   const addSame = async () => {
-    const again = sameAgain(detail.bottles, detail.currency, todayLocal());
-    if (!again || puttingBack || more.state.status === "pending") return;
-    const key = more.state.status === "failed" && moreKey ? moreKey : randomUUID();
-    setMoreKey(key);
+    if (puttingBack || more.state.status === "pending") return;
+    const request = moreHeld ?? (again ? { key: randomUUID(), again } : null);
+    if (!request) return;
+    setMoreHeld(request);
+    const { key, again: same } = request;
     const outcome = await more.run(() =>
       addBottles(context.runtime.api, {
         wineId: wine.id,
         year: detail.year,
         quantity: 1,
-        locationId: again.locationId,
+        locationId: same.locationId,
         slot: null,
-        priceCents: again.priceCents,
-        purchasedAt: again.purchasedAt,
+        priceCents: same.priceCents,
+        purchasedAt: same.purchasedAt,
+        formatMl: same.formatMl,
         idempotencyKey: key,
       }),
     );
+    if (outcome.status === "failed" && !outcome.uncertain) setMoreHeld(null); // nothing was added
     if (outcome.status !== "done") return;
-    setMoreKey(null);
+    setMoreHeld(null);
     void writes.refresh().catch(() => undefined);
-    const told = sameAgainSaid(again, outcome.result);
-    const text = [
-      told.where === "place" && told.place
-        ? tAgain("addedIn", { place: told.place })
-        : tAgain("added"),
-      told.where === "full" && told.place ? tAgain("full", { place: told.place }) : null,
-      told.price ? tAgain("price") : null,
-      told.today ? tAgain("today") : null,
-    ]
-      .filter(Boolean)
-      .join(", ");
+    const told = sameAgainSaid(same, outcome.result);
+    const text = outcome.result.replayed
+      ? tAgain("already") // the first try went through: nothing more was added now
+      : [
+          told.where === "place" && told.place
+            ? tAgain("addedIn", { place: told.place })
+            : told.where === "none"
+              ? tAgain("addedUnplaced")
+              : tAgain("added"),
+          told.where === "full" && told.place ? tAgain("full", { place: told.place }) : null,
+          told.sizeCl === null ? null : tAgain("size", { cl: told.sizeCl }),
+          told.price ? tAgain("price") : null,
+          told.today ? tAgain("today") : null,
+        ]
+          .filter(Boolean)
+          .join(", ");
     const added = outcome.result.bottleIds[0];
     setSaid(
       success(
@@ -518,17 +533,26 @@ function Loaded({
       ),
     );
   };
-  const onOpened = (all: readonly Opened[], rated: boolean) => {
+  const onOpened = (all: readonly Opened[], said: OpenedSaid) => {
     setSheet(null);
     // "It was opened already" is more to read than a pill holds: the page's Notice, with its Undo.
     for (const result of all) undos.start(result, result.repeated);
     const fresh = all.filter((result) => !result.repeated);
     const last = all.at(-1);
-    if (fresh.length === 0 || !last) return;
+    const also = [
+      said.rated ? tCellar("open.rated") : null,
+      said.ratedBefore ? tCellar("open.ratedBefore") : null,
+      said.ratingLost ? tCellar("open.ratingLost") : null,
+      said.refused > 0 ? tCellar("open.refused", { count: said.refused }) : null,
+    ].filter(Boolean);
+    if (fresh.length === 0 || !last) {
+      if (also.length > 0) setSaid(noted(also.join(" ")));
+      return;
+    }
     const text = [
       fresh.length > 1 ? tCellar("open.many", { count: fresh.length }) : null,
       tOpen("done", { count: last.remaining }),
-      rated ? tCellar("open.rated") : null,
+      ...also,
     ]
       .filter(Boolean)
       .join(" ");
@@ -921,12 +945,12 @@ function Loaded({
                   count={facts.count}
                   disabled={puttingBack}
                   onLess={() => showSheet(true)}
-                  onMore={() => void addSame()}
+                  onMore={again || moreHeld ? () => void addSame() : undefined}
                 />
                 {more.state.status === "failed" ? (
                   <Notice
                     action={{ label: tCommon("retry"), onPress: () => void addSame(), busy: false }}
-                    message={tAgain("failed")}
+                    message={more.state.uncertain ? tAgain("maybe") : tAgain("failed")}
                     note={errorMessage(more.state.error)}
                     tone="danger"
                   />

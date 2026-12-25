@@ -981,10 +981,16 @@ export function createCellarService(
       return toTastingView(saved, userId);
     },
 
-    /** Take back what you said about a bottle. */
-    async deleteTasting(bottleId: string): Promise<{ deleted: boolean }> {
+    /**
+     * Take back what you said about a bottle. With `only`, just that answer as it was then (an Undo of the rating an
+     * open saved): one changed since, or given again, stays, and `deleted` is false.
+     */
+    async deleteTasting(
+      bottleId: string,
+      only?: { id: string; updatedAt: string },
+    ): Promise<{ deleted: boolean }> {
       await household();
-      return { deleted: await repo.deleteMyTasting(userId, bottleId) };
+      return { deleted: await repo.deleteMyTasting(userId, bottleId, only) };
     },
 
     /** Star or un-star a wine for the signed-in person only. */

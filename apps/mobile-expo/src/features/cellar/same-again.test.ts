@@ -14,6 +14,7 @@ const bottle = (over: Partial<BottleView>): BottleView => ({
   purchasedAt: "2026-11-02",
   addedAt: "2026-11-02T10:00:00Z",
   openedAt: null,
+  formatMl: 750,
   ...over,
 });
 
@@ -80,6 +81,24 @@ describe("one more bottle, the same again", () => {
   it("is nothing without a bottle to go by", () => {
     expect(sameAgain([], "EUR", TODAY)).toBeNull();
   });
+
+  it("is the same size as the bottle added last, and nothing when its size is not known", () => {
+    expect(sameAgain([bottle({ formatMl: 1500 })], "EUR", TODAY)?.formatMl).toBe(1500);
+    expect(
+      sameAgain(
+        [
+          bottle({ id: "a", formatMl: 1500, addedAt: "2026-12-01T00:00:00Z" }),
+          bottle({ id: "b", formatMl: 375, addedAt: "2026-12-20T00:00:00Z" }),
+        ],
+        "EUR",
+        TODAY,
+      )?.formatMl,
+    ).toBe(375);
+    // an older server that does not say the size: no plus, rather than an ordinary bottle for a magnum
+    const { formatMl, ...sizeless } = bottle({});
+    expect(formatMl).toBe(750);
+    expect(sameAgain([sizeless], "EUR", TODAY)).toBeNull();
+  });
 });
 
 describe("what is said once it is added", () => {
@@ -93,9 +112,17 @@ describe("what is said once it is added", () => {
     expect(sameAgainSaid(again, { placed: 1, unplaced: 0, placeLabel: "Fridge" })).toEqual({
       where: "place",
       place: "Fridge",
+      sizeCl: null,
       price: true,
       today: true,
     });
+  });
+
+  it("says the size when it is not an ordinary bottle", () => {
+    const magnum = sameAgain([bottle({ formatMl: 1500 })], "EUR", TODAY)!;
+    expect(sameAgainSaid(magnum, { placed: 1, unplaced: 0, placeLabel: "Fridge" }).sizeCl).toBe(
+      150,
+    );
   });
 
   it("says when its place was full, so it waits for a spot", () => {
@@ -105,7 +132,7 @@ describe("what is said once it is added", () => {
     });
   });
 
-  it("says nothing of a place when none was asked, nor of a price or day it did not get", () => {
+  it("says it has no place when the one before it had none, nor a price or day it did not get", () => {
     const plain = sameAgain(
       [bottle({ locationId: null, locationLabel: null, priceCents: null })],
       "EUR",
@@ -114,8 +141,23 @@ describe("what is said once it is added", () => {
     expect(sameAgainSaid(plain, { placed: 0, unplaced: 1, placeLabel: null })).toEqual({
       where: "none",
       place: null,
+      sizeCl: null,
       price: false,
       today: false,
     });
+  });
+
+  it("after a full place, the next one has no place either, and says so", () => {
+    // the one added into a full place came back unplaced: it is now the bottle added last
+    const next = sameAgain(
+      [
+        bottle({ id: "a", addedAt: "2026-12-01T00:00:00Z" }),
+        bottle({ id: "b", locationId: null, locationLabel: null, addedAt: `${TODAY}T08:00:00Z` }),
+      ],
+      "EUR",
+      TODAY,
+    )!;
+    expect(next.locationId).toBeNull();
+    expect(sameAgainSaid(next, { placed: 0, unplaced: 1, placeLabel: null }).where).toBe("none");
   });
 });
