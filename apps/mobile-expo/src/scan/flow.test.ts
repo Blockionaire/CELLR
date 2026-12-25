@@ -794,7 +794,7 @@ describe("saving one bottle exactly once (protocol T6)", () => {
     await ctx.flow.save();
     expect(ctx.home.bottles).toHaveLength(1);
     expect(ctx.home.bottles[0]!.wineId).toBe("wine-fictif"); // what was added the first time
-    // The answer describes the first add: that is what the screen shows (copy.ts, savedWine), not the last choice.
+    // The answer describes the first add: that is what the screen names (copy.ts, savedLines and replayText).
     expect(ctx.store.get()!.saved).toMatchObject({
       replayed: true,
       replayedDifferent: true,

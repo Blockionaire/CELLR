@@ -21,6 +21,7 @@ import {
   createBatchStore,
   placeChangeable,
   planItemsOf,
+  nearOf,
   quickLookOf,
   sameWineAs,
   savable,
@@ -1576,6 +1577,91 @@ describe("confirming a photo, and a place for every bottle (the owner's test, 24
     expect(ready(ctx.batch(), ctx.item(1))).toBe(true);
     await ctx.flow.save([rack()]);
     expect(ctx.adds()).toEqual([expect.objectContaining({ wineId: WINE.id, year: 2019 })]);
+  });
+
+  /** Two photos of a wine nobody has yet, the second spelled a little otherwise and read this surely. */
+  const twins = (confidence: "low" | "high") => {
+    const ctx = setup();
+    let n = 0;
+    ctx.handlers.scan = async () =>
+      ++n === 1
+        ? unknownWine()
+        : ({
+            ...unknownWine(),
+            facts: facts({
+              ...unknownWine().facts,
+              name: `${unknownWine().facts!.name}s`,
+              confidence: { producer: confidence, name: confidence, year: "high" },
+            }),
+          } as unknown as ScanResult);
+    let made = 0;
+    ctx.handlers.wine = async (body) => ({
+      ...WINE,
+      ...(body as object),
+      id: ++made === 1 ? "wine-new" : `wine-new-${made}`,
+    });
+    return ctx;
+  };
+
+  it("a new wine that nearly is one the household got after the photo was read: no one tap, the review shows it", async () => {
+    const ctx = twins("low");
+    await ctx.shoot(2);
+    expect(stateOf(ctx.batch(), ctx.item(2))).toBe("check");
+    expect(nearOf(ctx.batch(), ctx.item(2), [WINE])).toEqual([]); // nobody has it: one tap is right
+
+    await ctx.flow.save([rack()]); // the first is added, and its wine made
+    expect(ctx.item(1).saved).not.toBeNull();
+    // known at once, though the cellar was not read again
+    expect(nearOf(ctx.batch(), ctx.item(2), [WINE]).map((w) => w.id)).toEqual(["wine-new"]);
+
+    // in the review, theirs is chosen: then one tap is right again, and no second wine is made
+    ctx.flow.choose(key(2), { kind: "existing", wine: ctx.item(1).createdWine! });
+    expect(nearOf(ctx.batch(), ctx.item(2), [WINE])).toEqual([]);
+    ctx.flow.confirm(key(2), true);
+    await ctx.flow.save([rack()]);
+    expect(ctx.calls.filter((c) => c.path === "/wines")).toHaveLength(1);
+    expect(ctx.adds().map((a) => a.wineId)).toEqual(["wine-new", "wine-new"]);
+  });
+
+  it("adding them all: a photo read for sure stops for a look when its near twin was made just before it", async () => {
+    const ctx = twins("high");
+    await ctx.shoot(2);
+    expect([1, 2].map((i) => ready(ctx.batch(), ctx.item(i)))).toEqual([true, true]);
+    await ctx.flow.save([rack()]);
+    expect(ctx.adds()).toHaveLength(1);
+    expect(ctx.calls.filter((c) => c.path === "/wines")).toHaveLength(1);
+    expect(stateOf(ctx.batch(), ctx.item(2))).toBe("check");
+    // the person looks and says it is another wine: then it is
+    ctx.flow.confirm(key(2));
+    await ctx.flow.save([rack()]);
+    expect(ctx.calls.filter((c) => c.path === "/wines")).toHaveLength(2);
+    expect(ctx.adds()).toHaveLength(2);
+  });
+
+  it("several photos of exactly the same new wine are added in one go: the server keeps them one wine", async () => {
+    const ctx = setup();
+    ctx.handlers.scan = async () => unknownWine();
+    ctx.handlers.wine = async (body) => ({ ...WINE, ...(body as object), id: "wine-new" });
+    await ctx.shoot(3);
+    await ctx.flow.save([rack()]);
+    expect(ctx.adds().map((a) => a.wineId)).toEqual(["wine-new", "wine-new", "wine-new"]);
+  });
+
+  it("one that came into the cellar in another way counts too; the very same, or one offered already, does not", async () => {
+    const ctx = setup();
+    ctx.handlers.scan = async () => unknownWine();
+    await ctx.shoot(1);
+    const { producer, name, type } = ctx.item(1).fields;
+    const same = { ...WINE, id: "wine-same", producer, name, type: type! };
+    const theirs = { ...same, id: "wine-theirs", name: `${name}s` };
+    expect(nearOf(ctx.batch(), ctx.item(1), [WINE, same])).toEqual([]);
+    expect(nearOf(ctx.batch(), ctx.item(1), [WINE, theirs]).map((w) => w.id)).toEqual([theirs.id]);
+
+    const other = setup();
+    other.handlers.scan = async () =>
+      ({ ...unsure(), facts: facts({ region: "Elsewhere", countryCode: "IT" }) }) as never;
+    await other.shoot(1);
+    expect(nearOf(other.batch(), other.item(1), [WINE])).toEqual([]);
   });
 
   it("a label without a year: the card offers no vintage or a year, and Confirm waits for one", async () => {

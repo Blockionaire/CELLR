@@ -19,6 +19,7 @@ import {
   type WineSummary,
   type WineType,
 } from "@cellr/domain";
+import { mayBeStrong } from "./wine-text";
 
 /**
  * THE REVIEW OF A SCAN: what the label said, and how sure each part of it is, by the web's own rules
@@ -191,6 +192,16 @@ export const whyOf = (result: ScanResult, wineId: string): ResolveReason[] =>
     (RESOLVE_REASONS as readonly string[]).includes(r),
   );
 
+export interface NearWine {
+  wine: WineSummary;
+  /** What tells them apart; `own_identity` when nothing does. */
+  reasons: ResolveReason[];
+}
+
+/** The wines the review offers already: known when the photo was read. */
+export const offeredBy = (review: Review): WineSummary[] =>
+  review.match ? [review.match, ...review.offered] : review.offered;
+
 /**
  * The household's own wines this new wine nearly is, by the server's own rule for one certain answer (`MATCH.strong`):
  * a misreading put right, or a wine that came into the cellar after this photo was read (an earlier photo of the same
@@ -202,7 +213,7 @@ export function nearlyOwn(
   fields: DraftFields,
   own: readonly WineSummary[],
   shown: readonly WineSummary[],
-): { wine: WineSummary; reasons: ResolveReason[] }[] {
+): NearWine[] {
   const [producer, name] = [fields.producer.trim(), fields.name.trim()];
   if (producer.length < 2 || name.length < 2) return [];
   const known = new Set(shown.map((w) => w.id));
@@ -212,7 +223,7 @@ export function nearlyOwn(
       name,
       type: fields.type,
       countryCode: fields.countryCode.trim() || null,
-      region: fields.region.trim() || null,
+      region: null, // says nothing here: a name is there
       year: null,
       nonVintage: false,
       appellation: null,
@@ -221,7 +232,7 @@ export function nearlyOwn(
       volumeMl: null,
       confidence: { producer: "high", name: "high", year: "high" },
     },
-    own.filter((w) => !known.has(w.id)),
+    mayBeStrong({ producer, name }, own).filter((w) => !known.has(w.id)),
   );
   return candidates
     .filter((c) => c.score >= MATCH.strong)

@@ -70,9 +70,13 @@ export const cameraDenied = (result: StartResult): boolean =>
 export const savedWine = (saved: AddBottlesResult): string =>
   `${saved.wine.producer} · ${saved.wine.name} · ${formatVintage(saved.year)}`;
 
-/** Whether this answer repeats an add the first try had made: said, so nobody looks for a second bottle. */
+/**
+ * Whether this answer repeats an add the first try had made: said, so nobody looks for a second bottle. When something
+ * else was chosen since (another wine, say), it names the wine the bottles are of: the first try's.
+ */
 export function replayText(t: Translate, saved: AddBottlesResult): string | null {
-  if (saved.replayedDifferent) return t("mobile.add.saved.replayedDifferent");
+  if (saved.replayedDifferent)
+    return t("mobile.add.saved.replayedDifferent", { wine: savedWine(saved) });
   if (saved.replayed) return t("mobile.add.saved.replayed");
   return null;
 }

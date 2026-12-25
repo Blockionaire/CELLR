@@ -27,6 +27,15 @@ describe("one's own wines in the review", () => {
     expect(search).toContain("<Sheet onClose={onClose} open");
     expect(search).toContain("autoFocus={!start}");
   });
+
+  it("takes the place of a photo's one tap when its new wine nearly is one of theirs", () => {
+    expect(list).toContain("nearOf(batch, item, own).length");
+    expect(list).toContain("near={near}");
+    expect(list).toMatch(
+      /\{near > 0 \? \([\s\S]*?quick\.oneOfThese"\)\}\s+onPress=\{\(\) => onOpen\(null\)\}[\s\S]*?\) : wine \? \(/,
+    );
+    expect(list).toContain("made={made}"); // the review knows the same wines
+  });
 });
 
 describe("the live camera", () => {

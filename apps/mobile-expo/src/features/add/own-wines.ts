@@ -45,10 +45,14 @@ export function ownWinesOf(items: readonly CellarItem[]): {
 /**
  * The wines to choose from now. `own` is the cellar as the phone has it: it answers at once, also while the search is
  * on its way, has to wait or cannot be reached, and no wine in the cellar is missing because the search's short list
- * was full. With nothing typed: the first of them.
+ * was full. With nothing typed: the first of them. What an earlier search found is left out as soon as something else
+ * is typed: it answers another question.
  */
 export function ownWinesFirst(found: SearchState, own: readonly WineSummary[] = []): OwnWines {
-  const wines = found.results.filter((hit): hit is OwnWineHit => hit.kind === "wine");
+  const wines =
+    found.status === "ready"
+      ? found.results.filter((hit): hit is OwnWineHit => hit.kind === "wine")
+      : [];
   const known = new Set(wines.map((hit) => hit.wine.id));
   const here: OwnWineHit[] =
     found.status === "idle"

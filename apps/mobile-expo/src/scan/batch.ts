@@ -44,8 +44,11 @@ import {
   EMPTY_FIELDS,
   existingOrigins,
   fieldsProblem,
+  nearlyOwn,
   newWineOf,
+  offeredBy,
   reviewOf,
+  type NearWine,
 } from "./review";
 import type { WineChoice } from "./store";
 
@@ -287,14 +290,17 @@ function confident(item: BatchItem): boolean {
 
 /**
  * Nothing left to check: read with confidence, or confirmed by the person. A counted photo follows its first photo's
- * look only: its own reading is not shown, so it vouches for nothing (and "Count separately" needs its own look).
+ * look only: its own reading is not shown, so it vouches for nothing (and "Count separately" needs its own look). A new
+ * wine that nearly is one this batch made meanwhile needs a look too, also in the middle of adding them all.
  */
 function looked(batch: Batch, item: BatchItem): boolean {
+  const sure = (i: BatchItem) =>
+    i.confirmed || (confident(i) && nearOf(batch, i, NONE).length === 0);
   if (item.mergedInto) {
     const into = target(batch, item);
-    return into !== null && (into.confirmed || confident(into));
+    return into !== null && sure(into);
   }
-  return item.confirmed || confident(item);
+  return sure(item);
 }
 
 /** What is missing before a wine can be accepted: a field of the new wine the label did not give. */
@@ -400,6 +406,35 @@ export function quickLookOf(item: BatchItem): QuickLook {
       }
     : none(review.offered.length);
 }
+
+const NONE: readonly WineSummary[] = [];
+
+/** The wines this batch made, known at once: the cellar's own list says them only once it was read again. */
+export const madeIn = (batch: Batch): WineSummary[] =>
+  batch.items.flatMap((i) => (i.createdWine ? [i.createdWine] : []));
+
+/**
+ * The household's wines (`own`, and those this batch made) that the new wine on a photo's card nearly is, and that the
+ * server could not offer when it read the photo: they came after it. Not one of exactly that producer, name and kind:
+ * the server adds the bottle to it by itself. While there are any, the card has no one tap: it
+ * leads to the review, which shows them (`nearlyOwn`, the same rule there). Confirmed there as a new wine, it is one.
+ */
+export function nearOf(batch: Batch, item: BatchItem, own: readonly WineSummary[]): WineSummary[] {
+  if (!item.result || quickLookOf(item).wine?.choice.kind !== "new") return [];
+  const known = offeredBy(reviewOf(item.result));
+  // the whole cellar only once for these fields: the list asks again at every change of the batch
+  let theirs = nearTheirs.get(item.fields);
+  if (theirs?.own !== own) {
+    theirs = { own, near: own.length > 0 ? nearlyOwn(item.fields, own, known) : [] };
+    nearTheirs.set(item.fields, theirs);
+  }
+  const made = madeIn(batch);
+  const near = [...theirs.near, ...(made.length > 0 ? nearlyOwn(item.fields, made, known) : [])]
+    .filter(({ reasons }) => !reasons.includes("own_identity"))
+    .map(({ wine }) => wine);
+  return near.filter((wine, i) => near.findIndex((w) => w.id === wine.id) === i);
+}
+const nearTheirs = new WeakMap<DraftFields, { own: readonly WineSummary[]; near: NearWine[] }>();
 
 /**
  * A photo the main button adds now: it can be added (`savable`) and nothing is left to check (`looked`). A photo

@@ -78,6 +78,15 @@ describe("searching my wines from a scan", () => {
     }
   });
 
+  it("drops what the search before found as soon as something else is typed", () => {
+    const before = found([hit("c1", "catalog"), hit("w9", "household")]);
+    const state = ownWinesFirst({ ...before, status: "loading", input: "fictif blanc" }, [
+      own("w1", "Grand Vin"),
+      own("w2", "Blanc"),
+    ]);
+    expect(ids(state)).toEqual(["w2"]);
+  });
+
   it("never misses a wine of the cellar the search's short list left out, and shows none twice", () => {
     const state = ownWinesFirst(found([hit("c1", "catalog"), hit("w1", "owned")]), [
       own("w1"),

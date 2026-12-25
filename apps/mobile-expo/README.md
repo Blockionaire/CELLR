@@ -442,7 +442,9 @@ TypeScript next to them and in `src/scan/`. The words are the web's (`scan`, `ad
   offered says how many are in the cellar and why it is offered. **Already in your cellar? Search your wines** opens the
   web's `searchMine` as a sheet (`features/add/own-wine-search.tsx`): the producer is filled in, the household's own
   wines come first, straight from the cellar on the phone, so also while the search is slow or refused. A new wine
-  spelled almost as one in the cellar is pointed out under its fields (`nearlyOwn` in `scan/review.ts`).
+  spelled almost as one in the cellar is pointed out with its fields (`nearlyOwn` in `scan/review.ts`). In a batch, a
+  photo whose new wine nearly is one that came after it was read has no one-tap **Confirm** on its card: **Is it one of
+  these?** opens the review instead (`nearOf` in `scan/batch.ts`).
 - **Add more** on a wine's page (also when none are left) opens the same screen with `vintage`, the wine and its vintage
   filled in from the page that was just read (`features/add/start.ts`), never the count, price or date of the bottles
   already there. **Done** goes back to the wine's page. When the phone no longer holds that wine (the household changed

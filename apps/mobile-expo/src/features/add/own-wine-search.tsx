@@ -1,5 +1,5 @@
 import type { WineSummary } from "@cellr/domain";
-import { useEffect } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { View } from "react-native";
 import { Button } from "../../ui/button";
 import { Sheet } from "../../ui/sheet";
@@ -45,7 +45,14 @@ export function OwnWineSearch({
     if (start) search.setInput(start);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only where it opens: after that the person types
   }, [search]);
-  const found = ownWinesFirst(state, own.wines);
+  const found = useMemo(() => ownWinesFirst(state, own.wines), [state, own.wines]);
+  // one answer: a second tap, before the sheet is gone, chooses (and says) nothing again
+  const answered = useRef(false);
+  const answer = (give: () => void) => {
+    if (answered.current) return;
+    answered.current = true;
+    give();
+  };
   return (
     <Sheet onClose={onClose} open subtitle={t("scan.searchBody")} title={t("scan.searchTitle")}>
       <TextField
@@ -67,7 +74,7 @@ export function OwnWineSearch({
         ) : null}
         <SearchResults
           bottles={own.bottles}
-          onPick={(hit) => onPick(hit.wine)}
+          onPick={(hit) => answer(() => onPick(hit.wine))}
           results={found.results}
           t={t}
         />
@@ -76,7 +83,7 @@ export function OwnWineSearch({
         icon="plus"
         kind="secondary"
         label={t("scan.noneOfThese")}
-        onPress={() => onNew(found.input)}
+        onPress={() => answer(() => onNew(found.input))}
       />
       <Button kind="quiet" label={t("scan.review.closeSearch")} onPress={onClose} />
     </Sheet>

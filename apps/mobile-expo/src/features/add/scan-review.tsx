@@ -6,7 +6,7 @@ import {
   type WineSummary,
 } from "@cellr/domain";
 import type { ReactNode } from "react";
-import { useMemo, useState } from "react";
+import { useDeferredValue, useMemo, useState } from "react";
 import { View } from "react-native";
 import { useLocale } from "use-intl";
 import type { ScanFlow } from "../../scan/flow";
@@ -17,6 +17,7 @@ import {
   groupedSources,
   nearlyOwn,
   newWineOrigins,
+  offeredBy,
   reviewOf,
   vintageSource,
   whyOf,
@@ -57,6 +58,8 @@ export type ReviewDraft = Pick<ScanDraft, "choice" | "fields" | "editingNew" | "
 /** The changes the review passes on. */
 export type ReviewActions = Pick<ScanFlow, "choose" | "editNew" | "setYear">;
 
+const NONE: readonly WineSummary[] = [];
+
 /* The three blocks (what was found, the wine, what is still asked) rise one after another, as on the web. */
 export function ScanReview({
   draft,
@@ -67,6 +70,7 @@ export function ScanReview({
   footer,
   focus = null,
   wineLockedNote = null,
+  made = NONE,
 }: {
   draft: ReviewDraft;
   result: ScanResult;
@@ -82,11 +86,18 @@ export function ScanReview({
    * already, on an add that did not go through): said in this note.
    */
   wineLockedNote?: string | null;
+  /** Wines this batch made: the household's too, also before the cellar was read again. */
+  made?: readonly WineSummary[];
 }) {
   const styles = useStyles();
   const locale = useLocale();
   const review = useMemo(() => reviewOf(result), [result]);
   const own = useOwnCellar(scope);
+  /** Theirs, those this batch just made included. */
+  const known = useMemo(() => {
+    const ids = new Set(own.wines.map((w) => w.id));
+    return [...own.wines, ...made.filter((w) => !ids.has(w.id))];
+  }, [made, own.wines]);
   const [searching, setSearching] = useState(false);
   // The vintage as typed: a year that is not one yet keeps the save off (the flow holds only a real year or NV).
   const [yearText, setYearText] = useState(() => (draft.year === null ? "" : String(draft.year)));
@@ -111,17 +122,37 @@ export function ScanReview({
       .filter(Boolean)
       .join("\n");
   };
+  // compared with the whole cellar: after the key is drawn, never before it
+  const typed = useDeferredValue(draft.fields);
   const near = useMemo(
-    () =>
-      draft.editingNew && !wineLocked
-        ? nearlyOwn(
-            draft.fields,
-            own.wines,
-            review.match ? [review.match, ...review.offered] : review.offered,
-          )
-        : [],
-    [draft.editingNew, draft.fields, own.wines, review, wineLocked],
+    () => (draft.editingNew && !wineLocked ? nearlyOwn(typed, known, offeredBy(review)) : []),
+    [draft.editingNew, known, review, typed, wineLocked],
   );
+  // there as it opens (a photo's card led here for it): the first thing to answer. Otherwise it comes and goes with
+  // what is typed, and stands under the fields, so that they do not move under the finger.
+  const [nearFirst] = useState(near.length > 0);
+  const nearly =
+    near.length > 0 ? (
+      <View style={styles.list}>
+        <View style={styles.near}>
+          <Text accessibilityLiveRegion="polite" variant="title">
+            {t("scan.chooseTitle")}
+          </Text>
+          <Text tone="ink2" variant="small">
+            {t("scan.chooseBody")}
+          </Text>
+        </View>
+        {near.map(({ wine, reasons }) => (
+          <WineOption
+            detail={detailOf(wine, reasons)}
+            key={wine.id}
+            onPress={() => flow.choose({ kind: "existing", wine })}
+            selected={false}
+            title={wineLine(wine)}
+          />
+        ))}
+      </View>
+    ) : null;
 
   return (
     <View style={styles.review}>
@@ -174,6 +205,7 @@ export function ScanReview({
 
           {draft.editingNew ? (
             <View style={styles.list}>
+              {nearFirst ? nearly : null}
               {review.status !== "new" && review.status !== "unread" ? (
                 <Text variant="title">{t("scan.newTitle")}</Text>
               ) : null}
@@ -193,28 +225,7 @@ export function ScanReview({
                 t={t}
               />
               <FieldsProblem draft={draft} t={t} />
-              {near.length > 0 ? (
-                // under the fields, not above them: it comes and goes with what is typed there
-                <View style={styles.list}>
-                  <View style={styles.near}>
-                    <Text accessibilityLiveRegion="polite" variant="title">
-                      {t("scan.chooseTitle")}
-                    </Text>
-                    <Text tone="ink2" variant="small">
-                      {t("scan.chooseBody")}
-                    </Text>
-                  </View>
-                  {near.map(({ wine, reasons }) => (
-                    <WineOption
-                      detail={detailOf(wine, reasons)}
-                      key={wine.id}
-                      onPress={() => flow.choose({ kind: "existing", wine })}
-                      selected={false}
-                      title={wineLine(wine)}
-                    />
-                  ))}
-                </View>
-              ) : null}
+              {nearFirst ? null : nearly}
             </View>
           ) : null}
 
@@ -259,7 +270,7 @@ export function ScanReview({
             setSearching(false);
             say(`${t("wineSearch.chosen")}: ${wineLine(wine)}`);
           }}
-          own={own}
+          own={{ ...own, wines: known }}
           scope={scope}
           start={searchStart(draft.fields)}
           t={t}

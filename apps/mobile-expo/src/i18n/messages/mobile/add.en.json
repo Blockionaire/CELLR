@@ -33,7 +33,7 @@
   "saveRetryNote": "It may have been saved already. Trying again cannot add a second bottle: it is sent with the same key.",
   "saved": {
     "replayed": "The first try had gone through: trying again added nothing a second time.",
-    "replayedDifferent": "These bottles had already been added, as shown here. Nothing was added or changed now."
+    "replayedDifferent": "The first try had already added these bottles, as {wine}. What you changed after it was not added."
   },
   "where": {
     "loading": "Loading your places…",
