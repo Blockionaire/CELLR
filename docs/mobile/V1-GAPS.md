@@ -110,6 +110,18 @@ the app. JavaScript cannot close this. An own build could, with a small patch of
 while `session.isRunning` is false, and report the capture session's interruption and its end, so that the viewfinder
 starts a new view. Not patched: Expo Go would not have it, and the device test first shows how iOS takes it.
 
+**The 3D cellar** is the website's 3D view of a place made without the Rack Builder (`apps/web/src/features/cellar/three`):
+each kind of furniture in its own look, the bottle taken out wearing its real label, and an empty place standing as its
+own empty furniture that says so, with "Place a bottle" (`app/features/places/rack3d`). That is every place the app
+makes and, while the Rack Builder is behind its server flag, every place there is.
+
+Later, once the Rack Builder is live: a place built from a template (`storage3d/families.ts` and `parts.ts` on the
+web, shown when `CELLR_SMART_CELLAR_3D` is on) looks the same in the app. The template's furniture moves to
+`@cellr/domain` so the website and the app draw it from one source, the website unchanged; the app reads a place's
+template from the smart-cellar requests when they are open; and its renderer learns what templates have that plain
+places lack: rods, angled boards, and bottles lying sideways on wall pegs. Until then such a place shows in the app as
+its kind, rows and columns.
+
 **Migrations 0085, 0086 and 0087** (deleting an account completely, reports and blocking, one payment per question to the
 AI) are applied on staging and production since 2026-12-24.
 
