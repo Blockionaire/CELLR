@@ -80,5 +80,15 @@
   },
   "sources": {
     "failed": "De bronnen konden nu niet gecontroleerd worden, dus er wordt er geen genoemd."
+  },
+  "ripeness": {
+    "label": "Rijping en favorieten",
+    "all": "Alles",
+    "unknown": "Geen schatting",
+    "favorites": "Favorieten"
+  },
+  "shown": {
+    "cellar": "Waarde van je kelder",
+    "selection": "Waarde van deze selectie"
   }
 }

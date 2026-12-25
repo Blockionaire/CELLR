@@ -386,7 +386,9 @@ function Value({ stats, money, t }: { stats: StatsView; money: MoneyWords; t: Tr
   return (
     <Section title={t("insightsPage.valueTitle")} variant="card">
       <View
-        accessibilityLabel={[money.worth, money.gain, money.note].filter(Boolean).join(", ")}
+        accessibilityLabel={[money.worth, money.gain, money.note, ...money.leftOut]
+          .filter(Boolean)
+          .join(", ")}
         accessible
         style={styles.worthBlock}
       >
@@ -403,6 +405,11 @@ function Value({ stats, money, t }: { stats: StatsView; money: MoneyWords; t: Tr
         <Text tone={money.tone} variant="small">
           {money.note}
         </Text>
+        {money.leftOut.length > 0 ? (
+          <Text tone="ink3" variant="caption">
+            {money.leftOut.join(" ")}
+          </Text>
+        ) : null}
       </View>
       {values.length > 1 ? (
         <Part title={t("insightsPage.valueOverTime")}>

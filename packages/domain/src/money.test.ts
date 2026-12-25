@@ -82,6 +82,8 @@ describe("the cellar in numbers, with prices in more than one currency", () => {
       valuedCount: 2,
       gainCents: 1000,
       comparedCount: 1,
+      // the bottle of v2, whose value nobody knows
+      leftOut: { unknown: 1, otherCurrency: 0 },
     });
     expect(before.money.uncounted).toBeUndefined();
   });
@@ -111,6 +113,8 @@ describe("the cellar in numbers, with prices in more than one currency", () => {
       gainCents: 1000,
       comparedCount: 1,
       uncounted: [{ currency: "SEK", count: 2 }],
+      // every bottle has a value; what is left out here is prices
+      leftOut: { unknown: 0, otherCurrency: 0 },
     });
   });
 
@@ -121,7 +125,12 @@ describe("the cellar in numbers, with prices in more than one currency", () => {
         values: [{ vintageId: "v1", valueCents: 99000, currency: "SEK" }],
       }),
     );
-    expect(s.money).toMatchObject({ worthCents: null, valuedCount: 0, gainCents: null });
+    expect(s.money).toMatchObject({
+      worthCents: null,
+      valuedCount: 0,
+      gainCents: null,
+      leftOut: { unknown: 0, otherCurrency: 1 },
+    });
   });
 });
 

@@ -1,14 +1,18 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it, vi, type Mock } from "vitest";
 import { QueryClient } from "@tanstack/react-query";
 import { cellarKey, meKey } from "../api/keys";
 import { ENVIRONMENTS } from "../config/env";
+import { entrances } from "../features/home/tonight-motion";
+import { lastTaken } from "../features/places/rack3d/last-taken";
 import { deferred, fakeStorage, fakeWipeParts, jsonResponse, settle, tokens } from "../test/fakes";
 import { createSessionManager } from "./session";
 import { wipeKeychainOnFreshInstall } from "./install-marker";
 import { createServerSignOut, signOut, type EndServerSession } from "./sign-out";
 import { createTokenStore } from "./token-store";
 import { RenewalError, SignedOutError, type TokenSet } from "./tokens";
-import { wipeCleaners } from "../wipe";
+import { wipeCleaners, type WipeParts } from "../wipe";
 
 const KEY = "cellr.session.local";
 const NOW = 5_000;
@@ -31,7 +35,10 @@ function server(...statuses: number[]) {
  * The app as it is wired in runtime.ts: Keychain, session and query cache, with the cleaners runtime.ts uses
  * (wipe.ts), plus one probe standing in for any cleaner added later.
  */
-function app(refresh = vi.fn<(...args: [string]) => Promise<TokenSet>>(async () => tokens(2))) {
+function app(
+  refresh = vi.fn<(...args: [string]) => Promise<TokenSet>>(async () => tokens(2)),
+  own: Partial<WipeParts> = {},
+) {
   const storage = fakeStorage();
   const store = createTokenStore({
     storage,
@@ -48,7 +55,7 @@ function app(refresh = vi.fn<(...args: [string]) => Promise<TokenSet>>(async () 
     store,
     refresh,
     now: () => NOW,
-    cleaners: [...wipeCleaners(fakeWipeParts(queryClient).parts), probeCleaner],
+    cleaners: [...wipeCleaners({ ...fakeWipeParts(queryClient).parts, ...own }), probeCleaner],
   });
   return { storage, session, queryClient, probeCleaner, refresh };
 }
@@ -104,6 +111,24 @@ describe("sign-out", () => {
     expect(cached(queryClient)).not.toContain("Château Fictif");
     // every other cleaner
     expect(probeCleaner).toHaveBeenCalledTimes(1);
+  });
+
+  it("forgets which bottles were looked at: Home's entrances and the ring in 3D, for the next person of the household", async () => {
+    // the app's own two memories, not doubles
+    const { session } = app(undefined, { entrances, lastTaken });
+    await session.adopt(tokens(1));
+    entrances.arrive("wine-1", { turned: false, reduced: false });
+    lastTaken.set("rack-1", "bottle-1");
+
+    await signOut({ session, endServerSession: ended });
+
+    expect(entrances.seen("wine-1")).toBe(false);
+    expect(lastTaken.size).toBe(0);
+    // runtime.ts hands the wipe these two, and the screens keep none of their own
+    const source = (...path: string[]) => readFileSync(join(__dirname, "..", ...path), "utf8");
+    expect(source("runtime.ts")).toMatch(/wipeCleaners\(\{[^}]*\bentrances,\s+lastTaken,/);
+    expect(source("features", "home", "tonight.tsx")).not.toContain("new Entrances");
+    expect(source("features", "places", "rack3d", "rack-3d-view.tsx")).not.toContain("new Map");
   });
 
   it("never sends the bearer without its person: a token the session cannot name is not sent, the device is still wiped", async () => {

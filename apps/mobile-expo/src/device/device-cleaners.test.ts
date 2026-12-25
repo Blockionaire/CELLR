@@ -12,6 +12,7 @@ const present = new Set([
   "file:///cache/p.jpg",
   "cache/ImagePicker",
   "cache/ImagePicker/nested",
+  "cache/Camera",
   "cache/DataExport",
   "cache",
 ]);
@@ -43,6 +44,7 @@ vi.mock("expo-file-system", () => {
         ];
       if (this.uri === "cache/ImagePicker/nested")
         return [new MockFile("cache/ImagePicker/nested/deeper.png")];
+      if (this.uri === "cache/Camera") return [new MockFile("cache/Camera/shot.jpg")];
       if (this.uri === "cache/DataExport") return [new MockFile("cache/DataExport/mine.json")];
       if (this.uri !== "cache") return [];
       return [
@@ -70,6 +72,7 @@ describe("the device's cleaners", () => {
     expect(deleted).toEqual([
       "file:///cache/p.jpg",
       "cache/ImagePicker",
+      "cache/Camera",
       "cache/DataExport",
       "cache/2F1A-original.jpeg",
     ]);
@@ -80,6 +83,7 @@ describe("the device's cleaners", () => {
     expect(photoFileSystem.listPhotoFiles()).toEqual([
       "cache/ImagePicker/left.jpg",
       "cache/ImagePicker/nested/deeper.png",
+      "cache/Camera/shot.jpg",
       "cache/DataExport/mine.json",
       "cache/2F1A-original.jpeg",
     ]);
