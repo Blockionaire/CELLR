@@ -17,6 +17,7 @@ import {
 } from "@cellr/domain";
 import { chunks, mapLimit } from "./catalogue-groups";
 import type { ImportOnce, OncePlan } from "./import-once";
+import { catalogueVintages } from "./import-years";
 import type { ActiveHousehold, CellarRepository, NewBottle } from "./types";
 
 const BOTTLE_CHUNK = 500;
@@ -78,33 +79,44 @@ export async function findCatalogue(
     ),
   );
 
-  const wineIds = idsOf(
-    plan.wines.map((w) => w.key),
-    await repo.findOrCreateWines(
-      hid,
-      plan.wines.map((w) => ({
-        producerId: producerIds.get(producerKey(w.producer, w.countryCode))!,
-        input: {
-          producer: w.producer,
-          name: w.name,
-          type: w.type,
-          ...(w.countryCode ? { countryCode: w.countryCode } : {}),
-          ...(w.region ? { region: w.region } : {}),
-          appellation: w.appellation,
-        },
-      })),
-    ),
-  );
+  const wines = plan.wines.map((w) => ({
+    key: w.key,
+    producerId: producerIds.get(producerKey(w.producer, w.countryCode))!,
+    input: {
+      producer: w.producer,
+      name: w.name,
+      type: w.type,
+      ...(w.countryCode ? { countryCode: w.countryCode } : {}),
+      ...(w.region ? { region: w.region } : {}),
+      appellation: w.appellation,
+    },
+  }));
+  const found = await repo.findOrCreateWines(hid, wines);
+  const wineIds = new Map(wines.map((w, i) => [w.key, found[i]!.id]));
+  const catalogue = new Set(found.flatMap((w) => (w.catalog ? [w.id] : [])));
 
   const wanted = new Map<string, { wineKey: string; year: number | null }>();
   for (const b of plan.bottles) wanted.set(vintageKey(b.wineKey, b.year), b);
   for (const t of plan.tastings) wanted.set(vintageKey(t.wineKey, t.year), t);
-  const vintageIds = idsOf(
-    wanted.keys(),
-    await repo.findOrCreateVintages(
-      [...wanted.values()].map((v) => ({ wineId: wineIds.get(v.wineKey)!, year: v.year })),
-    ),
+  const vintages = [...wanted].map(([key, v]) => ({
+    ...{ key, wineKey: v.wineKey, year: v.year, wineId: wineIds.get(v.wineKey)! },
+  }));
+
+  // Wines of the shared catalogue: only the server adds a year to them. Where that fails, the wine is their own.
+  const shared = await catalogueVintages(
+    repo,
+    vintages.filter((v) => catalogue.has(v.wineId)),
   );
+  const vintageIds = new Map([...shared.ids].map(([v, id]) => [v.key, id]));
+  const theirs = wines.filter((w) => shared.own.has(wineIds.get(w.key)!));
+  const made = theirs.length ? await repo.findOrCreateWines(hid, theirs, true) : [];
+  for (const [i, w] of theirs.entries()) wineIds.set(w.key, made[i]!.id);
+
+  const rest = vintages
+    .map((v) => ({ ...v, wineId: wineIds.get(v.wineKey)! }))
+    .filter((v) => !catalogue.has(v.wineId));
+  const restIds = await repo.findOrCreateVintages(rest);
+  for (const [i, v] of rest.entries()) vintageIds.set(v.key, restIds[i]!);
   return { wineIds, vintageIds };
 }
 

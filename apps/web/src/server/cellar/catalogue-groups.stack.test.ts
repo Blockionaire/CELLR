@@ -8,11 +8,15 @@ import {
   type ImportPlan,
 } from "@cellr/domain";
 import { createClient } from "@supabase/supabase-js";
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Database } from "@/server/db/database.types";
+import { serverCalls } from "@/server/privileged/server-calls";
 import { findCatalogue } from "./import-run";
 import { createCellarRepository } from "./repository";
-import type { CellarRepository } from "./types";
+import { createImportOnce } from "./import-once";
+import { NEW_YEARS } from "./import-years";
+import { createCellarService } from "./service";
+import type { CellarRepository, FoundWine } from "./types";
 
 /**
  * Looking up and making in groups against the real Supabase stack, next to doing it one by one: through PostgREST, as
@@ -43,7 +47,12 @@ describe.skipIf(process.env.REAL_STACK !== "1")("in groups, on the real stack", 
     const read = (name: string) => new RegExp(`^${name}="?(.*?)"?$`, "m").exec(status)?.[1] ?? "";
     [api, anon, service] = [read("API_URL"), read("ANON_KEY"), read("SERVICE_ROLE_KEY")];
     expect(Boolean(api && anon && service)).toBe(true);
+    // The server's own steps, as the app has them.
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", api);
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", anon);
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", service);
   });
+  afterAll(() => vi.unstubAllEnvs());
 
   const connect = (key: string, through?: Person["through"], token?: string) =>
     createClient<Database>(api, key, {
@@ -67,7 +76,8 @@ describe.skipIf(process.env.REAL_STACK !== "1")("in groups, on the real stack", 
     if (!made.data.user || !data.session) throw new Error("no throwaway person");
     const through = { fetch, count: 0 };
     const db = connect(anon, through, data.session.access_token);
-    return { id: made.data.user.id, db, repo: createCellarRepository(db), through };
+    const { id } = made.data.user;
+    return { id, db, repo: createCellarRepository(db, serverCalls(id)), through };
   }
   const household = async (p: Person) =>
     must(await p.db.rpc("create_household", { p_name: "Invented" })) as string;
@@ -80,11 +90,13 @@ describe.skipIf(process.env.REAL_STACK !== "1")("in groups, on the real stack", 
       for (const w of wanted) ids.push(await repo.findOrCreateProducer(hid, w.name, w.countryCode));
       return ids;
     },
-    async findOrCreateWines(hid, wanted) {
-      const ids: string[] = [];
-      for (const w of wanted)
-        ids.push((await repo.findOrCreateWine(hid, w.producerId, w.input)).id);
-      return ids;
+    async findOrCreateWines(hid, wanted, own) {
+      const found: FoundWine[] = [];
+      for (const w of wanted) {
+        const { id, catalog } = await repo.findOrCreateWine(hid, w.producerId, w.input, own);
+        found.push({ id, catalog: catalog === true });
+      }
+      return found;
     },
     async findOrCreateVintages(wanted) {
       const ids: string[] = [];
@@ -109,15 +121,44 @@ describe.skipIf(process.env.REAL_STACK !== "1")("in groups, on the real stack", 
     );
   /** A plan of these wines: [producer, name, colour, country, year]. */
   type Line = [string, string, string, string, number | null];
-  const planOfLines = (lines: Line[]) =>
-    planOf(
-      JSON.stringify({
-        ...{ app: "wijnkelder", versie: 1, historie: [], notities: [], wenslijst: [] },
-        flessen: lines.map(([producent, naam, kleur, land, jaargang], i) => ({
-          ...{ id: `w${i}`, producent, naam, kleur, land, jaargang, aantal: 1, regio: "Nowhere" },
-        })),
-      }),
+  const fileOf = (lines: Line[]) =>
+    JSON.stringify({
+      ...{ app: "wijnkelder", versie: 1, historie: [], notities: [], wenslijst: [] },
+      flessen: lines.map(([producent, naam, kleur, land, jaargang], i) => ({
+        ...{ id: `w${i}`, producent, naam, kleur, land, jaargang, aantal: 1, regio: "Nowhere" },
+      })),
+    });
+  const planOfLines = (lines: Line[]) => planOf(fileOf(lines));
+
+  /** What the shared catalogue has: put there with the service role, as its import does. */
+  const shared = { status: "canonical", origin: "user_entered" } as const;
+  const sharedProducer = async (name: string, country_code: string) =>
+    must(
+      await connect(service)
+        .from("producers")
+        .insert({ ...shared, name, country_code } as never)
+        .select("id")
+        .single(),
+    ).id;
+  async function sharedWines(producer_id: string, names: string[], years: number[] = []) {
+    const db = connect(service);
+    const rows = names.map((name) => ({ ...shared, producer_id, name, wine_type: "red" }));
+    const made = must(
+      await db
+        .from("wines")
+        .insert(rows as never)
+        .select("id, name"),
     );
+    const ids = names.map((name) => made.find((w) => w.name === name)!.id);
+    const listed = ids.flatMap((wine_id) => years.map((year) => ({ wine_id, year })));
+    if (listed.length) must(await db.from("wine_vintages").insert(listed).select("id"));
+    return ids;
+  }
+  /** The years the catalogue lists of a wine, as anyone may read them. */
+  const yearsOf = async (p: Person, wine: string) =>
+    must(await p.db.from("wine_vintages").select("year").eq("wine_id", wine))
+      .map((v) => v.year ?? 0)
+      .sort();
 
   /** All a household has of its own, by what it says and not by its ids. */
   async function has(p: Person, hid: string) {
@@ -213,31 +254,10 @@ describe.skipIf(process.env.REAL_STACK !== "1")("in groups, on the real stack", 
 
   it("so do names that are hard to look up", { timeout: 5 * MINUTES }, async () => {
     // The shared catalogue has one producer in France, with one wine of 2015, and one producer in two countries.
-    const db = connect(service);
-    const shared = { status: "canonical", origin: "user_entered" } as const;
-    const producer = async (name: string, country_code: string) =>
-      must(
-        await db
-          .from("producers")
-          .insert({ ...shared, name, country_code } as never)
-          .select("id")
-          .single(),
-      ).id;
-    const known = await producer(`Château Connu ${tag}`, "FR");
-    await producer(`Two Countries ${tag}`, "FR");
-    await producer(`Two Countries ${tag}`, "ES");
-    const wine = must(
-      await db
-        .from("wines")
-        .insert({
-          ...{ ...shared, producer_id: known, name: "Grand Vin" },
-          ...{ wine_type: "red", country_code: "FR" },
-        } as never)
-        .select("id")
-        .single(),
-    );
-    must(await db.from("wine_vintages").insert({ wine_id: wine.id, year: 2015 }).select("id"));
-
+    const known = await sharedProducer(`Château Connu ${tag}`, "FR");
+    await sharedProducer(`Two Countries ${tag}`, "FR");
+    await sharedProducer(`Two Countries ${tag}`, "ES");
+    const [wine] = await sharedWines(known, ["Grand Vin"], [2015]);
     const lines: Line[] = [
       [`Chateau  connu ${tag}`, "GRAND VIN", "rood", "Frankrijk", 2015], // the catalogue's, spelled otherwise
       [`Château Connu ${tag}`, "Grand vin", "wit", "Frankrijk", 2015], // another colour: their own
@@ -276,7 +296,7 @@ describe.skipIf(process.env.REAL_STACK !== "1")("in groups, on the real stack", 
       ]),
     ];
     const { groups, now } = await bothWays(planOfLines(lines));
-    expect([...groups.ids.wineIds.values()]).toContain(wine.id); // the catalogue's own was found
+    expect([...groups.ids.wineIds.values()]).toContain(wine); // the catalogue's own was found
     say(`${lines.length} hard names, in groups`, groups);
 
     // The planner makes one of doubles before they get here; the same list with doubles in it gives them one id.
@@ -292,8 +312,8 @@ describe.skipIf(process.env.REAL_STACK !== "1")("in groups, on the real stack", 
       { producerId: twice[0]!, input },
       { producerId: twice[0]!, input: { ...input, name: "ete" } },
     ]);
-    expect(new Set(wines).size).toBe(1);
-    const vintage = { wineId: wines[0]!, year: null };
+    expect(wines[1]).toEqual(wines[0]);
+    const vintage = { wineId: wines[0]!.id, year: null };
     expect(new Set(await now.repo.findOrCreateVintages([vintage, vintage])).size).toBe(1);
   });
 
@@ -369,30 +389,136 @@ describe.skipIf(process.env.REAL_STACK !== "1")("in groups, on the real stack", 
     expect(await has(one, hid)).toEqual({ producers: [], wines: [] });
   });
 
-  // Not a wish but how it is, one by one as well: only the server may add a year to a wine of the shared catalogue
-  // (`catalogVintage`), and an import does not ask it to. Written down in docs/mobile/V1-GAPS.md.
-  it("a year that a catalogue wine does not have yet is refused, either way", async () => {
-    const db = connect(service);
-    const shared = { status: "canonical", origin: "user_entered" } as const;
-    const { id: producer_id } = must(
-      await db
-        .from("producers")
-        .insert({ ...shared, name: `Listed ${tag}`, country_code: "FR" } as never)
-        .select("id")
-        .single(),
+  it("a year the catalogue does not list: the whole cellar comes in, and only once it is confirmed", async () => {
+    const maker = `Listed ${tag}`;
+    const [known, odd] = await sharedWines(
+      await sharedProducer(maker, "FR"),
+      ["Known", "Odd"],
+      [2015],
     );
-    must(
-      await db
-        .from("wines")
-        .insert({ ...shared, producer_id, name: "Listed", wine_type: "red" } as never)
-        .select("id"),
-    );
+    const far = new Date().getFullYear() + 5;
+    const file = fileOf([
+      [maker, "Known", "rood", "Frankrijk", 2015],
+      [maker, "Known", "rood", "Frankrijk", 1999],
+      [maker, "Known", "rood", "Frankrijk", null],
+      [maker, "Odd", "rood", "Frankrijk", 2015],
+      [maker, "Odd", "rood", "Frankrijk", far], // no year the catalogue takes
+      ["Their Own", "Wine", "rood", "", 1999],
+    ]);
+    const parsed = parseWijnkelderBackup(file);
+    if (!parsed.ok) throw new Error(parsed.error);
     const one = await person();
     const hid = await household(one);
-    const plan = planOfLines([[`Listed ${tag}`, "Listed", "rood", "Frankrijk", 1999]]);
-    for (const repo of [oneByOne(one.repo), one.repo])
-      await expect(findCatalogue(repo, hid, plan)).rejects.toMatchObject({ code: "FORBIDDEN" });
+    const app = createCellarService(one.repo, {
+      userId: one.id,
+      importOnce: createImportOnce(one.db),
+    });
+    const request = { backup: parsed.backup, language: "en" as const };
+
+    expect((await app.importWijnkelder({ ...request, dryRun: true })).committed).toBe(false);
+    expect(await yearsOf(one, known!)).toEqual([2015]);
+    expect(await has(one, hid)).toEqual({ producers: [], wines: [] });
+
+    const done = await app.importWijnkelder({ ...request, dryRun: false });
+    expect(done.written).toMatchObject({ bottles: 6 });
+    expect(await yearsOf(one, known!)).toEqual([0, 1999, 2015]);
+    expect(await yearsOf(one, odd!)).toEqual([2015]); // nothing odd came into the catalogue
+    const bottles = must(
+      await one.db
+        .from("bottles")
+        .select("wine_vintages!inner(year, wines!inner(id, name, status))")
+        .eq("household_id", hid),
+    );
+    const seen = bottles.map(({ wine_vintages: { year, wines } }) =>
+      [wines.name, year, wines.status].join(" "),
+    );
+    expect(seen.sort()).toEqual(
+      [
+        ...["Known 2015 canonical", "Known 1999 canonical", "Known  canonical"],
+        ...["Odd 2015 provisional", `Odd ${far} provisional`, "Wine 1999 provisional"],
+      ].sort(),
+    );
+
+    // Once more: the same wines, and nothing new in the catalogue or of their own.
+    const before = await has(one, hid);
+    await findCatalogue(one.repo, hid, planOf(file));
+    expect(await has(one, hid)).toEqual(before);
+    expect(await yearsOf(one, known!)).toEqual([0, 1999, 2015]);
   });
+
+  it("without the server's step the wine is their own, and the cellar still comes in", async () => {
+    const maker = `No Step ${tag}`;
+    const [known] = await sharedWines(await sharedProducer(maker, "FR"), ["Known"], [2015]);
+    const one = await person();
+    const hid = await household(one);
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { wineIds, vintageIds } = await findCatalogue(
+      createCellarRepository(one.db), // no server calls: each one fails
+      hid,
+      planOfLines([[maker, "Known", "rood", "Frankrijk", 1999]]),
+    );
+    error.mockRestore();
+    expect([...wineIds.values()]).not.toContain(known);
+    expect(vintageIds.size).toBe(1);
+    expect((await has(one, hid)).wines).toHaveLength(1);
+    expect(await yearsOf(one, known!)).toEqual([2015]);
+  });
+
+  it("nobody adds to the catalogue any other way, signed in or not", async () => {
+    const producer = await sharedProducer(`Closed ${tag}`, "FR");
+    const [wine] = await sharedWines(producer, ["Closed"], [2015]);
+    const one = await person();
+    const hid = await household(one);
+    const step = { p_wine_id: wine!, p_year: 1999 };
+    for (const db of [one.db, connect(anon)]) {
+      const tries = [
+        db.from("wine_vintages").insert({ wine_id: wine!, year: 1999 }),
+        db.from("wines").insert({
+          ...{ ...shared, producer_id: producer, name: "New", wine_type: "red" },
+        } as never),
+        db.from("producers").insert({ ...shared, name: `New ${tag}` } as never),
+        db.rpc("catalog_vintage", step),
+        db.rpc("catalog_vintage_as_user", { ...step, p_actor: one.id }),
+      ];
+      for (const [i, { error }] of (await Promise.all(tries)).entries())
+        expect([i, error?.code]).toEqual([i, "42501"]);
+    }
+    // An import's groups are the person's own requests: they do not get there either.
+    const year = [{ wineId: wine!, year: 1999 }];
+    await expect(one.repo.findOrCreateVintages(year)).rejects.toMatchObject({ code: "FORBIDDEN" });
+    // The step itself: a year only, of a catalogue wine only, and only one that can be.
+    await expect(one.repo.catalogVintage(wine!, 2099)).rejects.toMatchObject({
+      code: "VALIDATION",
+    });
+    const own = await one.repo.findOrCreateWine(hid, producer, {
+      ...{ producer: "Closed", name: "Their own", type: "red" },
+    });
+    await expect(one.repo.catalogVintage(own.id, 1999)).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+    expect(await yearsOf(one, wine!)).toEqual([2015]);
+  });
+
+  it(
+    "how long it takes to add as many years as one import may",
+    { timeout: 5 * MINUTES },
+    async () => {
+      const maker = `Many ${tag}`;
+      const names = Array.from({ length: NEW_YEARS / 2 + 10 }, (_, i) => `Many ${i}`);
+      const ids = await sharedWines(await sharedProducer(maker, "FR"), names);
+      const one = await person();
+      const hid = await household(one);
+      const lines = names.flatMap((name): Line[] =>
+        [2000, 2001].map((year) => [maker, name, "rood", "Frankrijk", year]),
+      );
+      const from = Date.now();
+      const { wineIds } = await findCatalogue(one.repo, hid, planOfLines(lines));
+      console.log(`INFO  ${NEW_YEARS} years added to the catalogue in ${Date.now() - from} ms`);
+      const found = new Set(wineIds.values());
+      expect(ids.filter((id) => found.has(id))).toHaveLength(NEW_YEARS / 2);
+      expect((await has(one, hid)).wines).toHaveLength(10); // what was over it
+    },
+  );
 
   it("how long the largest file takes", { timeout: 5 * MINUTES }, async () => {
     const plan = invented("--largest");

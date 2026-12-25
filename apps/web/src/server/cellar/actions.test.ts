@@ -113,7 +113,10 @@ function fake(
     },
     async findOrCreateWines(household, wanted) {
       const wines = wanted.map((w) => this.findOrCreateWine(household, w.producerId, w.input));
-      return (await Promise.all(wines)).map((w) => w.id);
+      return (await Promise.all(wines)).map((w) => ({ id: w.id, catalog: w.catalog === true }));
+    },
+    async findVintages(wanted) {
+      return Promise.all(wanted.map((w) => this.findVintage(w.wineId, w.year)));
     },
     async findOrCreateVintages(wanted) {
       return Promise.all(wanted.map((w) => this.findOrCreateVintage(w.wineId, w.year)));

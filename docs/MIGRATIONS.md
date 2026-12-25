@@ -1111,6 +1111,10 @@ gateway are only seen here:
    page (six tries an hour): each try finds what the one before it made. Write down every try. Not
    in after three tries: a real file is far smaller, so it does not stop the release by itself, but it is reported to the
    owner with the times before step 3.
+   A year the catalogue does not list: in the first account, bring over a file with one bottle of a wine that is in
+   staging's catalogue, of a year it does not have
+   (`{"app":"wijnkelder","flessen":[{"id":"1","producent":"…","naam":"…","kleur":"rood","land":"…","jaargang":1999,"aantal":1}]}`).
+   It must come in, as a bottle of the catalogue's wine.
 6. How long the call itself took, read-only in staging's SQL editor, in milliseconds:
 
    ```sql
@@ -1122,7 +1126,9 @@ gateway are only seen here:
    select unnest(rolconfig) as signed_in_role from pg_roles where rolname = 'authenticated';
    ```
 
-   Write it down, and whether it is over 8000. **Over 8000** and the import came in: the hosted database honours the
+   Write it down, and whether it is over 8000. It must stay well under the function's own 45,000, and with the time
+   before it under the route's 60 seconds. On CI the check is 15 seconds, and 5 to 14 were seen: over 15,000 here is
+   reported to the owner before step 3. **Over 8000** and the import came in: the hosted database honours the
    function's 45 seconds, because the signed-in role's own limit is 8 (the second query: `statement_timeout=8s`).
    **Under 8000**: that is not shown on the hosted project, and the largest file does not need it. An import that stopped with "canceling statement due to statement timeout" at about 8
    seconds: the 45 seconds are not honoured there; stop, and do not go on to step 3.

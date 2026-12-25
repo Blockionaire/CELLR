@@ -288,15 +288,19 @@ export function createCellarRepository(
   const groups = createCatalogueGroups(db, {
     producer: (household, name, country) =>
       repository.findOrCreateProducer(household, name, country),
-    wine: async (household, producer, input) =>
-      (await repository.findOrCreateWine(household, producer, input)).id,
+    wine: async (household, producer, input, own) => {
+      const wine = await repository.findOrCreateWine(household, producer, input, own);
+      return { id: wine.id, catalog: wine.catalog === true };
+    },
     vintage: (wine, year) => repository.findOrCreateVintage(wine, year),
+    listed: findVintage,
   });
 
   const repository: CellarRepository = {
     findOrCreateProducers: groups.producers,
     findOrCreateWines: groups.wines,
     findOrCreateVintages: groups.vintages,
+    findVintages: groups.listed,
 
     async getActiveHousehold(userId): Promise<ActiveHousehold | null> {
       // The profile and its active household in one round trip (every signed-in route asks this first). RLS only
@@ -389,7 +393,7 @@ export function createCellarRepository(
       return data.id;
     },
 
-    async findOrCreateWine(householdId, producerId, input: NewWine) {
+    async findOrCreateWine(householdId, producerId, input: NewWine, own = false) {
       const find = async (): Promise<WineSummary | null> => {
         const { data, error } = await db
           .from("wines")
@@ -397,7 +401,9 @@ export function createCellarRepository(
           .eq("producer_id", producerId)
           .eq("normalized_name", normalizeText(input.name))
           .eq("wine_type", input.type)
-          .or(visibleTo(householdId))
+          .or(own ? `owner_household_id.eq.${householdId}` : visibleTo(householdId))
+          // the household's own before the catalogue's, as for producers
+          .order("owner_household_id", { nullsFirst: false })
           .limit(1)
           .maybeSingle();
         if (error) throw mapDbError(error);

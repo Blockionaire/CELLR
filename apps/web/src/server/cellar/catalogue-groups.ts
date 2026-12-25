@@ -3,7 +3,7 @@ import { normalizeText } from "@cellr/domain";
 import type { Db } from "@/server/db/clients";
 import type { Database } from "@/server/db/database.types";
 import { mapDbError } from "@/server/db/errors";
-import type { NewWine, WantedProducer, WantedVintage, WantedWine } from "./types";
+import type { FoundWine, NewWine, WantedProducer, WantedVintage, WantedWine } from "./types";
 
 type Tables = Database["public"]["Tables"];
 
@@ -121,8 +121,10 @@ export const newWineRow = (householdId: string, producerId: string, input: NewWi
 /** The single find-or-creates: what a group falls back on, one by one. Each gives an id. */
 export interface OneByOne {
   producer(householdId: string, name: string, countryCode: string | null): Promise<string>;
-  wine(householdId: string, producerId: string, input: NewWine): Promise<string>;
+  wine(householdId: string, producerId: string, input: NewWine, own: boolean): Promise<FoundWine>;
   vintage(wineId: string, year: number | null): Promise<string>;
+  /** Only looks. */
+  listed(wineId: string, year: number | null): Promise<string | null>;
 }
 
 interface Failure {
@@ -141,17 +143,17 @@ async function everyRow<R>(
 }
 
 /** Adds what is missing in groups, and says which id each got. */
-async function add<W, R extends { id: string }>(
+async function add<W, R extends { id: string }, A>(
   missing: readonly W[],
   by: {
     insert(group: W[]): PromiseLike<{ data: R[] | null; error: Failure | null }>;
     /** What tells one from another, the same for what is sent and for the row that comes back. */
     sent(wanted: W): string;
     added(row: R): string;
-    alone(wanted: W): Promise<string>;
+    alone(wanted: W): Promise<A>;
   },
-): Promise<Map<W, string>> {
-  const ids = new Map<W, string>();
+): Promise<Map<W, string | A>> {
+  const ids = new Map<W, string | A>();
   // Always in the same order, so that two people who add the same ones wait for each other at the first, not crosswise.
   const ordered = missing.map((w) => ({ w, key: by.sent(w) }));
   ordered.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
@@ -172,7 +174,38 @@ const distinct = <W>(wanted: readonly W[], key: (w: W) => string): Map<string, W
   return once;
 };
 
+const keyOf = (w: WantedVintage) => `${w.wineId}|${w.year ?? ""}`;
+
 export function createCatalogueGroups(db: Db, one: OneByOne) {
+  /** Which vintages there are. `alone`: an answer that did not come whole says nothing about these. */
+  async function lookUp(wanted: readonly WantedVintage[]) {
+    const ids = new Map<string, string>();
+    const missing: WantedVintage[] = [];
+    const alone: WantedVintage[] = [];
+    const all = [...distinct(wanted, keyOf).values()];
+    const groups = addressGroups(all, () => ID + 4 + COMMA);
+    await mapLimit(groups, PARALLEL, async (group) => {
+      const years = [...new Set(group.flatMap((w) => (w.year === null ? [] : [w.year])))];
+      const rows = await everyRow(
+        db
+          .from("wine_vintages")
+          .select("id, wine_id, year", { count: "exact" })
+          .in("wine_id", [...new Set(group.map((w) => w.wineId))])
+          .or(
+            ["year.is.null", ...(years.length ? [`year.in.(${years.join(",")})`] : [])].join(","),
+          ),
+      );
+      if (!rows) return void alone.push(...group);
+      const known = new Map(rows.map((r) => [keyOf({ wineId: r.wine_id, year: r.year }), r.id]));
+      for (const w of group) {
+        const id = known.get(keyOf(w));
+        if (id) ids.set(keyOf(w), id);
+        else missing.push(w);
+      }
+    });
+    return { ids, missing, alone };
+  }
+
   return {
     /** The id of each producer, in the order asked. */
     async producers(householdId: string, wanted: readonly WantedProducer[]): Promise<string[]> {
@@ -237,12 +270,16 @@ export function createCatalogueGroups(db: Db, one: OneByOne) {
       return ids;
     },
 
-    /** The id of each wine, in the order asked. */
-    async wines(householdId: string, wanted: readonly WantedWine[]): Promise<string[]> {
+    /** Each wine, in the order asked. `own`: the household's own ones only, whatever the catalogue has. */
+    async wines(
+      householdId: string,
+      wanted: readonly WantedWine[],
+      own = false,
+    ): Promise<FoundWine[]> {
       const key = (w: WantedWine) =>
         `${w.producerId}|${normalizeText(w.input.name)}|${w.input.type}`;
       const all = distinct(wanted, key);
-      const ids = new Map<string, string>();
+      const ids = new Map<string, FoundWine>();
       const missing: WantedWine[] = [];
       const named = [...all.values()].filter((w) => normalizeText(w.input.name));
       const alone = [...all.values()].filter((w) => !normalizeText(w.input.name));
@@ -256,7 +293,7 @@ export function createCatalogueGroups(db: Db, one: OneByOne) {
             })
             .in("producer_id", [...new Set(group.map((w) => w.producerId))])
             .in("normalized_name", [...new Set(group.map((w) => normalizeText(w.input.name)))])
-            .or(visibleTo(householdId)),
+            .or(own ? `owner_household_id.eq.${householdId}` : visibleTo(householdId)),
         );
         if (!rows) return void alone.push(...group);
         for (const w of group) {
@@ -265,7 +302,7 @@ export function createCatalogueGroups(db: Db, one: OneByOne) {
           );
           // the household's own before the catalogue's, as for producers
           const found = same.find((r) => r.owner_household_id === householdId) ?? same[0];
-          if (found) ids.set(key(w), found.id);
+          if (found) ids.set(key(w), { id: found.id, catalog: found.owner_household_id === null });
           else missing.push(w);
         }
       });
@@ -277,64 +314,44 @@ export function createCatalogueGroups(db: Db, one: OneByOne) {
             .select("id, producer_id, name, wine_type"),
         sent: key,
         added: (r) => `${r.producer_id}|${normalizeText(r.name)}|${r.wine_type}`,
-        alone: (w) => one.wine(householdId, w.producerId, w.input),
+        alone: (w) => one.wine(householdId, w.producerId, w.input, own),
       });
-      for (const [w, id] of made) ids.set(key(w), id);
+      for (const [w, m] of made)
+        ids.set(key(w), typeof m === "string" ? { id: m, catalog: false } : m);
       await mapLimit(alone, PARALLEL, async (w) => {
-        ids.set(key(w), await one.wine(householdId, w.producerId, w.input));
+        ids.set(key(w), await one.wine(householdId, w.producerId, w.input, own));
       });
       return wanted.map((w) => ids.get(key(w))!);
     },
 
     /** The id of each vintage, in the order asked. */
     async vintages(wanted: readonly WantedVintage[]): Promise<string[]> {
-      const key = (w: WantedVintage) => `${w.wineId}|${w.year ?? ""}`;
-      const keyOf = (r: { wine_id: string; year: number | null }) =>
-        key({ wineId: r.wine_id, year: r.year });
-      const ids = new Map<string, string>();
-      const missing: WantedVintage[] = [];
-      const alone: WantedVintage[] = [];
-      const all = [...distinct(wanted, key).values()];
-      await mapLimit(
-        addressGroups(all, () => ID + 4 + COMMA),
-        PARALLEL,
-        async (group) => {
-          const years = [...new Set(group.flatMap((w) => (w.year === null ? [] : [w.year])))];
-          const rows = await everyRow(
-            db
-              .from("wine_vintages")
-              .select("id, wine_id, year", { count: "exact" })
-              .in("wine_id", [...new Set(group.map((w) => w.wineId))])
-              .or(
-                ["year.is.null", ...(years.length ? [`year.in.(${years.join(",")})`] : [])].join(
-                  ",",
-                ),
-              ),
-          );
-          if (!rows) return void alone.push(...group);
-          const known = new Map(rows.map((r) => [keyOf(r), r.id]));
-          for (const w of group) {
-            const id = known.get(key(w));
-            if (id) ids.set(key(w), id);
-            else missing.push(w);
-          }
-        },
-      );
+      const { ids, missing, alone } = await lookUp(wanted);
       const made = await add(missing, {
         insert: (group) =>
           db
             .from("wine_vintages")
             .insert(group.map((w) => ({ wine_id: w.wineId, year: w.year })))
             .select("id, wine_id, year"),
-        sent: key,
-        added: (r) => keyOf(r),
+        sent: keyOf,
+        added: (r) => keyOf({ wineId: r.wine_id, year: r.year }),
         alone: (w) => one.vintage(w.wineId, w.year),
       });
-      for (const [w, id] of made) ids.set(key(w), id);
+      for (const [w, id] of made) ids.set(keyOf(w), id);
       await mapLimit(alone, PARALLEL, async (w) => {
-        ids.set(key(w), await one.vintage(w.wineId, w.year));
+        ids.set(keyOf(w), await one.vintage(w.wineId, w.year));
       });
-      return wanted.map((w) => ids.get(key(w))!);
+      return wanted.map((w) => ids.get(keyOf(w))!);
+    },
+
+    /** The vintages there are, in the order asked, and null where there is none. Makes nothing. */
+    async listed(wanted: readonly WantedVintage[]): Promise<Array<string | null>> {
+      const { ids, alone } = await lookUp(wanted);
+      await mapLimit(alone, PARALLEL, async (w) => {
+        const id = await one.listed(w.wineId, w.year);
+        if (id) ids.set(keyOf(w), id);
+      });
+      return wanted.map((w) => ids.get(keyOf(w)) ?? null);
     },
   };
 }

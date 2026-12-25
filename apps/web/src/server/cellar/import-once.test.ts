@@ -152,7 +152,8 @@ function cellar(labels: string[] = []) {
       wanted.map((w) => `p:${w.name}`)
     ),
     findOrCreateWines: async (_: string, wanted: WantedWine[]) =>
-      wanted.map((w) => `w:${w.input.name}`),
+      wanted.map((w) => ({ id: `w:${w.input.name}`, catalog: false })),
+    findVintages: async () => [],
     findOrCreateVintages: async (wanted: WantedVintage[]) =>
       wanted.map((w) => `v:${w.wineId}:${w.year}`),
     listStorage: async () => taken.map((label) => ({ label })),

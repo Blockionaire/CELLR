@@ -83,14 +83,32 @@ function setup(start: Partial<Record<Table, Row[]>> = {}) {
     producer: vi.fn<OneByOne["producer"]>(async (owner_household_id, name, country_code) =>
       single("producers", { name, country_code, owner_household_id }),
     ),
-    wine: vi.fn<OneByOne["wine"]>(async (owner_household_id, producer_id, { name, type }) =>
-      single("wines", { name, producer_id, wine_type: type, owner_household_id }),
+    wine: vi.fn<OneByOne["wine"]>(async (owner_household_id, producer_id, { name, type }) => ({
+      id: single("wines", { name, producer_id, wine_type: type, owner_household_id }),
+      catalog: false,
+    })),
+    listed: vi.fn<OneByOne["listed"]>(
+      async (wine_id, year) =>
+        tables.wine_vintages.find((r) => r.wine_id === wine_id && r.year === year)?.id ?? null,
     ),
     vintage: vi.fn<OneByOne["vintage"]>(async (wine_id, year) =>
       single("wine_vintages", { wine_id, year }),
     ),
   };
-  return { ...createCatalogueGroups(db, one), tables, requests, one, maxRows, beforeAdding, store };
+  const groups = createCatalogueGroups(db, one);
+  const wines = async (...args: Parameters<typeof groups.wines>) =>
+    (await groups.wines(...args)).map((w) => w.id);
+  return {
+    ...groups,
+    wines,
+    found: groups.wines,
+    tables,
+    requests,
+    one,
+    maxRows,
+    beforeAdding,
+    store,
+  };
 }
 const names = (n: number) =>
   Array.from({ length: n }, (_, i) => ({ name: `Producer ${i}`, countryCode: "FR" }));
@@ -189,6 +207,42 @@ describe("finding or making many at once", () => {
     expect(await wines(HOME, [wine("W")])).toEqual(["own"]);
   });
 
+  it("says which wines are the catalogue's, and gives the household's own when only that will do", async () => {
+    const shared = { producer_id: "p", wine_type: "red", owner_household_id: null };
+    const { found, tables } = setup({
+      wines: [
+        { id: "shared", ...shared, normalized_name: "w" },
+        { id: "other", ...shared, normalized_name: "x" },
+      ],
+    });
+    expect(await found(HOME, [wine("W"), wine("New")])).toEqual([
+      { id: "shared", catalog: true },
+      { id: expect.stringContaining("wines-"), catalog: false },
+    ]);
+    // (The rows of others are kept out by the `or` of the request, which these tables do not know.)
+    tables.wines = tables.wines.filter((r) => r.owner_household_id === HOME);
+    const [own] = await found(HOME, [wine("W")], true);
+    expect(own).toEqual({ id: expect.stringContaining("wines-"), catalog: false });
+  });
+
+  it("only looking up makes nothing, and an answer cut short is asked again one by one", async () => {
+    const { vintages, listed, requests, tables, maxRows, one } = setup();
+    const [a, b] = [
+      { wineId: "a", year: 2020 },
+      { wineId: "a", year: null },
+    ];
+    const [idOfA, idOfB] = await vintages([a, b]);
+    const missing = { wineId: "a", year: 1999 };
+    const before = requests.length;
+    const ids = await listed([missing, b, a]);
+    expect(ids).toEqual([null, idOfB, idOfA]);
+    expect(requests.slice(before).map((r) => r.what)).toEqual(["read"]);
+    maxRows.value = 1;
+    expect(await listed([missing, b, a])).toEqual(ids);
+    expect(one.listed).toHaveBeenCalledTimes(3);
+    expect(tables.wine_vintages).toHaveLength(2);
+  });
+
   it("doubles in the list are one, and another colour is another wine", async () => {
     const { wines, vintages, tables } = setup();
     const ids = await wines(HOME, [wine("Été"), wine("ete!"), wine("Été", "white")]);
@@ -236,7 +290,8 @@ describe("finding or making many at once", () => {
       ),
     ).toEqual(wineIds);
     expect(await start.vintages(years)).toEqual(yearIds);
-    for (const alone of Object.values(start.one)) expect(alone).toHaveBeenCalledTimes(10);
+    for (const alone of [start.one.producer, start.one.wine, start.one.vintage])
+      expect(alone).toHaveBeenCalledTimes(10);
     expect(JSON.stringify(start.tables)).toBe(before);
   });
 
@@ -254,7 +309,8 @@ describe("finding or making many at once", () => {
       );
       failOnce();
       const years = await vintages(wineIds.map((wineId) => ({ wineId, year: 2020 })));
-      for (const alone of Object.values(one)) expect(alone).toHaveBeenCalledTimes(50);
+      for (const alone of [one.producer, one.wine, one.vintage])
+        expect(alone).toHaveBeenCalledTimes(50);
       for (const [list, table] of [
         [ids, tables.producers],
         [wineIds, tables.wines],
