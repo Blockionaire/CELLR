@@ -16,6 +16,7 @@ import {
   uncertain,
   yearOf,
   type Camera,
+  type TakenFile,
 } from "./flow";
 import type { AiConsentGate, ConsentAnswer } from "./consent-gate";
 import { createPhotoFileRegistry } from "./photo-files";
@@ -1377,5 +1378,26 @@ describe("the review after a scan: the web's rules", () => {
     expect(ctx.store.get()!.year).toBe(2015);
     ctx.flow.setYear(null);
     expect(ctx.store.get()!.year).toBeNull();
+  });
+});
+
+describe("a photo from the scanner's own viewfinder", () => {
+  it("left while it is being taken is nobody's: its copies are deleted and nothing is sent", async () => {
+    const { flow, camera, disk, photoFiles, server, store } = setup();
+    const copies = vi.mocked(camera.take).getMockImplementation()!;
+    const shot = deferred<TakenFile>();
+    vi.mocked(camera.take).mockImplementation(async (source) => {
+      if (typeof source === "object") await source.shoot();
+      return copies(source);
+    });
+    const scanning = flow.start("user-a", { shoot: () => shot.promise });
+    await settle();
+    leaveWhenGone(flow)(); // the scanner is swiped away
+    shot.resolve({ uri: "file:///cache/Camera/a.jpg", width: 3024, height: 4032 });
+    expect(await scanning).toEqual({ status: "cancelled" });
+    expect(store.get()).toBeNull();
+    expect(photoFiles.pending()).toEqual([]);
+    expect([...disk.files]).toEqual([]);
+    expect(server.requests.some((r) => r.path === "/scans")).toBe(false);
   });
 });

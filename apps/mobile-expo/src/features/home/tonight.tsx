@@ -16,16 +16,13 @@ import { phaseColour, phaseWord, pickWhy, type Translate } from "./copy";
 import {
   BOTTLE_FROM,
   drawnPicks,
-  Entrances,
+  entrances,
   LEAN,
   SET_DOWN,
   TOUCHDOWN_MS,
   WORDS_FROM,
   wordsHeight,
 } from "./tonight-motion";
-
-/** The bottles this visit has shown on the card: coming back to Home, none of them makes its entrance again. */
-const entrances = new Entrances();
 
 /** The gold pill's ink on the hero (the web's `text-[#2b0b14]`). */
 const GOLD_INK = "#2b0b14";

@@ -4,7 +4,9 @@ import { createQueryCacheCleaner } from "./api/query-cache";
 import type { Cleaner } from "./auth/session";
 import type { InsightAsks } from "./features/cellar/insight-asks";
 import type { Recommendings } from "./features/friends/recommend-store";
+import type { Entrances } from "./features/home/tonight-motion";
 import type { ImportMarks } from "./features/import/marks";
+import type { lastTaken } from "./features/places/rack3d/last-taken";
 import type { BatchStore } from "./scan/batch";
 import type { PhotoFileRegistry } from "./scan/photo-files";
 import type { ScanStore } from "./scan/store";
@@ -25,7 +27,9 @@ import type { ScanStore } from "./scan/store";
  * 6. the asks for a wine's profile or value that are under way (features/cellar/insight-asks.ts);
  * 7. the recommendations that are not finished: whom they went to and their words (features/friends/recommend-store.ts);
  * 8. which backups of the old Wijnkelder app were brought over, in memory and their Keychain item
- *    (features/import/marks.ts).
+ *    (features/import/marks.ts);
+ * 9. which bottles Home's Tonight card has shown: the ids of wines, in memory (features/home/tonight-motion.ts);
+ * 10. the last bottle taken out of each place in 3D, in memory (features/places/rack3d/last-taken.ts).
  *
  * Every cleaner must also be safe to run at launch, with nobody signed in yet: when a wipe may not have finished (a
  * cleaner failed, the app was killed halfway, a fresh install, an upgrade), the next launch runs them all again before
@@ -50,6 +54,8 @@ export interface WipeParts {
   insightAsks: Pick<InsightAsks, "clear">;
   recommendings: Pick<Recommendings, "clear">;
   importMarks: Pick<ImportMarks, "clear">;
+  entrances: Pick<Entrances, "clear">;
+  lastTaken: Pick<typeof lastTaken, "clear">;
 }
 
 export function wipeCleaners(parts: WipeParts): Cleaner[] {
@@ -63,5 +69,7 @@ export function wipeCleaners(parts: WipeParts): Cleaner[] {
     () => parts.insightAsks.clear(),
     () => parts.recommendings.clear(),
     () => parts.importMarks.clear(),
+    () => parts.entrances.clear(),
+    () => parts.lastTaken.clear(),
   ];
 }
