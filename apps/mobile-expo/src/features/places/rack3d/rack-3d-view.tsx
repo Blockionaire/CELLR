@@ -47,7 +47,7 @@ import {
 } from "./camera";
 import { createDrawLoop, giveUp, type DrawLoop } from "./draw-loop";
 import { createLabelLoader, type LabelLoader, type LabelLoaderDeps } from "./label-cache";
-import { fetchLabel } from "./label-file";
+import { fetchLabel, labelFileExists } from "./label-file";
 import { labelKey, labelSource, wornLabels } from "./label-photo";
 import { lastTaken } from "./last-taken";
 import { rackScene, type RackScene } from "./scene-model";
@@ -91,10 +91,17 @@ export interface Rack3DProps {
   onTouching: (touching: boolean) => void;
   /** Where the card of a bottle just taken out is, from the top of this view: the page scrolls it into view. */
   onCard?: (card: { y: number; height: number }) => void;
+  /**
+   * Put a bottle in this place: shown on the empty place, under the sentence that it is empty (as the website's 3D
+   * view says it at the foot of the picture). Left out when there is no free spot.
+   */
+  onPlace?: (() => void) | undefined;
 }
 
 /** The view's height: tall enough to turn a rack in and stand a bottle up, short enough to see the page around it. */
 const HEIGHT = 460;
+/** The empty place's sentence grows with Dynamic Type, but never so far that it hides the furniture it speaks of. */
+const EMPTY_MAX_SCALE = 1.4;
 /** A tap moves less than this; more is a turn. */
 const TAP_SLOP = 10;
 
@@ -150,6 +157,7 @@ export default function Rack3DView({
   onTouching,
   pictures,
   onCard,
+  onPlace,
 }: Rack3DProps) {
   const locale = useLocale();
   const styles = useStyles();
@@ -161,7 +169,15 @@ export default function Rack3DView({
   const scene = useMemo(() => rackScene(unit), [unit]);
   const [pickedId, setPickedId] = useState<string | null>(null);
   const [turned, setTurned] = useState(false);
-  // the newest reading of the bottle on display; gone from the place, it is gone from the card
+  // A new reading of the place without the bottle on display (opened, moved): it is no longer on display, and stays
+  // put back if it returns (an Undo), so its card does not show while it lies in its spot. Set while rendering, as
+  // React's "adjusting state when a prop changes"; the scene effect below drops its showcase the same way.
+  const [sceneSeen, setSceneSeen] = useState(scene);
+  if (sceneSeen !== scene) {
+    setSceneSeen(scene);
+    if (pickedId && !scene.bottles.some((b) => b.bottleId === pickedId)) setPickedId(null);
+  }
+  // the newest reading of the bottle on display
   const picked = pickedId ? (unit.bottles.find((b) => b.bottleId === pickedId) ?? null) : null;
 
   const renderer = useRef<RackRenderer | null>(null);
@@ -225,6 +241,7 @@ export default function Rack3DView({
   useEffect(() => {
     const loader = createLabelLoader({
       fetch: fetchLabel,
+      exists: labelFileExists,
       files: {
         add: (uri) => live.current.pictures.files.add(uri),
         forget: (uris) => live.current.pictures.files.forget(uris),
@@ -325,7 +342,7 @@ export default function Rack3DView({
   };
 
   // A new reading of the place: the same camera, the bottles as they are now. A bottle on display that has gone
-  // (opened, moved to another place) is no longer drawn (three-scene.ts).
+  // (opened, moved to another place) is no longer drawn (three-scene.ts), and no longer on display (pickedId above).
   useEffect(() => {
     const m = motion.current;
     m.scene = scene;
@@ -572,6 +589,9 @@ export default function Rack3DView({
     loop.current?.invalidate();
   };
 
+  // no bottle in the place yet: its own furniture stands empty, and the foot of the picture says so
+  const empty = unit.bottles.length === 0;
+
   const year = (b: PlacedBottle) =>
     b.year === null ? t("mobile.places.rack3d.nonVintage") : String(b.year);
 
@@ -613,6 +633,19 @@ export default function Rack3DView({
           >
             <Icon color="ink" name="xmark" size={14} />
           </Pressable>
+        ) : null}
+        {empty ? (
+          <View pointerEvents="box-none" style={styles.empty}>
+            {/* the sentence takes no touches, as on the website: a turn or pinch on it turns the place */}
+            <View pointerEvents="none" style={styles.emptyPill}>
+              <Text maxFontSizeMultiplier={EMPTY_MAX_SCALE} tone="ink2" variant="caption">
+                {t("smart3d.empty")}
+              </Text>
+            </View>
+            {onPlace ? (
+              <Button kind="secondary" label={t("placement.placeHere")} onPress={onPlace} />
+            ) : null}
+          </View>
         ) : null}
       </View>
       {picked ? (
@@ -663,7 +696,7 @@ export default function Rack3DView({
           <Button kind="secondary" label={t("showcase.move")} onPress={() => onMove(picked)} />
           <Button kind="quiet" label={t("showcase.putBack")} onPress={goHome} />
         </View>
-      ) : (
+      ) : empty ? null : (
         <Text tone="ink3" variant="caption">
           {t("cellar3d.hint")}
         </Text>
@@ -743,6 +776,23 @@ const useStyles = makeStyles(({ colors }) => ({
     boxShadow: "0 2px 8px rgba(0, 0, 0, 0.16)",
   },
   pressed: { opacity: 0.7 },
+  empty: {
+    position: "absolute",
+    left: space.md,
+    right: space.md,
+    bottom: space.md,
+    alignItems: "center",
+    gap: space.sm,
+  },
+  emptyPill: {
+    paddingHorizontal: space.md,
+    paddingVertical: space.xs,
+    // not a full pill: at large text the sentence may take two lines
+    borderRadius: radii.control,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.hairline,
+  },
   close: {
     position: "absolute",
     top: space.sm,
