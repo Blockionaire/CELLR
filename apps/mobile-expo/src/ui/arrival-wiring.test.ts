@@ -71,6 +71,10 @@ describe("the launch", () => {
     expect(layout).toContain('const first = { animation: covered ? "none" : "default" } as const;');
     for (const name of ["(tabs)", "onboarding", "sign-in"])
       expect(layout).toContain(`<Stack.Screen name="${name}" options={first} />`);
+    // the introduction too, which otherwise fades in
+    expect(layout).toContain(
+      '<Stack.Screen name="intro" options={{ animation: covered ? "none" : "fade" }} />',
+    );
     // still covered in the very render in which the waiting ends, and until the scene has dissolved
     expect(boot).toContain(
       "return { covered: covered || waiting, uncover: () => setCovered(false) };",
@@ -129,9 +133,12 @@ describe("a page that is coming", () => {
       );
     expect(source("ui", "sheet.tsx")).toContain('<LoadingAs shape="lines">{children}</LoadingAs>');
     expect(source("features", "home", "home-screen.tsx")).toContain('shape="home"');
-    // being done, not fetched: the words stay
+    // being done, not fetched: the words stay, and a label being read has a scene of its own
+    expect(source("features", "places", "move-screen.tsx")).toContain(
+      '<Loading label={t("mobile.places.move.moving")} shape="working" />',
+    );
     expect(source("features", "add", "scanner-screen.tsx")).toContain(
-      '<Loading label={t("scan.reading")} shape="working" />',
+      'if (draft.busy === "reading") return <ReadingPhoto t={t} uri={draft.photo.uri} />;',
     );
   });
 });
@@ -147,6 +154,11 @@ describe("the message pill", () => {
   it("rises from below the screen's edge and never fades: a blur may not draw under a fading parent", () => {
     expect(banner).toMatch(/const move = reduced\s+\? \{ opacity: shown \}\s+: \{\s+transform: \[/);
     expect(banner.match(/opacity/g)).toHaveLength(1);
+  });
+
+  it("lets VoiceOver hold the pill only while it is on, and tells of an Undo when that Undo is in front", () => {
+    expect(banner).toContain("useEffect(() => run.stay(screenReader), [screenReader, run]);");
+    expect(banner).toContain("for (const one of toTell(queue ?? [said], told))");
   });
 
   it("keeps Undo a button of its own beside the words, large enough to hit", () => {

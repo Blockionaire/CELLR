@@ -29,3 +29,19 @@ const waits = new LongWaits((label) => AccessibilityInfo.announceForAccessibilit
 export function useAnnounceLongWait(label: string, waiting: boolean): void {
   useEffect(() => (waiting ? waits.begin(label) : undefined), [label, waiting]);
 }
+
+/** How long a message must stand before it is said: longer than between two keys or two taps. */
+const SETTLED_MS = 900;
+
+/**
+ * The same for a message that changes with every key or tap (how many wines a search leaves): said once it has stood
+ * still, so VoiceOver is not talked over while someone types. `about` is what it answers (the search and the
+ * filters): another question is answered too when the answer is the same.
+ */
+export function useAnnounceSettled(message: string | null, about: string): void {
+  useEffect(() => {
+    if (!message) return;
+    const timer = setTimeout(() => AccessibilityInfo.announceForAccessibility(message), SETTLED_MS);
+    return () => clearTimeout(timer);
+  }, [message, about]);
+}

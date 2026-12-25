@@ -52,6 +52,14 @@ function front(pills: readonly Said[]): readonly Said[] {
   return first > 0 ? pills.slice(first) : pills;
 }
 
+/**
+ * What VoiceOver is to be told now, of what was not told yet: the banner on the screen, and what waits behind it with
+ * nothing to do about it. One with a button is told when it comes to the front: before that the button on the screen
+ * is another one's.
+ */
+export const toTell = (pills: readonly Said[], told: Pick<WeakSet<Said>, "has">): readonly Said[] =>
+  pills.filter((p, i) => !told.has(p) && (i === 0 || !p.action));
+
 /** How long a saved banner stays before it goes by itself, and with something to do on it: the web's times. */
 export const BANNER_MS = 3500;
 export const ACTION_MS = 8000;
@@ -84,25 +92,26 @@ export interface BannerHost {
 /**
  * One banner's life: in, a wait, out, gone. A new outcome stops whatever ran before (a fade-out that is stopped
  * never says "gone", so it cannot wipe the outcome that replaced it). With VoiceOver on it stays until it is tapped
- * or replaced: the words are there to be found again after the sheet's closing has been spoken. While a sheet or
- * another page lies over it its time stands still, and goes on with what was left of it.
+ * or replaced: the words are there to be found again after the sheet's closing has been spoken. Its time stands still
+ * then, as it does while a sheet or another page lies over it, and goes on with what was left of it.
  */
 export class BannerRun {
   private current: Said | null = null;
   private timer: unknown = null;
   private leaving = false;
-  /** What is left of its time, as of `since`; null: it stays. */
-  private rest: number | null = null;
+  /** What is left of its time, as of `since`. */
+  private rest = 0;
   private since = 0;
   private covered = false;
+  private staying = false;
 
   constructor(private readonly host: BannerHost) {}
 
-  show(said: Said, stays: boolean) {
+  show(said: Said) {
     this.cancel();
     this.current = said;
     this.leaving = false;
-    this.rest = stays ? null : bannerMs(said);
+    this.rest = bannerMs(said);
     this.host.fadeIn();
     this.wait();
   }
@@ -129,21 +138,16 @@ export class BannerRun {
     action.onPress();
   }
 
-  /** VoiceOver came on: the banner stays until it is tapped or replaced. */
-  keep() {
-    this.clear();
-    this.rest = null;
+  /** VoiceOver is on: a banner stays until it is tapped or replaced. Off again: its time goes on. */
+  stay(staying: boolean) {
+    this.staying = staying;
+    this.pause();
   }
 
   /** Something came to lie over the page, or is gone again. */
   cover(covered: boolean) {
-    if (covered === this.covered) return;
     this.covered = covered;
-    if (!covered) this.wait();
-    else if (this.timer !== null && this.rest !== null) {
-      this.clear();
-      this.rest = Math.max(0, this.rest - (this.host.now() - this.since));
-    }
+    this.pause();
   }
 
   /** The outcome was replaced, or the banner went away: nothing that was running may finish. */
@@ -153,8 +157,17 @@ export class BannerRun {
     this.host.stop();
   }
 
+  /** Its time stands still, or goes on, as things are now. */
+  private pause() {
+    if (!this.covered && !this.staying) return this.wait();
+    if (this.timer === null) return;
+    this.clear();
+    this.rest = Math.max(0, this.rest - (this.host.now() - this.since));
+  }
+
   private wait() {
-    if (this.covered || this.leaving || this.current === null || this.rest === null) return;
+    if (this.covered || this.staying || this.leaving) return;
+    if (this.current === null || this.timer !== null) return;
     this.since = this.host.now();
     this.timer = this.host.setTimer(() => this.hide(), this.rest);
   }
