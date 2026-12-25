@@ -1,17 +1,29 @@
 import { countryName, NO_FILTERS, sortFor, type CellarItem, type DrinkPhase } from "@cellr/domain";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
-import { useCallback, useDeferredValue, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  memo,
+  startTransition,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactElement,
+} from "react";
 import {
   AccessibilityInfo,
-  FlatList,
+  Animated,
   Pressable,
   RefreshControl,
   ScrollView,
-  TextInput,
   useWindowDimensions,
   View,
+  type HostInstance,
 } from "react-native";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocale, useTranslations } from "use-intl";
 import { fetchCellar } from "../../api/cellar";
@@ -20,10 +32,12 @@ import { Button } from "../../ui/button";
 import { Segmented } from "../../ui/choice";
 import { Icon } from "../../ui/icon";
 import { Loading } from "../../ui/loading";
+import { narrowSegmentMin } from "../../ui/segment-width";
 import { Eyebrow, Text } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
-import { fonts, MIN_TOUCH, radii, space, spacing, typeScale } from "../../ui/tokens";
+import { MIN_TOUCH, radii, space, spacing } from "../../ui/tokens";
 import { Cellar3DPage } from "./cellar-3d";
+import { CellarRacksPage } from "./cellar-racks";
 import { FilterSheet } from "./filter-sheet";
 import { useAccessToken, useCellarContext, type CellarContext } from "./hooks";
 import {
@@ -43,23 +57,46 @@ import {
 import { tintOf } from "../../ui/bottle";
 import { Chip } from "../../ui/chip";
 import { EmptyState } from "../../ui/empty-state";
-import { useAnnounceSettled } from "../../ui/announce";
+import { useAnnounce, useAnnounceSettled } from "../../ui/announce";
 import { useReducedMotion } from "../../ui/motion";
 import { LoadFailed, Notice, StaleNote, useOffline } from "../../ui/states";
 import { heartOf, heartTaps, type HeartWish } from "./favorite";
-import { gridLayout, linesOf, renderCounts, staleNoteAt, startView, type CellarView } from "./grid";
+import { Arrive, Glide, Ground } from "./glide";
+import {
+  COLUMN_GAP,
+  gridLayout,
+  noteAt,
+  pageParts,
+  renderCounts,
+  RISE_UP_TO,
+  staleNoteAt,
+  startView,
+  type CellarView,
+  type PagePart,
+} from "./grid";
+import { InsightsStrip } from "./insights-strip";
+import { SearchBar } from "./search-bar";
+import { SwipeFavorite } from "./swipe-favorite";
 import { useWrite } from "./hooks";
+import { feel } from "../places/feel";
 import { useText } from "../places/hooks";
 import { useErrorText } from "./parts";
 import { shownWords, worthWords } from "./shown";
 import { RipenessStrip, ShownLine } from "./shown-line";
 import { WineCard, WineRow } from "./wine-card";
 
+/** The search bar sticks: the first part after the page's title, which counts as the list's own first. */
+const STICKS = [1];
+/** The first showing is over: a wine drawn after this (scrolled to, in a large cellar) is simply there. */
+const ARRIVED_MS = 1000;
+
 /**
  * THE CELLAR (WP4): `GET /api/v1/cellar` for the active household, searched, filtered and sorted on the phone with
- * the domain's rules (list.ts), as the web's cellar does. Pull down to refresh. The search, the filters and the order
- * live in this screen's state, under the person and the household (`scope`): a household switch or a sign-out takes
- * them away with everything else.
+ * the domain's rules (list.ts), as the web's cellar does. One list draws the whole page, as the web scrolls it: the
+ * title, the way into Insights and the switch go up, the search sticks and frosts, and the wines go under it; they
+ * rise in at first and glide to their new places after (grid.ts, glide.tsx). Pull down to refresh. The search, the
+ * filters and the order live in this screen's state, under the person and the household (`scope`): a household switch
+ * or a sign-out takes them away with everything else.
  */
 export function CellarScreen() {
   const context = useCellarContext();
@@ -97,16 +134,22 @@ function CellarList({ context }: { context: CellarContext }) {
 
   const [chosen, setChoice] = useState<ListChoice>(START);
   const [sheet, setSheet] = useState(false);
-  const { width: screenWidth, fontScale } = useWindowDimensions();
+  const { width: screenWidth, height: screenHeight, fontScale } = useWindowDimensions();
   // The web's first view, the grid (the list from the largest text sizes on); the list for those who like to see more
   // at once. Kept while the tab lives.
   // Or the cellar in 3D (cellar-3d.tsx): never the first view, and the list again when its graphics will not start.
-  const [chosenView, setChosenView] = useState<CellarView | "3d">(() => startView(fontScale));
+  // Or the places as racks, each a leaning floor plan (cellar-racks.tsx).
+  const [chosenView, setChosenView] = useState<CellarView | "3d" | "racks">(() =>
+    startView(fontScale),
+  );
   const [failed3d, setFailed3d] = useState(false);
-  const view: CellarView = chosenView === "3d" ? "grid" : chosenView;
-  const choose = (next: CellarView | "3d") => {
+  const [scrolled] = useState(() => new Animated.Value(0));
+  const view: CellarView = chosenView === "3d" || chosenView === "racks" ? "grid" : chosenView;
+  const choose = (next: CellarView | "3d" | "racks") => {
     setFailed3d(false);
     setChosenView(next);
+    // the page comes back from 3D at its top: the bar must not think it sticks still
+    if (next === "3d" || next === "racks") scrolled.setValue(0);
   };
   const { columns, cardWidth, pictureHeight } = gridLayout(screenWidth, fontScale);
   const counts = renderCounts(view, columns);
@@ -115,11 +158,29 @@ function CellarList({ context }: { context: CellarContext }) {
     <StaleNote message={errorMessage(cellar.error)} stale={tCellar("stale")} />
   ) : null;
   const [pulling, setPulling] = useState(false);
+  const onScroll = useMemo(
+    () =>
+      Animated.event([{ nativeEvent: { contentOffset: { y: scrolled } } }], {
+        useNativeDriver: true,
+      }),
+    [scrolled],
+  );
+  /** The height of what scrolls away above the search: where that sticks. */
+  const [rest, setRest] = useState<number | null>(null);
+  const [tall, setTall] = useState(0);
+  /** The page's first part: the wall's place is counted from it (glide.tsx). */
+  const start = useRef<HostInstance>(null);
   // Typing stays quick with hundreds of wines: the list follows the field a moment later when it must.
   const query = useDeferredValue(chosen.query);
 
   const country = useCallback((code: string | null) => countryName(code, locale), [locale]);
   const all = cellar.data?.items;
+  // The ripeness of each vintage, for the racks' "Ready now" (cellar-racks.tsx).
+  const phases = useMemo(
+    () => new Map((all ?? []).map((item) => [item.vintageId, item.drink.phase])),
+    [all],
+  );
+  const phaseOf = useCallback((vintageId: string) => phases.get(vintageId), [phases]);
   // An answer that says no worth cannot be ordered by it: the list, its chip and the count then say "recent".
   const sort = sortFor(all ?? [], chosen.sort);
   const choice = useMemo<ListChoice>(() => ({ ...chosen, sort }), [chosen, sort]);
@@ -128,17 +189,32 @@ function CellarList({ context }: { context: CellarContext }) {
     () => searchIndex(all ?? [], country, grapeNames),
     [all, country, grapeNames],
   );
+  // On what it reads and nothing else: a key typed changes `choice` at once, and must not search twice.
+  const { filters } = chosen;
   const items = useMemo(
-    () => visibleItems(all ?? [], index, { ...choice, query }),
-    [all, index, choice, query],
+    () => visibleItems(all ?? [], index, { query, filters, sort }),
+    [all, index, query, filters, sort],
   );
-  const lines = useMemo(() => linesOf(items, view, columns), [items, view, columns]);
+  const total = all?.length ?? 0;
+  const parts = useMemo(
+    () => pageParts(items, total, view, columns),
+    [items, total, view, columns],
+  );
+  const here = total > 0;
+  const [arrived, setArrived] = useState(false);
+  useEffect(() => {
+    if (!here) return;
+    const over = setTimeout(() => setArrived(true), ARRIVED_MS);
+    return () => clearTimeout(over);
+  }, [here]);
   const strips = useMemo(
-    () => stripsOf(all ?? [], index, { query, filters: choice.filters }),
-    [all, index, query, choice.filters],
+    () => stripsOf(all ?? [], index, { query, filters }),
+    [all, index, query, filters],
   );
   const chips = filterChips(choice.filters);
-  const narrowed = isNarrowed(choice);
+  // Whether these wines are a selection: by the search they were found with, which may be a moment behind the field.
+  const narrowed = isNarrowed({ query, filters, sort });
+  const held = narrowed || isNarrowed(choice);
   const currency = cellar.data?.currency ?? null;
   const shown = useMemo(
     () => shownWords(tAny, shownOf(items), { narrowed, currency, locale }),
@@ -163,6 +239,7 @@ function CellarList({ context }: { context: CellarContext }) {
     (vintageId: string) => router.push(`/wine/${encodeURIComponent(vintageId)}`),
     [router],
   );
+  const openInsights = useCallback(() => router.push("/insights"), [router]);
 
   // The heart on a card or row, through the wine page's own write (useWrite): shown as asked at once, the cellar
   // read again before it answers; a failure puts the heart back and says why above the list, with a way to try
@@ -185,20 +262,81 @@ function CellarList({ context }: { context: CellarContext }) {
           AccessibilityInfo.announceForAccessibility(
             next ? now.tFavorite("add") : now.tFavorite("removed"),
           );
+        // at the largest text the notice is at the top of the page, perhaps out of sight
+        else if (outcome.status === "failed") feel("no");
       });
   }, []);
   const onToggleFavorite = offline ? undefined : toggleFavorite;
+  const failedAt = noteAt(fontScale);
+  const failedHeart =
+    favorite.state.status === "failed" && wish
+      ? {
+          message: errorMessage(favorite.state.error),
+          note: favorite.state.uncertain ? tCellar("save.uncertain") : null,
+        }
+      : null;
+  // The notice says itself when it is drawn; at the top of a list scrolled far down it is not.
+  useAnnounce(
+    failedHeart && failedAt === "header"
+      ? [failedHeart.message, failedHeart.note].filter(Boolean).join(" ")
+      : null,
+  );
+
+  // The same while only the search field changes: typing draws no card again.
+  const status = favorite.state.status;
+  const base = runtime.config.apiBaseUrl;
+  const cardOf = useCallback(
+    (item: CellarItem): ReactElement => {
+      const heart = heartOf(item, wish, status);
+      const shared = {
+        accessToken,
+        base,
+        favoriteBusy: heart.busy,
+        favoriteOn: heart.on,
+        item,
+        locale,
+        onOpen: openWine,
+        onToggleFavorite,
+        reduced,
+        worth: byWorth ? worthWords(tAny, item.worth, { currency, locale }) : null,
+      };
+      if (view === "grid")
+        return <WineCard {...shared} pictureHeight={pictureHeight} width={cardWidth} />;
+      const swipes = onToggleFavorite && heartTaps(offline, status);
+      return (
+        <SwipeFavorite
+          favorite={heart.on}
+          onSwipe={swipes ? (on) => onToggleFavorite(item.wineId, on) : null}
+          reduced={reduced}
+        >
+          <WineRow {...shared} />
+        </SwipeFavorite>
+      );
+    },
+    [
+      accessToken,
+      base,
+      byWorth,
+      cardWidth,
+      currency,
+      locale,
+      offline,
+      onToggleFavorite,
+      openWine,
+      pictureHeight,
+      reduced,
+      status,
+      tAny,
+      view,
+      wish,
+    ],
+  );
 
   const header = (
     <View style={styles.header}>
       <View style={styles.headerText}>
         {householdName ? <Eyebrow numberOfLines={1}>{householdName}</Eyebrow> : null}
         <Text variant="display">{t("title")}</Text>
-        {cellar.data ? (
-          <Text tone="ink2" variant="small">
-            {t("summary", { bottles: cellar.data.bottleCount, wines: cellar.data.items.length })}
-          </Text>
-        ) : null}
       </View>
       <Pressable
         accessibilityLabel={t("history")}
@@ -272,24 +410,42 @@ function CellarList({ context }: { context: CellarContext }) {
     );
   }
 
+  const views = [
+    { value: "grid", label: t("viewGrid") },
+    { value: "list", label: t("viewList") },
+    { value: "racks", label: t("viewRacks") },
+    { value: "3d", label: t("view3d") },
+  ] as const;
+  // Four short words on one line on a phone (ui/segment-width.ts); two to a line at large type.
   const viewSwitch = (
     <Segmented
       label={t("viewLabel")}
+      minOptionWidth={narrowSegmentMin(views.length, screenWidth - 2 * spacing.gutter, fontScale)}
       onChange={choose}
-      options={[
-        { value: "grid", label: t("viewGrid") },
-        { value: "list", label: t("viewList") },
-        { value: "3d", label: t("view3d") },
-      ]}
+      options={views}
       value={chosenView}
     />
   );
+
+  if (chosenView === "racks")
+    return (
+      <SafeAreaView edges={["top"]} style={styles.screen}>
+        <CellarRacksPage
+          header={header}
+          phaseOf={phaseOf}
+          phasesKnown={all !== undefined}
+          refreshControl={refreshControl}
+          viewSwitch={viewSwitch}
+        />
+      </SafeAreaView>
+    );
 
   if (chosenView === "3d")
     return (
       <SafeAreaView edges={["top"]} style={styles.screen}>
         <Cellar3DPage
           header={header}
+          pictures={{ base: runtime.config.apiBaseUrl, token: accessToken, files: runtime.files }}
           onFailed={() => {
             setChosenView("list");
             setFailed3d(true);
@@ -313,233 +469,226 @@ function CellarList({ context }: { context: CellarContext }) {
     return chip.value;
   };
 
-  return (
-    <SafeAreaView edges={["top"]} style={styles.screen}>
+  /** What scrolls away above the search. */
+  const top = (
+    <View collapsable={false} onLayout={(e) => setRest(e.nativeEvent.layout.height)} ref={start}>
       {header}
-      <View style={styles.searchRow}>
-        <View style={styles.search}>
-          <Icon color="ink3" name="magnifyingglass" size={16} />
-          <TextInput
-            accessibilityLabel={t("searchLabel")}
-            autoCorrect={false}
-            clearButtonMode="while-editing"
-            enterKeyHint="search"
-            onChangeText={(text) => setChoice((c) => ({ ...c, query: text }))}
-            placeholder={t("searchPlaceholder")}
-            placeholderTextColor={colors.ink3}
-            returnKeyType="search"
-            style={styles.searchInput}
-            value={choice.query}
-          />
-        </View>
-        <Pressable
-          accessibilityLabel={
-            active > 0 ? tFilters("buttonActive", { count: active }) : tCellar("filters")
-          }
-          accessibilityRole="button"
-          onPress={() => setSheet(true)}
-          style={({ pressed }) => [styles.round, styles.filter, pressed ? styles.pressed : null]}
-        >
-          <Icon name="line.3.horizontal.decrease" size={20} />
-          {active > 0 ? (
-            <View style={styles.badge}>
-              <Text tone="onAccent" variant="micro" weight="semibold">
-                {active}
-              </Text>
-            </View>
-          ) : null}
-        </Pressable>
-      </View>
-
-      {/* Above the list, not in its header: an old list and a failed heart are seen however far it scrolled. */}
-      {staleAt === "above" ? <View style={styles.above}>{staleNote}</View> : null}
-      {favorite.state.status === "failed" && wish ? (
-        <View style={styles.above}>
+      <View style={styles.top}>
+        <InsightsStrip
+          onOpen={openInsights}
+          summary={t("summary", {
+            bottles: cellar.data.bottleCount,
+            wines: cellar.data.items.length,
+          })}
+        />
+        {/* The full width: it has room for the web's four ways to see a cellar. */}
+        {viewSwitch}
+        {failed3d ? (
           <Notice
-            action={{
-              label: tCommon("retry"),
-              onPress: () => toggleFavorite(wish.wineId, wish.on),
-            }}
-            message={errorMessage(favorite.state.error)}
-            note={favorite.state.uncertain ? tCellar("save.uncertain") : null}
+            action={{ label: tCommon("close"), onPress: () => setFailed3d(false) }}
+            message={t3d("failed")}
+            tone="info"
           />
+        ) : null}
+      </View>
+    </View>
+  );
+
+  const failedNotice =
+    failedHeart && wish ? (
+      <Notice
+        action={{ label: tCommon("retry"), onPress: () => toggleFavorite(wish.wineId, wish.on) }}
+        message={failedHeart.message}
+        note={failedHeart.note}
+      />
+    ) : null;
+
+  const bar = (
+    <SearchBar
+      active={active}
+      onFilters={() => setSheet(true)}
+      onQuery={(text) => setChoice((c) => ({ ...c, query: text }))}
+      query={choice.query}
+      rest={rest}
+      scrolled={scrolled}
+    >
+      {staleAt === "above" ? staleNote : null}
+      {failedAt === "above" ? failedNotice : null}
+    </SearchBar>
+  );
+
+  const choices = (
+    <View style={styles.choices}>
+      {staleAt === "header" ? <View style={styles.gutter}>{staleNote}</View> : null}
+      {failedAt === "header" && failedNotice ? (
+        <View style={styles.gutter}>{failedNotice}</View>
+      ) : null}
+      {strips.types.length > 1 ? (
+        <ScrollView
+          accessibilityLabel={tFilters("type")}
+          contentContainerStyle={styles.chips}
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.chipStrip}
+        >
+          <Chip
+            label={t("typeAll")}
+            onPress={() => setChoice((c) => ({ ...c, filters: { ...c.filters, types: [] } }))}
+            selected={choice.filters.types.length === 0}
+          />
+          {strips.types.map((facet) => (
+            <Chip
+              count={facet.count}
+              disabled={facet.count === 0 && !choice.filters.types.includes(facet.value)}
+              dot={tintOf(facet.value)}
+              key={facet.value}
+              label={tTypes(facet.value)}
+              onPress={() =>
+                setChoice((c) => ({
+                  ...c,
+                  filters: { ...c.filters, types: toggle(c.filters.types, facet.value) },
+                }))
+              }
+              selected={choice.filters.types.includes(facet.value)}
+            />
+          ))}
+        </ScrollView>
+      ) : null}
+
+      {strips.phases.length > 1 || strips.favorites !== null ? (
+        <RipenessStrip
+          chosen={choice.filters.phases}
+          favorites={
+            strips.favorites === null
+              ? null
+              : {
+                  count: strips.favorites,
+                  on: choice.filters.favoritesOnly,
+                  onToggle: () =>
+                    setChoice((c) => ({
+                      ...c,
+                      filters: { ...c.filters, favoritesOnly: !c.filters.favoritesOnly },
+                    })),
+                }
+          }
+          onClear={() => setChoice((c) => ({ ...c, filters: { ...c.filters, phases: [] } }))}
+          onToggle={(phase) =>
+            setChoice((c) => ({
+              ...c,
+              filters: { ...c.filters, phases: toggle(c.filters.phases, phase) },
+            }))
+          }
+          phases={strips.phases}
+        />
+      ) : null}
+
+      {chips.length > 0 ? (
+        <View accessibilityLabel={tFilters("activeLabel")} style={styles.activeChips}>
+          {chips.map((chip) => {
+            const name = chipName(chip);
+            return (
+              <Chip
+                accessibilityLabel={tFilters("remove", { name })}
+                key={`${chip.group}:${"value" in chip ? chip.value : ""}`}
+                label={name}
+                onPress={() => setChoice((c) => ({ ...c, filters: withoutChip(c.filters, chip) }))}
+                role="remove"
+                selected
+              />
+            );
+          })}
         </View>
       ) : null}
 
-      <FlatList
-        contentContainerStyle={styles.list}
-        data={lines}
-        initialNumToRender={counts.initial}
-        keyboardDismissMode="on-drag"
-        keyboardShouldPersistTaps="handled"
-        // One list for both views (grid.ts, linesOf): the header and its switch stay as they are when it changes.
-        keyExtractor={(line) => line.key}
-        // The switch and the chips scroll away with the wines, so that a small phone shows more than one row of
-        // cards; the search field, a stale note and a failed heart stay above the list.
-        ListHeaderComponent={
-          <View style={styles.listHeader}>
-            {staleAt === "header" ? staleNote : null}
-            <View style={styles.viewRow}>{viewSwitch}</View>
-            {failed3d ? (
-              <View style={styles.viewRow}>
-                <Notice
-                  action={{ label: tCommon("close"), onPress: () => setFailed3d(false) }}
-                  message={t3d("failed")}
-                  tone="info"
-                />
-              </View>
-            ) : null}
+      {/* Only when so much was written that it is so, and only to who searches. */}
+      {cellar.data.notesCut && query.trim() !== "" ? (
+        <Text style={styles.gutter} tone="ink2" variant="small">
+          {t("notesCut")}
+        </Text>
+      ) : null}
 
-            {strips.types.length > 1 ? (
-              <ScrollView
-                accessibilityLabel={tFilters("type")}
-                contentContainerStyle={styles.chips}
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                style={styles.chipStrip}
-              >
-                <Chip
-                  label={t("typeAll")}
-                  onPress={() => setChoice((c) => ({ ...c, filters: { ...c.filters, types: [] } }))}
-                  selected={choice.filters.types.length === 0}
-                />
-                {strips.types.map((facet) => (
-                  <Chip
-                    count={facet.count}
-                    disabled={facet.count === 0 && !choice.filters.types.includes(facet.value)}
-                    dot={tintOf(facet.value)}
-                    key={facet.value}
-                    label={tTypes(facet.value)}
-                    onPress={() =>
-                      setChoice((c) => ({
-                        ...c,
-                        filters: { ...c.filters, types: toggle(c.filters.types, facet.value) },
-                      }))
-                    }
-                    selected={choice.filters.types.includes(facet.value)}
-                  />
-                ))}
-              </ScrollView>
-            ) : null}
+      {/* Without a known value the whole cellar's count is in the strip above already. */}
+      {items.length > 0 && (shown.amount || narrowed) ? <ShownLine words={shown} /> : null}
+    </View>
+  );
 
-            {strips.phases.length > 1 || strips.favorites !== null ? (
-              <RipenessStrip
-                chosen={choice.filters.phases}
-                favorites={
-                  strips.favorites === null
-                    ? null
-                    : {
-                        count: strips.favorites,
-                        on: choice.filters.favoritesOnly,
-                        onToggle: () =>
-                          setChoice((c) => ({
-                            ...c,
-                            filters: { ...c.filters, favoritesOnly: !c.filters.favoritesOnly },
-                          })),
-                      }
-                }
-                onClear={() => setChoice((c) => ({ ...c, filters: { ...c.filters, phases: [] } }))}
-                onToggle={(phase) =>
-                  setChoice((c) => ({
-                    ...c,
-                    filters: { ...c.filters, phases: toggle(c.filters.phases, phase) },
-                  }))
-                }
-                phases={strips.phases}
-              />
-            ) : null}
+  const none = narrowed ? (
+    <EmptyState
+      action={
+        <Button
+          kind="secondary"
+          label={t("clearSearch")}
+          onPress={() => setChoice((c) => ({ ...c, query: "", filters: NO_FILTERS }))}
+        />
+      }
+      body={t("noMatchBody")}
+      illustration={false}
+      title={t("noMatchTitle")}
+    />
+  ) : null;
 
-            {chips.length > 0 ? (
-              <View accessibilityLabel={tFilters("activeLabel")} style={styles.activeChips}>
-                {chips.map((chip) => {
-                  const name = chipName(chip);
-                  return (
-                    <Chip
-                      accessibilityLabel={tFilters("remove", { name })}
-                      key={`${chip.group}:${"value" in chip ? chip.value : ""}`}
-                      label={name}
-                      onPress={() =>
-                        setChoice((c) => ({ ...c, filters: withoutChip(c.filters, chip) }))
-                      }
-                      role="remove"
-                      selected
-                    />
-                  );
-                })}
-              </View>
-            ) : null}
+  const partOf = (part: PagePart<CellarItem>): ReactElement | null => {
+    if (part.kind === "bar") return bar;
+    if (part.kind === "choices") return choices;
+    if (part.kind === "none") return none;
+    if (part.kind === "wall")
+      return (
+        <Ground
+          frame={`${screenWidth}:${fontScale}`}
+          key={part.key}
+          reach={screenHeight}
+          reduced={reduced}
+          top={start}
+        >
+          <Wall
+            cardOf={cardOf}
+            first={counts.initial * (view === "grid" ? columns : 1)}
+            grid={view === "grid"}
+            items={part.items}
+            reach={screenHeight}
+            reduced={reduced}
+          />
+        </Ground>
+      );
+    return (
+      <Arrive rise={arrived || part.at >= RISE_UP_TO ? null : part.at}>
+        <View style={view === "grid" ? styles.columns : null}>
+          {part.items.map((item) => (
+            <View key={item.vintageId}>{cardOf(item)}</View>
+          ))}
+        </View>
+      </Arrive>
+    );
+  };
 
-            {/* Only when so much was written that it is so, and only to who searches. */}
-            {cellar.data.notesCut && query.trim() !== "" ? (
-              <Text tone="ink2" variant="small">
-                {t("notesCut")}
-              </Text>
-            ) : null}
-
-            {/* Without a known value the whole cellar's count is under the title already. */}
-            {items.length > 0 && (shown.amount || narrowed) ? <ShownLine words={shown} /> : null}
-          </View>
-        }
-        ListEmptyComponent={
-          narrowed ? (
-            <EmptyState
-              action={
-                <Button
-                  kind="secondary"
-                  label={t("clearSearch")}
-                  onPress={() => setChoice((c) => ({ ...c, query: "", filters: NO_FILTERS }))}
-                />
-              }
-              body={t("noMatchBody")}
-              illustration={false}
-              title={t("noMatchTitle")}
-            />
-          ) : undefined
-        }
-        maxToRenderPerBatch={counts.batch}
-        refreshControl={refreshControl}
-        removeClippedSubviews
-        renderItem={({ item: line }) =>
-          view === "grid" ? (
-            <View style={styles.columns}>
-              {line.items.map((item) => {
-                const heart = heartOf(item, wish, favorite.state.status);
-                return (
-                  <WineCard
-                    accessToken={accessToken}
-                    base={runtime.config.apiBaseUrl}
-                    favoriteBusy={heart.busy}
-                    favoriteOn={heart.on}
-                    item={item}
-                    key={item.vintageId}
-                    locale={locale}
-                    onOpen={openWine}
-                    onToggleFavorite={onToggleFavorite}
-                    pictureHeight={pictureHeight}
-                    reduced={reduced}
-                    width={cardWidth}
-                    worth={byWorth ? worthWords(tAny, item.worth, { currency, locale }) : null}
-                  />
-                );
-              })}
-            </View>
-          ) : (
-            <WineRow
-              accessToken={accessToken}
-              base={runtime.config.apiBaseUrl}
-              favoriteBusy={heartOf(line.items[0]!, wish, favorite.state.status).busy}
-              favoriteOn={heartOf(line.items[0]!, wish, favorite.state.status).on}
-              item={line.items[0]!}
-              locale={locale}
-              onOpen={openWine}
-              onToggleFavorite={onToggleFavorite}
-              reduced={reduced}
-              worth={byWorth ? worthWords(tAny, line.items[0]!.worth, { currency, locale }) : null}
-            />
-          )
-        }
-        windowSize={7}
-      />
+  return (
+    <GestureHandlerRootView style={styles.screen}>
+      <SafeAreaView edges={["top"]} style={styles.screen}>
+        <Animated.FlatList
+          contentContainerStyle={[
+            styles.list,
+            // a search that leaves two wines must not pull the bar down from under the finger that types in it, nor may
+            // clearing it before all the wines are back
+            held && rest !== null ? { minHeight: tall + rest } : null,
+          ]}
+          data={parts}
+          initialNumToRender={counts.initial + 2}
+          keyboardDismissMode="on-drag"
+          keyboardShouldPersistTaps="handled"
+          // One list for the whole page and both views (grid.ts, pageParts): the switch VoiceOver is on stays as it is
+          // when the view changes, and the search keeps its keyboard while the wines under it change.
+          keyExtractor={(part) => part.key}
+          ListHeaderComponent={top}
+          maxToRenderPerBatch={counts.batch}
+          onLayout={(e) => setTall(e.nativeEvent.layout.height)}
+          onScroll={onScroll}
+          refreshControl={refreshControl}
+          renderItem={({ item: part }) => partOf(part)}
+          scrollEventThrottle={16}
+          stickyHeaderIndices={STICKS}
+          windowSize={7}
+        />
+      </SafeAreaView>
 
       <FilterSheet
         choice={choice}
@@ -549,9 +698,49 @@ function CellarList({ context }: { context: CellarContext }) {
         onClose={() => setSheet(false)}
         open={sheet}
       />
-    </SafeAreaView>
+    </GestureHandlerRootView>
   );
 }
+
+/**
+ * Every wine of a small cellar under one parent, so that each can glide to its new place. The first screen's wines
+ * are drawn at once and rise in; the rest follow a moment later, without holding up a tap or the first picture.
+ */
+const Wall = memo(function Wall({
+  items,
+  cardOf,
+  first,
+  grid,
+  reach,
+  reduced,
+}: {
+  items: readonly CellarItem[];
+  cardOf: (item: CellarItem) => ReactElement;
+  first: number;
+  grid: boolean;
+  reach: number;
+  reduced: boolean;
+}) {
+  const styles = useStyles();
+  const [whole, setWhole] = useState(false);
+  useEffect(() => startTransition(() => setWhole(true)), []);
+  const arrangement = useMemo(() => items.map((item) => item.vintageId).join("|"), [items]);
+  return (
+    <View style={grid ? styles.wall : null}>
+      {(whole ? items : items.slice(0, first)).map((item, i) => (
+        <Glide
+          arrangement={arrangement}
+          key={item.vintageId}
+          reach={reach}
+          reduced={reduced}
+          rise={i < RISE_UP_TO ? i : null}
+        >
+          {cardOf(item)}
+        </Glide>
+      ))}
+    </View>
+  );
+});
 
 const useStyles = makeStyles(({ colors }) => ({
   screen: { flex: 1, backgroundColor: colors.canvas },
@@ -572,50 +761,11 @@ const useStyles = makeStyles(({ colors }) => ({
     justifyContent: "center",
     borderRadius: radii.pill,
   },
-  pressed: { opacity: 0.75 },
   centered: { flex: 1, justifyContent: "center", padding: spacing.gutter },
   emptyPage: { flexGrow: 1 },
-  searchRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: space.sm,
-    paddingHorizontal: spacing.gutter,
-    paddingBottom: space.sm,
-  },
-  search: {
-    flex: 1,
-    minHeight: MIN_TOUCH,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: space.sm,
-    paddingHorizontal: space.lg,
-    borderRadius: radii.pill,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    backgroundColor: colors.surface,
-  },
-  searchInput: {
-    flex: 1,
-    minHeight: MIN_TOUCH,
-    color: colors.ink,
-    fontFamily: fonts.sans,
-    fontSize: typeScale.body.fontSize,
-  },
-  filter: { borderWidth: 1, borderColor: colors.hairline, backgroundColor: colors.surface },
-  badge: {
-    position: "absolute",
-    top: 2,
-    right: 2,
-    minWidth: 18,
-    height: 18,
-    paddingHorizontal: 4,
-    borderRadius: 9,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: colors.accent,
-  },
-  // inside the list's own gutter: the strip of chips reaches the screen's edges, as before
-  listHeader: { marginHorizontal: -spacing.gutter, paddingBottom: space.sm },
+  top: { gap: space.md, paddingHorizontal: spacing.gutter, paddingBottom: space.xs },
+  gutter: { paddingHorizontal: spacing.gutter, paddingBottom: space.sm },
+  choices: { paddingBottom: space.md },
   chipStrip: { flexGrow: 0 },
   // each chip's 44-point target holds 4 points above and below its pill
   chips: { gap: space.sm, paddingHorizontal: spacing.gutter },
@@ -626,13 +776,13 @@ const useStyles = makeStyles(({ colors }) => ({
     paddingHorizontal: spacing.gutter,
     paddingTop: space.xs,
   },
-  viewRow: { paddingHorizontal: spacing.gutter, paddingBottom: space.sm },
-  columns: { flexDirection: "row", gap: space.lg },
-  above: { paddingHorizontal: spacing.gutter, paddingBottom: space.sm },
-  list: {
-    flexGrow: 1,
+  // the cards keep the page's gutter; a row of the list goes edge to edge, for its swipe (wine-card.tsx)
+  columns: { flexDirection: "row", gap: COLUMN_GAP, paddingHorizontal: spacing.gutter },
+  wall: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    columnGap: COLUMN_GAP,
     paddingHorizontal: spacing.gutter,
-    paddingTop: space.sm,
-    paddingBottom: space.xl,
   },
+  list: { flexGrow: 1, paddingBottom: space.xl },
 }));

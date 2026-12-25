@@ -14,7 +14,13 @@
   "photo": {
     "uncertain": "The photo may have been saved already. Trying again is safe: you have one profile photo.",
     "kept": "Your photo is still here. Leaving this page drops it.",
-    "discard": "Drop this photo"
+    "discard": "Drop this photo",
+    "zoomIn": "Zoom in",
+    "zoomOut": "Zoom out",
+    "left": "Move left",
+    "right": "Move right",
+    "up": "Move up",
+    "down": "Move down"
   },
   "language": {
     "note": "{app} speaks this language on this iPhone until you sign out, and your profile keeps it for the web.",

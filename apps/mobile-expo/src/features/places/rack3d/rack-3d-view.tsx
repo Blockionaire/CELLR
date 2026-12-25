@@ -3,7 +3,15 @@ import { GLView, type ExpoWebGLRenderingContext } from "expo-gl";
 import { useIsFocused } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocale } from "use-intl";
-import { AppState, PixelRatio, Pressable, View, type LayoutChangeEvent } from "react-native";
+import {
+  AccessibilityInfo,
+  AppState,
+  PixelRatio,
+  Pressable,
+  useWindowDimensions,
+  View,
+  type LayoutChangeEvent,
+} from "react-native";
 import {
   GestureDetector,
   useExclusiveGestures,
@@ -18,6 +26,8 @@ import { useReducedMotion } from "../../../ui/motion";
 import { Text } from "../../../ui/text";
 import { makeStyles, useTheme } from "../../../ui/theme";
 import { radii, space } from "../../../ui/tokens";
+import { ONE_COLUMN_SCALE } from "../../cellar/grid";
+import type { PictureToken } from "../../cellar/image-source";
 import type { Translate } from "../copy";
 import {
   coast,
@@ -36,6 +46,9 @@ import {
   type Spin,
 } from "./camera";
 import { createDrawLoop, giveUp, type DrawLoop } from "./draw-loop";
+import { createLabelLoader, type LabelLoader, type LabelLoaderDeps } from "./label-cache";
+import { fetchLabel, labelFileExists } from "./label-file";
+import { labelKey, labelSource, wornLabels } from "./label-photo";
 import { lastTaken } from "./last-taken";
 import { rackScene, type RackScene } from "./scene-model";
 import {
@@ -54,8 +67,17 @@ import { createTouches } from "./touches";
 import { advance, orbitAt, SWING_SECONDS, tween, type Tween } from "./tween";
 import { glBox, msaaFor } from "./view-layout";
 
+/** Where the label photos come from (the API's address), and the token they are fetched with. */
+export interface Pictures {
+  base: string;
+  token: PictureToken | null;
+  /** The photo-file registry (scan/photo-files.ts): a label's files are its own while they exist, so a wipe deletes them. */
+  files: LabelLoaderDeps["files"];
+}
+
 export interface Rack3DProps {
   unit: RackUnit;
+  pictures: Pictures;
   t: Translate;
   /** How many bottles of this vintage are in the cellar, for the card. */
   ofVintage: (vintageId: string) => number;
@@ -69,10 +91,17 @@ export interface Rack3DProps {
   onTouching: (touching: boolean) => void;
   /** Where the card of a bottle just taken out is, from the top of this view: the page scrolls it into view. */
   onCard?: (card: { y: number; height: number }) => void;
+  /**
+   * Put a bottle in this place: shown on the empty place, under the sentence that it is empty (as the website's 3D
+   * view says it at the foot of the picture). Left out when there is no free spot.
+   */
+  onPlace?: (() => void) | undefined;
 }
 
 /** The view's height: tall enough to turn a rack in and stand a bottle up, short enough to see the page around it. */
 const HEIGHT = 460;
+/** The empty place's sentence grows with Dynamic Type, but never so far that it hides the furniture it speaks of. */
+const EMPTY_MAX_SCALE = 1.4;
 /** A tap moves less than this; more is a turn. */
 const TAP_SLOP = 10;
 
@@ -126,17 +155,29 @@ export default function Rack3DView({
   onDetails,
   onFailed,
   onTouching,
+  pictures,
   onCard,
+  onPlace,
 }: Rack3DProps) {
   const locale = useLocale();
   const styles = useStyles();
   const { scheme, colors } = useTheme();
   const reduced = useReducedMotion();
   const focused = useIsFocused();
+  // at the largest text sizes a fact's name stands above its value, not in a narrow column beside it
+  const stacked = useWindowDimensions().fontScale >= ONE_COLUMN_SCALE;
   const scene = useMemo(() => rackScene(unit), [unit]);
   const [pickedId, setPickedId] = useState<string | null>(null);
   const [turned, setTurned] = useState(false);
-  // the newest reading of the bottle on display; gone from the place, it is gone from the card
+  // A new reading of the place without the bottle on display (opened, moved): it is no longer on display, and stays
+  // put back if it returns (an Undo), so its card does not show while it lies in its spot. Set while rendering, as
+  // React's "adjusting state when a prop changes"; the scene effect below drops its showcase the same way.
+  const [sceneSeen, setSceneSeen] = useState(scene);
+  if (sceneSeen !== scene) {
+    setSceneSeen(scene);
+    if (pickedId && !scene.bottles.some((b) => b.bottleId === pickedId)) setPickedId(null);
+  }
+  // the newest reading of the bottle on display
   const picked = pickedId ? (unit.bottles.find((b) => b.bottleId === pickedId) ?? null) : null;
 
   const renderer = useRef<RackRenderer | null>(null);
@@ -155,9 +196,17 @@ export default function Rack3DView({
     size: { width: 1, height: 1 },
   });
   // What a frame or a gesture reads that React holds: the newest values, without new callbacks.
-  const live = useRef({ reduced, scheme, canvas: colors.canvas, onFailed, onTouching });
+  const live = useRef({
+    reduced,
+    scheme,
+    canvas: colors.canvas,
+    onFailed,
+    onTouching,
+    pictures,
+    unit,
+  });
   useEffect(() => {
-    live.current = { reduced, scheme, canvas: colors.canvas, onFailed, onTouching };
+    live.current = { reduced, scheme, canvas: colors.canvas, onFailed, onTouching, pictures, unit };
   });
   const active = useRef(true);
   /** The view is gone: a GL surface that is only ready now is left alone. */
@@ -183,6 +232,46 @@ export default function Rack3DView({
       },
     });
   };
+
+  /**
+   * The bottle on display puts on its real label once the photo is there (label-photo.ts); until then, and without a
+   * photo, it wears the drawn one. Which label is fetched, and when it may go on the GPU: label-cache.ts.
+   */
+  const labels = useRef<LabelLoader | null>(null);
+  useEffect(() => {
+    const loader = createLabelLoader({
+      fetch: fetchLabel,
+      exists: labelFileExists,
+      files: {
+        add: (uri) => live.current.pictures.files.add(uri),
+        forget: (uris) => live.current.pictures.files.forget(uris),
+      },
+      has: (key) => renderer.current?.hasLabel(key) ?? false,
+      upload: (key, bottleId, photo) => renderer.current?.setLabel(key, bottleId, photo) ?? false,
+      uploaded: () => loop.current?.invalidate(),
+      setTimer: (run, ms) => setTimeout(run, ms),
+      clearTimer: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
+    });
+    loader.setActive(active.current);
+    labels.current = loader;
+    return () => {
+      loader.dispose();
+      labels.current = null;
+    };
+  }, []);
+
+  // The label wanted now: the bottle on display's, as the place, its photo and the token are now. A photo replaced or
+  // removed frees its texture; a token that arrives late fetches it then; put back, the request stops.
+  useEffect(() => {
+    renderer.current?.setLabels(wornLabels(unit.bottles));
+    const bottle = pickedId ? unit.bottles.find((b) => b.bottleId === pickedId) : undefined;
+    const key = bottle ? labelKey(bottle.bottleId, bottle.image) : null;
+    const source = bottle ? labelSource(bottle.image, pictures.base, pictures.token) : null;
+    labels.current?.want(
+      bottle && key && source ? { key, bottleId: bottle.bottleId, source } : null,
+    );
+    loop.current?.invalidate();
+  }, [pickedId, unit, pictures.base, pictures.token]);
 
   const step = (dt: number): boolean => {
     const m = motion.current;
@@ -236,6 +325,7 @@ export default function Rack3DView({
         m.swing = tween(m.orbit, rest, SWING_SECONDS);
       }
       renderer.current = createRackRenderer(gl, m.scene, look, canvas);
+      renderer.current.setLabels(wornLabels(live.current.unit.bottles));
       renderer.current.setRing(lastTaken.get(m.scene.unitId) ?? null);
       loop.current = createDrawLoop({
         requestFrame: (cb) => requestAnimationFrame(cb),
@@ -252,7 +342,7 @@ export default function Rack3DView({
   };
 
   // A new reading of the place: the same camera, the bottles as they are now. A bottle on display that has gone
-  // (opened, moved to another place) is no longer drawn (three-scene.ts).
+  // (opened, moved to another place) is no longer drawn (three-scene.ts), and no longer on display (pickedId above).
   useEffect(() => {
     const m = motion.current;
     m.scene = scene;
@@ -274,8 +364,10 @@ export default function Rack3DView({
 
   // Out of view or in the background: nothing is drawn at all.
   useEffect(() => {
+    // a label photo that arrives meanwhile waits: nothing goes on the GPU in the background (label-cache.ts)
     const set = (on: boolean) => {
       active.current = on;
+      labels.current?.setActive(on);
       if (on) loop.current?.resume();
       else loop.current?.pause();
     };
@@ -474,6 +566,13 @@ export default function Rack3DView({
       lastTaken.set(m.scene.unitId, hit.bottleId);
       renderer.current?.setRing(hit.bottleId);
       setPickedId(hit.bottleId);
+      // VoiceOver says what came out, however it was taken out; the card follows under it. (VoiceOver itself is sent
+      // to the Grid, List and Places views, which read every wine and spot: the view's hint.)
+      const taken = live.current.unit.bottles.find((b) => b.bottleId === hit.bottleId);
+      if (taken)
+        AccessibilityInfo.announceForAccessibility(
+          `${t("smart3d.how.clear_path")}: ${taken.wineName}`,
+        );
       loop.current?.invalidate();
     },
   });
@@ -489,6 +588,9 @@ export default function Rack3DView({
     setTurned(false);
     loop.current?.invalidate();
   };
+
+  // no bottle in the place yet: its own furniture stands empty, and the foot of the picture says so
+  const empty = unit.bottles.length === 0;
 
   const year = (b: PlacedBottle) =>
     b.year === null ? t("mobile.places.rack3d.nonVintage") : String(b.year);
@@ -532,6 +634,19 @@ export default function Rack3DView({
             <Icon color="ink" name="xmark" size={14} />
           </Pressable>
         ) : null}
+        {empty ? (
+          <View pointerEvents="box-none" style={styles.empty}>
+            {/* the sentence takes no touches, as on the website: a turn or pinch on it turns the place */}
+            <View pointerEvents="none" style={styles.emptyPill}>
+              <Text maxFontSizeMultiplier={EMPTY_MAX_SCALE} tone="ink2" variant="caption">
+                {t("smart3d.empty")}
+              </Text>
+            </View>
+            {onPlace ? (
+              <Button kind="secondary" label={t("placement.placeHere")} onPress={onPlace} />
+            ) : null}
+          </View>
+        ) : null}
       </View>
       {picked ? (
         <View
@@ -550,14 +665,20 @@ export default function Rack3DView({
             </Text>
           </View>
           <View style={styles.facts}>
-            <Fact label={t("smart3d.facts.kind")} value={t(`wineTypes.${picked.type}`)} />
+            <Fact
+              label={t("smart3d.facts.kind")}
+              stacked={stacked}
+              value={t(`wineTypes.${picked.type}`)}
+            />
             <Fact
               label={t("smart3d.facts.origin")}
+              stacked={stacked}
               value={placeLine(picked.region, picked.countryCode, locale)}
             />
-            <Fact label={t("smart3d.facts.vintage")} value={year(picked)} />
+            <Fact label={t("smart3d.facts.vintage")} stacked={stacked} value={year(picked)} />
             <Fact
               label={t("smart3d.facts.inCellar")}
+              stacked={stacked}
               value={t("smart3d.facts.inCellarCount", { count: ofVintage(picked.vintageId) })}
             />
           </View>
@@ -575,7 +696,7 @@ export default function Rack3DView({
           <Button kind="secondary" label={t("showcase.move")} onPress={() => onMove(picked)} />
           <Button kind="quiet" label={t("showcase.putBack")} onPress={goHome} />
         </View>
-      ) : (
+      ) : empty ? null : (
         <Text tone="ink3" variant="caption">
           {t("cellar3d.hint")}
         </Text>
@@ -585,8 +706,8 @@ export default function Rack3DView({
 }
 
 /**
- * The GL view: its multisampling chosen per place and fixed for its life (the view is made again for another place),
- * and drawn with at most two pixels per point (view-layout.ts, glBox).
+ * The GL view: its multisampling chosen when it is made and kept for its life (expo-gl reads it only then; a place
+ * that grows past the light-detail size keeps it), and drawn with at most two pixels per point (view-layout.ts, glBox).
  */
 function Surface({
   box,
@@ -597,10 +718,11 @@ function Surface({
   detail: "full" | "light";
   onContextCreate: (gl: ExpoWebGLRenderingContext) => void;
 }) {
+  const [msaa] = useState(() => msaaFor(detail));
   const fit = glBox(box.width, box.height, PixelRatio.get());
   return (
     <GLView
-      msaaSamples={msaaFor(detail)}
+      msaaSamples={msaa}
       onContextCreate={onContextCreate}
       pointerEvents="none"
       style={{
@@ -616,15 +738,15 @@ function Surface({
 }
 
 /** One line of the card: what, and its value. Nothing when the value is not known. */
-function Fact({ label, value }: { label: string; value: string }) {
+function Fact({ label, value, stacked }: { label: string; value: string; stacked: boolean }) {
   const styles = useStyles();
   if (!value) return null;
   return (
-    <View style={styles.fact}>
-      <Text style={styles.factLabel} tone="ink3" variant="small">
+    <View style={stacked ? styles.factStacked : styles.fact}>
+      <Text style={stacked ? null : styles.factLabel} tone="ink3" variant="small">
         {label}
       </Text>
-      <Text style={styles.factValue} variant="small">
+      <Text style={stacked ? null : styles.factValue} variant="small">
         {value}
       </Text>
     </View>
@@ -654,6 +776,23 @@ const useStyles = makeStyles(({ colors }) => ({
     boxShadow: "0 2px 8px rgba(0, 0, 0, 0.16)",
   },
   pressed: { opacity: 0.7 },
+  empty: {
+    position: "absolute",
+    left: space.md,
+    right: space.md,
+    bottom: space.md,
+    alignItems: "center",
+    gap: space.sm,
+  },
+  emptyPill: {
+    paddingHorizontal: space.md,
+    paddingVertical: space.xs,
+    // not a full pill: at large text the sentence may take two lines
+    borderRadius: radii.control,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.hairline,
+  },
   close: {
     position: "absolute",
     top: space.sm,
@@ -678,6 +817,7 @@ const useStyles = makeStyles(({ colors }) => ({
   cardText: { gap: space.xxs },
   facts: { gap: space.xs, paddingVertical: space.xs },
   fact: { flexDirection: "row", gap: space.md },
+  factStacked: { gap: space.xxs },
   factLabel: { width: 112 },
   factValue: { flex: 1 },
 }));

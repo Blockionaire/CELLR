@@ -55,7 +55,7 @@ describe("frosted glass", () => {
     );
     expect(glass).toContain('pointerEvents="none"');
     expect(floating).toContain("<GlassFill radius={MIN_TOUCH / 2} />");
-    expect(banner).toContain('<GlassFill radius={radii.pill} tone="raised" />');
+    expect(banner).toContain('<GlassFill radius={radii.sheet} tone="raised" />');
   });
 });
 
@@ -106,5 +106,176 @@ describe("at a glance", () => {
       /\{insight\.data\?\.ready \? \(\s+<View onLayout=\{\(e\) => mark\("worth"/,
     );
     expect(wine).toContain('accessibilityRole="button"');
+  });
+});
+
+describe("the glance sheets, as the web's", () => {
+  const chart = read("features", "cellar", "drink-chart.tsx");
+  const sheet = read("features", "cellar", "drink-sheet.tsx");
+  const worth = read("features", "cellar", "worth-section.tsx");
+
+  it("open from the drinking window and worth tiles; the bottles tile goes to its part", () => {
+    expect(wine).toContain('to === "bottles" ? goTo("bottles") : setGlance(to)');
+    expect(wine).toContain('{glance === "drink" ? (');
+    expect(wine).toContain("<DrinkSheet");
+    expect(wine).toContain('{glance === "worth" ? (');
+    expect(wine).toContain("<ValueSheet");
+    expect(wine).toContain('setTimeout(() => goTo("worth"), MANAGE_AFTER_MS)');
+  });
+
+  it("move through the years on a chart that ticks once per year and holds the sheet while a finger is on it", () => {
+    expect(sheet).toContain(
+      'explore={{ selected: chosen, onSelect: setSelected, label: t("chooseYear") }}',
+    );
+    // after a refresh the chart, the buttons and the words use one year, kept to the window as it is now
+    const keep = "const chosen = keepYear(selected, range);";
+    const kept = sheet.indexOf(keep);
+    expect(kept).toBeGreaterThan(0);
+    // below it, `selected` appears once more, only as `selected: chosen`
+    expect(sheet.slice(kept + keep.length).match(/\bselected\b/g)).toEqual(["selected"]);
+    expect(sheet).toContain("phaseForYear(drink, chosen)");
+    expect(chart).toContain("const next = scrub.to(model.pick, px);");
+    expect(chart).toContain(
+      "if (next === null) return;\n    if (tick) void Haptics.selectionAsync()",
+    );
+    // picking the point up on another year: the firm tick alone, not a year's tick with it
+    expect(chart).toMatch(
+      /ImpactFeedbackStyle\.Light\)\.catch\(\(\) => undefined\);\s+move\(event\.x, false\);/,
+    );
+    expect(chart).toContain("activateAfterLongPress: LONG_PRESS");
+    expect(chart).toContain("failOffsetY: [-SCRUB_SLANT, SCRUB_SLANT]");
+    // the drag and the lift each hold under their own name and let go only of their own
+    expect(chart).toContain("const holdDrag = useSheetHold();");
+    expect(chart).toContain("const holdLift = useSheetHold();");
+    for (const who of ["Drag", "Lift"]) {
+      expect(chart.match(new RegExp(`hold${who}\\(true\\)`, "g"))).toHaveLength(1);
+      expect(chart.match(new RegExp(`hold${who}\\(false\\)`, "g"))).toHaveLength(1);
+    }
+    expect(chart).toMatch(
+      /onFinalize: \(\) => \{\s+setHolding\(\(was\) => \(\{ \.\.\.was, drag: false \}\)\);\s+holdDrag\(false\);/,
+    );
+    expect(chart).toMatch(
+      /onFinalize: \(\) => \{\s+setHolding\(\(was\) => \(\{ \.\.\.was, lift: false \}\)\);\s+holdLift\(false\);/,
+    );
+    expect(chart).not.toMatch(/\bhold\((true|false)\)/);
+    // VoiceOver: an adjustable control with the year and its phase
+    expect(chart).toContain('accessibilityRole="adjustable"');
+    expect(chart).toContain(
+      'accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}',
+    );
+  });
+
+  it("the value sheet shows its pages and the way to change or look it up", () => {
+    expect(worth).toContain("<WorthFacts view={view} />");
+    expect(worth).toContain('label={worth === null ? tInsights("valueSet") : t("manage")}');
+  });
+});
+
+describe("the wine page as it scrolls, with its actions pinned (the web's page)", () => {
+  const motion = read("features", "cellar", "use-wine-scroll.ts");
+  const title = read("features", "cellar", "wine-title.tsx");
+  const bar = read("features", "cellar", "wine-bar.tsx");
+
+  it("scrolls on the native driver, and the stage shrinks from its floor only when motion is welcome", () => {
+    expect(wine).toContain("<Animated.ScrollView");
+    expect(wine).toContain("onScroll={scroll.onScroll}");
+    expect(wine).toContain("scrollEventThrottle={16}");
+    expect(motion).toContain("{ useNativeDriver: true }");
+    expect(motion).toMatch(/if \(reduced\) return null;/);
+    expect(motion).toContain('transformOrigin: "bottom"');
+    expect(wine).toContain("<Animated.View style={[styles.stage, scroll.stage]}>");
+  });
+
+  it("brings the name into the bar once its own line has gone under it, moving and never fading its glass", () => {
+    expect(wine).toMatch(
+      /<FloatingBar\s+lit\s+onBack=\{\(\) => flyBack\(scroll\.atTop\(\)\)\}\s+title=\{<WineTitle rise=\{scroll\.rise\} text=\{wine\.name\} \/>\}\s+>/,
+    );
+    expect(wine).toContain("onLayout={scroll.hero}");
+    expect(wine).toContain("onLayout={scroll.name}");
+    expect(motion).toContain("titleRise(nameBottom, top + FLOATING_BAR, TITLE_SLOT, reduced)");
+    expect(title).toContain("transform: [{ translateY: rise }]");
+    expect(title).not.toMatch(/opacity/);
+    expect(title).toContain('overflow: "hidden"');
+    // VoiceOver has the name as the page's own title already
+    expect(title).toContain('importantForAccessibility="no-hide-descendants"');
+    expect(floating).toContain("{title}");
+  });
+
+  it("shares the wine with the phone's own share sheet, beside the heart", () => {
+    expect(wine).toContain('icon="square.and.arrow.up"');
+    expect(wine).toContain("Share.share({ message:");
+    // one sheet for a double tap, and the button works again once the sheet has closed (it does not leave the page)
+    expect(wine).toMatch(/sharing\.open\(\s+\(\) =>\s+void Share\.share/);
+    expect(wine).toContain(".finally(sharing.back)");
+    expect(wine.indexOf('icon="square.and.arrow.up"')).toBeLessThan(
+      wine.indexOf("on={shownFavorite}"),
+    );
+  });
+
+  it("pins open (or add more), move, rate and edit to the foot of the screen, on glass, as one group", () => {
+    const pinned = wine.slice(wine.indexOf("<WineBar"), wine.indexOf("</WineBar>"));
+    expect(pinned).toContain('label={t("open")} onPress={showOpen}');
+    expect(pinned).toContain('label={t("addMore")} onPress={addMore}');
+    expect(pinned).toContain('label={t("move")}');
+    expect(pinned).toContain('pathname: "/places/move", params: { bottle: toMove.id }');
+    expect(pinned).toContain('label={tTasting("howWasIt")}');
+    expect(pinned).toContain('label={t("edit")}');
+    // they are no longer in the page as well
+    const page = wine.slice(0, wine.indexOf("</Animated.ScrollView>"));
+    expect(page).not.toContain("onPress={() => setRating(facts.rateTarget)}");
+    expect(page).not.toContain('label={t("open")}');
+    // VoiceOver reads its buttons by their own names: a role or label on a plain view says nothing on iOS
+    const group = bar.slice(
+      bar.indexOf("export function WineBar"),
+      bar.indexOf("export function BarMain"),
+    );
+    expect(group).not.toMatch(/accessibilityRole|accessibilityLabel/);
+    expect(bar).toContain("<GlassFill radius={0} />");
+    expect(bar).toContain("paddingBottom: insets.bottom + space.sm");
+    // no second bottle leaves from the bar while one is on its way back
+    expect(pinned).toContain('<Button disabled={puttingBack} icon="wineglass" label={t("open")}');
+    // the page leaves room for it, and the saved banner (with its queue and Undo) floats above it
+    expect(wine).toContain("paddingBottom: space.xxl + barHeight");
+    expect(wine).toMatch(/<SavedBanner\s+queue=\{saying\.pills\}\s+clear=\{barHeight\}/);
+    expect(banner).toContain("const bottom = clear ? clear + space.sm : insets.bottom + space.lg;");
+  });
+
+  it("stands in the shell's page light, loading or loaded, with no fill of its own over it", () => {
+    expect(wine).toContain('import { usePageLight } from "../../ui/page-light";');
+    // the page starts at the top of the screen (no bar over the wine): the web's radial light
+    expect(wine.match(/const light = usePageLight\(\);/g)).toHaveLength(2);
+    expect(wine.match(/<View style=\{\[styles\.screen, light\]\}>/g)).toHaveLength(2);
+    expect(wine).not.toMatch(/pageGlow/);
+    expect(title).not.toMatch(/backgroundColor/);
+  });
+});
+
+describe("a bottle that left the cellar", () => {
+  const screen = read("features", "cellar", "wine-screen.tsx");
+
+  it("is said by the pill: opened with its cork, taken out without, both with Undo", () => {
+    expect(screen).toMatch(/flourish: "uncork",\s+action: undoOnPill\(result\),/);
+    expect(screen).toContain("setSaid(success(takenText(taken), { action: undoOnPill(out) }));");
+    expect(screen.match(/flourish: "uncork"/g)).toHaveLength(1);
+  });
+
+  // what happens to two bottles at once is tested in undo.test.ts, with answers that come in any order
+  it("puts each bottle back by its own Undo, and a failed one in the page, to be tried again for that bottle", () => {
+    expect(screen).toContain(
+      "await undos.run(of, () => writes.restore(of.bottleId, of.previous));",
+    );
+    expect(screen).toContain('else if (status === "failed") undos.show(of.bottleId);');
+    expect(screen).toContain("onPress: () => void putBack(of),");
+    expect(screen).not.toMatch(/undo\.reset|const undo = useWrite/);
+  });
+
+  it("lets no other bottle leave while one is on its way back", () => {
+    expect(screen).toContain("if (puttingBack) return;");
+    expect(screen.match(/disabled=\{puttingBack\}/g)).toHaveLength(2);
+  });
+
+  it("keeps what is more to read in the page or the sheet: gone already, or the last of its vintage", () => {
+    expect(screen).toContain("undos.start(result, result.repeated);");
+    expect(screen).toMatch(/taken\.status === "out" &&\s+!taken\.repeated &&\s+!empties &&/);
   });
 });

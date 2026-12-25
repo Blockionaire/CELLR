@@ -193,7 +193,7 @@ function Place({ scope, id }: { scope: PlacesScope; id: string }) {
             t={t}
           />
         ) : (
-          <Loading label={t("mobile.places.loading")} />
+          <Loading label={t("mobile.places.loading")} shape="rack" />
         )}
       </Screen>
     );

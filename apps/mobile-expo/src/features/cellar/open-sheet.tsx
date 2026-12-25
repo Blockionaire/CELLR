@@ -55,7 +55,7 @@ export function OpenSheet({
   onOpened: (opened: Opened) => void;
   /** Taking it out instead, and its Undo, held by the page for the same reason. */
   out: TakeOut;
-  undo: Write<BottleActionResult>;
+  undo: Pick<Write<BottleActionResult>, "state" | "run">;
   onTaken: (done: TakenOut) => void;
 }) {
   const t = useTranslations("openBottle");

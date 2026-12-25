@@ -123,9 +123,15 @@ describe("what the scanner says before and after", () => {
   it("a repeated save says that nothing was added twice", () => {
     expect(replayText(en, saved())).toBeNull();
     expect(replayText(en, saved({ replayed: true }))).toBe(en("mobile.add.saved.replayed"));
-    expect(replayText(nl, saved({ replayed: true, replayedDifferent: true }))).toBe(
-      nl("mobile.add.saved.replayedDifferent"),
-    );
+  });
+
+  it("another wine chosen after a try that had gone through: the screen names the wine it became, not the last one chosen", () => {
+    const first = saved({ replayed: true, replayedDifferent: true });
+    for (const t of [en, nl]) {
+      expect(replayText(t, first)).toContain("Domaine Fictif · Cuvée Exemple · 2019");
+      expect(savedLines(t, first).bottles).toContain("Domaine Fictif Cuvée Exemple 2019"); // and VoiceOver says it
+    }
+    expect(replayText(en, first)).toContain("not added");
   });
 });
 

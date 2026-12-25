@@ -25,11 +25,28 @@ describe("sliding the stars inside a sheet", () => {
     expect(parts).toMatch(/slideStart\(x: number\) \{[^}]*this\.hold\(true\);/);
     expect(parts).toMatch(/release\(\) \{\s*this\.hold\(false\);/);
     expect(parts).toContain("useEffect(() => () => hold(false), [hold]);");
-    // the sheet: no scroll while held, and a pull-down asks close(), which says no while held or locked
-    expect(sheet).toContain("<HoldContext.Provider value={setHeld}>");
+    // the sheet: no scroll while held, and a pull-down asks swipe(), which says no while held or locked
+    expect(sheet).toContain("<HoldContext.Provider value={holdAs}>");
     expect(sheet).toContain("scrollEnabled={!held}");
-    expect(sheet).toContain("if (held) return;");
-    expect(sheet).toContain("if (!locked) onClose();");
+    expect(sheet).toContain("onRequestClose={swipe}");
+    expect(sheet).toMatch(
+      /const swipe = \(\) => \{\s+if \(held\) return;\s+if \(!locked\) onClose\(\);/,
+    );
+    // each holder under its own name, let go when it unmounts; the close button is never held
+    expect(sheet).toContain("useEffect(() => () => holdAs(who, false), [holdAs, who]);");
+    expect(sheet).toMatch(/const close = \(\) => \{\s+if \(!locked\) onClose\(\);\s+\};/);
+    expect(sheet).toContain("onPress={close}");
+    // the header holds only the title and the close button; what the sheet is about scrolls with the body, so a long
+    // wine name at the largest text never leaves the body without room
+    const header = sheet.slice(
+      sheet.indexOf("<View style={styles.header}>"),
+      sheet.indexOf("<ScrollView"),
+    );
+    expect(header).not.toContain("subtitle");
+    const body = sheet.slice(sheet.indexOf("<ScrollView"), sheet.indexOf("</ScrollView>"));
+    expect(body).toMatch(
+      /\{subtitle \? \([\s\S]*\{subtitle\}[\s\S]*\) : null\}\s+<LoadingAs shape="lines">\{children\}<\/LoadingAs>/,
+    );
     expect(sheet).not.toContain("allowSwipeDismissal");
     expect(sheet).toContain("<GestureHandlerRootView");
   });

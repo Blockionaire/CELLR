@@ -20,6 +20,11 @@ export interface Uncounted {
 export const countsIn = (currency: string, own: string | null | undefined): boolean =>
   own === null || own === undefined || own === currency;
 
+/** Whether a price was entered. Zero is not one: a present is not a cheap bottle, nor one that gained all it is worth. */
+export const hasPrice = <T extends { priceCents: number | null }>(
+  b: T,
+): b is T & { priceCents: number } => b.priceCents !== null && b.priceCents > 0;
+
 /**
  * The items whose amount counts in a total in `currency`, and how many were left out per other currency (most first,
  * then by code). `currencyOf` names an item's own currency, or null for none.

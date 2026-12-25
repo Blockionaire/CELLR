@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  GLIDE_UP_TO,
   gridLayout,
   linesOf,
   MAX_PICTURE,
   ONE_COLUMN_SCALE,
+  pageParts,
   staleNoteAt,
   renderCounts,
   startView,
@@ -53,6 +55,39 @@ describe("the lines one list draws for both views", () => {
     expect(linesOf(wines, "grid", 2).map((l) => l.key)).toEqual(["a|b", "c"]);
     expect(linesOf(wines, "grid", 1).map((l) => l.key)).toEqual(["a", "b", "c"]);
     expect(linesOf([], "grid", 2)).toEqual([]);
+  });
+});
+
+describe("the page one list draws", () => {
+  const wines = (count: number) =>
+    Array.from({ length: count }, (_, i) => ({ vintageId: `v${i}` }));
+  const kinds = (parts: readonly { kind: string }[]) => parts.map((part) => part.kind);
+
+  it("starts with the bar that sticks, then the chips", () => {
+    for (const parts of [
+      pageParts(wines(3), 3, "grid", 2),
+      pageParts(wines(200), 200, "list", 2),
+      pageParts([], 3, "grid", 2),
+    ])
+      expect(kinds(parts).slice(0, 2)).toEqual(["bar", "choices"]);
+  });
+
+  it("keeps a small cellar's wines under one parent, whatever a filter leaves of them", () => {
+    const all = pageParts(wines(GLIDE_UP_TO), GLIDE_UP_TO, "grid", 2);
+    const some = pageParts(wines(5), GLIDE_UP_TO, "grid", 2);
+    expect(kinds(all)).toEqual(["bar", "choices", "wall"]);
+    expect(some[2]!.key).toBe(all[2]!.key);
+    expect(pageParts(wines(5), 5, "list", 2)[2]!.key).not.toBe(all[2]!.key);
+  });
+
+  it("draws a larger cellar a line at a time, also when a filter leaves a few", () => {
+    const total = GLIDE_UP_TO + 1;
+    expect(pageParts(wines(total), total, "grid", 2)).toHaveLength(2 + 31);
+    expect(kinds(pageParts(wines(3), total, "list", 2)).slice(2)).toEqual(["line", "line", "line"]);
+  });
+
+  it("says when nothing is left", () => {
+    expect(kinds(pageParts([], 80, "list", 2))).toEqual(["bar", "choices", "none"]);
   });
 });
 

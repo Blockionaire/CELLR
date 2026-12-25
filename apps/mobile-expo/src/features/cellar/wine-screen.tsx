@@ -16,10 +16,11 @@ import { Stack, useNavigation, useRouter } from "expo-router";
 import { useEffect, useRef, useState, type ComponentRef, type Ref } from "react";
 import {
   AccessibilityInfo,
+  Animated,
   RefreshControl,
   ScrollView,
+  Share,
   type Text as NativeText,
-  useWindowDimensions,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -35,7 +36,7 @@ import { useReducedMotion } from "../../ui/motion";
 import { Press } from "../../ui/press";
 import { RollingNumber } from "../../ui/rolling-number";
 import { SavedBanner } from "../../ui/banner";
-import { bannerOf, noted, noteOf, saved as success, type Said } from "../../ui/said";
+import { left, NOTHING_SAID, noted, saved as success, say, type Said } from "../../ui/said";
 import { FLOATING_BAR, FloatingBar, RoundButton } from "../../ui/floating";
 import { Eyebrow, Text } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
@@ -45,7 +46,7 @@ import { CompleteSection } from "./complete-section";
 import { mineFor, spotOf, wineFacts, type WineFacts } from "./detail";
 import { EditSheet } from "./edit-sheet";
 import { ExtrasSheet } from "./extras-sheet";
-import { useAccessToken, useCellarContext, useWrite, type CellarContext } from "./hooks";
+import { useAccessToken, useCellarContext, useUndos, useWrite, type CellarContext } from "./hooks";
 import { LabelsSection } from "./label-photos";
 import { MergeSheet, useMerging } from "./merge-sheet";
 import { OpenSheet, type Opened } from "./open-sheet";
@@ -53,12 +54,19 @@ import { extrasLine } from "./origins";
 import { Facts, PhasePill, Stars, useErrorText } from "./parts";
 import { tintOf } from "../../ui/bottle";
 import { Section } from "../../ui/section";
+import { usePageLight } from "../../ui/page-light";
+import { FlightTo, useFlightPage } from "../../ui/flight";
 import { useOpenOnce } from "../../ui/open-once";
+import { createOpenOnce } from "../../ui/open-once-model";
 import { useScreenReader } from "../../ui/screen-reader";
 import { LoadFailed, Notice, StaleNote } from "../../ui/states";
 import { DrinkChart } from "./drink-chart";
 import { BottlePortrait } from "./portrait";
 import { TiltStage } from "./tilt-stage";
+import { useWineScroll } from "./use-wine-scroll";
+import { BarButton, BarMain, WineBar } from "./wine-bar";
+import { STAGE_BOTTLE, STAGE_HEIGHT } from "./wine-scroll";
+import { WineTitle } from "./wine-title";
 import { PairsSection, TasteSection, WineProfile } from "./profile-section";
 import { PurchaseSheet } from "./purchase-sheet";
 import { RatingsSection } from "./ratings-section";
@@ -66,13 +74,20 @@ import { SourcesSection } from "./sources-section";
 import { heldTakeOut } from "./take-out";
 import { useTakeOut, useTakenText, type TakenOut } from "./take-out-sheet";
 import { TastingSheet } from "./tasting-sheet";
+import { undoing, undoOf } from "./undo";
 import { VintageSheet } from "./vintage-sheet";
-import { WorthSection } from "./worth-section";
+import { ValueSheet, WorthSection } from "./worth-section";
+import { DrinkSheet } from "./drink-sheet";
 import { ReportButton } from "../report/report-button";
 import { useStarsNumber } from "../../i18n/stars";
 
-/** The parts of a wine's page an "at a glance" tile goes to. */
+/** How long the value sheet takes to go before the page scrolls (as the web's 320 ms, plus iOS's slide). */
+const MANAGE_AFTER_MS = 450;
+
+/** What an "at a glance" tile opens: its part further down (the bottles) or its own sheet, as on the web. */
 type GlanceTo = "bottles" | "drink" | "worth";
+/** The parts of the page that are gone to: from a tile, and from the value sheet's "change or look up". */
+type Part = "bottles" | "worth";
 
 /**
  * A wine's name in the display face, sized by its length as the web's `nameSize(name, "page")`
@@ -136,6 +151,9 @@ function Wine({
   const queryClient = useQueryClient();
   const styles = useStyles();
   const { colors } = useTheme();
+  const light = usePageLight();
+  // a card's picture flying in lands on the stage's bottle, or on its place while the page loads (ui/flight.tsx)
+  const flight = useFlightPage(vintageId);
   const insets = useSafeAreaInsets();
   const tCellar = useTranslations("mobile.cellar");
   const errorMessage = useErrorText();
@@ -170,7 +188,7 @@ function Wine({
 
   if (!wine.data) {
     return (
-      <View style={styles.screen}>
+      <View style={[styles.screen, light]}>
         {wine.error ? (
           <View style={[styles.centered, { paddingTop: insets.top + FLOATING_BAR }]}>
             <LoadFailed
@@ -184,7 +202,17 @@ function Wine({
         ) : (
           <Loading label={tCellar("loadingWine")} />
         )}
-        <FloatingBar />
+        {/* where the stage's bottle will stand (as the loaded page lays it out below); a failed page gives it up */}
+        <View
+          pointerEvents="none"
+          style={[
+            styles.place,
+            { top: insets.top + spacing.gutter - space.lg + STAGE_HEIGHT - STAGE_BOTTLE.height },
+          ]}
+        >
+          <FlightTo as="place" failed={Boolean(wine.error)} id={vintageId} style={STAGE_BOTTLE} />
+        </View>
+        <FloatingBar lit />
       </View>
     );
   }
@@ -196,6 +224,7 @@ function Wine({
       corrected={corrected}
       detail={wine.data}
       facts={wineFacts(wine.data, insight.data)}
+      flyBack={flight.back}
       insight={insight}
       merged={merged}
       refreshControl={
@@ -208,10 +237,19 @@ function Wine({
         />
       }
       stale={wine.error}
+      vintageId={vintageId}
       writes={writes}
     />
   );
 }
+
+/** A bottle that was taken out, as its Undo holds it: the same as one that was opened. */
+const leftAs = (bottleId: string, previous: Opened["previous"]): Opened => ({
+  bottleId,
+  previous,
+  remaining: 0,
+  repeated: false,
+});
 
 function Loaded({
   context,
@@ -224,6 +262,8 @@ function Loaded({
   refreshControl,
   stale,
   writes,
+  vintageId,
+  flyBack,
 }: {
   context: CellarContext;
   detail: VintageDetail;
@@ -235,8 +275,14 @@ function Loaded({
   refreshControl: React.ReactElement<React.ComponentProps<typeof RefreshControl>>;
   stale: unknown;
   writes: CellarContext["writes"];
+  /** The page's address: what a card's picture flies to. */
+  vintageId: string;
+  /** Before the back button goes back: the bottle flies home to its card, from where it was laid out. */
+  flyBack: (still: boolean) => void;
 }) {
   const styles = useStyles();
+  // the page's wine-coloured light from the top, on dark (ui/page-light.tsx): the stage stands in it, as on the web
+  const light = usePageLight();
   const locale = useLocale();
   const t = useTranslations("vintage");
   const tTasting = useTranslations("tasting");
@@ -248,30 +294,37 @@ function Loaded({
   const tExtras = useTranslations("bottleExtras");
   const tMerge = useTranslations("merge");
   const tEdit = useTranslations("editWine");
-  const tInsights = useTranslations("insights");
   const tCellar = useTranslations("mobile.cellar");
+  const tDrinkDetail = useTranslations("drinkDetail");
+  const tValueDetail = useTranslations("valueDetail");
+  const tInsights = useTranslations("insights");
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const reduced = useReducedMotion();
+  const scroll = useWineScroll();
+  // the pinned bar's height: room at the page's end, and the saved banner floats above it
+  const [barHeight, setBarHeight] = useState(0);
   // "At a glance" tiles that have their own part further down go there when pressed, as the web's tiles open theirs
   const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
-  const below = useRef<Partial<Record<GlanceTo, number>>>({});
-  const mark = (to: GlanceTo, y: number) => {
+  const below = useRef<Partial<Record<Part, number>>>({});
+  const mark = (to: Part, y: number) => {
     below.current[to] = y;
   };
   // and VoiceOver goes there too: to the part's title
-  const [headings] = useState(() => new Map<GlanceTo, ComponentRef<typeof NativeText> | null>());
-  const heading = (to: GlanceTo) => (title: ComponentRef<typeof NativeText> | null) => {
+  const [headings] = useState(() => new Map<Part, ComponentRef<typeof NativeText> | null>());
+  const heading = (to: Part) => (title: ComponentRef<typeof NativeText> | null) => {
     headings.set(to, title);
   };
   const screenReader = useScreenReader();
-  const partTitle = (to: GlanceTo) =>
+  const [glance, setGlance] = useState<"drink" | "worth" | null>(null);
+  const openTile = (to: GlanceTo) => (to === "bottles" ? goTo("bottles") : setGlance(to));
+  const tileHint = (to: GlanceTo) =>
     to === "bottles"
-      ? t("bottlesTitle")
+      ? tCellar("glanceGoes", { part: t("bottlesTitle") })
       : to === "drink"
-        ? tDrink("title")
-        : tInsights("valueTitle");
-  const goTo = (to: GlanceTo) => {
+        ? tDrinkDetail("show")
+        : tValueDetail("show");
+  const goTo = (to: Part) => {
     const y = below.current[to];
     if (y === undefined) return;
     scroller.current?.scrollTo({
@@ -297,13 +350,15 @@ function Loaded({
   const [sheet, setSheet] = useState<SheetName>(null);
   const [rating, setRating] = useState<BottleView | null>(null);
   // A real save is the banner at the foot; "nothing has changed" and the like stay a Notice in the page (said.ts).
-  const [said, setSaid] = useState<Said | null>(() =>
+  const [saying, setSaying] = useState(() =>
     merged !== null
-      ? success(tMerge("done", { count: merged }))
+      ? say(NOTHING_SAID, success(tMerge("done", { count: merged })))
       : corrected
-        ? success(tEdit("saved"))
-        : null,
+        ? say(NOTHING_SAID, success(tEdit("saved")))
+        : NOTHING_SAID,
   );
+  const setSaid = (said: Said) => setSaying((now) => say(now, said));
+  const pill = saying.pills[0] ?? null;
   const navigation = useNavigation();
   const mounted = useRef(true);
   useEffect(() => {
@@ -333,23 +388,34 @@ function Loaded({
     setAbout(null);
     setSaid({ text: message, kind });
   };
-  const [opened, setOpened] = useState<Opened | null>(null);
-  const undo = useWrite<BottleActionResult>();
+  const { all: undoStates, undos } = useUndos<Opened, BottleActionResult>();
   const openWrite = useWrite<BottleActionResult | true>();
   const takeOut = useTakeOut();
   const takenText = useTakenText();
   const merging = useMerging(context, detail);
+  /** The Undo of the bottle the open sheet has just taken out, for that sheet. */
+  const outDone = takeOut.done;
+  const sheetUndo = {
+    state: undoOf(undoStates, outDone?.bottleId),
+    run: (send: () => Promise<BottleActionResult>) =>
+      outDone?.taken.status === "out"
+        ? undos.run(leftAs(outDone.bottleId, outDone.taken.previous), send)
+        : Promise.resolve(undoOf(undoStates, undefined)),
+  };
+  /** Another bottle is on its way back: until that has its answer, none leaves. */
+  const puttingBack = undoing(undoStates, outDone?.bottleId);
   /** Taking the last one out can still be open, or have its Undo: the sheet stays within reach without a bottle left. */
   const takeOutHeld =
     heldTakeOut({
       done: takeOut.done,
-      undo: undo.state,
+      undo: sheetUndo.state,
       write: takeOut.write.state,
       bottles: detail.bottles,
     }) !== null;
   const showOpen = () => {
+    if (puttingBack) return;
     openWrite.reset();
-    takeOut.start(detail.bottles, undo.state);
+    takeOut.start(detail.bottles, sheetUndo.state);
     setSheet("open");
   };
 
@@ -364,11 +430,29 @@ function Loaded({
     if (outcome.status === "done") setSaid(success(next ? tFavorite("add") : tFavorite("removed")));
   };
 
+  /**
+   * Puts this very bottle back, from the pill or from its Notice. Going well is the pill's to say; a failure is
+   * something to read and to try again, so it becomes a Notice in the page, whose button goes on with this bottle.
+   */
+  const putBack = async (of: Opened) => {
+    const { status } = await undos.run(of, () => writes.restore(of.bottleId, of.previous));
+    if (status === "done") {
+      undos.over(of.bottleId);
+      setSaid(success(tOpen("restored")));
+    } else if (status === "failed") undos.show(of.bottleId);
+  };
+  const undoOnPill = (of: Opened) => ({ label: tOpen("undo"), onPress: () => void putBack(of) });
   const onOpened = (result: Opened) => {
     setSheet(null);
-    undo.reset();
-    // The notice it shows is announced (ui/states.tsx), with "already opened" when it was.
-    setOpened(result);
+    // "It was opened already" is more to read than a pill holds: the page's Notice, with its Undo.
+    undos.start(result, result.repeated);
+    if (!result.repeated)
+      setSaid(
+        success(tOpen("done", { count: result.remaining }), {
+          flourish: "uncork",
+          action: undoOnPill(result),
+        }),
+      );
   };
   /** Nothing is left of this vintage: its page has nothing more to show, and History has the bottle. */
   const leaveEmpty = () => {
@@ -380,8 +464,21 @@ function Loaded({
     showing.current = sheet;
   }, [sheet]);
   const onTaken = (done: TakenOut) => {
-    setOpened(null);
-    undo.reset();
+    const { taken, bottleId, empties } = done;
+    if (taken.status === "out") undos.start(leftAs(bottleId, taken.previous));
+    const over = showing.current;
+    // Out as asked, and this page stays: the sheet goes and the pill says it, with Undo, as on the web.
+    if (
+      taken.status === "out" &&
+      !taken.repeated &&
+      !empties &&
+      (over === "open" || over === null)
+    ) {
+      setSheet(null);
+      const out = leftAs(bottleId, taken.previous);
+      setSaid(success(takenText(taken), { action: undoOnPill(out) }));
+      return;
+    }
     // The sheet shows it, with Undo; closed meanwhile, it does when it is opened again, and the page says it now.
     takeOut.setDone(done);
     if (showing.current === "open") return;
@@ -393,24 +490,21 @@ function Loaded({
   };
   /** More bottles of this wine and vintage: add by hand, with both filled in (features/add/start.ts). */
   const openOnce = useOpenOnce();
+  const [sharing] = useState(createOpenOnce);
+  /** Move starts with a bottle that has no spot yet, as the web's move sheet does with its first. */
+  const toMove = detail.bottles.find((b) => b.locationId === null) ?? detail.bottles[0];
   const addMore = () =>
     openOnce(() => router.push({ pathname: "/add", params: { vintage: detail.vintageId } }));
   const closeOpen = () => {
-    const empty = takeOut.done?.empties === true && undo.state.status !== "done";
+    const { state } = sheetUndo;
+    const empty = takeOut.done?.empties === true && state.status !== "done";
     // An Undo that may have gone through: show what the server holds. Once seen and settled, the result is over.
-    if (takeOut.done && unsettled(undo.state)) {
-      if (undo.state.status === "failed") void writes.refresh().catch(() => undefined);
+    if (takeOut.done && unsettled(state)) {
+      if (state.status === "failed") void writes.refresh().catch(() => undefined);
     } else takeOut.setDone(null);
     if (empty) leaveEmpty();
     else setSheet(null);
   };
-  const runUndo = async () => {
-    if (!opened) return;
-    const { bottleId, previous } = opened;
-    // "Back in your cellar" is the notice's, announced when it shows.
-    await undo.run(() => writes.restore(bottleId, previous));
-  };
-
   const tastingFor = rating ? mineFor(detail, rating.id) : null;
   const cells: {
     key: string;
@@ -475,19 +569,24 @@ function Loaded({
   }
 
   const name = `${wine.producer} ${wine.name}`;
-  const stacked = useWindowDimensions().fontScale > 1.3;
 
   return (
-    <View style={styles.screen}>
+    <View style={[styles.screen, light]}>
       {/* No bar over the wine: its stage reaches the top, with round buttons floating over it (FloatingBar). */}
       <Stack.Screen options={{ title: vintage }} />
-      <ScrollView
+      {/* It scrolls on the native driver: the stage shrinks under the top, the name rises into the bar (use-wine-scroll). */}
+      <Animated.ScrollView
         ref={scroller}
-        contentContainerStyle={[styles.content, { paddingTop: insets.top + spacing.gutter }]}
+        contentContainerStyle={[
+          styles.content,
+          { paddingTop: insets.top + spacing.gutter, paddingBottom: space.xxl + barHeight },
+        ]}
+        onScroll={scroll.onScroll}
         refreshControl={refreshControl}
+        scrollEventThrottle={16}
       >
         {/* The web's stage: the bottle standing on the page, the year large and faint behind it. */}
-        <View style={styles.stage}>
+        <Animated.View style={[styles.stage, scroll.stage]}>
           <Text
             accessibilityElementsHidden
             importantForAccessibility="no-hide-descendants"
@@ -499,27 +598,29 @@ function Loaded({
             {vintage}
           </Text>
           {/* A finger turns the bottle (tilt-stage.tsx): its label turns along and light glides over the glass. */}
-          <TiltStage>
-            {(turn) => (
-              <BottlePortrait
-                accessToken={accessToken}
-                base={context.runtime.config.apiBaseUrl}
-                height={280}
-                printAlt={detail.image ? tCellar("photoAlt", { wine: name }) : undefined}
-                turn={turn}
-                wine={{
-                  type: wine.type,
-                  producer: wine.producer,
-                  wineName: wine.name,
-                  year: detail.year,
-                  image: detail.image,
-                  art: detail.art ?? null,
-                }}
-                width={192}
-              />
-            )}
-          </TiltStage>
-        </View>
+          <FlightTo id={vintageId}>
+            <TiltStage>
+              {(turn) => (
+                <BottlePortrait
+                  accessToken={accessToken}
+                  base={context.runtime.config.apiBaseUrl}
+                  height={STAGE_BOTTLE.height}
+                  printAlt={detail.image ? tCellar("photoAlt", { wine: name }) : undefined}
+                  turn={turn}
+                  wine={{
+                    type: wine.type,
+                    producer: wine.producer,
+                    wineName: wine.name,
+                    year: detail.year,
+                    image: detail.image,
+                    art: detail.art ?? null,
+                  }}
+                  width={STAGE_BOTTLE.width}
+                />
+              )}
+            </TiltStage>
+          </FlightTo>
+        </Animated.View>
         {/* the label photo is someone else's (and is what is shown: a library picture goes before it) */}
         {detail.image && !detail.art ? (
           <View style={styles.reportRow}>
@@ -536,9 +637,13 @@ function Loaded({
             />
           </View>
         ) : null}
-        <View style={styles.hero}>
+        <View onLayout={scroll.hero} style={styles.hero}>
           <Eyebrow style={[styles.center, styles.producer]}>{wine.producer}</Eyebrow>
-          <Text style={[styles.center, nameSize(wine.name)]} variant="display">
+          <Text
+            onLayout={scroll.name}
+            style={[styles.center, nameSize(wine.name)]}
+            variant="display"
+          >
             {wine.name}
           </Text>
           <Text style={styles.center} tone="ink2">
@@ -616,11 +721,11 @@ function Loaded({
               const to = cell.to;
               return to ? (
                 <Press
-                  accessibilityHint={tCellar("glanceGoes", { part: partTitle(to) })}
+                  accessibilityHint={tileHint(to)}
                   accessibilityLabel={said}
                   accessibilityRole="button"
                   key={cell.key}
-                  onPress={() => goTo(to)}
+                  onPress={() => openTile(to)}
                   style={({ pressed }) => [
                     styles.cell,
                     styles.tile,
@@ -640,77 +745,54 @@ function Loaded({
           </View>
         ) : null}
 
-        {opened ? (
-          <Notice
-            action={
-              undo.state.status === "done"
-                ? undefined
-                : {
-                    label: undo.state.status === "failed" ? tCommon("retry") : tOpen("undo"),
-                    onPress: () => void runUndo(),
-                    busy: undo.state.status === "pending",
-                  }
-            }
-            message={
-              undo.state.status === "done"
-                ? tOpen("restored")
-                : undo.state.status === "failed"
-                  ? errorMessage(undo.state.error)
-                  : tOpen("done", { count: opened.remaining })
-            }
-            note={
-              undo.state.status === "failed" && undo.state.uncertain
-                ? tCellar("open.undoUncertain")
-                : opened.repeated && undo.state.status === "idle"
-                  ? tCellar("open.already")
-                  : null
-            }
-            tone={undo.state.status === "failed" ? "danger" : "ok"}
-          />
-        ) : null}
-        <Notice message={noteOf(said)} tone="info" />
+        {undoStates
+          .filter(({ inPage }) => inPage)
+          .map(({ of, state }) => (
+            <Notice
+              action={{
+                label: state.status === "failed" ? tCommon("retry") : tOpen("undo"),
+                onPress: () => void putBack(of),
+                busy: state.status === "pending",
+              }}
+              key={of.bottleId}
+              message={
+                state.status === "failed"
+                  ? errorMessage(state.error)
+                  : tOpen("done", { count: of.remaining })
+              }
+              note={
+                state.status === "failed" && state.uncertain
+                  ? tCellar("open.undoUncertain")
+                  : of.repeated && state.status === "idle"
+                    ? tCellar("open.already")
+                    : null
+              }
+              tone={state.status === "failed" ? "danger" : "ok"}
+            />
+          ))}
+        <Notice message={saying.note?.text ?? null} tone="info" />
 
+        {/* Open, move, rate and edit are in the bar pinned to the foot of the screen (wine-bar.tsx). */}
         <View style={styles.actions}>
-          {facts.count > 0 ? (
-            <Button icon="wineglass" label={t("open")} onPress={showOpen} />
-          ) : (
+          {facts.count > 0 ? null : (
             <View style={styles.noneLeft}>
               <Text variant="title" serif>
                 {t("noneLeft")}
               </Text>
               <Text tone="ink2">{t("noneLeftBody")}</Text>
-              <Button icon="plus" label={t("addMore")} onPress={addMore} />
               {takeOutHeld ? (
-                <Button kind="secondary" label={tCellar("out.title")} onPress={showOpen} />
+                <Button
+                  disabled={puttingBack}
+                  kind="secondary"
+                  label={tCellar("out.title")}
+                  onPress={showOpen}
+                />
               ) : null}
             </View>
           )}
           {facts.count > 0 ? (
             <Button icon="plus" kind="secondary" label={t("addMore")} onPress={addMore} />
           ) : null}
-          {/* Side by side, until large type would squeeze them: then one under the other. */}
-          <View style={[styles.row, stacked ? styles.stacked : null]}>
-            {facts.rateTarget ? (
-              <View style={stacked ? null : styles.fill}>
-                <Button
-                  icon="star"
-                  kind="secondary"
-                  label={tTasting("howWasIt")}
-                  onPress={() => setRating(facts.rateTarget)}
-                />
-              </View>
-            ) : null}
-            {wine.catalog ? null : (
-              <View style={stacked ? null : styles.fill}>
-                <Button
-                  icon="pencil"
-                  kind="secondary"
-                  label={t("edit")}
-                  onPress={() => setSheet("edit")}
-                />
-              </View>
-            )}
-          </View>
           <RecommendButton
             key={detail.vintageId}
             householdId={context.householdId}
@@ -721,9 +803,7 @@ function Loaded({
           />
         </View>
 
-        <View onLayout={(e) => mark("drink", e.nativeEvent.layout.y)}>
-          <DrinkSection detail={detail} facts={facts} headingRef={heading("drink")} />
-        </View>
+        <DrinkSection detail={detail} facts={facts} />
 
         <Section title={t("about")}>
           <WineProfile
@@ -978,8 +1058,25 @@ function Loaded({
           }}
           onSaid={(message) => setSaid(success(message))}
         />
-      </ScrollView>
-      <FloatingBar>
+      </Animated.ScrollView>
+      <FloatingBar
+        lit
+        onBack={() => flyBack(scroll.atTop())}
+        title={<WineTitle rise={scroll.rise} text={wine.name} />}
+      >
+        <RoundButton
+          icon="square.and.arrow.up"
+          label={tCellar("share", { wine: name })}
+          onPress={() =>
+            // one share sheet at a time; it opens over the page without leaving it, so it frees the button when it closes
+            sharing.open(
+              () =>
+                void Share.share({ message: `${name} ${vintage}` })
+                  .catch(() => undefined)
+                  .finally(sharing.back),
+            )
+          }
+        />
         <RoundButton
           icon={shownFavorite ? "heart.fill" : "heart"}
           label={tFavorite("label", { wine: name })}
@@ -989,8 +1086,66 @@ function Loaded({
           state={{ checked: shownFavorite, busy: favorite.state.status === "pending" }}
         />
       </FloatingBar>
-      <SavedBanner onGone={() => setSaid(null)} said={bannerOf(said)} />
+      <WineBar onHeight={setBarHeight}>
+        <BarMain>
+          {facts.count > 0 ? (
+            <Button disabled={puttingBack} icon="wineglass" label={t("open")} onPress={showOpen} />
+          ) : (
+            <Button icon="plus" label={t("addMore")} onPress={addMore} />
+          )}
+        </BarMain>
+        {toMove ? (
+          <BarButton
+            icon="arrow.up.and.down.and.arrow.left.and.right"
+            label={t("move")}
+            onPress={() =>
+              openOnce(() =>
+                router.push({ pathname: "/places/move", params: { bottle: toMove.id } }),
+              )
+            }
+          />
+        ) : null}
+        {facts.rateTarget ? (
+          <BarButton
+            icon="star"
+            label={tTasting("howWasIt")}
+            onPress={() => setRating(facts.rateTarget)}
+          />
+        ) : null}
+        {wine.catalog ? null : (
+          <BarButton icon="pencil" label={t("edit")} onPress={() => setSheet("edit")} />
+        )}
+      </WineBar>
+      <SavedBanner
+        queue={saying.pills}
+        clear={barHeight}
+        onGone={() => pill && setSaying((now) => left(now, pill))}
+        said={pill}
+      />
 
+      {glance === "drink" ? (
+        <DrinkSheet
+          aging={profile?.aging ?? ""}
+          drink={detail.drink}
+          onClose={() => setGlance(null)}
+          opened={detail.opened}
+          title={`${name} ${vintage}`}
+          year={detail.year}
+        />
+      ) : null}
+      {glance === "worth" ? (
+        <ValueSheet
+          averageCents={facts.averageCents}
+          onClose={() => setGlance(null)}
+          onManage={() => {
+            setGlance(null);
+            // once the sheet has gone: to "Worth now" on the page, where the value is changed or looked up
+            setTimeout(() => goTo("worth"), MANAGE_AFTER_MS);
+          }}
+          title={`${name} ${vintage}`}
+          view={insight.data}
+        />
+      ) : null}
       {sheet === "open" ? (
         <OpenSheet
           detail={detail}
@@ -998,7 +1153,7 @@ function Loaded({
           onOpened={onOpened}
           onTaken={onTaken}
           out={takeOut}
-          undo={undo}
+          undo={sheetUndo}
           write={openWrite}
           writes={writes}
         />
@@ -1199,11 +1354,12 @@ function TastingItem({
 
 const useStyles = makeStyles(({ colors }) => ({
   screen: { flex: 1, backgroundColor: colors.canvas },
+  place: { position: "absolute", left: 0, right: 0, alignItems: "center" },
   centered: { flex: 1, justifyContent: "center", padding: spacing.gutter },
   content: { padding: spacing.gutter, gap: space.lg, paddingBottom: space.xxl },
   // the web's stage: 21rem tall, the full width of the screen, the bottle on its floor
   stage: {
-    height: 336,
+    height: STAGE_HEIGHT,
     marginHorizontal: -spacing.gutter,
     marginTop: -space.lg,
     alignItems: "center",
@@ -1252,8 +1408,6 @@ const useStyles = makeStyles(({ colors }) => ({
   tile: { minHeight: MIN_TOUCH, justifyContent: "center", borderRadius: radii.control },
   tileDown: { backgroundColor: colors.raised },
   actions: { gap: space.sm },
-  row: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
-  stacked: { flexDirection: "column" },
   fill: { flex: 1 },
   noneLeft: { gap: space.sm },
   group: { gap: space.sm },

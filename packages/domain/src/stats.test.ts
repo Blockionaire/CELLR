@@ -104,6 +104,29 @@ describe("what is in the cellar", () => {
     ]);
     expect(s.byProducer[0]).toEqual({ key: "Margaux", count: 2 });
   });
+  it("a price of zero is no price: a present is not a cheap bottle, nor all gain", () => {
+    const values = [{ vintageId: "v1", valueCents: 5000 }];
+    const { money } = buildStats(
+      input({
+        bottles: [
+          bottle({ priceCents: 3000 }),
+          bottle({ priceCents: 0 }),
+          bottle({ priceCents: 0, currency: "SEK" }),
+        ],
+        values,
+      }),
+    );
+    expect(money).toMatchObject({
+      spentCents: 3000,
+      pricedCount: 1,
+      averagePriceCents: 3000,
+      comparedCount: 1,
+      gainCents: 2000,
+    });
+    // nor one in another currency
+    expect(money.uncounted).toBeUndefined();
+  });
+
   it("adds up what was paid from the prices that are known", () => {
     expect(s.money).toMatchObject({
       spentCents: 15000,

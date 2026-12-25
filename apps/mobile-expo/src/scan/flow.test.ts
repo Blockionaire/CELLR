@@ -419,6 +419,27 @@ describe("choosing the wine", () => {
     expect(ctx.home.bottles[0]!.wineId).toBe("wine-other");
   });
 
+  it("read as a new wine, but one of their own: the bottle goes to that one, and no wine is made", async () => {
+    const ctx = setup((h) => {
+      h.scan = () => ({
+        outcome: "new",
+        facts: facts({ producer: "Dom. Fictief", name: "Cuvee Exempel" }),
+        matches: [],
+        reason: null,
+        labelCorners: null,
+      });
+    });
+    await ctx.flow.start("user-a", "camera");
+    expect(ctx.store.get()!).toMatchObject({ editingNew: true, choice: { kind: "new" } });
+    const { key, fields } = ctx.store.get()!;
+    ctx.flow.choose({ kind: "existing", wine: WINE }); // found with "Search your wines"
+    expect(ctx.store.get()!).toMatchObject({ editingNew: false, key, fields });
+    await ctx.flow.save();
+    expect(ctx.server.requests.filter((r) => r.path === "/wines")).toEqual([]);
+    expect(ctx.home.wines).toHaveLength(1);
+    expect(ctx.home.bottles.map((b) => b.wineId)).toEqual([WINE.id]);
+  });
+
   it("creates a wine the household does not have yet, then adds the bottle to it with the scanned photo", async () => {
     const ctx = setup((h) => {
       h.wines = [];
@@ -773,7 +794,7 @@ describe("saving one bottle exactly once (protocol T6)", () => {
     await ctx.flow.save();
     expect(ctx.home.bottles).toHaveLength(1);
     expect(ctx.home.bottles[0]!.wineId).toBe("wine-fictif"); // what was added the first time
-    // The answer describes the first add: that is what the screen shows (copy.ts, savedWine), not the last choice.
+    // The answer describes the first add: that is what the screen names (copy.ts, savedLines and replayText).
     expect(ctx.store.get()!.saved).toMatchObject({
       replayed: true,
       replayedDifferent: true,

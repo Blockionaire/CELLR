@@ -63,7 +63,7 @@ export function SharingCard({
           message={t("friends.sharingFailed")}
         />
       ) : (
-        <Loading label={t("common.loading")} />
+        <Loading label={t("common.loading")} shape="lines" />
       )}
     </Section>
   );

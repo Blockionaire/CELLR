@@ -11,6 +11,7 @@ import { makeStyles, useTheme } from "../../ui/theme";
 import { MIN_TOUCH, durations, hero, radii, space, spacing } from "../../ui/tokens";
 import type { PictureToken } from "../cellar/image-source";
 import { BottlePortrait } from "../cellar/portrait";
+import { useWineFlight } from "../cellar/wine-flight";
 import { feel } from "../places/feel";
 import { phaseColour, phaseWord, pickWhy, type Translate } from "./copy";
 import {
@@ -63,7 +64,20 @@ export function Tonight({
   const { words, fade, drop, clear } = useEntrance(pick.vintageId, turn);
   const measured = (id: string, height: number) =>
     setHeights((old) => (old[id] === height ? old : { ...old, [id]: height }));
-  const view = () => onOpen(pick.vintageId);
+  // the bottle on the card flies to the wine page's stage (features/cellar/wine-flight.tsx)
+  const { ref: flightRef, style: inFlight, launch } = useWineFlight(pick, base, accessToken);
+  const view = () => {
+    launch(
+      <BottlePortrait
+        accessToken={accessToken}
+        base={base}
+        height={HERO_BOTTLE}
+        pool={false}
+        wine={pick}
+      />,
+    );
+    onOpen(pick.vintageId);
+  };
   const ids = picks.map((p) => p.vintageId);
 
   return (
@@ -209,13 +223,19 @@ export function Tonight({
                   key={picks[i]!.vintageId}
                   style={[styles.bottle, i === current ? null : styles.unseen]}
                 >
-                  <BottlePortrait
-                    accessToken={accessToken}
-                    base={base}
-                    height={HERO_BOTTLE}
-                    pool={false}
-                    wine={picks[i]!}
-                  />
+                  <View
+                    collapsable={false}
+                    ref={i === current ? flightRef : undefined}
+                    style={i === current ? inFlight : null}
+                  >
+                    <BottlePortrait
+                      accessToken={accessToken}
+                      base={base}
+                      height={HERO_BOTTLE}
+                      pool={false}
+                      wine={picks[i]!}
+                    />
+                  </View>
                 </View>
               ))}
             </Animated.View>
