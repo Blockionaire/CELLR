@@ -1279,7 +1279,7 @@ with at least three wines, one with two bottles in a place, and one wine from th
 2. **A wine.** Tap the wine with two bottles: its picture (or its colour), producer, name, vintage and place, the
    drinking window when the web shows one, the bottles by place and spot, the prices and worth when the web shows
    them, and the same facts as on the web for that wine.
-3. **Open a bottle.** Tap **Open a bottle**, choose one, confirm: a pill at the foot says it, its cork lifting off, with **Undo** for eight seconds; the
+3. **Open a bottle.** Tap **Open a bottle**, choose one, confirm: a pill at the foot says it, its cork lifting off, with **Undo** for eight seconds (they stand still while a sheet is open over it, and a later message waits behind it); the
    count went down by one; back in **Cellar** the list shows one bottle fewer; **History** (top right of Cellar) shows
    it under this month. Do it again and tap **Undo** on the pill: the bottle is back in its spot.
 4. **A lost answer.** In the development build, switch on **Drop the next write's answer** (Scan tab), come back
