@@ -1,13 +1,15 @@
 import { formatVintage } from "@cellr/domain";
 import { Image } from "expo-image";
 import { useState } from "react";
-import { View, type StyleProp, type ViewStyle } from "react-native";
+import { View, type Animated, type StyleProp, type ViewStyle } from "react-native";
 import { BOTTLE_ASPECT, BottleGlyph, labelMark, useStage } from "../../ui/bottle";
 import { Glow } from "../../ui/glow";
 import { useReducedMotion } from "../../ui/motion";
 import { makeStyles, useTheme } from "../../ui/theme";
 import { pictureSource, type PictureToken } from "./image-source";
 import type { PictureWine } from "./picture";
+import { drawnGlass, pictureBody } from "./tilt";
+import { Sheen } from "./tilt-stage";
 
 /**
  * A bottle standing on the page, no box around it: the web's BottlePortrait
@@ -18,8 +20,9 @@ import type { PictureWine } from "./picture";
  *
  * With `printAlt`, the household's own label photo (when the wine has one and no bottle picture) leans against the
  * bottle as a print, as on the web; then the photo is content and VoiceOver reads `printAlt`. Otherwise the portrait
- * is decoration: the name is written beside it. Not taken over: the web wraps a straightened label onto the drawn
- * bottle; the app leans it against the bottle instead.
+ * is decoration: the name is written beside it. With `turn` (features/cellar/tilt-stage.tsx), light glides over the
+ * drawn bottle's glass as it turns; on a library picture only the shade lies, on the middle of its body. Not
+ * taken over: the web wraps a straightened label onto the drawn bottle; the app leans it against the bottle instead.
  */
 export function BottlePortrait({
   wine,
@@ -31,6 +34,7 @@ export function BottlePortrait({
   pool = true,
   printAlt,
   style,
+  turn,
 }: {
   wine: PictureWine & { producer: string; wineName: string };
   /** The bottle's height in points. */
@@ -43,6 +47,8 @@ export function BottlePortrait({
   pool?: boolean;
   printAlt?: string | undefined;
   style?: StyleProp<ViewStyle>;
+  /** The bottle's turn in degrees, when a finger can turn it (TiltStage). */
+  turn?: Animated.Value | undefined;
 }) {
   const { colors } = useTheme();
   const styles = useStyles();
@@ -99,6 +105,7 @@ export function BottlePortrait({
             type={wine.type}
             year={formatVintage(wine.year)}
           />
+          {turn ? <Sheen glass={drawnGlass(wine.type, height)} turn={turn} /> : null}
         </View>
       )}
       {showing ? (
@@ -112,6 +119,9 @@ export function BottlePortrait({
           style={{ position: "absolute", bottom: 0, width: box, height }}
           transition={reduced ? 0 : 220}
         />
+      ) : null}
+      {turn && showing && loaded === source.cacheKey ? (
+        <Sheen glass={pictureBody(box, height, aspect)} light={false} turn={turn} />
       ) : null}
       {print ? (
         <View
