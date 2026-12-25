@@ -162,6 +162,25 @@ export interface PurchasePatch {
   purchasedFrom?: string | null;
 }
 
+/** What an import looks up or makes many of at once. */
+export interface WantedProducer {
+  name: string;
+  countryCode: string | null;
+}
+export interface WantedWine {
+  producerId: string;
+  input: NewWine;
+}
+/** `catalog`: it is the shared catalogue's, so the household cannot add a year to it. */
+export interface FoundWine {
+  id: string;
+  catalog: boolean;
+}
+export interface WantedVintage {
+  wineId: string;
+  year: number | null;
+}
+
 /**
  * Data access for the cellar. Every call runs AS the signed-in user, so row-level security is the
  * final authority: another household's rows are simply invisible, and writes into them are refused.
@@ -186,16 +205,30 @@ export interface CellarRepository {
     countryCode: string | null,
     exactCountry?: boolean,
   ): Promise<string>;
-  /** `created`: this call made the wine (false: it found one the household or the catalogue already had). */
+  /**
+   * `created`: this call made the wine (false: it found one the household or the catalogue already had). `own`: only the
+   * household's own wine will do, also when the catalogue has the same one.
+   */
   findOrCreateWine(
     householdId: string,
     producerId: string,
     input: NewWine,
+    own?: boolean,
   ): Promise<WineSummary & { created?: boolean }>;
   /** R-27: keep that this household's own wine was filled in from an external record. Null = not deployed. */
   recordWineOrigin(householdId: string, wineId: string, recordId: string): Promise<string | null>;
   /** `year` null = non-vintage. Returns the vintage id. */
   findOrCreateVintage(wineId: string, year: number | null): Promise<string>;
+  /** The same three for many at once (catalogue-groups.ts): the ids in the order asked, as one by one would give. */
+  findOrCreateProducers(householdId: string, wanted: readonly WantedProducer[]): Promise<string[]>;
+  findOrCreateWines(
+    householdId: string,
+    wanted: readonly WantedWine[],
+    own?: boolean,
+  ): Promise<FoundWine[]>;
+  findOrCreateVintages(wanted: readonly WantedVintage[]): Promise<string[]>;
+  /** The vintages there are, in the order asked, and null where there is none. Reads only. */
+  findVintages(wanted: readonly WantedVintage[]): Promise<Array<string | null>>;
   /** The vintage of a wine and year, if there is one: reads only, never writes (a repeated add is answered so). */
   findVintage(wineId: string, year: number | null): Promise<string | null>;
   /**

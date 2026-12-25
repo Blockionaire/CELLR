@@ -183,8 +183,10 @@ export const slimBackupTooBig = (backup: WijnkelderBackup): boolean =>
 
 // ---- Little readers: tolerant of what an old, hand-edited file may contain ------------------------------
 
+/** What no eye sees and the database refuses, and with it the whole file: a null character and half an emoji. */
+const HIDDEN = /[\0\p{Cs}]/gu;
 const text = (v: unknown): string =>
-  typeof v === "string" ? v.trim() : typeof v === "number" ? String(v) : "";
+  typeof v === "string" ? v.replace(HIDDEN, "").trim() : typeof v === "number" ? String(v) : "";
 const num = (v: unknown): number | null => {
   if (typeof v === "number" && Number.isFinite(v)) return v;
   if (typeof v === "string" && v.trim() !== "") {
@@ -634,7 +636,7 @@ export interface PlanOptions {
 }
 
 /** The first `max` characters, without half an emoji at the end. */
-const firstPart = (value: string, max: number): string =>
+export const firstPart = (value: string, max: number): string =>
   value.length <= max ? value : value.slice(0, max).replace(/[\uD800-\uDBFF]$/, "");
 
 /**
@@ -970,7 +972,7 @@ export function planWijnkelderImport(
       continue;
     }
     const wine = wineFor(facts, f.favoriet === true);
-    if (typeof f.id === "string") idToWine.set(f.id, { wine, year: facts.year });
+    if (typeof f.id === "string") idToWine.set(text(f.id), { wine, year: facts.year });
 
     let quantity = Math.max(0, Math.floor(num(f.aantal) ?? 1));
     if (quantity > MAX_PER_WINE) {
@@ -1200,7 +1202,7 @@ export function planWijnkelderImport(
   }
   for (const f of backup.flessen) {
     const score = toScore(num(f.score), scale);
-    const known = typeof f.id === "string" ? idToWine.get(f.id) : undefined;
+    const known = typeof f.id === "string" ? idToWine.get(text(f.id)) : undefined;
     if (score === null || !known) continue;
     tastings.push({
       wineKey: known.wine.key,

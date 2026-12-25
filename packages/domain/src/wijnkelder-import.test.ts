@@ -739,6 +739,51 @@ describe("a server that cannot keep the extras yet", () => {
   });
 });
 
+describe("hidden characters in a file changed by hand", () => {
+  // Written as codes, so that they can be seen here.
+  const [NULL, HALF] = ["\u0000", "\ud83c"];
+  const hide = (value: string) =>
+    `${NULL}${value.slice(0, 2)}${NULL}${HALF}${value.slice(2)}${NULL}`;
+  const file = (h: (value: string) => string) =>
+    backup({
+      flessen: [
+        fles({
+          ...{ id: h("f1"), naam: h("Reserva"), producent: h("Estate"), land: h("Spanje") },
+          ...{ kleur: h("wit"), regio: h("Rioja"), appellatie: h("Rioja Alta"), aantal: 1 },
+          ...{ leverancier: h("The shop"), notitie: h("For later 🍷"), druiven: [h("Viura")] },
+          locatie: { kelder: h("Cellar"), rek: h("Rack A"), rij: 1, vak: 1 },
+        }),
+      ],
+      historie: [
+        {
+          ...{ id: h("h1"), type: h("gedronken"), flesId: h("f1"), datum: "2024-05-01", score: 8 },
+          ...{
+            gelegenheid: h("A birthday"),
+            tekst: h("Lovely"),
+            momentopname: { naam: h("Reserva") },
+          },
+        },
+      ],
+      wenslijst: [wens({ naam: h("Wanted"), winkel: h("Another shop"), notitie: h("Soon") })],
+    });
+  const planOf = (h: (value: string) => string) =>
+    planWijnkelderImport(file(h), { currency: "EUR", language: "en" });
+
+  it("are taken out of every text, and the rest is brought over as if they were never there", () => {
+    const plan = planOf(hide);
+    expect(plan).toEqual(planOf((value) => value));
+    expect(plan.wines[0]).toMatchObject({ name: "Reserva", producer: "Estate", type: "white" });
+    expect([plan.bottles.length, plan.tastings.length, plan.wishes.length]).toEqual([2, 1, 1]);
+    expect(JSON.stringify(plan)).not.toMatch(/\\u0000|\\ud83c/);
+    expect(JSON.stringify(plan)).toContain("🍷"); // a whole one stays
+  });
+
+  it("a name of nothing else is no name", () => {
+    const plan = planWijnkelderImport(backup({ flessen: [fles({ naam: `${NULL} ${HALF}` })] }));
+    expect(plan.wines).toEqual([]);
+  });
+});
+
 describe("texts longer than CELLR keeps", () => {
   const plan = planWijnkelderImport(
     backup({

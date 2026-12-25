@@ -549,28 +549,13 @@ check(
   JSON.stringify(unmatched).slice(0, 200),
 );
 // "The step is not taken" is PGRST202 and nothing else (server/cellar/import-once.ts): a function that is not there
-// gets that code, one that is there but misses something inside gets Postgres's own 42883.
+// gets that code, one that is there but misses something inside gets Postgres's own 42883 (further down).
 const absent = await rpc(one, "smoke_never_made", { p_household: h1 });
 check(
   "a function that is not there is PGRST202",
   absent?.code === "PGRST202",
   JSON.stringify(absent).slice(0, 200),
 );
-sql(
-  "create function public.smoke_broken() returns void language plpgsql as 'begin perform private.smoke_gone(); end'; grant execute on function public.smoke_broken() to authenticated",
-);
-sql("notify pgrst, 'reload schema'");
-let broken;
-for (let tries = 0; tries < 20 && broken?.code !== "42883"; tries++) {
-  if (tries) await new Promise((done) => setTimeout(done, 500)); // PostgREST reads the schema again in its own time
-  broken = await rpc(one, "smoke_broken", {});
-}
-check(
-  "a function that is there but misses one inside is 42883, not PGRST202",
-  broken?.code === "42883",
-  JSON.stringify(broken).slice(0, 200),
-);
-sql("drop function public.smoke_broken()");
 
 // ---- A Wijnkelder backup comes over once (0091), through PostgREST as a signed-in person -----------------------------
 const say = (value) => JSON.stringify(value).slice(0, 300);
@@ -603,6 +588,17 @@ sql(
 sql(
   `insert into public.wine_vintages (wine_id, year) select w.id, y from public.wines w, generate_series(2018, 2019) y where w.owner_household_id = '${h1}' and w.name like 'Invented Cuvee %'`,
 );
+/** What the planner knows of the tables the import touches: its time hangs on it. */
+const known = () =>
+  sql(
+    "select string_agg(concat_ws(' ', c.relname, 'reltuples', c.reltuples, 'relpages', c.relpages, 'pages now', pg_relation_size(c.oid) / 8192, 'autovacuumed', coalesce(to_char(s.last_autovacuum, 'HH24:MI:SS'), 'never'), 'autoanalyzed', coalesce(to_char(s.last_autoanalyze, 'HH24:MI:SS'), 'never')), '; ' order by c.relname) from pg_class c join pg_stat_user_tables s on s.relid = c.oid where c.oid in ('public.bottles'::regclass, 'public.wines'::regclass, 'public.wine_vintages'::regclass)",
+  );
+// Here these two tables go from empty to thousands of rows in a moment. When autovacuum has just passed them empty, the
+// planner plans for no rows, and the check of every row's wine (0074) reads a whole index: 7 seconds instead of 0.1. That
+// is this test's own doing: a hosted database's wine tables are not empty. So the planner is told what is in them, as
+// autoanalyze would in its own time. docs/MIGRATIONS.md §2l reads the same figures before a first import.
+console.log(`INFO  the planner with the wines just made: ${known()}`);
+sql("analyze public.wines, public.wine_vintages");
 const invented = (what) =>
   sql(
     `select string_agg(${what}::text, ' ') from public.wines w join public.wine_vintages v on v.wine_id = w.id where w.owner_household_id = '${h1}' and w.name like 'Invented Cuvee %'`,
@@ -655,6 +651,7 @@ const largest = {
     tasted_at: "2020-05-01T12:00:00Z",
   })),
 };
+console.log(`INFO  the planner before the largest import: ${known()}`);
 const started = Date.now();
 const big = await bringOver(one, "a", largest);
 const took = Date.now() - started;
@@ -662,6 +659,7 @@ const megabytes = (JSON.stringify(largest).length / 1024 / 1024).toFixed(1);
 console.log(
   `INFO  5000 bottles, 2500 wishes and 5000 values through the API (${megabytes} MB) took ${took} ms`,
 );
+console.log(`INFO  the planner after it: ${known()}`);
 check(
   "REST: the largest import the app allows (5000 bottles, 2500 wishes, 5000 values) comes in as the signed-in person",
   big?.status === "added" &&
@@ -678,41 +676,26 @@ check(
   `${took} ms`,
 );
 
-// What comes before that call: the server finds or makes every wine and vintage by itself, six at a time
-// (server/cellar/import-run.ts, findCatalogue), within the same 60 seconds. Timed on 300 wines, not checked: this machine
-// is next to its database, so the hosted project is slower than this.
-const timedFrom = Date.now();
-const timed = Array.from({ length: 300 }, (_, i) => `Timed Cuvee ${i}`);
-let made = 0;
-await Promise.all(
-  Array.from({ length: 6 }, async () => {
-    for (let name = timed.pop(); name; name = timed.pop()) {
-      await rest(
-        one,
-        "GET",
-        `wines?select=id&producer_id=eq.${producer.id}&name=eq.${encodeURIComponent(name)}`,
-      );
-      const wine = await rest(one, "POST", "wines", {
-        producer_id: producer.id,
-        name,
-        wine_type: "red",
-        country_code: "FR",
-        status: "provisional",
-        owner_household_id: h1,
-        origin: "user_entered",
-      });
-      const wine_id = wine.body?.[0]?.id;
-      await rest(one, "GET", `wine_vintages?select=id&wine_id=eq.${wine_id}&year=eq.2020`);
-      const vintage = await rest(one, "POST", "wine_vintages", { wine_id, year: 2020 });
-      if (vintage.body?.[0]?.id) made += 1;
-    }
-  }),
+// A function that is there but misses one inside: not "the step is not taken" either. After the timed call, because it
+// makes PostgREST read the schema again.
+sql(
+  "create function public.smoke_broken() returns void language plpgsql as 'begin perform private.smoke_gone(); end'; grant execute on function public.smoke_broken() to authenticated",
 );
-const perRequest = (Date.now() - timedFrom) / 1200;
-check("(timing) 300 wines and their vintages are found missing and made", made === 300, `${made}`);
-console.log(
-  `INFO  finding and making wines, six at a time: ${perRequest.toFixed(1)} ms per request, so about ${Math.round((perRequest * 20_000) / 1000)} s for the 20,000 requests of the largest file's first try, and ${Math.round((perRequest * 10_000) / 1000)} s for the 10,000 of a next one`,
+sql("notify pgrst, 'reload schema'");
+let broken;
+for (let tries = 0; tries < 20 && broken?.code !== "42883"; tries++) {
+  if (tries) await new Promise((done) => setTimeout(done, 500)); // PostgREST reads the schema again in its own time
+  broken = await rpc(one, "smoke_broken", {});
+}
+check(
+  "a function that is there but misses one inside is 42883, not PGRST202",
+  broken?.code === "42883",
+  JSON.stringify(broken).slice(0, 200),
 );
+sql("drop function public.smoke_broken()");
+
+// What comes before that call, finding or making the wines, is timed by
+// apps/web/src/server/cellar/catalogue-groups.stack.test.ts.
 
 // 2. The function's own time (45 s) counts, not the role's: with the role cut to 1 second, another slow call is
 //    stopped and an import that has to wait 3 seconds for the one before it still comes in.

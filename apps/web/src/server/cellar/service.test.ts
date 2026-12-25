@@ -131,6 +131,22 @@ function fakeRepo(
           [w.name, ...(w.aliases ?? [])].some((x) => n(x) === n(name)),
       );
     },
+    // many at once is one by one here: catalogue-groups.test.ts has the groups
+    async findOrCreateProducers(household, wanted) {
+      return Promise.all(
+        wanted.map((w) => this.findOrCreateProducer(household, w.name, w.countryCode)),
+      );
+    },
+    async findOrCreateWines(household, wanted) {
+      const wines = wanted.map((w) => this.findOrCreateWine(household, w.producerId, w.input));
+      return (await Promise.all(wines)).map((w) => ({ id: w.id, catalog: w.catalog === true }));
+    },
+    async findVintages(wanted) {
+      return Promise.all(wanted.map((w) => this.findVintage(w.wineId, w.year)));
+    },
+    async findOrCreateVintages(wanted) {
+      return Promise.all(wanted.map((w) => this.findOrCreateVintage(w.wineId, w.year)));
+    },
     async findOrCreateProducer(_h, name, countryCode, exactCountry) {
       state.producers.push({ name, countryCode, exactCountry: exactCountry ?? false });
       return `p:${name}`;
@@ -1205,6 +1221,20 @@ describe("moving house from Wijnkelder", () => {
     backup: backupOf(),
     dryRun: false,
     ...over,
+  });
+
+  it("a year the catalogue does not list is asked of the server's step only when it is confirmed", async () => {
+    const { repo, state } = fakeRepo();
+    const found = vi.fn<typeof repo.findOrCreateWines>(async (_h, wanted) =>
+      wanted.map(() => ({ id: "cw", catalog: true })),
+    );
+    const service = createCellarService({ ...repo, findOrCreateWines: found }, { userId: "me" });
+    await service.importWijnkelder(request({ dryRun: true }) as never);
+    expect(found).not.toHaveBeenCalled();
+    expect(state.catalogVintages).toEqual([]);
+    await service.importWijnkelder(request() as never);
+    expect(state.catalogVintages).toEqual(["cw:2015"]);
+    expect(state.inserts[0]).toHaveLength(2);
   });
 
   it("a dry run only reports: nothing is written", async () => {
