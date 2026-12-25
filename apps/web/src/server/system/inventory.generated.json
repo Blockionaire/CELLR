@@ -90,6 +90,8 @@
     { "name": "wishlist_items", "references": ["households", "wines"] }
   ],
   "functions": [
+    "account_avatar_done",
+    "account_avatar_take",
     "account_deletion_ready",
     "account_deletion_step",
     "account_files_done",
@@ -168,6 +170,8 @@
     "ai_spend_running",
     "app_rate_limit_retry_after",
     "attach_back_label_if_empty",
+    "avatar_file_unassigned",
+    "avatar_files_listed",
     "block_person",
     "blocked_people",
     "bottle_add_lookup",
@@ -292,7 +296,7 @@
     "withdraw_bottle_photos",
     "withdraw_bottle_photos_as_user"
   ],
-  "migrations": { "count": 74, "latest": "20270106000087_ai_spend_claim.sql" },
+  "migrations": { "count": 76, "latest": "20270108000089_account_avatar_and_wish_merge.sql" },
   "buckets": [
     "bottle-art",
     "bottle-images",

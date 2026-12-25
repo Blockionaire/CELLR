@@ -718,6 +718,9 @@ moment.
 
 ## 2f–2h. Releases 0085, 0086 and 0087 go together: all three migrations first, then one merge
 
+**Done.** 0085, 0086 and 0087 were applied on staging and on production on 2026-12-24, and the release (#343) is merged
+and live. What follows is the order as it was run.
+
 The pull requests #319 (0085), #318 with the app's #314 and #329 (0086) and #321 (0087) are merged and released as one,
 from the branch `release/social-and-deletion`. **Where the sections below speak of a pull request or a merge of their own,
 or of which version is applied first, this section goes before them.** Everything else in them holds: what each migration
@@ -755,8 +758,9 @@ another. What 0086 keeps about a person follows their sign-in by foreign key: bl
 reports about them go; a report they made stays without their id. 0087 keeps no person at all. So 0085's last check
 (`account_deletion_ready`) does not have to know the tables of the other two.
 
-**0084** (the postponed Sommelier) is not in this release. Once 0087 is applied it needs a version above
-`20270106000087`.
+**0088, 0089 and 0084 are not in this release.** 0088 is a release of its own after it (§2i), and 0089 one after 0088
+(§2j): if the dry run shows either, this is the wrong checkout. 0084 (the postponed Sommelier) comes after them and needs
+a version above `20270108000089`.
 
 ## 2f. Release 0085 (deleting an account takes the person's own content too): migration first, then the server
 
@@ -996,6 +1000,283 @@ minutes; then the next one takes it over. Nothing has to be cleaned by hand.
 **If step 1 aborts.** `db push` applies the file with its history row in one transaction: nothing of 0087 is applied.
 With `canceling statement due to lock timeout` `households` or `wine_vintages` was busy: 0087's only locks on existing
 tables are on those two, for the foreign keys of the new table. Rerun at a quieter moment.
+
+## 2i. Release 0088 (reports about a deleted person that came in as feedback): a release of its own, after §2f–2h
+
+**Not part of the release of §2f–2h,** which is done: 0085, 0086 and 0087 were applied on staging and production on
+2026-12-24, and #343 is live. 0088 comes from its own pull request, from `release/feedback-reports-0088`. The order, each
+step with the owner's go for that step:
+
+1. **Before you start.** The pull request is approved, its checks are green and it has no conflict with `main`; a recent
+   production backup is checked (`BACKUP-RECOVERY.md`). On each database
+   `pnpm exec supabase migration list --linked` shows `20270106000087` as the last version applied remotely.
+   **Anything else: stop**, and compare with §5.
+2. **The daily job, on both databases, before 0088 is applied on either. If it is not right on one of them: STOP.** The
+   job queries of "The daily job" below: `content-reports-purge` is scheduled exactly once, active, and its newest
+   run succeeded, not more than about a day ago, with the expected command on that database (the gate). How to set it
+   right is there too.
+3. **Staging: apply 0088** and run its read-only checks (step A below).
+4. **Production: repeat the job queries of step 2 on production first;** if one is not right, STOP. Then apply
+   0088 there and run its read-only checks (step A below), minutes before the merge, not hours, with the pull request
+   ready to merge (checks green, no conflict).
+5. **Merge the pull request** into `main`, right after step 4 (step B below).
+
+**What it does.** `20270107000088_deleted_people_in_feedback_reports.sql` adds one index and two private functions, and replaces
+one function with the same name, arguments and kind of answer: `public.content_reports_purge` (last defined in
+`20270105000086`), which after its own work also deletes the reports that came in as feedback about people who have no
+account any more, and counts them too. It takes all of them in one run except a report that another request holds
+locked at that moment: that one is skipped, never waited for (`skip locked`), and goes in the next run. No function of
+0085 changes.
+
+**It deletes rows of `beta_feedback` when it is applied:** reports about people who are already gone, once. After that
+only the daily job `content-reports-purge` does. Only the exact form the two apps write counts, and only when no
+`auth.users` row exists for the person. Why the row goes and not only the id, and why not during the deletion: the head of
+the file and `SOCIAL-SAFETY.md` §2.
+
+**The server needs no change:** the one that is live keeps working on both sides of it. What does depend on it are the
+texts of the pull request (the privacy page and the deletion screens), which say that these reports go within about a
+day. So the migration goes first.
+
+**The daily job (step 2; on production again in step 4).** On each of the two databases, before 0088 is applied there:
+
+- **The daily job is really there and runs. If not: STOP.** Every one of these rows depends on it: without it nothing is
+  deleted after the first time, and the texts would promise what does not happen. Read-only:
+
+  ```sql
+  -- exactly one row: '23 3 * * *', active = true, command 'select public.content_reports_purge()'
+  select jobid, username, schedule, active, command from cron.job where jobname = 'content-reports-purge';
+  -- its last runs, each with the command and database it ran (a job whose command was corrected keeps its history)
+  select d.status, d.start_time, d.command, d.database from cron.job_run_details d join cron.job j using (jobid)
+   where j.jobname = 'content-reports-purge' order by d.start_time desc limit 3;
+  -- the gate, t or f: the newest run succeeded, not more than about a day ago, and ran this command on this database
+  select coalesce((
+    select d.status = 'succeeded' and d.start_time > now() - interval '26 hours'
+           and d.command = 'select public.content_reports_purge()' and d.database = current_database()
+      from cron.job_run_details d join cron.job j using (jobid)
+     where j.jobname = 'content-reports-purge' order by d.start_time desc limit 1), false) as ready;
+  ```
+
+  Only `t` passes. A success matched by the job alone is not enough: a run from before the command was corrected, or
+  in another database, says nothing about the job as it is now.
+
+- How many reports there are at all, read-only (the most that can go):
+
+  ```sql
+  select count(*) from public.beta_feedback where location in ('report: photo', 'report: tasting');
+  ```
+
+**When the job is missing, there twice, inactive or failing.** Do not apply 0088 there and do not merge, until the job query
+and the gate above are right. With the owner's go for that database:
+
+- `relation "cron.job" does not exist`: pg_cron is off. Turn it on (Supabase dashboard, Database › Extensions, or
+  `create extension if not exists pg_cron;`), then schedule the job as below. Migration 0086 only warned about this;
+- no row, or another schedule or command: schedule it. Not active: switch it on. **Do both as the role that owns the
+  existing job** (`username` in the first query): a job's name is unique per role, so `cron.schedule` replaces the job of
+  that name only for its own role, and as another role it adds a second one. See who you are first, read-only; it must be
+  that `username`. With no row yet, use the role the migrations are applied with (`postgres`):
+
+  ```sql
+  select current_user;
+  ```
+
+  Then:
+
+  ```sql
+  select cron.schedule('content-reports-purge', '23 3 * * *', 'select public.content_reports_purge()');
+  select cron.alter_job(jobid, active := true) from cron.job where jobname = 'content-reports-purge';
+  ```
+
+- two rows: keep the one that is right and remove the other by its `jobid` from the first query, as the role that owns
+  that one. Never by name. Then the first query shows one row:
+
+  ```sql
+  select cron.unschedule(<jobid of the extra one>);
+  ```
+
+- no run yet (scheduled today): wait for the first one, at 03:23 UTC, and look again;
+- the newest run `failed`: read `return_message` in `cron.job_run_details`, and fix the cause first.
+
+**After any repair here** (the job scheduled, switched on, its schedule or command changed, a second one removed, the
+cause of a failure fixed): wait for a run of the job as it now is, at 03:23 UTC, and go on only when the gate answers
+`t` for that run, its `start_time` after the repair. An older success does not count.
+
+If pg_cron cannot be used on a database at all, 0088 is not released: another daily schedule comes first, in a pull
+request of its own.
+
+**Step A. Apply 0088, staging first, then production minutes before the merge,** with the pull request ready to merge
+(checks green, no conflict): from then on the database deletes these reports, and until the merge the live texts still
+describe the older, longer time. Nothing breaks in between. Both from a checkout of the pull request's head, as in §2:
+`migration list`, `db push --linked --dry-run --skip-vault` (exactly `20270107000088_deleted_people_in_feedback_reports.sql`),
+`db push --linked --skip-vault`, then `migration list` again and `pnpm db:types:check` (nothing changes there). Then,
+read-only:
+
+```sql
+-- 0: no report names someone without an account. If not 0, the next run of the job takes them; look again the day after
+select count(*) from public.beta_feedback f
+ where private.feedback_report_author(f) is not null
+   and not exists (select 1 from auth.users u where u.id = private.feedback_report_author(f));
+-- one row: t, f, f
+select has_function_privilege('service_role', p.oid, 'execute') as server,
+       has_function_privilege('authenticated', p.oid, 'execute') as signed_in,
+       has_function_privilege('anon', p.oid, 'execute') as visitor
+  from pg_proc p where p.oid = 'public.content_reports_purge()'::regprocedure;
+```
+
+The day after, the gate of the stop condition answers `t` for a run after 0088 was applied (or System › Health shows the
+newest run succeeded).
+
+**Step B. Merge the pull request** into `main` (Vercel deploys it), right after 0088 is on production. Then check with two test
+accounts of one household on staging: one reports the other's label photo on the page of a wine, and the other deletes
+their account. The report is gone from `/admin/feedback` after the next run of the job.
+
+**Rolling the app back** needs no step in the database; only the texts are then the older ones, which promise less than
+the database does. Rows that were deleted come back from a backup only.
+
+**If step A aborts.** `db push` applies the file with its history row in one transaction: nothing of 0088 is applied.
+With `canceling statement due to lock timeout` `beta_feedback` was busy, the only table it locks. Rerun later.
+
+**0084** (the postponed Sommelier) comes after 0089 (§2j).
+
+## 2j. Release 0089 (a profile photo during an account deletion; a merge that would drop a wish's note): a release of its own, after 0088
+
+**After 0088 (§2i), a release of its own.** The pull request of 0089 (#347) has `release/feedback-reports-0088` (#390) as
+its base until that is merged, only to show its own difference. The order, each step with the owner's go for that step:
+
+1. 0088 is released as in §2i: applied on both databases, and #390 merged;
+2. #347 gets `main` as its base, and its checks are green again;
+3. 0089 is applied on staging, then on production minutes before the merge, not hours (step 1 below);
+4. #347 is merged into `main` (step 2 below).
+
+**What it does.** `20270108000089_account_avatar_and_wish_merge.sql` closes two gaps that are older than 0085:
+
+- **A profile photo put on a profile while its owner's account is being deleted.** The server used to remove the photo
+  the profile named and then delete the sign-in; a second device could put a new photo on the profile in between, and
+  its file stayed with nothing pointing to it. Now a trigger on `profiles` refuses a new photo while the deletion runs
+  (`account_deleting`, 0085's hold and lease; taking a photo off stays allowed). A new function for the service role,
+  `account_avatar_take`, locks the profile (so a new photo under way is waited for), takes the photo off and lists its
+  file on 0085's clean-up list (`private.storage_deletions`, whose bucket check now also allows `user-avatars`), in one
+  transaction; the server removes the files and crosses them off with `account_avatar_done`. 0085's last check already
+  counts every file still listed for the person, so the sign-in goes only when they are gone. A third function,
+  `avatar_file_unassigned`, lists an upload the server could neither put on the profile nor remove. No function of 0085
+  changes; 0085's file steps name their bucket and do not see these entries.
+- **A profile photo replaced or taken off.** The server cleared or replaced the photo first and removed the old file
+  after; when it stopped in between, or two devices replaced the photo at the same moment, no list knew the old file,
+  and it stayed after an account deletion. Now a second trigger on `profiles` lists the photo that is gone whenever
+  the photo changes (also to none), in the same transaction, for its owner. Only the server's own form
+  (`{user}/{uuid}.jpg`) is listed, because the files on the list are removed with the service role. After each change
+  of photo the new server removes every file listed for the person that their profile does not name
+  (`avatar_files_listed`) and crosses them off (`account_avatar_done`); a file that is already gone counts as removed.
+  The deletion's `account_avatar_take` answers whatever is still listed, so the last check waits for it.
+- **Merging two wines that are both wished for the same year.** The extra's wish was not copied and went with the extra,
+  with its note. `merge_wines` (0085's text, one check added; same signature, grants and settings) now refuses the merge
+  (`wish_notes_differ`, a sentence of its own in English and Dutch that names no person and no note) when that note has
+  words the wish that stays does not hold. Empty notes and the same words merge as before. A wish added or edited at
+  the moment of the merge no longer slips past either: both wines are locked, in the order of their ids, and read and
+  checked again (a wine deleted in the meantime is "not found", one that no longer belongs is "not yours"). A wish
+  being added to either wine is waited for and seen; until the merge ends none can be added and no wish of either
+  wine can change. Two merges of the same two wines in opposite directions wait for each other and never deadlock.
+  While a merge runs (a moment), adding a bottle or a wish of either wine waits for it, also in other households when
+  the wine that stays is in the shared catalogue. The count of the extra's wishes without a counterpart stays, as a
+  guard: should one still not be copied, the whole merge is undone (`merge_wishes_changed`, SQLSTATE 40001, nothing
+  changed), which the server answers with a sentence of its own ("try again").
+
+**What clears the list for people who keep their account.** The new server, after each change of their photo:
+it removes and crosses off everything listed for them that their profile does not name. Nothing else does: the only
+sweep (`lib/bottle-photo-maintenance.ts`, run by hand) is for raw bottle photos. An entry the server could not settle
+(storage refused), or that a server from before this release left, stays until the person's next change of photo or
+their account's deletion. Its file is by then usually gone already, and removing it again counts as done.
+
+**The server works on both sides of it, and the order above still matters.** Without 0089 the new server takes the
+profile photo off as before (it removes the file the profile names), and an upload it cannot assign nor remove stays as
+before. A server from before this release, against 0089, has a new photo refused while a deletion runs, and a merge
+refused (`wish_notes_differ`) or undone (`merge_wishes_changed`): it knows neither, so the person gets the generic
+failure, with nothing changed. A photo it replaces or takes off is listed by the trigger; it removes the file but does
+not cross the entry off. That entry is harmless for someone who keeps their account (see above), but an account
+deletion handled by such a server cannot finish while one is listed: a new server finishes it at the next try.
+Otherwise it works unchanged. 0089 goes before the code for the guarantee, and because
+the new merge dialog says that differing notes are to be sorted out first: against a database without 0089 such a merge
+drops the wish silently, and the dialog would be untrue.
+
+**Before you start.** The pull request is approved; a recent production backup is checked (`BACKUP-RECOVERY.md`). On each
+target `pnpm exec supabase migration list --linked` shows `20270107000088` as the last version applied remotely.
+**Anything else: stop**, and compare with §5.
+
+**The bucket check is replaced under a lock.** 0089 drops and adds the check on `private.storage_deletions`; adding it
+reads every row of the table, and while it does nobody can read or write that table (0089 waits at most 5 s for the
+lock, then stops). The table is small: it holds only files waiting to be removed while an account is deleted. See that
+on each target first, read-only:
+
+```sql
+-- a few rows and a few kilobytes: go on. Many thousands of rows: find out why first (deletions that did not finish)
+select count(*) as entries, pg_size_pretty(pg_total_relation_size('private.storage_deletions')) as size
+  from private.storage_deletions;
+```
+
+**Step 1. Apply 0089, staging first, then production,** from a checkout of the pull request's head, as in §2:
+`migration list`, `db push --linked --dry-run --skip-vault` (exactly `20270108000089_account_avatar_and_wish_merge.sql`),
+`db push --linked --skip-vault`, then `migration list` again and `pnpm db:types:check`. Then, read-only:
+
+```sql
+-- four rows, each t, f, f
+select p.proname,
+       has_function_privilege('service_role', p.oid, 'execute')  as server,
+       has_function_privilege('authenticated', p.oid, 'execute') as signed_in,
+       has_function_privilege('anon', p.oid, 'execute')          as visitor
+from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+where n.nspname = 'public'
+  and p.proname in ('account_avatar_take', 'account_avatar_done', 'avatar_file_unassigned', 'avatar_files_listed');
+-- one row: CHECK ((bucket = ANY (ARRAY['bottle-images'::text, 'user-avatars'::text])))
+select pg_get_constraintdef(oid) from pg_constraint where conname = 'storage_deletions_bucket_check';
+-- two rows: profiles_avatar_replaced, profiles_avatar_while_deleting
+select tgname from pg_trigger where tgrelid = 'public.profiles'::regclass
+   and tgname in ('profiles_avatar_while_deleting', 'profiles_avatar_replaced') order by tgname;
+-- f: merge_wines is still for the server only
+select has_function_privilege('authenticated', 'public.merge_wines(uuid, uuid)', 'execute');
+```
+
+**Step 2. Merge the pull request** into `main` (Vercel deploys it), once 0089 is on production. Then check on staging
+with a test account that has a profile photo: delete the account; afterwards
+`select count(*) from private.storage_deletions where bucket = 'user-avatars';` is 0, and the account's folder in the
+`user-avatars` bucket is empty. With another test account, replace its profile photo, then take it off: afterwards
+no entry is listed for that account and its folder in the bucket is empty. And with two test wines of one household that are both on its wishlist for the same year
+with different notes: merging them is refused with the new sentence, and nothing moves; with one of the notes cleared it
+merges.
+
+**Rolling the app back** needs no step in the database: the server from before works against 0089. One thing waits for
+the new server, though: someone whose deletion has a profile photo file listed cannot finish deleting their account
+until a new server is back, because the last check counts that file and only the new server removes it. After a
+rollback that includes everyone who changes or takes off their photo (the trigger lists the old one, and the server
+from before never crosses it off) and then deletes their account. Do not drop the new functions while a server that calls
+them is live; removing them is a later forward migration.
+
+**If step 1 aborts.** `db push` applies the file with its history row in one transaction: nothing of 0089 is applied.
+With `canceling statement due to lock timeout`, `profiles` (the new trigger) or `private.storage_deletions` (the bucket
+check) was busy. Rerun later.
+
+**Known and accepted, not changed here.**
+
+- Two requests of one person's deletion that run at the same moment can be handed the same listed files
+  (`account_files_take`, and now `account_avatar_take`, do not claim what they hand out; `server/account/content.ts`
+  removes and crosses off). Both remove them, which is harmless: a file already gone is no error, and crossing off twice
+  changes nothing. It could only do harm if the path were named again by a new row between one request's taking and its
+  removal; every upload gets a new random name (and a new photo is refused while the deletion runs), so no flow of the
+  apps reuses a path.
+- A process that ends between uploading a profile photo and putting it on the profile still leaves that file unlisted,
+  as before. Listing every upload before it is made would close this too; that is not in this release.
+- During a deployment, while servers from before and after this release both run: an upload listed by the new server
+  (only when it could neither assign nor remove it) is counted by the last check, and only the new server takes it. A
+  deletion handled by an old server then stays unfinished until a new one handles the next try.
+- A listed profile photo file whose owner's sign-in is deleted outside this flow (by hand in Supabase, or by anything
+  other than the account deletion of `server/account/content.ts`): its list entry loses its person (`user_id` becomes
+  null) and nothing takes it again, so the file stays. As with 0085's bottle photos (R-DEL-1).
+- A profile photo path that is not the server's own form (`{user}/{uuid}.jpg`) is not listed, neither by
+  `avatar_file_unassigned` nor when it is replaced or taken off. Every upload of the apps has that form.
+- An entry listed for someone who keeps their account and never changes their photo again stays until their account
+  is deleted (see "What clears the list"). Its file is usually already gone.
+- A wish of the extra that is not copied because the other wine is wished for that year too goes with the extra, with
+  its maximum price, as before; only its note is guarded. The merge dialog does not say so.
+
+**0084** (the postponed Sommelier) needs a version above `20270108000089`.
 
 ## 3. Production inventory (verified read-only, 2026-11-02; re-verified 2026-11-17 and 2026-11-18)
 

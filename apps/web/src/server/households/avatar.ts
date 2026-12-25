@@ -2,6 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { AVATAR_LIMITS, DomainError, sanitizeJpeg } from "@cellr/domain";
 import type { RequestContext } from "@/server/context";
+import { listUnassignedAvatar, settleListedAvatars } from "@/server/privileged/account-content";
 import { uploadProcessedImage } from "@/server/privileged/processed-images";
 import { mapDbError } from "@/server/db/errors";
 
@@ -17,6 +18,14 @@ export interface AvatarRepository {
   upload(path: string, bytes: Uint8Array): Promise<void>;
   download(path: string): Promise<Uint8Array | null>;
   remove(paths: string[]): Promise<void>;
+  /** Lists a file of mine that no profile names and that could not be removed, to go with my account (0089). */
+  listUnassigned(path: string): Promise<void>;
+  /**
+   * Since 0089 the database lists the photo that is gone whenever my profile's photo changes: this removes what is
+   * listed for me and that my profile does not name, and crosses it off. False when the database cannot do this yet
+   * (before 0089): the old file is then removed here. Never throws.
+   */
+  settleListed(): Promise<boolean>;
 }
 
 const refused = (reason: string) =>
@@ -34,6 +43,22 @@ const refused = (reason: string) =>
  * `/api/v1/avatars/{userId}`, as the viewer, so the storage policies decide who sees it.
  */
 export function createAvatarService(repo: AvatarRepository, userId: string) {
+  /** A file of mine that no profile names (any more): removed, and when that fails, listed so that it goes with my
+   * account at the latest (0089). Never throws. */
+  const removeOrList = (path: string) =>
+    repo
+      .remove([path])
+      .catch(() => repo.listUnassigned(path))
+      .catch(() => {});
+
+  /** After a change of photo: the photo that is gone, removed. Since 0089 it is listed by the database in the same
+   * transaction, so a stop right here, or a second device replacing it at the same moment, leaves it listed for the
+   * next change or my account's deletion; before 0089 it is removed (and if that fails, listed) here. */
+  const clearReplaced = async (before: string | null) => {
+    if (await repo.settleListed().catch(() => true)) return;
+    if (before) await removeOrList(before);
+  };
+
   return {
     async set(bytes: Uint8Array): Promise<void> {
       const clean = sanitizeJpeg(bytes, AVATAR_LIMITS.bytes);
@@ -51,17 +76,19 @@ export function createAvatarService(repo: AvatarRepository, userId: string) {
       try {
         if (!(await repo.setPath(userId, path))) throw new DomainError("NOT_FOUND");
       } catch (error) {
-        await repo.remove([path]).catch(() => {});
+        // refused (my account is being deleted) or failed: the new file goes; when even that fails, it is listed, so
+        // that it goes with my account at the latest
+        await removeOrList(path);
         throw error;
       }
-      if (before) await repo.remove([before]).catch(() => {});
+      await clearReplaced(before);
     },
 
     async remove(): Promise<void> {
       const before = await repo.getPath(userId);
       if (!before) return;
       if (!(await repo.setPath(userId, null))) throw new DomainError("NOT_FOUND");
-      await repo.remove([before]).catch(() => {});
+      await clearReplaced(before);
     },
 
     /** Someone's photo, if the viewer may see it; anything else is "not found". */
@@ -74,7 +101,8 @@ export function createAvatarService(repo: AvatarRepository, userId: string) {
     },
 
     /**
-     * My photo, when my account is deleted: nothing of mine is left behind in storage (a replaced photo was
+     * My photo, when my account is deleted, before migration 0089 (since then the database takes it off the profile and
+     * lists its file: server/account/content.ts, removeAccountAvatar): the file my profile names (a replaced photo was
      * already removed when it was replaced).
      */
     async purge(): Promise<void> {
@@ -125,5 +153,8 @@ export function createAvatarRepository(ctx: RequestContext): AvatarRepository {
       const { error } = await files.remove(paths);
       if (error) throw new Error(`storage remove failed: ${error.message}`);
     },
+
+    listUnassigned: (path) => listUnassignedAvatar(ctx.userId, path),
+    settleListed: () => settleListedAvatars(ctx.userId),
   };
 }

@@ -218,8 +218,9 @@ jobs:
       # Account deletion (0085): a join at the moment a household is claimed is either seen or refused, never lost; the
       # last check before the sign-in goes waits for a write under way and counts it; two deletions at once, and one
       # deletion run twice at once, finish without a deadlock or an error; a wish copied, or a picture published, at
-      # the moment of a deletion is waited for and taken, never left behind; a file two deletions share is listed once.
-      - name: Account deletion under concurrency (0085)
+      # the moment of a deletion is waited for and taken, never left behind; a file two deletions share is listed once;
+      # the daily purge of reports about someone who is gone (0088) and a deletion never get in each other's way.
+      - name: Account deletion under concurrency (0085, 0088)
         run: bash scripts/db-account-deletion-concurrency.sh
       # 0085 on a database that already holds households of every history: no note from before gets an author, every
       # bottle and wish as it was (updated_at included), also after a member's sign-in is deleted.
@@ -232,6 +233,11 @@ jobs:
       # Social safety (0086): a block and a friend request or recommendation at once leave nothing between the two.
       - name: Blocking a person under concurrency (0086)
         run: bash scripts/db-block-concurrency.sh
+      # A profile photo put on at the moment its owner's account deletion takes it (0089): waited for and taken, or
+      # refused; never a photo on the profile, or a file, that nothing lists. A wish added to either wine at the moment
+      # two wines are merged: waited for, or the merge undone to be tried again; never a wish's note lost unseen.
+      - name: Profile photo during an account deletion, and merging wines, under concurrency (0089)
+        run: bash scripts/db-avatar-and-merge-concurrency.sh
       - name: Upgrade rehearsal · existing places and bottles are not touched
         run: bash scripts/db-smart-cellar-upgrade.sh
       # The review cellars of the staging project (docs/review-environment/REVIEW-DATASET.md): the real seed against

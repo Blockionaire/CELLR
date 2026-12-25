@@ -806,15 +806,7 @@ export function createCellarRepository(
         p_source: sourceWineId,
         p_target: targetWineId,
       });
-      if (error) {
-        // PGRST202: the function isn't there, because the database step hasn't been taken.
-        if (error.code === "PGRST202" || error.code === "42883")
-          throw new DomainError(
-            "INTERNAL",
-            "Merging wines needs one more database step before it works. Everything else is fine. See docs/SETUP.md, “Updating the database”.",
-          );
-        throw mapDbError(error);
-      }
+      if (error) throw mergeWinesError(error);
       return Number(data ?? 0);
     },
 
@@ -1361,6 +1353,25 @@ export interface BottleAddOnce {
     rows: NewBottle[],
     placement: Omit<BottleAddAnswer, "bottleIds">,
   ): Promise<BottleAddOutcome | null>;
+}
+
+/** What a failed merge_wines says, for the person merging. */
+export function mergeWinesError(error: { code?: string; message?: string }): DomainError {
+  // PGRST202: the function isn't there, because the database step hasn't been taken.
+  if (error.code === "PGRST202" || error.code === "42883")
+    return new DomainError(
+      "INTERNAL",
+      "Merging wines needs one more database step before it works. Everything else is fine. See docs/SETUP.md, “Updating the database”.",
+    );
+  // A wish added to one of the two wines at that very moment (0089): the whole merge was undone, and trying again
+  // gives the right answer. Only that one: any other 40001 is not a wishlist changed under the merge.
+  if (error.code === "40001" && error.message === "merge_wishes_changed")
+    return new DomainError(
+      "CONFLICT",
+      "Someone changed the wishlist at the same moment, so nothing was merged. Try again.",
+      { cause: error, retryable: true },
+    );
+  return mapDbError(error);
 }
 
 const missingFunction = (error: { code?: string }) =>

@@ -484,3 +484,26 @@ describe("the active household: the profile and its household in one round trip"
     await expect((await repoFor(db)).getActiveHousehold("u1")).rejects.toBeTruthy();
   });
 });
+
+describe("a merge undone because a wish was added at that moment (0089)", () => {
+  it("says so, and that trying again is fine, only for merge_wishes_changed", async () => {
+    const { mergeWinesError } = await import("./repository");
+    const raced = mergeWinesError({ code: "40001", message: "merge_wishes_changed" });
+    expect(raced.code).toBe("CONFLICT");
+    expect(raced.retryable).toBe(true);
+    expect(raced.message).toBe(
+      "Someone changed the wishlist at the same moment, so nothing was merged. Try again.",
+    );
+  });
+  it("does not take another 40001, or that message under another code, for it", async () => {
+    const { mergeWinesError } = await import("./repository");
+    for (const error of [
+      { code: "40001", message: "could not serialize access due to concurrent update" },
+      { code: "P0001", message: "merge_wishes_changed" },
+    ]) {
+      expect(mergeWinesError(error).message).not.toBe(
+        "Someone changed the wishlist at the same moment, so nothing was merged. Try again.",
+      );
+    }
+  });
+});

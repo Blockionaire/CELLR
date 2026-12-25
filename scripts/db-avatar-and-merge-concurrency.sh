@@ -1,0 +1,318 @@
+#!/usr/bin/env bash
+# A profile photo put on a profile at the moment its owner's account deletion takes it (migration 0089), in separate
+# database sessions that commit for real:
+#   a. the new photo is under way first (it passed the check before the deletion began, and holds the profile): the
+#      deletion waits for it, then takes THAT photo off the profile and lists its file; nothing is left on the profile;
+#   b. the deletion is under way first (it holds the profile): the new photo waits for it, and is then refused
+#      (account_deleting); the profile names no photo;
+#   c. 10 rounds of a new photo and the deletion's start (its step, then the taking) at once, in no order: no
+#      deadlock, no error but the refusal, and afterwards the profile names no photo, and the photo that was put on
+#      it, if any, is listed: never a photo that nothing lists.
+# Merging two wines (migration 0089) at the moment a wish is added to one of them:
+#   d. a wish being added to the wine that stays, for the year the extra is wished for: the merge waits for it (both
+#      wines are locked), then sees it and refuses (the notes differ); nothing changed, both notes are still there;
+#   e. a wish being added to the extra: the merge waits for it and moves it with the rest, note and all;
+# A profile photo replaced or taken off (migration 0089, its trigger lists the photo that is gone):
+#   f. two replacements at once: the second waits, and both photos that are gone are listed;
+#   g. a photo taken off at the moment the deletion takes it, the server stopping before it removes the file: the
+#      deletion still answers that file;
+# Merging, in the orders the second review named:
+#   h. a wish for the wine that stays commits just before the merge counts, and its note is edited just after the
+#      comparison: the merge waits for the wish and holds it until it ends, so the edit waits;
+#   i. two merges of the same two wines in opposite directions at once: one merges, the other is "not found"; no
+#      deadlock.
+# Uses a throwaway Postgres like scripts/db-test.sh; never point it anywhere else.
+#   bash scripts/db-avatar-and-merge-concurrency.sh
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck source=lib/temp-cluster.sh
+source "$ROOT/scripts/lib/temp-cluster.sh"
+# shellcheck source=lib/session-order.sh
+source "$ROOT/scripts/lib/session-order.sh"
+OUT="$(mktemp -d)"
+cleanup() { stop_temp_cluster; rm -rf "$OUT"; }
+trap cleanup EXIT
+fail() { echo "✗ $1" >&2; exit 1; }
+ok() { echo "✓ $1"; }
+
+su() { psql "$PGURL" -X -qtA -v ON_ERROR_STOP=1 -c "$1"; }
+U1="test.uid(1)"
+
+start_temp_cluster 25495
+apply_schema "$ROOT" >/dev/null 2>&1 || fail "the schema did not apply"
+psql "$PGURL" -X -q -v ON_ERROR_STOP=1 -f "$ROOT/supabase/tests/_framework.sql" >/dev/null 2>&1
+su "select test.mk_users(1)" >/dev/null
+# the server, for held(): one transaction as the service role
+su "create function test.as_server(n int) returns void language plpgsql as \$\$ begin perform test.as_service(); end \$\$" >/dev/null
+
+photo() { su "select $U1 || '/' || gen_random_uuid() || '.jpg'"; }
+on_profile() { su "select coalesce(avatar_path, 'none') from public.profiles where id = $U1"; }
+listed() { su "select count(*) from private.storage_deletions where bucket = 'user-avatars' and path = '$1' and user_id = $U1"; }
+# user 1's deletion begins (they are in no household: one step, and it is done) and every earlier one is forgotten
+begin_deletion() {
+  su "delete from private.account_deletions; delete from private.storage_deletions" >/dev/null
+  psql "$PGURL" -X -qtA -v ON_ERROR_STOP=1 -c "begin; select test.as_service(); select public.account_deletion_step($U1, 50); commit;" \
+    | grep -q '"done": true' || fail "the deletion's step did not finish"
+}
+assign() { echo "update public.profiles set avatar_path = '$1' where id = $U1"; }
+TAKE="select public.account_avatar_take($U1)"
+
+# ---- a. the new photo first ---------------------------------------------------------------------------------------
+su "delete from private.account_deletions; update public.profiles set avatar_path = null where id = $U1" >/dev/null
+P="$(photo)"
+gate_close
+held 1 "$(assign "$P")" "select 1" >"$OUT/assign" &
+A=$!
+parked "$A"
+begin_deletion
+PGAPPNAME=cellr_second psql "$PGURL" -X -qtA -c "begin; select test.as_service(); $TAKE; commit;" >"$OUT/take" 2>&1 &
+B=$!
+blocked_or_done "$B"
+[ "$BLOCKED" = 1 ] || { cat "$OUT/take"; fail "a: the deletion did not wait for the photo under way"; }
+gate_open
+wait "$A"; wait "$B"
+grep -qi error "$OUT/assign" "$OUT/take" && { cat "$OUT/assign" "$OUT/take"; fail "a: the photo or the deletion failed"; }
+grep -qF "$P" "$OUT/take" || { cat "$OUT/take"; fail "a: the deletion did not take the photo put on meanwhile"; }
+[ "$(on_profile)" = none ] || fail "a: the profile still names a photo: $(on_profile)"
+[ "$(listed "$P")" = 1 ] || fail "a: the new photo's file is not listed"
+case "$(psql "$PGURL" -X -qtA -c "begin; select test.as_service(); select public.account_deletion_ready($U1)::text; commit;")" in
+  *'"ready": false'*'"files": 1'*|*'"files": 1'*'"ready": false'*) ;;
+  *) fail "a: the last check did not count the listed photo" ;;
+esac
+ok "a: a photo under way first: the deletion waits for it, takes it off the profile and lists its file"
+
+# ---- b. the deletion first ----------------------------------------------------------------------------------------
+su "delete from private.account_deletions" >/dev/null
+OLD="$(photo)"
+su "$(assign "$OLD")" >/dev/null
+begin_deletion
+P="$(photo)"
+gate_close
+SESSION_ACTOR=as_server held 0 "$TAKE" "select 1" >"$OUT/take" &
+A=$!
+parked "$A"
+PGAPPNAME=cellr_second psql "$PGURL" -X -qtA -c "begin; select test.as_user(1); $(assign "$P"); commit;" >"$OUT/assign" 2>&1 &
+B=$!
+blocked_or_done "$B"
+[ "$BLOCKED" = 1 ] || { cat "$OUT/assign"; fail "b: the new photo did not wait for the deletion under way"; }
+gate_open
+wait "$A"; wait "$B" || true
+grep -q account_deleting "$OUT/assign" || { cat "$OUT/assign"; fail "b: the new photo was not refused"; }
+grep -qF "$OLD" "$OUT/take" || { cat "$OUT/take"; fail "b: the deletion did not take the photo the profile named"; }
+[ "$(on_profile)" = none ] || fail "b: the profile names a photo: $(on_profile)"
+[ "$(listed "$OLD")" = 1 ] || fail "b: the old photo's file is not listed"
+ok "b: the deletion first: the new photo waits for it and is refused; the photo it took is listed"
+
+# ---- c. both at once, in no order ----------------------------------------------------------------------------------
+for round in $(seq 1 10); do
+  su "delete from private.account_deletions; delete from private.storage_deletions" >/dev/null
+  su "$(assign "$(photo)")" >/dev/null
+  P="$(photo)"
+  psql "$PGURL" -X -qtA -c "begin; select test.as_user(1); $(assign "$P"); commit;" >"$OUT/assign" 2>&1 &
+  A=$!
+  ( psql "$PGURL" -X -qtA -c "begin; select test.as_service(); select public.account_deletion_step($U1, 50); commit;" >"$OUT/take" 2>&1
+    psql "$PGURL" -X -qtA -c "begin; select test.as_service(); $TAKE; commit;" >>"$OUT/take" 2>&1 ) &
+  B=$!
+  wait "$A" || true; wait "$B" || true
+  if grep -qi error "$OUT/assign"; then
+    grep -q account_deleting "$OUT/assign" || { cat "$OUT/assign"; fail "c: round $round: the new photo failed otherwise"; }
+    [ "$(listed "$P")" = 0 ] || fail "c: round $round: a refused photo was listed as if it had been on the profile"
+  else
+    [ "$(listed "$P")" = 1 ] || fail "c: round $round: the new photo got on the profile and its file is not listed"
+  fi
+  grep -qi error "$OUT/take" && { cat "$OUT/take"; fail "c: round $round: the deletion failed"; }
+  [ "$(on_profile)" = none ] || fail "c: round $round: the profile still names a photo: $(on_profile)"
+done
+ok "c: 10 rounds of a new photo and the deletion's start at once: no deadlock, every photo that got on the profile is listed"
+
+# ---- d and e: merging two wines while a wish is added -------------------------------------------------------------
+su "delete from private.account_deletions; delete from private.storage_deletions" >/dev/null
+H="$(psql "$PGURL" -X -qtA -v ON_ERROR_STOP=1 -c "begin; select test.as_user(1); select public.create_household('Merging'); commit;" | grep -E '^[0-9a-f-]{36}$')"
+[ -n "$H" ] || fail "d: no household"
+wine() {
+  su "with p as (insert into public.producers (name, country_code, owner_household_id) values ('Domaine $1', 'FR', '$H') returning id)
+      insert into public.wines (producer_id, name, wine_type, country_code, owner_household_id)
+      select id, '$1', 'red', 'FR', '$H' from p returning id"
+}
+wish() { echo "insert into public.wishlist_items (household_id, wine_id, year, note) values ('$H', '$1', $2, '$3')"; }
+merge() { psql "$PGURL" -X -qtA -v ON_ERROR_STOP=1 -c "begin; select test.as_service(); select public.merge_wines_as_user($U1, '$1', '$2'); commit;" 2>&1; }
+notes_of() { su "select coalesce(string_agg(note, ',' order by note), '') from public.wishlist_items where wine_id = '$1'"; }
+
+# d. a wish being added to the wine that stays
+A_W="$(wine "Extra D")"; B_W="$(wine "Right D")"
+psql "$PGURL" -X -qtA -v ON_ERROR_STOP=1 -c "begin; select test.as_user(1); $(wish "$A_W" 2018 'mine'); commit;" >/dev/null
+gate_close
+held 1 "$(wish "$B_W" 2018 'theirs')" "select 1" >"$OUT/wish" &
+A=$!
+parked "$A"
+( export PGAPPNAME=cellr_second; merge "$A_W" "$B_W" >"$OUT/merge" ) &
+B=$!
+blocked_or_done "$B"
+[ "$BLOCKED" = 1 ] || { cat "$OUT/merge"; fail "d: the merge did not wait for the wish being added"; }
+gate_open
+wait "$A"; wait "$B" || true
+grep -qi error "$OUT/wish" && { cat "$OUT/wish"; fail "d: the new wish failed"; }
+grep -q "wish_notes_differ" "$OUT/merge" || { cat "$OUT/merge"; fail "d: the merge did not see the new wish and refuse"; }
+[ "$(su "select count(*) from public.wines where id = '$A_W'")" = 1 ] || fail "d: the extra is gone"
+[ "$(notes_of "$A_W")" = "mine" ] || fail "d: the extra's note is lost: '$(notes_of "$A_W")'"
+[ "$(notes_of "$B_W")" = "theirs" ] || fail "d: the new wish is not there"
+merge "$A_W" "$B_W" >"$OUT/merge" || true
+grep -q "wish_notes_differ" "$OUT/merge" || { cat "$OUT/merge"; fail "d: trying again did not refuse the merge"; }
+ok "d: a wish added to the wine that stays during the merge: the merge waits, sees it and is refused, and so is the next try; no note lost"
+
+# e. a wish being added to the extra
+A_W="$(wine "Extra E")"; B_W="$(wine "Right E")"
+gate_close
+held 1 "$(wish "$A_W" 2019 'new on the extra')" "select 1" >"$OUT/wish" &
+A=$!
+parked "$A"
+( export PGAPPNAME=cellr_second; merge "$A_W" "$B_W" >"$OUT/merge" ) &
+B=$!
+blocked_or_done "$B"
+[ "$BLOCKED" = 1 ] || { cat "$OUT/merge"; fail "e: the merge did not wait for the wish being added"; }
+gate_open
+wait "$A"; wait "$B"
+grep -qi error "$OUT/wish" "$OUT/merge" && { cat "$OUT/wish" "$OUT/merge"; fail "e: the wish or the merge failed"; }
+[ "$(su "select count(*) from public.wines where id = '$A_W'")" = 0 ] || fail "e: the extra was not merged"
+[ "$(notes_of "$B_W")" = "new on the extra" ] || fail "e: the wish added during the merge was lost: '$(notes_of "$B_W")'"
+ok "e: a wish added to the extra during the merge: the merge waits for it and moves it, note and all"
+
+# ---- f. two replacements of one photo at once -------------------------------------------------------------------
+# Two devices put a new photo on the profile at the same moment. The second waits for the first, and then replaces
+# the photo the first put on: both photos that are gone are listed, by the database, whatever the servers do next.
+su "delete from private.account_deletions; delete from private.storage_deletions" >/dev/null
+P0="$(photo)"; P1="$(photo)"; P2="$(photo)"
+su "update public.profiles set avatar_path = '$P0' where id = $U1" >/dev/null
+su "delete from private.storage_deletions" >/dev/null
+gate_close
+held 1 "$(assign "$P1")" "select 1" >"$OUT/first" &
+A=$!
+parked "$A"
+( export PGAPPNAME=cellr_second
+  psql "$PGURL" -X -qtA -v ON_ERROR_STOP=1 -c "begin; select test.as_user(1); $(assign "$P2"); commit;" >"$OUT/second" 2>&1 ) &
+B=$!
+blocked_or_done "$B"
+[ "$BLOCKED" = 1 ] || { cat "$OUT/second"; fail "f: the second replacement did not wait for the first"; }
+gate_open
+wait "$A"; wait "$B"
+grep -qi error "$OUT/first" "$OUT/second" && { cat "$OUT/first" "$OUT/second"; fail "f: a replacement failed"; }
+[ "$(on_profile)" = "$P2" ] || fail "f: the profile names '$(on_profile)', not the last photo"
+[ "$(listed "$P0")" = 1 ] || fail "f: the photo replaced first is not listed"
+[ "$(listed "$P1")" = 1 ] || fail "f: the photo the second device replaced is not listed"
+[ "$(listed "$P2")" = 0 ] || fail "f: the photo on the profile is listed"
+ok "f: two replacements at once: the second waits, and both photos that are gone are listed"
+
+# ---- g. a photo taken off at the moment the deletion takes it ------------------------------------------------------
+# The person takes their photo off (allowed while the deletion runs) and the server stops before removing the file:
+# the deletion waits for the profile, finds no photo on it, and still answers that file, listed by the removal.
+su "delete from private.account_deletions; delete from private.storage_deletions" >/dev/null
+P="$(photo)"
+su "update public.profiles set avatar_path = '$P' where id = $U1" >/dev/null
+# user 1 is in a household by now (d, e), so their deletion is started as its lease alone: all the taking needs
+su "insert into private.account_deletions (user_id) values ($U1)" >/dev/null
+gate_close
+held 1 "update public.profiles set avatar_path = null where id = $U1" "select 1" >"$OUT/off" &
+A=$!
+parked "$A"
+( export PGAPPNAME=cellr_second
+  psql "$PGURL" -X -qtA -v ON_ERROR_STOP=1 -c "begin; select test.as_service(); $TAKE; commit;" >"$OUT/take" 2>&1 ) &
+B=$!
+blocked_or_done "$B"
+[ "$BLOCKED" = 1 ] || { cat "$OUT/take"; fail "g: the deletion did not wait for the photo being taken off"; }
+gate_open
+wait "$A"; wait "$B"
+grep -qi error "$OUT/off" "$OUT/take" && { cat "$OUT/off" "$OUT/take"; fail "g: the removal or the taking failed"; }
+grep -q "$P" "$OUT/take" || { cat "$OUT/take"; fail "g: the deletion did not answer the photo taken off"; }
+[ "$(listed "$P")" = 1 ] || fail "g: the photo taken off is not listed"
+[ "$(on_profile)" = none ] || fail "g: the profile still names a photo"
+ok "g: a photo taken off while the deletion takes it, the server stopping in between: the deletion still answers its file"
+
+# a second gate, for a session that must stop after its work and before its commit while a first one has gone on
+GATE2_KEY=5051
+gate2_close() {
+  PGAPPNAME=cellr_gate2 psql "$PGURL" -X -qtA -c "select pg_advisory_lock($GATE2_KEY); select pg_sleep(300)" >/dev/null 2>&1 &
+  GATE2_PID=$!
+  local i
+  for i in $(seq 1 600); do
+    [ "$(_count "select count(*) from pg_locks l join pg_stat_activity a on a.pid = l.pid
+                 where a.application_name = 'cellr_gate2' and l.locktype = 'advisory' and l.objid = $GATE2_KEY and l.granted")" -ge 1 ] && return 0
+    sleep 0.05
+  done
+  fail "the second gate was not taken within 30 s"
+}
+gate2_open() {
+  _count "select count(pg_terminate_backend(pid)) from pg_stat_activity where application_name = 'cellr_gate2'" >/dev/null
+  wait "$GATE2_PID" 2>/dev/null || true
+}
+at_gate2() {   # $1 = pid, $2 = application name: that session waits at the second gate, or has ended
+  local i
+  for i in $(seq 1 600); do
+    kill -0 "$1" 2>/dev/null || return 0
+    [ "$(_count "select count(*) from pg_locks l join pg_stat_activity a on a.pid = l.pid
+                 where a.application_name = '$2' and l.locktype = 'advisory' and l.objid = $GATE2_KEY and not l.granted")" -ge 1 ] && return 0
+    sleep 0.05
+  done
+  fail "a session did not reach the second gate within 30 s"
+}
+
+# ---- h. the wine that stays gets its wish just before the merge counts, and its note is edited just after -------------
+# The order the second review found: a wish for the wine that stays commits while the merge is under way (here: the
+# session adding it also holds the extra's wish, so the merge goes on the moment it commits), and the note of that
+# wish is then edited while the merge has compared the notes and not yet ended. Both wines are locked, so the merge
+# waits for the new wish and locks it with the others: the edit waits for the merge, and the note the merge compared
+# is the one that was there.
+su "delete from private.account_deletions; delete from private.storage_deletions" >/dev/null
+A_W="$(wine "Extra H")"; B_W="$(wine "Right H")"
+psql "$PGURL" -X -qtA -v ON_ERROR_STOP=1 -c "begin; select test.as_user(1); $(wish "$A_W" 2018 'mine'); commit;" >/dev/null
+gate_close
+held 1 "select 1 from public.wishlist_items where wine_id = '$A_W' for update; $(wish "$B_W" 2018 'mine')" "select 1" >"$OUT/wish" &
+A=$!
+parked "$A"
+gate2_close
+( export PGAPPNAME=cellr_merge
+  psql "$PGURL" -X -qtA -v ON_ERROR_STOP=1 -c "begin; select test.as_service(); select public.merge_wines_as_user($U1, '$A_W', '$B_W'); select pg_advisory_xact_lock_shared($GATE2_KEY); commit;" >"$OUT/merge" 2>&1 ) &
+M=$!
+blocked_or_done "$M" cellr_merge
+[ "$BLOCKED" = 1 ] || { cat "$OUT/merge"; fail "h: the merge did not wait for the wish being added"; }
+gate_open
+at_gate2 "$M" cellr_merge
+( export PGAPPNAME=cellr_edit
+  psql "$PGURL" -X -qtA -v ON_ERROR_STOP=1 -c "begin; select test.as_user(1); update public.wishlist_items set note = 'changed' where wine_id = '$B_W' and year = 2018; commit;" >"$OUT/edit" 2>&1 ) &
+E=$!
+blocked_or_done "$E" cellr_edit
+[ "$BLOCKED" = 1 ] || { cat "$OUT/edit"; gate2_open; fail "h: the note of the wish that stays was edited while the merge that compared it was under way"; }
+gate2_open
+wait "$A"; wait "$M"; wait "$E"
+grep -qi error "$OUT/wish" "$OUT/merge" "$OUT/edit" && { cat "$OUT/wish" "$OUT/merge" "$OUT/edit"; fail "h: a session failed"; }
+[ "$(su "select count(*) from public.wines where id = '$A_W'")" = 0 ] || fail "h: the extra was not merged"
+[ "$(notes_of "$B_W")" = "changed" ] || fail "h: the edit after the merge is not there: '$(notes_of "$B_W")'"
+ok "h: a wish for the wine that stays commits just before the count and is edited just after: the merge waits for it and holds it until it ends"
+
+# ---- i. two merges of the same two wines, in opposite directions, at once --------------------------------------------
+# Both wines have a vintage the other lacks (each merge adds one to its target). A third session holds the wine with
+# the lower id, so both merges start and wait: they lock in the order of the ids, so neither holds the other's wine.
+# Then one merges, and the other finds its wine gone: not found, nothing else; never a deadlock or a half merge.
+A_W="$(wine "Left I")"; B_W="$(wine "Right I")"
+su "insert into public.wine_vintages (wine_id, year) values ('$A_W', 2015), ('$B_W', 2016)" >/dev/null
+LO="$(su "select least('$A_W'::uuid, '$B_W'::uuid)")"
+su "create or replace function test.as_root(n int) returns void language plpgsql as \$\$ begin end \$\$" >/dev/null
+gate_close
+SESSION_ACTOR=as_root held 0 "select 1 from public.wines where id = '$LO' for update" "select 1" >"$OUT/hold" &
+A=$!
+parked "$A"
+( export PGAPPNAME=cellr_m1; merge "$A_W" "$B_W" >"$OUT/m1" ) &
+M1=$!
+( export PGAPPNAME=cellr_m2; merge "$B_W" "$A_W" >"$OUT/m2" ) &
+M2=$!
+blocked_or_done "$M1" cellr_m1
+[ "$BLOCKED" = 1 ] || { cat "$OUT/m1"; fail "i: the first merge did not wait"; }
+blocked_or_done "$M2" cellr_m2
+[ "$BLOCKED" = 1 ] || { cat "$OUT/m2"; fail "i: the second merge did not wait"; }
+gate_open
+wait "$A"; wait "$M1" || true; wait "$M2" || true
+grep -qi deadlock "$OUT/m1" "$OUT/m2" && { cat "$OUT/m1" "$OUT/m2"; fail "i: the two merges deadlocked"; }
+[ "$(grep -l "not_found" "$OUT/m1" "$OUT/m2" | wc -l)" = 1 ] || { cat "$OUT/m1" "$OUT/m2"; fail "i: not exactly one merge was told 'not found'"; }
+[ "$(grep -li error "$OUT/m1" "$OUT/m2" | wc -l)" = 1 ] || { cat "$OUT/m1" "$OUT/m2"; fail "i: an error other than 'not found'"; }
+[ "$(su "select count(*) from public.wines where id in ('$A_W', '$B_W')")" = 1 ] || fail "i: not exactly one of the two wines is left"
+[ "$(su "select count(*) from public.wine_vintages where wine_id in ('$A_W', '$B_W')")" = 2 ] || fail "i: a vintage was lost or doubled"
+ok "i: two merges of the same two wines in opposite directions: one merges, the other is told 'not found'; no deadlock"
