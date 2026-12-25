@@ -170,3 +170,68 @@ describe("the glance sheets, as the web's", () => {
     expect(worth).toContain('label={worth === null ? tInsights("valueSet") : t("manage")}');
   });
 });
+
+describe("the wine page as it scrolls, with its actions pinned (the web's page)", () => {
+  const motion = read("features", "cellar", "use-wine-scroll.ts");
+  const title = read("features", "cellar", "wine-title.tsx");
+  const bar = read("features", "cellar", "wine-bar.tsx");
+
+  it("scrolls on the native driver, and the stage shrinks from its floor only when motion is welcome", () => {
+    expect(wine).toContain("<Animated.ScrollView");
+    expect(wine).toContain("onScroll={scroll.onScroll}");
+    expect(wine).toContain("scrollEventThrottle={16}");
+    expect(motion).toContain("{ useNativeDriver: true }");
+    expect(motion).toMatch(/if \(reduced\) return null;/);
+    expect(motion).toContain('transformOrigin: "bottom"');
+    expect(wine).toContain("<Animated.View style={[styles.stage, scroll.stage]}>");
+  });
+
+  it("brings the name into the bar once its own line has gone under it, moving and never fading its glass", () => {
+    expect(wine).toContain(
+      "<FloatingBar title={<WineTitle rise={scroll.rise} text={wine.name} />}>",
+    );
+    expect(wine).toContain("onLayout={scroll.hero}");
+    expect(wine).toContain("onLayout={scroll.name}");
+    expect(motion).toContain("titleRise(nameBottom, top + FLOATING_BAR, TITLE_SLOT, reduced)");
+    expect(title).toContain("transform: [{ translateY: rise }]");
+    expect(title).not.toMatch(/opacity/);
+    expect(title).toContain('overflow: "hidden"');
+    // VoiceOver has the name as the page's own title already
+    expect(title).toContain('importantForAccessibility="no-hide-descendants"');
+    expect(floating).toContain("{title}");
+  });
+
+  it("shares the wine with the phone's own share sheet, beside the heart", () => {
+    expect(wine).toContain('icon="square.and.arrow.up"');
+    expect(wine).toContain("Share.share({ message:");
+    expect(wine.indexOf('icon="square.and.arrow.up"')).toBeLessThan(
+      wine.indexOf("on={shownFavorite}"),
+    );
+  });
+
+  it("pins open (or add more), move, rate and edit to the foot of the screen, on glass, as one group", () => {
+    const pinned = wine.slice(wine.indexOf("<WineBar"), wine.indexOf("</WineBar>"));
+    expect(pinned).toContain('label={t("open")} onPress={showOpen}');
+    expect(pinned).toContain('label={t("addMore")} onPress={addMore}');
+    expect(pinned).toContain('label={t("move")}');
+    expect(pinned).toContain('pathname: "/places/move", params: { bottle: toMove.id }');
+    expect(pinned).toContain('label={tTasting("howWasIt")}');
+    expect(pinned).toContain('label={t("edit")}');
+    // they are no longer in the page as well
+    const page = wine.slice(0, wine.indexOf("</Animated.ScrollView>"));
+    expect(page).not.toContain("onPress={() => setRating(facts.rateTarget)}");
+    expect(page).not.toContain('label={t("open")}');
+    expect(bar).toContain('accessibilityRole="toolbar"');
+    expect(bar).toContain("<GlassFill radius={0} />");
+    expect(bar).toContain("paddingBottom: insets.bottom + space.sm");
+    // the page leaves room for it, and the saved banner floats above it
+    expect(wine).toContain("paddingBottom: space.xxl + barHeight");
+    expect(wine).toContain("<SavedBanner clear={barHeight}");
+    expect(banner).toContain("const bottom = clear ? clear + space.sm : insets.bottom + space.lg;");
+  });
+
+  it("leaves the top of the page to the shell's page light: no new fill over it", () => {
+    expect(wine).not.toMatch(/pageGlow|page-light/);
+    expect(title).not.toMatch(/backgroundColor/);
+  });
+});

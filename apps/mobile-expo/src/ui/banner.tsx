@@ -21,7 +21,16 @@ const ANNOUNCE_AFTER_MS = 600;
  * closed, and with VoiceOver on the banner stays until it is tapped or replaced. The pages that use it are pushed
  * over the tabs, so it floats just above the home indicator.
  */
-export function SavedBanner({ said, onGone }: { said: Said | null; onGone: () => void }) {
+export function SavedBanner({
+  said,
+  onGone,
+  clear,
+}: {
+  said: Said | null;
+  onGone: () => void;
+  /** Something already stands this tall at the foot of the page (a pinned bar): the banner floats just above it. */
+  clear?: number | undefined;
+}) {
   const styles = useStyles();
   const insets = useSafeAreaInsets();
   const reduced = useReducedMotion();
@@ -59,7 +68,7 @@ export function SavedBanner({ said, onGone }: { said: Said | null; onGone: () =>
 
   if (!said) return null;
   const { shown } = host;
-  const bottom = insets.bottom + space.lg;
+  const bottom = clear ? clear + space.sm : insets.bottom + space.lg;
   // It rises from below the screen's edge and sinks back there: its glass is never under a fading parent, where a
   // blur may not draw. Under Reduce Motion the change takes no time, so it simply appears and goes.
   const move = reduced
