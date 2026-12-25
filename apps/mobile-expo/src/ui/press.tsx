@@ -18,6 +18,11 @@ export type PressProps = Omit<PressableProps, "style" | "children"> & {
   children?: ReactNode | ((state: State) => ReactNode);
   /** How far it gives under the finger: the web's 0.97 for cards and chips, 0.98 for buttons. */
   scale?: number;
+  /**
+   * Whether it dims as a whole under Reduce Motion. False for one with glass in it (a blur under a parent's opacity
+   * may not draw): it dims its own content instead.
+   */
+  dims?: boolean;
 };
 
 /**
@@ -30,6 +35,7 @@ export function Press({
   style,
   children,
   scale = PRESSED_SCALE,
+  dims = true,
   onPressIn,
   onPressOut,
   disabled,
@@ -62,7 +68,7 @@ export function Press({
       onPressOut={pressOut}
       style={[
         typeof style === "function" ? style(state) : style,
-        reduced && pressed && !inactive ? PRESSED_STILL : null,
+        dims && reduced && pressed && !inactive ? PRESSED_STILL : null,
         { transform: [{ scale: give }] },
       ]}
     >

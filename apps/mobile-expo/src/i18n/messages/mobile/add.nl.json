@@ -9,7 +9,9 @@
   "camera": {
     "denied": "{app} mag de camera niet gebruiken. Sta het toe in Instellingen, of kies een foto.",
     "settings": "Open Instellingen",
-    "failed": "De foto kon niet worden voorbereid. Probeer het opnieuw."
+    "failed": "De foto kon niet worden voorbereid. Probeer het opnieuw.",
+    "light": "Lamp",
+    "taken": "Foto gemaakt"
   },
   "scan": {
     "pending": "De vorige fles is misschien al bewaard. Rond die scan eerst af of gooi hem weg.",
