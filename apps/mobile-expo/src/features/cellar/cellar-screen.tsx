@@ -101,12 +101,12 @@ function CellarList({ context }: { context: CellarContext }) {
   // The web's first view, the grid (the list from the largest text sizes on); the list for those who like to see more
   // at once. Kept while the tab lives.
   // Or the cellar in 3D (cellar-3d.tsx): never the first view, and the list again when its graphics will not start.
-  const [shown, setShown] = useState<CellarView | "3d">(() => startView(fontScale));
+  const [chosenView, setChosenView] = useState<CellarView | "3d">(() => startView(fontScale));
   const [failed3d, setFailed3d] = useState(false);
-  const view: CellarView = shown === "3d" ? "grid" : shown;
+  const view: CellarView = chosenView === "3d" ? "grid" : chosenView;
   const choose = (next: CellarView | "3d") => {
     setFailed3d(false);
-    setShown(next);
+    setChosenView(next);
   };
   const { columns, cardWidth, pictureHeight } = gridLayout(screenWidth, fontScale);
   const counts = renderCounts(view, columns);
@@ -281,17 +281,17 @@ function CellarList({ context }: { context: CellarContext }) {
         { value: "list", label: t("viewList") },
         { value: "3d", label: t("view3d") },
       ]}
-      value={shown}
+      value={chosenView}
     />
   );
 
-  if (shown === "3d")
+  if (chosenView === "3d")
     return (
       <SafeAreaView edges={["top"]} style={styles.screen}>
         <Cellar3DPage
           header={header}
           onFailed={() => {
-            setShown("list");
+            setChosenView("list");
             setFailed3d(true);
           }}
           refreshControl={refreshControl}
