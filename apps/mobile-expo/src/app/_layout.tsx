@@ -10,6 +10,7 @@ import { fetchMe } from "../api/cellar";
 import { meKey } from "../api/keys";
 import { dropOtherHouseholds, queryClient } from "../api/query-cache";
 import { friendsOn } from "../features/friends/switch";
+import { useIntro } from "../features/intro/use-intro";
 import { PinOfferSheet } from "../features/security/pin-offer-sheet";
 import { I18nProvider } from "../i18n/provider";
 import { getRuntime, type Runtime } from "../runtime";
@@ -29,7 +30,8 @@ void SplashScreen.preventAutoHideAsync();
 /**
  * THE ROOT: one stack whose screens are guarded by who is signed in (Expo Router's protected routes, see the
  * README, "Monorepo setup"):
- * - signed out: only the sign-in screen, which also shows the restoring state and a configuration problem;
+ * - signed out: only the sign-in screen, which also shows the restoring state and a configuration problem; at the
+ *   very first start the introduction stands before it, once (features/intro/use-intro.ts);
  * - signed in without a household yet: only onboarding;
  * - signed in with a household: the tabs (Home, Cellar, Scan, Places, Profile), and over them the scanner (a modal),
  *   adding by hand, a wine, history, bringing the old Wijnkelder app's cellar over, the wishlist, my ratings, the taste profile, Insights and the label-reading consent;
@@ -59,6 +61,8 @@ export default function RootLayout() {
 
 interface Guards {
   signedIn: boolean;
+  /** Nobody is signed in and this phone has not shown the introduction yet. */
+  intro: boolean;
   /** Signed in and `GET /me` says there is no active household. */
   needsHousehold: boolean;
   /** Signed in and `GET /me` said which household is active: not so while it has only failed. */
@@ -98,8 +102,10 @@ function Signed({
     if (userId && householdId) dropOtherHouseholds(client, userId, householdId);
   }, [client, userId, householdId]);
 
+  const intro = useIntro(runtime ? status : null);
   const guards: Guards = {
     signedIn,
+    intro,
     // Only a definite answer leads to onboarding: when `GET /me` failed (offline), the tabs show the error instead.
     needsHousehold: signedIn && me.data !== undefined && me.data.activeHouseholdId === null,
     inHousehold: householdId !== null,
@@ -108,7 +114,7 @@ function Signed({
   return <I18nProvider userId={signedIn ? userId : null}>{children(guards)}</I18nProvider>;
 }
 
-function Navigation({ signedIn, needsHousehold, inHousehold, opening }: Guards) {
+function Navigation({ signedIn, intro, needsHousehold, inHousehold, opening }: Guards) {
   const theme = useTheme();
   const { colors } = theme;
   const t = useTranslations("mobile");
@@ -165,7 +171,10 @@ function Navigation({ signedIn, needsHousehold, inHousehold, opening }: Guards) 
           <Stack.Protected guard={signedIn && needsHousehold}>
             <Stack.Screen name="onboarding" />
           </Stack.Protected>
-          <Stack.Protected guard={!signedIn}>
+          <Stack.Protected guard={intro}>
+            <Stack.Screen name="intro" options={{ animation: "fade" }} />
+          </Stack.Protected>
+          <Stack.Protected guard={!signedIn && !intro}>
             <Stack.Screen name="sign-in" />
           </Stack.Protected>
         </Stack>

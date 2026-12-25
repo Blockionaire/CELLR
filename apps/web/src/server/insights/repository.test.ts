@@ -121,6 +121,8 @@ describe("the values looked up for a vintage", () => {
       { vintageId: "v1", valueCents: 2200, currency: "EUR" },
       { vintageId: "v3", valueCents: 7, currency: "EUR" },
     ]);
+    // the cellar's own list gets the same values, with the rest it needs, from one reading
+    expect((await repo.listForCellar("h1"))!.values).toEqual(await repo.listValues("h1"));
     expect((await repo.allValuations("h1"))!.map((v) => v.cents)).toEqual([2000, 2200]);
 
     const service = createInsightsService({

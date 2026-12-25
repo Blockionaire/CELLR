@@ -33,12 +33,27 @@ import type { ScanDraft, ScanStore, WineChoice } from "./store";
 /** Where a photo comes from. The library is there so that a prepared label photo can be used (Phase 0). */
 export type PhotoSource = "camera" | "library";
 
+/** A photo file as the viewfinder's camera wrote it: whoever gets one sees to it that it is deleted. */
+export interface TakenFile {
+  uri: string;
+  width: number;
+  height: number;
+}
+
+/**
+ * The app's own viewfinder as a source of photos (features/add/viewfinder-model.ts): takes one now, or null when it is
+ * already taking one or is gone. Only where the photo comes from differs: everything after it is as for the others.
+ */
+export interface Viewfinder {
+  shoot(): Promise<TakenFile | null>;
+}
+
 export interface Camera {
   /**
    * A photo ready to upload, or null when the person cancelled. Throws PermissionDeniedError when the camera may not
    * be used (the screen then leads to the iPhone's Settings), anything else when the photo could not be made.
    */
-  take(source: PhotoSource): Promise<LocalPhoto | null>;
+  take(source: PhotoSource | Viewfinder): Promise<LocalPhoto | null>;
 }
 
 /** The person (or a restriction on the phone) refused this app the camera: only Settings can change that now. */
@@ -173,7 +188,7 @@ export interface ScanAdd {
 
 export interface ScanFlow {
   /** Takes a photo for this person and reads it. */
-  start(userId: string, source: PhotoSource): Promise<StartResult>;
+  start(userId: string, source: PhotoSource | Viewfinder): Promise<StartResult>;
   /**
    * Reads the photo again, after a failure. After a failure that may have reached the server (`readUncertain`) it
    * does nothing unless `again` says the person confirmed it (it may count as another scan).

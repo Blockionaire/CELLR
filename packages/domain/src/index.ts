@@ -9,6 +9,7 @@ export * from "./analytics";
 export * from "./cellar";
 export * from "./placement";
 export * from "./filters";
+export * from "./worth";
 export * from "./tasting";
 export * from "./drink-window";
 export * from "./pairing";
@@ -89,3 +90,5 @@ export * from "./local-date";
 export * from "./format";
 export * from "./maturity";
 export * from "./countries";
+/** The 3D cellar's geometry, as one namespace: its short names (SLOT, SHAPES, GLASS) stay out of the main list. */
+export * as rack3d from "./rack-3d";

@@ -1,0 +1,19 @@
+{
+  "rack": {
+    "title": "Je kelder op zak",
+    "body": "Elke fles op zijn plek. Zie wat je hebt en waar het ligt."
+  },
+  "scan": {
+    "title": "Scan een etiket",
+    "body": "Maak een foto van het etiket. {app} leest het, jij kijkt het na, en de fles staat in je kelder."
+  },
+  "window": {
+    "title": "Weet wanneer je hem opent",
+    "body": "Zie welke wijnen nu op hun best zijn en welke nog even mogen rusten."
+  },
+  "skip": "Overslaan",
+  "skipHint": "Gaat meteen naar inloggen",
+  "next": "Volgende",
+  "signIn": "Inloggen",
+  "page": "Pagina {page} van {count}"
+}
