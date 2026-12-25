@@ -9,6 +9,17 @@
   "tryAgain": "Probeer opnieuw",
   "created": "“{name}” staat klaar.",
   "createUncertain": "We hoorden niets terug van {app}, dus de plek is misschien al gemaakt. Opnieuw proberen kan geen tweede maken: als hij gemaakt is, gaat hij open.",
+  "floor": {
+    "label": "Plattegrond van {unit}",
+    "lit": "{count, plural, =0 {Niets uitgelicht} one {# fles uitgelicht} other {# flessen uitgelicht}}",
+    "spotHint": "Opent de wijn. Houd vast om de fles te verplaatsen.",
+    "highlight": "Uitlichten",
+    "tilt": "Kantelen",
+    "straight": "Recht van voren",
+    "hint": "Duw opzij om te kantelen · tik op een fles voor de wijn · houd vast om te verplaatsen",
+    "hintStill": "Tik op een fles voor de wijn · houd vast om te verplaatsen",
+    "open": "Open de plek"
+  },
   "view": {
     "label": "Toon de plek als",
     "map": "Kaart",
