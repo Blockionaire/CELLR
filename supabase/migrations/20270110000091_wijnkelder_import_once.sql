@@ -139,8 +139,9 @@ end $$;
 --
 -- statement_timeout: only for a call through the API, where PostgREST sets a function's own timeout before it runs it
 -- (Postgres itself would not apply it to a statement already under way). scripts/real-stack-smoke.mjs shows that on the
--- real stack. The API's default (8 seconds) is enough for the largest import the app allows
--- (supabase/tests/99_wijnkelder_import_once.test.sql measures it); this is for a slow day.
+-- real stack, and prints how long the largest import takes there. 5000 bottles alone stay within the API's default
+-- (8 seconds; supabase/tests/99_wijnkelder_import_once.test.sql checks that), but with as many wishes and own values as
+-- the app allows it can take longer than that.
 create function public.import_wijnkelder_once(p_household uuid, p_key uuid, p_file_hash text, p_seen uuid, p_plan jsonb)
   returns jsonb language plpgsql volatile security invoker set search_path = '' set statement_timeout = '45s' as $$
 declare
