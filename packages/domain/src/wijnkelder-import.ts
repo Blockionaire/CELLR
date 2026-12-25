@@ -197,8 +197,17 @@ const isoDay = (v: unknown): string | null => {
   const s = text(v);
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
   if (!m) return null;
-  const d = new Date(`${m[1]}-${m[2]}-${m[3]}T00:00:00Z`);
-  return Number.isNaN(d.getTime()) ? null : `${m[1]}-${m[2]}-${m[3]}`;
+  const day = `${m[1]}-${m[2]}-${m[3]}`;
+  const d = new Date(`${day}T00:00:00Z`);
+  // Only a day that exists: JavaScript reads 30 February as 2 March and knows a year 0, and the database refuses both,
+  // and with them the whole file.
+  if (Number.isNaN(d.getTime()) || m[1] === "0000") return null;
+  return d.toISOString().startsWith(day) ? day : null;
+};
+/** The day of a moment the old app kept as milliseconds, or null when it is not one (a file changed by hand). */
+const dayOfMoment = (v: unknown): string | null => {
+  const at = new Date(num(v) ?? 0);
+  return Number.isNaN(at.getTime()) ? null : isoDay(at.toISOString());
 };
 
 const TYPE_BY_COLOUR: Record<string, WineType> = {
@@ -1058,7 +1067,7 @@ export function planWijnkelderImport(
   }
 
   // ---- What was opened: the history, one bottle per glass of the old count ----------------------------------
-  const openedByEntry = new Map<string, string[]>(); // `${flesId}|${day}` → bottle keys
+  const openedByEntry = new Map<string, PlannedBottle[]>(); // `${flesId}|${day}` → the bottles opened then
   for (const h of backup.historie) {
     if (text(h.type) !== "gedronken") continue;
     const snapshot = (
@@ -1087,12 +1096,10 @@ export function planWijnkelderImport(
     // the occasion is the person's own words, so it goes before our line
     const occasion = line(words.occasion, text(h.gelegenheid));
     const notes = noteOf(occasion, [grapesOf(snapshot)], MAX_NOTE, wine.name);
-    const keys: string[] = [];
+    const opened: PlannedBottle[] = [];
     for (let i = 0; i < count; i++) {
-      const key = `b${++serial}`;
-      keys.push(key);
-      bottles.push({
-        key,
+      opened.push({
+        key: `b${++serial}`,
         wineKey: wine.key,
         year,
         status: "opened",
@@ -1108,9 +1115,10 @@ export function planWijnkelderImport(
         openedAt: day ? `${day}T12:00:00.000Z` : null,
       });
     }
+    bottles.push(...opened);
     openedByEntry.set(`${id}|${day ?? ""}`, [
       ...(openedByEntry.get(`${id}|${day ?? ""}`) ?? []),
-      ...keys,
+      ...opened,
     ]);
   }
 
@@ -1174,8 +1182,12 @@ export function planWijnkelderImport(
       continue;
     }
     const day = isoDay(n.datum);
+    // Without a bottle's id only the day says that they belong together: then it has to be the same wine too. The
+    // database refuses a tasting on a bottle of another wine, and with it the whole file.
     const candidates = openedByEntry.get(`${id}|${day ?? ""}`) ?? [];
-    const bottleKey = candidates.find((k) => !linked.has(k)) ?? null;
+    const bottleKey =
+      candidates.find((b) => !linked.has(b.key) && b.wineKey === wine.key && b.year === year)
+        ?.key ?? null;
     if (bottleKey) linked.add(bottleKey);
     tastings.push({
       wineKey: wine.key,
@@ -1196,7 +1208,7 @@ export function planWijnkelderImport(
       bottleKey: null,
       score,
       note: null,
-      tastedAt: `${isoDay(f.aangemaakt) ?? isoDay(new Date(num(f.aangemaakt) ?? 0).toISOString()) ?? "2000-01-01"}T12:00:00.000Z`,
+      tastedAt: `${isoDay(f.aangemaakt) ?? dayOfMoment(f.aangemaakt) ?? dayOfMoment(null)}T12:00:00.000Z`,
     });
   }
 

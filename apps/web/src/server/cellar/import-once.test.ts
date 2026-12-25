@@ -64,17 +64,19 @@ describe("what the database says of an import", () => {
     counts: { ...counts, another: 0 },
   };
 
-  it.each(["PGRST202", "42883"])(
-    "before the database step (%s) both calls answer null",
-    async (code) => {
-      const { once } = db({ error: { code } });
-      expect(await once.lookup("h1", { key: K1 })).toBeNull();
-      expect(await once.write("h1", claim, plan)).toBeNull();
-    },
-  );
+  it("before the database step PostgREST does not know the look-up: null", async () => {
+    const { once } = db({ error: { code: "PGRST202" } });
+    expect(await once.lookup("h1", { key: K1 })).toBeNull();
+    // the look-up is asked before every write, so a write that is unknown after it is not "before the step"
+    await expect(once.write("h1", claim, plan)).rejects.toMatchObject({ code: "INTERNAL" });
+  });
 
-  it("any other failure is a failure, never 'before the step'", async () => {
-    const { once } = db({ error: { code: "57014", message: "canceling statement" } });
+  it.each([
+    ["57014", "canceling statement"],
+    // a helper inside the functions is gone: the functions themselves are there
+    ["42883", "function private.wijnkelder_import_claim(uuid, uuid, text, uuid) does not exist"],
+  ])("any other failure (%s) is a failure, never 'before the step'", async (code, message) => {
+    const { once } = db({ error: { code, message } });
     await expect(once.lookup("h1", { key: K1 })).rejects.toMatchObject({ code: "INTERNAL" });
     await expect(once.write("h1", claim, plan)).rejects.toMatchObject({ code: "INTERNAL" });
   });
@@ -409,8 +411,29 @@ describe("bringing a backup over once", () => {
   });
 });
 
+describe("a broken database step", () => {
+  it("stops the import: nothing goes in the old way, without the protection", async () => {
+    const { repo, asked } = cellar();
+    const rpc = async () => ({ data: null, error: { code: "42883", message: "no such helper" } });
+    const once = createImportOnce({ rpc } as unknown as Parameters<typeof createImportOnce>[0]);
+    const s = service(repo, once);
+    for (const dryRun of [true, false])
+      await expect(s.importWijnkelder(real({ dryRun }))).rejects.toMatchObject({
+        code: "INTERNAL",
+      });
+    expect(asked).toEqual([]);
+    const write = createImportOnce({ rpc } as unknown as Parameters<typeof createImportOnce>[0]);
+    const half = service(repo, { ...memory().once, write: write.write });
+    await expect(half.importWijnkelder(real())).rejects.toMatchObject({ code: "INTERNAL" });
+    expect(asked).not.toContain("insertBottles");
+  });
+});
+
 describe("a server whose database does not have the step yet", () => {
-  const none: ImportOnce = { lookup: async () => null, write: async () => null };
+  const none: ImportOnce = {
+    lookup: async () => null,
+    write: async () => Promise.reject(new Error("never asked")),
+  };
 
   it.each([
     ["without the functions", none],

@@ -1036,24 +1036,34 @@ the wine's page. Accepted for this release.
 of 0091. When one of 0088–0090 is dropped or must wait, it takes a version above the newest applied one before it ships;
 0092 waits for 0091 or 0091 takes a version above it.
 
-**Before you start.** The pull request is approved; a recent production backup is checked (`BACKUP-RECOVERY.md`). On
-each target `pnpm exec supabase migration list --linked` shows `20270109000090` (0090) as the last version applied
-remotely, and 0092 not applied. **Anything else: stop**, and compare with §5.
+**Before you start: the exact commit, before any database gets anything.**
 
-**Step 1. Apply 0091 to staging only,** as in §2. Only from a checkout of the pull request's branch with
-`main` merged in after 0088–0090 were applied **and merged**: `supabase/migrations` must hold 0088, 0089 and 0090. Without
-those files `db push` stops with "Remote migration versions not found in local migrations directory"; do not repair the
-history for that, merge `main`. Then:
+1. The pull request is approved. `main` is merged into #364, after 0088–0090 were applied **and merged**, and #364 points
+   at `main`. That commit is the one that goes out: write its full SHA down.
+2. Every check on **that** commit is green, both database jobs included, and so is a full CI run started by hand on it
+   (`gh workflow run ci.yml --ref <branch>`; the browser tests do not run on pull requests).
+3. The migration is the file that was reviewed, byte for byte.
+   `git rev-parse <that SHA>:supabase/migrations/20270110000091_wijnkelder_import_once.sql` gives
+   `26c5b0753497f4a7548ead01b49561fb88f694a5`. Anything else: stop, it needs a new review.
+4. A recent production backup is checked (`BACKUP-RECOVERY.md`).
+5. On each target `pnpm exec supabase migration list --linked` shows `20270109000090` (0090) as the last version applied
+   remotely, and 0092 not applied. **Anything else: stop**, and compare with §5.
+
+**Step 1. Apply 0091 to staging only,** as in §2, from a clean checkout of that commit: `supabase/migrations` must hold
+0088, 0089 and 0090. Without those files `db push` stops with "Remote migration versions not found in local migrations
+directory"; do not repair the history for that, merge `main` and start again at "Before you start". Then:
 `migration list`, `db push --linked --dry-run --skip-vault` (exactly `20270110000091_wijnkelder_import_once.sql`),
 `db push --linked --skip-vault`, then `migration list` again and `pnpm db:types:check`. Then, read-only:
 
 ```sql
-select p.proname, p.prosecdef as definer,
+select n.nspname || '.' || p.proname as function, p.prosecdef as definer,
        has_function_privilege('authenticated', p.oid, 'execute') as signed_in,
        has_function_privilege('anon', p.oid, 'execute')          as visitor,
-       has_function_privilege('service_role', p.oid, 'execute')  as server
+       has_function_privilege('service_role', p.oid, 'execute')  as server,
+       (select split_part(c, '=', 2) from unnest(p.proconfig) c where c like 'statement_timeout=%') as own_time
 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-where n.nspname = 'public' and p.proname in ('import_wijnkelder_once', 'wijnkelder_import_lookup') order by 1;
+where p.proname in ('import_wijnkelder_once', 'wijnkelder_import_lookup', 'wijnkelder_import_claim',
+                    'wijnkelder_import_said', 'wijnkelder_import_store') order by 1;
 
 select relrowsecurity as rls,
        has_table_privilege('authenticated', oid, 'select,insert,update,delete') as signed_in,
@@ -1062,25 +1072,62 @@ select relrowsecurity as rls,
 from pg_class where oid = 'private.wijnkelder_imports'::regclass;
 ```
 
-gives `import_wijnkelder_once, f, t, f, f` and `wijnkelder_import_lookup, t, t, f, f`, and then `t, f, f, f`.
+The first gives exactly these five rows, the second `t, f, f, f`:
 
-**Step 2. The largest import, on staging, with invented data, before production has anything of it.** The time a call
-may take is set by the function itself (45 seconds) and honoured by PostgREST; CI proves that on the real Supabase stack (`scripts/real-stack-smoke.mjs`), where
-5000 bottles also go in through the API. The hosted project's own speed and gateway are only seen here:
+| function                          | definer | signed_in | visitor | server | own_time |
+| --------------------------------- | ------- | --------- | ------- | ------ | -------- |
+| `private.wijnkelder_import_claim` | t       | t         | f       | f      |          |
+| `private.wijnkelder_import_said`  | t       | f         | f       | f      |          |
+| `private.wijnkelder_import_store` | t       | t         | f       | f      |          |
+| `public.import_wijnkelder_once`   | f       | t         | f       | f      | 45s      |
+| `public.wijnkelder_import_lookup` | t       | t         | f       | f      |          |
 
-1. `node scripts/invented-wijnkelder-backup.mjs > invented-backup.json` (outside the checkout, or delete it afterwards):
-   5000 bottles of 500 wines nobody makes, 1000 of them opened.
-2. Open the Vercel Preview of #364, at the commit that will be merged: a Preview runs on staging
-   (`review-environment/PREVIEW-ISOLATION.md`). Sign in as a test account made for this, with a household of
-   its own and nobody else in it. Profile → Bring your cellar over → that file. The review says 4000 bottles, 1000 opened, 500 wines and 5 racks,
-   and that 46 bottles shared a spot and 8 have none yet.
-3. Confirm. It must end in "Your cellar is here", within 60 seconds (the route's own limit). Write down how long it took.
+The private ones run for a signed-in person only through the public ones: the `private` schema is not in the API.
+
+**Step 2. The largest import, on staging, with invented data, before production has anything of it.** The time a call may
+take is set by the function itself (45 seconds) and honoured by PostgREST; CI proves that on the real Supabase stack
+(`scripts/real-stack-smoke.mjs`), where the largest plan also goes in through the API. The hosted project's own speed and
+gateway are only seen here:
+
+1. Make both files, outside the checkout, or delete them afterwards. `apps/web/src/server/cellar/invented-backup.test.ts`
+   holds the numbers below to them.
+   - `node scripts/invented-wijnkelder-backup.mjs > invented-backup.json`
+   - `node scripts/invented-wijnkelder-backup.mjs --largest > invented-largest.json`: as much as one file may hold.
+2. Open the Vercel Preview of #364 at the commit written down: a Preview runs on staging
+   (`review-environment/PREVIEW-ISOLATION.md`). Sign in as a test account made for this, with a household of its own and
+   nobody else in it.
+3. Profile → Bring your cellar over → `invented-backup.json`. The review says 4000 bottles in the cellar, 1000 opened, 500
+   wines, 5 racks, 500 ratings, 100 wishes and 500 own values, and that 46 bottles shared a spot and 8 have none yet.
+   Confirm. It must end in "Your cellar is here", within 60 seconds (the route's own limit). Write down how long it took.
    An error: look whether the cellar is empty (it must be: all or nothing), keep the message, and **do not go on to
    step 3** before it is understood.
 4. The doubles check. Choose the same file again: the review says when it came over and asks for a tick. Do not tick. The
    cellar still holds 4000 bottles and 5 racks. If the file could be added without that question: stop, as for an error.
-5. Remove it: delete that test account in the app (Profile → Delete account). Its household goes with it, with the
-   bottles, places, wines and the record of the import. Then, read-only, both must be 0:
+5. `invented-largest.json`, in a second test account with a household of its own. The review says 4000 bottles in the
+   cellar, 1000 opened, 2500 wines, 200 racks, 10,000 ratings, 2500 wishes and 4000 own values, and nothing about spots.
+   Confirm, and write down how long it took. Its 2500 wines in 5000 vintages are found or made one by one before the import itself, in
+   the same 60 seconds, so the first try may run out of time. That leaves wines without bottles and no bottle at all;
+   try again with the same page (six tries an hour): each try finds what the one before it made. Write down every try. Not
+   in after three tries: a real file is far smaller, so it does not stop the release by itself, but it is reported to the
+   owner with the times before step 3.
+6. How long the call itself took, read-only in staging's SQL editor, in milliseconds:
+
+   ```sql
+   select calls, round(max_exec_time) as longest_ms
+   from extensions.pg_stat_statements
+   where query ilike '%import_wijnkelder_once%' and query ilike '%pgrst%' and query not ilike '%pg_stat_statements%'
+   order by max_exec_time desc limit 3;
+
+   select unnest(rolconfig) as signed_in_role from pg_roles where rolname = 'authenticated';
+   ```
+
+   Write it down, and whether it is over 8000. **Over 8000** and the import came in: the hosted database honours the
+   function's 45 seconds, because the signed-in role's own limit is 8 (the second query: `statement_timeout=8s`).
+   **Under 8000**: that is not shown on the hosted project, and the largest file does not need it. An import that stopped with "canceling statement due to statement timeout" at about 8
+   seconds: the 45 seconds are not honoured there; stop, and do not go on to step 3.
+
+7. Remove it: delete both test accounts in the app (Profile → Delete account). Each household goes with it, with the
+   bottles, places, wines, wishes, own values and the record of the import. Then, read-only, both must be 0:
 
 ```sql
 select (select count(*) from public.wines where name like 'Invented Cuvée %') as wines,
@@ -1089,13 +1136,14 @@ select (select count(*) from public.wines where name like 'Invented Cuvée %') a
 
 Never on production. Only when all of this went as written: step 3.
 
-**Step 3. Apply 0091 to production,** the same file from the same checkout, with the same commands and the same two
-read-only checks as in step 1. Once staging has the file it no longer changes: what step 2 finds wrong in it is put right
-by a new migration, reviewed, and step 2 is done again with it before either goes to production.
+**Step 3. Apply 0091 to production.** First once more: the checkout is still the commit written down, its checks are green,
+and its blob is the one above. When `main` has moved on since, merge it, and go through "Before you start" again with the
+new commit; the staging step is done again only when the import's own code changed with it. Then the same commands and the
+same two read-only checks as in step 1. Once staging has the file it no longer changes: what step 2 finds wrong in it is
+put right by a new migration, reviewed, and step 2 is done again with it before either goes to production.
 
-**Step 4. Merge both at once.** #364 holds everything of #357. Point #364 at `main`, wait for its checks, merge that one
-(Vercel deploys it once), and close #357 if GitHub does not do so itself. If #357 was merged first after all, #364 follows
-right after it.
+**Step 4. Merge both at once.** #364 holds everything of #357: merge #364, at that same commit (Vercel deploys it once), and
+close #357 if GitHub does not do so itself. If #357 was merged first after all, #364 follows right after it.
 
 **Rolling back: the app only.** The server from before ignores the functions and works against 0091 unchanged (and can add
 twice again), so the migration stays. Removing it is a later forward migration, after no deployment uses it.

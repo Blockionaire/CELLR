@@ -220,7 +220,6 @@ export async function runImportOnce(
     }));
     try {
       const outcome = await once.write(household.id, claim, { ...rows, units });
-      if (!outcome) return null;
       if (outcome.status === "mismatch") throw otherFile();
       if (outcome.status === "same_file") throw new DomainError("CONFLICT", IMPORTED_BEFORE);
       const replayed = outcome.status === "replayed";

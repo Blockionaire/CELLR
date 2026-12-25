@@ -539,6 +539,37 @@ describe("what CELLR has no field for", () => {
     expect(count({ datum: "2026-03-01", momentopname })).toBe(2);
   });
 
+  it("a note without a bottle's id is only of a bottle opened that day when it is the same wine and vintage", () => {
+    const wine = (naam: string, jaargang = 2015) => ({ naam, producent: "Domein", jaargang });
+    const plan = (opened: object, noted: object) => {
+      const { bottles, tastings } = planWijnkelderImport(
+        backup({
+          flessen: [],
+          historie: [{ type: "gedronken", aantal: 1, datum: "2026-03-01", momentopname: opened }],
+          notities: [{ score: 80, tekst: "Mooi", datum: "2026-03-01", momentopname: noted }],
+        } as never),
+      );
+      return [bottles.length, tastings.length, tastings[0]!.bottleKey === bottles[0]!.key];
+    };
+    expect(plan(wine("Rood"), wine("Rood"))).toEqual([1, 1, true]);
+    // The database refuses a tasting on a bottle of another wine: both come over, each by itself.
+    expect(plan(wine("Rood"), wine("Wit"))).toEqual([1, 1, false]);
+    expect(plan(wine("Rood"), wine("Rood", 2016))).toEqual([1, 1, false]);
+  });
+
+  it("a moment or a day that does not exist counts as absent, and never stops the file", () => {
+    const rated = (aangemaakt: unknown) =>
+      planWijnkelderImport(backup({ flessen: [fles({ score: 80, aangemaakt })] })).tastings[0]!
+        .tastedAt;
+    expect(rated(Date.UTC(2024, 4, 6, 7))).toBe("2024-05-06T12:00:00.000Z");
+    for (const absurd of [1e300, -1e300, 8.64e15, "1e99", "soon", {}, "2021-02-30"])
+      expect(rated(absurd)).toBe(rated(undefined));
+    for (const aankoopDatum of ["2021-02-30", "0000-05-01", "2021-13-01"])
+      expect(
+        planWijnkelderImport(backup({ flessen: [fles({ aankoopDatum })] })).bottles[0]!.purchasedAt,
+      ).toBeNull();
+  });
+
   it("a rack without an exact spot is named in the note; the old app's empty default is not", () => {
     const note = (locatie: object) =>
       planWijnkelderImport(backup({ flessen: [fles({ notitie: "", aantal: 1, locatie })] }))

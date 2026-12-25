@@ -72,6 +72,16 @@ wine's page (6, S), several bottles at once (8, M), "Where is it?" (9, S), scan 
 Worth, for later: an own value on a vintage held only in two odd sizes (say a half and a magnum) counts for neither, and
 the value over time counts an older look-up in the household's currency, also when today's is in another.
 
+The import from Wijnkelder, for later (from the review of migration 0091, 2026-12-25; none of them loses or doubles a
+bottle):
+
+- Two wines merged while an import that had just found one of them is under way: the import is refused whole, and trying
+  again works. What the person reads then is the general "That is still in use, so it can't be removed yet", which is
+  about something else (`apps/web/src/server/db/errors.ts`, 23503). It should say that something changed meanwhile and
+  to try again.
+- After a lost answer the website sends the same request again, which is safe. It does not first ask what became of it
+  (`GET /api/v1/import/wijnkelder?key=`), as the app does, so the person has to press the button to find out.
+
 Wishes that are not web gaps: the short introduction before the first sign-in is built (`app/features/intro`): your cellar
 in your pocket, scan a label, know when to open it. Its words still need the owner's agreement, and it has to be seen on
 a phone.

@@ -74,6 +74,7 @@ export interface OnceOutcome {
 }
 
 export interface ImportOnce {
+  /** Null when the database does not have the step yet. Asked before every write, so only this one can say so. */
   lookup(
     householdId: string,
     asked: { key?: string | null; hash?: string | null },
@@ -82,7 +83,7 @@ export interface ImportOnce {
     householdId: string,
     claim: { key: string; hash: string; seen: string | null },
     plan: OncePlan,
-  ): Promise<OnceOutcome | null>;
+  ): Promise<OnceOutcome>;
 }
 
 /**
@@ -97,8 +98,12 @@ export const backupHash = (backup: WijnkelderBackup): string =>
 export const hashOfKey = (key: string): string =>
   createHash("sha256").update(`only wishes ${key}`).digest("hex");
 
-const missingFunction = (error: { code?: string }) =>
-  error.code === "PGRST202" || error.code === "42883";
+/**
+ * The database step (0091) is not taken: PostgREST does not know the function that was called, and says so before
+ * anything runs. Only that. Postgres's own "no such function" (42883) comes from inside a function that is there, so
+ * something in the database is broken: an error, because going on as before the step would drop the protection silently.
+ */
+const missingFunction = (error: { code?: string }) => error.code === "PGRST202";
 
 const COUNTS = [
   "units",
@@ -165,10 +170,8 @@ export function createImportOnce(db: Db): ImportOnce {
         p_seen: seen as string,
         p_plan: plan as never,
       });
-      if (error) {
-        if (missingFunction(error)) return null;
-        throw mapDbError(error);
-      }
+      // The look-up was there a moment ago and came in the same step, so nothing here means "not yet".
+      if (error) throw mapDbError(error);
       const said = (data ?? {}) as Record<string, unknown>;
       const status = STATUSES.find((s) => s === said.status);
       if (!status) throw new DomainError("INTERNAL");
