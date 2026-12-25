@@ -138,6 +138,7 @@ export function fakeWipeParts(queryClient: QueryClient) {
     recommendings: createRecommendings(() => "recommendation-key"),
     importMarks: createImportMarks({ storage: fakeStorage(), key: "imports" }),
     entrances: new Entrances(),
+    lastTaken: new Map(),
   };
   return { parts, disk, photoFiles, imageCache, unsureWithdrawals };
 }

@@ -199,6 +199,7 @@ function launch(
       recommendings,
       importMarks,
       entrances: new Entrances(),
+      lastTaken: new Map(),
     }),
   });
   const network = vi.fn<Fetch>((input, init) => server.fetch(input, init));

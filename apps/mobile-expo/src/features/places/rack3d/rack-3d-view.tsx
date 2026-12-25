@@ -36,6 +36,7 @@ import {
   type Spin,
 } from "./camera";
 import { createDrawLoop, giveUp, type DrawLoop } from "./draw-loop";
+import { lastTaken } from "./last-taken";
 import { rackScene, type RackScene } from "./scene-model";
 import {
   displayOf,
@@ -69,9 +70,6 @@ export interface Rack3DProps {
   /** Where the card of a bottle just taken out is, from the top of this view: the page scrolls it into view. */
   onCard?: (card: { y: number; height: number }) => void;
 }
-
-/** The last bottle taken out of each place, for the gold ring round its spot (as long as the app runs). */
-const lastTaken = new Map<string, string>();
 
 /** The view's height: tall enough to turn a rack in and stand a bottle up, short enough to see the page around it. */
 const HEIGHT = 460;
