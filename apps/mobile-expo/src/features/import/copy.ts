@@ -53,6 +53,15 @@ export function problemText(t: Translate, problem: Problem, locale: string): str
 /** Why it may be here already, one sentence each. */
 export function cautionLines(t: Translate, caution: Caution, locale: string): string[] {
   const lines: string[] = [];
+  if (caution.known) {
+    const { at, mine, counts } = caution.known;
+    lines.push(
+      t(mine ? "import.earlier.mine" : "import.earlier.other", {
+        date: fullDay(Date.parse(at), locale),
+        count: counts.bottles + counts.opened,
+      }),
+    );
+  }
   if (caution.earlier)
     lines.push(
       t(`mobile.import.caution.${caution.earlier.state}`, {

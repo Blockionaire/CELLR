@@ -56,6 +56,9 @@ export const KNOWN_MESSAGES = {
   "Only the household's owner can do that.": "ownerOnly",
   "Open the bottle first, then tell us how it was.": "openFirst",
   "Pick a different wine to merge with.": "mergeSame",
+  "This file was brought over into this cellar before. Look at that first, then choose.":
+    "importedBefore",
+  "This import was started for another file. Choose your file again.": "importOtherFile",
   "That already exists.": "exists",
   "You already sent photos of this wine. Thank you!": "alreadyContributed",
   "That bottle can't be put back.": "cantPutBack",
@@ -98,6 +101,8 @@ export const KNOWN_MESSAGES = {
   "No price with a trustworthy source was found.": "noPrice",
   "This is already being looked up. Look again in a minute.": "beingAsked",
   "The import came out uneven, so it was taken back.": "importUneven",
+  "A lot has been brought into this cellar today. You can bring over more tomorrow.":
+    "importsToday",
   "Not allowed.": "notAllowed",
   "Tick the box to let CELLR use your photo.": "consentRequired",
   "Sending photos isn't available right now.": "photosUnavailable",

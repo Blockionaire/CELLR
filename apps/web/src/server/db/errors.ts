@@ -17,6 +17,12 @@ export function mapDbError(error: DbError): DomainError {
   const message = error.message ?? "";
 
   if (code === "42501") return new DomainError("FORBIDDEN", undefined, { cause: error });
+  // The 21st Wijnkelder backup into one household in 24 hours (0091): trying again in a minute does not help.
+  if (message === "too_many_imports")
+    return new DomainError(
+      "RATE_LIMITED",
+      "A lot has been brought into this cellar today. You can bring over more tomorrow.",
+    );
   if (code === "54000" || message === "rate_limited")
     return new DomainError("RATE_LIMITED", undefined, { retryable: true });
   if (message === "last_owner") {

@@ -1,11 +1,12 @@
 import type { ImportReport, ScoreScale } from "@cellr/domain";
 import { useQueryClient } from "@tanstack/react-query";
+import { randomUUID } from "expo-crypto";
 import { Stack, useRouter } from "expo-router";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Alert, View } from "react-native";
 import { useLocale } from "use-intl";
 import { ApiError } from "../../api/client";
-import { importWijnkelder, lookInCellar } from "../../api/import";
+import { importStatus, importWijnkelder, lookInCellar } from "../../api/import";
 import { meKey } from "../../api/keys";
 import { refreshAfterChange, stillInHousehold } from "../../api/query-cache";
 import { SignedOutError } from "../../auth/tokens";
@@ -96,10 +97,10 @@ function useImportFlow(scope: AccountScope, t: Translate): ImportFlow {
         chooseBackup({ device: backupDevice, files: runtime.files, onReading }),
       plan: (backup, scoreScale) =>
         importWijnkelder(api, { backup, scoreScale, dryRun: true }, options),
-      write: (backup, scoreScale, onSend) =>
+      write: (backup, scoreScale, onSend, once) =>
         importWijnkelder(
           api,
-          { backup, scoreScale, dryRun: false },
+          { backup, scoreScale, dryRun: false, once },
           {
             ...options,
             beforeSend: () => {
@@ -109,6 +110,8 @@ function useImportFlow(scope: AccountScope, t: Translate): ImportFlow {
           },
         ),
       look: () => lookInCellar(api, owner.householdId),
+      status: (key) => importStatus(api, owner.householdId, key),
+      newKey: randomUUID,
       marks: runtime.importMarks,
       owner,
       refresh: () => refreshAfterChange(client, userId),
@@ -285,7 +288,7 @@ function Review({
       />
       {nothing || caution ? null : (
         <Text tone="ink3" variant="small">
-          {t("import.onlyOnce")}
+          {t(review.key ? "import.safeAgain" : "import.onlyOnce")}
         </Text>
       )}
     </>

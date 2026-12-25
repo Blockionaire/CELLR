@@ -1,30 +1,49 @@
 "use client";
 
 import Link from "next/link";
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import { useState, type ReactNode } from "react";
 import {
   ERROR_MESSAGES,
+  IMPORTED_BEFORE,
   parseWijnkelderBackup,
   slimBackupTooBig,
   slimWijnkelderBackup,
+  type EarlierImport,
   type ImportOutcome,
   type ImportReport,
   type ScoreScale,
   type WijnkelderBackup,
 } from "@cellr/domain";
-import { errorMessage } from "@/lib/api";
+import { ApiError, errorMessage } from "@/lib/api";
+import { randomId } from "@/lib/random-id";
 import { Button, buttonStyles } from "@/ui/button";
 import { cn } from "@/ui/cn";
 import { FileButton } from "@/ui/file-button";
 import { PageHeader } from "@/ui/page-header";
 import { Segmented } from "@/ui/segmented";
 import { useImportWijnkelder } from "./hooks";
+import { reviewBackup, type Reviewed } from "./review";
 
 type Stage =
-  | { name: "pick" }
-  | { name: "review"; backup: WijnkelderBackup; file: string; report: ImportReport }
-  | { name: "done"; outcome: ImportOutcome };
+  { name: "pick" } | ({ name: "review" } & ReviewStage) | { name: "done"; outcome: ImportOutcome };
+
+interface ReviewStage {
+  backup: WijnkelderBackup;
+  file: string;
+  report: ImportReport;
+  /**
+   * This one import: made up once per chosen file and sent with every try, so that a try after a lost answer brings
+   * nothing in a second time.
+   */
+  key: string;
+  /** Null: this server cannot tell a repeated import from a first one. */
+  once: ImportOutcome["once"] | null;
+  household: Reviewed["household"];
+  here: Reviewed["here"];
+  /** The person ticked that this file may come in although it, or bottles of it, are here already. */
+  again: boolean;
+}
 
 const SCALES: readonly ScoreScale[] = [5, 10, 100];
 
@@ -41,6 +60,11 @@ export function ImportScreen() {
   const [reading, setReading] = useState(false);
 
   const message = (e: unknown) => errorMessage(e, (k) => te(k), ERROR_MESSAGES);
+  /** Another household is active by now: this review was not made for it, so the file is chosen again. */
+  const failed = (e: unknown) => {
+    setError(message(e));
+    if (e instanceof ApiError && e.code === "HOUSEHOLD_CHANGED") setStage({ name: "pick" });
+  };
 
   async function choose(file: File) {
     setError(null);
@@ -50,10 +74,20 @@ export function ImportScreen() {
       if (!parsed.ok) return setError(t(parsed.error === "not-json" ? "notJson" : "notWijnkelder"));
       const backup = slimWijnkelderBackup(parsed.backup);
       if (slimBackupTooBig(backup)) return setError(t("tooBig"));
-      const outcome = await run.mutateAsync({ backup, dryRun: true });
-      setStage({ name: "review", backup, file: file.name, report: outcome.report });
+      const { outcome, household, here } = await reviewBackup(backup);
+      setStage({
+        name: "review",
+        backup,
+        file: file.name,
+        report: outcome.report,
+        key: randomId(),
+        once: outcome.once ?? null,
+        household,
+        here,
+        again: false,
+      });
     } catch (e) {
-      setError(message(e));
+      failed(e);
     } finally {
       setReading(false);
     }
@@ -63,25 +97,38 @@ export function ImportScreen() {
     if (stage.name !== "review") return;
     setError(null);
     try {
-      const outcome = await run.mutateAsync({ backup: stage.backup, dryRun: true, scoreScale });
+      const { backup, household } = stage;
+      const outcome = await run.mutateAsync({ backup, dryRun: true, scoreScale, household });
       setStage({ ...stage, report: outcome.report });
     } catch (e) {
-      setError(message(e));
+      failed(e);
     }
   }
 
   async function confirm() {
     if (stage.name !== "review") return;
     setError(null);
+    const { backup, report, key, once, again, household } = stage;
+    const scale = report.scoreScale ? { scoreScale: report.scoreScale } : {};
     try {
       const outcome = await run.mutateAsync({
-        backup: stage.backup,
+        backup,
         dryRun: false,
-        ...(stage.report.scoreScale ? { scoreScale: stage.report.scoreScale } : {}),
+        ...scale,
+        idempotencyKey: key,
+        household,
+        ...(once?.earlier && again ? { again: once.earlier.key } : {}),
       });
       setStage({ name: "done", outcome });
     } catch (e) {
-      setError(message(e));
+      failed(e);
+      // It came in meanwhile (another tab, another member): show that one, and ask again.
+      if (e instanceof ApiError && e.serverMessage === IMPORTED_BEFORE) {
+        const now = await run
+          .mutateAsync({ backup, dryRun: true, ...scale, household })
+          .catch(() => null);
+        if (now) setStage({ ...stage, once: now.once ?? null, again: false });
+      }
     }
   }
 
@@ -126,6 +173,10 @@ export function ImportScreen() {
       {stage.name === "review" && (
         <Review
           report={stage.report}
+          once={stage.once}
+          here={stage.here}
+          again={stage.again}
+          onAgain={(again) => setStage({ ...stage, again })}
           file={stage.file}
           busy={run.isPending}
           error={error}
@@ -143,8 +194,12 @@ export function ImportScreen() {
   );
 }
 
-function Review({
+export function Review({
   report,
+  once,
+  here,
+  again,
+  onAgain,
   file,
   busy,
   error,
@@ -153,6 +208,10 @@ function Review({
   onBack,
 }: {
   report: ImportReport;
+  once: ReviewStage["once"];
+  here: ReviewStage["here"];
+  again: boolean;
+  onAgain: (again: boolean) => void;
   file: string;
   busy: boolean;
   error: string | null;
@@ -163,6 +222,8 @@ function Review({
   const t = useTranslations("import");
   const { counts } = report;
   const nothing = counts.bottlesInCellar + counts.bottlesOpened === 0;
+  const earlier = once?.earlier ?? null;
+  const asks = earlier !== null || here.already > 0;
 
   return (
     <div className="flex flex-col gap-5">
@@ -219,21 +280,83 @@ function Review({
         </Notes>
       )}
 
+      {asks && !nothing && (
+        <Before earlier={earlier} here={here} again={again} busy={busy} onAgain={onAgain} />
+      )}
+
       {error && (
         <p role="alert" className="text-small text-danger">
           {error}
         </p>
       )}
       <div className="flex flex-col gap-3">
-        <Button size="lg" block onClick={onConfirm} loading={busy} disabled={nothing}>
+        <Button
+          size="lg"
+          block
+          onClick={onConfirm}
+          loading={busy}
+          disabled={nothing || (asks && !again)}
+        >
           {nothing ? t("nothingToBring") : t("confirm")}
         </Button>
         <Button variant="ghost" size="lg" block onClick={onBack} disabled={busy}>
           {t("chooseOther")}
         </Button>
-        {!nothing && <p className="text-center text-small text-ink-3">{t("onlyOnce")}</p>}
+        {!nothing && !(asks && once) && (
+          <p className="text-center text-small text-ink-3">{t(once ? "safeAgain" : "onlyOnce")}</p>
+        )}
       </div>
     </div>
+  );
+}
+
+/**
+ * This file came in before: when, and by whom (you, or someone else here). Or the server knows nothing of it, but its
+ * bottles stand in the cellar already. Either way with the tick without which nothing is sent.
+ */
+function Before({
+  earlier,
+  here,
+  again,
+  busy,
+  onAgain,
+}: {
+  earlier: EarlierImport | null;
+  here: ReviewStage["here"];
+  again: boolean;
+  busy: boolean;
+  onAgain: (again: boolean) => void;
+}) {
+  const t = useTranslations("import");
+  const format = useFormatter();
+  return (
+    <section
+      aria-labelledby="import-earlier"
+      className="rounded-card bg-surface p-5 shadow-raised ring-1 ring-hairline"
+    >
+      <h2 id="import-earlier" className="text-body font-medium text-ink">
+        {t(earlier ? "earlier.title" : "here.title")}
+      </h2>
+      <p className="mt-2 text-small text-ink-2">
+        {earlier
+          ? t(earlier.mine ? "earlier.mine" : "earlier.other", {
+              date: format.dateTime(new Date(earlier.at), { dateStyle: "long" }),
+              count: earlier.counts.bottles + earlier.counts.opened,
+            })
+          : t("here.already", { already: here.already, count: here.of })}{" "}
+        {t("earlier.twice")}
+      </p>
+      <label className="mt-4 flex items-start gap-3 rounded-[16px] bg-raised p-3 text-small text-ink">
+        <input
+          type="checkbox"
+          checked={again}
+          disabled={busy}
+          onChange={(e) => onAgain(e.target.checked)}
+          className="mt-0.5 size-5 shrink-0 accent-[var(--color-accent-fg)]"
+        />
+        <span>{t(earlier ? "earlier.accept" : "here.accept")}</span>
+      </label>
+    </section>
   );
 }
 

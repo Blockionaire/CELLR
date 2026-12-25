@@ -1,7 +1,10 @@
 import {
+  IMPORTED_BEFORE,
   planWijnkelderImport,
+  type EarlierImport,
   type CellarItem,
   type ImportOutcome,
+  type ImportStatus,
   type ScoreScale,
   type WijnkelderBackup,
 } from "@cellr/domain";
@@ -36,7 +39,12 @@ const imported = (backup: WijnkelderBackup): CellarItem[] =>
   );
 
 function setup(
-  options: { backup?: WijnkelderBackup; keychain?: ReturnType<typeof fakeStorage> } = {},
+  options: {
+    backup?: WijnkelderBackup;
+    keychain?: ReturnType<typeof fakeStorage>;
+    /** A server with migration 0091, and what it knows of this file. */
+    once?: { earlier: EarlierImport | null };
+  } = {},
 ) {
   const backup = options.backup ?? oldBackup();
   const file = fingerprint(backup);
@@ -50,6 +58,7 @@ function setup(
     set: 0,
     current: true,
     session: true,
+    once: options.once,
   };
   const clocks = { now: () => 1_000_000 + world.wait + world.set, running: () => 50 + world.wait };
   const marks = createImportMarks({ storage: keychain, key: "imports" }, clocks);
@@ -59,6 +68,7 @@ function setup(
     return {
       committed,
       report,
+      ...(world.once ? { once: { ...world.once, replayed: false } } : {}),
       written: committed
         ? {
             units: counts.units,
@@ -78,11 +88,23 @@ function setup(
       return { status: "read", value: { name: "old.json", backup, file } };
     }),
     plan: vi.fn(async (_: WijnkelderBackup, scale: ScoreScale | null) => outcome(false, scale)),
-    write: vi.fn(async (_: WijnkelderBackup, scale: ScoreScale | null, onSend: () => void) => {
-      onSend();
-      world.cellar = [...world.cellar, ...imported(backup)];
-      return outcome(true, scale);
-    }),
+    write: vi.fn(
+      async (
+        _: WijnkelderBackup,
+        scale: ScoreScale | null,
+        onSend: () => void,
+        _once: { key: string; again: string | null } | null,
+      ) => {
+        onSend();
+        world.cellar = [...world.cellar, ...imported(backup)];
+        return outcome(true, scale);
+      },
+    ),
+    status: vi.fn(async (_: string): Promise<ImportStatus> => ({
+      state: "unavailable",
+      import: null,
+    })),
+    newKey: vi.fn(() => `key-${deps.newKey.mock.calls.length}`),
     look: vi.fn(async (): Promise<CellarNow> => ({ items: world.cellar, places: world.places })),
     refresh: vi.fn(async () => undefined),
     householdChanged: vi.fn(),
@@ -119,6 +141,20 @@ const reviewed = async (options?: Parameters<typeof setup>[0]) => {
   await s.flow.choose();
   expect(s.flow.state().step).toBe("review");
   return s;
+};
+
+/** The import sent by the real client to a hosting platform that answers for our server. */
+const throughTheClient = (status: number) => {
+  const send = vi.fn(async () => platformAnswer(status));
+  const session = { accessToken: async () => "a", renew: async () => "a", epoch: () => 0 };
+  const api = createApiClient({ baseUrl: "http://localhost", session, fetch: send });
+  const write = (
+    backup: WijnkelderBackup,
+    scoreScale: ScoreScale | null,
+    onSend: () => void,
+    once: { key: string; again: string | null } | null = null,
+  ) => importWijnkelder(api, { backup, scoreScale, dryRun: false, once }, { beforeSend: onSend });
+  return { send, write };
 };
 
 describe("from the file to the cellar", () => {
@@ -386,16 +422,6 @@ describe("when no answer comes", () => {
       expect(flow.state()).toMatchObject({ step: "unsure", look: { kind: "wait" } });
     },
   );
-
-  /** The import sent by the real client to a hosting platform that answers for our server. */
-  const throughTheClient = (status: number) => {
-    const send = vi.fn(async () => platformAnswer(status));
-    const session = { accessToken: async () => "a", renew: async () => "a", epoch: () => 0 };
-    const api = createApiClient({ baseUrl: "http://localhost", session, fetch: send });
-    const write = (backup: WijnkelderBackup, scoreScale: ScoreScale | null, onSend: () => void) =>
-      importWijnkelder(api, { backup, scoreScale, dryRun: false }, { beforeSend: onSend });
-    return { send, write };
-  };
 
   it.each([404, 429, 500, 502, 504])(
     "the platform's own %i, in our shape, is no refusal: no second try before the server's time is over",
@@ -673,5 +699,111 @@ describe("another person or household", () => {
     expect(await marks.of(OWNER)).toMatchObject([{ state: "done" }]);
     expect(deps.refresh).toHaveBeenCalledOnce();
     expect(flow.state().step).toBe("review");
+  });
+});
+
+describe("a server that brings an import over once (0091)", () => {
+  const counts = { units: 1, wines: 2, bottles: 5, opened: 1, tastings: 1, favorites: 0 };
+  const done = (key: string, mine = true): EarlierImport => ({
+    ...{ key, mine, counts },
+    at: "2027-01-10T12:00:00.000Z",
+  });
+  const once = { earlier: null };
+  /** What went with each send. */
+  const sentWith = (deps: ReturnType<typeof setup>["deps"]) =>
+    deps.write.mock.calls.map((call) => call[3]);
+
+  it("gets a key with every import, and this phone keeps nothing of its own", async () => {
+    const { flow, deps, keychain } = await reviewed({ once });
+    await flow.confirm();
+    expect(flow.state()).toMatchObject({ step: "done", bottles: 5 });
+    expect(sentWith(deps)).toEqual([{ key: "key-1", again: null }]);
+    expect(keychain.items.size).toBe(0);
+  });
+
+  it("after a lost answer it says what became of it, without any wait", async () => {
+    const { flow, deps } = await reviewed({ once });
+    deps.write.mockImplementationOnce(lost());
+    await flow.confirm();
+    deps.status.mockResolvedValueOnce({ state: "running", import: null });
+    await flow.check();
+    expect(flow.state()).toMatchObject({ step: "unsure", look: { kind: "running" } });
+    deps.status.mockResolvedValueOnce({ state: "done", import: done("key-1") });
+    await flow.check();
+    expect(deps.status).toHaveBeenCalledWith("key-1");
+    expect(flow.state()).toMatchObject({
+      step: "done",
+      bottles: 5,
+      outcome: { written: { bottles: 5, opened: 1 } },
+    });
+    expect(deps.write).toHaveBeenCalledOnce();
+    expect(deps.refresh).toHaveBeenCalledOnce();
+  });
+
+  it("cut off by the hosting platform (its own 504): the server is asked, nothing is sent again", async () => {
+    const { flow, deps } = await reviewed({ once });
+    const { send, write } = throughTheClient(504);
+    deps.write.mockImplementation(write);
+    await flow.confirm();
+    expect(flow.state()).toMatchObject({ step: "unsure", look: null });
+    await flow.confirm();
+    deps.status.mockResolvedValueOnce({ state: "done", import: done("key-1") });
+    await flow.check();
+    expect(flow.state()).toMatchObject({ step: "done", bottles: 5 });
+    expect(send).toHaveBeenCalledOnce();
+  });
+
+  it("not in: tried again at once, with the same key", async () => {
+    const { flow, deps } = await reviewed({ once });
+    deps.write.mockImplementationOnce(lost());
+    await flow.confirm();
+    deps.status.mockResolvedValueOnce({ state: "unknown", import: null });
+    await flow.check();
+    expect(flow.state()).toMatchObject({ step: "review", problem: { kind: "nothingArrived" } });
+    await flow.confirm();
+    expect(flow.state().step).toBe("done");
+    expect(sentWith(deps).map((o) => o?.key)).toEqual(["key-1", "key-1"]);
+  });
+
+  it("a file someone here brought over before asks first, and names that import when it goes", async () => {
+    const { flow, deps } = await reviewed({ once: { earlier: done("theirs", false) } });
+    expect(flow.state()).toMatchObject({
+      review: { caution: { known: { key: "theirs", mine: false }, earlier: null } },
+    });
+    await flow.confirm();
+    expect(deps.write).not.toHaveBeenCalled();
+    flow.accept(true);
+    await flow.confirm();
+    expect(sentWith(deps)).toEqual([{ key: "key-1", again: "theirs" }]);
+    expect(flow.state().step).toBe("done");
+  });
+
+  it("brought over by someone else since the review: that one is shown, and asked about", async () => {
+    const { flow, deps, world } = await reviewed({ once });
+    deps.write.mockImplementationOnce(
+      lost(new ApiError("CONFLICT", IMPORTED_BEFORE, false, null, 409), () => {
+        world.once = { earlier: done("theirs", false) };
+      }),
+    );
+    await flow.confirm();
+    expect(flow.state()).toMatchObject({
+      step: "review",
+      problem: { kind: "failed" },
+      review: { caution: { known: { key: "theirs" } }, accepted: false },
+    });
+    flow.accept(true);
+    await flow.confirm();
+    expect(sentWith(deps).at(-1)).toEqual({ key: "key-1", again: "theirs" });
+  });
+
+  it("put back to a server that keeps no keys: the cellar has to tell, after its time", async () => {
+    const { flow, deps, world } = await reviewed({ once });
+    deps.write.mockImplementationOnce(lost());
+    await flow.confirm();
+    await flow.check();
+    expect(flow.state()).toMatchObject({ step: "unsure", look: { kind: "wait" } });
+    world.wait += SETTLE_MS;
+    await flow.check();
+    expect(flow.state()).toMatchObject({ step: "review", problem: { kind: "nothingArrived" } });
   });
 });

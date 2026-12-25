@@ -1,12 +1,16 @@
 import { describe, expect, it } from "vitest";
+import { bottlesPresent, bottlesTotal, cellarBottles, plannedBottles } from "./import-overlap";
 import {
   detectScoreScale,
   ImportRequestSchema,
   MAX_SLIM_BACKUP_BYTES,
   parseWijnkelderBackup,
   planWijnkelderImport,
+  backupOverLimit,
+  planOverLimit,
   slimBackupTooBig,
   slimWijnkelderBackup,
+  wijnkelderFileText,
   toHalfStars,
   utf8Bytes,
   type WijnkelderBackup,
@@ -307,6 +311,223 @@ describe("planning the move", () => {
       favorites: 0,
       unplaced: 0,
     });
+  });
+});
+
+describe("texts longer than CELLR keeps", () => {
+  const plan = planWijnkelderImport(
+    backup({
+      flessen: [
+        fles({ notitie: `${"n".repeat(1999)}🍷 and more`, leverancier: "s".repeat(121) }),
+        fles({
+          id: "f2",
+          locatie: {},
+          naam: "w".repeat(200),
+          producent: "p".repeat(130),
+          regio: "r".repeat(130),
+          appellatie: "a".repeat(170),
+        }),
+        fles({
+          id: "f3",
+          locatie: {},
+          naam: "Fits",
+          notitie: "n".repeat(2000),
+          leverancier: "s".repeat(120),
+        }),
+      ],
+      notities: [{ flesId: "f3", datum: "2021-01-01", tekst: "t".repeat(2500) }],
+    }),
+  );
+
+  it("are cut to what fits, so that the rest still comes over", () => {
+    expect(plan.bottles[0]).toMatchObject({
+      notes: "n".repeat(1999), // never half an emoji
+      purchasedFrom: "s".repeat(120),
+    });
+    expect(plan.wines[1]).toMatchObject({
+      name: `${"w".repeat(152)} (wlnvx)`,
+      producer: `${"p".repeat(112)} (xuonh)`,
+      region: "r".repeat(120),
+      appellation: "a".repeat(160),
+    });
+    expect(plan.bottles.at(-1)!.notes).toHaveLength(2000);
+    expect(plan.tastings[0]!.note).toHaveLength(2000);
+  });
+
+  it("and the report says so, once per wine", () => {
+    expect(plan.report.warnings).toEqual([
+      { code: "text-cut", count: 3, example: "Pavillon Rouge" },
+    ]);
+  });
+});
+
+describe("names that are the same once shortened", () => {
+  const long = (end: string) => `${"w".repeat(170)} ${end}`;
+  const file = backup({
+    flessen: [
+      fles({ id: "a", naam: long("Noord"), aantal: 2, locatie: {} }),
+      fles({ id: "b", naam: long("Zuid"), aantal: 1, locatie: {} }),
+      fles({ id: "c", naam: long("NOORD"), aantal: 1, locatie: {} }),
+      fles({ id: "d", naam: "Rood", producent: `${"p".repeat(130)} Een`, locatie: {}, aantal: 1 }),
+      fles({ id: "e", naam: "Rood", producent: `${"p".repeat(130)} Twee`, locatie: {}, aantal: 1 }),
+    ],
+    historie: [
+      {
+        ...{ type: "gedronken", flesId: "gone", aantal: 1, datum: "2021-01-01" },
+        momentopname: fles({ naam: long("Zuid") }),
+      },
+    ],
+  });
+  const plan = planWijnkelderImport(file);
+
+  it("stay different wines and producers, each within what fits, and the review says they were shortened", () => {
+    expect(plan.wines.map((w) => [w.producer, w.name])).toEqual([
+      ["Château Margaux", `${"w".repeat(152)} (gvexp)`],
+      ["Château Margaux", `${"w".repeat(152)} (2kmy9)`],
+      [`${"p".repeat(112)} (v4xl1)`, "Rood"],
+      [`${"p".repeat(112)} (xqhk8)`, "Rood"],
+    ]);
+    const north = plan.wines[0]!.key;
+    expect(plan.bottles.map((b) => b.wineKey === north)).toEqual([
+      ...[true, true, false, true, false, false, false],
+    ]);
+    expect(plan.bottles.at(-1)).toMatchObject({ status: "opened", wineKey: plan.wines[1]!.key });
+    expect(plan.report.warnings.map((w) => w.code)).toEqual(["text-cut"]);
+  });
+
+  it("one name in two spellings is still one wine; a name that is just another's first part is not", () => {
+    const names = planWijnkelderImport(
+      backup({ flessen: [fles(), fles({ id: "b", naam: "PAVILLON rouge" })] }),
+    ).wines.map((w) => w.name);
+    expect(names).toEqual(["Pavillon Rouge"]);
+    const both = planWijnkelderImport(
+      backup({
+        flessen: [fles({ naam: long("Noord") }), fles({ id: "b", naam: "w".repeat(160) })],
+      }),
+    );
+    expect(both.wines).toHaveLength(2);
+    expect(both.wines[1]!.name).toBe("w".repeat(160)); // it fits, so it is left alone
+  });
+
+  it("get the same name in every file: in another order, or with fewer wines in it", () => {
+    const names = (flessen: Array<Record<string, unknown>>) =>
+      new Set(
+        planWijnkelderImport(backup({ flessen })).wines.map((w) => `${w.producer}|${w.name}`),
+      );
+    expect(names([...file.flessen].reverse())).toEqual(names(file.flessen));
+    const south = plan.wines[1]!;
+    expect(names([file.flessen[1]!])).toEqual(new Set([`${south.producer}|${south.name}`]));
+  });
+
+  it("are found again in the cellar they came into, each as itself", () => {
+    const planned = plannedBottles(file);
+    const wines = new Map(plan.wines.map((w) => [w.key, w]));
+    const cellar = plan.bottles
+      .filter((b) => b.status === "in_cellar")
+      .map((b) => ({
+        ...{ producer: wines.get(b.wineKey)!.producer, wineName: wines.get(b.wineKey)!.name },
+        ...{ year: b.year, count: 1 },
+      }));
+    expect(bottlesTotal(planned)).toBe(6);
+    expect(bottlesPresent(planned, cellarBottles(cellar))).toBe(6);
+    expect(bottlesPresent(planned, cellarBottles(cellar.slice(0, 2)))).toBe(2);
+  });
+});
+
+describe("which file it is", () => {
+  const every = {
+    ...{ aankoopPrijs: 12.5, jaargang: 2019, kleur: "rood", appellatie: "A", regio: "R" },
+    ...{ land: "Frankrijk", producent: "Verzonnen", naam: "Rood" },
+  };
+  const file = backup({
+    flessen: [
+      {
+        ...{ locatie: { vak: 2, rij: 1, rek: "1", kelder: "K" }, aangemaakt: 1, score: 4 },
+        ...{ notitie: "N", favoriet: true, leverancier: "W", aankoopDatum: "2024-01-01" },
+        ...{ formaat: "fles", aantal: 2, id: "f1" },
+        ...every,
+      },
+    ],
+    notities: [
+      {
+        ...{ smaak: "S", geur: "G", tekst: "T", score: 4, datum: "2025-01-01", flesId: "f1" },
+        momentopname: every,
+      },
+    ],
+    historie: [
+      {
+        ...{ score: 4, datum: "2025-01-01", aantal: 1, flesId: "f1", type: "gedronken" },
+        momentopname: every,
+      },
+    ],
+  });
+
+  // The hash of every import that was kept is of this text. If this test fails, the code is wrong, not the test.
+  it("is this text, for good", () => {
+    const wine =
+      '"naam":"Rood","producent":"Verzonnen","land":"Frankrijk","regio":"R","appellatie":"A","kleur":"rood","jaargang":2019,"aankoopPrijs":12.5';
+    expect(wijnkelderFileText(file)).toBe(
+      `{"app":"wijnkelder","flessen":[{${wine},"id":"f1","aantal":2,"formaat":"fles","aankoopDatum":"2024-01-01","leverancier":"W","favoriet":true,"notitie":"N","score":4,"aangemaakt":1,"locatie":{"kelder":"K","rek":"1","rij":1,"vak":2}}],` +
+        `"notities":[{"flesId":"f1","datum":"2025-01-01","score":4,"tekst":"T","geur":"G","smaak":"S","momentopname":{${wine}}}],` +
+        `"historie":[{"type":"gedronken","flesId":"f1","aantal":1,"datum":"2025-01-01","score":4,"momentopname":{${wine}}}]}`,
+    );
+  });
+
+  it("does not change with a field another build sends or reads", () => {
+    const more = { foto: "x", huidigeWaarde: 30, druiven: ["Merlot"], drinkTot: 2030, nieuw: 1 };
+    const sent = {
+      ...file,
+      ...{ versie: 9, instellingen: { valuta: "USD" }, wenslijst: [{ naam: "Wens" }] },
+      flessen: file.flessen.map((f) => ({
+        ...f,
+        ...more,
+        locatie: { ...(f.locatie as object), nieuw: 1 },
+      })),
+      notities: file.notities.map((n) => ({
+        ...n,
+        ...more,
+        momentopname: { ...every, ...more },
+      })),
+      historie: file.historie.map((h) => ({ ...h, ...more, tekst: "x", gelegenheid: "y" })),
+    };
+    expect(wijnkelderFileText(sent)).toBe(wijnkelderFileText(file));
+    expect(wijnkelderFileText(slimWijnkelderBackup(sent))).toBe(wijnkelderFileText(file));
+    expect(wijnkelderFileText({ ...file, notities: [] })).not.toBe(wijnkelderFileText(file));
+  });
+});
+
+describe("what one import takes", () => {
+  const many = (n: number, one: (i: number) => Record<string, unknown>) =>
+    Array.from({ length: n }, (_, i) => one(i));
+
+  it("counts lines without a bottle, bottles and notes before anything is worked out", () => {
+    const over = (more: Record<string, unknown>) =>
+      backupOverLimit(backup({ flessen: [], ...more }));
+    expect(over({ flessen: many(5000, () => ({ aantal: 0 })) })).toBeNull();
+    expect(over({ flessen: many(5001, () => ({ aantal: 0 })) })).toEqual({
+      ...{ what: "entries", count: 5001, limit: 5000 },
+    });
+    expect(over({ flessen: many(25, () => ({ aantal: 200 })) })).toBeNull();
+    expect(
+      over({
+        flessen: many(25, () => ({ aantal: 200 })),
+        historie: [{ type: "gedronken" }, { type: "toegevoegd", aantal: 50 }],
+      }),
+    ).toMatchObject({ what: "bottles", count: 5001 });
+    expect(over({ notities: many(10_001, () => ({})) })).toMatchObject({ what: "tastings" });
+  });
+
+  it("counts the wines, years and places a small file would make", () => {
+    const over = (flessen: Array<Record<string, unknown>>) =>
+      planOverLimit(planWijnkelderImport(backup({ flessen })));
+    const empty = (i: number) => ({ naam: `W${i}`, producent: "P", kleur: "rood", aantal: 0 });
+    expect(over(many(2500, empty))).toBeNull();
+    expect(over(many(2501, empty))).toEqual({ what: "wines", count: 2501, limit: 2500 });
+    const racks = many(201, (i) => ({
+      ...{ naam: "W", producent: "P", kleur: "rood", aantal: 1 },
+      locatie: { kelder: "K", rek: String(i), rij: 1, vak: 1 },
+    }));
+    expect(over(racks)).toMatchObject({ what: "units", count: 201 });
   });
 });
 

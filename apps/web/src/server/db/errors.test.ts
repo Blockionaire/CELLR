@@ -44,6 +44,13 @@ describe("mapDbError", () => {
     expect(mapDbError({ code: "XX000", message: "boom" }).cause).toBeDefined();
   });
 
+  it("says that a day's imports are used up, and does not call that something to try again (0091)", () => {
+    const error = mapDbError({ code: "54000", message: "too_many_imports" });
+    expect(error.code).toBe("RATE_LIMITED");
+    expect(error.retryable).toBe(false);
+    expect(error.message).toMatch(/tomorrow/);
+  });
+
   it("gives the last-owner conflict a message that says what to do", () => {
     expect(mapDbError({ code: "P0001", message: "last_owner" }).message).toMatch(/last owner/i);
   });

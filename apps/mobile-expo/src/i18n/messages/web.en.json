@@ -440,10 +440,13 @@
       "noPrice": "No price with a trustworthy source was found.",
       "beingAsked": "This is already being looked up. Look again in a minute.",
       "importUneven": "The import came out uneven, so it was taken back.",
+      "importsToday": "A lot has been brought into this cellar today. You can bring over more tomorrow.",
       "notAllowed": "That isn't allowed.",
       "notReady": "This part isn't quite ready yet. Please try again later.",
       "notSwitchedOn": "This isn't switched on yet.",
       "onlyOwnerOf": "You are the only owner of a household that still has other people in it. Remove them or delete the household first.",
+      "importedBefore": "This file was brought over into this cellar before. Look at that first, then choose.",
+      "importOtherFile": "This import was started for another file. Choose your file again.",
       "importTooBig": "That is more than we can bring in at once. Try a smaller file.",
       "settingNotYet": "This setting is not available yet.",
       "aiConsentChanged": "The text about the AI has changed. Read it again and choose.",
@@ -786,6 +789,19 @@
     "confirm": "Bring it all over",
     "nothingToBring": "There is nothing to bring over",
     "chooseOther": "Choose another file",
+    "earlier": {
+      "title": "This file came over before",
+      "mine": "You brought it over on {date}: {count, plural, one {# bottle} other {# bottles}}.",
+      "other": "Someone else here brought it over on {date}: {count, plural, one {# bottle} other {# bottles}}.",
+      "twice": "Nothing is replaced: whatever is still here would be here twice.",
+      "accept": "Add everything once more"
+    },
+    "here": {
+      "title": "This may be here already",
+      "already": "{already, plural, one {# bottle} other {# bottles}} out of the {count, plural, one {# bottle} other {# bottles}} in this file {already, plural, one {is} other {are}} already in your cellar.",
+      "accept": "Add everything anyway"
+    },
+    "safeAgain": "If the connection drops, press the button again. Nothing comes in twice.",
     "onlyOnce": "Do this once. Doing it again would add everything a second time.",
     "doneTitle": "Your cellar is here",
     "doneBody": "{bottles, plural, one {# bottle} other {# bottles}} now in your cellar, {opened, plural, =0 {none} other {# more}} already opened, with {tastings, plural, =0 {no ratings} one {# rating or note} other {# ratings and notes}}.",
@@ -801,7 +817,8 @@
       "format-unknown": "{count, plural, one {# bottle size} other {# bottle sizes}} we didn’t recognise, like “{example}”. They count as 75 cl.",
       "quantity-capped": "{count, plural, one {# wine has} other {# wines have}} an enormous number of bottles, like {example}. At most 200 per wine come over.",
       "rack-too-big": "{count, plural, one {# rack is} other {# racks are}} bigger than the biggest we can draw, like {example}. The bottles that don’t fit have no spot yet.",
-      "spot-taken": "{count, plural, one {# bottle shared} other {# bottles shared}} a spot, like {example}. They took the next free one."
+      "spot-taken": "{count, plural, one {# bottle shared} other {# bottles shared}} a spot, like {example}. They took the next free one.",
+      "text-cut": "{count, plural, one {# wine has} other {# wines have}} a text that is too long for us, like {example}. We keep the first part."
     },
     "skipped": {
       "bottle-no-name": "A bottle without a name was left out.",

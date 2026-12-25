@@ -355,7 +355,8 @@ there, read the report of what would come over, then confirm. Nothing is written
 You get: one bottle per physical bottle (the old app kept a count), racks with the spots they were in, wines
 you already drank (with the day), your tasting notes and scores (turned into half stars) and your favourites.
 Whatever cannot be understood (an unknown country, an impossible year, a note about a bottle that is not in the
-file) is listed, never guessed in silence. Do it once: doing it again adds everything a second time.
+file) is listed, never guessed in silence; a text that is too long is shortened, and that is said too. When the file, or
+bottles of it, are in your cellar already, you are asked first: adding it again adds everything a second time.
 Apply the ratings step (migration 0008, see "Updating the database") **before** you import if you want your old
 scores and notes: without it the cellar still comes over, but the ratings are left out and the screen says so.
 

@@ -92,6 +92,44 @@ export function slimWijnkelderBackup(backup: WijnkelderBackup): WijnkelderBackup
   };
 }
 
+/**
+ * WHICH FILE IT IS: the text both the server's hash (import-once.ts) and the phone's own fingerprint (overlap.ts) are
+ * of. FROZEN: exactly these fields, in this order, whatever else a build reads or sends. An older app and a newer
+ * website then recognise the same file, and an import kept years ago is still recognised. So a field that is read
+ * from now on never comes in here, and nothing is shared with the lists above on purpose; a test pins the result.
+ */
+const FILE_WINE = [
+  ...["naam", "producent", "land", "regio", "appellatie", "kleur", "jaargang", "aankoopPrijs"],
+] as const;
+const FILE_BOTTLE = [
+  ...FILE_WINE,
+  ...["id", "aantal", "formaat", "aankoopDatum", "leverancier", "favoriet", "notitie", "score"],
+  "aangemaakt",
+] as const;
+const FILE_PLACE = ["kelder", "rek", "rij", "vak"] as const;
+const FILE_NOTE = ["flesId", "datum", "score", "tekst", "geur", "smaak"] as const;
+const FILE_EVENT = ["type", "flesId", "aantal", "datum", "score"] as const;
+
+export function wijnkelderFileText(backup: WijnkelderBackup): string {
+  const part = (r: Record<string, unknown>, key: string, fields: readonly string[]) =>
+    r[key] && typeof r[key] === "object" ? { [key]: pick(asRecord(r[key]), fields) } : {};
+  return JSON.stringify({
+    app: "wijnkelder",
+    flessen: backup.flessen.map((f) => ({
+      ...pick(f, FILE_BOTTLE),
+      ...part(f, "locatie", FILE_PLACE),
+    })),
+    notities: backup.notities.map((n) => ({
+      ...pick(n, FILE_NOTE),
+      ...part(n, "momentopname", FILE_WINE),
+    })),
+    historie: backup.historie.map((h) => ({
+      ...pick(h, FILE_EVENT),
+      ...part(h, "momentopname", FILE_WINE),
+    })),
+  });
+}
+
 /** The most a slimmed backup may weigh, in bytes: hosting platforms refuse a request above about 4.5 MB. */
 export const MAX_SLIM_BACKUP_BYTES = 3.5 * 1024 * 1024;
 
@@ -250,6 +288,14 @@ const FORMAT_ML: Record<string, number> = {
   methusalem: 6000,
 };
 
+// What CELLR keeps at most (the database's own limits).
+const MAX_NOTE = 2000;
+const MAX_SHOP = 120;
+const MAX_PRODUCER = 120;
+const MAX_NAME = 160;
+const MAX_REGION = 120;
+const MAX_APPELLATION = 160;
+
 const MAX_UNIT = 30; // the biggest rack the app draws, either way
 const MAX_PER_WINE = 200;
 const FLOOR_YEAR = 1800;
@@ -314,6 +360,7 @@ export const IMPORT_WARNINGS = [
   "quantity-capped",
   "rack-too-big",
   "spot-taken",
+  "text-cut",
 ] as const;
 export type ImportWarning = (typeof IMPORT_WARNINGS)[number];
 
@@ -352,27 +399,73 @@ export const ImportRequestSchema = z.object({
   dryRun: z.boolean().default(true),
   /** Which scale old scores were on; detected from the file when left out. */
   scoreScale: z.union([z.literal(5), z.literal(10), z.literal(100)]).optional(),
+  /**
+   * This very import, made up by the client for one confirm and sent again unchanged when no answer came: whatever
+   * happened to the first one, it is in once. Left out, the server makes one: only the file is recognised then.
+   */
+  idempotencyKey: z.uuid().optional(),
+  /**
+   * "Yes, once more": the key of the earlier import of this same file that the person was shown (`once.earlier`). An
+   * import that is newer than that one is shown first.
+   */
+  again: z.uuid().optional(),
 });
 export type ImportRequest = z.infer<typeof ImportRequestSchema>;
+
+/** How much an import brought in. */
+export interface ImportCounts {
+  units: number;
+  wines: number;
+  /** Bottles that now stand in the cellar. */
+  bottles: number;
+  /** Bottles that were already opened. */
+  opened: number;
+  tastings: number;
+  favorites: number;
+}
+
+/** An import of a file into this household, as a member may know it. */
+export interface EarlierImport {
+  key: string;
+  /** ISO timestamp. */
+  at: string;
+  /** Whether it was the person who asks; never who else it was. */
+  mine: boolean;
+  counts: ImportCounts;
+}
 
 /** What an import did (or, for a dry run, would do). */
 export interface ImportOutcome {
   committed: boolean;
   report: ImportReport;
   /** What was written; null for a dry run. */
-  written: {
-    units: number;
-    wines: number;
-    /** Bottles that now stand in the cellar. */
-    bottles: number;
-    /** Bottles that were already opened. */
-    opened: number;
-    tastings: number;
-    favorites: number;
-    /** Ratings are switched off until the database step has been run; the rest still went in. */
-    tastingsSkipped: boolean;
-  } | null;
+  written:
+    | (ImportCounts & {
+        /** Ratings are switched off until the database step has been run; the rest still went in. */
+        tastingsSkipped: boolean;
+      })
+    | null;
+  /**
+   * There when the server recognises a repeated import (migration 0091); without it every import adds everything again.
+   * `earlier`: the newest import of this same file into this household before this one. `replayed`: this answers a
+   * request that had already gone through; nothing was added now.
+   */
+  once?: { earlier: EarlierImport | null; replayed: boolean };
 }
+
+/** What became of an import, by its key. */
+export interface ImportStatus {
+  /**
+   * `done`: it is in. `running`: an import into this household is being written now, maybe this one. `unknown`: it is
+   * not in; sending it again with the same key is safe. `unavailable`: this server does not keep them.
+   */
+  state: "done" | "running" | "unknown" | "unavailable";
+  import: EarlierImport | null;
+}
+
+/** Answers a real import of a file that was brought over before, when the person was not shown that one. */
+export const IMPORTED_BEFORE =
+  "This file was brought over into this cellar before. Look at that first, then choose.";
 
 export function detectScoreScale(scores: readonly number[]): ScoreScale | null {
   const positive = scores.filter((s) => s > 0);
@@ -403,6 +496,85 @@ export interface PlanOptions {
   scoreScale?: ScoreScale | undefined;
 }
 
+/** The first `max` characters, without half an emoji at the end. */
+const firstPart = (value: string, max: number): string =>
+  value.length <= max ? value : value.slice(0, max).replace(/[\uD800-\uDBFF]$/, "");
+
+/**
+ * A name that fits. One that had to be shortened ends in a short mark made from the whole name, so two that begin the
+ * same stay two, and a name is shortened the same way in every file, whatever else is in it and in whatever order.
+ */
+const nameThatFits = (whole: string, max: number): string => {
+  if (whole.length <= max) return whole;
+  const mark = ` (${nameMark(whole)})`;
+  return `${firstPart(whole, max - mark.length)}${mark}`;
+};
+
+/** Five characters that stand for a whole name (FNV-1a), the same for one name in two spellings. */
+function nameMark(whole: string): string {
+  let hash = 0x811c9dc5;
+  for (const c of normalizeText(whole)) hash = Math.imul(hash ^ c.codePointAt(0)!, 0x01000193);
+  return (hash >>> 0).toString(36).padStart(7, "0").slice(-5);
+}
+
+// ---- What one import takes ----------------------------------------------------------------------------------
+
+/**
+ * The most one import brings in, each far above a real cellar (the screens are built for a few thousand bottles).
+ * What a file holds is counted, not its size: a small file can ask for a great many wines without a single bottle.
+ */
+export const IMPORT_LIMITS = {
+  bottles: 5000,
+  /** Lines in the file's own bottle list, those with a count of 0 included. */
+  entries: 5000,
+  tastings: 10_000,
+  wines: 2500,
+  /** A wine in one year: each is looked up or made by itself. */
+  vintages: 5000,
+  units: 200,
+} as const;
+export type ImportLimit = keyof typeof IMPORT_LIMITS;
+export interface OverLimit {
+  what: ImportLimit;
+  count: number;
+  limit: number;
+}
+
+const overLimit = (counts: Partial<Record<ImportLimit, number>>): OverLimit | null => {
+  for (const [what, count] of Object.entries(counts) as Array<[ImportLimit, number]>)
+    if (count > IMPORT_LIMITS[what]) return { what, count, limit: IMPORT_LIMITS[what] };
+  return null;
+};
+
+/** The old app's count of a line, as the bottles it becomes. */
+const bottlesOf = (r: Record<string, unknown>, least: 0 | 1): number =>
+  Math.min(MAX_PER_WINE, Math.max(least, Math.floor(num(r.aantal) ?? 1)));
+
+/** Whether a file holds more than one import takes, told before it is worked out at all. */
+export const backupOverLimit = (backup: WijnkelderBackup): OverLimit | null =>
+  overLimit({
+    entries: backup.flessen.length,
+    bottles:
+      backup.flessen.reduce((sum, f) => sum + bottlesOf(f, 0), 0) +
+      backup.historie.reduce(
+        (sum, h) => sum + (text(h.type) === "gedronken" ? bottlesOf(h, 1) : 0),
+        0,
+      ),
+    tastings: backup.notities.length,
+  });
+
+/** Whether a plan would write more than one import takes, told before anything is written. */
+export const planOverLimit = (plan: ImportPlan): OverLimit | null =>
+  overLimit({
+    bottles: plan.bottles.length,
+    tastings: plan.tastings.length,
+    wines: plan.wines.length,
+    vintages: new Set(
+      [...plan.bottles, ...plan.tastings].map((of) => `${of.wineKey}|${of.year ?? ""}`),
+    ).size,
+    units: plan.units.length,
+  });
+
 export function planWijnkelderImport(
   backup: WijnkelderBackup,
   options: PlanOptions = {},
@@ -423,6 +595,16 @@ export function planWijnkelderImport(
       skipped.push({ what, reason, example });
   };
 
+  /** Text that fits; when it did not, that is said, with whose it was. */
+  const cut = new Set<string>();
+  const fitted = (value: string, max: number, whose: string): string | null => {
+    if (value.length > max && !cut.has(whose)) {
+      cut.add(whose);
+      warn("text-cut", whose);
+    }
+    return firstPart(value, max) || null;
+  };
+
   // Scores from everywhere in the file decide the scale (unless it was given).
   const allScores = [
     ...backup.flessen.map((f) => num(f.score)),
@@ -433,13 +615,14 @@ export function planWijnkelderImport(
 
   /** Facts about a wine, from a bottle record or from the snapshot an old note or history entry kept. */
   const factsOf = (r: Record<string, unknown>, label: string): WineFacts | null => {
-    const name = text(r.naam);
-    if (name === "") return null;
-    let producer = text(r.producent);
-    if (producer === "") {
-      producer = "Unknown producer";
-      warn("producer-missing", name);
-    }
+    const whole = text(r.naam);
+    if (whole === "") return null;
+    const maker = text(r.producent);
+    const producer = nameThatFits(maker || "Unknown producer", MAX_PRODUCER);
+    const name = nameThatFits(whole, MAX_NAME);
+    fitted(whole, MAX_NAME, name); // only to say that they were shortened
+    fitted(maker, MAX_PRODUCER, name);
+    if (maker === "") warn("producer-missing", name);
     const colour = normalizeText(text(r.kleur));
     const type = TYPE_BY_COLOUR[colour] ?? TYPE_BY_COLOUR[text(r.kleur).toLowerCase()];
     if (!type) warn("type-unknown", `${label}: “${text(r.kleur) || "(empty)"}”`);
@@ -458,8 +641,8 @@ export function planWijnkelderImport(
       producer,
       type: type ?? "red",
       countryCode,
-      region: text(r.regio) || null,
-      appellation: text(r.appellatie) || null,
+      region: fitted(text(r.regio), MAX_REGION, name),
+      appellation: fitted(text(r.appellatie), MAX_APPELLATION, name),
       year,
     };
   };
@@ -510,7 +693,7 @@ export function planWijnkelderImport(
     size.rows = Math.max(size.rows, Math.floor(p.row));
     size.cols = Math.max(size.cols, Math.floor(p.col));
     // Every bottle of a count needs a spot of its own, so the rack must be big enough for all of them.
-    size.count += Math.min(MAX_PER_WINE, Math.max(0, Math.floor(num(f.aantal) ?? 1)));
+    size.count += bottlesOf(f, 0);
     rackSizes.set(key, size);
   }
   for (const size of rackSizes.values()) {
@@ -578,6 +761,8 @@ export function planWijnkelderImport(
       if (priceRaw >= 0 && priceRaw <= 1_000_000) priceCents = Math.round(priceRaw * 100);
       else warn("price-invalid", `${facts.name}: ${String(f.aankoopPrijs)}`);
     }
+    const purchasedFrom = fitted(text(f.leverancier), MAX_SHOP, facts.name);
+    const notes = fitted(text(f.notitie), MAX_NOTE, facts.name);
     const purchasedAt = isoDay(f.aankoopDatum);
     if (text(f.aankoopDatum) !== "" && purchasedAt === null)
       warn("date-invalid", `${facts.name}: ${text(f.aankoopDatum)}`);
@@ -613,8 +798,8 @@ export function planWijnkelderImport(
         formatMl,
         priceCents,
         purchasedAt,
-        purchasedFrom: text(f.leverancier) || null,
-        notes: text(f.notitie) || null,
+        purchasedFrom,
+        notes,
         unitKey: spot?.unitKey ?? null,
         row: spot?.row ?? null,
         col: spot?.col ?? null,
@@ -644,7 +829,7 @@ export function planWijnkelderImport(
     const day = isoDay(h.datum);
     if (text(h.datum) !== "" && day === null)
       warn("date-invalid", `${wine.name}: ${text(h.datum)}`);
-    const count = Math.min(MAX_PER_WINE, Math.max(1, Math.floor(num(h.aantal) ?? 1)));
+    const count = bottlesOf(h, 1);
     const keys: string[] = [];
     for (let i = 0; i < count; i++) {
       const key = `b${++serial}`;
@@ -711,7 +896,7 @@ export function planWijnkelderImport(
       year,
       bottleKey,
       score,
-      note: note === "" ? null : note.slice(0, 2000),
+      note: fitted(note, MAX_NOTE, wine.name),
       tastedAt: `${day ?? "2000-01-01"}T12:00:00.000Z`,
     });
   }
