@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Animated, type LayoutChangeEvent } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { FLOATING_BAR } from "../../ui/floating";
@@ -20,6 +20,14 @@ export function useWineScroll() {
   const [y] = useState(() => new Animated.Value(0));
   const [hero, setHero] = useState(0);
   const [name, setName] = useState<number | null>(null);
+  // where the page is, also on the JS side: a picture flies home only from where it was laid out (ui/flight.tsx)
+  const offset = useRef(0);
+  useEffect(() => {
+    const id = y.addListener(({ value }) => {
+      offset.current = value;
+    });
+    return () => y.removeListener(id);
+  }, [y]);
   const onScroll = useMemo(
     () => Animated.event([{ nativeEvent: { contentOffset: { y } } }], { useNativeDriver: true }),
     [y],
@@ -42,6 +50,8 @@ export function useWineScroll() {
     onScroll,
     stage,
     rise,
+    /** Whether the page is at rest at its top: the stage's bottle is where it was laid out. */
+    atTop: () => Math.abs(offset.current) < 1,
     /** On the hero's own view: where it starts in the page's content. */
     hero: (e: LayoutChangeEvent) => setHero(e.nativeEvent.layout.y),
     /** On the name's text: where its line ends inside the hero. */

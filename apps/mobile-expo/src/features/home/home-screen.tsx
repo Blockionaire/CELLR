@@ -35,6 +35,7 @@ import { useAccessToken } from "../cellar/hooks";
 import { Stars } from "../cellar/parts";
 import { WinePicture } from "../cellar/picture";
 import { BottlePortrait } from "../cellar/portrait";
+import { useWineFlight } from "../cellar/wine-flight";
 import { FriendsOnHome, useFriendsWaiting } from "../friends/entry";
 import { errorText } from "../places/copy";
 import {
@@ -475,21 +476,35 @@ function StandingBottle({
   const { colors } = useTheme();
   const phase = phaseWord(t, item.drink);
   const label = [item.wineName, wineLine(item), phase].filter(Boolean).join(", ");
+  // the bottle flies to the wine page's stage (features/cellar/wine-flight.tsx)
+  const {
+    ref: flightRef,
+    style: inFlight,
+    launch,
+  } = useWineFlight(item, pictures.base, pictures.accessToken);
+  const picture = (
+    <BottlePortrait
+      accessToken={pictures.accessToken}
+      base={pictures.base}
+      height={128}
+      lit
+      wine={item}
+    />
+  );
   return (
     <Lift
       accessibilityHint={t("mobile.home.wineHint")}
       accessibilityLabel={label}
       accessibilityRole="button"
-      onPress={onPress}
+      onPress={() => {
+        launch(picture);
+        onPress();
+      }}
       style={styles.standing}
     >
-      <BottlePortrait
-        accessToken={pictures.accessToken}
-        base={pictures.base}
-        height={128}
-        lit
-        wine={item}
-      />
+      <View collapsable={false} ref={flightRef} style={inFlight}>
+        {picture}
+      </View>
       <Text numberOfLines={2} serif style={styles.standingName}>
         {item.wineName}
       </Text>
@@ -521,24 +536,35 @@ function ShelfCard({
   t: Translate;
 }) {
   const styles = useStyles();
+  const {
+    ref: flightRef,
+    style: inFlight,
+    launch,
+  } = useWineFlight(item, pictures.base, pictures.accessToken);
+  const picture = (
+    <WinePicture
+      accessToken={pictures.accessToken}
+      base={pictures.base}
+      bottle={140}
+      size="thumb"
+      stage="wine"
+      style={styles.cardPicture}
+      wine={item}
+    />
+  );
   return (
     <Press
       accessibilityHint={t("mobile.home.wineHint")}
       accessibilityLabel={[item.wineName, wineLine(item)].join(", ")}
       accessibilityRole="button"
-      onPress={onPress}
+      onPress={() => {
+        launch(picture);
+        onPress();
+      }}
       style={styles.card}
     >
-      <View style={styles.cardShadow}>
-        <WinePicture
-          accessToken={pictures.accessToken}
-          base={pictures.base}
-          bottle={140}
-          size="thumb"
-          stage="wine"
-          style={styles.cardPicture}
-          wine={item}
-        />
+      <View collapsable={false} ref={flightRef} style={[styles.cardShadow, inFlight]}>
+        {picture}
       </View>
       <Eyebrow numberOfLines={1} style={styles.cardProducer}>
         {item.producer}

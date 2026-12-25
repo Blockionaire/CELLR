@@ -17,6 +17,7 @@ import { getRuntime, type Runtime } from "../runtime";
 import { Boot, useCover } from "../ui/boot";
 import { SPLASH_AT_MOST } from "../ui/boot-model";
 import { AppErrorBoundary } from "../ui/error-boundary";
+import { FlightLayer } from "../ui/flight";
 import { useAppFonts } from "../ui/fonts";
 import { useStackHeader } from "../ui/header";
 import { navigationTheme, useTheme } from "../ui/theme";
@@ -202,6 +203,9 @@ function Navigation({
           onGone={uncover}
           waiting={opening}
         />
+        {/* a picture flying from a card to its page and back, over every page (ui/flight.tsx); nothing flies under
+            the launch scene, which is gone before a card can be tapped */}
+        <FlightLayer />
         {/* after the launch scene, never over it: by then the sign-in's keyboard has gone too, which would put it off */}
         {inHousehold && !covered ? <PinOfferSheet /> : null}
       </View>

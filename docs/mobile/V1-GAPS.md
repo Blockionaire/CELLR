@@ -123,6 +123,20 @@ template from the smart-cellar requests when they are open; and its renderer lea
 places lack: rods, angled boards, and bottles lying sideways on wall pegs. Until then such a place shows in the app as
 its kind, rows and columns.
 
+The bottle's flight from a card to the wine page and back (`ui/flight.tsx`, `ui/flight-model.ts`), for later (none
+leaves a bottle behind; each ends within the flight's own limits):
+
+- A card that moved while its page was open (the list re-sorted, a filter changed, a card removed by another device) is
+  flown back to where it was when it was tapped. The way back is known only from that moment: the page underneath is
+  not drawn while it is covered, so it cannot be measured again.
+- Reduce Motion switched on while a picture is in the air: that flight finishes; the next one does not start.
+- The picture flies over everything, also over the cellar list's sticky search bar and its filter pills, which a card
+  passes under while it is scrolled. The web's morph does the same; a clip to the list's own area would need that
+  area measured too.
+- The band behind the clock on the wine page is drawn in the page's light, but the short fade under it starts from the
+  light's colour in the middle of the screen. At the sides, where the light is dimmer, the fade is a shade lighter than
+  the page. A fade in the light's own shape needs a mask, which React Native's views do not offer.
+
 **Migrations 0085, 0086 and 0087** (deleting an account completely, reports and blocking, one payment per question to the
 AI) are applied on staging and production since 2026-12-24.
 

@@ -187,8 +187,8 @@ describe("the wine page as it scrolls, with its actions pinned (the web's page)"
   });
 
   it("brings the name into the bar once its own line has gone under it, moving and never fading its glass", () => {
-    expect(wine).toContain(
-      "<FloatingBar title={<WineTitle rise={scroll.rise} text={wine.name} />}>",
+    expect(wine).toMatch(
+      /<FloatingBar\s+lit\s+onBack=\{\(\) => flyBack\(scroll\.atTop\(\)\)\}\s+title=\{<WineTitle rise=\{scroll\.rise\} text=\{wine\.name\} \/>\}\s+>/,
     );
     expect(wine).toContain("onLayout={scroll.hero}");
     expect(wine).toContain("onLayout={scroll.name}");
@@ -240,8 +240,12 @@ describe("the wine page as it scrolls, with its actions pinned (the web's page)"
     expect(banner).toContain("const bottom = clear ? clear + space.sm : insets.bottom + space.lg;");
   });
 
-  it("leaves the top of the page to the shell's page light: no new fill over it", () => {
-    expect(wine).not.toMatch(/pageGlow|page-light/);
+  it("stands in the shell's page light, loading or loaded, with no fill of its own over it", () => {
+    expect(wine).toContain('import { usePageLight } from "../../ui/page-light";');
+    // the page starts at the top of the screen (no bar over the wine): the web's radial light
+    expect(wine.match(/const light = usePageLight\(\);/g)).toHaveLength(2);
+    expect(wine.match(/<View style=\{\[styles\.screen, light\]\}>/g)).toHaveLength(2);
+    expect(wine).not.toMatch(/pageGlow/);
     expect(title).not.toMatch(/backgroundColor/);
   });
 });
