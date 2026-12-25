@@ -23,6 +23,7 @@ function setup(
     beforeFirstRead?: () => Promise<void>;
     installMarker?: InstallMarker;
     wipeWaitMs?: number;
+    readWaitMs?: number;
   } = {},
 ) {
   const storage = options.storage ?? fakeStorage();
@@ -43,6 +44,7 @@ function setup(
     ...(options.beforeFirstRead ? { beforeFirstRead: options.beforeFirstRead } : {}),
     ...(options.installMarker ? { installMarker: options.installMarker } : {}),
     ...(options.wipeWaitMs ? { wipeWaitMs: options.wipeWaitMs } : {}),
+    ...(options.readWaitMs ? { readWaitMs: options.readWaitMs } : {}),
   });
   return { storage, store, refresh, clock, session };
 }
@@ -123,6 +125,57 @@ describe("restoring the session at launch", () => {
     await session.restore();
     expect(session.getSnapshot().status).toBe("signedOut");
     expect(stored(first.storage)).toEqual(tokens(1));
+  });
+
+  describe("when the Keychain neither answers nor fails", () => {
+    async function stalled() {
+      const first = setup();
+      await first.session.adopt(tokens(1));
+      const gate = deferred<void>();
+      const { storage } = first;
+      const getItem = storage.getItem.bind(storage);
+      storage.getItem = async (key) => {
+        await gate.promise;
+        return getItem(key);
+      };
+      const ctx = setup({ storage, readWaitMs: 20, wipeWaitMs: 20 });
+      await ctx.session.restore(); // it ends
+      return { ...ctx, storage, gate };
+    }
+
+    it("is signed out after a while, deletes nothing, and a late answer opens nobody's cellar", async () => {
+      const { session, storage, gate } = await stalled();
+      expect(session.getSnapshot()).toEqual({ status: "signedOut", userId: null });
+      expect(stored(storage)).toEqual(tokens(1));
+      gate.resolve();
+      await settle();
+      expect(session.getSnapshot()).toEqual({ status: "signedOut", userId: null });
+      await expect(session.accessToken()).rejects.toBeInstanceOf(SignedOutError);
+    });
+
+    it("lets somebody else sign in once it answers, and never opens the first one's session over theirs", async () => {
+      const { session, storage, gate } = await stalled();
+      // still stalled: the sign-in gives up within its own deadline, and stores nothing
+      await expect(session.adopt(tokens(5, { userId: "user-b" }))).rejects.toBeInstanceOf(
+        WipeStillRunningError,
+      );
+      gate.resolve();
+      await settle();
+      expect(session.getSnapshot().status).toBe("signedOut");
+      await session.adopt(tokens(6, { userId: "user-b" }));
+      await settle();
+      expect(session.getSnapshot()).toEqual({ status: "signedIn", userId: "user-b" });
+      expect(stored(storage)?.userId).toBe("user-b");
+    });
+
+    it("lets a sign-in that was already waiting go first, not the late answer", async () => {
+      const { session, gate } = await stalled();
+      const signingIn = session.adopt(tokens(5, { userId: "user-b" }));
+      gate.resolve();
+      await signingIn;
+      await settle();
+      expect(session.getSnapshot()).toEqual({ status: "signedIn", userId: "user-b" });
+    });
   });
 
   it("reads the Keychain once, however often it is asked", async () => {

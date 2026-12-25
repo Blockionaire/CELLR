@@ -7,10 +7,11 @@ import {
   BANNER_SHADOW,
   BannerRun,
   bannerAway,
-  bannerOf,
+  left,
   noted,
-  noteOf,
+  NOTHING_SAID,
   saved,
+  say,
   spoken,
   type BannerHost,
 } from "./said";
@@ -40,6 +41,7 @@ function fakeHost() {
       timers.set(id, { run, at: now + ms });
       return id;
     },
+    now: () => now,
     clearTimer: (id) => timers.delete(id as number),
     gone: () => log.push("gone"),
   };
@@ -149,6 +151,51 @@ describe("the saved banner's life", () => {
     expect(undone).toBe(0);
   });
 
+  it("stands still while a sheet or another page lies over it, and goes on with the time left", () => {
+    const f = fakeHost();
+    const run = new BannerRun(f.host);
+    run.show(saved("Opened", { action: { label: "Undo", onPress: () => undefined } }), false);
+    f.advance(3000);
+    run.cover(true);
+    f.advance(60_000);
+    expect(f.log).not.toContain("out");
+    run.cover(false);
+    f.advance(1000);
+    run.cover(true); // and once more
+    run.cover(true);
+    f.advance(60_000);
+    run.cover(false);
+    f.advance(ACTION_MS - 4000 - 1);
+    expect(f.log).not.toContain("out");
+    f.advance(1);
+    expect(f.log).toContain("out");
+  });
+
+  it("has its full time from when it can be seen, when it came while the page was covered", () => {
+    const f = fakeHost();
+    const run = new BannerRun(f.host);
+    run.cover(true);
+    run.show(saved("Saved"), false);
+    f.advance(60_000);
+    expect(f.log).not.toContain("out");
+    run.cover(false);
+    f.advance(BANNER_MS - 1);
+    expect(f.log).not.toContain("out");
+    f.advance(1);
+    expect(f.log).toContain("out");
+  });
+
+  it("still stays with VoiceOver on after the page was covered", () => {
+    const f = fakeHost();
+    const run = new BannerRun(f.host);
+    run.show(saved("Saved"), false);
+    run.keep();
+    run.cover(true);
+    run.cover(false);
+    f.advance(BANNER_MS * 10);
+    expect(f.log).not.toContain("out");
+  });
+
   it("stays with VoiceOver on until it is tapped or replaced", () => {
     const f = fakeHost();
     const run = new BannerRun(f.host);
@@ -189,12 +236,41 @@ describe("what is a banner and what stays in the page", () => {
   });
 
   it("shows a real save as the banner and anything else as a notice", () => {
-    expect(bannerOf(saved("Saved"))).toEqual({ text: "Saved", kind: "saved" });
-    expect(noteOf(saved("Saved"))).toBeNull();
-    expect(bannerOf(noted("Nothing has changed."))).toBeNull();
-    expect(noteOf(noted("Nothing has changed."))).toBe("Nothing has changed.");
-    expect(bannerOf(null)).toBeNull();
-    expect(noteOf(null)).toBeNull();
+    const done = saved("Saved");
+    const nothing = noted("Nothing has changed.");
+    expect(say(NOTHING_SAID, done)).toEqual({ note: null, pills: [done] });
+    expect(say(NOTHING_SAID, nothing)).toEqual({ note: nothing, pills: [] });
+    // whichever is newer is what the page says
+    expect(say(say(NOTHING_SAID, done), nothing)).toEqual({ note: nothing, pills: [] });
+    expect(say(say(NOTHING_SAID, nothing), done)).toEqual({ note: null, pills: [done] });
+  });
+
+  const undo = (text: string) =>
+    saved(text, { action: { label: "Undo", onPress: () => undefined } });
+
+  it("keeps Undo until it has left, and lets what comes meanwhile wait behind it", () => {
+    const opened = undo("Opened");
+    const loved = saved("Added to favourites");
+    const unloved = saved("No longer a favourite");
+    let now = say(say(say(NOTHING_SAID, opened), loved), unloved);
+    expect(now.pills).toEqual([opened, loved, unloved]);
+    expect(say(now, noted("Nothing has changed.")).pills).toEqual([opened]);
+    now = left(now, opened);
+    expect(now.pills).toEqual([unloved]); // of two without a button only the last still matters
+    expect(left(now, unloved).pills).toEqual([]);
+  });
+
+  it("gives each of two bottles its own Undo, one after the other", () => {
+    const a = undo("A");
+    const b = undo("B");
+    const both = say(say(say(NOTHING_SAID, a), saved("Saved")), b);
+    expect(both.pills[0]).toBe(a);
+    expect(left(both, a).pills).toEqual([b]);
+  });
+
+  it("lets one without a button give way at once", () => {
+    const next = saved("Saved again");
+    expect(say(say(NOTHING_SAID, saved("Saved")), next).pills).toEqual([next]);
   });
 
   it("is told by the sheets when nothing changed, and the wine page keeps that out of the banner", () => {
@@ -207,8 +283,9 @@ describe("what is a banner and what stays in the page", () => {
       for (const call of nothing) expect(call, sheet).toContain('"note"');
     }
     const page = read("cellar", "wine-screen.tsx");
-    expect(page).toContain("said={bannerOf(said)}");
-    expect(page).toContain('<Notice message={noteOf(said)} tone="info" />');
+    expect(page).toContain("const pill = saying.pills[0] ?? null;");
+    expect(page).toMatch(/<SavedBanner\s+queue=\{saying\.pills\}[\s\S]*?said=\{pill\}/);
+    expect(page).toContain('<Notice message={saying.note?.text ?? null} tone="info" />');
     expect(page).toContain('done.taken.status === "elsewhere" ? noted(text) : success(text)');
   });
 });

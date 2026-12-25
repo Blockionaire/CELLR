@@ -4,6 +4,8 @@ import { Geist_600SemiBold } from "@expo-google-fonts/geist/600SemiBold";
 import { InstrumentSerif_400Regular } from "@expo-google-fonts/instrument-serif/400Regular";
 import { InstrumentSerif_400Regular_Italic } from "@expo-google-fonts/instrument-serif/400Regular_Italic";
 import { useFonts } from "expo-font";
+import { useEffect, useState } from "react";
+import { FONTS_AT_MOST } from "./boot-model";
 import { fonts } from "./tokens";
 
 /**
@@ -19,8 +21,16 @@ const SOURCES = {
   [fonts.displayItalic]: InstrumentSerif_400Regular_Italic,
 };
 
-/** True once the fonts are ready, or once loading them failed: the app then shows the system font, not nothing. */
+/**
+ * True once the fonts are ready, once loading them failed, or once that has taken too long: the app then shows the
+ * system font, not nothing.
+ */
 export function useAppFonts(): boolean {
   const [loaded, error] = useFonts(SOURCES);
-  return loaded || error !== null;
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setLate(true), FONTS_AT_MOST);
+    return () => clearTimeout(timer);
+  }, []);
+  return loaded || error !== null || late;
 }

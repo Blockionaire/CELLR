@@ -24,11 +24,33 @@ export const noted = (text: string): Said => ({ text, kind: "note" });
 export const spoken = (said: Said): string =>
   said.action ? `${said.text} ${said.action.label}.` : said.text;
 
-/** The banner's part of an outcome: a real save only. */
-export const bannerOf = (said: Said | null): Said | null => (said?.kind === "saved" ? said : null);
-/** The page's part: everything else, as a Notice. */
-export const noteOf = (said: Said | null): string | null =>
-  said?.kind === "note" ? said.text : null;
+/** What a page has to say now: a Notice in it, and the banners, the first of which is on the screen. */
+export interface Saying {
+  note: Said | null;
+  pills: readonly Said[];
+}
+
+export const NOTHING_SAID: Saying = { note: null, pills: [] };
+
+/**
+ * Something new to say. A banner with something to do on it (Undo) stays until it was used, dismissed or its time is
+ * over: what comes meanwhile waits behind it. One without gives way at once to what comes after it.
+ */
+export function say(saying: Saying, said: Said): Saying {
+  if (said.kind === "note") return { note: said, pills: saying.pills.filter((p) => p.action) };
+  return { note: null, pills: front([...saying.pills, said]) };
+}
+
+/** `said` has left the screen: the next one comes. */
+export const left = (saying: Saying, said: Said): Saying => ({
+  ...saying,
+  pills: front(saying.pills.filter((p) => p !== said)),
+});
+
+function front(pills: readonly Said[]): readonly Said[] {
+  const first = pills.findIndex((p, i) => p.action !== undefined || i === pills.length - 1);
+  return first > 0 ? pills.slice(first) : pills;
+}
 
 /** How long a saved banner stays before it goes by itself, and with something to do on it: the web's times. */
 export const BANNER_MS = 3500;
@@ -52,6 +74,8 @@ export interface BannerHost {
   /** Calls `done(finished)` at the end; `finished` is false when the fade was stopped. */
   fadeOut(done: (finished: boolean) => void): void;
   stop(): void;
+  /** Now, in milliseconds, on a clock that only goes forward. */
+  now(): number;
   setTimer(run: () => void, ms: number): unknown;
   clearTimer(timer: unknown): void;
   gone(): void;
@@ -60,12 +84,17 @@ export interface BannerHost {
 /**
  * One banner's life: in, a wait, out, gone. A new outcome stops whatever ran before (a fade-out that is stopped
  * never says "gone", so it cannot wipe the outcome that replaced it). With VoiceOver on it stays until it is tapped
- * or replaced: the words are there to be found again after the sheet's closing has been spoken.
+ * or replaced: the words are there to be found again after the sheet's closing has been spoken. While a sheet or
+ * another page lies over it its time stands still, and goes on with what was left of it.
  */
 export class BannerRun {
   private current: Said | null = null;
   private timer: unknown = null;
   private leaving = false;
+  /** What is left of its time, as of `since`; null: it stays. */
+  private rest: number | null = null;
+  private since = 0;
+  private covered = false;
 
   constructor(private readonly host: BannerHost) {}
 
@@ -73,8 +102,9 @@ export class BannerRun {
     this.cancel();
     this.current = said;
     this.leaving = false;
+    this.rest = stays ? null : bannerMs(said);
     this.host.fadeIn();
-    if (!stays) this.timer = this.host.setTimer(() => this.hide(), bannerMs(said));
+    this.wait();
   }
 
   /** It goes: by itself after the wait, or at a tap. */
@@ -102,6 +132,18 @@ export class BannerRun {
   /** VoiceOver came on: the banner stays until it is tapped or replaced. */
   keep() {
     this.clear();
+    this.rest = null;
+  }
+
+  /** Something came to lie over the page, or is gone again. */
+  cover(covered: boolean) {
+    if (covered === this.covered) return;
+    this.covered = covered;
+    if (!covered) this.wait();
+    else if (this.timer !== null && this.rest !== null) {
+      this.clear();
+      this.rest = Math.max(0, this.rest - (this.host.now() - this.since));
+    }
   }
 
   /** The outcome was replaced, or the banner went away: nothing that was running may finish. */
@@ -109,6 +151,12 @@ export class BannerRun {
     this.clear();
     this.current = null;
     this.host.stop();
+  }
+
+  private wait() {
+    if (this.covered || this.leaving || this.current === null || this.rest === null) return;
+    this.since = this.host.now();
+    this.timer = this.host.setTimer(() => this.hide(), this.rest);
   }
 
   private clear() {

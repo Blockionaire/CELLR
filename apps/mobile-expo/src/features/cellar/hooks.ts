@@ -8,6 +8,7 @@ import type { SessionManager } from "../../auth/session";
 import { getRuntime, type Runtime } from "../../runtime";
 import { useSession } from "../../ui/use-session";
 import { createCellarWrites, type CellarWrites } from "./actions";
+import { Undos, type UndoState } from "./undo";
 import { createWriteRunner, type WriteRunner, type WriteState } from "./write";
 
 /**
@@ -110,4 +111,11 @@ export function useWrite<R>(): Write<R> {
   const [state, setState] = useState<WriteState<R>>({ status: "idle" });
   const [runner] = useState(() => createWriteRunner<R>(setState));
   return useMemo(() => ({ state, run: runner.run, reset: runner.reset }), [state, runner]);
+}
+
+/** The bottles that left on this page and can be put back, each with an Undo of its own (undo.ts). */
+export function useUndos<T extends { bottleId: string }, R>() {
+  const [all, setAll] = useState<readonly UndoState<T, R>[]>([]);
+  const [undos] = useState(() => new Undos<T, R>(setAll));
+  return { all, undos };
 }

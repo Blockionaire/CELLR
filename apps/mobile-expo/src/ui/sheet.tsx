@@ -1,8 +1,9 @@
-import { createContext, useContext, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { KeyboardAvoidingView, Modal, Pressable, ScrollView, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useTranslations } from "use-intl";
+import { cover } from "./covers";
 import { Icon } from "./icon";
 import { useReducedMotion } from "./motion";
 import { LoadingAs } from "./skeleton";
@@ -47,6 +48,7 @@ export function Sheet({
   const reduced = useReducedMotion();
   const t = useTranslations("common");
   const [held, setHeld] = useState(false);
+  useEffect(() => (open ? cover() : undefined), [open]);
   const close = () => {
     if (held) return; // a finger is on a slide inside the sheet (useSheetHold)
     if (!locked) onClose();

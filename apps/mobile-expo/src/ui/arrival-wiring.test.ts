@@ -1,7 +1,16 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { BOOT, GLASS, PASSES, PASSING, ROOMS, SPLASH_AT_MOST, THREAD } from "./boot-model";
+import {
+  BOOT,
+  FONTS_AT_MOST,
+  GLASS,
+  PASSES,
+  PASSING,
+  ROOMS,
+  SPLASH_AT_MOST,
+  THREAD,
+} from "./boot-model";
 import { hero, maison, noir } from "./tokens";
 
 /**
@@ -48,6 +57,11 @@ describe("the launch", () => {
     // the system's splash screen goes even if the glass never says that it is drawn
     expect(layout).toContain("setTimeout(goLive, SPLASH_AT_MOST)");
     expect(SPLASH_AT_MOST).toBeLessThanOrEqual(300);
+    // nor for fonts that neither load nor fail
+    const fonts = source("ui", "fonts.ts");
+    expect(fonts).toContain("setTimeout(() => setLate(true), FONTS_AT_MOST)");
+    expect(fonts).toContain("return loaded || error !== null || late;");
+    expect(FONTS_AT_MOST).toBeLessThanOrEqual(3000);
     expect(boot).toContain("onError={onDrawn}");
     expect(boot).toContain("if (!waiting) onDrawn();");
   });

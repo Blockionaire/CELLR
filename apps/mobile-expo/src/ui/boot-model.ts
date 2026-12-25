@@ -23,6 +23,9 @@ export const BOOT = {
 /** The system's splash screen goes at the latest this long after the fonts are in, whatever the glass is doing. */
 export const SPLASH_AT_MOST = 300;
 
+/** Fonts that are not in by then are done without: iOS's own stand in, as when they cannot be loaded at all. */
+export const FONTS_AT_MOST = 3000;
+
 /** The thread under the glass, and the light that passes along it from beyond one end to beyond the other. */
 export const THREAD = 64;
 export const PASSING = Math.round(THREAD * 0.45);
