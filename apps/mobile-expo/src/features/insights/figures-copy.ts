@@ -21,14 +21,14 @@ export const withoutWords = (t: Translate, without: Without): string[] =>
     return count > 0 ? [t(key(`without.${why}`), { count })] : [];
   });
 
-/** "13.5 litres", and how many bottles of another size are in it. */
+/** "13.5 litres" (a bottle is 0.75), and how many bottles of another size are in it. */
 export function volumeWords(
   t: Translate,
   { ml, otherSizes }: CellarFigures["volume"],
   locale: string,
 ): { value: string; note: string | undefined } {
   return {
-    value: number(ml / 1000, locale),
+    value: number(ml / 1000, locale, 2),
     note: otherSizes > 0 ? t(key("otherSizesCounted"), { count: otherSizes }) : undefined,
   };
 }
@@ -143,7 +143,8 @@ export function paceWords(
   { opened, months, perMonth, lastsYears }: CellarFigures["pace"],
   locale: string,
 ): { pace: string | null; lasts: string } {
-  const over = Math.max(1, Math.round(months));
+  // under a month the pace is that of a whole one (the domain's `perMonth`)
+  const over = Math.max(1, months);
   return {
     pace:
       opened > 0
@@ -157,7 +158,9 @@ export function paceWords(
           : lastsYears < 1
             ? t(key("lastsMonths"), { count: Math.max(1, Math.round(lastsYears * 12)) })
             : t(key("lastsYears"), {
-                years: number(lastsYears, locale, lastsYears < 10 ? 1 : 0),
+                // as it is said, so that 1.02 is "1 year"
+                count:
+                  lastsYears < 9.95 ? Math.round(lastsYears * 10) / 10 : Math.round(lastsYears),
               }),
   };
 }

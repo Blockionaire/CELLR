@@ -1,5 +1,5 @@
 import { STANDARD_BOTTLE_ML } from "./buying/offers";
-import { countsIn } from "./money";
+import { countsIn, hasPrice } from "./money";
 import { worthEach, type KnownValue, type LeftOut } from "./worth";
 
 /**
@@ -88,7 +88,10 @@ export interface CellarFigures {
   pace: {
     /** Bottles opened in the window: this month and the eleven before it, or since the cellar began. */
     opened: number;
-    /** How long that window is, in months. */
+    /**
+     * How long that window is, in months as they are said: whole from ten on, else to a tenth. The other figures are
+     * worked out from this very number, so that a sentence with all of them adds up.
+     */
     months: number;
     perMonth: number;
     /** How many years the cellar lasts at this pace, by volume; null when it is too early or too little to say. */
@@ -116,6 +119,8 @@ export const SPENDING_YEARS = 10;
 const PACE_BOTTLES = 3;
 const PACE_MONTHS = 3;
 const MONTH_MS = 30.436875 * 86_400_000;
+/** How far the first time zone is ahead of UTC. */
+const FIRST_ZONE_MS = 14 * 3_600_000;
 
 /** Where one band ends and the next begins, in euros. */
 const EURO_STEPS = [10, 20, 35, 60, 120] as const;
@@ -136,8 +141,6 @@ export const priceSteps = (currency: string): number[] =>
   EURO_STEPS.map((step) => step * (UNITS[currency] ?? 1) * 100);
 
 const sizeOf = (b: { formatMl?: number | null }) => b.formatMl ?? STANDARD_BOTTLE_ML;
-const priced = (b: { priceCents: number | null }): b is { priceCents: number } =>
-  b.priceCents !== null && b.priceCents > 0;
 
 function pricesOf(bottles: readonly FigureBottle[], currency: string): CellarFigures["prices"] {
   const steps = priceSteps(currency);
@@ -151,7 +154,7 @@ function pricesOf(bottles: readonly FigureBottle[], currency: string): CellarFig
   let counted = 0;
   for (const b of bottles) {
     if (sizeOf(b) !== STANDARD_BOTTLE_ML) out.otherSizes += 1;
-    else if (!priced(b)) out.noPrice += 1;
+    else if (!hasPrice(b)) out.noPrice += 1;
     else if (!countsIn(currency, b.currency)) out.otherCurrency += 1;
     else {
       const { priceCents } = b;
@@ -201,7 +204,7 @@ function costMostOf(bottles: readonly FigureBottle[], currency: string): CellarF
   let most: NamedBottle | null = null;
   const out = { noPrice: 0, otherCurrency: 0 };
   for (const b of bottles) {
-    if (!priced(b)) out.noPrice += 1;
+    if (!hasPrice(b)) out.noPrice += 1;
     else if (!countsIn(currency, b.currency)) out.otherCurrency += 1;
     else if (most === null || b.priceCents > most.cents) most = named(b, b.priceCents);
   }
@@ -211,17 +214,22 @@ function costMostOf(bottles: readonly FigureBottle[], currency: string): CellarF
 function spendingOf(
   lives: readonly BottleLife[],
   currency: string,
-  thisYear: number,
+  now: Date,
 ): CellarFigures["spending"] {
+  // A purchase date is the day where the person is, and we do not know where: on 1 January it is already the new year
+  // in the east while it is not in UTC. So a day counts from when it has begun anywhere.
+  const today = new Date(now.getTime() + FIRST_ZONE_MS).toISOString().slice(0, 10);
+  let thisYear = now.getUTCFullYear();
   const byYear = new Map<number, { cents: number; bottles: number }>();
   const out = { counted: 0, noDate: 0, noPrice: 0, otherCurrency: 0 };
   for (const b of lives) {
     const year = b.purchasedAt === null ? NaN : Number(b.purchasedAt.slice(0, 4));
-    if (!priced(b)) out.noPrice += 1;
+    if (!hasPrice(b)) out.noPrice += 1;
     else if (!countsIn(currency, b.currency)) out.otherCurrency += 1;
-    // a day that has yet to come is a slip of the keyboard, not a year of spending
-    else if (!(year <= thisYear)) out.noDate += 1;
+    // a year that has yet to come is a slip of the keyboard, not a year of spending
+    else if (!(year <= now.getUTCFullYear() || b.purchasedAt! <= today)) out.noDate += 1;
     else {
+      thisYear = Math.max(thisYear, year);
       const at = byYear.get(year) ?? { cents: 0, bottles: 0 };
       byYear.set(year, { cents: at.cents + b.priceCents, bottles: at.bottles + 1 });
       out.counted += 1;
@@ -248,24 +256,29 @@ function spendingOf(
 }
 
 function paceOf(lives: readonly BottleLife[], stockMl: number, now: Date): CellarFigures["pace"] {
-  // The very months of the "opened per month" chart, so that its columns add up to this number.
+  // The very months of the "opened per month" chart, and the same bottles in them: also one opened "later today", as a
+  // day without a time is kept as noon.
   const chart = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 11, 1);
-  const opened = lives.filter((b) => {
+  const chartEnds = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1);
+  const inChart = lives.flatMap((b) => {
     const at = b.openedAt === null ? NaN : Date.parse(b.openedAt);
-    return at >= chart && at <= now.getTime();
+    return at >= chart && at < chartEnds ? [{ at, ml: sizeOf(b) }] : [];
   });
-  // A cellar kept for four months is not one that drank nothing for eight. Openings from before it was entered here
-  // (an earlier app's history) count from their own day.
-  const began = lives.reduce(
-    (first, b) => Math.min(first, Date.parse(b.addedAt), Date.parse(b.openedAt ?? b.addedAt)),
-    now.getTime(),
-  );
-  const months = Math.max(0, now.getTime() - Math.max(chart, began)) / MONTH_MS;
+  // A cellar kept for four months is not one that drank nothing for eight. Openings from before it was entered here are
+  // a history when there are enough of them (an earlier app's), and then count from their own day; one or two are
+  // memories, which would stretch a young cellar's months: those stay out, with their time.
+  const entered = lives.reduce((first, b) => Math.min(first, Date.parse(b.addedAt)), now.getTime());
+  const before = inChart.filter((b) => b.at < entered);
+  const began =
+    before.length >= PACE_BOTTLES ? Math.min(...before.map((b) => b.at)) : Math.max(chart, entered);
+  const opened = inChart.filter((b) => b.at >= began);
+  const exact = (now.getTime() - began) / MONTH_MS;
+  const months = exact < 9.95 ? Math.round(exact * 10) / 10 : Math.round(exact);
   const enough = opened.length >= PACE_BOTTLES && months >= PACE_MONTHS;
-  const openedMl = opened.reduce((sum, b) => sum + sizeOf(b), 0);
+  const openedMl = opened.reduce((sum, b) => sum + b.ml, 0);
   return {
     opened: opened.length,
-    months: Math.round(months * 10) / 10,
+    months,
     perMonth: opened.length / Math.max(1, months),
     lastsYears: enough && stockMl > 0 ? stockMl / ((openedMl / months) * 12) : null,
   };
@@ -282,7 +295,7 @@ export function cellarFigures(input: FiguresInput): CellarFigures {
     prices: pricesOf(bottles, currency),
     worthMost: worthMostOf(input),
     costMost: costMostOf(bottles, currency),
-    spending: spendingOf(lives, currency, now.getUTCFullYear()),
+    spending: spendingOf(lives, currency, now),
     pace: paceOf(lives, ml, now),
     vintages: {
       years: [...vintages]

@@ -45,9 +45,13 @@ const figures = cellarFigures({
 describe("the cellar's other figures in words", () => {
   it("litres, with the bottles of another size counted at their own", () => {
     expect(volumeWords(en, figures.volume, "en")).toEqual({
-      value: "3.8",
+      value: "3.75",
       note: "1 bottle of another size, counted at its own",
     });
+    expect(volumeWords(en, { ml: 750, otherSizes: 0 }, "en").value).toBe("0.75");
+    expect(volumeWords(en, { ml: 4500, otherSizes: 2 }, "en").note).toBe(
+      "2 bottles of another size, counted at their own",
+    );
     expect(volumeWords(nl, { ml: 13500, otherSizes: 0 }, "nl")).toEqual({
       value: "13,5",
       note: undefined,
@@ -111,7 +115,7 @@ describe("the cellar's other figures in words", () => {
   });
 
   it("the pace and how long the cellar lasts, or what it takes to say so", () => {
-    const pace = { opened: 24, months: 11.8, perMonth: 2.03, lastsYears: 3.26 };
+    const pace = { opened: 24, months: 12, perMonth: 2, lastsYears: 3.26 };
     expect(paceWords(en, pace, "en")).toEqual({
       pace: "About 2 a month: 24 bottles opened in the last 12 months.",
       lasts: "At this pace, by volume, your cellar lasts about 3.3 years.",
@@ -121,9 +125,33 @@ describe("the cellar's other figures in words", () => {
     );
     const lasts = (lastsYears: number | null) => paceWords(en, { ...pace, lastsYears }, "en").lasts;
     expect(lasts(0.5)).toContain("about 6 months");
+    expect(lasts(1.02)).toContain("about 1 year.");
+    expect(lasts(12.4)).toContain("about 12 years");
     expect(lasts(80)).toContain("more than 50 years");
     expect(lasts(null)).toContain("after three opened bottles");
     expect(paceWords(en, { ...pace, opened: 0 }, "en").pace).toBeNull();
+  });
+
+  it("the pace is worked out from the months it names, also in a short window", () => {
+    const short = { opened: 3, months: 1.4, perMonth: 3 / 1.4, lastsYears: null };
+    expect(paceWords(en, short, "en").pace).toBe(
+      "About 2.1 a month: 3 bottles opened in the last 1.4 months.",
+    );
+    expect(paceWords(nl, short, "nl").pace).toBe(
+      "Ongeveer 2,1 per maand: 3 flessen geopend in de laatste 1,4 maanden.",
+    );
+    expect(paceWords(en, { ...short, months: 0.4, perMonth: 3 }, "en").pace).toBe(
+      "About 3 a month: 3 bottles opened in the last month.",
+    );
+  });
+
+  it("what was spent says that removed bottles are not in it", () => {
+    expect(en("mobile.mine.insights.figures.spendingNote")).toContain(
+      "Bottles you removed are not included.",
+    );
+    expect(nl("mobile.mine.insights.figures.spendingNote")).toContain(
+      "Flessen die je hebt verwijderd, zijn niet meegeteld.",
+    );
   });
 
   it("vintages per year, those without one last", () => {

@@ -8,6 +8,7 @@ import {
   type FigureBottle,
   type FiguresInput,
 } from "./cellar-figures";
+import { buildStats } from "./stats";
 
 const now = new Date("2026-12-24T12:00:00Z");
 const bottle = (over: Partial<FigureBottle> = {}): FigureBottle => ({
@@ -171,6 +172,19 @@ describe("what was spent per year", () => {
     });
   });
 
+  it("takes a purchase of today at New Year, wherever that is, and no later day of the new year", () => {
+    const eve = new Date("2026-12-31T22:30:00Z"); // half past eleven in Amsterdam, and 2027 in Tokyo
+    const bought = (purchasedAt: string) =>
+      figures({ lives: [life({ purchasedAt })], now: eve }).spending;
+    expect(bought("2027-01-01")).toMatchObject({
+      noDate: 0,
+      counted: 1,
+      years: [{ year: 2027, cents: 2000, bottles: 1 }],
+    });
+    expect(bought("2027-01-02")).toMatchObject({ noDate: 1, counted: 0 });
+    expect(bought("2026-12-31").years).toEqual([{ year: 2026, cents: 2000, bottles: 1 }]);
+  });
+
   it("adds the years before the last ten together, so that nothing disappears", () => {
     const { years, earlier } = figures({
       lives: [life({ purchasedAt: "1998-05-01" }), life({ purchasedAt: "2010-05-01" }), life()],
@@ -188,9 +202,10 @@ describe("how fast it is drunk", () => {
   it("says how long the cellar lasts, by volume", () => {
     const { pace } = figures({ bottles: times(24, bottle()), lives: drunk(12) });
     expect(pace.opened).toBe(12);
-    expect(pace.months).toBe(11.7);
-    expect(pace.perMonth).toBeCloseTo(1.02, 2);
-    expect(pace.lastsYears).toBeCloseTo(1.97, 1);
+    // 11.7 months, said and counted as 12: twelve bottles, one a month, and 24 last two years
+    expect(pace.months).toBe(12);
+    expect(pace.perMonth).toBe(1);
+    expect(pace.lastsYears).toBe(2);
     const magnums = figures({ bottles: times(24, bottle({ formatMl: 1500 })), lives: drunk(12) });
     expect(magnums.pace.lastsYears).toBeCloseTo(2 * pace.lastsYears!, 5);
   });
@@ -212,7 +227,62 @@ describe("how fast it is drunk", () => {
     expect(figures({ lives: drunk(12) }).pace.lastsYears).toBeNull();
   });
 
-  it("leaves out what was opened before the window or lies in the future", () => {
+  it("says a short window to a tenth, and the pace is that of the very months it says", () => {
+    const { pace } = figures({
+      bottles: times(12, bottle()),
+      lives: times(3, life({ addedAt: "2026-11-11T12:00:00Z", openedAt: "2026-12-01T19:00:00Z" })),
+    });
+    expect(pace).toEqual({ opened: 3, months: 1.4, perMonth: 3 / 1.4, lastsYears: null });
+  });
+
+  it("is not slowed down by one old bottle in a young cellar", () => {
+    const young = drunk(6, { addedAt: "2026-08-24T12:00:00Z" });
+    const before = (openedAt: string) => life({ addedAt: "2026-08-24T12:00:00Z", openedAt });
+    const bottles = times(12, bottle());
+    const alone = figures({ bottles, lives: young }).pace;
+    expect(alone).toMatchObject({ opened: 6, months: 4 });
+    // opened years ago, or within the chart's months but long before the cellar was entered
+    for (const old of ["2019-05-01T12:00:00Z", "2026-02-01T12:00:00Z"])
+      expect(figures({ bottles, lives: [...young, before(old)] }).pace).toEqual(alone);
+  });
+
+  it("counts an earlier app's history from its own days, though it was entered today", () => {
+    const { pace } = figures({
+      bottles: times(12, bottle()),
+      lives: ["2026-06-24", "2026-08-01", "2026-10-01"].map((day) =>
+        life({ addedAt: "2026-12-24T11:00:00Z", openedAt: `${day}T12:00:00Z` }),
+      ),
+    });
+    expect(pace).toMatchObject({ opened: 3, months: 6, perMonth: 0.5, lastsYears: 2 });
+  });
+
+  it("counts a bottle opened later today or this month as the chart does", () => {
+    const lives = [
+      ...drunk(2),
+      life({ openedAt: "2026-12-24T18:00:00Z" }),
+      life({ openedAt: "2026-12-31T12:00:00Z" }),
+      life({ openedAt: "2027-01-01T00:00:00Z" }),
+    ];
+    const chart = buildStats({
+      bottles: [],
+      opened: lives.map((b) => ({
+        vintageId: "v1",
+        producer: "Domaine A",
+        wineName: "Rouge",
+        type: "red" as const,
+        year: 2018,
+        openedAt: b.openedAt!,
+      })),
+      scores: [],
+      values: [],
+      currency: "EUR",
+      now,
+    }).openedByMonth.reduce((sum, m) => sum + m.count, 0);
+    expect(figures({ lives }).pace.opened).toBe(4);
+    expect(chart).toBe(4);
+  });
+
+  it("leaves out what was opened before the window or lies in another month to come", () => {
     const lives = [
       ...drunk(3),
       life({ openedAt: "2025-12-31T23:00:00Z" }),

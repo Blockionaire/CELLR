@@ -1568,7 +1568,8 @@ and account B in another household. Once in English and once in Dutch, once in l
 5. **My ratings.** The numbers match the web's. Search, order and pick a kind of wine. Open an entry's wine; go back;
    **Edit rating**, change the stars: the list and the numbers follow.
 6. **Taste profile.** **Edit** the answers and save: the gauges follow, and the web shows the same.
-7. **Insights.** Every figure and chart that the web's page has too matches it for the same household. In a cellar
+7. **Insights.** Every figure and chart that the web's page has too matches it for the same household; only "Vintages"
+   shows years here and decades on the web, with the same bottles in all. In a cellar
    with a magnum, a bottle without a price and one priced in another currency: the price bands, "Cost most" and "What
    you spent" each name the bottles they leave out, and the two bottles that stand out open their wine.
 8. **Offline.** Airplane mode, pull down on each: what was there stays, with a line that it may be out of date.
