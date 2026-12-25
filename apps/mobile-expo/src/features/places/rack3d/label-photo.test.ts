@@ -1,6 +1,6 @@
 import { rack3d } from "@cellr/domain";
 import { describe, expect, it } from "vitest";
-import { jpegSize, labelFit, labelSource, MAX_LABEL_SIDE } from "./label-photo";
+import { jpegSize, labelFit, labelKey, labelSource, MAX_LABEL_SIDE } from "./label-photo";
 
 const BASE = "http://192.168.1.20:3000";
 const A = { value: "access-1", person: "user-a" };
@@ -38,7 +38,15 @@ describe("the real label's picture", () => {
   });
 
   it("is a file named by the picture alone, nothing that could reach outside its folder", () => {
-    expect(labelSource({ ...photo, id: "../../x/y" }, BASE, A)!.name).toBe("xy-photo.jpg");
+    expect(labelSource({ ...photo, id: "../../x/y" }, BASE, A)!.name).toBe("xy-photo");
+  });
+
+  it("is known by the bottle, the picture and which picture: a new or straightened photo is another label", () => {
+    expect(labelKey("b1", photo)).toBe("b1|0f9a-11|photo");
+    expect(labelKey("b1", { ...photo, texture: true })).toBe("b1|0f9a-11|texture");
+    expect(labelKey("b1", { ...photo, id: "new" })).not.toBe(labelKey("b1", photo));
+    expect(labelKey("b2", photo)).not.toBe(labelKey("b1", photo));
+    expect(labelKey("b1", null)).toBeNull();
   });
 
   it("is not fetched without a photo or without a token", () => {
@@ -81,15 +89,22 @@ describe("a JPEG expo-gl can read", () => {
 });
 
 describe("how the label is worn", () => {
-  it("a straightened label whole, in its own proportions", () => {
+  it("a straightened label whole, in its own proportions, the right way up", () => {
     const fit = labelFit({ width: 900, height: 600, textured: true });
     expect(fit.aspect).toBeCloseTo(1.5);
-    expect(fit.repeat[0]).toBeCloseTo(1);
-    expect(Math.abs(fit.repeat[1])).toBeCloseTo(1);
+    expect(fit).toMatchObject({ repeat: [1, -1], offset: [0, 1] });
   });
 
-  it("a straightened label of an odd shape at the most a label can be", () => {
+  it("a straightened label of an odd shape whole too, squeezed into the most a label can be, as on the website", () => {
+    for (const [width, height] of [
+      [100, 1000],
+      [1000, 100],
+    ] as const) {
+      const fit = labelFit({ width, height, textured: true });
+      expect(fit).toMatchObject({ repeat: [1, -1], offset: [0, 1] });
+    }
     expect(labelFit({ width: 100, height: 1000, textured: true }).aspect).toBe(0.45);
+    expect(labelFit({ width: 1000, height: 100, textured: true }).aspect).toBe(2.4);
   });
 
   it("a photo by its middle, in the drawn label's shape, the right way up", () => {

@@ -7,16 +7,30 @@ import { pictureHeaders, type PictureToken } from "../../cellar/image-source";
  * own proportions; otherwise the middle of the photo, in the drawn label's shape. Fetched like every picture, with the
  * token in the request's header (image-source.ts).
  *
- * expo-gl reads a picture for a texture from a file, and decodes it itself (stb_image): only a JPEG it can read is
- * handed to it. The server stores every photo as a baseline JPEG (server/images); anything else keeps the drawn label.
+ * expo-gl reads a picture for a texture from a file, and decodes it itself (stb_image), without saying when it
+ * cannot: a picture it cannot read leaves the texture empty. So the download is first decoded, turned upright and made
+ * smaller by expo-image-manipulator, which does say so (label-file.ts); only its JPEG, of a size expo-gl reads, is
+ * handed on, and the texture is checked once it is on the GPU (three-scene.ts). Anything else keeps the drawn label.
  */
+
+/** The longest side of a label's texture: sharp on a phone's screen, and at most about 5.6 MB on the GPU. */
+export const LABEL_EDGE = 1024;
+
+/**
+ * Which label a bottle wears: the bottle, its picture and which of its pictures. A new photo, a removed one or a
+ * straightened one is another key, so the old texture and an old download are never taken for it.
+ */
+export function labelKey(bottleId: string, image: ImageRef | null): string | null {
+  if (!image) return null;
+  return `${bottleId}|${image.id}|${image.texture === true ? "texture" : "photo"}`;
+}
 
 export interface LabelSource {
   uri: string;
   headers: Record<string, string>;
   /** The straightened picture of just the label: worn whole. */
   textured: boolean;
-  /** A name for its file: the picture's id and which picture it is. */
+  /** The start of its file's name: the picture's id and which picture it is (label-file.ts makes it unique). */
   name: string;
 }
 
@@ -32,8 +46,20 @@ export function labelSource(
     uri: `${base}/api/v1/images/${encodeURIComponent(image.id)}?size=${size}`,
     headers: pictureHeaders(token),
     textured,
-    name: `${image.id.replace(/[^0-9a-zA-Z-]/g, "")}-${size}.jpg`,
+    name: `${image.id.replace(/[^0-9a-zA-Z-]/g, "")}-${size}`,
   };
+}
+
+/** The label each bottle of a place wears now, by bottle: the bottles with a photo (three-scene.ts, setLabels). */
+export function wornLabels(
+  bottles: readonly { bottleId: string; image: ImageRef | null }[],
+): Map<string, string> {
+  const worn = new Map<string, string>();
+  for (const b of bottles) {
+    const key = labelKey(b.bottleId, b.image);
+    if (key) worn.set(b.bottleId, key);
+  }
+  return worn;
 }
 
 /** Larger than this on a side, a picture is not made into a texture (a phone's limit is at least 4096). */
@@ -89,16 +115,19 @@ export interface LabelPhoto {
 }
 
 /**
- * How the picture sits on the bottle: the label's proportions (its own when it is just the label, else the drawn
- * label's), and the part of the picture that shows as a texture's repeat and offset. The file goes to the GPU as it
- * is, its first row first, so the picture is turned the right way up here.
+ * How the picture sits on the bottle: the label's proportions, and the part of the picture that shows as a texture's
+ * repeat and offset. The straightened label is worn whole, as the website draws it (three/label-texture.ts): in its
+ * own proportions, or squeezed into the most a label can be when it is an odd shape, never cut. A photo shows its
+ * middle, in the drawn label's shape. The file goes to the GPU as it is, its first row first, so the picture is
+ * turned the right way up here.
  */
 export function labelFit(photo: { width: number; height: number; textured: boolean }): {
   aspect: number;
   repeat: [number, number];
   offset: [number, number];
 } {
+  if (photo.textured)
+    return { aspect: clampLabelAspect(photo.width, photo.height), repeat: [1, -1], offset: [0, 1] };
   const own = photo.width / Math.max(1, photo.height);
-  const aspect = photo.textured ? clampLabelAspect(photo.width, photo.height) : rack3d.LABEL_ASPECT;
-  return { aspect, ...rack3d.coverCrop(own, aspect, true) };
+  return { aspect: rack3d.LABEL_ASPECT, ...rack3d.coverCrop(own, rack3d.LABEL_ASPECT, true) };
 }

@@ -46,8 +46,9 @@ import {
   type Spin,
 } from "./camera";
 import { createDrawLoop, giveUp, type DrawLoop } from "./draw-loop";
-import { fetchLabel, forgetLabel } from "./label-file";
-import { labelSource } from "./label-photo";
+import { createLabelLoader, type LabelLoader, type LabelLoaderDeps } from "./label-cache";
+import { fetchLabel } from "./label-file";
+import { labelKey, labelSource, wornLabels } from "./label-photo";
 import { rackScene, type RackScene } from "./scene-model";
 import {
   displayOf,
@@ -69,6 +70,8 @@ import { glBox, msaaFor } from "./view-layout";
 export interface Pictures {
   base: string;
   token: PictureToken | null;
+  /** The photo-file registry (scan/photo-files.ts): a label's files are its own while they exist, so a wipe deletes them. */
+  files: LabelLoaderDeps["files"];
 }
 
 export interface Rack3DProps {
@@ -216,26 +219,44 @@ export default function Rack3DView({
     });
   };
 
-  /** Label photos on their way, by bottle. */
-  const fetching = useRef(new Set<string>());
-
   /**
-   * The bottle taken out puts on its real label once the photo is there (label-photo.ts); until then, and without a
-   * photo, it wears the drawn one. The file goes as soon as the picture is on the GPU.
+   * The bottle on display puts on its real label once the photo is there (label-photo.ts); until then, and without a
+   * photo, it wears the drawn one. Which label is fetched, and when it may go on the GPU: label-cache.ts.
    */
-  const wearLabel = (bottleId: string) => {
-    const { pictures: from, unit: place } = live.current;
-    const bottle = place.bottles.find((b) => b.bottleId === bottleId);
-    const source = bottle ? labelSource(bottle.image, from.base, from.token) : null;
-    if (!source || renderer.current?.hasLabel(bottleId) || fetching.current.has(bottleId)) return;
-    fetching.current.add(bottleId);
-    void fetchLabel(source).then((photo) => {
-      fetching.current.delete(bottleId);
-      if (!photo) return;
-      if (renderer.current?.setLabel(bottleId, photo)) loop.current?.invalidate();
-      forgetLabel(photo.uri);
+  const labels = useRef<LabelLoader | null>(null);
+  useEffect(() => {
+    const loader = createLabelLoader({
+      fetch: fetchLabel,
+      files: {
+        add: (uri) => live.current.pictures.files.add(uri),
+        forget: (uris) => live.current.pictures.files.forget(uris),
+      },
+      has: (key) => renderer.current?.hasLabel(key) ?? false,
+      upload: (key, bottleId, photo) => renderer.current?.setLabel(key, bottleId, photo) ?? false,
+      uploaded: () => loop.current?.invalidate(),
+      setTimer: (run, ms) => setTimeout(run, ms),
+      clearTimer: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
     });
-  };
+    loader.setActive(active.current);
+    labels.current = loader;
+    return () => {
+      loader.dispose();
+      labels.current = null;
+    };
+  }, []);
+
+  // The label wanted now: the bottle on display's, as the place, its photo and the token are now. A photo replaced or
+  // removed frees its texture; a token that arrives late fetches it then; put back, the request stops.
+  useEffect(() => {
+    renderer.current?.setLabels(wornLabels(unit.bottles));
+    const bottle = pickedId ? unit.bottles.find((b) => b.bottleId === pickedId) : undefined;
+    const key = bottle ? labelKey(bottle.bottleId, bottle.image) : null;
+    const source = bottle ? labelSource(bottle.image, pictures.base, pictures.token) : null;
+    labels.current?.want(
+      bottle && key && source ? { key, bottleId: bottle.bottleId, source } : null,
+    );
+    loop.current?.invalidate();
+  }, [pickedId, unit, pictures.base, pictures.token]);
 
   const step = (dt: number): boolean => {
     const m = motion.current;
@@ -289,6 +310,7 @@ export default function Rack3DView({
         m.swing = tween(m.orbit, rest, SWING_SECONDS);
       }
       renderer.current = createRackRenderer(gl, m.scene, look, canvas);
+      renderer.current.setLabels(wornLabels(live.current.unit.bottles));
       renderer.current.setRing(lastTaken.get(m.scene.unitId) ?? null);
       loop.current = createDrawLoop({
         requestFrame: (cb) => requestAnimationFrame(cb),
@@ -327,8 +349,10 @@ export default function Rack3DView({
 
   // Out of view or in the background: nothing is drawn at all.
   useEffect(() => {
+    // a label photo that arrives meanwhile waits: nothing goes on the GPU in the background (label-cache.ts)
     const set = (on: boolean) => {
       active.current = on;
+      labels.current?.setActive(on);
       if (on) loop.current?.resume();
       else loop.current?.pause();
     };
@@ -526,9 +550,9 @@ export default function Rack3DView({
       m.showcase = takeOut(hit.bottleId, live.current.reduced);
       lastTaken.set(m.scene.unitId, hit.bottleId);
       renderer.current?.setRing(hit.bottleId);
-      wearLabel(hit.bottleId);
       setPickedId(hit.bottleId);
-      // VoiceOver says what came out (a double tap on the view taps its middle); the card follows under it
+      // VoiceOver says what came out, however it was taken out; the card follows under it. (VoiceOver itself is sent
+      // to the Grid, List and Places views, which read every wine and spot: the view's hint.)
       const taken = live.current.unit.bottles.find((b) => b.bottleId === hit.bottleId);
       if (taken)
         AccessibilityInfo.announceForAccessibility(

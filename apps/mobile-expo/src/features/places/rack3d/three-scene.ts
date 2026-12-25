@@ -6,6 +6,7 @@ import type { Scheme } from "../../../ui/theme";
 import { labelPaper } from "../../../ui/tokens";
 import { WINE_TINT } from "../kinds";
 import { eyeOf, type Orbit } from "./camera";
+import { evictFor, LABEL_BUDGET, textureBytes } from "./label-cache";
 import { labelFit, type LabelPhoto } from "./label-photo";
 import type { Board, BoardMaterial, RackScene, SceneBottle } from "./scene-model";
 import type { Pose } from "./showcase";
@@ -36,12 +37,18 @@ export interface RackRenderer {
   /** The gold ring round a bottle's spot: the last one taken out. */
   setRing: (bottleId: string | null) => void;
   /**
-   * The bottle's real label (label-photo.ts), put on the GPU at once, so its file can go straight after. False when it
-   * could not be made (the drawn label stays).
+   * Which label each bottle of the place wears now, by its key (label-photo.ts, `labelKey`). A texture kept for any
+   * other label (a photo replaced or removed, a bottle gone, another household) is freed at once, and the bottle on
+   * display that wore it puts on the drawn label.
    */
-  setLabel: (bottleId: string, photo: LabelPhoto) => boolean;
-  /** Whether that bottle's label is already on the GPU. */
-  hasLabel: (bottleId: string) => boolean;
+  setLabels: (current: ReadonlyMap<string, string>) => void;
+  /**
+   * The bottle's real label (label-photo.ts), put on the GPU at once, so its file can go straight after. False when it
+   * is not that bottle's label now, or the picture did not reach the texture: the drawn label stays.
+   */
+  setLabel: (key: string, bottleId: string, photo: LabelPhoto) => boolean;
+  /** Whether that label is already on the GPU. */
+  hasLabel: (key: string) => boolean;
   /** A new reading of the place (a bottle added, moved or taken out). */
   setScene: (scene: RackScene) => void;
   /** The view changed size. */
@@ -249,14 +256,15 @@ interface Hero {
 const LIE = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2);
 const UP = new THREE.Vector3(0, 1, 0);
 
-/** A label photo on the GPU, and the proportions it is worn in. */
+/**
+ * A label photo on the GPU, the proportions it is worn in and what it takes there. Kept, the newest last, up to
+ * LABEL_BUDGET together (label-cache.ts): taking the same few bottles out again costs no new download.
+ */
 interface Label {
   texture: THREE.Texture;
   aspect: number;
+  bytes: number;
 }
-
-/** Label photos kept on the GPU, the newest last: taking the same few bottles out again costs no new download. */
-const KEPT_LABELS = 8;
 
 /**
  * The bottle on display, drawn on its own and finely: upright glass and its capsule, and its label: the real one,
@@ -362,22 +370,22 @@ function heroOf(b: SceneBottle, label: Label | undefined): Hero {
 /** The place behind a bottle on display, out of focus: drawn this many times smaller, then softened and enlarged. */
 const BLUR_SCALE = 6;
 
-const BLUR_VERTEX = `
+/** The blur's own pass: a square that fills the small picture it is drawn into. */
+const PASS_VERTEX = `
 varying vec2 vUv;
 void main() {
   vUv = uv;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  gl_Position = vec4(position.xy * 2.0, 0.0, 1.0);
 }
 `;
 
 /**
- * A 5 by 5 binomial (Gaussian-like) blur over the small picture, so its enlarged pixels do not show as blocks, then
- * the renderer's own tone mapping and colour space.
+ * A 5 by 5 binomial (Gaussian-like) blur over the small picture, so its enlarged pixels do not show as blocks. Run once
+ * into a second small picture each time the place changes behind the bottle, not every frame.
  */
 const BLUR_FRAGMENT = `
 uniform sampler2D map;
 uniform vec2 texel;
-uniform float opacity;
 varying vec2 vUv;
 float weight(int i) {
   return i == 0 ? 6.0 : (i == 1 || i == -1 ? 4.0 : 1.0);
@@ -389,7 +397,25 @@ void main() {
       sum += weight(x) * weight(y) * texture2D(map, vUv + vec2(float(x), float(y)) * texel).rgb;
     }
   }
-  gl_FragColor = vec4(sum / 256.0, opacity);
+  gl_FragColor = vec4(sum / 256.0, 1.0);
+}
+`;
+
+const SHOW_VERTEX = `
+varying vec2 vUv;
+void main() {
+  vUv = uv;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}
+`;
+
+/** The softened picture laid over the view each frame: one look-up, then the renderer's tone mapping and colours. */
+const SHOW_FRAGMENT = `
+uniform sampler2D map;
+uniform float opacity;
+varying vec2 vUv;
+void main() {
+  gl_FragColor = vec4(texture2D(map, vUv).rgb, opacity);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }
@@ -487,21 +513,32 @@ export function createRackRenderer(
       return THREE.UnsignedByteType;
     }
   })();
-  const backdrop = new THREE.WebGLRenderTarget(1, 1, {
-    type: floatTarget,
-    depthBuffer: true,
-    generateMipmaps: false,
-    minFilter: THREE.LinearFilter,
-    magFilter: THREE.LinearFilter,
-  });
-  const blurMaterial = new THREE.ShaderMaterial({
-    uniforms: {
-      map: { value: backdrop.texture },
-      texel: { value: new THREE.Vector2(1, 1) },
-      opacity: { value: 0 },
-    },
-    vertexShader: BLUR_VERTEX,
+  const small = (depthBuffer: boolean) =>
+    new THREE.WebGLRenderTarget(1, 1, {
+      type: floatTarget,
+      depthBuffer,
+      generateMipmaps: false,
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+    });
+  const backdrop = small(true);
+  const softened = small(false);
+  const passMaterial = new THREE.ShaderMaterial({
+    uniforms: { map: { value: backdrop.texture }, texel: { value: new THREE.Vector2(1, 1) } },
+    vertexShader: PASS_VERTEX,
     fragmentShader: BLUR_FRAGMENT,
+    depthTest: false,
+    depthWrite: false,
+  });
+  const pass = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), passMaterial);
+  pass.frustumCulled = false;
+  const passScene = new THREE.Scene();
+  passScene.add(pass);
+  const passCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  const blurMaterial = new THREE.ShaderMaterial({
+    uniforms: { map: { value: softened.texture }, opacity: { value: 0 } },
+    vertexShader: SHOW_VERTEX,
+    fragmentShader: SHOW_FRAGMENT,
     transparent: true,
     depthTest: false,
     depthWrite: false,
@@ -519,7 +556,8 @@ export function createRackRenderer(
     const sw = Math.max(1, Math.ceil(w / BLUR_SCALE));
     const sh = Math.max(1, Math.ceil(h / BLUR_SCALE));
     backdrop.setSize(sw, sh);
-    blurMaterial.uniforms.texel!.value.set(1 / sw, 1 / sh);
+    softened.setSize(sw, sh);
+    passMaterial.uniforms.texel!.value.set(1 / sw, 1 / sh);
     // just covering the view at its distance from the camera
     const high = 2 * 0.21 * Math.tan((FOV * Math.PI) / 360) * 1.02;
     blur.scale.set((high * w) / h, high, 1);
@@ -555,7 +593,21 @@ export function createRackRenderer(
   world.add(built.group);
   let hero: Hero | null = null;
   let pose: Pose | null = null;
+  /** The label textures, by key, the newest last. */
   const labels = new Map<string, Label>();
+  /** Which label each bottle wears now, by bottle (setLabels). */
+  let wearing: ReadonlyMap<string, string> = new Map();
+  /** The key of the texture a bottle's label is on the GPU under, if it is. */
+  const labelKeyOf = (bottleId: string): string | null => {
+    const key = wearing.get(bottleId);
+    return key && labels.has(key) ? key : null;
+  };
+  /** The texture the bottle on display is dressed in now (null: the drawn label). */
+  let heroLabel: string | null = null;
+  const dressed = (bottle: SceneBottle): Hero => {
+    heroLabel = labelKeyOf(bottle.bottleId);
+    return heroOf(bottle, heroLabel ? labels.get(heroLabel) : undefined);
+  };
   let seen = "";
   const m = new THREE.Matrix4();
   const shown = new THREE.Quaternion();
@@ -570,6 +622,66 @@ export function createRackRenderer(
     for (const mesh of entry.meshes) {
       mesh.setMatrixAt(entry.i, m);
       mesh.instanceMatrix.needsUpdate = true;
+    }
+  };
+
+  /** The bottle on display dressed again: in its real label, or the drawn one. */
+  const redressHero = () => {
+    const bottle = hero ? built.bottles.get(hero.bottleId) : undefined;
+    if (!hero || !bottle) return;
+    world.remove(hero.group);
+    hero.dispose();
+    hero = dressed(bottle);
+    world.add(hero.group);
+  };
+  /** Dressed again only when its label changed. */
+  const checkHero = () => {
+    if (hero && labelKeyOf(hero.bottleId) !== heroLabel) redressHero();
+  };
+
+  const freeLabel = (key: string) => {
+    labels.get(key)?.texture.dispose();
+    labels.delete(key);
+  };
+
+  /**
+   * Whether the picture really reached the texture. expo-gl says nothing when it cannot read the file: the texture is
+   * then left empty. Every pixel of a picture it read is opaque (it decodes to RGBA), so a few points of the texture
+   * are read back, once, through a framebuffer of its own.
+   */
+  const filled = (texture: THREE.Texture, width: number, height: number): boolean => {
+    const handle = (renderer.properties.get(texture) as { __webglTexture?: WebGLTexture })
+      .__webglTexture;
+    if (!handle) return false;
+    const context = gl as unknown as WebGL2RenderingContext;
+    const framebuffer = context.createFramebuffer();
+    if (!framebuffer) return false;
+    try {
+      renderer.state.bindFramebuffer(context.FRAMEBUFFER, framebuffer);
+      context.framebufferTexture2D(
+        context.FRAMEBUFFER,
+        context.COLOR_ATTACHMENT0,
+        context.TEXTURE_2D,
+        handle,
+        0,
+      );
+      if (context.checkFramebufferStatus(context.FRAMEBUFFER) !== context.FRAMEBUFFER_COMPLETE)
+        return false;
+      const pixel = new Uint8Array(4);
+      for (const [fx, fy] of [
+        [0.5, 0.5],
+        [0.25, 0.25],
+        [0.75, 0.75],
+      ] as const) {
+        const x = Math.min(width - 1, Math.floor(width * fx));
+        const y = Math.min(height - 1, Math.floor(height * fy));
+        context.readPixels(x, y, 1, 1, context.RGBA, context.UNSIGNED_BYTE, pixel);
+        if (pixel[3] !== 255) return false;
+      }
+      return true;
+    } finally {
+      renderer.state.bindFramebuffer(context.FRAMEBUFFER, null);
+      context.deleteFramebuffer(framebuffer);
     }
   };
 
@@ -621,7 +733,7 @@ export function createRackRenderer(
         return;
       }
       if (!hero) {
-        hero = heroOf(bottle, labels.get(bottleId));
+        hero = dressed(bottle);
         world.add(hero.group);
         inRack(bottleId, false);
         backdropStale = true;
@@ -629,7 +741,20 @@ export function createRackRenderer(
       pose = next;
     },
     setScheme: applyScheme,
-    setLabel: (bottleId, photo) => {
+    setLabels: (current) => {
+      wearing = current;
+      const worn = new Set(current.values());
+      for (const key of [...labels.keys()]) if (!worn.has(key)) freeLabel(key);
+      // before the next frame: the freed texture is never drawn
+      checkHero();
+    },
+    setLabel: (key, bottleId, photo) => {
+      if (wearing.get(bottleId) !== key) return false; // a label it no longer wears
+      const bytes = textureBytes(photo.width, photo.height);
+      // room first, then the new texture: the oldest go, never the one on display
+      const kept = [...labels].map(([k, l]) => ({ key: k, bytes: l.bytes }));
+      const onDisplay = hero ? (wearing.get(hero.bottleId) ?? null) : null;
+      for (const old of evictFor(kept, bytes, LABEL_BUDGET, onDisplay)) freeLabel(old);
       const fit = labelFit(photo);
       const texture = new THREE.DataTexture(null, photo.width, photo.height);
       // expo-gl reads the picture from the file itself (the way expo-three hands it a file)
@@ -643,32 +768,24 @@ export function createRackRenderer(
       texture.repeat.set(...fit.repeat);
       texture.offset.set(...fit.offset);
       texture.needsUpdate = true;
+      let ok = false;
       try {
         renderer.initTexture(texture);
+        ok = filled(texture, photo.width, photo.height);
       } catch {
+        ok = false;
+      }
+      if (!ok) {
         texture.dispose();
         return false;
       }
-      labels.get(bottleId)?.texture.dispose();
-      labels.delete(bottleId);
-      labels.set(bottleId, { texture, aspect: fit.aspect });
-      for (const [id, kept] of labels) {
-        if (labels.size <= KEPT_LABELS) break;
-        if (id === hero?.bottleId) continue;
-        kept.texture.dispose();
-        labels.delete(id);
-      }
-      // the bottle on display puts it on at once
-      const bottle = built.bottles.get(bottleId);
-      if (hero?.bottleId === bottleId && bottle) {
-        world.remove(hero.group);
-        hero.dispose();
-        hero = heroOf(bottle, labels.get(bottleId));
-        world.add(hero.group);
-      }
+      freeLabel(key);
+      labels.set(key, { texture, aspect: fit.aspect, bytes });
+      // the bottle on display puts it on at once (also over a texture of the same key just freed)
+      if (hero?.bottleId === bottleId) redressHero();
       return true;
     },
-    hasLabel: (bottleId) => labels.has(bottleId),
+    hasLabel: (key) => labels.has(key),
     setScene: (scene) => {
       world.remove(built.group);
       built.dispose();
@@ -705,6 +822,9 @@ export function createRackRenderer(
           built.group.visible = true;
           renderer.setRenderTarget(backdrop);
           renderer.render(world, camera);
+          // softened once, into the second small picture
+          renderer.setRenderTarget(softened);
+          renderer.render(passScene, passCamera);
           renderer.setRenderTarget(null);
           if (hero) hero.group.visible = was.hero;
           veil.visible = blur.visible = true;
@@ -725,6 +845,9 @@ export function createRackRenderer(
       for (const kept of labels.values()) kept.texture.dispose();
       labels.clear();
       backdrop.dispose();
+      softened.dispose();
+      pass.geometry.dispose();
+      passMaterial.dispose();
       blur.geometry.dispose();
       blurMaterial.dispose();
       room?.dispose();

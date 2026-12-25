@@ -24,6 +24,8 @@ import type { PhotoFileRegistry } from "../scan/photo-files";
  * most AVATAR_EDGE (512) pixels. As for a label, the copy is drawn anew: no location and nothing else of the original's
  * metadata is in it.
  *
+ * `textureCopy` is for the 3D cellar's label photo: a download made small and upright for the GPU, its file registered.
+ *
  * The only file that imports either module (eslint.config.js), so every photo file passes the registry.
  */
 
@@ -57,6 +59,33 @@ async function squareCopy(uri: string, width: number, height: number) {
   if (side > AVATAR_EDGE) context.resize({ width: AVATAR_EDGE, height: AVATAR_EDGE });
   const image = await context.renderAsync();
   return image.saveAsync({ format: SaveFormat.JPEG, compress: SQUARE_QUALITY });
+}
+
+/**
+ * A picture already on the phone made into a texture's JPEG, for the 3D cellar's label (features/places/rack3d/
+ * label-file.ts): decoded at most `edge` pixels on its long side (downsampled while it decodes, so the full-size
+ * picture is never in memory), turned upright and written anew. The new file goes to `keep` (the registry) the
+ * moment it exists. Throws when the picture cannot be read.
+ */
+export async function textureCopy(
+  uri: string,
+  edge: number,
+  quality: number,
+  keep: (uri: string) => void,
+): Promise<{ uri: string; width: number; height: number }> {
+  const context = ImageManipulator.manipulate(uri, { maxWidth: edge, maxHeight: edge });
+  try {
+    const image = await context.renderAsync();
+    try {
+      const saved = await image.saveAsync({ format: SaveFormat.JPEG, compress: quality });
+      keep(saved.uri);
+      return { uri: saved.uri, width: saved.width, height: saved.height };
+    } finally {
+      image.release();
+    }
+  } finally {
+    context.release();
+  }
 }
 
 /** Opens the camera or the library for one photo; null when the person cancels. */

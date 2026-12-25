@@ -46,3 +46,23 @@ describe("the 3D cellar's page", () => {
     );
   });
 });
+
+describe("the real label on the 3D view (label-cache.ts)", () => {
+  const screen = read("cellar-screen.tsx");
+
+  it("asks again whenever the bottle on display, the place or the token changes", () => {
+    expect(view).toContain("}, [pickedId, unit, pictures.base, pictures.token]);");
+    // and frees the textures of labels the place no longer wears, there and when the surface is made
+    expect(view).toContain("renderer.current?.setLabels(wornLabels(unit.bottles));");
+    expect(view).toContain("renderer.current.setLabels(wornLabels(live.current.unit.bottles));");
+  });
+
+  it("puts nothing on the GPU in the background, and stops every request when the view goes", () => {
+    expect(view).toContain("labels.current?.setActive(on);");
+    expect(view).toContain("loader.dispose();");
+  });
+
+  it("registers every file it makes with the photo-file registry, so a wipe deletes it", () => {
+    expect(screen).toContain("files: runtime.files");
+  });
+});

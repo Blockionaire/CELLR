@@ -264,7 +264,7 @@ function CellarList({ context }: { context: CellarContext }) {
       <SafeAreaView edges={["top"]} style={styles.screen}>
         <Cellar3DPage
           header={header}
-          pictures={{ base: runtime.config.apiBaseUrl, token: accessToken }}
+          pictures={{ base: runtime.config.apiBaseUrl, token: accessToken, files: runtime.files }}
           onFailed={() => {
             setShown("list");
             setFailed3d(true);
