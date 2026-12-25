@@ -446,18 +446,23 @@ describe.skipIf(process.env.REAL_STACK !== "1")("in groups, on the real stack", 
     expect(await yearsOf(one, known!)).toEqual([0, 1999, 2015]);
   });
 
-  it("without the server's step the wine is their own, and the cellar still comes in", async () => {
+  it("before the server's step is there the wine is their own; when the step fails nothing is", async () => {
     const maker = `No Step ${tag}`;
     const [known] = await sharedWines(await sharedProducer(maker, "FR"), ["Known"], [2015]);
     const one = await person();
     const hid = await household(one);
-    const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    const { wineIds, vintageIds } = await findCatalogue(
-      createCellarRepository(one.db), // no server calls: each one fails
-      hid,
-      planOfLines([[maker, "Known", "rood", "Frankrijk", 1999]]),
-    );
-    error.mockRestore();
+    const plan = planOfLines([[maker, "Known", "rood", "Frankrijk", 1999]]);
+    const calls = serverCalls(one.id);
+    const answering = (code: string) =>
+      createCellarRepository(one.db, {
+        ...calls,
+        catalogVintage: (async () => ({ data: null, error: { code } })) as never,
+      });
+    await expect(findCatalogue(answering("57014"), hid, plan)).rejects.toMatchObject({
+      ...{ code: "INTERNAL", retryable: true },
+    });
+    expect((await has(one, hid)).wines).toEqual([]);
+    const { wineIds, vintageIds } = await findCatalogue(answering("PGRST202"), hid, plan);
     expect([...wineIds.values()]).not.toContain(known);
     expect(vintageIds.size).toBe(1);
     expect((await has(one, hid)).wines).toHaveLength(1);

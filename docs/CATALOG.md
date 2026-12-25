@@ -72,8 +72,8 @@ The producer for a new private wine is chosen explicitly, in this order:
 `public.catalog_vintage(wine, year)`:
 
 - Called by the server when someone adds bottles of a catalogue wine they chose, or confirms an import from Wijnkelder
-  with a catalogue wine in it (never for its review; at most 500 years an import). Where an import cannot get a year
-  this way, that wine comes in as the household's own instead (`server/cellar/import-years.ts`).
+  with a catalogue wine in it (never for its review; at most 150 years an import). Where a year is refused
+  or over that, that wine comes in as the household's own instead (`server/cellar/import-years.ts`).
 - It adds only the `(wine, year)` row, only for a canonical wine, only for 1800 to next year (or the non-vintage).
 - It is safe to run twice at once.
 - People still cannot write the catalogue in any other way.

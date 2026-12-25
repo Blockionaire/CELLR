@@ -1,5 +1,5 @@
 import { DomainError, type ImportPlan } from "@cellr/domain";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { findCatalogue } from "./import-run";
 import { NEW_YEARS } from "./import-years";
 import type { CellarRepository } from "./types";
@@ -43,10 +43,8 @@ function setup(catalogue: Record<string, Array<number | null>>) {
     } as unknown as ImportPlan;
     return findCatalogue(repo as unknown as CellarRepository, "home", plan);
   };
-  return { bring, step, added };
+  return { bring, step, added, own };
 }
-const quiet = () => vi.spyOn(console, "error").mockImplementation(() => {});
-afterEach(() => vi.restoreAllMocks());
 
 describe("years of wines in the shared catalogue", () => {
   it("only a year the catalogue does not list is asked for, and only of the catalogue's wines", async () => {
@@ -93,19 +91,31 @@ describe("years of wines in the shared catalogue", () => {
     },
   );
 
-  it.each([
-    ["fails", () => Promise.reject(new DomainError("INTERNAL"))],
-    ["is not in the database yet", () => Promise.resolve(null)],
-  ])("the step %s: it is left alone, and the file still comes in", async (_, answer) => {
-    quiet();
+  it("the step is not in the database: it is not asked again, and the file still comes in", async () => {
     const wines = Array.from({ length: 100 }, (_, i) => `W${i}`);
     const { bring, step } = setup(Object.fromEntries(wines.map((w) => [w, []])));
-    step.mockImplementation(answer);
+    step.mockResolvedValue(null);
     const { wineIds, vintageIds } = await bring(wines.map((w) => [w, 2001]));
     expect(step.mock.calls.length).toBeLessThanOrEqual(6); // those under way at that moment
     expect([...wineIds.values()]).toEqual(wines.map((w) => `own:${w}`));
     expect([...vintageIds.values()]).toEqual(wines.map((w) => `own:${w}/2001`));
   });
+
+  it.each([new DomainError("INTERNAL"), new TypeError("fetch failed")])(
+    "anything else that goes wrong refuses the import, and nothing becomes their own for it (%s)",
+    async (failure) => {
+      const { bring, step, added, own } = setup({ A: [], B: [] });
+      step.mockRejectedValueOnce(failure);
+      const file: Array<[string, number]> = [
+        ["A", 2001],
+        ["B", 2001],
+      ];
+      await expect(bring(file)).rejects.toMatchObject({ code: "INTERNAL", retryable: true });
+      expect([own.size, added.mock.calls.length]).toEqual([0, 0]);
+      // the next try has them in the catalogue
+      expect([...(await bring(file)).wineIds.values()]).toEqual(["shared:A", "shared:B"]);
+    },
+  );
 
   it("a year that cannot be is not even asked for", async () => {
     const { bring, step } = setup({ Future: [], Coming: [] });

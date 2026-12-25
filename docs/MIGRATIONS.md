@@ -1114,7 +1114,8 @@ gateway are only seen here:
    A year the catalogue does not list: in the first account, bring over a file with one bottle of a wine that is in
    staging's catalogue, of a year it does not have
    (`{"app":"wijnkelder","flessen":[{"id":"1","producent":"…","naam":"…","kleur":"rood","land":"…","jaargang":1999,"aantal":1}]}`).
-   It must come in, as a bottle of the catalogue's wine.
+   It must come in, as a bottle of the catalogue's wine. The year it added to the catalogue stays when the account is
+   deleted; step 7 takes it away.
 6. How long the call itself took, read-only in staging's SQL editor, in milliseconds:
 
    ```sql
@@ -1133,12 +1134,24 @@ gateway are only seen here:
    **Under 8000**: that is not shown on the hosted project, and the largest file does not need it. An import that stopped with "canceling statement due to statement timeout" at about 8
    seconds: the 45 seconds are not honoured there; stop, and do not go on to step 3.
 
-7. Remove it: delete both test accounts in the app (Profile → Delete account). Each household goes with it, with the
+7. Remove it, both accounts first, then the year. Delete both test accounts in the app (Profile → Delete account). Each household goes with it, with the
    bottles, places, wines, wishes, own values and the record of the import. Then, read-only, both must be 0:
 
 ```sql
 select (select count(*) from public.wines where name like 'Invented Cuvée %') as wines,
        (select count(*) from public.producers where name like 'Invented Estate %') as producers;
+```
+
+The catalogue year of the one-bottle file is not anybody's, so it is taken away by hand, in staging's SQL editor, with the
+wine's name and the year filled in. The first shows it, the second removes it and must say one row; the database
+refuses when a bottle still uses it. Leaving it does no harm either: it is a year of that wine without bottles.
+
+```sql
+select v.id, p.name as producer, w.name, v.year, v.created_at
+from public.wine_vintages v join public.wines w on w.id = v.wine_id join public.producers p on p.id = w.producer_id
+where w.status = 'canonical' and w.name = '…' and v.year = 1999;
+
+delete from public.wine_vintages where id = '…';
 ```
 
 Never on production. Only when all of this went as written: step 3.
