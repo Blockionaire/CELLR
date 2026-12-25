@@ -1044,19 +1044,21 @@ day. So the migration goes first.
   ```sql
   -- exactly one row: '23 3 * * *', active = true, command 'select public.content_reports_purge()'
   select jobid, username, schedule, active, command from cron.job where jobname = 'content-reports-purge';
-  -- its last runs, each with the command and database it ran (a job whose command was corrected keeps its history)
-  select d.status, d.start_time, d.command, d.database from cron.job_run_details d join cron.job j using (jobid)
-   where j.jobname = 'content-reports-purge' order by d.start_time desc limit 3;
+  -- its last runs, newest first, each with the command and database it ran (a job whose command was corrected keeps its history)
+  select d.runid, d.status, d.start_time, d.command, d.database from cron.job_run_details d join cron.job j using (jobid)
+   where j.jobname = 'content-reports-purge' order by d.runid desc limit 3;
   -- the gate, t or f: the newest run succeeded, not more than about a day ago, and ran this command on this database
   select coalesce((
     select d.status = 'succeeded' and d.start_time > now() - interval '26 hours'
            and d.command = 'select public.content_reports_purge()' and d.database = current_database()
       from cron.job_run_details d join cron.job j using (jobid)
-     where j.jobname = 'content-reports-purge' order by d.start_time desc limit 1), false) as ready;
+     where j.jobname = 'content-reports-purge' order by d.runid desc limit 1), false) as ready;
   ```
 
   Only `t` passes. A success matched by the job alone is not enough: a run from before the command was corrected, or
-  in another database, says nothing about the job as it is now.
+  in another database, says nothing about the job as it is now. "Newest" is the highest `runid`, not the latest
+  `start_time`: a run without a start time sorts first under `start_time desc`, and the gate would then answer `f` for
+  ever.
 
 - How many reports there are at all, read-only (the most that can go):
 
