@@ -353,7 +353,7 @@ open the public pages. The three variables, how to switch it on, how to check an
 _Profile → Bring your cellar over_. In the old Wijnkelder app make a backup (a small `.json` file), choose it
 there, read the report of what would come over, then confirm. Nothing is written before you confirm.
 You get: one bottle per physical bottle (the old app kept a count), racks with the spots they were in, wines
-you already drank (with the day), your tasting notes and scores (turned into half stars) and your favourites.
+you already drank (with the day), your tasting notes and scores (turned into stars, to a tenth) and your favourites.
 Whatever cannot be understood (an unknown country, an impossible year, a note about a bottle that is not in the
 file) is listed, never guessed in silence; a text that is too long is shortened, and that is said too. When the file, or
 bottles of it, are in your cellar already, you are asked first: adding it again adds everything a second time.

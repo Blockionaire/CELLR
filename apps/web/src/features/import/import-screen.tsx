@@ -1,12 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useFormatter, useTranslations } from "next-intl";
+import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { useState, type ReactNode } from "react";
 import {
   ERROR_MESSAGES,
   IMPORTED_BEFORE,
   parseWijnkelderBackup,
+  profileLanguage,
+  skippedCode,
   slimBackupTooBig,
   slimWijnkelderBackup,
   type EarlierImport,
@@ -55,6 +57,7 @@ export function ImportScreen() {
   const t = useTranslations("import");
   const te = useTranslations();
   const run = useImportWijnkelder();
+  const language = profileLanguage(useLocale());
   const [stage, setStage] = useState<Stage>({ name: "pick" });
   const [error, setError] = useState<string | null>(null);
   const [reading, setReading] = useState(false);
@@ -74,7 +77,7 @@ export function ImportScreen() {
       if (!parsed.ok) return setError(t(parsed.error === "not-json" ? "notJson" : "notWijnkelder"));
       const backup = slimWijnkelderBackup(parsed.backup);
       if (slimBackupTooBig(backup)) return setError(t("tooBig"));
-      const { outcome, household, here } = await reviewBackup(backup);
+      const { outcome, household, here } = await reviewBackup(backup, language);
       setStage({
         name: "review",
         backup,
@@ -98,7 +101,13 @@ export function ImportScreen() {
     setError(null);
     try {
       const { backup, household } = stage;
-      const outcome = await run.mutateAsync({ backup, dryRun: true, scoreScale, household });
+      const outcome = await run.mutateAsync({
+        backup,
+        dryRun: true,
+        scoreScale,
+        language,
+        household,
+      });
       setStage({ ...stage, report: outcome.report });
     } catch (e) {
       failed(e);
@@ -115,6 +124,7 @@ export function ImportScreen() {
         backup,
         dryRun: false,
         ...scale,
+        language,
         idempotencyKey: key,
         household,
         ...(once?.earlier && again ? { again: once.earlier.key } : {}),
@@ -125,7 +135,7 @@ export function ImportScreen() {
       // It came in meanwhile (another tab, another member): show that one, and ask again.
       if (e instanceof ApiError && e.serverMessage === IMPORTED_BEFORE) {
         const now = await run
-          .mutateAsync({ backup, dryRun: true, ...scale, household })
+          .mutateAsync({ backup, dryRun: true, ...scale, language, household })
           .catch(() => null);
         if (now) setStage({ ...stage, once: now.once ?? null, again: false });
       }
@@ -221,7 +231,8 @@ export function Review({
 }) {
   const t = useTranslations("import");
   const { counts } = report;
-  const nothing = counts.bottlesInCellar + counts.bottlesOpened === 0;
+  const wishes = counts.wishes ?? 0;
+  const nothing = counts.bottlesInCellar + counts.bottlesOpened + wishes === 0;
   const earlier = once?.earlier ?? null;
   const asks = earlier !== null || here.already > 0;
 
@@ -244,6 +255,8 @@ export function Review({
           <Count label={t("countPlaces")} value={counts.units} />
           <Count label={t("countTastings")} value={counts.tastings} />
           <Count label={t("countFavorites")} value={counts.favorites} />
+          <Count label={t("countWishes")} value={wishes} />
+          <Count label={t("countValues")} value={counts.values ?? 0} />
         </dl>
         {counts.unplaced > 0 && (
           <p className="mt-4 text-small text-ink-2">{t("unplaced", { count: counts.unplaced })}</p>
@@ -273,10 +286,13 @@ export function Review({
       {report.skipped.length > 0 && (
         <Notes title={t("skippedTitle")}>
           {report.skipped.map((s) => (
-            <li key={`${s.what}-${s.reason}`}>
-              {t(`skipped.${s.what}-${s.reason}`, { example: s.example })}
-            </li>
+            <li key={skippedCode(s)}>{t(`skipped.${skippedCode(s)}`, { example: s.example })}</li>
           ))}
+        </Notes>
+      )}
+      {!nothing && (
+        <Notes title={t("notOverTitle")}>
+          <li>{t("notOver")}</li>
         </Notes>
       )}
 
@@ -362,18 +378,32 @@ function Before({
 
 function Done({ outcome }: { outcome: ImportOutcome }) {
   const t = useTranslations("import");
-  const written = outcome.written;
+  const { written, report } = outcome;
+  const { wishes = 0, values = 0 } = written ?? {};
+  // What the file had beyond what came in was here already: a wish or an own value is never replaced.
+  const kept = (report.counts.wishes ?? 0) + (report.counts.values ?? 0) - wishes - values;
   return (
     <div role="status" className="flex flex-col gap-5">
       <section className="rounded-card bg-surface shadow-raised ring-1 ring-hairline p-6 text-center">
         <h2 className="font-display text-headline">{t("doneTitle")}</h2>
-        {written && (
+        {written && written.bottles + written.opened > 0 && (
           <p className="mt-2 text-body text-ink-2">
             {t("doneBody", {
               bottles: written.bottles,
               opened: written.opened,
               tastings: written.tastings,
             })}
+          </p>
+        )}
+        {written && wishes + values + kept > 0 && (
+          <p className="mt-2 text-small text-ink-2">
+            {[
+              wishes > 0 && t("doneWishes", { count: wishes }),
+              values > 0 && t("doneValues", { count: values }),
+              kept > 0 && t("doneKept", { count: kept }),
+            ]
+              .filter(Boolean)
+              .join(" ")}
           </p>
         )}
       </section>

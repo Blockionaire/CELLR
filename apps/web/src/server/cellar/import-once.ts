@@ -93,10 +93,23 @@ export interface ImportOnce {
 export const backupHash = (backup: WijnkelderBackup): string =>
   createHash("sha256").update(wijnkelderFileText(backup)).digest("hex");
 
+/** What is kept in its place for a file with only a wishlist: every such file has the same hash, so it knows its own key only. */
+export const hashOfKey = (key: string): string =>
+  createHash("sha256").update(`only wishes ${key}`).digest("hex");
+
 const missingFunction = (error: { code?: string }) =>
   error.code === "PGRST202" || error.code === "42883";
 
-const COUNTS = ["units", "wines", "bottles", "opened", "tastings", "favorites"] as const;
+const COUNTS = [
+  "units",
+  "wines",
+  "bottles",
+  "opened",
+  "tastings",
+  "favorites",
+  "wishes",
+  "values",
+] as const;
 
 /** Reads what the database says of an import; anything not shaped as expected is an error, never guessed at. */
 function importOf(raw: unknown): EarlierImport {

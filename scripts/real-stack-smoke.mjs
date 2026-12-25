@@ -571,10 +571,37 @@ const bringOver = (u, digit, plan, key = randomUUID()) =>
     p_plan: plan,
   });
 
-// 1. The largest import the app allows: 5000 bottles, 1000 of them opened, 2000 tastings, long invented texts.
+// 1. The largest import the app allows (IMPORT_LIMITS in packages/domain): 5000 bottles, 1000 of them opened, of 2500
+//    wines in two vintages each, 2000 tastings, 2500 wishes and 5000 own values, with long invented texts. The wines are
+//    there already, as they are in the app: it finds or makes them before it calls the function.
+sql(
+  `insert into public.wines (producer_id, name, normalized_name, wine_type, country_code, owner_household_id) select '${producer?.id}', 'Invented Cuvee ' || n, '', 'red', 'FR', '${h1}' from generate_series(1, 2500) n`,
+);
+sql(
+  `insert into public.wine_vintages (wine_id, year) select w.id, y from public.wines w, generate_series(2018, 2019) y where w.owner_household_id = '${h1}' and w.name like 'Invented Cuvee %'`,
+);
+const invented = (what) =>
+  sql(
+    `select string_agg(${what}::text, ' ') from public.wines w join public.wine_vintages v on v.wine_id = w.id where w.owner_household_id = '${h1}' and w.name like 'Invented Cuvee %'`,
+  ).split(" ");
+const vintages = invented("v.id");
+const wines = [...new Set(invented("w.id"))];
+check(
+  "(set-up) 2500 invented wines in two vintages each",
+  wines.length === 2500 && vintages.length === 5000,
+  `${wines.length} wines, ${vintages.length} vintages`,
+);
 const largest = {
   ...NOTHING,
-  wines: 1,
+  wines: 2500,
+  favorites: wines.slice(0, 500),
+  wishes: wines.map((wine_id, i) => ({
+    wine_id,
+    year: i % 2 ? 2020 : null,
+    note: "An invented wish. ".repeat(15),
+    max_price_cents: 4500,
+  })),
+  values: vintages.map((vintage_id, i) => ({ vintage_id, my_value_cents: 1000 + i })),
   units: Array.from({ length: 5 }, (_, i) => ({
     label: `Big ${i + 1}`,
     kind: "rack",
@@ -582,7 +609,7 @@ const largest = {
     cols: 30,
   })),
   bottles: Array.from({ length: 5000 }, (_, i) => ({
-    vintage_id: vintage?.id,
+    vintage_id: vintages[i],
     format_ml: 750,
     ...(i < 4000
       ? {
@@ -598,7 +625,7 @@ const largest = {
     notes: `Bottle ${i}. ${"An invented note. ".repeat(15)}`,
   })),
   tastings: Array.from({ length: 2000 }, (_, i) => ({
-    vintage_id: vintage?.id,
+    vintage_id: vintages[(4000 + i) % 5000],
     bottle: i < 1000 ? 4000 + i : null,
     score: 8,
     note: "An invented note. ".repeat(15),
@@ -609,13 +636,23 @@ const started = Date.now();
 const big = await bringOver(one, "a", largest);
 const took = Date.now() - started;
 const megabytes = (JSON.stringify(largest).length / 1024 / 1024).toFixed(1);
-console.log(`INFO  5000 bottles through the API (${megabytes} MB) took ${took} ms`);
+console.log(
+  `INFO  5000 bottles, 2500 wishes and 5000 values through the API (${megabytes} MB) took ${took} ms`,
+);
 check(
-  "REST: the largest import the app allows (5000 bottles) comes in as the signed-in person",
+  "REST: the largest import the app allows (5000 bottles, 2500 wishes, 5000 values) comes in as the signed-in person",
   big?.status === "added" &&
     big.import?.counts?.bottles === 4000 &&
-    big.import.counts.opened === 1000,
+    big.import.counts.opened === 1000 &&
+    big.import.counts.tastings === 2000 &&
+    big.import.counts.wishes === 2500 &&
+    big.import.counts.values === 5000,
   say(big),
+);
+check(
+  "REST: ...within a third of the 45 seconds the function gives itself",
+  took < 15_000,
+  `${took} ms`,
 );
 
 // 2. The function's own time (45 s) counts, not the role's: with the role cut to 1 second, another slow call is

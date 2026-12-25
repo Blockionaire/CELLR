@@ -2269,11 +2269,11 @@ describe("bringing the old Wijnkelder app's cellar over", () => {
         value: { name: "old.json", backup, file: fingerprint(backup) },
       }),
       plan: (b, scoreScale) =>
-        importWijnkelder(app.api, { backup: b, scoreScale, dryRun: true }, options),
+        importWijnkelder(app.api, { backup: b, scoreScale, language: "en", dryRun: true }, options),
       write: (b, scoreScale, onSend, once) =>
         importWijnkelder(
           app.api,
-          { backup: b, scoreScale, dryRun: false, once },
+          { backup: b, scoreScale, language: "en", dryRun: false, once },
           { ...options, beforeSend: onSend },
         ),
       look: () => lookInCellar(app.api, w.a.id),

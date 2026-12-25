@@ -77,6 +77,8 @@ function setup(
             opened: counts.bottlesOpened,
             tastings: counts.tastings,
             favorites: counts.favorites,
+            wishes: counts.wishes ?? 0,
+            values: counts.values ?? 0,
             tastingsSkipped: false,
           }
         : null,
@@ -153,7 +155,12 @@ const throughTheClient = (status: number) => {
     scoreScale: ScoreScale | null,
     onSend: () => void,
     once: { key: string; again: string | null } | null = null,
-  ) => importWijnkelder(api, { backup, scoreScale, dryRun: false, once }, { beforeSend: onSend });
+  ) =>
+    importWijnkelder(
+      api,
+      { backup, scoreScale, dryRun: false, language: "en", once },
+      { beforeSend: onSend },
+    );
   return { send, write };
 };
 

@@ -1,3 +1,4 @@
+import { planWijnkelderImport } from "@cellr/domain";
 import { describe, expect, it, vi } from "vitest";
 import { createPhotoFileRegistry } from "../../scan/photo-files";
 import { fakeFiles } from "../../test/fakes";
@@ -61,6 +62,14 @@ describe("choosing the backup", () => {
     expect(p.onReading).toHaveBeenCalledOnce();
     expect(p.disk.files.size).toBe(0);
     expect(p.files.pending()).toEqual([]);
+  });
+
+  it("scores go to the server as they are in the file, so they come over to a tenth of a star", async () => {
+    const notities = [{ flesId: "f1", datum: "2025-03-01", score: 84, tekst: "" }];
+    const choice = await phone(JSON.stringify(oldBackup({ notities }))).choose();
+    if (choice.status !== "read") throw new Error("not read");
+    expect(choice.value.backup.notities).toMatchObject([{ score: 84 }]);
+    expect(planWijnkelderImport(choice.value.backup).tastings).toMatchObject([{ score: 8.4 }]);
   });
 
   it("a closed picker is no problem", async () => {

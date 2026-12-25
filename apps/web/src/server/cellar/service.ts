@@ -59,6 +59,8 @@ import {
   type UpdateWine,
   type VintageDetail,
   type WineSummary,
+  knownByItsFile,
+  withoutExtras,
 } from "@cellr/domain";
 import type {
   ActiveHousehold,
@@ -70,7 +72,7 @@ import type {
   TastingRow,
 } from "./types";
 import { createHash, randomUUID } from "node:crypto";
-import { backupHash, type ImportOnce } from "./import-once";
+import { backupHash, hashOfKey, type ImportOnce } from "./import-once";
 import { planWithinLimits, runImport, runImportOnce, writesAnything } from "./import-run";
 import type { BottleAddAnswer, BottleAddOnce } from "./repository";
 
@@ -1136,22 +1138,33 @@ export function createCellarService(
      * happen; otherwise it is written, as this person, into their household.
      */
     async importWijnkelder(input: ImportRequest): Promise<ImportOutcome> {
-      const plan = planWithinLimits(input.backup, { scoreScale: input.scoreScale });
+      // Without a household (only possible for a dry run) there is no currency, and nothing it was brought into before.
+      const active = input.dryRun ? await repo.getActiveHousehold(userId) : await household();
+      const plan = planWithinLimits(input.backup, {
+        scoreScale: input.scoreScale,
+        currency: active?.currency,
+        language: input.language,
+      });
       const { report } = plan;
-      const hash = importOnce ? backupHash(input.backup) : "";
-      if (input.dryRun) {
-        const outcome = { committed: false, report, written: null };
-        // Whether it was brought over before is only told to who has a household; without one there is nothing to add to.
-        const active = importOnce ? await repo.getActiveHousehold(userId) : null;
-        const known = active && (await importOnce!.lookup(active.id, { hash }));
-        return known ? { ...outcome, once: { earlier: known.byFile, replayed: false } } : outcome;
+      const hash = importOnce && knownByItsFile(input.backup) ? backupHash(input.backup) : null;
+      if (input.dryRun || !active) {
+        const known = importOnce && active ? await importOnce.lookup(active.id, { hash }) : null;
+        if (known)
+          return {
+            committed: false,
+            report,
+            written: null,
+            once: { earlier: known.byFile, replayed: false },
+          };
+        const shown = importOnce && !active ? plan : withoutExtras(plan);
+        return { committed: false, report: shown.report, written: null };
       }
-      const active = await household();
       // Whatever writes anything goes through the claim; a backup with nothing in it has nothing to add twice.
       if (importOnce && writesAnything(plan)) {
+        const key = input.idempotencyKey ?? randomUUID();
         const done = await runImportOnce(repo, importOnce, active, plan, {
-          key: input.idempotencyKey ?? randomUUID(),
-          hash,
+          key,
+          hash: hash ?? hashOfKey(key),
           seen: input.again ?? null,
         });
         if (done)
@@ -1162,8 +1175,9 @@ export function createCellarService(
             once: { earlier: done.before, replayed: done.replayed },
           };
       }
-      const written = await runImport(repo, active, userId, plan);
-      return { committed: true, report, written };
+      const plain = withoutExtras(plan);
+      const written = await runImport(repo, active, userId, plain);
+      return { committed: true, report: plain.report, written };
     },
 
     /** What became of an import whose answer was lost, by the key it was sent with. Reads only. */

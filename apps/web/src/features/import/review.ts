@@ -29,9 +29,12 @@ export const sendImport = (input: ImportRequest, household: string | null) =>
   api.post<ImportOutcome>("/import/wijnkelder", input, { household });
 
 /** Reads what a backup would bring, and compares it with the cellar bottle for bottle, as the phone does. */
-export async function reviewBackup(backup: WijnkelderBackup): Promise<Reviewed> {
+export async function reviewBackup(
+  backup: WijnkelderBackup,
+  language?: ImportRequest["language"],
+): Promise<Reviewed> {
   const household = householdShown();
-  const outcome = await sendImport({ backup, dryRun: true }, household);
+  const outcome = await sendImport({ backup, dryRun: true, language }, household);
   const planned = plannedBottles(backup);
   const of = bottlesTotal(planned);
   // after the dry run, which the server refuses when another household is active by now

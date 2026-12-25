@@ -56,6 +56,10 @@ export function planWithinLimits(backup: WijnkelderBackup, options: PlanOptions)
   refuse(backupOverLimit(backup));
   const plan = planWijnkelderImport(backup, options);
   refuse(planOverLimit(plan));
+  // An app from before the language was sent leaves the currency out of what it sends, whatever the file says, and has no
+  // words for this warning.
+  if (!options.language)
+    plan.report.warnings = plan.report.warnings.filter((w) => w.code !== "currency-unknown");
   return plan;
 }
 
@@ -132,7 +136,12 @@ async function freeLabels(
  * racks, and would make them again every time it is brought over without the claim.
  */
 export const writesAnything = (plan: ImportPlan): boolean =>
-  plan.units.length + plan.wines.length + plan.bottles.length + plan.tastings.length > 0;
+  plan.units.length +
+    plan.wines.length +
+    plan.bottles.length +
+    plan.tastings.length +
+    plan.wishes.length >
+  0;
 
 /** How often names are worked out again when someone else takes one in the same moment. */
 const LABEL_TRIES = 3;
@@ -170,7 +179,7 @@ export async function runImportOnce(
   const vintage = (of: { wineKey: string; year: number | null }) =>
     vintageIds.get(vintageKey(of.wineKey, of.year))!;
   const rows: Omit<OncePlan, "units"> = {
-    wines: plan.wines.length,
+    wines: plan.report.counts.wines,
     bottles: plan.bottles.map((b) => ({
       vintage_id: vintage(b),
       format_ml: b.formatMl,
@@ -178,7 +187,7 @@ export async function runImportOnce(
       loc_row: b.unitKey ? b.row : null,
       loc_col: b.unitKey ? b.col : null,
       purchase_price_cents: b.priceCents,
-      currency: b.priceCents === null ? null : household.currency,
+      currency: b.priceCents === null ? null : (b.currency ?? household.currency),
       purchased_at: b.purchasedAt,
       purchased_from: b.purchasedFrom,
       notes: b.notes,
@@ -193,8 +202,13 @@ export async function runImportOnce(
       tasted_at: t.tastedAt,
     })),
     favorites: plan.wines.filter((w) => w.favorite).map((w) => wineIds.get(w.key)!),
-    wishes: [],
-    values: [],
+    wishes: plan.wishes.map((w) => ({
+      wine_id: wineIds.get(w.wineKey)!,
+      year: w.year,
+      note: w.note,
+      max_price_cents: w.maxPriceCents,
+    })),
+    values: plan.values.map((v) => ({ vintage_id: vintage(v), my_value_cents: v.cents })),
   };
   for (let attempt = 1; ; attempt += 1) {
     const labels = await freeLabels(repo, household.id, plan);
@@ -223,7 +237,8 @@ export async function runImportOnce(
 }
 
 /**
- * Writes an import plan without the database step of import-once.ts, as before it: as the signed-in person (so
+ * Writes an import plan without the database step of import-once.ts, as before it (so without wishes and own values:
+ * the domain's `withoutExtras` takes them out of the plan and says so in its report): as the signed-in person (so
  * row-level security applies to every row). Wines and vintages are found-or-created, so running it again never
  * duplicates the catalogue; the bottles themselves go in as one batch per 500, and if anything fails after the first
  * of them, the bottles and places this run made are taken away again, so a retry starts clean.
@@ -261,7 +276,7 @@ export async function runImport(
       row: b.unitKey ? b.row : null,
       col: b.unitKey ? b.col : null,
       priceCents: b.priceCents,
-      currency: b.priceCents === null ? null : household.currency,
+      currency: b.priceCents === null ? null : (b.currency ?? household.currency),
       purchasedAt: b.purchasedAt,
       purchasedFrom: b.purchasedFrom,
       notes: b.notes,
@@ -304,11 +319,13 @@ export async function runImport(
 
     return {
       units: createdUnits.length,
-      wines: plan.wines.length,
+      wines: plan.report.counts.wines,
       bottles: plan.bottles.filter((b) => b.status === "in_cellar").length,
       opened: plan.bottles.filter((b) => b.status === "opened").length,
       tastings: tastings ?? 0,
       favorites: starred.length,
+      wishes: 0,
+      values: 0,
       tastingsSkipped: tastings === null && tastingRows.length > 0,
     };
   } catch (error) {

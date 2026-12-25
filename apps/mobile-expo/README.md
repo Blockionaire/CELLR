@@ -741,8 +741,18 @@ the domain's own parser, on the web's route (`POST /api/v1/import/wijnkelder`).
   the next visit says so. A picker that fails says so; only closing it is silent. **Not proven**: the time and memory
   a large file takes on a real iPhone.
 - **Nothing is written before the confirm.** A dry run on the server gives the review: the counts, what was understood
-  only partly, what is left out, the scale of the old scores. The app also says what the old app has and CELLR does not
-  take: label photos, the wishlist, own drinking dates and values.
+  only partly, what is left out, the scale of the old scores (the old app's were out of 100, in whole stars; a file
+  changed by hand keeps a tenth of a star), and what never comes over: label photos, classifications, alcohol
+  percentages and the log of bottles added or removed.
+- **More than bottles.** With migration 0091 the wishlist and the own current values come along; without it the server
+  says that they stay behind. A wish that is on the list already and an own value that is there already are never
+  replaced. CELLR keeps one own value per vintage, so one is only taken when every bottle of it in the file had that
+  value; else each value goes in the note of its own bottles. What CELLR has no field for becomes a line in the bottle's note, in the app's language (`language` in the
+  request): grapes, the own drinking window, the occasion, whether they would buy it again, and the rack's name for a bottle
+  without an exact spot. The person's own words are never shortened for such a line. When
+  the old app counted in another currency than the household, prices paid keep that currency, own values and wishlist
+  prices go into the notes, and the review says so: nothing is converted. A file that does not say its currency (the old
+  app always does) is read in the household's, and the review says that too.
 - **Never twice without asking, with migration 0091 on the server** (the dry run's answer says so: `once`). The review
   has a key that goes with every try of it. The server knows the file again (by a fixed part of it, `wijnkelderFileText`
   in the domain, so also from an older or newer build), also when another member or the website brought it over, and

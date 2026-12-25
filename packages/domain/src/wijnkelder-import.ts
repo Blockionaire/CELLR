@@ -1,12 +1,14 @@
 import { z } from "zod";
-import { normalizeText, type StorageKind, type WineType } from "./cellar";
+import { MAX_PRICE_CENTS, normalizeText, type StorageKind, type WineType } from "./cellar";
 import { nextFreeSlots } from "./placement";
 
 /**
  * MOVING HOUSE: reads a backup of the old Wijnkelder app and works out, without touching anything, what it
  * would become in CELLR — one wine per wine, one bottle per physical bottle (the old app kept a count),
- * racks with spots, bottles you opened, tasting notes, favourites. The plan is shown as a report before a
- * single row is written; what cannot be understood is said so, never guessed in silence.
+ * racks with spots, bottles you opened, tasting notes, favourites, the wishlist and what you said a bottle is worth.
+ * What CELLR has no field for (grapes, your own drinking window, the occasion, a rack without an exact spot) becomes a
+ * readable line in the bottle's note. The plan is shown as a report before a single row is written; what cannot be
+ * understood is said so, never guessed in silence.
  */
 
 // ---- Reading the file -----------------------------------------------------------------------------------
@@ -19,6 +21,7 @@ const BackupSchema = z.object({
   flessen: z.array(loose).default([]),
   notities: z.array(loose).default([]),
   historie: z.array(loose).default([]),
+  wenslijst: z.array(loose).optional(),
   instellingen: loose.optional(),
 });
 export type WijnkelderBackup = z.infer<typeof BackupSchema>;
@@ -60,10 +63,30 @@ const WINE_KEYS = [
 const PLACE_KEYS = ["kelder", "rek", "rij", "vak"] as const;
 
 export function slimWijnkelderBackup(backup: WijnkelderBackup): WijnkelderBackup {
-  const snapshot = (v: unknown) =>
-    v && typeof v === "object" ? { momentopname: pick(asRecord(v), WINE_KEYS) } : {};
+  const snapshot = (v: unknown, keys: readonly string[] = WINE_KEYS) =>
+    v && typeof v === "object" ? { momentopname: pick(asRecord(v), keys) } : {};
+  const settings = pick(asRecord(backup.instellingen), ["valuta"]);
   return {
     app: "wijnkelder",
+    ...("valuta" in settings ? { instellingen: settings } : {}),
+    // an empty list and no list are the same backup
+    ...(backup.wenslijst?.length
+      ? {
+          wenslijst: backup.wenslijst.map((w) =>
+            pick(w, [
+              "naam",
+              "producent",
+              "land",
+              "regio",
+              "kleur",
+              "jaargang",
+              "prijs",
+              "winkel",
+              "notitie",
+            ]),
+          ),
+        }
+      : {}),
     flessen: backup.flessen.map((f) => ({
       ...pick(f, [
         ...WINE_KEYS,
@@ -76,18 +99,24 @@ export function slimWijnkelderBackup(backup: WijnkelderBackup): WijnkelderBackup
         "notitie",
         "score",
         "aangemaakt",
+        "huidigeWaarde",
+        "drinkVanaf",
+        "drinkTot",
+        "druiven",
       ]),
       ...(f.locatie && typeof f.locatie === "object"
         ? { locatie: pick(asRecord(f.locatie), PLACE_KEYS) }
         : {}),
     })),
     notities: backup.notities.map((n) => ({
-      ...pick(n, ["flesId", "datum", "score", "tekst", "geur", "smaak"]),
+      ...pick(n, ["flesId", "datum", "score", "tekst", "geur", "smaak", "opnieuw"]),
       ...snapshot(n.momentopname),
     })),
     historie: backup.historie.map((h) => ({
-      ...pick(h, ["type", "flesId", "aantal", "datum", "score"]),
-      ...snapshot(h.momentopname),
+      ...pick(h, ["type", "flesId", "aantal", "datum", "score", "gelegenheid"]),
+      // of the other kinds it is the old app's own sentence, and there are many
+      ...(h.type === "gedronken" ? pick(h, ["tekst"]) : {}),
+      ...snapshot(h.momentopname, [...WINE_KEYS, "druiven"]),
     })),
   };
 }
@@ -278,7 +307,7 @@ const FORMAT_ML: Record<string, number> = {
   half: 375,
   kwart: 187,
   split: 187,
-  piccolo: 187,
+  piccolo: 200, // the old app's own "Piccolo (0,20 l)"
   liter: 1000,
   magnum: 1500,
   "dubbele magnum": 3000,
@@ -286,15 +315,65 @@ const FORMAT_ML: Record<string, number> = {
   rehoboam: 4500,
   imperial: 6000,
   methusalem: 6000,
+  salmanazar: 9000,
+  bag: 3000, // its "Bag-in-box (3,0 l)"
 };
 
 // What CELLR keeps at most (the database's own limits).
 const MAX_NOTE = 2000;
+const MAX_WISH_NOTE = 500;
 const MAX_SHOP = 120;
 const MAX_PRODUCER = 120;
 const MAX_NAME = 160;
 const MAX_REGION = 120;
 const MAX_APPELLATION = 160;
+
+/** Less room than this is not worth a shortened line in a note. */
+const SHORTEST_LINE = 40;
+
+/** The languages a note can be written in: the person's own, since these words are kept as text. */
+export const IMPORT_LANGUAGES = ["en", "nl"] as const;
+export type ImportLanguage = (typeof IMPORT_LANGUAGES)[number];
+const WORDS = {
+  en: {
+    nose: "Nose",
+    palate: "Palate",
+    grapes: "Grapes",
+    occasion: "Occasion",
+    drink: "My drinking window",
+    from: "from",
+    until: "until",
+    place: "Kept in",
+    rack: "rack",
+    row: "row",
+    spot: "spot",
+    worth: "My value",
+    shop: "Where to buy",
+    price: "Guide price",
+    again: "Buy again",
+    yes: "yes",
+    no: "no",
+  },
+  nl: {
+    nose: "Geur",
+    palate: "Smaak",
+    grapes: "Druiven",
+    occasion: "Gelegenheid",
+    drink: "Mijn drinkvenster",
+    from: "vanaf",
+    until: "tot en met",
+    place: "Ligt in",
+    rack: "rek",
+    row: "rij",
+    spot: "vak",
+    worth: "Mijn waarde",
+    shop: "Waar te koop",
+    price: "Richtprijs",
+    again: "Opnieuw kopen",
+    yes: "ja",
+    no: "nee",
+  },
+} as const satisfies Record<ImportLanguage, Record<string, string>>;
 
 const MAX_UNIT = 30; // the biggest rack the app draws, either way
 const MAX_PER_WINE = 200;
@@ -329,6 +408,8 @@ export interface PlannedBottle {
   status: "in_cellar" | "opened";
   formatMl: number;
   priceCents: number | null;
+  /** The currency of the price when the old app counted in another one than the household; null = the household's. */
+  currency: string | null;
   purchasedAt: string | null;
   purchasedFrom: string | null;
   notes: string | null;
@@ -343,10 +424,24 @@ export interface PlannedTasting {
   year: number | null;
   /** The opened bottle it is about, when it could be told. */
   bottleKey: string | null;
-  /** 1..10 (half stars). */
+  /** 1..10, a tenth of a star in steps of 0.2 (`ScoreSchema`). */
   score: number | null;
   note: string | null;
   tastedAt: string;
+}
+
+/** A wine for the wishlist: one per wine and vintage (null = any vintage). */
+export interface PlannedWish {
+  wineKey: string;
+  year: number | null;
+  note: string | null;
+  maxPriceCents: number | null;
+}
+/** What the person said a bottle of a vintage is worth now, in the household's currency. */
+export interface PlannedValue {
+  wineKey: string;
+  year: number | null;
+  cents: number;
 }
 
 export const IMPORT_WARNINGS = [
@@ -360,9 +455,25 @@ export const IMPORT_WARNINGS = [
   "quantity-capped",
   "rack-too-big",
   "spot-taken",
+  "currency-differs",
+  "currency-unknown",
+  "value-differs",
   "text-cut",
 ] as const;
 export type ImportWarning = (typeof IMPORT_WARNINGS)[number];
+
+/** What could not be used at all, and why. `not-yet`: this server's database cannot keep them (`withoutExtras`). */
+type Skipped =
+  | { what: "bottle" | "note" | "history"; reason: "no-name" | "unknown-bottle" | "no-content" }
+  | { what: "wish"; reason: "no-name" | "not-yet" }
+  | { what: "value"; reason: "not-yet" };
+type CodeOf<S> = S extends { what: infer W extends string; reason: infer R extends string }
+  ? `${W}-${R}`
+  : never;
+export type SkippedCode = CodeOf<Skipped>;
+/** Under this name the clients keep the sentence that says it. */
+export const skippedCode = ({ what, reason }: Skipped): SkippedCode =>
+  `${what}-${reason}` as SkippedCode;
 
 export interface ImportReport {
   scoreScale: ScoreScale | null;
@@ -374,15 +485,13 @@ export interface ImportReport {
     tastings: number;
     favorites: number;
     unplaced: number;
+    /** Wines for the wishlist, and own values. Left out by a server from before these came over. */
+    wishes?: number;
+    values?: number;
   };
   /** What was understood only partly, with how often and one example. */
   warnings: Array<{ code: ImportWarning; count: number; example: string }>;
-  /** What could not be used at all, and why. */
-  skipped: Array<{
-    what: "bottle" | "note" | "history";
-    reason: "no-name" | "unknown-bottle" | "no-content";
-    example: string;
-  }>;
+  skipped: Array<Skipped & { example: string }>;
 }
 
 export interface ImportPlan {
@@ -390,6 +499,8 @@ export interface ImportPlan {
   wines: PlannedWine[];
   bottles: PlannedBottle[];
   tastings: PlannedTasting[];
+  wishes: PlannedWish[];
+  values: PlannedValue[];
   report: ImportReport;
 }
 
@@ -409,6 +520,8 @@ export const ImportRequestSchema = z.object({
    * import that is newer than that one is shown first.
    */
   again: z.uuid().optional(),
+  /** What the lines this import adds to notes are written in. */
+  language: z.enum(IMPORT_LANGUAGES).optional(),
 });
 export type ImportRequest = z.infer<typeof ImportRequestSchema>;
 
@@ -422,6 +535,9 @@ export interface ImportCounts {
   opened: number;
   tastings: number;
   favorites: number;
+  /** Wines that are new on the wishlist, and own values where there was none. Left out by an older server. */
+  wishes?: number;
+  values?: number;
 }
 
 /** An import of a file into this household, as a member may know it. */
@@ -467,6 +583,11 @@ export interface ImportStatus {
 export const IMPORTED_BEFORE =
   "This file was brought over into this cellar before. Look at that first, then choose.";
 
+/**
+ * What the scores in a file were out of. The old app kept them out of 100 and its stars gave only 20, 40, 60, 80 or 100
+ * (`koppelSterren` in its onderdelen.js), so a backup it made is always told right. The other two are for a
+ * file that was changed or made by hand; there it is a guess, which the review shows and the person can change.
+ */
 export function detectScoreScale(scores: readonly number[]): ScoreScale | null {
   const positive = scores.filter((s) => s > 0);
   if (positive.length === 0) return null;
@@ -474,11 +595,14 @@ export function detectScoreScale(scores: readonly number[]): ScoreScale | null {
   return max <= 5 ? 5 : max <= 10 ? 10 : 100;
 }
 
-/** An old score to half stars (1..10), on the scale the old app was used with. */
-export function toHalfStars(score: number | null, scale: ScoreScale | null): number | null {
+/**
+ * An old score as a CELLR score (1..10, stars = score / 2), to a tenth of a star as a rating given here
+ * (`ScoreSchema`): 84 out of 100 is 4.2 stars, 8.4.
+ */
+export function toScore(score: number | null, scale: ScoreScale | null): number | null {
   if (score === null || score <= 0 || scale === null) return null;
-  const stars = scale === 5 ? score * 2 : scale === 10 ? score : score / 10;
-  return Math.min(10, Math.max(1, Math.round(stars)));
+  const tenths = Math.round((score * 50) / scale); // of a star
+  return Math.min(10, Math.max(1, tenths / 5));
 }
 
 interface WineFacts {
@@ -494,6 +618,10 @@ interface WineFacts {
 export interface PlanOptions {
   /** Which scale old scores were on; detected from the file when left out. */
   scoreScale?: ScoreScale | undefined;
+  /** The household's currency; left out, no amount is compared with the old app's currency. */
+  currency?: string | undefined;
+  /** English when left out. */
+  language?: ImportLanguage | undefined;
 }
 
 /** The first `max` characters, without half an emoji at the end. */
@@ -532,6 +660,8 @@ export const IMPORT_LIMITS = {
   /** A wine in one year: each is looked up or made by itself. */
   vintages: 5000,
   units: 200,
+  wishes: 2500,
+  values: 5000,
 } as const;
 export type ImportLimit = keyof typeof IMPORT_LIMITS;
 export interface OverLimit {
@@ -561,7 +691,15 @@ export const backupOverLimit = (backup: WijnkelderBackup): OverLimit | null =>
         0,
       ),
     tastings: backup.notities.length,
+    wishes: backup.wenslijst?.length ?? 0,
   });
+
+/**
+ * Whether there is anything to know a file by (`wijnkelderFileText`): one with only a wishlist looks like every other
+ * such file. It needs no question either: a wish that is there already stays as it is.
+ */
+export const knownByItsFile = (backup: WijnkelderBackup): boolean =>
+  backup.flessen.length + backup.notities.length + backup.historie.length > 0;
 
 /** Whether a plan would write more than one import takes, told before anything is written. */
 export const planOverLimit = (plan: ImportPlan): OverLimit | null =>
@@ -573,6 +711,8 @@ export const planOverLimit = (plan: ImportPlan): OverLimit | null =>
       [...plan.bottles, ...plan.tastings].map((of) => `${of.wineKey}|${of.year ?? ""}`),
     ).size,
     units: plan.units.length,
+    wishes: plan.wishes.length,
+    values: plan.values.length,
   });
 
 export function planWijnkelderImport(
@@ -586,23 +726,70 @@ export function planWijnkelderImport(
     else warnings.set(code, { count: 1, example });
   };
   const skipped: ImportReport["skipped"] = [];
-  const skip = (
-    what: "bottle" | "note" | "history",
-    reason: ImportReport["skipped"][number]["reason"],
-    example: string,
-  ) => {
+  const skip = (what: Skipped["what"], reason: Skipped["reason"], example: string) => {
     if (!skipped.some((s) => s.what === what && s.reason === reason))
-      skipped.push({ what, reason, example });
+      skipped.push({ what, reason, example } as ImportReport["skipped"][number]);
   };
 
+  const words = WORDS[options.language ?? "en"];
+  const line = (label: string, value: string) => (value === "" ? "" : `${label}: ${value}`);
   /** Text that fits; when it did not, that is said, with whose it was. */
   const cut = new Set<string>();
+  const sayCut = (whose: string) => {
+    if (cut.has(whose)) return;
+    cut.add(whose);
+    warn("text-cut", whose);
+  };
   const fitted = (value: string, max: number, whose: string): string | null => {
-    if (value.length > max && !cut.has(whose)) {
-      cut.add(whose);
-      warn("text-cut", whose);
-    }
+    if (value.length > max) sayCut(whose);
     return firstPart(value, max) || null;
+  };
+  /**
+   * The person's own words, whole as far as CELLR keeps them, and our lines in the room that is left: the short ones
+   * first, so that one long line does not push out the others, and what does not fit is shortened or left out.
+   */
+  const noteOf = (own: string, lines: string[], max: number, whose: string): string | null => {
+    const theirs = fitted(own, max, whose) ?? "";
+    let room = max - theirs.length;
+    const added = lines.filter(Boolean).map((whole, at) => ({ whole, at, part: "" }));
+    let first = theirs === "";
+    for (const each of [...added].sort((a, b) => a.whole.length - b.whole.length || a.at - b.at)) {
+      const free = room - (first ? 0 : 1);
+      if (each.whole.length <= free) each.part = each.whole;
+      else {
+        sayCut(whose);
+        if (free >= SHORTEST_LINE) each.part = `${firstPart(each.whole, free - 1)}…`;
+      }
+      if (each.part === "") continue;
+      room = free - each.part.length;
+      first = false;
+    }
+    return [theirs, ...added.map((l) => l.part)].filter(Boolean).join("\n") || null;
+  };
+  const grapesOf = (r: Record<string, unknown>): string =>
+    line(
+      words.grapes,
+      Array.isArray(r.druiven) ? r.druiven.map(text).filter(Boolean).join(", ") : text(r.druiven),
+    );
+
+  // Amounts are never converted, and never called something they are not.
+  // The old app always writes one of EUR, GBP, USD and CHF; a file made or changed by hand may say something else.
+  const oldCurrency = /^[A-Z]{3}$/.exec(
+    text(asRecord(backup.instellingen).valuta).toUpperCase(),
+  )?.[0];
+  const foreign =
+    options.currency && oldCurrency && oldCurrency !== options.currency ? oldCurrency : null;
+  const amountOf = (v: unknown, most: number, whose: string): number | null => {
+    const amount = num(v);
+    if (amount === null) return null;
+    if (amount < 0 || amount > most) {
+      warn("price-invalid", `${whose}: ${String(v)}`);
+      return null;
+    }
+    const cents = Math.round(amount * 100);
+    if (foreign && cents > 0) warn("currency-differs", foreign);
+    if (options.currency && !oldCurrency && cents > 0) warn("currency-unknown", options.currency);
+    return cents;
   };
 
   // Scores from everywhere in the file decide the scale (unless it was given).
@@ -732,10 +919,40 @@ export function planWijnkelderImport(
   const unitByKey = new Map(units.map((u) => [u.key, u]));
   const taken = new Map<string, Array<{ row: number; col: number }>>(units.map((u) => [u.key, []]));
 
-  // ---- Bottles in the cellar: one per unit of the old count ------------------------------------------------
-  const bottles: PlannedBottle[] = [];
+  /** "Cellar, rack 3, row 2": only when it says more than the cellar's name the old app filled in by itself. */
+  const placeOf = ({ cellar, rack, row, col }: ReturnType<typeof rackOf>): string => {
+    if (rack === "" && row === null && col === null && normalizeText(cellar) === "kelder")
+      return "";
+    const parts = [
+      cellar,
+      /^(rek|rack)\b/i.test(rack) ? rack : rack && `${words.rack} ${rack}`,
+      row === null ? "" : `${words.row} ${row}`,
+      col === null ? "" : `${words.spot} ${col}`,
+    ];
+    return line(words.place, parts.filter(Boolean).join(", "));
+  };
+  const windowOf = (f: Record<string, unknown>): string => {
+    const [from, until] = [num(f.drinkVanaf), num(f.drinkTot)];
+    if (from !== null && until !== null) return line(words.drink, `${from}–${until}`);
+    if (from !== null) return line(words.drink, `${words.from} ${from}`);
+    return line(words.drink, until === null ? "" : `${words.until} ${until}`);
+  };
+
+  // ---- The old app's own list: one line per wine, vintage, size and place ----------------------------------
   const idToWine = new Map<string, { wine: PlannedWine; year: number | null }>();
-  let serial = 0;
+  /** What each line of a vintage says one of its bottles is worth; null when it says nothing. */
+  const worths = new Map<
+    string,
+    { wine: PlannedWine; year: number | null; said: Set<number | null> }
+  >();
+  const vintageOf = (wine: PlannedWine, year: number | null) => `${wine.key}|${year ?? ""}`;
+  const entries: Array<{
+    f: Record<string, unknown>;
+    facts: WineFacts;
+    wine: PlannedWine;
+    quantity: number;
+    worth: number | null;
+  }> = [];
   for (const f of backup.flessen) {
     const label = text(f.naam) || "(no name)";
     const facts = factsOf(f, label);
@@ -751,18 +968,46 @@ export function planWijnkelderImport(
       warn("quantity-capped", `${facts.name}: ${quantity}`);
       quantity = MAX_PER_WINE;
     }
+    if (quantity === 0) continue;
+    // Per bottle, as here ("Huidige waarde per fles"). The old app counts an own value of 0 as none.
+    const worth = amountOf(f.huidigeWaarde, MAX_PRICE_CENTS / 100, facts.name) || null;
+    entries.push({ f, facts, wine, quantity, worth });
+    const key = vintageOf(wine, facts.year);
+    const vintage = worths.get(key) ?? { wine, year: facts.year, said: new Set() };
+    vintage.said.add(worth);
+    worths.set(key, vintage);
+  }
+
+  // CELLR keeps one own value per vintage, for every bottle of it. So one is only taken when all of them had it; else
+  // each value stays with its own bottles, in their note.
+  const values = new Map<string, PlannedValue>();
+  for (const [key, { wine, year, said }] of foreign ? [] : worths) {
+    const [cents] = said;
+    if (said.size > 1) warn("value-differs", [wine.name, year].filter(Boolean).join(" "));
+    else if (cents) values.set(key, { wineKey: wine.key, year, cents });
+  }
+  const inWords = (cents: number) =>
+    [foreign ?? options.currency ?? oldCurrency, (cents / 100).toFixed(2)]
+      .filter(Boolean)
+      .join(" ");
+
+  // ---- Bottles in the cellar: one per unit of the old count ------------------------------------------------
+  const bottles: PlannedBottle[] = [];
+  let serial = 0;
+  for (const { f, facts, wine, quantity, worth } of entries) {
     const formatText = normalizeText(text(f.formaat));
     const formatMl = formatText === "" ? 750 : (FORMAT_ML[formatText] ?? 750);
     if (formatText !== "" && !(formatText in FORMAT_ML)) warn("format-unknown", text(f.formaat));
 
-    const priceRaw = num(f.aankoopPrijs);
-    let priceCents: number | null = null;
-    if (priceRaw !== null) {
-      if (priceRaw >= 0 && priceRaw <= 1_000_000) priceCents = Math.round(priceRaw * 100);
-      else warn("price-invalid", `${facts.name}: ${String(f.aankoopPrijs)}`);
-    }
+    const priceCents = amountOf(f.aankoopPrijs, 1_000_000, facts.name);
     const purchasedFrom = fitted(text(f.leverancier), MAX_SHOP, facts.name);
-    const notes = fitted(text(f.notitie), MAX_NOTE, facts.name);
+    const lines = [
+      grapesOf(f),
+      windowOf(f),
+      worth && !values.has(vintageOf(wine, facts.year)) ? line(words.worth, inWords(worth)) : "",
+    ];
+    const own = text(f.notitie);
+    const placed = noteOf(own, lines, MAX_NOTE, facts.name);
     const purchasedAt = isoDay(f.aankoopDatum);
     if (text(f.aankoopDatum) !== "" && purchasedAt === null)
       warn("date-invalid", `${facts.name}: ${text(f.aankoopDatum)}`);
@@ -774,16 +1019,19 @@ export function planWijnkelderImport(
         ? { row: Math.floor(place.row), col: Math.floor(place.col) }
         : null;
 
+    // Where it was, in words, for the bottles that get no spot of their own.
+    const kept = placeOf(place);
+
     for (let i = 0; i < quantity; i++) {
       let spot: { unitKey: string; row: number; col: number } | null = null;
-      if (unit) {
+      // Without an exact spot in the old app it gets none here either: its rack goes in the note, never a made-up spot.
+      if (unit && wanted) {
         const occupied = taken.get(unit.key)!;
         const free = (r: number, c: number) =>
           r <= unit.rows && c <= unit.cols && !occupied.some((o) => o.row === r && o.col === c);
-        if (i === 0 && wanted && free(wanted.row, wanted.col))
-          spot = { unitKey: unit.key, ...wanted };
+        if (i === 0 && free(wanted.row, wanted.col)) spot = { unitKey: unit.key, ...wanted };
         else {
-          if (i === 0 && wanted)
+          if (i === 0)
             warn("spot-taken", `${facts.name}: ${unit.label} ${wanted.row}/${wanted.col}`);
           const [next] = nextFreeSlots({ rows: unit.rows, cols: unit.cols }, occupied, 1);
           if (next) spot = { unitKey: unit.key, row: next.row, col: next.col };
@@ -797,9 +1045,10 @@ export function planWijnkelderImport(
         status: "in_cellar",
         formatMl,
         priceCents,
+        currency: priceCents === null ? null : foreign,
         purchasedAt,
         purchasedFrom,
-        notes,
+        notes: spot || !kept ? placed : noteOf(own, [...lines, kept], MAX_NOTE, facts.name),
         unitKey: spot?.unitKey ?? null,
         row: spot?.row ?? null,
         col: spot?.col ?? null,
@@ -830,6 +1079,14 @@ export function planWijnkelderImport(
     if (text(h.datum) !== "" && day === null)
       warn("date-invalid", `${wine.name}: ${text(h.datum)}`);
     const count = bottlesOf(h, 1);
+    const paid = num(snapshot.aankoopPrijs);
+    const priceCents =
+      paid !== null && paid >= 0 && paid <= 1_000_000
+        ? amountOf(snapshot.aankoopPrijs, 1_000_000, wine.name)
+        : null;
+    // the occasion is the person's own words, so it goes before our line
+    const occasion = line(words.occasion, text(h.gelegenheid));
+    const notes = noteOf(occasion, [grapesOf(snapshot)], MAX_NOTE, wine.name);
     const keys: string[] = [];
     for (let i = 0; i < count; i++) {
       const key = `b${++serial}`;
@@ -840,13 +1097,11 @@ export function planWijnkelderImport(
         year,
         status: "opened",
         formatMl: 750,
-        priceCents: (() => {
-          const p = num(snapshot.aankoopPrijs);
-          return p !== null && p >= 0 && p <= 1_000_000 ? Math.round(p * 100) : null;
-        })(),
+        priceCents,
+        currency: priceCents === null ? null : foreign,
         purchasedAt: null,
         purchasedFrom: null,
-        notes: null,
+        notes,
         unitKey: null,
         row: null,
         col: null,
@@ -862,7 +1117,39 @@ export function planWijnkelderImport(
   // ---- Tasting notes, and scores given straight on a bottle -------------------------------------------------
   const tastings: PlannedTasting[] = [];
   const linked = new Set<string>();
+  // Stars and words given while opening a bottle were kept twice: in the history and as a note. The history's are only
+  // needed when that note was thrown away later; the old app went on showing them. Each note of a bottle and day stands
+  // for one opening of it that day: the one that says the same, else the one with the same stars, else, whatever it
+  // says, one that is left: the old app could not change a note, so to correct it you threw it away and wrote another.
+  // Without a bottle's id or a day that can be read nothing says that two belong together.
+  const bottleAndDay = (r: Record<string, unknown>) => {
+    const [id, day] = [text(r.flesId), isoDay(r.datum)];
+    return id && day ? `${id}|${day}` : null;
+  };
+  const likeness: ((r: Record<string, unknown>) => string)[] = [
+    (r) => JSON.stringify([num(r.score), text(r.tekst)]),
+    (r) => String(num(r.score)),
+    () => "",
+  ];
+  const rated = backup.historie.filter(
+    (h) => text(h.type) === "gedronken" && (num(h.score) !== null || text(h.tekst) !== ""),
+  );
+  const notesOf = new Map<string, Record<string, unknown>[]>();
   for (const n of backup.notities) {
+    const key = bottleAndDay(n);
+    if (key) notesOf.set(key, [...(notesOf.get(key) ?? []), n]);
+  }
+  const covered = new Set<Record<string, unknown>>();
+  for (const like of likeness)
+    for (const h of rated) {
+      const notes = covered.has(h) ? [] : (notesOf.get(bottleAndDay(h) ?? "") ?? []);
+      const at = notes.findIndex((n) => like(n) === like(h));
+      if (at < 0) continue;
+      notes.splice(at, 1);
+      covered.add(h);
+    }
+  const onlyInHistory = rated.filter((h) => !covered.has(h));
+  for (const n of [...backup.notities, ...onlyInHistory]) {
     const snapshot = (
       n.momentopname && typeof n.momentopname === "object" ? n.momentopname : {}
     ) as Record<string, unknown>;
@@ -875,15 +1162,14 @@ export function planWijnkelderImport(
     }
     const wine = known?.wine ?? wineFor(facts!);
     const year = known ? known.year : facts!.year;
-    const score = toHalfStars(num(n.score), scale);
-    const note = [
-      text(n.tekst),
-      text(n.geur) && `Nose: ${text(n.geur)}`,
-      text(n.smaak) && `Palate: ${text(n.smaak)}`,
-    ]
+    const score = toScore(num(n.score), scale);
+    const own = [text(n.tekst), line(words.nose, text(n.geur)), line(words.palate, text(n.smaak))]
       .filter(Boolean)
       .join("\n");
-    if (score === null && note === "") {
+    const again =
+      typeof n.opnieuw === "boolean" ? line(words.again, n.opnieuw ? words.yes : words.no) : "";
+    const note = noteOf(own, [again], MAX_NOTE, wine.name);
+    if (score === null && note === null) {
       skip("note", "no-content", wine.name);
       continue;
     }
@@ -896,12 +1182,12 @@ export function planWijnkelderImport(
       year,
       bottleKey,
       score,
-      note: fitted(note, MAX_NOTE, wine.name),
+      note,
       tastedAt: `${day ?? "2000-01-01"}T12:00:00.000Z`,
     });
   }
   for (const f of backup.flessen) {
-    const score = toHalfStars(num(f.score), scale);
+    const score = toScore(num(f.score), scale);
     const known = typeof f.id === "string" ? idToWine.get(f.id) : undefined;
     if (score === null || !known) continue;
     tastings.push({
@@ -914,25 +1200,101 @@ export function planWijnkelderImport(
     });
   }
 
+  // Wines that are only wished for are no wines "in the cellar" of the report.
+  const winesHere = wines.size;
+
+  // ---- The wishlist: one wish per wine and vintage ----------------------------------------------------------
+  const wishes = new Map<string, PlannedWish & { own: string[]; lines: string[] }>();
+  for (const w of backup.wenslijst ?? []) {
+    const facts = factsOf(w, text(w.naam));
+    if (!facts) {
+      skip("wish", "no-name", text(w.producent) || "(no name)");
+      continue;
+    }
+    const wine = wineFor(facts);
+    const price = amountOf(w.prijs, MAX_PRICE_CENTS / 100, facts.name);
+    const own = text(w.notitie);
+    const lines = [
+      line(words.shop, text(w.winkel)),
+      price && foreign ? line(words.price, inWords(price)) : "",
+    ];
+    // The old app's guide price is what it should cost about; no price was typed as 0 there.
+    const maxPriceCents = foreign ? null : price || null;
+    const key = `${wine.key}|${facts.year ?? ""}`;
+    // Twice on the old list: one wish, with what both said.
+    const wish = wishes.get(key) ?? {
+      ...{ wineKey: wine.key, year: facts.year, note: null, maxPriceCents: null },
+      ...{ own: [], lines: [] },
+    };
+    wishes.set(key, wish);
+    wish.maxPriceCents ??= maxPriceCents;
+    if (own && !wish.own.includes(own)) wish.own.push(own);
+    wish.lines.push(...lines.filter((l) => l && !wish.lines.includes(l)));
+    wish.note = noteOf(wish.own.join("\n"), wish.lines, MAX_WISH_NOTE, facts.name);
+  }
+
   const inCellar = bottles.filter((b) => b.status === "in_cellar");
   return {
     units,
     wines: [...wines.values()],
     bottles,
     tastings,
+    wishes: [...wishes.values()].map(({ wineKey, year, note, maxPriceCents }) => ({
+      wineKey,
+      year,
+      note,
+      maxPriceCents,
+    })),
+    values: [...values.values()],
     report: {
       scoreScale: scale,
       counts: {
-        wines: wines.size,
+        wines: winesHere,
         bottlesInCellar: inCellar.length,
         bottlesOpened: bottles.length - inCellar.length,
         units: units.length,
         tastings: tastings.length,
         favorites: [...wines.values()].filter((w) => w.favorite).length,
         unplaced: inCellar.filter((b) => b.unitKey === null).length,
+        wishes: wishes.size,
+        values: values.size,
       },
       warnings: [...warnings.entries()].map(([code, v]) => ({ code, ...v })),
       skipped,
+    },
+  };
+}
+
+/**
+ * The same plan for a server that cannot keep wishes and own values with an import yet (before migration 0091): they stay
+ * behind, and the report says so.
+ */
+export function withoutExtras(plan: ImportPlan): ImportPlan {
+  const { wishes, values, report } = plan;
+  if (wishes.length + values.length === 0) return plan;
+  const here = new Set([...plan.bottles, ...plan.tastings].map((x) => x.wineKey));
+  const nameOf = (key: string) => plan.wines.find((w) => w.key === key)?.name ?? "";
+  return {
+    ...plan,
+    wines: plan.wines.filter((w) => w.favorite || here.has(w.key)),
+    wishes: [],
+    values: [],
+    report: {
+      ...report,
+      counts: { ...report.counts, wishes: 0, values: 0 },
+      skipped: [
+        ...report.skipped,
+        ...wishes.slice(0, 1).map((w) => ({
+          what: "wish" as const,
+          reason: "not-yet" as const,
+          example: nameOf(w.wineKey),
+        })),
+        ...values.slice(0, 1).map((v) => ({
+          what: "value" as const,
+          reason: "not-yet" as const,
+          example: nameOf(v.wineKey),
+        })),
+      ],
     },
   };
 }
