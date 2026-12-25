@@ -17,17 +17,24 @@ here was built with EAS, and no Expo project, account or credential belongs to i
 Routes are files in `src/app` (Expo Router). The root layout (`src/app/_layout.tsx`) loads the fonts, restores the
 session, reads `GET /api/v1/me` and chooses one of three guarded groups (`Stack.Protected`):
 
-| Guard                                   | Shows                                                                                                                                                                            |
-| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Signed out                              | `sign-in`                                                                                                                                                                        |
-| Signed in, no household yet             | `onboarding` (WP7: the 18+ confirmation, a name and a household; "Home and onboarding" below)                                                                                    |
-| Signed in, with a household             | The tabs, and above them `scan`, `scan-batch` and `consent` (modal), `add`, `wine/[vintageId]`, `history`, `wishlist`, `wishlist/add`, `ratings`, `taste-profile` and `insights` |
-| Session being restored, `me` being read | A cover, so no guarded screen flashes                                                                                                                                            |
+| Guard                                   | Shows                                                                                                                                                                                                              |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Signed out                              | `sign-in`                                                                                                                                                                                                          |
+| Signed in, no household yet             | `onboarding` (WP7: the 18+ confirmation, a name and a household; "Home and onboarding" below)                                                                                                                      |
+| Signed in, with a household             | The tabs, and above them `scan`, `scan-batch` and `consent` (modal), `add`, `wine/[vintageId]`, `history`, `wishlist`, `wishlist/add`, `ratings`, `taste-profile` and `insights`                                   |
+| Session being restored, `me` being read | The launch scene (`src/ui/boot.tsx`), over the page that is built underneath, so nobody waits for it; a guard that flips as it dissolves (session ended, no household yet) is a cut, never a slide showing through |
 
 Builds with the friends area ("Friends", below) also have `friends/**` above the tabs.
 
 The tabs (`src/app/(tabs)/_layout.tsx`): Home, Cellar, Scan, Places, Profile. Scan is not a screen of its own: tapping
-it opens the `scan` modal. The offline banner sits above the tab bar.
+it opens the `scan` modal. The offline line stands in the tab bar, under the tabs (`src/ui/tab-bar.tsx`). The
+tabs' pages run on under the bar's glass: a page made of `Screen` leaves the room at its end by itself, one with a
+list of its own asks `useTabBarSpace` (`src/ui/tab-bar-space.ts`) or stands in `AboveTabBar`. On dark,
+`usePageLight` (`src/ui/page-light.tsx`) is the web's light at the top of the page: `Screen` has it, another page adds
+it to the style that carries its colour.
+
+`Loading` draws what is coming in soft blocks (`src/ui/skeleton.tsx`): give it the `shape` of the page or part, or wrap
+the route in `LoadingAs`. `shape="working"` is a spinner with words, for something being done.
 
 Who builds what (`docs/mobile/NATIVE-APP-PLAN.md` §3), each in its own files, so packages can run in parallel without
 touching one another's:
@@ -70,27 +77,27 @@ The interfaces a package plugs into:
   for headers. `useReducedMotion()` and `useDurations()` (`src/ui/motion.ts`) give no animation when the phone asks
   for reduced motion. One set of form and state parts serves every area; an area words them, it does not draw its own:
 
-  | Part                                              | File                 | What it keeps                                                                                                                    |
-  | ------------------------------------------------- | -------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-  | `Field`                                           | `ui/field.tsx`       | The label above (never a placeholder alone), hint under it until an error takes its place; hint and error are its VoiceOver hint |
-  | `Choice`, `ChoiceGroup`, `Segmented`, `TickBox`   | `ui/choice.tsx`      | Radios and a checkbox with their state, a check or a fill besides colour; `ChoiceGroup columns={2}` for short options            |
-  | `Chip`, `ChipGroup`                               | `ui/chip.tsx`        | A toggle, a radio or a removable filter, at least 44 points                                                                      |
-  | `Stepper`                                         | `ui/stepper.tsx`     | One adjustable value for VoiceOver, 44-point buttons                                                                             |
-  | `Section`                                         | `ui/section.tsx`     | One title step (the serif `title`), a heading for the rotor; `plain`, `card` or iOS's `group`                                    |
-  | `LoadFailed`, `StaleNote`, `Notice`, `useOffline` | `ui/states.tsx`      | "You're offline" when the server was not reached, else the area's title and message; silent for a session that ended             |
-  | `EmptyState`                                      | `ui/empty-state.tsx` | The web's invitation: three bottles that rise (still under Reduce Motion), a title, a line, one next step                        |
-  | `Sheet`                                           | `ui/sheet.tsx`       | iOS's page sheet with a close button and one pinned main button; moves up for the keyboard                                       |
-  | `BottleGlyph`, `BottleTile`, `tintOf`             | `ui/bottle.tsx`      | The web's bottle drawn with views (no SVG): the wine's glass, a brass capsule, the web's label paper, on the kind's tile         |
+| Part                                              | File                 | What it keeps                                                                                                                    |
+| ------------------------------------------------- | -------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `Field`                                           | `ui/field.tsx`       | The label above (never a placeholder alone), hint under it until an error takes its place; hint and error are its VoiceOver hint |
+| `Choice`, `ChoiceGroup`, `Segmented`, `TickBox`   | `ui/choice.tsx`      | Radios and a checkbox with their state, a check or a fill besides colour; `ChoiceGroup columns={2}` for short options            |
+| `Chip`, `ChipGroup`                               | `ui/chip.tsx`        | A toggle, a radio or a removable filter, at least 44 points                                                                      |
+| `Stepper`                                         | `ui/stepper.tsx`     | One adjustable value for VoiceOver, 44-point buttons                                                                             |
+| `Section`                                         | `ui/section.tsx`     | One title step (the serif `title`), a heading for the rotor; `plain`, `card` or iOS's `group`                                    |
+| `LoadFailed`, `StaleNote`, `Notice`, `useOffline` | `ui/states.tsx`      | "You're offline" when the server was not reached, else the area's title and message; silent for a session that ended             |
+| `EmptyState`                                      | `ui/empty-state.tsx` | The web's invitation: three bottles that rise (still under Reduce Motion), a title, a line, one next step                        |
+| `Sheet`                                           | `ui/sheet.tsx`       | iOS's page sheet with a close button and one pinned main button; moves up for the keyboard                                       |
+| `BottleGlyph`, `BottleTile`, `tintOf`             | `ui/bottle.tsx`      | The web's bottle drawn with views (no SVG): the wine's glass, a brass capsule, the web's label paper, on the kind's tile         |
 
-  `accessibilityLiveRegion` is Android-only in React Native, so every error and notice these parts show is announced to
-  VoiceOver through `useAnnounce` (`ui/announce.ts`). `Text` does the same for its words when it is given
-  `accessibilityLiveRegion`, and `Announce` (`ui/announce-view.tsx`) sits beside a view that should be heard.
+`accessibilityLiveRegion` is Android-only in React Native, so every error and notice these parts show is announced to
+VoiceOver through `useAnnounce` (`ui/announce.ts`). `Text` does the same for its words when it is given
+`accessibilityLiveRegion`, and `Announce` (`ui/announce-view.tsx`) sits beside a view that should be heard.
 
-  The screens follow from those parts: every empty list is an `EmptyState` with one next step (Home, Cellar, a search
-  with no match, History, Places); a wine without a photo shows CELLR's bottle in its colour on its kind's tile, with the
-  year on the label on its page; every failed read is a `LoadFailed` and every refresh over old data a `StaleNote`;
-  section titles are one step (`Section`); and a step that cannot be undone asks through iOS's alert, or by typing a
-  name for a household or the account.
+The screens follow from those parts: every empty list is an `EmptyState` with one next step (Home, Cellar, a search
+with no match, History, Places); a wine without a photo shows CELLR's bottle in its colour on its kind's tile, with the
+year on the label on its page; every failed read is a `LoadFailed` and every refresh over old data a `StaleNote`;
+section titles are one step (`Section`); and a step that cannot be undone asks through iOS's alert, or by typing a
+name for a household or the account.
 
 - **Errors.** The root `ErrorBoundary` shows the web's error page copy with "try again".
 
@@ -113,7 +120,7 @@ are built, each described below, in English and Dutch. The other areas show what
 | Purchase, gift, occasion    | What was paid, when and where, for every bottle of the wine in the cellar (`PATCH /cellar/:id/purchase`), and per bottle bought or a gift and what it is kept for (`GET /cellar/:id/extras`, `PUT /bottles/:id/extras`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | `src/features/cellar/{purchase-sheet,extras-sheet}.tsx`, `src/api/extras.ts`                                                                   |
 | One bottle's vintage        | Its year, or non-vintage, corrected; the others keep theirs (`PATCH /bottles/:id`, `setYear`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | `src/features/cellar/vintage-sheet.tsx`                                                                                                        |
 | The wine's own label photos | Front and back: shown, added, replaced and taken off. Two steps, as the web: the photo is kept for the household (`POST /images`), then put on the wine (`PUT /cellar/:id/photo`); off again is `DELETE`. No label is read and no AI is asked.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | `src/features/cellar/{photo.ts,label-photos.tsx}`, `src/features/photo/`, `src/api/photos.ts`                                                  |
-| Profile photo               | Taken with the camera or chosen from the library, cut to a square and sent as one small JPEG (`PUT /me/avatar`); replaced the same way, taken off with `DELETE`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | `src/features/account/{avatar-photo.ts,avatar-editor.tsx}`, `src/features/photo/`, `src/device/camera.ts`                                      |
+| Profile photo               | Taken with the camera or chosen from the library, placed in its circle by hand, cut to that square and sent as one small JPEG (`PUT /me/avatar`); replaced the same way, taken off with `DELETE`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | `src/features/account/{avatar-photo.ts,avatar-editor.tsx}`, `src/features/photo/`, `src/device/camera.ts`                                      |
 | Merge, sources, ratings     | A wine the household made itself, merged into another of its wines (`GET /wines`, `POST /wines/:id/merge`); where the page's facts come from (`GET /wines/:id/sources`) and the ratings in numbers (`GET /wines/:id/ratings`), each only while the server shows it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | `src/features/cellar/{merge.ts,merge-sheet,sources-section,ratings-section}.tsx`                                                               |
 | Download my data            | `GET /export`, the web's file by the web's name, through the iOS share sheet; the file is deleted when the sheet closes, and at the next wipe or launch when that failed.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | `src/features/account/export.ts`, `src/device/export-file.ts`                                                                                  |
 | History                     | `GET /api/v1/cellar/history`, by month; every bottle on it, opened, given away or removed, can be put back (`restore`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | `src/features/cellar/history-screen.tsx`                                                                                                       |
@@ -280,7 +287,8 @@ messages); what only the app says is in `mobile/places.*.json`.
   web: "Remove it from the cellar instead", then why. The server keeps two reasons: `removed` (a mistake, a broken bottle) and
   `gifted`. Neither is an opened bottle, so it does not count as drunk and Home does not ask how it was. The server's refusal
   does not say why a bottle is gone, so after a lost answer History is read before anything is sent again, and nothing is
-  sent when it cannot be read. Undo is the server's own `restore`. A result or an unsettled try is the page's, so the sheet opens on it
+  sent when it cannot be read. Undo is the server's own `restore`. Out as asked, the sheet goes and the pill at the page's foot says it, with
+  Undo, as after an opened bottle (there with its cork). A result with more to read or an unsettled try is the page's, so the sheet opens on it
   again after it was closed; so is a merge whose answer was lost (`useMerging`). When it was the last bottle and none was opened, the
   page has nothing left to show, so closing the sheet goes back to the cellar.
 - **One bottle's vintage** (`vintage-sheet.tsx`, `PATCH /bottles/:id` with `setYear`) is a sheet of its own too: that
@@ -426,6 +434,12 @@ TypeScript next to them and in `src/scan/`. The words are the web's (`scan`, `ad
 - **Add by hand saves once** (`features/add/manual.ts`): one key per add, sent with every attempt; a new wine is
   created once and its id kept; nothing retried behind the person's back. A spot taken meanwhile (409) is certain:
   the places are reloaded and the person picks another. Leaving while a save may have gone through asks first.
+- **A new place halfway** (`features/places/new-place-sheet.tsx`): **New place** under "Where does it go?" opens the
+  Places tab's own form in a sheet over the add, so the wine, the details and the add's key stay. The picker then turns
+  to the new place; a spot chosen before is let go. The form and its rule against making a place twice
+  (`features/places/new-place.ts`) are shared with the screen under Places.
+- **"Which of your wines is it?"** (`features/add/own-wine-search.tsx`, the web's `searchMine`): the search for when a
+  scan's suggestions are wrong, the household's own wines first. Ready for the scan's review, which does not show it yet.
 - **Add more** on a wine's page (also when none are left) opens the same screen with `vintage`, the wine and its vintage
   filled in from the page that was just read (`features/add/start.ts`), never the count, price or date of the bottles
   already there. **Done** goes back to the wine's page. When the phone no longer holds that wine (the household changed
@@ -631,12 +645,15 @@ The Profile tab (`src/app/(tabs)/profile/`: thin route files; the screens and th
   person in its headers, as every picture, and kept in no cache (`avatar.tsx`); the token goes only to an avatar's own path on the app's server
   (`avatar-source.ts`).
 - **A new profile photo** (`avatar-photo.ts`, on the flow a label photo uses too, `features/photo/photo-save.ts`).
-  iOS's own "move and scale" step frames it, in the camera and in the library, and what comes back is cut to its
-  middle square in any case: one JPEG of at most 512 pixels, drawn anew, so without the location or any other metadata
-  of the original (`device/camera.ts`, `takeSquare`). The library needs no permission; the camera's text
+  The person places it in its circle on Profile itself, the web's framing step (`photo-placer.tsx`; the arithmetic in
+  `placing.ts`): a finger moves it, two fingers or the − and + buttons zoom it, up to three times, and VoiceOver has
+  actions for all of it. What is in the circle's square is kept: one JPEG of at most 512 pixels, drawn anew, so without
+  the location or any other metadata of the original (`device/camera.ts`, `takeSquare`), which is deleted before the
+  placing starts. The step lies in the page and not in a sheet: iOS drops one that opens while the photo picker is
+  still closing. The library needs no permission; the camera's text
   (`app.config.ts`) says that it is also used for this. The file is in the scanner's registry: deleted once saved,
   dropped or left, and by the wipe. It is sent for the person it was taken by or not at all. It goes to CELLR's server
-  only and is not an AI feature, so no AI consent is asked. The web's own framing step is not copied.
+  only and is not an AI feature, so no AI consent is asked.
 - **Download my data** (`export.ts`): the active household's data, as the web's button gives it, written to a folder of
   the app's own cache, shared with React Native's `Share` (no package more), and deleted when the share sheet closes.
   The file is registered before it is written, so a sign-out in between deletes it too; the folder is swept with the
@@ -900,8 +917,14 @@ the Sommelier is not in v1. The routes are `src/app/consent.tsx`; the screens an
   fake Auth to prove one `/token` call per renewal. The contract's rules are kept: renew before a call inside the
   last minute, once more on a 401, single-flight, Keychain first.
 - **Sign-out** goes through the API route, as the revision of the contract asks, and handles its 401.
+- **The PIN's keys** (`features/security/pin-pad.tsx`), at sign-in and under Security: round, raised, giving under the
+  finger. A wrong PIN shakes the dots and is felt; under Reduce Motion they only turn red (`pinRefused` says which
+  answers are a wrong PIN; a lost connection is not).
 - **PIN** (WP1): sign-in through the native branch of `POST /api/v1/auth/pin` (contract §3.1.1, S4), and the PIN set,
-  changed or switched off with `GET`/`PUT`/`DELETE /api/v1/me/pin` and the bearer token.
+  changed or switched off with `GET`/`PUT`/`DELETE /api/v1/me/pin` and the bearer token. Someone without a PIN is
+  offered one the first time they reach the tabs (`features/security/pin-offer.ts`): once per install, whoever signs in,
+  remembered as an empty file that says nothing of whom. **Not now**, the cross and a swipe skip it for good. Over an
+  open sheet or the keyboard it waits for the next launch; for someone who has a PIN the file is written at once.
 - **"Not on the list yet"** is as the contract says (§3.1 step 3, S5): it is shown for exactly the answer Supabase
   Auth gives when the sign-up allow-list refuses a new address (`500`, `unexpected_failure`,
   `Database error saving new user`), with the web's own wording from `@cellr/domain`. Any other failure to send a code
@@ -1323,9 +1346,9 @@ with at least three wines, one with two bottles in a place, and one wine from th
 2. **A wine.** Tap the wine with two bottles: its picture (or its colour), producer, name, vintage and place, the
    drinking window when the web shows one, the bottles by place and spot, the prices and worth when the web shows
    them, and the same facts as on the web for that wine.
-3. **Open a bottle.** Tap **Open a bottle**, choose one, confirm: the page says it was opened, with **Undo**; the
+3. **Open a bottle.** Tap **Open a bottle**, choose one, confirm: a pill at the foot says it, its cork lifting off, with **Undo** for eight seconds (they stand still while a sheet is open over it, and a later message waits behind it); the
    count went down by one; back in **Cellar** the list shows one bottle fewer; **History** (top right of Cellar) shows
-   it under this month. Tap **Undo** on the wine's page: the bottle is back in its spot.
+   it under this month. Do it again and tap **Undo** on the pill: the bottle is back in its spot.
 4. **A lost answer.** In the development build, switch on **Drop the next write's answer** (Scan tab), come back
    and open a bottle: the sheet says the answer did not come and that trying again is safe. Tap **Try again**: "It had gone
    through", and only one bottle is opened.
@@ -1426,6 +1449,16 @@ code under Profile. Do it once in English and once in Dutch, once in light and o
    last one can be seen whole. Tap the bottle itself: its page opens. Then with Reduce Motion on: nothing slides, falls
    or leans. With VoiceOver on, **Something else** says the new wine's name, and the bottle is not a stop of its own.
 
+### Device test: the offer to set a PIN
+
+Not run yet. Needs a fresh install (delete the app first) and an account without a PIN.
+
+1. Sign in with the code: over Home a sheet asks "Sign in faster next time?". **Set a PIN** opens Profile › Sign-in and
+   security, with Profile to go back to; set one, after the e-mailed code.
+2. Delete the app, install it again, sign in to an account without a PIN, and swipe the sheet away. Close and open the
+   app, sign out and in again: it does not come back.
+3. A new person sees it after onboarding, not during it. Someone who has a PIN never sees it.
+
 ### Device test: Adding a bottle (WP5)
 
 Not run yet. The set-up of the device test above (Expo Go, a development build, a non-production environment, accounts
@@ -1460,6 +1493,9 @@ dark mode.
    place, with **Add another**, which starts again with an empty search.
 10. **A new wine by hand.** Search for a name you do not have: **Add "…" as a new wine**, fill it in, add one bottle,
     **Not placed yet**. It is in the cellar, without a place.
+    Then once more with a price and 2 bottles, and under "Where does it go?" **New place**: make one. The picker shows
+    it; go **Back**: the price and the count are still there. Do it with airplane mode on too: the sheet says the place
+    may have been made; closed and opened again it still has the name, and trying again makes one place, not two.
 11. **Spot taken meanwhile.** Add by hand up to "Where does it go?", pick a spot; on the web, put a bottle on that spot;
     on the phone tap **Add**: "That spot was just taken. Pick another." and the places are reloaded.
 12. **Offline.** With airplane mode on, search: "CELLR can't be reached right now. What you typed is kept."; try to
@@ -1517,7 +1553,7 @@ once in Dutch, once in light and once in dark mode, and once at the largest text
 11. **Feedback.** **Share feedback**: pick a category, write at least 10 characters, tick the device line, send:
     "Thank you!". In the admin inbox on the web it shows with "iPhone · iOS app".
 12. **Photo and data.** On Profile, **Take or choose a photo**, then the camera: iOS asks with the text that names the
-    profile photo; move and scale it; it shows on Profile, in the household's members and on the web, for C too.
+    profile photo; move and zoom it in the circle, past its edge too (it comes back), then save; it shows on Profile, in the household's members and on the web, for C too.
     Replace it from the library: no permission is asked. In airplane mode the photo stays with "Try again". **Remove
     photo** takes it off, also on the web. **Download my data**: the share sheet opens with
     `cellr-<date>.json`; save it to Files and open it: the household's bottles are in it.

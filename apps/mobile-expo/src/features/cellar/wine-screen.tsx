@@ -36,7 +36,7 @@ import { useReducedMotion } from "../../ui/motion";
 import { Press } from "../../ui/press";
 import { RollingNumber } from "../../ui/rolling-number";
 import { SavedBanner } from "../../ui/banner";
-import { bannerOf, noted, noteOf, saved as success, type Said } from "../../ui/said";
+import { left, NOTHING_SAID, noted, saved as success, say, type Said } from "../../ui/said";
 import { FLOATING_BAR, FloatingBar, RoundButton } from "../../ui/floating";
 import { Eyebrow, Text } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
@@ -46,7 +46,7 @@ import { CompleteSection } from "./complete-section";
 import { mineFor, spotOf, wineFacts, type WineFacts } from "./detail";
 import { EditSheet } from "./edit-sheet";
 import { ExtrasSheet } from "./extras-sheet";
-import { useAccessToken, useCellarContext, useWrite, type CellarContext } from "./hooks";
+import { useAccessToken, useCellarContext, useUndos, useWrite, type CellarContext } from "./hooks";
 import { LabelsSection } from "./label-photos";
 import { MergeSheet, useMerging } from "./merge-sheet";
 import { OpenSheet, type Opened } from "./open-sheet";
@@ -55,6 +55,7 @@ import { Facts, PhasePill, Stars, useErrorText } from "./parts";
 import { tintOf } from "../../ui/bottle";
 import { Section } from "../../ui/section";
 import { useOpenOnce } from "../../ui/open-once";
+import { createOpenOnce } from "../../ui/open-once-model";
 import { useScreenReader } from "../../ui/screen-reader";
 import { LoadFailed, Notice, StaleNote } from "../../ui/states";
 import { DrinkChart } from "./drink-chart";
@@ -71,6 +72,7 @@ import { SourcesSection } from "./sources-section";
 import { heldTakeOut } from "./take-out";
 import { useTakeOut, useTakenText, type TakenOut } from "./take-out-sheet";
 import { TastingSheet } from "./tasting-sheet";
+import { undoing, undoOf } from "./undo";
 import { VintageSheet } from "./vintage-sheet";
 import { ValueSheet, WorthSection } from "./worth-section";
 import { DrinkSheet } from "./drink-sheet";
@@ -224,6 +226,14 @@ function Wine({
   );
 }
 
+/** A bottle that was taken out, as its Undo holds it: the same as one that was opened. */
+const leftAs = (bottleId: string, previous: Opened["previous"]): Opened => ({
+  bottleId,
+  previous,
+  remaining: 0,
+  repeated: false,
+});
+
 function Loaded({
   context,
   detail,
@@ -315,13 +325,15 @@ function Loaded({
   const [sheet, setSheet] = useState<SheetName>(null);
   const [rating, setRating] = useState<BottleView | null>(null);
   // A real save is the banner at the foot; "nothing has changed" and the like stay a Notice in the page (said.ts).
-  const [said, setSaid] = useState<Said | null>(() =>
+  const [saying, setSaying] = useState(() =>
     merged !== null
-      ? success(tMerge("done", { count: merged }))
+      ? say(NOTHING_SAID, success(tMerge("done", { count: merged })))
       : corrected
-        ? success(tEdit("saved"))
-        : null,
+        ? say(NOTHING_SAID, success(tEdit("saved")))
+        : NOTHING_SAID,
   );
+  const setSaid = (said: Said) => setSaying((now) => say(now, said));
+  const pill = saying.pills[0] ?? null;
   const navigation = useNavigation();
   const mounted = useRef(true);
   useEffect(() => {
@@ -351,23 +363,34 @@ function Loaded({
     setAbout(null);
     setSaid({ text: message, kind });
   };
-  const [opened, setOpened] = useState<Opened | null>(null);
-  const undo = useWrite<BottleActionResult>();
+  const { all: undoStates, undos } = useUndos<Opened, BottleActionResult>();
   const openWrite = useWrite<BottleActionResult | true>();
   const takeOut = useTakeOut();
   const takenText = useTakenText();
   const merging = useMerging(context, detail);
+  /** The Undo of the bottle the open sheet has just taken out, for that sheet. */
+  const outDone = takeOut.done;
+  const sheetUndo = {
+    state: undoOf(undoStates, outDone?.bottleId),
+    run: (send: () => Promise<BottleActionResult>) =>
+      outDone?.taken.status === "out"
+        ? undos.run(leftAs(outDone.bottleId, outDone.taken.previous), send)
+        : Promise.resolve(undoOf(undoStates, undefined)),
+  };
+  /** Another bottle is on its way back: until that has its answer, none leaves. */
+  const puttingBack = undoing(undoStates, outDone?.bottleId);
   /** Taking the last one out can still be open, or have its Undo: the sheet stays within reach without a bottle left. */
   const takeOutHeld =
     heldTakeOut({
       done: takeOut.done,
-      undo: undo.state,
+      undo: sheetUndo.state,
       write: takeOut.write.state,
       bottles: detail.bottles,
     }) !== null;
   const showOpen = () => {
+    if (puttingBack) return;
     openWrite.reset();
-    takeOut.start(detail.bottles, undo.state);
+    takeOut.start(detail.bottles, sheetUndo.state);
     setSheet("open");
   };
 
@@ -382,11 +405,29 @@ function Loaded({
     if (outcome.status === "done") setSaid(success(next ? tFavorite("add") : tFavorite("removed")));
   };
 
+  /**
+   * Puts this very bottle back, from the pill or from its Notice. Going well is the pill's to say; a failure is
+   * something to read and to try again, so it becomes a Notice in the page, whose button goes on with this bottle.
+   */
+  const putBack = async (of: Opened) => {
+    const { status } = await undos.run(of, () => writes.restore(of.bottleId, of.previous));
+    if (status === "done") {
+      undos.over(of.bottleId);
+      setSaid(success(tOpen("restored")));
+    } else if (status === "failed") undos.show(of.bottleId);
+  };
+  const undoOnPill = (of: Opened) => ({ label: tOpen("undo"), onPress: () => void putBack(of) });
   const onOpened = (result: Opened) => {
     setSheet(null);
-    undo.reset();
-    // The notice it shows is announced (ui/states.tsx), with "already opened" when it was.
-    setOpened(result);
+    // "It was opened already" is more to read than a pill holds: the page's Notice, with its Undo.
+    undos.start(result, result.repeated);
+    if (!result.repeated)
+      setSaid(
+        success(tOpen("done", { count: result.remaining }), {
+          flourish: "uncork",
+          action: undoOnPill(result),
+        }),
+      );
   };
   /** Nothing is left of this vintage: its page has nothing more to show, and History has the bottle. */
   const leaveEmpty = () => {
@@ -398,8 +439,21 @@ function Loaded({
     showing.current = sheet;
   }, [sheet]);
   const onTaken = (done: TakenOut) => {
-    setOpened(null);
-    undo.reset();
+    const { taken, bottleId, empties } = done;
+    if (taken.status === "out") undos.start(leftAs(bottleId, taken.previous));
+    const over = showing.current;
+    // Out as asked, and this page stays: the sheet goes and the pill says it, with Undo, as on the web.
+    if (
+      taken.status === "out" &&
+      !taken.repeated &&
+      !empties &&
+      (over === "open" || over === null)
+    ) {
+      setSheet(null);
+      const out = leftAs(bottleId, taken.previous);
+      setSaid(success(takenText(taken), { action: undoOnPill(out) }));
+      return;
+    }
     // The sheet shows it, with Undo; closed meanwhile, it does when it is opened again, and the page says it now.
     takeOut.setDone(done);
     if (showing.current === "open") return;
@@ -411,26 +465,21 @@ function Loaded({
   };
   /** More bottles of this wine and vintage: add by hand, with both filled in (features/add/start.ts). */
   const openOnce = useOpenOnce();
+  const [sharing] = useState(createOpenOnce);
   /** Move starts with a bottle that has no spot yet, as the web's move sheet does with its first. */
   const toMove = detail.bottles.find((b) => b.locationId === null) ?? detail.bottles[0];
   const addMore = () =>
     openOnce(() => router.push({ pathname: "/add", params: { vintage: detail.vintageId } }));
   const closeOpen = () => {
-    const empty = takeOut.done?.empties === true && undo.state.status !== "done";
+    const { state } = sheetUndo;
+    const empty = takeOut.done?.empties === true && state.status !== "done";
     // An Undo that may have gone through: show what the server holds. Once seen and settled, the result is over.
-    if (takeOut.done && unsettled(undo.state)) {
-      if (undo.state.status === "failed") void writes.refresh().catch(() => undefined);
+    if (takeOut.done && unsettled(state)) {
+      if (state.status === "failed") void writes.refresh().catch(() => undefined);
     } else takeOut.setDone(null);
     if (empty) leaveEmpty();
     else setSheet(null);
   };
-  const runUndo = async () => {
-    if (!opened) return;
-    const { bottleId, previous } = opened;
-    // "Back in your cellar" is the notice's, announced when it shows.
-    await undo.run(() => writes.restore(bottleId, previous));
-  };
-
   const tastingFor = rating ? mineFor(detail, rating.id) : null;
   const cells: {
     key: string;
@@ -669,35 +718,32 @@ function Loaded({
           </View>
         ) : null}
 
-        {opened ? (
-          <Notice
-            action={
-              undo.state.status === "done"
-                ? undefined
-                : {
-                    label: undo.state.status === "failed" ? tCommon("retry") : tOpen("undo"),
-                    onPress: () => void runUndo(),
-                    busy: undo.state.status === "pending",
-                  }
-            }
-            message={
-              undo.state.status === "done"
-                ? tOpen("restored")
-                : undo.state.status === "failed"
-                  ? errorMessage(undo.state.error)
-                  : tOpen("done", { count: opened.remaining })
-            }
-            note={
-              undo.state.status === "failed" && undo.state.uncertain
-                ? tCellar("open.undoUncertain")
-                : opened.repeated && undo.state.status === "idle"
-                  ? tCellar("open.already")
-                  : null
-            }
-            tone={undo.state.status === "failed" ? "danger" : "ok"}
-          />
-        ) : null}
-        <Notice message={noteOf(said)} tone="info" />
+        {undoStates
+          .filter(({ inPage }) => inPage)
+          .map(({ of, state }) => (
+            <Notice
+              action={{
+                label: state.status === "failed" ? tCommon("retry") : tOpen("undo"),
+                onPress: () => void putBack(of),
+                busy: state.status === "pending",
+              }}
+              key={of.bottleId}
+              message={
+                state.status === "failed"
+                  ? errorMessage(state.error)
+                  : tOpen("done", { count: of.remaining })
+              }
+              note={
+                state.status === "failed" && state.uncertain
+                  ? tCellar("open.undoUncertain")
+                  : of.repeated && state.status === "idle"
+                    ? tCellar("open.already")
+                    : null
+              }
+              tone={state.status === "failed" ? "danger" : "ok"}
+            />
+          ))}
+        <Notice message={saying.note?.text ?? null} tone="info" />
 
         {/* Open, move, rate and edit are in the bar pinned to the foot of the screen (wine-bar.tsx). */}
         <View style={styles.actions}>
@@ -708,7 +754,12 @@ function Loaded({
               </Text>
               <Text tone="ink2">{t("noneLeftBody")}</Text>
               {takeOutHeld ? (
-                <Button kind="secondary" label={tCellar("out.title")} onPress={showOpen} />
+                <Button
+                  disabled={puttingBack}
+                  kind="secondary"
+                  label={tCellar("out.title")}
+                  onPress={showOpen}
+                />
               ) : null}
             </View>
           )}
@@ -985,7 +1036,15 @@ function Loaded({
         <RoundButton
           icon="square.and.arrow.up"
           label={tCellar("share", { wine: name })}
-          onPress={() => void Share.share({ message: `${name} ${vintage}` }).catch(() => undefined)}
+          onPress={() =>
+            // one share sheet at a time; it opens over the page without leaving it, so it frees the button when it closes
+            sharing.open(
+              () =>
+                void Share.share({ message: `${name} ${vintage}` })
+                  .catch(() => undefined)
+                  .finally(sharing.back),
+            )
+          }
         />
         <RoundButton
           icon={shownFavorite ? "heart.fill" : "heart"}
@@ -996,10 +1055,10 @@ function Loaded({
           state={{ checked: shownFavorite, busy: favorite.state.status === "pending" }}
         />
       </FloatingBar>
-      <WineBar label={t("actions")} onHeight={setBarHeight}>
+      <WineBar onHeight={setBarHeight}>
         <BarMain>
           {facts.count > 0 ? (
-            <Button icon="wineglass" label={t("open")} onPress={showOpen} />
+            <Button disabled={puttingBack} icon="wineglass" label={t("open")} onPress={showOpen} />
           ) : (
             <Button icon="plus" label={t("addMore")} onPress={addMore} />
           )}
@@ -1026,7 +1085,12 @@ function Loaded({
           <BarButton icon="pencil" label={t("edit")} onPress={() => setSheet("edit")} />
         )}
       </WineBar>
-      <SavedBanner clear={barHeight} onGone={() => setSaid(null)} said={bannerOf(said)} />
+      <SavedBanner
+        queue={saying.pills}
+        clear={barHeight}
+        onGone={() => pill && setSaying((now) => left(now, pill))}
+        said={pill}
+      />
 
       {glance === "drink" ? (
         <DrinkSheet
@@ -1058,7 +1122,7 @@ function Loaded({
           onOpened={onOpened}
           onTaken={onTaken}
           out={takeOut}
-          undo={undo}
+          undo={sheetUndo}
           write={openWrite}
           writes={writes}
         />

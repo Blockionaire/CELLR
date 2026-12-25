@@ -1,12 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  STAGE_LINGER,
-  STAGE_SHRUNK,
-  stageScroll,
-  TITLE_RISE,
-  titleRise,
-  type Range,
-} from "./wine-scroll";
+import { STAGE_SHRUNK, stageScroll, TITLE_RISE, titleRise, type Range } from "./wine-scroll";
 
 /** What an Animated interpolation gives for `y`, clamped, as React Native computes it. */
 function at(range: Range, y: number): number {
@@ -27,25 +20,26 @@ describe("the stage as the page scrolls", () => {
   it("is itself at rest, and when pulled down (a refresh) it neither grows nor moves", () => {
     for (const y of [0, -80]) {
       expect(at(stage.scale, y)).toBe(1);
-      expect(at(stage.lift, y)).toBe(0);
       expect(at(stage.shows, y)).toBe(1);
     }
   });
 
-  it("shrinks, lingers and fades as it goes under the top, and is gone by its own height", () => {
+  it("shrinks and fades as it goes up with the page, and is gone before its floor reaches the top", () => {
     expect(at(stage.scale, 168)).toBeCloseTo((1 + STAGE_SHRUNK) / 2, 6);
     expect(at(stage.scale, 336)).toBe(STAGE_SHRUNK);
-    expect(at(stage.lift, 336)).toBeCloseTo(336 * STAGE_LINGER, 6);
-    // it shows fully through its first half, then fades
-    expect(at(stage.shows, 168)).toBe(1);
-    expect(at(stage.shows, 252)).toBeCloseTo(0.5, 6);
-    expect(at(stage.shows, 336)).toBe(0);
+    // it shows fully while most of it is on the page, then fades
+    expect(at(stage.shows, 134)).toBe(1);
+    expect(at(stage.shows, 336 * 0.6)).toBeCloseTo(0.5, 6);
+    expect(at(stage.shows, 336 * 0.8)).toBe(0);
+  });
+
+  it("goes up with the page, never held back behind the report row and the name under it", () => {
+    expect(Object.keys(stage).sort()).toEqual(["scale", "shows"]);
   });
 
   it("never goes past its ends, however far the page scrolls", () => {
     expect(at(stage.scale, 5000)).toBe(STAGE_SHRUNK);
     expect(at(stage.shows, 5000)).toBe(0);
-    expect(at(stage.lift, 5000)).toBeCloseTo(336 * STAGE_LINGER, 6);
   });
 
   it("only ever shrinks and fades as the page goes up", () => {

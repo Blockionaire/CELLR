@@ -4,7 +4,14 @@ import { ImageManipulator } from "expo-image-manipulator";
 import { PermissionDeniedError } from "../scan/flow";
 import { createPhotoFileRegistry } from "../scan/photo-files";
 import { fakeFiles } from "../test/fakes";
-import { COPY_SECONDS, createCamera } from "./camera";
+import { createPlacer } from "../features/account/placing";
+import {
+  COPY_SECONDS,
+  createCamera,
+  type AskSquare,
+  type DeviceCamera,
+  type PlaceSquare,
+} from "./camera";
 
 vi.mock("expo-image-picker", () => ({
   requestCameraPermissionsAsync: vi.fn(async () => ({ granted: true })),
@@ -179,15 +186,30 @@ describe("the camera", () => {
 });
 
 describe("a profile photo", () => {
-  it("is cropped by the system, then to its middle, and made one small square JPEG", async () => {
+  const PLACED = "file:///cache/ImageManipulator/2048-jpeg-0.9.jpg";
+  const all: PlaceSquare = async ({ width, height }) => ({
+    x: 0,
+    y: 0,
+    size: Math.min(width, height),
+  });
+  /** A page that stays. */
+  const ask = (place: PlaceSquare): AskSquare => ({ place, left: () => false });
+
+  it("is placed by the person on a copy, with the original already gone, and made one small square JPEG", async () => {
     const disk = fakeFiles([ASSET.uri]);
     const registry = createPhotoFileRegistry(disk.fs);
-    const photo = await createCamera(registry).takeSquare("camera");
+    const place = vi.fn<PlaceSquare>(async () => {
+      expect([...disk.files].includes(ASSET.uri)).toBe(false);
+      expect(registry.pending()).toEqual([PLACED]);
+      return { x: 100, y: 20, size: 900 };
+    });
+    const photo = await createCamera(registry).takeSquare("camera", ask(place));
 
     expect(ImagePicker.launchCameraAsync).toHaveBeenLastCalledWith(
-      expect.objectContaining({ allowsEditing: true, exif: false, base64: false }),
+      expect.objectContaining({ allowsEditing: false, exif: false, base64: false }),
     );
-    expect(crops).toEqual([{ originX: 504, originY: 0, width: 3024, height: 3024 }]);
+    expect(place).toHaveBeenCalledWith({ uri: PLACED, width: 2048, height: 1536 });
+    expect(crops).toEqual([{ originX: 100, originY: 20, width: 900, height: 900 }]);
     expect(photo).toEqual({
       uri: "file:///cache/ImageManipulator/512-jpeg-0.85.jpg",
       width: 512,
@@ -196,6 +218,32 @@ describe("a profile photo", () => {
     });
     expect(registry.pending()).toEqual([photo!.uri]);
     expect(disk.files.has(ASSET.uri)).toBe(false);
+  });
+
+  it("leaves nothing when the person goes back instead of placing it", async () => {
+    const disk = fakeFiles([ASSET.uri]);
+    const registry = createPhotoFileRegistry(disk.fs);
+    expect(
+      await createCamera(registry).takeSquare(
+        "camera",
+        ask(async () => null),
+      ),
+    ).toBeNull();
+    expect(crops).toEqual([]);
+    expect(registry.pending()).toEqual([]);
+  });
+
+  it("is nobody's when they signed out while placing it", async () => {
+    const registry = createPhotoFileRegistry(fakeFiles([ASSET.uri]).fs);
+    const taking = createCamera(registry).takeSquare(
+      "camera",
+      ask(async (photo) => {
+        await registry.wipe();
+        return all(photo);
+      }),
+    );
+    expect(await taking).toBeNull();
+    expect(registry.pending()).toEqual([]);
   });
 
   it("is never made bigger, needs no permission from the library, and leaves nothing when it fails", async () => {
@@ -208,16 +256,167 @@ describe("a profile photo", () => {
     vi.mocked(ImagePicker.requestCameraPermissionsAsync).mockClear();
     const disk = fakeFiles([small.uri]);
     const registry = createPhotoFileRegistry(disk.fs);
-    expect(await createCamera(registry).takeSquare("library")).toMatchObject({ width: 300 });
+    expect(await createCamera(registry).takeSquare("library", ask(all))).toMatchObject({
+      width: 300,
+    });
     expect(ImagePicker.requestCameraPermissionsAsync).not.toHaveBeenCalled();
-    expect([crops, resizes]).toEqual([[], []]);
+    expect(resizes).toEqual([]);
 
     await registry.wipe();
     vi.mocked(ImageManipulator.manipulate).mockImplementationOnce(() => {
       throw new Error("decode failed");
     });
-    await expect(createCamera(registry).takeSquare("library")).rejects.toThrow("decode failed");
+    await expect(createCamera(registry).takeSquare("library", ask(all))).rejects.toThrow(
+      "decode failed",
+    );
     expect(registry.pending()).toEqual([]);
+  });
+
+  /** The next copy waits until it is let go. */
+  function holdNextCopy() {
+    const real = vi.mocked(ImageManipulator.manipulate).getMockImplementation()!;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    vi.mocked(ImageManipulator.manipulate).mockImplementationOnce((uri) => {
+      const context = real(uri);
+      const render = context.renderAsync.bind(context);
+      context.renderAsync = async () => {
+        await held;
+        return render();
+      };
+      return context;
+    });
+    return release;
+  }
+  const settle = async () => {
+    for (let i = 0; i < 40; i += 1) await Promise.resolve();
+  };
+
+  it("the page left while the copy is still being made: it is never shown, and nothing stays", async () => {
+    const disk = fakeFiles([ASSET.uri]);
+    const registry = createPhotoFileRegistry(disk.fs);
+    const release = holdNextCopy();
+    const shown = vi.fn();
+    const placer = createPlacer(shown);
+    const taking = createCamera(registry).takeSquare("camera", placer.begin());
+    await settle();
+    placer.leave(); // nothing has been asked yet
+    release();
+    expect(await taking).toBeNull();
+    expect(shown).not.toHaveBeenCalled();
+    expect(registry.pending()).toEqual([]);
+  });
+
+  it("signed out while the copy is still being made: the person is not asked, and nothing stays", async () => {
+    const registry = createPhotoFileRegistry(fakeFiles([ASSET.uri]).fs);
+    const release = holdNextCopy();
+    const place = vi.fn(all);
+    const taking = createCamera(registry).takeSquare("camera", ask(place));
+    await settle();
+    await registry.wipe();
+    release();
+    expect(await taking).toBeNull();
+    expect(place).not.toHaveBeenCalled();
+    expect(registry.pending()).toEqual([]);
+  });
+
+  it("does not hold up the scanner while the person places it", async () => {
+    const registry = createPhotoFileRegistry(fakeFiles([ASSET.uri]).fs);
+    const camera = createCamera(registry);
+    let answer!: (crop: null) => void;
+    const placing = camera.takeSquare(
+      "camera",
+      ask(() => new Promise((resolve) => (answer = resolve))),
+    );
+    await settle();
+    expect(answer).toBeTypeOf("function"); // the person has it now, and takes their time
+    expect(await camera.take("camera")).toMatchObject({ width: 1600 });
+    answer(null);
+    expect(await placing).toBeNull();
+  });
+
+  it("copies one photo at a time, and goes on after one that failed", async () => {
+    const registry = createPhotoFileRegistry(fakeFiles([ASSET.uri]).fs);
+    const camera = createCamera(registry);
+    const release = holdNextCopy();
+    const first = camera.takeSquare(
+      "camera",
+      ask(async () => null),
+    );
+    await settle();
+    const calls = vi.mocked(ImageManipulator.manipulate).mock.calls.length;
+    const second = camera.take("camera");
+    await settle();
+    expect(vi.mocked(ImageManipulator.manipulate).mock.calls.length).toBe(calls); // waits its turn
+    vi.mocked(ImageManipulator.manipulate).mockImplementationOnce(() => {
+      throw new Error("decode failed");
+    });
+    const failed = expect(second).rejects.toThrow("decode failed");
+    release();
+    expect(await first).toBeNull();
+    await failed;
+    expect(await camera.take("camera")).toMatchObject({ width: 1600 });
+  });
+
+  /** iOS is asking whether the camera may be used, until it is answered. */
+  function permissionAsked() {
+    let allow!: () => void;
+    vi.mocked(ImagePicker.requestCameraPermissionsAsync).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          allow = () => resolve({ granted: true } as ImagePicker.CameraPermissionResponse);
+        }),
+    );
+    vi.mocked(ImagePicker.launchCameraAsync).mockClear();
+    return () => allow();
+  }
+
+  it("the page left while iOS asks for the permission: the camera does not open after “allow”", async () => {
+    const registry = createPhotoFileRegistry(fakeFiles().fs);
+    const allow = permissionAsked();
+    const placer = createPlacer(vi.fn());
+    const taking = createCamera(registry).takeSquare("camera", placer.begin());
+    await settle();
+    placer.leave();
+    allow();
+    expect(await taking).toBeNull();
+    expect(ImagePicker.launchCameraAsync).not.toHaveBeenCalled();
+    expect(registry.pending()).toEqual([]);
+  });
+
+  it("signed out while iOS asks: it does not open either, for a label no more than for a profile photo", async () => {
+    for (const take of [
+      (camera: DeviceCamera) => camera.takeSquare("camera", ask(all)),
+      (camera: DeviceCamera) => camera.take("camera"),
+    ]) {
+      const registry = createPhotoFileRegistry(fakeFiles().fs);
+      const allow = permissionAsked();
+      const taking = take(createCamera(registry));
+      await settle();
+      await registry.wipe();
+      allow();
+      expect(await taking).toBeNull();
+      expect(ImagePicker.launchCameraAsync).not.toHaveBeenCalled();
+    }
+  });
+
+  it("left or signed out while the camera is open: no copy is made, and the photo is deleted", async () => {
+    for (const way of ["left", "signed out"] as const) {
+      const disk = fakeFiles([ASSET.uri]);
+      const registry = createPhotoFileRegistry(disk.fs);
+      const placer = createPlacer(vi.fn());
+      vi.mocked(ImagePicker.launchCameraAsync).mockImplementationOnce(async () => {
+        if (way === "left") placer.leave();
+        else await registry.wipe();
+        disk.files.add(ASSET.uri); // written as the camera closes
+        return { canceled: false, assets: [ASSET as ImagePicker.ImagePickerAsset] };
+      });
+      vi.mocked(ImageManipulator.manipulate).mockClear();
+      expect(await createCamera(registry).takeSquare("camera", placer.begin()), way).toBeNull();
+      expect(ImageManipulator.manipulate, way).not.toHaveBeenCalled();
+      expect(disk.files.has(ASSET.uri), way).toBe(false);
+      expect(registry.pending(), way).toEqual([]);
+    }
   });
 });
 

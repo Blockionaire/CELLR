@@ -1,15 +1,13 @@
 import { useRouter } from "expo-router";
-import { BottomTabBar, Tabs, type BottomTabBarProps } from "expo-router/js-tabs";
+import { Tabs, type BottomTabBarButtonProps, type BottomTabBarProps } from "expo-router/js-tabs";
 import type { SFSymbol } from "expo-symbols";
-import { SymbolView } from "expo-symbols";
-import type { ColorValue } from "react-native";
+import { useState } from "react";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTranslations } from "use-intl";
-import { useBoldText } from "../../ui/bold-text";
 import { AppErrorBoundary } from "../../ui/error-boundary";
-import { iconWeight } from "../../ui/icon-weight";
-import { OfflineBanner } from "../../ui/offline-banner";
-import { useTheme } from "../../ui/theme";
-import { fonts } from "../../ui/tokens";
+import { CLEAR_BAR, TabBar, TabButton } from "../../ui/tab-bar";
+import { BAR_HEIGHT } from "../../ui/tab-bar-model";
+import { TabBarSpace } from "../../ui/tab-bar-space";
 
 export const ErrorBoundary = AppErrorBoundary;
 
@@ -17,83 +15,62 @@ export const ErrorBoundary = AppErrorBoundary;
  * THE TABS: Home, Cellar, Scan, Places, Profile (docs/mobile/NATIVE-APP-PLAN.md §2). Each tab is a folder or file
  * of its own work package: `index.tsx` Home (WP7), `cellar/` (WP4), `places/` (WP6), `profile/` (WP8; its
  * `security.tsx` is WP1's). Scan is no screen of its own: its tab opens the scanner as a modal over the tabs
- * (`/scan`, WP5). The offline line sits on top of the tab bar, as on the web.
+ * (`/scan`, WP5). The bar, with the offline line in it, is ui/tab-bar.tsx; the pages run on under its glass.
  */
 export default function TabsLayout() {
-  const { colors } = useTheme();
   const router = useRouter();
   const nav = useTranslations("nav");
   const shell = useTranslations("mobile.shell");
-  /** A tab's icon: an SF Symbol, filled while its tab is selected. */
-  const icon = (name: SFSymbol, selected: SFSymbol) => ({
-    tabBarIcon: ({ color, focused }: { color: ColorValue; focused: boolean }) => (
-      <TabIcon color={color} name={focused ? selected : name} />
+  const home = useSafeAreaInsets().bottom;
+  const [measured, setMeasured] = useState<number | null>(null);
+  /** A tab: its name, its place in the bar for VoiceOver ("Cellar, tab, 2 of 5") and how it is drawn. */
+  const tab = (
+    index: number,
+    title: string,
+    icon: SFSymbol,
+    selectedIcon: SFSymbol,
+    raised = false,
+  ) => ({
+    title,
+    tabBarAccessibilityLabel: shell("tab", { name: title, index, count: 5 }),
+    tabBarButton: (button: BottomTabBarButtonProps) => (
+      <TabButton
+        button={button}
+        icon={icon}
+        label={title}
+        raised={raised}
+        selectedIcon={selectedIcon}
+      />
     ),
   });
   return (
-    <Tabs
-      screenOptions={{
-        headerShown: false,
-        tabBarActiveTintColor: colors.accentFg,
-        tabBarInactiveTintColor: colors.ink3,
-        tabBarLabelStyle: { fontFamily: fonts.sansMedium, fontSize: 11 },
-        tabBarStyle: { backgroundColor: colors.surface, borderTopColor: colors.hairline },
-      }}
-      tabBar={(props: BottomTabBarProps) => (
-        <>
-          <OfflineBanner />
-          <BottomTabBar {...props} />
-        </>
-      )}
-    >
-      <Tabs.Screen name="index" options={{ title: nav("home"), ...icon("house", "house.fill") }} />
-      <Tabs.Screen
-        name="cellar"
-        options={{ title: nav("cellar"), ...icon("wineglass", "wineglass.fill") }}
-      />
-      <Tabs.Screen
-        listeners={{
-          tabPress: (event) => {
-            event.preventDefault();
-            router.push("/scan");
-          },
-        }}
-        name="scan-entry"
-        options={{ title: nav("scan"), ...icon("camera.viewfinder", "camera.viewfinder") }}
-      />
-      <Tabs.Screen
-        name="places"
-        options={{
-          title: shell("places"),
-          ...icon("square.grid.3x3", "square.grid.3x3.fill"),
-        }}
-      />
-      <Tabs.Screen
-        name="profile"
-        options={{
-          title: nav("profile"),
-          ...icon("person.crop.circle", "person.crop.circle.fill"),
-        }}
-      />
-    </Tabs>
+    // Until the bar has been laid out, what it will be without the offline line.
+    <TabBarSpace.Provider value={measured ?? BAR_HEIGHT + home}>
+      <Tabs
+        screenOptions={{ headerShown: false, tabBarStyle: CLEAR_BAR }}
+        tabBar={(props: BottomTabBarProps) => <TabBar {...props} onHeight={setMeasured} />}
+      >
+        <Tabs.Screen name="index" options={tab(1, nav("home"), "house", "house.fill")} />
+        <Tabs.Screen name="cellar" options={tab(2, nav("cellar"), "wineglass", "wineglass.fill")} />
+        <Tabs.Screen
+          listeners={{
+            tabPress: (event) => {
+              event.preventDefault();
+              router.push("/scan");
+            },
+          }}
+          name="scan-entry"
+          options={tab(3, nav("scan"), "camera.viewfinder", "camera.viewfinder", true)}
+        />
+        <Tabs.Screen
+          name="places"
+          options={tab(4, shell("places"), "square.grid.3x3", "square.grid.3x3.fill")}
+        />
+        <Tabs.Screen
+          name="profile"
+          options={tab(5, nav("profile"), "person.crop.circle", "person.crop.circle.fill")}
+        />
+      </Tabs>
+    </TabBarSpace.Provider>
   );
 }
-
-/**
- * A tab's SF Symbol, filled when the tab is selected, in the same weight as every other symbol (icon-weight.ts). The
- * tab's label is what VoiceOver reads.
- */
-function TabIcon({ name, color }: { name: SFSymbol; color: ColorValue }) {
-  const weight = iconWeight(TAB_ICON, useBoldText());
-  return (
-    <SymbolView
-      accessibilityElementsHidden
-      name={name}
-      size={TAB_ICON}
-      tintColor={color}
-      weight={weight}
-    />
-  );
-}
-
-const TAB_ICON = 24;

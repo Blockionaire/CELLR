@@ -30,7 +30,7 @@ export function useWineScroll() {
     return {
       transformOrigin: "bottom",
       opacity: y.interpolate(range.shows),
-      transform: [{ translateY: y.interpolate(range.lift) }, { scale: y.interpolate(range.scale) }],
+      transform: [{ scale: y.interpolate(range.scale) }],
     } as const;
   }, [reduced, y]);
   const nameBottom = name === null ? NOT_YET : hero + name;

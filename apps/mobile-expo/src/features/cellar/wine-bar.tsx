@@ -15,15 +15,14 @@ const ROUND = 48;
  * The wine page's actions pinned to the foot of the screen, as on the web: its one main action wide on the left (open
  * a bottle, or add more when none is left), round ones beside it (move, rate, edit), on frosted glass with a hairline
  * above it, so the page scrolls on under it. The page is pushed over the tabs, so the bar sits on the home indicator's
- * edge. `onHeight` tells the page how much room to leave at its end, and the saved banner where to float.
+ * edge. `onHeight` tells the page how much room to leave at its end, and the saved banner where to float. VoiceOver
+ * reads its buttons one by one, each by its own name: iOS has no group for a bar like this (a role or a label on a
+ * plain view says nothing there).
  */
 export function WineBar({
-  label,
   children,
   onHeight,
 }: {
-  /** "Actions", for VoiceOver: the bar is one group. */
-  label: string;
   children: ReactNode;
   onHeight: (height: number) => void;
 }) {
@@ -31,8 +30,6 @@ export function WineBar({
   const insets = useSafeAreaInsets();
   return (
     <View
-      accessibilityLabel={label}
-      accessibilityRole="toolbar"
       onLayout={(e) => onHeight(e.nativeEvent.layout.height)}
       style={[styles.bar, { paddingBottom: insets.bottom + space.sm }]}
     >

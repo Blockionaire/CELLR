@@ -63,6 +63,8 @@ export const maison = {
   artStageLo: "#e9e2d7",
   bottleHalo: "transparent",
   bottleRim: "transparent",
+  // The light that falls from the top of a dark page (--page-glow; ui/page-light.tsx). Paper needs none.
+  pageGlow: "transparent",
   scrim: "rgba(31, 20, 23, 0.45)",
 } as const;
 
@@ -120,6 +122,7 @@ export const noir: Palette = {
   artStageLo: "#110c0e",
   bottleHalo: "rgba(255, 226, 178, 0.2)",
   bottleRim: "rgba(255, 236, 205, 0.5)",
+  pageGlow: "rgba(122, 38, 56, 0.42)",
   scrim: "rgba(0, 0, 0, 0.6)",
 };
 
@@ -179,11 +182,23 @@ export const space = { xxs: 2, xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 } a
 
 /**
  * The web's depth (`--shadow-raised`, `--glow`), for React Native's `boxShadow`: the raised lift is on paper only,
- * the glow (behind a primary button) on noir only.
+ * the glow (behind a primary button) on noir only. Above raised lie two more levels, each drawn for both skins:
+ * `floating` (`--shadow-floating`: what lies over the page, such as the Scan button) and `overlay`
+ * (`--shadow-overlay`: what comes up over everything, such as the message pill). On noir a shadow alone is invisible, so there depth is a
+ * hairline of light and a deeper drop.
  */
 export const shadows = {
   raised: "0 1px 0 rgba(60, 36, 20, 0.08), 0 10px 22px -14px rgba(60, 30, 30, 0.3)",
   glow: "0 0 28px rgba(217, 184, 115, 0.3)",
+  floating: {
+    light:
+      "0 1px 0 rgba(60, 36, 20, 0.06), 0 18px 36px -18px rgba(60, 30, 30, 0.38), 0 4px 10px -6px rgba(60, 30, 30, 0.18)",
+    dark: "0 0 0 1px rgba(255, 255, 255, 0.07), 0 18px 36px -18px rgba(0, 0, 0, 0.8)",
+  },
+  overlay: {
+    light: "0 30px 60px -24px rgba(40, 20, 20, 0.45), 0 8px 18px -10px rgba(40, 20, 20, 0.22)",
+    dark: "0 0 0 1px rgba(255, 255, 255, 0.09), 0 30px 60px -24px rgba(0, 0, 0, 0.9)",
+  },
 } as const;
 
 /** The type scale (`--text-*`): size and line height in points. Both grow with Dynamic Type. */
@@ -201,6 +216,15 @@ export type TypeVariant = keyof typeof typeScale;
 
 /** Motion: the web's three durations (`--dur-*`), in milliseconds. Reduced motion takes them to zero (ui/motion.ts). */
 export const durations = { quick: 150, base: 220, slow: 420 } as const;
+
+/**
+ * The web's two springs (apps/web/src/ui/motion.ts), as Animated.spring takes them: `snap` for a pill that glides
+ * between choices, `glide` for a panel that opens.
+ */
+export const springs = {
+  snap: { stiffness: 420, damping: 34, mass: 1 },
+  glide: { stiffness: 240, damping: 30, mass: 1 },
+} as const;
 
 /**
  * The web's two families (`--font-sans`, `--font-display`), as the names expo-font registers them under

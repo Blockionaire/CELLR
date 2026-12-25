@@ -48,7 +48,7 @@ function Move({ scope, bottleId }: { scope: PlacesScope; bottleId: string }) {
             t={t}
           />
         ) : (
-          <Loading label={t("mobile.places.loading")} />
+          <Loading label={t("mobile.places.loading")} shape="rack" />
         )}
       </Screen>
     );
@@ -130,7 +130,7 @@ function Move({ scope, bottleId }: { scope: PlacesScope; bottleId: string }) {
           />
         </>
       )}
-      {write.busy ? <Loading label={t("mobile.places.move.moving")} /> : null}
+      {write.busy ? <Loading label={t("mobile.places.move.moving")} shape="working" /> : null}
     </Screen>
   );
 }

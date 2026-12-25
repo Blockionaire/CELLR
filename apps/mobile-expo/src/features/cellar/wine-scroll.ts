@@ -1,6 +1,6 @@
 /**
  * How a wine's page answers its scroll, in numbers, apart from React Native so it runs under Node: the stage with the
- * bottle shrinks and slips under the top as the page goes up, and the wine's name, once its own line has gone under the
+ * bottle shrinks from its floor and fades as it goes up with the page, and the wine's name, once its own line has gone under the
  * floating buttons, rises into the bar between them, as a title does in Apple's own apps. Every range is clamped, so
  * nothing moves past its ends, and nothing moves at rest: these follow the finger only.
  */
@@ -10,9 +10,6 @@ export const STAGE_HEIGHT = 336;
 
 /** How small the bottle gets by the time its stage has gone under the top. */
 export const STAGE_SHRUNK = 0.72;
-
-/** How much slower than the page the stage goes up (it lingers under the top a little, then is gone). */
-export const STAGE_LINGER = 0.4;
 
 /** Over how many points the name rises into the bar, once its own line has reached the bar. */
 export const TITLE_RISE = 24;
@@ -31,17 +28,16 @@ const clamp = (inputRange: number[], outputRange: number[]): Range => ({
 
 /**
  * The stage, `height` points tall, as the page scrolls up by `y`: its scale (from its floor, so the bottle keeps
- * standing), how far it moves down against the scroll, and how much of it shows. All three are done by the time the
- * page has scrolled the stage's own height.
+ * standing) and how much of it shows. It goes up with the page, never slower: held back, it would slide behind the
+ * report row and the name under it (by 0.4 of the scroll, up to 134 points, before 1.68.3). Both are done by the time
+ * the page has scrolled the stage's own height.
  */
 export function stageScroll(height: number) {
   const gone = Math.max(1, height);
   return {
     scale: clamp([0, gone], [1, STAGE_SHRUNK]),
-    // it moves up STAGE_LINGER slower than the page: down by that share of the scroll
-    lift: clamp([0, gone], [0, gone * STAGE_LINGER]),
-    // it fades only in its second half, when it is mostly under the top already
-    shows: clamp([0, gone * 0.5, gone], [1, 1, 0]),
+    // it shows fully while most of it is on the page, then fades, and is gone before its floor reaches the top
+    shows: clamp([0, gone * 0.4, gone * 0.8], [1, 1, 0]),
   };
 }
 
