@@ -185,13 +185,18 @@ describe.skipIf(process.env.REAL_STACK !== "1")("in groups, on the real stack", 
     expect(sameness(groups.ids.vintageIds)).toEqual(sameness(old.ids.vintageIds));
     expect(await has(now, hidNow)).toEqual(await has(before, hidBefore));
 
-    // Each way finds what the other made, and makes nothing more.
+    // A next try, in one household: each way finds what the other found, and makes nothing more. (Not always what the
+    // first try found: a producer without a country is the catalogue's at first, and their own of another country once
+    // the same file has made that one. The rule is the same for both ways, and not changed here.)
+    const next = await findCatalogue(now.repo, hidNow, plan);
     const madeNow = await has(now, hidNow);
-    expect(await findCatalogue(now.repo, hidNow, plan)).toEqual(groups.ids);
-    expect(await findCatalogue(oneByOne(now.repo), hidNow, plan)).toEqual(groups.ids);
-    expect(await findCatalogue(before.repo, hidBefore, plan)).toEqual(old.ids);
+    expect(await findCatalogue(oneByOne(now.repo), hidNow, plan)).toEqual(next);
     expect(await has(now, hidNow)).toEqual(madeNow);
-    return { old, groups, before, now };
+    const nextBefore = await findCatalogue(oneByOne(before.repo), hidBefore, plan);
+    const madeBefore = await has(before, hidBefore);
+    expect(await findCatalogue(before.repo, hidBefore, plan)).toEqual(nextBefore);
+    expect(await has(before, hidBefore)).toEqual(madeBefore);
+    return { old, groups, next, now };
   }
   const say = (what: string, t: { ms: number; requests: number }) =>
     console.log(`INFO  ${what}: ${t.requests} requests in ${t.ms} ms`);
@@ -199,7 +204,8 @@ describe.skipIf(process.env.REAL_STACK !== "1")("in groups, on the real stack", 
   it("the invented file becomes the same as one by one", { timeout: 5 * MINUTES }, async () => {
     const plan = invented();
     expect(plan.wines).toHaveLength(500);
-    const { old, groups } = await bothWays(plan);
+    const { old, groups, next } = await bothWays(plan);
+    expect(next).toEqual(groups.ids);
     say("500 wines, one by one and one after the other", old);
     say("500 wines, in groups", groups);
     expect(groups.requests).toBeLessThan(80);
