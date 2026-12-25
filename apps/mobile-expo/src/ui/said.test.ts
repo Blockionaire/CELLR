@@ -13,6 +13,7 @@ import {
   saved,
   say,
   spoken,
+  toTell,
   type BannerHost,
 } from "./said";
 
@@ -83,7 +84,7 @@ describe("the saved banner's life", () => {
   it("comes in, waits, goes out and only then says it has gone", () => {
     const f = fakeHost();
     const run = new BannerRun(f.host);
-    run.show(saved("Saved"), false);
+    run.show(saved("Saved"));
     f.advance(BANNER_MS - 1);
     expect(f.log).not.toContain("out");
     f.advance(1);
@@ -96,9 +97,9 @@ describe("the saved banner's life", () => {
   it("is not wiped by the fade-out of the one before when a new outcome comes during it", () => {
     const f = fakeHost();
     const run = new BannerRun(f.host);
-    run.show(saved("Saved"), false);
+    run.show(saved("Saved"));
     f.advance(BANNER_MS); // the first is fading out
-    run.show(saved("Added to favourites"), false);
+    run.show(saved("Added to favourites"));
     f.finishFade(); // nothing is left running of the first
     expect(f.log).not.toContain("gone");
     // the second has its own full wait
@@ -113,11 +114,11 @@ describe("the saved banner's life", () => {
     const f = fakeHost();
     const run = new BannerRun(f.host);
     const first = saved("Saved");
-    run.show(first, false);
+    run.show(first);
     f.advance(BANNER_MS - 500);
     const second = saved("Saved");
     expect(second).not.toBe(first);
-    run.show(second, false);
+    run.show(second);
     f.advance(600); // the first one's wait would have ended here
     expect(f.log).not.toContain("out");
     expect(f.pending()).toBe(1);
@@ -129,7 +130,7 @@ describe("the saved banner's life", () => {
     const f = fakeHost();
     const run = new BannerRun(f.host);
     let undone = 0;
-    run.show(saved("Opened", { action: { label: "Undo", onPress: () => undone++ } }), false);
+    run.show(saved("Opened", { action: { label: "Undo", onPress: () => undone++ } }));
     f.advance(ACTION_MS - 1);
     expect(f.log).not.toContain("out");
     run.act();
@@ -145,7 +146,7 @@ describe("the saved banner's life", () => {
     const f = fakeHost();
     const run = new BannerRun(f.host);
     let undone = 0;
-    run.show(saved("Opened", { action: { label: "Undo", onPress: () => undone++ } }), false);
+    run.show(saved("Opened", { action: { label: "Undo", onPress: () => undone++ } }));
     f.advance(ACTION_MS);
     run.act();
     expect(undone).toBe(0);
@@ -154,7 +155,7 @@ describe("the saved banner's life", () => {
   it("stands still while a sheet or another page lies over it, and goes on with the time left", () => {
     const f = fakeHost();
     const run = new BannerRun(f.host);
-    run.show(saved("Opened", { action: { label: "Undo", onPress: () => undefined } }), false);
+    run.show(saved("Opened", { action: { label: "Undo", onPress: () => undefined } }));
     f.advance(3000);
     run.cover(true);
     f.advance(60_000);
@@ -175,7 +176,7 @@ describe("the saved banner's life", () => {
     const f = fakeHost();
     const run = new BannerRun(f.host);
     run.cover(true);
-    run.show(saved("Saved"), false);
+    run.show(saved("Saved"));
     f.advance(60_000);
     expect(f.log).not.toContain("out");
     run.cover(false);
@@ -188,8 +189,8 @@ describe("the saved banner's life", () => {
   it("still stays with VoiceOver on after the page was covered", () => {
     const f = fakeHost();
     const run = new BannerRun(f.host);
-    run.show(saved("Saved"), false);
-    run.keep();
+    run.show(saved("Saved"));
+    run.stay(true);
     run.cover(true);
     run.cover(false);
     f.advance(BANNER_MS * 10);
@@ -199,7 +200,8 @@ describe("the saved banner's life", () => {
   it("stays with VoiceOver on until it is tapped or replaced", () => {
     const f = fakeHost();
     const run = new BannerRun(f.host);
-    run.show(saved("Saved"), true);
+    run.stay(true);
+    run.show(saved("Saved"));
     f.advance(BANNER_MS * 10);
     expect(f.log).not.toContain("out");
     run.hide(); // a tap
@@ -210,16 +212,59 @@ describe("the saved banner's life", () => {
   it("stays once VoiceOver comes on while it is up", () => {
     const f = fakeHost();
     const run = new BannerRun(f.host);
-    run.show(saved("Saved"), false);
-    run.keep();
+    run.show(saved("Saved"));
+    run.stay(true);
     f.advance(BANNER_MS * 2);
     expect(f.log).not.toContain("out");
+  });
+
+  it("goes on with the time left when VoiceOver goes off again", () => {
+    const f = fakeHost();
+    const run = new BannerRun(f.host);
+    run.show(saved("Opened", { action: { label: "Undo", onPress: () => undefined } }));
+    f.advance(3000);
+    run.stay(true);
+    f.advance(60_000);
+    run.stay(false);
+    run.stay(false); // said twice: still one timer
+    expect(f.pending()).toBe(1);
+    f.advance(ACTION_MS - 3000 - 1);
+    expect(f.log).not.toContain("out");
+    f.advance(1);
+    expect(f.log).toContain("out");
+  });
+
+  it("has its full time after VoiceOver goes off, when it came while VoiceOver was on", () => {
+    const f = fakeHost();
+    const run = new BannerRun(f.host);
+    run.stay(true);
+    run.show(saved("Saved"));
+    f.advance(60_000);
+    run.stay(false);
+    f.advance(BANNER_MS - 1);
+    expect(f.log).not.toContain("out");
+    f.advance(1);
+    expect(f.log).toContain("out");
+  });
+
+  it("waits for both: VoiceOver off under a sheet does not start its time", () => {
+    const f = fakeHost();
+    const run = new BannerRun(f.host);
+    run.show(saved("Saved"));
+    run.stay(true);
+    run.cover(true);
+    run.stay(false);
+    f.advance(60_000);
+    expect(f.log).not.toContain("out");
+    run.cover(false);
+    f.advance(BANNER_MS);
+    expect(f.log).toContain("out");
   });
 
   it("says nothing when it is taken away before its fade ends", () => {
     const f = fakeHost();
     const run = new BannerRun(f.host);
-    run.show(saved("Saved"), false);
+    run.show(saved("Saved"));
     run.hide();
     run.cancel();
     f.finishFade();
@@ -266,6 +311,17 @@ describe("what is a banner and what stays in the page", () => {
     const both = say(say(say(NOTHING_SAID, a), saved("Saved")), b);
     expect(both.pills[0]).toBe(a);
     expect(left(both, a).pills).toEqual([b]);
+  });
+
+  it("tells VoiceOver of an Undo only when that Undo is the one on the screen", () => {
+    const [a, b, plain] = [undo("A"), undo("B"), saved("Saved")];
+    const told = new WeakSet([a]);
+    const now = say(say(say(NOTHING_SAID, a), b), plain);
+    expect(toTell(now.pills, told)).toEqual([plain]); // B's button is not there yet
+    told.add(plain);
+    expect(toTell(left(now, a).pills, told)).toEqual([b]);
+    told.add(b);
+    expect(toTell(left(now, a).pills, told)).toEqual([]);
   });
 
   it("lets one without a button give way at once", () => {

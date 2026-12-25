@@ -1,5 +1,5 @@
 import { useIsFocused } from "expo-router";
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import {
   AccessibilityInfo,
   Animated,
@@ -14,7 +14,7 @@ import { GlassFill } from "./glass";
 import { Icon } from "./icon";
 import { useReducedMotion } from "./motion";
 import { Press } from "./press";
-import { BannerRun, bannerAway, spoken, type BannerHost, type Said } from "./said";
+import { BannerRun, bannerAway, spoken, toTell, type BannerHost, type Said } from "./said";
 import { useScreenReader } from "./screen-reader";
 import { Text } from "./text";
 import { makeStyles } from "./theme";
@@ -35,7 +35,8 @@ const ANNOUNCE_AFTER_MS = 600;
  * is tapped or replaced. The pages that use it are pushed over the tabs, so it floats just above the home indicator.
  *
  * While a sheet or another page lies over this one, the pill's time stands still and nothing is said to VoiceOver.
- * What waits behind it in the `queue` is told to VoiceOver when it comes, not only when its turn does.
+ * What waits behind it in the `queue` is told to VoiceOver when it comes, unless it has something to do on it: that is
+ * told when its turn comes, with its own button on the screen.
  */
 export function SavedBanner({
   said,
@@ -61,12 +62,7 @@ export function SavedBanner({
     host.update(reduced, onGone);
   }, [host, reduced, onGone]);
 
-  const reader = useRef(screenReader);
-  useEffect(() => {
-    reader.current = screenReader;
-    // VoiceOver came on while a banner is up: it stays now.
-    if (screenReader) run.keep();
-  }, [screenReader, run]);
+  useEffect(() => run.stay(screenReader), [screenReader, run]);
 
   const sheetOver = useSyncExternalStore(onCover, covered);
   const pageOver = !useIsFocused();
@@ -75,17 +71,17 @@ export function SavedBanner({
 
   useEffect(() => {
     if (!said) return;
-    run.show(said, reader.current);
+    run.show(said);
     return () => run.cancel();
   }, [said, run]);
 
-  // Each is told once, when it comes; one that comes while the page is covered, when it can be seen again.
+  // Each is told once, when it comes; one with a button when that button is on the screen (toTell), and one that comes
+  // while the page is covered when it can be seen again.
   const [told] = useState(() => new WeakSet<Said>());
   useEffect(() => {
     if (hidden || !said) return;
     const tell = setTimeout(() => {
-      for (const one of queue ?? [said]) {
-        if (told.has(one)) continue;
+      for (const one of toTell(queue ?? [said], told)) {
         told.add(one);
         AccessibilityInfo.announceForAccessibilityWithOptions(spoken(one), { queue: true });
       }

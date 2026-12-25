@@ -78,7 +78,7 @@ describe("the camera asks, the page answers", () => {
   it("with the square, once", async () => {
     const onChange = vi.fn();
     const placer = createPlacer(onChange);
-    const asked = placer.begin()(photo);
+    const asked = placer.begin().place(photo);
     expect(onChange).toHaveBeenLastCalledWith(photo);
     placer.done({ x: 0, y: 0, size: 10 });
     placer.done(null);
@@ -88,8 +88,8 @@ describe("the camera asks, the page answers", () => {
 
   it("or with nothing, when the page goes away or another photo comes", async () => {
     const placer = createPlacer(() => undefined);
-    const first = placer.begin()(photo);
-    const second = placer.begin()(photo);
+    const first = placer.begin().place(photo);
+    const second = placer.begin().place(photo);
     expect(await first).toBeNull();
     placer.leave();
     expect(await second).toBeNull();
@@ -98,13 +98,15 @@ describe("the camera asks, the page answers", () => {
   it("a page that left while the photo was still being prepared has answered: nothing is shown, also not later", async () => {
     const onChange = vi.fn();
     const placer = createPlacer(onChange);
-    const place = placer.begin();
+    const { place, left } = placer.begin();
+    expect(left()).toBe(false);
     placer.leave(); // before anything was asked
     placer.enter(); // and back again: that photo stays left
+    expect(left()).toBe(true);
     expect(await place(photo)).toBeNull();
     expect(onChange).not.toHaveBeenCalled();
 
-    const next = placer.begin()(photo);
+    const next = placer.begin().place(photo);
     expect(await place(photo)).toBeNull(); // nor does the late one take the new one's place
     placer.done({ x: 1, y: 1, size: 5 });
     expect(await next).toEqual({ x: 1, y: 1, size: 5 });
@@ -114,7 +116,7 @@ describe("the camera asks, the page answers", () => {
     const onChange = vi.fn();
     const placer = createPlacer(onChange);
     placer.leave();
-    expect(await placer.begin()(photo)).toBeNull();
+    expect(await placer.begin().place(photo)).toBeNull();
     expect(onChange).not.toHaveBeenCalled();
   });
 });

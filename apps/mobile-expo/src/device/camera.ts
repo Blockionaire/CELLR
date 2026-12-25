@@ -2,23 +2,28 @@ import { AVATAR_EDGE, IMAGE_LIMITS } from "@cellr/domain";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import * as ImagePicker from "expo-image-picker";
 import type { LocalPhoto } from "../api/scan";
-import { PermissionDeniedError, type Camera, type PhotoSource } from "../scan/flow";
+import {
+  PermissionDeniedError,
+  type Camera,
+  type PhotoSource,
+  type TakenFile,
+  type Viewfinder,
+} from "../scan/flow";
 import type { PhotoFileRegistry } from "../scan/photo-files";
 
 /**
- * THE CAMERA. `expo-image-picker` opens iOS's own camera (or the photo library) and hands back a file; nothing else
- * of the photo library is read. Chosen over `expo-camera` because this proof needs one still photo, not a live
- * viewfinder: the system camera brings focus, exposure and the permission prompt with it, and it works inside Expo
- * Go as it is (Expo Go carries both modules and their permission texts). `expo-camera` is the step for a framed,
- * guided scanner like the web's, or for reading text on the phone (T5's latency); not needed to prove the path.
+ * THE CAMERA. A photo comes from one of three places: the scanner's own viewfinder (`expo-camera`, whose view is
+ * device/live-camera.tsx), iOS's own camera, or the photo library (both `expo-image-picker`; nothing else of the
+ * library is read). The scanner uses its viewfinder and falls back to iOS's camera when that cannot start; the profile
+ * photo and the photo of a wine use iOS's camera. From here on a photo is the same whatever it came from.
  *
  * Then `expo-image-manipulator` makes what the web sends: a JPEG of at most IMAGE_LIMITS.photoEdge (1600) pixels on
  * its long side and a small copy of IMAGE_LIMITS.thumbEdge (480). A phone photo as it comes is 12 megapixels or more
  * and may be HEIC; the server takes JPEG only and at most 4 MB a request. The original is deleted at once; the two
  * copies are registered so that a wipe can delete them (photo-files.ts). When making a copy fails, every file made
  * so far is deleted before the error goes on; when a wipe started while the copies were being made, they are
- * deleted and nothing is handed over. Copies are made one photo at a time, so no more than one full photo is ever in
- * memory.
+ * deleted and nothing is handed over. Copies are made one photo at a time: with several taken in a row the originals
+ * wait as files, so no more than one full photo is ever in memory, and they come out in the order they were taken.
  *
  * `takeSquare` is for a profile photo: a copy of at most PLACING_EDGE pixels is made to place it in its circle (the
  * original is deleted before that), the page is asked for the square (`place`), and that square is made one JPEG of at
@@ -26,7 +31,8 @@ import type { PhotoFileRegistry } from "../scan/photo-files";
  * and nothing else of the original's metadata is in them. Going back without a square leaves nothing. Only the two
  * copies take their turn; the person does not: placing takes as long as they like, and the scanner's photos go on.
  *
- * The only file that imports either module (eslint.config.js), so every photo file passes the registry.
+ * The only file that imports either of those modules (eslint.config.js), so every photo file passes the registry. The
+ * permission is iOS's one permission for the camera, asked here for both ways of using it; the microphone never is.
  */
 
 const PHOTO_QUALITY = 0.8;
@@ -50,9 +56,22 @@ export type PlaceSquare = (photo: {
   height: number;
 }) => Promise<SquareCrop | null>;
 
+/** Asks the person for the square, and knows whether they have left meanwhile (features/account/placing.ts). */
+export interface AskSquare {
+  place: PlaceSquare;
+  left: () => boolean;
+}
+
 /** The camera of the app: a label photo for the scanner and a wine, or a small square for a profile photo. */
 export interface DeviceCamera extends Camera {
-  takeSquare(source: PhotoSource, place: PlaceSquare): Promise<LocalPhoto | null>;
+  takeSquare(source: PhotoSource, placing: AskSquare): Promise<LocalPhoto | null>;
+  /**
+   * Whether the camera may be used. With `ask` iOS asks the person, once in the life of the app on this iPhone; after
+   * a refusal only Settings can change it, and nothing is asked again.
+   */
+  allowed(ask: boolean): Promise<boolean>;
+  /** Deletes a viewfinder's file that came too late to be used. Never throws. */
+  discard(file: TakenFile): Promise<void>;
 }
 
 async function jpegCopy(uri: string, width: number, height: number, edge: number, quality: number) {
@@ -71,16 +90,26 @@ async function squareCopy(uri: string, { x, y, size }: SquareCrop) {
   return image.saveAsync({ format: SaveFormat.JPEG, compress: SQUARE_QUALITY });
 }
 
-/** Opens the camera or the library for one photo; null when the person cancels. */
+const allowed = async (ask: boolean): Promise<boolean> =>
+  (ask
+    ? await ImagePicker.requestCameraPermissionsAsync()
+    : await ImagePicker.getCameraPermissionsAsync()
+  ).granted;
+
+/**
+ * Opens the camera or the library for one photo; null when the person cancels. `gone` is asked right before it opens:
+ * the page may have been left, or the person signed out, while iOS was still asking for the permission.
+ */
 async function pick(
   source: PhotoSource,
+  gone: () => boolean,
   more: Partial<ImagePicker.ImagePickerOptions> = {},
 ): Promise<ImagePicker.ImagePickerAsset | null> {
   // iOS's own picker runs outside the app and needs no permission to pick one photo.
-  const permission =
-    source === "camera" ? await ImagePicker.requestCameraPermissionsAsync() : { granted: true };
   // Refused (now or before): said as such, so the screen can lead to Settings instead of seeming to do nothing.
-  if (!permission.granted) throw new PermissionDeniedError(source);
+  const may = source !== "camera" || (await allowed(true));
+  if (gone()) return null;
+  if (!may) throw new PermissionDeniedError(source);
 
   const options: ImagePicker.ImagePickerOptions = {
     mediaTypes: ["images"],
@@ -112,13 +141,14 @@ export function createCamera(registry: PhotoFileRegistry): DeviceCamera {
 
   /**
    * The copies of one picked photo: every file registered, all but the ones handed over deleted, and nothing left when
-   * it fails or comes to nothing. Only what `make` gives to `turn` holds up the photos behind it.
+   * it fails or comes to nothing. Only what `make` gives to `turn` holds up the photos behind it. `wipes` is how many
+   * there had been when the photo was asked for: after another one it is nobody's.
    */
   async function copies(
-    asset: ImagePicker.ImagePickerAsset,
+    asset: TakenFile,
     make: (keep: Keep, turn: InTurn) => Promise<LocalPhoto | null>,
+    wipes: number,
   ): Promise<LocalPhoto | null> {
-    const wipes = registry.wipes();
     const mine = () => registry.wipes() === wipes;
     const turn: InTurn = async (work) => {
       const done = await inTurn(async () => (mine() ? work() : null));
@@ -146,10 +176,17 @@ export function createCamera(registry: PhotoFileRegistry): DeviceCamera {
   }
 
   return {
-    async take(source) {
-      const asset = await pick(source);
+    allowed,
+    async discard(file) {
+      registry.add(file.uri);
+      await registry.forget([file.uri]);
+    },
+    async take(source: PhotoSource | Viewfinder) {
+      const wipes = registry.wipes();
+      const gone = () => registry.wipes() !== wipes;
+      const asset = await (typeof source === "string" ? pick(source, gone) : source.shoot());
       if (!asset) return null;
-      return copies(asset, (keep, turn) =>
+      const make = (keep: Keep, turn: InTurn) =>
         turn(async () => {
           const photo = await jpegCopy(
             asset.uri,
@@ -168,13 +205,16 @@ export function createCamera(registry: PhotoFileRegistry): DeviceCamera {
           );
           keep(thumb.uri);
           return { uri: photo.uri, width: photo.width, height: photo.height, thumbUri: thumb.uri };
-        }),
-      );
+        });
+      return copies(asset, make, wipes);
     },
-    async takeSquare(source, place) {
-      const asset = await pick(source, { cameraType: ImagePicker.CameraType.front });
+    async takeSquare(source, { place, left }) {
+      const wipes = registry.wipes();
+      const gone = () => left() || registry.wipes() !== wipes;
+      const asset = await pick(source, gone, { cameraType: ImagePicker.CameraType.front });
       if (!asset) return null;
-      return copies(asset, async (keep, turn) => {
+      const make = async (keep: Keep, turn: InTurn) => {
+        if (left()) return null; // while the camera was open: no copy is made, and the original goes
         const copy = await turn(async () => {
           const made = await jpegCopy(
             asset.uri,
@@ -194,7 +234,8 @@ export function createCamera(registry: PhotoFileRegistry): DeviceCamera {
           keep(photo.uri);
           return { uri: photo.uri, width: photo.width, height: photo.height, thumbUri: null };
         });
-      });
+      };
+      return copies(asset, make, wipes);
     },
   };
 }

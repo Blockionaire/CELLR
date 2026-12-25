@@ -80,5 +80,15 @@
   },
   "sources": {
     "failed": "The sources couldn't be checked just now, so none are named."
+  },
+  "ripeness": {
+    "label": "Ripeness and favourites",
+    "all": "Any ripeness",
+    "unknown": "No estimate",
+    "favorites": "Favourites"
+  },
+  "shown": {
+    "cellar": "Value of your cellar",
+    "selection": "Value of this selection"
   }
 }

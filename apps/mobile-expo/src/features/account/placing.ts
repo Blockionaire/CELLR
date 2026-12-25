@@ -1,4 +1,4 @@
-import type { PlaceSquare, SquareCrop } from "../../device/camera";
+import type { AskSquare, SquareCrop } from "../../device/camera";
 
 /**
  * PLACING A PROFILE PHOTO in its circle, apart from React Native so it runs under Node: a finger moves the photo, two
@@ -114,8 +114,8 @@ export interface ToPlace {
 /**
  * The camera asks, the page answers. Each photo being taken has a placing of its own (`begin`), made before the
  * camera opens: a page that goes away (`leave`) has answered for that photo, also while it is still being prepared and
- * nothing has been asked yet. Its question, however late, gets null at once, so the camera deletes the copy. A photo
- * that starts while the page is away is left from the start.
+ * nothing has been asked yet. The camera then does not open any more, and a question, however late, gets null at once, so
+ * the copy is deleted. A photo that starts while the page is away is left from the start.
  */
 export function createPlacer(onChange: (photo: ToPlace | null) => void) {
   let away = false;
@@ -143,16 +143,19 @@ export function createPlacer(onChange: (photo: ToPlace | null) => void) {
       drop();
     },
     /** For one photo that is about to be taken; one before it is left. */
-    begin(): PlaceSquare {
+    begin(): AskSquare {
       drop();
       const mine = (current = { left: away });
-      return async (photo) => {
-        if (mine.left) return null;
-        done(null);
-        return new Promise((resolve) => {
-          answer = resolve;
-          onChange(photo);
-        });
+      return {
+        left: () => mine.left,
+        async place(photo) {
+          if (mine.left) return null;
+          done(null);
+          return new Promise((resolve) => {
+            answer = resolve;
+            onChange(photo);
+          });
+        },
       };
     },
     done,

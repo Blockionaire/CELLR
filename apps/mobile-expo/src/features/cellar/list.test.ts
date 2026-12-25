@@ -1,13 +1,17 @@
 import { NO_FILTERS, countryName } from "@cellr/domain";
 import { describe, expect, it } from "vitest";
-import { item } from "./fixtures";
+import { DRINK, item } from "./fixtures";
 import {
   START,
   activeChoices,
+  askQuestion,
   filterChips,
   isNarrowed,
+  isQuestion,
   placeLineOf,
   searchIndex,
+  shownOf,
+  stripsOf,
   toggle,
   visibleItems,
   withoutChip,
@@ -57,6 +61,22 @@ describe("the cellar list", () => {
     ).toEqual(["b"]);
   });
 
+  it("finds a wine by its appellation, its grapes under any name, and the household's own notes", () => {
+    const wines = [
+      item({ vintageId: "a", appellation: "Gevrey-Chambertin", grapes: ["Pinot Noir"] }),
+      item({ vintageId: "b", grapes: ["Syrah"], notes: ["Van tante Mien, met kerst"] }),
+    ];
+    // the other names come once, for the whole list
+    const index = searchIndex(wines, nl, { Syrah: ["Shiraz"] });
+    const find = (query: string) =>
+      visibleItems(wines, index, { ...START, query }).map((i) => i.vintageId);
+    expect(find("gevrey")).toEqual(["a"]);
+    expect(find("pinot")).toEqual(["a"]);
+    expect(find("shiraz 2019")).toEqual(["b"]);
+    expect(find("kerst")).toEqual(["b"]);
+    expect(find("pinot kerst")).toEqual([]);
+  });
+
   it("narrows by filters and orders as chosen, and counts both on the Filter button", () => {
     const choice = {
       ...START,
@@ -101,6 +121,64 @@ describe("the cellar list", () => {
       more: 1,
     });
     expect(placeLineOf({ places: [], unplaced: 2 })).toEqual({ first: null, more: 0 });
+  });
+
+  it("keeps every chip in place, counting what a tap would show with the rest as it is", () => {
+    const wines = [
+      item({ vintageId: "a", type: "red", drink: { ...DRINK, phase: "past" }, favorite: true }),
+      item({ vintageId: "b", type: "red", drink: { ...DRINK, phase: "young" } }),
+      item({ vintageId: "c", type: "white", drink: { ...DRINK, phase: "young" } }),
+    ];
+    const strips = (filters = {}, query = "") =>
+      stripsOf(wines, searchIndex(wines, nl), { query, filters: { ...NO_FILTERS, ...filters } });
+    expect(strips()).toEqual({
+      types: [
+        { value: "red", count: 2 },
+        { value: "white", count: 1 },
+      ],
+      phases: [
+        { value: "past", count: 1 },
+        { value: "young", count: 2 },
+      ],
+      favorites: 1,
+    });
+    // "White" on: no white wine is past its best; the types still count what each of them would show
+    expect(strips({ types: ["white"] })).toEqual({
+      types: strips().types,
+      phases: [
+        { value: "past", count: 0 },
+        { value: "young", count: 1 },
+      ],
+      favorites: 0,
+    });
+    expect(strips({}, "nothing like it").phases.map((f) => f.count)).toEqual([0, 0]);
+    expect(stripsOf([wines[1]!], new Map(), START).favorites).toBeNull();
+  });
+
+  it("the sheet's three questions are shortcuts to the same stages as the chips", () => {
+    expect(askQuestion([], "soon")).toEqual(["ready", "past"]);
+    expect(isQuestion(["past", "ready"], "soon")).toBe(true);
+    expect(isQuestion(["past"], "soon")).toBe(false);
+    expect(askQuestion(["past"], "soon")).toEqual(["ready", "past"]);
+    expect(askQuestion(["past", "ready"], "soon")).toEqual([]);
+  });
+
+  it("adds up what is shown: wines, bottles and their worth", () => {
+    const worth = (cents: number) => ({
+      cents,
+      counted: 2,
+      unknown: 1,
+      otherCurrency: 0,
+    });
+    expect(
+      shownOf([item({ count: 3, worth: worth(500) }), item({ count: 3, worth: worth(700) })]),
+    ).toEqual({
+      wines: 2,
+      bottles: 6,
+      worth: { cents: 1200, counted: 4, unknown: 2, otherCurrency: 0 },
+    });
+    expect(shownOf([item({ count: 3 })])).toEqual({ wines: 1, bottles: 3, worth: null });
+    expect(shownOf([]).worth).toBeNull();
   });
 
   it("stays quick with several hundred wines: the index is built once, a search reads it", () => {
