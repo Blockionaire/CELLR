@@ -14,7 +14,9 @@ vi.mock("@/server/env", () => ({ getAdminAllowlist: () => new Set<string>() }));
 const { config, proxy } = await import("./proxy");
 
 const KEY = "sb-project-auth-token";
-const NOW = () => Math.floor(Date.now() / 1000);
+/** One clock reading per test: two sessions made in one test must not differ because a second passed in between. */
+let now = 0;
+const NOW = () => now;
 const b64 = (text: string) => Buffer.from(text).toString("base64url");
 const userFor = (id: string) => ({
   id,
@@ -83,6 +85,7 @@ let auth: {
 };
 let refreshes = 0;
 beforeEach(() => {
+  now = Math.floor(Date.now() / 1000);
   refreshes = 0;
   auth = {
     user: async () => Response.json(A),

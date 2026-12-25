@@ -837,7 +837,7 @@ export function createCellarRepository(
       const { data, error } = await allRows((from, to) =>
         db
           .from("bottles")
-          .select("id, vintage_id, status, created_at, opened_at, updated_at")
+          .select("id, vintage_id, status, format_ml, created_at, opened_at, updated_at")
           .eq("household_id", householdId)
           .order("id")
           .range(from, to),
@@ -847,6 +847,7 @@ export function createCellarRepository(
         vintageId: b.vintage_id,
         from: b.created_at,
         until: b.status === "in_cellar" ? null : (b.opened_at ?? b.updated_at),
+        formatMl: b.format_ml,
       }));
     },
 

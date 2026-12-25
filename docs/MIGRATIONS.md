@@ -1012,10 +1012,11 @@ step with the owner's go for that step:
    `pnpm exec supabase migration list --linked` shows `20270106000087` as the last version applied remotely.
    **Anything else: stop**, and compare with §5.
 2. **The daily job, on both databases, before 0088 is applied on either. If it is not right on one of them: STOP.** The
-   two job queries of "The daily job" below: `content-reports-purge` is scheduled exactly once, active, and its newest
-   run succeeded, not more than about a day ago. How to set it right is there too.
+   job queries of "The daily job" below: `content-reports-purge` is scheduled exactly once, active, and its newest
+   run succeeded, not more than about a day ago, with the expected command on that database (the gate). How to set it
+   right is there too.
 3. **Staging: apply 0088** and run its read-only checks (step A below).
-4. **Production: repeat the two job queries of step 2 on production first;** if either is not right, STOP. Then apply
+4. **Production: repeat the job queries of step 2 on production first;** if one is not right, STOP. Then apply
    0088 there and run its read-only checks (step A below), minutes before the merge, not hours, with the pull request
    ready to merge (checks green, no conflict).
 5. **Merge the pull request** into `main`, right after step 4 (step B below).
@@ -1023,7 +1024,9 @@ step with the owner's go for that step:
 **What it does.** `20270107000088_deleted_people_in_feedback_reports.sql` adds one index and two private functions, and replaces
 one function with the same name, arguments and kind of answer: `public.content_reports_purge` (last defined in
 `20270105000086`), which after its own work also deletes the reports that came in as feedback about people who have no
-account any more, all of them in one run, and counts them too. No function of 0085 changes.
+account any more, and counts them too. It takes all of them in one run except a report that another request holds
+locked at that moment: that one is skipped, never waited for (`skip locked`), and goes in the next run. No function of
+0085 changes.
 
 **It deletes rows of `beta_feedback` when it is applied:** reports about people who are already gone, once. After that
 only the daily job `content-reports-purge` does. Only the exact form the two apps write counts, and only when no
@@ -1042,10 +1045,19 @@ day. So the migration goes first.
   ```sql
   -- exactly one row: '23 3 * * *', active = true, command 'select public.content_reports_purge()'
   select jobid, username, schedule, active, command from cron.job where jobname = 'content-reports-purge';
-  -- its last runs: the newest one 'succeeded', not more than about a day ago
-  select d.status, d.start_time from cron.job_run_details d join cron.job j using (jobid)
+  -- its last runs, each with the command and database it ran (a job whose command was corrected keeps its history)
+  select d.status, d.start_time, d.command, d.database from cron.job_run_details d join cron.job j using (jobid)
    where j.jobname = 'content-reports-purge' order by d.start_time desc limit 3;
+  -- the gate, t or f: the newest run succeeded, not more than about a day ago, and ran this command on this database
+  select coalesce((
+    select d.status = 'succeeded' and d.start_time > now() - interval '26 hours'
+           and d.command = 'select public.content_reports_purge()' and d.database = current_database()
+      from cron.job_run_details d join cron.job j using (jobid)
+     where j.jobname = 'content-reports-purge' order by d.start_time desc limit 1), false) as ready;
   ```
+
+  Only `t` passes. A success matched by the job alone is not enough: a run from before the command was corrected, or
+  in another database, says nothing about the job as it is now.
 
 - How many reports there are at all, read-only (the most that can go):
 
@@ -1053,8 +1065,8 @@ day. So the migration goes first.
   select count(*) from public.beta_feedback where location in ('report: photo', 'report: tasting');
   ```
 
-**When the job is missing, there twice, inactive or failing.** Do not apply 0088 there and do not merge, until the two queries above are
-right. With the owner's go for that database:
+**When the job is missing, there twice, inactive or failing.** Do not apply 0088 there and do not merge, until the job query
+and the gate above are right. With the owner's go for that database:
 
 - `relation "cron.job" does not exist`: pg_cron is off. Turn it on (Supabase dashboard, Database › Extensions, or
   `create extension if not exists pg_cron;`), then schedule the job as below. Migration 0086 only warned about this;
@@ -1084,6 +1096,10 @@ right. With the owner's go for that database:
 - no run yet (scheduled today): wait for the first one, at 03:23 UTC, and look again;
 - the newest run `failed`: read `return_message` in `cron.job_run_details`, and fix the cause first.
 
+**After any repair here** (the job scheduled, switched on, its schedule or command changed, a second one removed, the
+cause of a failure fixed): wait for a run of the job as it now is, at 03:23 UTC, and go on only when the gate answers
+`t` for that run, its `start_time` after the repair. An older success does not count.
+
 If pg_cron cannot be used on a database at all, 0088 is not released: another daily schedule comes first, in a pull
 request of its own.
 
@@ -1106,7 +1122,8 @@ select has_function_privilege('service_role', p.oid, 'execute') as server,
   from pg_proc p where p.oid = 'public.content_reports_purge()'::regprocedure;
 ```
 
-The day after, the newest run of the job is `succeeded` (the second query of the stop condition, or System › Health).
+The day after, the gate of the stop condition answers `t` for a run after 0088 was applied (or System › Health shows the
+newest run succeeded).
 
 **Step B. Merge the pull request** into `main` (Vercel deploys it), right after 0088 is on production. Then check with two test
 accounts of one household on staging: one reports the other's label photo on the page of a wine, and the other deletes

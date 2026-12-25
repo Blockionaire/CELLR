@@ -51,16 +51,21 @@ export function createStatsService(deps: StatsDeps) {
         currency,
         now,
       });
+      // A value without a currency is the household's own, which is a value of whatever bottles they have (worth.ts).
+      const isOwn = (v: { currency?: string | null }) => (v.currency ?? null) === null;
       return {
         ...stats,
         // The same rule over time: a value looked up in another currency is not counted (money.ts).
         valueByMonth: valueOverTime({
           spans,
           points: points.filter((p) => countsIn(currency, p.currency)),
-          own,
+          own: new Map([
+            ...own,
+            ...values.filter(isOwn).map((v) => [v.vintageId, v.valueCents] as const),
+          ]),
           today: new Map(
             values
-              .filter((v) => countsIn(currency, v.currency))
+              .filter((v) => !isOwn(v) && countsIn(currency, v.currency))
               .map((v) => [v.vintageId, v.valueCents]),
           ),
           now,

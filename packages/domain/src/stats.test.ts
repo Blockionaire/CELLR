@@ -47,6 +47,7 @@ describe("an empty cellar", () => {
       averagePriceCents: null,
       worthCents: null,
       valuedCount: 0,
+      leftOut: { unknown: 0, otherCurrency: 0 },
       gainCents: null,
       comparedCount: 0,
     });
@@ -157,6 +158,32 @@ describe("worth", () => {
     // v1 twice: paid 6000, worth 10000. v2 has no price, so it is left out of the comparison.
     expect(s.money.gainCents).toBe(4000);
     expect(s.money.comparedCount).toBe(2);
+  });
+  it("puts a looked-up value on 75 cl bottles only, and says how many bottles the total leaves out", () => {
+    const s = buildStats(
+      input({
+        bottles: [
+          bottle({ vintageId: "v1", priceCents: 3000 }),
+          bottle({ vintageId: "v1", priceCents: 9000, formatMl: 1500 }),
+          bottle({ vintageId: "v2", wineId: "w2", priceCents: 9000, formatMl: 1500 }),
+          bottle({ vintageId: "v3", wineId: "w3", priceCents: 1000 }),
+          bottle({ vintageId: "v4", wineId: "w4", priceCents: 1000 }),
+        ],
+        values: [
+          { vintageId: "v1", valueCents: 5000, currency: "EUR" },
+          // the household's own, of the magnums they have
+          { vintageId: "v2", valueCents: 14000, currency: null },
+          { vintageId: "v3", valueCents: 20000, currency: "SEK" },
+        ],
+      }),
+    );
+    expect(s.money).toMatchObject({
+      worthCents: 19000,
+      valuedCount: 2,
+      leftOut: { unknown: 2, otherCurrency: 1 },
+      gainCents: 19000 - 12000,
+      comparedCount: 2,
+    });
   });
   it("is null when nothing has a value", () => {
     expect(buildStats(input({ bottles })).money).toMatchObject({
@@ -293,6 +320,23 @@ describe("what the cellar was worth over time", () => {
       months: 1,
     });
     expect(months).toEqual([{ month: "2026-10", cents: 11000, bottles: 2, valued: 2 }]);
+  });
+
+  it("a looked-up value is no magnum's, then as now; your own is what you have", () => {
+    const magnums = [
+      { vintageId: "a", from: "2026-09-01T00:00:00Z", until: null, formatMl: 1500 },
+      { vintageId: "b", from: "2026-09-01T00:00:00Z", until: null, formatMl: 1500 },
+    ];
+    expect(
+      valueOverTime({
+        spans: magnums,
+        points,
+        own: new Map([["b", 14000]]),
+        today: new Map(),
+        now,
+        months: 1,
+      }),
+    ).toEqual([{ month: "2026-10", cents: 14000, bottles: 2, valued: 1 }]);
   });
 
   it("is empty without bottles or without any value", () => {
