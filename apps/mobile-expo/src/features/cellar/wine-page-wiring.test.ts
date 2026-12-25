@@ -254,7 +254,9 @@ describe("a bottle that left the cellar", () => {
   const screen = read("features", "cellar", "wine-screen.tsx");
 
   it("is said by the pill: opened with its cork, taken out without, both with Undo", () => {
-    expect(screen).toMatch(/flourish: "uncork",\s+action: undoOnPill\(result\),/);
+    // all that were opened at once go back by the one Undo on the pill
+    expect(screen).toMatch(/flourish: "uncork",\s+action: undoOnPill\(\.\.\.fresh\)/);
+    expect(screen).toContain("for (const result of all) undos.start(result, result.repeated);");
     expect(screen).toContain("setSaid(success(takenText(taken), { action: undoOnPill(out) }));");
     expect(screen.match(/flourish: "uncork"/g)).toHaveLength(1);
   });
@@ -265,17 +267,57 @@ describe("a bottle that left the cellar", () => {
       "await undos.run(of, () => writes.restore(of.bottleId, of.previous));",
     );
     expect(screen).toContain('else if (status === "failed") undos.show(of.bottleId);');
+    // several go back one by one: one that fails does not stop the others, and "back" is said only when all are
+    expect(screen).toContain("for (const of of all) {");
+    expect(screen).toContain('if (back) setSaid(success(tOpen("restored")));');
     expect(screen).toContain("onPress: () => void putBack(of),");
     expect(screen).not.toMatch(/undo\.reset|const undo = useWrite/);
   });
 
   it("lets no other bottle leave while one is on its way back", () => {
     expect(screen).toContain("if (puttingBack) return;");
-    expect(screen.match(/disabled=\{puttingBack\}/g)).toHaveLength(2);
+    // the bar's Open, the take-out button in the page, and the count's minus and plus
+    expect(screen.match(/disabled=\{puttingBack\}/g)).toHaveLength(3);
+    expect(screen).toContain(
+      'if (!again || puttingBack || more.state.status === "pending") return;',
+    );
   });
 
   it("keeps what is more to read in the page or the sheet: gone already, or the last of its vintage", () => {
     expect(screen).toContain("undos.start(result, result.repeated);");
     expect(screen).toMatch(/taken\.status === "out" &&\s+!taken\.repeated &&\s+!empties &&/);
+  });
+});
+
+describe("opening several bottles, with how it was", () => {
+  const sheet = read("features", "cellar", "open-sheet.tsx");
+
+  it("opens them one by one, and a retry goes on with the same bottles, never new ones", () => {
+    expect(sheet).toContain(
+      "const these = going && batch ? batch : bottlesToOpen(bottles, selected, count);",
+    );
+    expect(sheet).toContain("if (done.some((o) => o.bottleId === bottle.id)) continue;");
+    expect(sheet).toContain(
+      "const outcome = await write.run(() => writes.open(bottle.id), settledOpen);",
+    );
+    // once one is open the choice and the number are held, and the sheet waits while several are on their way
+    expect(sheet).toContain("locked={locked || opened.length > 0}");
+    expect(sheet).toContain("disabled={going || busy}");
+    expect(sheet).toContain("locked={rating || (busy && (batch?.length ?? 1) > 1)}");
+  });
+
+  it("keeps what was opened, with its Undo, when the sheet is closed halfway", () => {
+    expect(sheet).toContain("if (opened.length > 0) onOpened(opened, false);");
+  });
+
+  it("saves the rating with the first once they are open, and tries only the rating again", () => {
+    expect(sheet).toContain(
+      "const saved = await tasting.run(() => writes.saveTasting(first.bottleId, rated.tasting));",
+    );
+    expect(sheet).toContain('label={allOpen ? tCellar("open.saveRating") : t("submit")}');
+    // a note that cannot be saved (a link, too long) is said before anything is opened
+    expect(sheet.indexOf("if (!rated.ok && !rated.empty)")).toBeLessThan(
+      sheet.indexOf("writes.open(bottle.id)"),
+    );
   });
 });

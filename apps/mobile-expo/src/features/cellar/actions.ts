@@ -136,6 +136,18 @@ export function createCellarWrites(deps: {
   };
 }
 
+/**
+ * The bottles "Open it" opens when more than one is asked for: the chosen one first, then the rest in the list's own
+ * order, the easiest to reach first, never more than there are.
+ */
+export function bottlesToOpen<T extends { id: string }>(
+  bottles: readonly T[],
+  first: T,
+  count: number,
+): T[] {
+  return [first, ...bottles.filter((b) => b.id !== first.id)].slice(0, Math.max(1, count));
+}
+
 /** After an uncertain open: "That bottle has already been opened." means the first try went through. */
 export const settledOpen = (error: unknown): true | undefined =>
   knownOf(error) === "alreadyOpened" ? true : undefined;

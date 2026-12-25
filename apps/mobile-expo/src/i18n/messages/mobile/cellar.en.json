@@ -16,6 +16,21 @@
   "worth": "Worth now",
   "glanceGoes": "Goes to {part} further down.",
   "share": "Share {wine}",
+  "again": {
+    "count": "{count, plural, one {# bottle} other {# bottles}} in your cellar",
+    "less": "Take one out",
+    "more": "One more, the same",
+    "oneMore": "One more",
+    "moreHint": "Adds a bottle like the one added last: its place, and its price only when every bottle has the same one",
+    "added": "One more bottle",
+    "addedIn": "One more bottle in {place}",
+    "full": "{place} is full: not placed yet",
+    "price": "at the same price",
+    "today": "bought today",
+    "undone": "Taken out again",
+    "fewer": "One fewer",
+    "failed": "The bottle could not be added."
+  },
   "starsHint": "Swipe up or down to change it by half a star; the actions change it by a tenth.",
   "tenthMore": "A tenth more",
   "tenthLess": "A tenth less",
@@ -34,7 +49,14 @@
     "uncertain": "It may have been opened already. Trying again can't open a second bottle: the server opens each bottle only once.",
     "already": "It was opened already: the first try went through. No second bottle was opened.",
     "locked": "Try this bottle again first, so nothing is opened twice.",
-    "undoUncertain": "It may be back in your cellar already. Trying again is safe: it can't be put back twice."
+    "undoUncertain": "It may be back in your cellar already. Trying again is safe: it can't be put back twice.",
+    "howMany": "How many?",
+    "count": "{count, plural, one {# bottle} other {# bottles}} to open",
+    "howWasIt": "How was it? You can also rate it later.",
+    "saveRating": "Save the rating",
+    "ratingFailed": "{count, plural, one {The bottle is open} other {The bottles are open}}; only the rating was not saved. Try again, or close and rate it later.",
+    "many": "{count} bottles opened.",
+    "rated": "Your rating is saved."
   },
   "out": {
     "why": "Why?",

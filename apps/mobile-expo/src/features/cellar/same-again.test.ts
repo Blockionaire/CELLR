@@ -1,0 +1,121 @@
+import type { BottleView } from "@cellr/domain";
+import { describe, expect, it } from "vitest";
+import { sameAgain, sameAgainSaid } from "./same-again";
+
+const bottle = (over: Partial<BottleView>): BottleView => ({
+  id: "b",
+  status: "in_cellar" as BottleView["status"],
+  locationId: "fridge",
+  locationLabel: "Fridge",
+  row: 1,
+  col: 1,
+  priceCents: 2400,
+  currency: "EUR",
+  purchasedAt: "2026-11-02",
+  addedAt: "2026-11-02T10:00:00Z",
+  openedAt: null,
+  ...over,
+});
+
+const TODAY = "2026-12-25";
+
+describe("one more bottle, the same again", () => {
+  it("goes in the place of the bottle added last", () => {
+    const again = sameAgain(
+      [
+        bottle({
+          id: "a",
+          locationId: "rack",
+          locationLabel: "Rack",
+          addedAt: "2026-12-01T09:00:00Z",
+        }),
+        bottle({ id: "b", addedAt: "2026-11-02T10:00:00Z" }),
+      ],
+      "EUR",
+      TODAY,
+    );
+    expect(again).toMatchObject({ locationId: "rack", place: "Rack" });
+  });
+
+  it("stays unplaced when the bottle added last was", () => {
+    const again = sameAgain([bottle({ locationId: null, locationLabel: null })], "EUR", TODAY);
+    expect(again).toMatchObject({ locationId: null, place: null });
+  });
+
+  it("carries the price over only when every bottle shares it, in the household's currency", () => {
+    expect(sameAgain([bottle({}), bottle({ id: "c" })], "EUR", TODAY)?.priceCents).toBe(2400);
+    // bought at different prices: which one would it be? none
+    expect(
+      sameAgain([bottle({}), bottle({ id: "c", priceCents: 2900 })], "EUR", TODAY)?.priceCents,
+    ).toBeNull();
+    // a price in another currency never stands as the household's
+    expect(sameAgain([bottle({ currency: "GBP" })], "EUR", TODAY)?.priceCents).toBeNull();
+    // one bottle with a price and one without: not shared
+    expect(
+      sameAgain([bottle({}), bottle({ id: "c", priceCents: null })], "EUR", TODAY)?.priceCents,
+    ).toBeNull();
+    // the household's currency unknown: no price
+    expect(sameAgain([bottle({})], null, TODAY)?.priceCents).toBeNull();
+  });
+
+  it("carries the purchase day over only when the bottle added last was bought today", () => {
+    expect(sameAgain([bottle({})], "EUR", TODAY)?.purchasedAt).toBeNull();
+    expect(
+      sameAgain([bottle({ purchasedAt: TODAY, addedAt: `${TODAY}T08:00:00Z` })], "EUR", TODAY)
+        ?.purchasedAt,
+    ).toBe(TODAY);
+    // the last one added counts, not any bottle bought today
+    expect(
+      sameAgain(
+        [
+          bottle({ id: "a", purchasedAt: TODAY, addedAt: "2026-12-01T00:00:00Z" }),
+          bottle({ id: "b", addedAt: "2026-12-20T00:00:00Z" }),
+        ],
+        "EUR",
+        TODAY,
+      )?.purchasedAt,
+    ).toBeNull();
+  });
+
+  it("is nothing without a bottle to go by", () => {
+    expect(sameAgain([], "EUR", TODAY)).toBeNull();
+  });
+});
+
+describe("what is said once it is added", () => {
+  const again = sameAgain(
+    [bottle({ purchasedAt: TODAY, addedAt: `${TODAY}T08:00:00Z` })],
+    "EUR",
+    TODAY,
+  )!;
+
+  it("says where it went, and the price and day it got", () => {
+    expect(sameAgainSaid(again, { placed: 1, unplaced: 0, placeLabel: "Fridge" })).toEqual({
+      where: "place",
+      place: "Fridge",
+      price: true,
+      today: true,
+    });
+  });
+
+  it("says when its place was full, so it waits for a spot", () => {
+    expect(sameAgainSaid(again, { placed: 0, unplaced: 1, placeLabel: null })).toMatchObject({
+      where: "full",
+      place: "Fridge",
+    });
+  });
+
+  it("says nothing of a place when none was asked, nor of a price or day it did not get", () => {
+    const plain = sameAgain(
+      [bottle({ locationId: null, locationLabel: null, priceCents: null })],
+      "EUR",
+      TODAY,
+    )!;
+    expect(sameAgainSaid(plain, { placed: 0, unplaced: 1, placeLabel: null })).toEqual({
+      where: "none",
+      place: null,
+      price: false,
+      today: false,
+    });
+  });
+});

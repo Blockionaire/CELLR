@@ -17,7 +17,7 @@ import { createTokenStore } from "../../auth/token-store";
 import { ENVIRONMENTS } from "../../config/env";
 import { fakeCellr } from "../../test/fake-cellr";
 import { deferred, fakeStorage, settle, tokens } from "../../test/fakes";
-import { bottleToOpen, createCellarWrites, settledOpen } from "./actions";
+import { bottlesToOpen, bottleToOpen, createCellarWrites, settledOpen } from "./actions";
 import { createWriteRunner } from "./write";
 
 /**
@@ -320,6 +320,17 @@ describe("which bottle is opened", () => {
   it("stays the bottle of an uncertain attempt when the list no longer has it", () => {
     expect(bottleToOpen([second], null, first)).toBe(first);
     expect(bottleToOpen([second], "first", first)).toBe(first);
+  });
+
+  it("opens several as the chosen one first, then the easiest to reach, never more than there are", () => {
+    const third = { id: "third" };
+    const all = [first, second, third];
+    expect(bottlesToOpen(all, second, 2)).toEqual([second, first]);
+    expect(bottlesToOpen(all, first, 1)).toEqual([first]);
+    expect(bottlesToOpen(all, third, 9)).toEqual([third, first, second]);
+    expect(bottlesToOpen(all, first, 0)).toEqual([first]);
+    // the held bottle of an uncertain try leads, also when the list no longer has it
+    expect(bottlesToOpen([second, third], first, 2)).toEqual([first, second]);
   });
 });
 

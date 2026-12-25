@@ -10,7 +10,10 @@ import {
   type TastingView,
   type VintageDetail,
   type VintageInsightView,
+  todayLocal,
+  type AddBottlesResult,
 } from "@cellr/domain";
+import { randomUUID } from "expo-crypto";
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { Stack, useNavigation, useRouter } from "expo-router";
 import { useEffect, useRef, useState, type ComponentRef, type Ref } from "react";
@@ -25,6 +28,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLocale, useTranslations } from "use-intl";
+import { addBottles } from "../../api/bottles";
 import { fetchInsight, fetchVintage } from "../../api/cellar";
 import { fetchExtras } from "../../api/extras";
 import { wineExtrasKey, wineInsightKey, wineKey } from "../../api/keys";
@@ -43,6 +47,7 @@ import { makeStyles, useTheme } from "../../ui/theme";
 import { MIN_TOUCH, fonts, radii, space, spacing } from "../../ui/tokens";
 import { RecommendButton } from "../friends/recommend";
 import { CompleteSection } from "./complete-section";
+import { CountRow } from "./count-row";
 import { mineFor, spotOf, wineFacts, type WineFacts } from "./detail";
 import { EditSheet } from "./edit-sheet";
 import { ExtrasSheet } from "./extras-sheet";
@@ -71,6 +76,7 @@ import { PairsSection, TasteSection, WineProfile } from "./profile-section";
 import { PurchaseSheet } from "./purchase-sheet";
 import { RatingsSection } from "./ratings-section";
 import { SourcesSection } from "./sources-section";
+import { sameAgain, sameAgainSaid } from "./same-again";
 import { heldTakeOut } from "./take-out";
 import { useTakeOut, useTakenText, type TakenOut } from "./take-out-sheet";
 import { TastingSheet } from "./tasting-sheet";
@@ -290,6 +296,7 @@ function Loaded({
   const tDrink = useTranslations("drink");
   const tTypes = useTranslations("wineTypes");
   const tOpen = useTranslations("openBottle");
+  const tAgain = useTranslations("mobile.cellar.again");
   const tFavorite = useTranslations("favorite");
   const tExtras = useTranslations("bottleExtras");
   const tMerge = useTranslations("merge");
@@ -412,12 +419,16 @@ function Loaded({
       write: takeOut.write.state,
       bottles: detail.bottles,
     }) !== null;
-  const showOpen = () => {
+  /** The open sheet, or (`out`, the minus by the count) its second half: taking a bottle out, which asks why. */
+  const [startOut, setStartOut] = useState(false);
+  const showSheet = (out: boolean) => {
     if (puttingBack) return;
     openWrite.reset();
     takeOut.start(detail.bottles, sheetUndo.state);
+    setStartOut(out);
     setSheet("open");
   };
+  const showOpen = () => showSheet(false);
 
   // A favourite is shown as asked at once; the server's answer (or a failure) settles it.
   const favorite = useWrite<{ wineId: string; favorite: boolean }>();
@@ -433,26 +444,95 @@ function Loaded({
   /**
    * Puts this very bottle back, from the pill or from its Notice. Going well is the pill's to say; a failure is
    * something to read and to try again, so it becomes a Notice in the page, whose button goes on with this bottle.
+   * Several opened at once go back one by one, each with its own Undo (undo.ts): one that fails does not stop the rest.
    */
-  const putBack = async (of: Opened) => {
-    const { status } = await undos.run(of, () => writes.restore(of.bottleId, of.previous));
-    if (status === "done") {
-      undos.over(of.bottleId);
-      setSaid(success(tOpen("restored")));
-    } else if (status === "failed") undos.show(of.bottleId);
+  const putBack = async (...all: Opened[]) => {
+    let back = true;
+    for (const of of all) {
+      const { status } = await undos.run(of, () => writes.restore(of.bottleId, of.previous));
+      if (status === "done") undos.over(of.bottleId);
+      else if (status === "failed") undos.show(of.bottleId);
+      back = back && status === "done";
+    }
+    if (back) setSaid(success(tOpen("restored")));
   };
-  const undoOnPill = (of: Opened) => ({ label: tOpen("undo"), onPress: () => void putBack(of) });
-  const onOpened = (result: Opened) => {
+  const undoOnPill = (...of: Opened[]) => ({
+    label: tOpen("undo"),
+    onPress: () => void putBack(...of),
+  });
+
+  /**
+   * The plus by the count: one more bottle "the same again" (same-again.ts), said with what it kept and an Undo, which
+   * takes it out again as a mistake. A retry of a failed one is the same request (its key), so it is never added twice.
+   */
+  const more = useWrite<AddBottlesResult>();
+  const [moreKey, setMoreKey] = useState<string | null>(null);
+  const undoMore = async (bottleId: string) => {
+    try {
+      await writes.takeOut(
+        { id: bottleId, locationId: null, row: null, col: null },
+        "removed",
+        true,
+      );
+      setSaid(success(tAgain("undone")));
+    } catch (error) {
+      setSaid(noted(errorMessage(error)));
+    }
+  };
+  const addSame = async () => {
+    const again = sameAgain(detail.bottles, detail.currency, todayLocal());
+    if (!again || puttingBack || more.state.status === "pending") return;
+    const key = more.state.status === "failed" && moreKey ? moreKey : randomUUID();
+    setMoreKey(key);
+    const outcome = await more.run(() =>
+      addBottles(context.runtime.api, {
+        wineId: wine.id,
+        year: detail.year,
+        quantity: 1,
+        locationId: again.locationId,
+        slot: null,
+        priceCents: again.priceCents,
+        purchasedAt: again.purchasedAt,
+        idempotencyKey: key,
+      }),
+    );
+    if (outcome.status !== "done") return;
+    setMoreKey(null);
+    void writes.refresh().catch(() => undefined);
+    const told = sameAgainSaid(again, outcome.result);
+    const text = [
+      told.where === "place" && told.place
+        ? tAgain("addedIn", { place: told.place })
+        : tAgain("added"),
+      told.where === "full" && told.place ? tAgain("full", { place: told.place }) : null,
+      told.price ? tAgain("price") : null,
+      told.today ? tAgain("today") : null,
+    ]
+      .filter(Boolean)
+      .join(", ");
+    const added = outcome.result.bottleIds[0];
+    setSaid(
+      success(
+        text,
+        added ? { action: { label: tOpen("undo"), onPress: () => void undoMore(added) } } : {},
+      ),
+    );
+  };
+  const onOpened = (all: readonly Opened[], rated: boolean) => {
     setSheet(null);
     // "It was opened already" is more to read than a pill holds: the page's Notice, with its Undo.
-    undos.start(result, result.repeated);
-    if (!result.repeated)
-      setSaid(
-        success(tOpen("done", { count: result.remaining }), {
-          flourish: "uncork",
-          action: undoOnPill(result),
-        }),
-      );
+    for (const result of all) undos.start(result, result.repeated);
+    const fresh = all.filter((result) => !result.repeated);
+    const last = all.at(-1);
+    if (fresh.length === 0 || !last) return;
+    const text = [
+      fresh.length > 1 ? tCellar("open.many", { count: fresh.length }) : null,
+      tOpen("done", { count: last.remaining }),
+      rated ? tCellar("open.rated") : null,
+    ]
+      .filter(Boolean)
+      .join(" ");
+    setSaid(success(text, { flourish: "uncork", action: undoOnPill(...fresh) }));
   };
   /** Nothing is left of this vintage: its page has nothing more to show, and History has the bottle. */
   const leaveEmpty = () => {
@@ -836,6 +916,21 @@ function Loaded({
           <Section headingRef={heading("bottles")} title={t("bottlesTitle")}>
             {facts.count > 0 ? (
               <>
+                <CountRow
+                  adding={more.state.status === "pending"}
+                  count={facts.count}
+                  disabled={puttingBack}
+                  onLess={() => showSheet(true)}
+                  onMore={() => void addSame()}
+                />
+                {more.state.status === "failed" ? (
+                  <Notice
+                    action={{ label: tCommon("retry"), onPress: () => void addSame(), busy: false }}
+                    message={tAgain("failed")}
+                    note={errorMessage(more.state.error)}
+                    tone="danger"
+                  />
+                ) : null}
                 {facts.groups.map((group) => (
                   <View key={group.label ?? "none"} style={styles.group}>
                     <View accessibilityRole="header" style={styles.groupHead}>
@@ -1153,6 +1248,8 @@ function Loaded({
           onOpened={onOpened}
           onTaken={onTaken}
           out={takeOut}
+          startOut={startOut}
+          type={wine.type}
           undo={sheetUndo}
           write={openWrite}
           writes={writes}
