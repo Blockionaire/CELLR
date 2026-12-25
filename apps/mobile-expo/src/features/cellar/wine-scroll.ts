@@ -52,3 +52,6 @@ export function titleRise(nameBottom: number, barBottom: number, slot: number, r
   const end = start + (reduced ? 0.5 : TITLE_RISE);
   return clamp([start, end], [slot, 0]);
 }
+
+/** The bottle on the stage, in points: the web's h-[17.5rem] w-[12rem]. A card's picture flies to it (ui/flight.tsx). */
+export const STAGE_BOTTLE = { width: 192, height: 280 } as const;

@@ -54,6 +54,8 @@ import { extrasLine } from "./origins";
 import { Facts, PhasePill, Stars, useErrorText } from "./parts";
 import { tintOf } from "../../ui/bottle";
 import { Section } from "../../ui/section";
+import { usePageLight } from "../../ui/page-light";
+import { FlightTo, useFlightPage } from "../../ui/flight";
 import { useOpenOnce } from "../../ui/open-once";
 import { createOpenOnce } from "../../ui/open-once-model";
 import { useScreenReader } from "../../ui/screen-reader";
@@ -63,7 +65,7 @@ import { BottlePortrait } from "./portrait";
 import { TiltStage } from "./tilt-stage";
 import { useWineScroll } from "./use-wine-scroll";
 import { BarButton, BarMain, WineBar } from "./wine-bar";
-import { STAGE_HEIGHT } from "./wine-scroll";
+import { STAGE_BOTTLE, STAGE_HEIGHT } from "./wine-scroll";
 import { WineTitle } from "./wine-title";
 import { PairsSection, TasteSection, WineProfile } from "./profile-section";
 import { PurchaseSheet } from "./purchase-sheet";
@@ -149,6 +151,9 @@ function Wine({
   const queryClient = useQueryClient();
   const styles = useStyles();
   const { colors } = useTheme();
+  const light = usePageLight();
+  // a card's picture flying in lands on the stage's bottle, or on its place while the page loads (ui/flight.tsx)
+  const flight = useFlightPage(vintageId);
   const insets = useSafeAreaInsets();
   const tCellar = useTranslations("mobile.cellar");
   const errorMessage = useErrorText();
@@ -183,7 +188,7 @@ function Wine({
 
   if (!wine.data) {
     return (
-      <View style={styles.screen}>
+      <View style={[styles.screen, light]}>
         {wine.error ? (
           <View style={[styles.centered, { paddingTop: insets.top + FLOATING_BAR }]}>
             <LoadFailed
@@ -197,7 +202,19 @@ function Wine({
         ) : (
           <Loading label={tCellar("loadingWine")} />
         )}
-        <FloatingBar />
+        {wine.error ? null : (
+          // where the stage's bottle will stand (as the loaded page lays it out below)
+          <View
+            pointerEvents="none"
+            style={[
+              styles.place,
+              { top: insets.top + spacing.gutter - space.lg + STAGE_HEIGHT - STAGE_BOTTLE.height },
+            ]}
+          >
+            <FlightTo as="place" id={vintageId} style={STAGE_BOTTLE} />
+          </View>
+        )}
+        <FloatingBar lit />
       </View>
     );
   }
@@ -209,6 +226,7 @@ function Wine({
       corrected={corrected}
       detail={wine.data}
       facts={wineFacts(wine.data, insight.data)}
+      flyBack={flight.back}
       insight={insight}
       merged={merged}
       refreshControl={
@@ -221,6 +239,7 @@ function Wine({
         />
       }
       stale={wine.error}
+      vintageId={vintageId}
       writes={writes}
     />
   );
@@ -245,6 +264,8 @@ function Loaded({
   refreshControl,
   stale,
   writes,
+  vintageId,
+  flyBack,
 }: {
   context: CellarContext;
   detail: VintageDetail;
@@ -256,8 +277,14 @@ function Loaded({
   refreshControl: React.ReactElement<React.ComponentProps<typeof RefreshControl>>;
   stale: unknown;
   writes: CellarContext["writes"];
+  /** The page's address: what a card's picture flies to. */
+  vintageId: string;
+  /** Before the back button goes back: the bottle flies home to its card, from where it was laid out. */
+  flyBack: (still: boolean) => void;
 }) {
   const styles = useStyles();
+  // the page's wine-coloured light from the top, on dark (ui/page-light.tsx): the stage stands in it, as on the web
+  const light = usePageLight();
   const locale = useLocale();
   const t = useTranslations("vintage");
   const tTasting = useTranslations("tasting");
@@ -546,7 +573,7 @@ function Loaded({
   const name = `${wine.producer} ${wine.name}`;
 
   return (
-    <View style={styles.screen}>
+    <View style={[styles.screen, light]}>
       {/* No bar over the wine: its stage reaches the top, with round buttons floating over it (FloatingBar). */}
       <Stack.Screen options={{ title: vintage }} />
       {/* It scrolls on the native driver: the stage shrinks under the top, the name rises into the bar (use-wine-scroll). */}
@@ -573,26 +600,28 @@ function Loaded({
             {vintage}
           </Text>
           {/* A finger turns the bottle (tilt-stage.tsx): its label turns along and light glides over the glass. */}
-          <TiltStage>
-            {(turn) => (
-              <BottlePortrait
-                accessToken={accessToken}
-                base={context.runtime.config.apiBaseUrl}
-                height={280}
-                printAlt={detail.image ? tCellar("photoAlt", { wine: name }) : undefined}
-                turn={turn}
-                wine={{
-                  type: wine.type,
-                  producer: wine.producer,
-                  wineName: wine.name,
-                  year: detail.year,
-                  image: detail.image,
-                  art: detail.art ?? null,
-                }}
-                width={192}
-              />
-            )}
-          </TiltStage>
+          <FlightTo id={vintageId}>
+            <TiltStage>
+              {(turn) => (
+                <BottlePortrait
+                  accessToken={accessToken}
+                  base={context.runtime.config.apiBaseUrl}
+                  height={STAGE_BOTTLE.height}
+                  printAlt={detail.image ? tCellar("photoAlt", { wine: name }) : undefined}
+                  turn={turn}
+                  wine={{
+                    type: wine.type,
+                    producer: wine.producer,
+                    wineName: wine.name,
+                    year: detail.year,
+                    image: detail.image,
+                    art: detail.art ?? null,
+                  }}
+                  width={STAGE_BOTTLE.width}
+                />
+              )}
+            </TiltStage>
+          </FlightTo>
         </Animated.View>
         {/* the label photo is someone else's (and is what is shown: a library picture goes before it) */}
         {detail.image && !detail.art ? (
@@ -1032,7 +1061,11 @@ function Loaded({
           onSaid={(message) => setSaid(success(message))}
         />
       </Animated.ScrollView>
-      <FloatingBar title={<WineTitle rise={scroll.rise} text={wine.name} />}>
+      <FloatingBar
+        lit
+        onBack={() => flyBack(scroll.atTop())}
+        title={<WineTitle rise={scroll.rise} text={wine.name} />}
+      >
         <RoundButton
           icon="square.and.arrow.up"
           label={tCellar("share", { wine: name })}
@@ -1323,6 +1356,7 @@ function TastingItem({
 
 const useStyles = makeStyles(({ colors }) => ({
   screen: { flex: 1, backgroundColor: colors.canvas },
+  place: { position: "absolute", left: 0, right: 0, alignItems: "center" },
   centered: { flex: 1, justifyContent: "center", padding: spacing.gutter },
   content: { padding: spacing.gutter, gap: space.lg, paddingBottom: space.xxl },
   // the web's stage: 21rem tall, the full width of the screen, the bottle on its floor
