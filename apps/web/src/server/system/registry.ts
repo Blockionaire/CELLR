@@ -1149,7 +1149,7 @@ const components = [
     status: "implemented",
     summary: "Bug reports and ideas from testers",
     responsibility:
-      "Stores a tester's feedback, rate-limited, for the admin's feedback page. A report of another member's tasting or label photo (the page of a wine, on the web and in the app) comes in here too: its kind and ids, never its words or picture. From the app, a written tasting goes to the reports queue instead (svc-safety) when the server has migration 0086, and a report here also holds the reason and the reporter's own words.",
+      "Stores a tester's feedback, rate-limited, for the admin's feedback page. A report of another member's tasting or label photo (the page of a wine, on the web and in the app) comes in here too: its kind and ids, never its words or picture. From the app, a written tasting goes to the reports queue instead (svc-safety) when the server has migration 0086, and a report here also holds the reason and the reporter's own words. Since 1.67.8 (migration 0088) such a report also goes once the person it is about has no account any more: within about a day, by the daily content-reports-purge, which must really be scheduled, and recognised only by the exact form both apps send (private.feedback_report_author).",
     inputs: ["Feedback form", "Reports of another member's tasting or photo"],
     outputs: ["beta_feedback"],
     sources: [W + "server/feedback/"],
@@ -1703,6 +1703,7 @@ const components = [
       M + "20261210000060_scan_sessions.sql",
       M + "20270102000083_pin_attempts.sql",
       M + "20270105000086_social_safety.sql",
+      M + "20270107000088_deleted_people_in_feedback_reports.sql",
     ],
     cronJobs: [
       "catalog-scan-reads-purge",
@@ -3574,6 +3575,16 @@ const edges: SystemEdge[] = [
   ),
   edge(
     "pg-cron",
+    "data-ops",
+    "ops",
+    "the same daily job deletes reports that came in as feedback about people who have no account any more (0088)",
+    ev(
+      M + "20270107000088_deleted_people_in_feedback_reports.sql",
+      "m := private.purge_feedback_reports();",
+    ),
+  ),
+  edge(
+    "pg-cron",
     "svc-scan-sessions",
     "ops",
     "expires open batches after 7 days, clears the answers kept for batches no longer open, deletes closed ones after 30 (daily)",
@@ -3607,7 +3618,7 @@ const edges: SystemEdge[] = [
     "github-actions",
     "svc-account",
     "verifies",
-    "an account deletion under real concurrency, on a throwaway database, on every PR: a join while a household is claimed, content added during the last check, two deletions at once and one run twice, a wish copied and a picture published at the moment of a deletion, two deletions sharing a file (0085); and 0085 on a database already holding households of every history: no existing note gets an author, every row as it was, updated_at included, also after a member's sign-in is deleted",
+    "an account deletion under real concurrency, on a throwaway database, on every PR: a join while a household is claimed, content added during the last check, two deletions at once and one run twice, a wish copied and a picture published at the moment of a deletion, two deletions sharing a file (0085), the purge of reports about someone who is gone against their sender's deletion (0088); and 0085 on a database already holding households of every history: no existing note gets an author, every row as it was, updated_at included, also after a member's sign-in is deleted",
     ev(".github/workflows/ci.yml", "bash scripts/db-account-deletion-concurrency.sh"),
     ev("scripts/db-account-deletion-concurrency.sh", "account_deletion_step"),
     ev(".github/workflows/ci.yml", "bash scripts/db-account-deletion-upgrade.sh"),
@@ -4204,7 +4215,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.69.1",
+  version: "1.70.0",
   reviewedOn: "2026-12-25",
   repository: "Blockionaire/CELLR",
   components,
