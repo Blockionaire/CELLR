@@ -1128,8 +1128,17 @@ gateway are only seen here:
    ```
 
    Write it down, and whether it is over 8000. It must stay well under the function's own 45,000, and with the time
-   before it under the route's 60 seconds. On CI the check is 15 seconds, and 5 to 14 were seen: over 15,000 here is
-   reported to the owner before step 3. **Over 8000** and the import came in: the hosted database honours the
+   before it under the route's 60 seconds. On CI the check is 15 seconds; 3.5 to 5.5 is normal there, and 10 to 21 were
+   seen. In the slow run that was taken apart, the database had vacuumed `wines` and `wine_vintages` while they were empty. Over 15,000 here is reported to
+   the owner before step 3, with the answer to this (`reltuples` 0 or far too low beside `rows_now` is that same cause):
+
+   ```sql
+   select c.relname, c.reltuples, c.relpages, s.n_live_tup as rows_now, s.last_autovacuum, s.last_autoanalyze
+   from pg_class c join pg_stat_user_tables s on s.relid = c.oid
+   where c.oid in ('public.wines'::regclass, 'public.wine_vintages'::regclass, 'public.bottles'::regclass);
+   ```
+
+   **Over 8000** and the import came in: the hosted database honours the
    function's 45 seconds, because the signed-in role's own limit is 8 (the second query: `statement_timeout=8s`).
    **Under 8000**: that is not shown on the hosted project, and the largest file does not need it. An import that stopped with "canceling statement due to statement timeout" at about 8
    seconds: the 45 seconds are not honoured there; stop, and do not go on to step 3.

@@ -549,28 +549,13 @@ check(
   JSON.stringify(unmatched).slice(0, 200),
 );
 // "The step is not taken" is PGRST202 and nothing else (server/cellar/import-once.ts): a function that is not there
-// gets that code, one that is there but misses something inside gets Postgres's own 42883.
+// gets that code, one that is there but misses something inside gets Postgres's own 42883 (further down).
 const absent = await rpc(one, "smoke_never_made", { p_household: h1 });
 check(
   "a function that is not there is PGRST202",
   absent?.code === "PGRST202",
   JSON.stringify(absent).slice(0, 200),
 );
-sql(
-  "create function public.smoke_broken() returns void language plpgsql as 'begin perform private.smoke_gone(); end'; grant execute on function public.smoke_broken() to authenticated",
-);
-sql("notify pgrst, 'reload schema'");
-let broken;
-for (let tries = 0; tries < 20 && broken?.code !== "42883"; tries++) {
-  if (tries) await new Promise((done) => setTimeout(done, 500)); // PostgREST reads the schema again in its own time
-  broken = await rpc(one, "smoke_broken", {});
-}
-check(
-  "a function that is there but misses one inside is 42883, not PGRST202",
-  broken?.code === "42883",
-  JSON.stringify(broken).slice(0, 200),
-);
-sql("drop function public.smoke_broken()");
 
 // ---- A Wijnkelder backup comes over once (0091), through PostgREST as a signed-in person -----------------------------
 const say = (value) => JSON.stringify(value).slice(0, 300);
@@ -655,6 +640,15 @@ const largest = {
     tasted_at: "2020-05-01T12:00:00Z",
   })),
 };
+/**
+ * What the planner knows of the tables the import touches. Its time hangs on wines and wine_vintages: vacuumed while
+ * empty (reltuples 0, relpages above 0) and filled since, the check of every row's wine (0074) reads the whole table.
+ */
+const known = () =>
+  sql(
+    "select string_agg(concat_ws(' ', c.relname, 'reltuples', c.reltuples, 'relpages', c.relpages, 'pages now', pg_relation_size(c.oid) / 8192, 'autovacuumed', coalesce(to_char(s.last_autovacuum, 'HH24:MI:SS'), 'never'), 'autoanalyzed', coalesce(to_char(s.last_autoanalyze, 'HH24:MI:SS'), 'never')), '; ' order by c.relname) from pg_class c join pg_stat_user_tables s on s.relid = c.oid where c.oid in ('public.bottles'::regclass, 'public.wines'::regclass, 'public.wine_vintages'::regclass)",
+  );
+console.log(`INFO  the planner before the largest import: ${known()}`);
 const started = Date.now();
 const big = await bringOver(one, "a", largest);
 const took = Date.now() - started;
@@ -662,6 +656,7 @@ const megabytes = (JSON.stringify(largest).length / 1024 / 1024).toFixed(1);
 console.log(
   `INFO  5000 bottles, 2500 wishes and 5000 values through the API (${megabytes} MB) took ${took} ms`,
 );
+console.log(`INFO  the planner after it: ${known()}`);
 check(
   "REST: the largest import the app allows (5000 bottles, 2500 wishes, 5000 values) comes in as the signed-in person",
   big?.status === "added" &&
@@ -677,6 +672,24 @@ check(
   took < 15_000,
   `${took} ms`,
 );
+
+// A function that is there but misses one inside: not "the step is not taken" either. After the timed call, because it
+// makes PostgREST read the schema again.
+sql(
+  "create function public.smoke_broken() returns void language plpgsql as 'begin perform private.smoke_gone(); end'; grant execute on function public.smoke_broken() to authenticated",
+);
+sql("notify pgrst, 'reload schema'");
+let broken;
+for (let tries = 0; tries < 20 && broken?.code !== "42883"; tries++) {
+  if (tries) await new Promise((done) => setTimeout(done, 500)); // PostgREST reads the schema again in its own time
+  broken = await rpc(one, "smoke_broken", {});
+}
+check(
+  "a function that is there but misses one inside is 42883, not PGRST202",
+  broken?.code === "42883",
+  JSON.stringify(broken).slice(0, 200),
+);
+sql("drop function public.smoke_broken()");
 
 // What comes before that call, finding or making the wines, is timed by
 // apps/web/src/server/cellar/catalogue-groups.stack.test.ts.
