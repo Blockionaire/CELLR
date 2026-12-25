@@ -83,21 +83,24 @@ function DrinkBody({
     );
 
   const { from, until } = drink;
+  // A refresh can change the window under a year already chosen: the chart, the buttons and the words all use the
+  // same year, kept to the window as it is now.
+  const chosen = keepYear(selected, range);
   const [bestFrom, bestUntil] = stretchYears(from, until).best;
-  const phase = phaseForYear(drink, selected) ?? "unknown";
+  const phase = phaseForYear(drink, chosen) ?? "unknown";
   const meaning =
     phase === "young"
-      ? t("yearYoung", { year: selected, from })
+      ? t("yearYoung", { year: chosen, from })
       : phase === "developing"
-        ? t("yearDeveloping", { year: selected, bestFrom, bestUntil })
+        ? t("yearDeveloping", { year: chosen, bestFrom, bestUntil })
         : phase === "peak"
-          ? t("yearPeak", { year: selected, bestFrom, bestUntil })
+          ? t("yearPeak", { year: chosen, bestFrom, bestUntil })
           : phase === "ready"
-            ? t("yearReady", { year: selected, until })
-            : t("yearPast", { year: selected, until });
+            ? t("yearReady", { year: chosen, until })
+            : t("yearPast", { year: chosen, until });
   const step = (by: number) => {
-    const next = keepYear(selected + by, range);
-    if (next === selected) return;
+    const next = keepYear(chosen + by, range);
+    if (next === chosen) return;
     void Haptics.selectionAsync().catch(() => undefined);
     setSelected(next);
   };
@@ -126,7 +129,7 @@ function DrinkBody({
       <View>
         <DrinkChart
           drink={drink}
-          explore={{ selected, onSelect: setSelected, label: t("chooseYear") }}
+          explore={{ selected: chosen, onSelect: setSelected, label: t("chooseYear") }}
           opened={opened}
           size="large"
           year={year}
@@ -140,15 +143,15 @@ function DrinkBody({
       <View style={styles.group}>
         <View style={styles.between}>
           <YearButton
-            disabled={selected <= range.first}
+            disabled={chosen <= range.first}
             icon="chevron.left"
             label={t("prevYear")}
             onPress={() => step(-1)}
           />
           <View style={styles.year}>
             <Text style={styles.center} variant="headline">
-              {String(selected)}
-              {selected === range.thisYear ? (
+              {String(chosen)}
+              {chosen === range.thisYear ? (
                 <Text tone="accent" variant="caption" weight="medium">
                   {`  ${t("thisYear")}`}
                 </Text>
@@ -157,7 +160,7 @@ function DrinkBody({
             <PhasePill phase={phase} />
           </View>
           <YearButton
-            disabled={selected >= range.last}
+            disabled={chosen >= range.last}
             icon="chevron.right"
             label={t("nextYear")}
             onPress={() => step(1)}

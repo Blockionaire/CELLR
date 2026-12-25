@@ -125,8 +125,15 @@ describe("the glance sheets, as the web's", () => {
 
   it("move through the years on a chart that ticks once per year and holds the sheet while a finger is on it", () => {
     expect(sheet).toContain(
-      'explore={{ selected, onSelect: setSelected, label: t("chooseYear") }}',
+      'explore={{ selected: chosen, onSelect: setSelected, label: t("chooseYear") }}',
     );
+    // after a refresh the chart, the buttons and the words use one year, kept to the window as it is now
+    const keep = "const chosen = keepYear(selected, range);";
+    const kept = sheet.indexOf(keep);
+    expect(kept).toBeGreaterThan(0);
+    // below it, `selected` appears once more, only as `selected: chosen`
+    expect(sheet.slice(kept + keep.length).match(/\bselected\b/g)).toEqual(["selected"]);
+    expect(sheet).toContain("phaseForYear(drink, chosen)");
     expect(chart).toContain("const next = scrub.to(model.pick, px);");
     expect(chart).toContain(
       "if (next === null) return;\n    if (tick) void Haptics.selectionAsync()",

@@ -36,6 +36,15 @@ describe("sliding the stars inside a sheet", () => {
     expect(sheet).toContain("useEffect(() => () => holdAs(who, false), [holdAs, who]);");
     expect(sheet).toMatch(/const close = \(\) => \{\s+if \(!locked\) onClose\(\);\s+\};/);
     expect(sheet).toContain("onPress={close}");
+    // the header holds only the title and the close button; what the sheet is about scrolls with the body, so a long
+    // wine name at the largest text never leaves the body without room
+    const header = sheet.slice(
+      sheet.indexOf("<View style={styles.header}>"),
+      sheet.indexOf("<ScrollView"),
+    );
+    expect(header).not.toContain("subtitle");
+    const body = sheet.slice(sheet.indexOf("<ScrollView"), sheet.indexOf("</ScrollView>"));
+    expect(body).toMatch(/\{subtitle \? \([\s\S]*\{subtitle\}[\s\S]*\) : null\}\s+\{children\}/);
     expect(sheet).not.toContain("allowSwipeDismissal");
     expect(sheet).toContain("<GestureHandlerRootView");
   });

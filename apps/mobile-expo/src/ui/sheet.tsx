@@ -88,11 +88,6 @@ export function Sheet({
               <View style={styles.header}>
                 <View style={styles.fill}>
                   <Text variant="headline">{title}</Text>
-                  {subtitle ? (
-                    <Text tone="ink2" variant="small">
-                      {subtitle}
-                    </Text>
-                  ) : null}
                 </View>
                 <Pressable
                   accessibilityLabel={t("close")}
@@ -112,6 +107,13 @@ export function Sheet({
                 keyboardShouldPersistTaps="handled"
                 scrollEnabled={!held}
               >
+                {/* what the sheet is about (a wine's name) scrolls with it: at the largest text a long name
+                    would otherwise fill the fixed header and leave no room for the body */}
+                {subtitle ? (
+                  <Text style={styles.subtitle} tone="ink2" variant="small">
+                    {subtitle}
+                  </Text>
+                ) : null}
                 {children}
               </ScrollView>
               {footer ? <View style={styles.footer}>{footer}</View> : null}
@@ -143,6 +145,8 @@ const useStyles = makeStyles(({ colors }) => ({
     paddingBottom: space.md,
   },
   content: { padding: spacing.gutter, gap: space.xl, paddingBottom: space.xxl },
+  // close under the title it belongs to, before the body's own spacing
+  subtitle: { marginTop: -spacing.gutter, marginBottom: -space.md },
   footer: {
     gap: space.sm,
     paddingHorizontal: spacing.gutter,

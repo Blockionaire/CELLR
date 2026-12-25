@@ -86,6 +86,15 @@ describe("choosing a year on the chart (the web's DrinkSheet)", () => {
     });
   });
 
+  it("keeps a year chosen before a refresh to the window as it is now", () => {
+    // 2040 was chosen on a long window; the refreshed window ends sooner, so its chart ends sooner too
+    const before = chartYearRange(drink(2024, 2040, 0.2), 2018)!;
+    const after = chartYearRange(drink(2024, 2030, 0.5), 2018)!;
+    expect(keepYear(2040, before)).toBe(2040);
+    expect(after.last).toBeLessThan(2040);
+    expect(keepYear(2040, after)).toBe(after.last);
+  });
+
   it("finds the year under a finger, kept to the years there are", () => {
     expect(model.pick.yearAt(-50)).toBe(model.pick.first);
     expect(model.pick.yearAt(10_000)).toBe(model.pick.last);
