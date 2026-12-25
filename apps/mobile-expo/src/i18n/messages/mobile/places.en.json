@@ -16,9 +16,10 @@
     "highlight": "Highlight",
     "tilt": "Tilt",
     "straight": "Straight from the front",
-    "hint": "Push sideways to tilt · tap a bottle for its wine · hold it to move it",
-    "hintStill": "Tap a bottle for its wine · hold it to move it",
-    "open": "Open the place"
+    "open": "Open the place",
+    "pushHint": "Push a plan sideways to tilt it.",
+    "tapHint": "Tap a bottle for its wine; hold it to move it.",
+    "openPlanHint": "Tap the plan to open the place, spot by spot."
   },
   "view": {
     "label": "Show the place as",

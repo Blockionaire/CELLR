@@ -16,9 +16,10 @@
     "highlight": "Uitlichten",
     "tilt": "Kantelen",
     "straight": "Recht van voren",
-    "hint": "Duw opzij om te kantelen · tik op een fles voor de wijn · houd vast om te verplaatsen",
-    "hintStill": "Tik op een fles voor de wijn · houd vast om te verplaatsen",
-    "open": "Open de plek"
+    "open": "Open de plek",
+    "pushHint": "Duw een plattegrond opzij om hem te kantelen.",
+    "tapHint": "Tik op een fles voor de wijn; houd vast om hem te verplaatsen.",
+    "openPlanHint": "Tik op de plattegrond om de plek te openen, plek voor plek."
   },
   "view": {
     "label": "Toon de plek als",

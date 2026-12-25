@@ -1,7 +1,8 @@
 import type { PlacedBottle, RackUnit } from "@cellr/domain";
-import { memo, useEffect, useMemo, useRef, useState } from "react";
-import { Animated, Pressable, View } from "react-native";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Animated, Pressable, View, type Insets } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
+import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { spotLabel, type Translate } from "./copy";
 import {
@@ -13,6 +14,7 @@ import {
   litOf,
   PERSPECTIVE,
   pushed,
+  retentionOf,
   TAP_CELL,
   type Highlight,
   type PhaseOf,
@@ -81,6 +83,21 @@ export function FloorPlan({
   const size = cellSize(unit.cols, width);
   const whole = screenReader || size < TAP_CELL;
   const rest: Tilt = leaning ? LEAN : FLAT;
+  // How far a finger may stray from a spot it holds: the press area turns with the plan but does not follow its
+  // perspective, so the outer rows of a tall leaning place are drawn further out than their press area.
+  const retain = useMemo<Insets>(() => {
+    const r = retentionOf(unit.rows, unit.cols, size);
+    return { top: r, bottom: r, left: r, right: r };
+  }, [unit.rows, unit.cols, size]);
+
+  // The newest handlers, behind callbacks that stay the same, so that a spot is drawn again only when it changes (a
+  // finger on a plan renders the page, and with it every plan, at its start and its end).
+  const latest = useRef({ onBottle, onHold, onTouching });
+  useLayoutEffect(() => {
+    latest.current = { onBottle, onHold, onTouching };
+  });
+  const tapBottle = useCallback((b: PlacedBottle) => latest.current.onBottle(b), []);
+  const holdBottle = useCallback((b: PlacedBottle) => latest.current.onHold(b), []);
 
   const [x] = useState(() => new Animated.Value(rest.x));
   const [y] = useState(() => new Animated.Value(rest.y));
@@ -122,6 +139,17 @@ export function FloorPlan({
   }, [key, reduced, pulse]);
 
   const holding = useRef(false);
+  /** Where the plan was when the finger took it: mid-spring, not at rest. */
+  const pushFrom = useRef<Tilt>(rest);
+  // Gone while a finger pushes it: the page scrolls again (as the 3D view does).
+  useEffect(
+    () => () => {
+      if (!holding.current) return;
+      holding.current = false;
+      latest.current.onTouching(false);
+    },
+    [],
+  );
   const springBack = () => {
     const to = restRef.current;
     if (reduced) {
@@ -142,20 +170,26 @@ export function FloorPlan({
     failOffsetY: [-12, 12],
     onActivate: () => {
       holding.current = true;
-      x.stopAnimation();
-      y.stopAnimation();
-      onTouching(true);
+      pushFrom.current = { ...restRef.current };
+      // a push during the spring back goes on from where the plan is
+      x.stopAnimation((at) => {
+        pushFrom.current = { ...pushFrom.current, x: at };
+      });
+      y.stopAnimation((at) => {
+        pushFrom.current = { ...pushFrom.current, y: at };
+      });
+      latest.current.onTouching(true);
     },
     onUpdate: (event) => {
       if (!holding.current) return;
-      const next = pushed(restRef.current, event.translationX, event.translationY, width);
+      const next = pushed(pushFrom.current, event.translationX, event.translationY, width);
       x.setValue(next.x);
       y.setValue(next.y);
     },
     onFinalize: () => {
       if (!holding.current) return;
       holding.current = false;
-      onTouching(false);
+      latest.current.onTouching(false);
       springBack();
     },
   });
@@ -185,9 +219,10 @@ export function FloorPlan({
               cell={cell}
               key={cell.col}
               lit={cell.bottle ? litOf(cell.bottle, highlight, phaseOf) : null}
-              onBottle={whole ? undefined : onBottle}
-              onHold={whole ? undefined : onHold}
+              onBottle={whole ? undefined : tapBottle}
+              onHold={whole ? undefined : holdBottle}
               pulse={pulse}
+              retain={retain}
               size={size}
               t={t}
             />
@@ -198,23 +233,34 @@ export function FloorPlan({
   );
 
   return (
-    <GestureDetector gesture={push}>
-      {whole ? (
-        <Pressable
-          accessibilityHint={t("mobile.places.openHint")}
-          accessibilityLabel={label}
-          accessibilityRole="button"
-          onPress={onOpen}
-          style={styles.frame}
-        >
-          {grid}
-        </Pressable>
-      ) : (
-        <View collapsable={false} style={styles.frame}>
-          {grid}
-        </View>
-      )}
-    </GestureDetector>
+    <View style={styles.plan}>
+      <GestureDetector gesture={push}>
+        {whole ? (
+          <Pressable
+            accessibilityHint={t("mobile.places.openHint")}
+            accessibilityLabel={label}
+            accessibilityRole="button"
+            onPress={onOpen}
+            style={styles.frame}
+          >
+            {grid}
+          </Pressable>
+        ) : (
+          <View collapsable={false} style={styles.frame}>
+            {grid}
+          </View>
+        )}
+      </GestureDetector>
+      {/* what a tap here does: a spot's wine, or (spots too small to tap) the place; VoiceOver has the button's hint */}
+      <Text
+        accessibilityElementsHidden={screenReader}
+        importantForAccessibility={screenReader ? "no-hide-descendants" : "auto"}
+        tone="ink3"
+        variant="caption"
+      >
+        {whole ? t("mobile.places.floor.openPlanHint") : t("mobile.places.floor.tapHint")}
+      </Text>
+    </View>
   );
 }
 
@@ -226,11 +272,18 @@ interface SpotProps {
   pulse: Animated.Value;
   onBottle: ((bottle: PlacedBottle) => void) | undefined;
   onHold: ((bottle: PlacedBottle) => void) | undefined;
+  /** How far a finger may stray from the spot it holds (retentionOf). */
+  retain: Insets;
 }
 
 /** Drawn again only when what it shows changed: a highlight redraws the spots it lights or dims, nothing else. */
 const sameSpot = (a: SpotProps, b: SpotProps) =>
   a.cell.bottle?.bottleId === b.cell.bottle?.bottleId &&
+  // what a tap opens, and what its label says
+  a.cell.bottle?.vintageId === b.cell.bottle?.vintageId &&
+  a.cell.bottle?.wineName === b.cell.bottle?.wineName &&
+  a.cell.bottle?.producer === b.cell.bottle?.producer &&
+  a.cell.bottle?.year === b.cell.bottle?.year &&
   a.cell.bottle?.type === b.cell.bottle?.type &&
   a.cell.row === b.cell.row &&
   a.cell.col === b.cell.col &&
@@ -238,9 +291,19 @@ const sameSpot = (a: SpotProps, b: SpotProps) =>
   a.lit === b.lit &&
   a.t === b.t &&
   a.onBottle === b.onBottle &&
-  a.onHold === b.onHold;
+  a.onHold === b.onHold &&
+  a.retain === b.retain;
 
-const Spot = memo(function Spot({ cell, t, size, lit, pulse, onBottle, onHold }: SpotProps) {
+const Spot = memo(function Spot({
+  cell,
+  t,
+  size,
+  lit,
+  pulse,
+  onBottle,
+  onHold,
+  retain,
+}: SpotProps) {
   const styles = useStyles();
   const bottle = cell.bottle;
   const box = { width: size, height: size, borderRadius: Math.max(2, size * 0.28) };
@@ -277,6 +340,7 @@ const Spot = memo(function Spot({ cell, t, size, lit, pulse, onBottle, onHold }:
           hitSlop={CELL_GAP / 2}
           onLongPress={() => onHold(bottle)}
           onPress={() => onBottle(bottle)}
+          pressRetentionOffset={retain}
           style={({ pressed }) => [...look, pressed ? styles.pressed : null]}
         />
         {ring}
@@ -291,6 +355,7 @@ const Spot = memo(function Spot({ cell, t, size, lit, pulse, onBottle, onHold }:
 }, sameSpot);
 
 const useStyles = makeStyles(({ colors }) => ({
+  plan: { gap: 4 },
   frame: { alignItems: "center", paddingVertical: 12 },
   grid: { gap: CELL_GAP },
   row: { flexDirection: "row", gap: CELL_GAP },

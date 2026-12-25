@@ -55,6 +55,22 @@ export function cellSize(cols: number, width: number): number {
   return clamp(Math.floor((width + CELL_GAP) / n) - CELL_GAP, MIN_CELL, MAX_CELL);
 }
 
+/**
+ * How far a finger may stray, in points, from a spot it presses before the press lets go. React Native turns a
+ * spot's press area with the plan but leaves out the perspective, so a spot far from the plan's middle is drawn up to
+ * about a tenth of that distance away from where its press area is (some 37 points on the outer rows of a rack of 20
+ * shelves); the retention covers that, and a little more for the finger.
+ */
+export function retentionOf(rows: number, cols: number, size: number): number {
+  const pitch = size + CELL_GAP;
+  const half = (Math.max(rows, cols) * pitch - CELL_GAP) / 2;
+  return clamp(Math.ceil(half * RETAIN_SHARE) + RETAIN_FINGER, RETAIN_FINGER * 2, MAX_RETAIN);
+}
+/** The share of a spot's distance from the middle that the perspective moves it at most (MAX_TILT, PERSPECTIVE). */
+const RETAIN_SHARE = 0.12;
+const RETAIN_FINGER = 8;
+const MAX_RETAIN = 72;
+
 /** What the plan lights: the bottles ready now, or one kind of wine. Null: everything as it is. */
 export type Highlight = { kind: "ready" } | { kind: "type"; type: WineType } | null;
 

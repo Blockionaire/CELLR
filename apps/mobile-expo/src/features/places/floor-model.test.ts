@@ -17,6 +17,7 @@ import {
   openAtFirst,
   PERSPECTIVE,
   pushed,
+  retentionOf,
   sameHighlight,
   stillThere,
   TAP_CELL,
@@ -92,6 +93,17 @@ describe("the size of a spot", () => {
     // a rack of 30 positions is an overview: too small to tap, so the plan opens the place
     expect(cellSize(30, 311)).toBeLessThan(TAP_CELL);
     expect(cellSize(0, 311)).toBe(MAX_CELL);
+  });
+});
+
+describe("a spot held on a leaning plan", () => {
+  it("keeps its press while the finger is where the perspective draws it, on the outer rows of a tall rack too", () => {
+    // the review's case: 20 shelves of spots of the largest size, some 37 points between press area and picture
+    expect(retentionOf(20, 6, MAX_CELL)).toBeGreaterThanOrEqual(37 + 8);
+    // a small place keeps a little room for the finger, a huge one a bounded amount
+    expect(retentionOf(1, 1, MAX_CELL)).toBeGreaterThanOrEqual(16);
+    expect(retentionOf(200, 200, MAX_CELL)).toBeLessThanOrEqual(72);
+    expect(retentionOf(6, 4, 30)).toBeLessThan(retentionOf(20, 4, 30));
   });
 });
 
@@ -182,6 +194,38 @@ describe("how the floor plan is wired", () => {
     expect(plan).toContain("failOffsetY: [-12, 12],");
     expect(page).toContain("scrollEnabled={!touching}");
     expect(page).toContain("<GestureHandlerRootView");
+  });
+
+  it("keeps every spot as it was while a finger pushes: the handlers it is given stay the same", () => {
+    expect(plan).toContain(
+      "const tapBottle = useCallback((b: PlacedBottle) => latest.current.onBottle(b), []);",
+    );
+    expect(plan).toContain(
+      "const holdBottle = useCallback((b: PlacedBottle) => latest.current.onHold(b), []);",
+    );
+    expect(plan).toContain("onBottle={whole ? undefined : tapBottle}");
+    expect(plan).toContain("onHold={whole ? undefined : holdBottle}");
+    // what a tap opens is part of what a spot is drawn again for
+    expect(plan).toContain("a.cell.bottle?.vintageId === b.cell.bottle?.vintageId &&");
+    expect(plan).toContain("pressRetentionOffset={retain}");
+  });
+
+  it("lets the page scroll again when it goes under a finger, and pushes on from where it is", () => {
+    expect(plan).toMatch(
+      /useEffect\(\s*\(\) => \(\) => \{\s*if \(!holding\.current\) return;\s*holding\.current = false;\s*latest\.current\.onTouching\(false\);/,
+    );
+    expect(plan).toContain("x.stopAnimation((at) => {");
+    expect(plan).toContain(
+      "pushed(pushFrom.current, event.translationX, event.translationY, width)",
+    );
+  });
+
+  it("says under each plan what a tap there does: a spot's wine, or the place", () => {
+    expect(plan).toContain(
+      'whole ? t("mobile.places.floor.openPlanHint") : t("mobile.places.floor.tapHint")',
+    );
+    expect(page).not.toContain("floor.tapHint");
+    expect(page).toContain('t("mobile.places.floor.pushHint")');
   });
 
   it("is the Cellar's racks view, between the list and 3D", () => {

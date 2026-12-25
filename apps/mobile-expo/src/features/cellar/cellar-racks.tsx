@@ -176,10 +176,9 @@ function Page({
           </ScrollView>
         ) : null}
         <View style={styles.line}>
+          {/* what a tap does is said under each plan (floor-plan.tsx): a spot's wine, or the place */}
           <Text style={styles.fill} tone="ink3" variant="caption">
-            {reduced || screenReader
-              ? t("mobile.places.floor.hintStill")
-              : t("mobile.places.floor.hint")}
+            {reduced || screenReader ? "" : t("mobile.places.floor.pushHint")}
           </Text>
           <Button
             kind="quiet"
