@@ -42,11 +42,14 @@ export function SavedBanner({
   said,
   queue,
   onGone,
+  clear,
 }: {
   said: Said | null;
   /** Everything there is to say, `said` first (`say` in said.ts). */
   queue?: readonly Said[];
   onGone: () => void;
+  /** Something already stands this tall at the foot of the page (a pinned bar): the banner floats just above it. */
+  clear?: number | undefined;
 }) {
   const styles = useStyles();
   const insets = useSafeAreaInsets();
@@ -91,7 +94,7 @@ export function SavedBanner({
 
   if (!said) return null;
   const { shown } = host;
-  const bottom = insets.bottom + space.lg;
+  const bottom = clear ? clear + space.sm : insets.bottom + space.lg;
   // It moves and never fades: its glass may not draw under a fading parent (ui/glass.tsx). Under Reduce Motion the
   // change takes no time, so it simply appears and goes.
   const move = reduced

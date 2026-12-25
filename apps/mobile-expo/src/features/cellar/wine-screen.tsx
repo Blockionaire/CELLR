@@ -16,10 +16,11 @@ import { Stack, useNavigation, useRouter } from "expo-router";
 import { useEffect, useRef, useState, type ComponentRef, type Ref } from "react";
 import {
   AccessibilityInfo,
+  Animated,
   RefreshControl,
   ScrollView,
+  Share,
   type Text as NativeText,
-  useWindowDimensions,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -54,11 +55,16 @@ import { Facts, PhasePill, Stars, useErrorText } from "./parts";
 import { tintOf } from "../../ui/bottle";
 import { Section } from "../../ui/section";
 import { useOpenOnce } from "../../ui/open-once";
+import { createOpenOnce } from "../../ui/open-once-model";
 import { useScreenReader } from "../../ui/screen-reader";
 import { LoadFailed, Notice, StaleNote } from "../../ui/states";
 import { DrinkChart } from "./drink-chart";
 import { BottlePortrait } from "./portrait";
 import { TiltStage } from "./tilt-stage";
+import { useWineScroll } from "./use-wine-scroll";
+import { BarButton, BarMain, WineBar } from "./wine-bar";
+import { STAGE_HEIGHT } from "./wine-scroll";
+import { WineTitle } from "./wine-title";
 import { PairsSection, TasteSection, WineProfile } from "./profile-section";
 import { PurchaseSheet } from "./purchase-sheet";
 import { RatingsSection } from "./ratings-section";
@@ -270,6 +276,9 @@ function Loaded({
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const reduced = useReducedMotion();
+  const scroll = useWineScroll();
+  // the pinned bar's height: room at the page's end, and the saved banner floats above it
+  const [barHeight, setBarHeight] = useState(0);
   // "At a glance" tiles that have their own part further down go there when pressed, as the web's tiles open theirs
   const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
   const below = useRef<Partial<Record<Part, number>>>({});
@@ -456,6 +465,9 @@ function Loaded({
   };
   /** More bottles of this wine and vintage: add by hand, with both filled in (features/add/start.ts). */
   const openOnce = useOpenOnce();
+  const [sharing] = useState(createOpenOnce);
+  /** Move starts with a bottle that has no spot yet, as the web's move sheet does with its first. */
+  const toMove = detail.bottles.find((b) => b.locationId === null) ?? detail.bottles[0];
   const addMore = () =>
     openOnce(() => router.push({ pathname: "/add", params: { vintage: detail.vintageId } }));
   const closeOpen = () => {
@@ -532,19 +544,24 @@ function Loaded({
   }
 
   const name = `${wine.producer} ${wine.name}`;
-  const stacked = useWindowDimensions().fontScale > 1.3;
 
   return (
     <View style={styles.screen}>
       {/* No bar over the wine: its stage reaches the top, with round buttons floating over it (FloatingBar). */}
       <Stack.Screen options={{ title: vintage }} />
-      <ScrollView
+      {/* It scrolls on the native driver: the stage shrinks under the top, the name rises into the bar (use-wine-scroll). */}
+      <Animated.ScrollView
         ref={scroller}
-        contentContainerStyle={[styles.content, { paddingTop: insets.top + spacing.gutter }]}
+        contentContainerStyle={[
+          styles.content,
+          { paddingTop: insets.top + spacing.gutter, paddingBottom: space.xxl + barHeight },
+        ]}
+        onScroll={scroll.onScroll}
         refreshControl={refreshControl}
+        scrollEventThrottle={16}
       >
         {/* The web's stage: the bottle standing on the page, the year large and faint behind it. */}
-        <View style={styles.stage}>
+        <Animated.View style={[styles.stage, scroll.stage]}>
           <Text
             accessibilityElementsHidden
             importantForAccessibility="no-hide-descendants"
@@ -576,7 +593,7 @@ function Loaded({
               />
             )}
           </TiltStage>
-        </View>
+        </Animated.View>
         {/* the label photo is someone else's (and is what is shown: a library picture goes before it) */}
         {detail.image && !detail.art ? (
           <View style={styles.reportRow}>
@@ -593,9 +610,13 @@ function Loaded({
             />
           </View>
         ) : null}
-        <View style={styles.hero}>
+        <View onLayout={scroll.hero} style={styles.hero}>
           <Eyebrow style={[styles.center, styles.producer]}>{wine.producer}</Eyebrow>
-          <Text style={[styles.center, nameSize(wine.name)]} variant="display">
+          <Text
+            onLayout={scroll.name}
+            style={[styles.center, nameSize(wine.name)]}
+            variant="display"
+          >
             {wine.name}
           </Text>
           <Text style={styles.center} tone="ink2">
@@ -724,16 +745,14 @@ function Loaded({
           ))}
         <Notice message={saying.note?.text ?? null} tone="info" />
 
+        {/* Open, move, rate and edit are in the bar pinned to the foot of the screen (wine-bar.tsx). */}
         <View style={styles.actions}>
-          {facts.count > 0 ? (
-            <Button disabled={puttingBack} icon="wineglass" label={t("open")} onPress={showOpen} />
-          ) : (
+          {facts.count > 0 ? null : (
             <View style={styles.noneLeft}>
               <Text variant="title" serif>
                 {t("noneLeft")}
               </Text>
               <Text tone="ink2">{t("noneLeftBody")}</Text>
-              <Button icon="plus" label={t("addMore")} onPress={addMore} />
               {takeOutHeld ? (
                 <Button
                   disabled={puttingBack}
@@ -747,29 +766,6 @@ function Loaded({
           {facts.count > 0 ? (
             <Button icon="plus" kind="secondary" label={t("addMore")} onPress={addMore} />
           ) : null}
-          {/* Side by side, until large type would squeeze them: then one under the other. */}
-          <View style={[styles.row, stacked ? styles.stacked : null]}>
-            {facts.rateTarget ? (
-              <View style={stacked ? null : styles.fill}>
-                <Button
-                  icon="star"
-                  kind="secondary"
-                  label={tTasting("howWasIt")}
-                  onPress={() => setRating(facts.rateTarget)}
-                />
-              </View>
-            ) : null}
-            {wine.catalog ? null : (
-              <View style={stacked ? null : styles.fill}>
-                <Button
-                  icon="pencil"
-                  kind="secondary"
-                  label={t("edit")}
-                  onPress={() => setSheet("edit")}
-                />
-              </View>
-            )}
-          </View>
           <RecommendButton
             key={detail.vintageId}
             householdId={context.householdId}
@@ -1035,8 +1031,21 @@ function Loaded({
           }}
           onSaid={(message) => setSaid(success(message))}
         />
-      </ScrollView>
-      <FloatingBar>
+      </Animated.ScrollView>
+      <FloatingBar title={<WineTitle rise={scroll.rise} text={wine.name} />}>
+        <RoundButton
+          icon="square.and.arrow.up"
+          label={tCellar("share", { wine: name })}
+          onPress={() =>
+            // one share sheet at a time; it opens over the page without leaving it, so it frees the button when it closes
+            sharing.open(
+              () =>
+                void Share.share({ message: `${name} ${vintage}` })
+                  .catch(() => undefined)
+                  .finally(sharing.back),
+            )
+          }
+        />
         <RoundButton
           icon={shownFavorite ? "heart.fill" : "heart"}
           label={tFavorite("label", { wine: name })}
@@ -1046,8 +1055,39 @@ function Loaded({
           state={{ checked: shownFavorite, busy: favorite.state.status === "pending" }}
         />
       </FloatingBar>
+      <WineBar onHeight={setBarHeight}>
+        <BarMain>
+          {facts.count > 0 ? (
+            <Button disabled={puttingBack} icon="wineglass" label={t("open")} onPress={showOpen} />
+          ) : (
+            <Button icon="plus" label={t("addMore")} onPress={addMore} />
+          )}
+        </BarMain>
+        {toMove ? (
+          <BarButton
+            icon="arrow.up.and.down.and.arrow.left.and.right"
+            label={t("move")}
+            onPress={() =>
+              openOnce(() =>
+                router.push({ pathname: "/places/move", params: { bottle: toMove.id } }),
+              )
+            }
+          />
+        ) : null}
+        {facts.rateTarget ? (
+          <BarButton
+            icon="star"
+            label={tTasting("howWasIt")}
+            onPress={() => setRating(facts.rateTarget)}
+          />
+        ) : null}
+        {wine.catalog ? null : (
+          <BarButton icon="pencil" label={t("edit")} onPress={() => setSheet("edit")} />
+        )}
+      </WineBar>
       <SavedBanner
         queue={saying.pills}
+        clear={barHeight}
         onGone={() => pill && setSaying((now) => left(now, pill))}
         said={pill}
       />
@@ -1287,7 +1327,7 @@ const useStyles = makeStyles(({ colors }) => ({
   content: { padding: spacing.gutter, gap: space.lg, paddingBottom: space.xxl },
   // the web's stage: 21rem tall, the full width of the screen, the bottle on its floor
   stage: {
-    height: 336,
+    height: STAGE_HEIGHT,
     marginHorizontal: -spacing.gutter,
     marginTop: -space.lg,
     alignItems: "center",
@@ -1336,8 +1376,6 @@ const useStyles = makeStyles(({ colors }) => ({
   tile: { minHeight: MIN_TOUCH, justifyContent: "center", borderRadius: radii.control },
   tileDown: { backgroundColor: colors.raised },
   actions: { gap: space.sm },
-  row: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
-  stacked: { flexDirection: "column" },
   fill: { flex: 1 },
   noneLeft: { gap: space.sm },
   group: { gap: space.sm },
