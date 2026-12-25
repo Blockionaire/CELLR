@@ -33,6 +33,7 @@ import {
   changeMayHaveBeenSaved,
   chosenPinProblem,
   confirmedPinProblem,
+  pinRefused,
   pinStatusKeys,
   type ApiErrorKey,
   type PinProblem,
@@ -349,6 +350,7 @@ export function SecurityScreen({ runtime, userId }: { runtime: Runtime; userId: 
                       ? void confirm(step.first, value)
                       : undefined
                 }
+                refused={pinRefused(problem)}
                 value={pin}
               />
               <Button disabled={busy} kind="quiet" label={t("common.cancel")} onPress={reset} />

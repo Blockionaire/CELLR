@@ -18,7 +18,7 @@ import {
   type SignInAttempt,
 } from "../auth/sign-in-attempts";
 import { APP_NAME } from "../config/app-name";
-import { PIN_LENGTH } from "../features/security/pin-choice";
+import { PIN_LENGTH, pinRefused } from "../features/security/pin-choice";
 import { PinPad } from "../features/security/pin-pad";
 import { getRuntime, type Runtime } from "../runtime";
 import { Button } from "../ui/button";
@@ -313,6 +313,7 @@ function SignIn({ runtime }: { runtime: Runtime }) {
                   if (value.length > 0) setError(null);
                 }}
                 onComplete={signInWithPin}
+                refused={pinRefused(error)}
                 value={pin}
               />
               {busy ? <ActivityIndicator color={colors.accentFg} /> : null}
