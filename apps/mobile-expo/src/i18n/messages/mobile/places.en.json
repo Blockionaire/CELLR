@@ -14,6 +14,14 @@
     "map": "Map",
     "list": "List"
   },
+  "rack3d": {
+    "voiceOver": "With VoiceOver, the Grid or List view reads every wine, and Places every spot.",
+    "places": "Places",
+    "front": "Front view",
+    "nonVintage": "Non-vintage",
+    "failed": "The 3D view couldn't start on this iPhone, so the list is shown.",
+    "noPlaces": "Add a fridge, rack or cabinet under Places and put some bottles in it, then come back to see it in 3D."
+  },
   "list": {
     "shelf": "Shelf {row}",
     "spot": "Spot {col}",

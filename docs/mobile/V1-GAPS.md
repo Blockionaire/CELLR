@@ -72,7 +72,9 @@ wine's page (6, S), several bottles at once (8, M), "Where is it?" (9, S), scan 
 Worth, for later: an own value on a vintage held only in two odd sizes (say a half and a magnum) counts for neither, and
 the value over time counts an older look-up in the household's currency, also when today's is in another.
 
-Wishes that are not web gaps: short introduction screens in the app, not built.
+Wishes that are not web gaps: the short introduction before the first sign-in is built (`app/features/intro`): your cellar
+in your pocket, scan a label, know when to open it. Its words still need the owner's agreement, and it has to be seen on
+a phone.
 
 Done since the first version of this list: 1 (take a bottle out, #312 and #326), 2 (several bottles from one scan, #322),
 3 (rename the household and its currency, #325), 4 (correct a vintage, #312), 7 (swap two bottles, #363),
@@ -83,6 +85,9 @@ privacy manifest names the file picker's reason, 3B52.1).
 Home moves as on the web, and a little more: "Something else" slides the words in and sets the next bottle down on its
 foot, the first bottle fades in once, the shelves stop at each bottle, and tonight's bottle leans very slightly as the
 page scrolls (`app/features/home/tonight.tsx`). To look at on a phone; tests cover the rules, not the feel.
+
+Also done: the scanner has the web's own viewfinder, for one label and for Bulk, instead of iOS's camera (#381). No
+iPhone has shown it yet: the steps are in the app's README, "Device test: The viewfinder".
 
 **Migrations 0085, 0086 and 0087** (deleting an account completely, reports and blocking, one payment per question to the
 AI) are applied on staging and production since 2026-12-24.

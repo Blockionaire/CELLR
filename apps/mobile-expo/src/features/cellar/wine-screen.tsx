@@ -13,11 +13,12 @@ import {
 } from "@cellr/domain";
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { Stack, useNavigation, useRouter } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ComponentRef, type Ref } from "react";
 import {
   AccessibilityInfo,
   RefreshControl,
   ScrollView,
+  type Text as NativeText,
   useWindowDimensions,
   View,
 } from "react-native";
@@ -30,6 +31,9 @@ import { unsettled } from "../../api/write-runner";
 import { Button } from "../../ui/button";
 import { Icon } from "../../ui/icon";
 import { Loading } from "../../ui/loading";
+import { useReducedMotion } from "../../ui/motion";
+import { Press } from "../../ui/press";
+import { RollingNumber } from "../../ui/rolling-number";
 import { SavedBanner } from "../../ui/banner";
 import { bannerOf, noted, noteOf, saved as success, type Said } from "../../ui/said";
 import { FLOATING_BAR, FloatingBar, RoundButton } from "../../ui/floating";
@@ -50,9 +54,11 @@ import { Facts, PhasePill, Stars, useErrorText } from "./parts";
 import { tintOf } from "../../ui/bottle";
 import { Section } from "../../ui/section";
 import { useOpenOnce } from "../../ui/open-once";
+import { useScreenReader } from "../../ui/screen-reader";
 import { LoadFailed, Notice, StaleNote } from "../../ui/states";
 import { DrinkChart } from "./drink-chart";
 import { BottlePortrait } from "./portrait";
+import { TiltStage } from "./tilt-stage";
 import { PairsSection, TasteSection, WineProfile } from "./profile-section";
 import { PurchaseSheet } from "./purchase-sheet";
 import { RatingsSection } from "./ratings-section";
@@ -64,6 +70,9 @@ import { VintageSheet } from "./vintage-sheet";
 import { WorthSection } from "./worth-section";
 import { ReportButton } from "../report/report-button";
 import { useStarsNumber } from "../../i18n/stars";
+
+/** The parts of a wine's page an "at a glance" tile goes to. */
+type GlanceTo = "bottles" | "drink" | "worth";
 
 /**
  * A wine's name in the display face, sized by its length as the web's `nameSize(name, "page")`
@@ -243,6 +252,35 @@ function Loaded({
   const tCellar = useTranslations("mobile.cellar");
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const reduced = useReducedMotion();
+  // "At a glance" tiles that have their own part further down go there when pressed, as the web's tiles open theirs
+  const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
+  const below = useRef<Partial<Record<GlanceTo, number>>>({});
+  const mark = (to: GlanceTo, y: number) => {
+    below.current[to] = y;
+  };
+  // and VoiceOver goes there too: to the part's title
+  const [headings] = useState(() => new Map<GlanceTo, ComponentRef<typeof NativeText> | null>());
+  const heading = (to: GlanceTo) => (title: ComponentRef<typeof NativeText> | null) => {
+    headings.set(to, title);
+  };
+  const screenReader = useScreenReader();
+  const partTitle = (to: GlanceTo) =>
+    to === "bottles"
+      ? t("bottlesTitle")
+      : to === "drink"
+        ? tDrink("title")
+        : tInsights("valueTitle");
+  const goTo = (to: GlanceTo) => {
+    const y = below.current[to];
+    if (y === undefined) return;
+    scroller.current?.scrollTo({
+      y: Math.max(0, y - insets.top - FLOATING_BAR),
+      animated: !reduced && !screenReader,
+    });
+    const title = headings.get(to);
+    if (screenReader && title) AccessibilityInfo.sendAccessibilityEvent(title, "focus");
+  };
   const tCommon = useTranslations("common");
   const errorMessage = useErrorText();
   const { wine } = detail;
@@ -374,16 +412,23 @@ function Loaded({
   };
 
   const tastingFor = rating ? mineFor(detail, rating.id) : null;
-  const cells: { key: string; value: string; label: string }[] = [];
+  const cells: {
+    key: string;
+    value: string;
+    label: string;
+    to?: GlanceTo;
+    rolls?: boolean;
+  }[] = [];
   if (facts.count > 0) {
     cells.push({
       key: "bottles",
       value: String(facts.count),
       label: t("factBottles", { count: facts.count }),
+      rolls: true,
     });
     if (facts.place) {
       const place = `${facts.place.label ?? t("notPlaced")}${facts.place.more > 0 ? ` +${facts.place.more}` : ""}`;
-      const below =
+      const spots =
         facts.placeDetail?.kind === "spot"
           ? t("spot", { row: facts.placeDetail.row, col: facts.placeDetail.col })
           : facts.placeDetail?.kind === "spots"
@@ -394,11 +439,21 @@ function Loaded({
                 })
               : t("whereSpots", { count: facts.placeDetail.count })
             : null;
-      cells.push({ key: "where", value: below ? `${place}\n${below}` : place, label: t("where") });
+      cells.push({
+        key: "where",
+        value: spots ? `${place}\n${spots}` : place,
+        label: t("where"),
+        to: "bottles",
+      });
     }
   }
   if (facts.window)
-    cells.push({ key: "drink", value: tDrink("window", facts.window), label: t("glanceDrink") });
+    cells.push({
+      key: "drink",
+      value: tDrink("window", facts.window),
+      label: t("glanceDrink"),
+      to: "drink",
+    });
   if (facts.averageCents !== null)
     cells.push({ key: "average", value: money(facts.averageCents), label: t("factAverage") });
   if (facts.worthCents !== null) {
@@ -415,6 +470,7 @@ function Loaded({
       key: "worth",
       value: formatMoney(facts.worthCents, facts.worthCurrency, locale),
       label: facts.worthSizeUnsure ? `${label}\n${tInsights("valueSizeUnknown")}` : label,
+      to: "worth",
     });
   }
 
@@ -426,6 +482,7 @@ function Loaded({
       {/* No bar over the wine: its stage reaches the top, with round buttons floating over it (FloatingBar). */}
       <Stack.Screen options={{ title: vintage }} />
       <ScrollView
+        ref={scroller}
         contentContainerStyle={[styles.content, { paddingTop: insets.top + spacing.gutter }]}
         refreshControl={refreshControl}
       >
@@ -441,21 +498,27 @@ function Loaded({
           >
             {vintage}
           </Text>
-          <BottlePortrait
-            accessToken={accessToken}
-            base={context.runtime.config.apiBaseUrl}
-            height={280}
-            printAlt={detail.image ? tCellar("photoAlt", { wine: name }) : undefined}
-            wine={{
-              type: wine.type,
-              producer: wine.producer,
-              wineName: wine.name,
-              year: detail.year,
-              image: detail.image,
-              art: detail.art ?? null,
-            }}
-            width={192}
-          />
+          {/* A finger turns the bottle (tilt-stage.tsx): its label turns along and light glides over the glass. */}
+          <TiltStage>
+            {(turn) => (
+              <BottlePortrait
+                accessToken={accessToken}
+                base={context.runtime.config.apiBaseUrl}
+                height={280}
+                printAlt={detail.image ? tCellar("photoAlt", { wine: name }) : undefined}
+                turn={turn}
+                wine={{
+                  type: wine.type,
+                  producer: wine.producer,
+                  wineName: wine.name,
+                  year: detail.year,
+                  image: detail.image,
+                  art: detail.art ?? null,
+                }}
+                width={192}
+              />
+            )}
+          </TiltStage>
         </View>
         {/* the label photo is someone else's (and is what is shown: a library picture goes before it) */}
         {detail.image && !detail.art ? (
@@ -534,21 +597,46 @@ function Loaded({
 
         {cells.length > 0 ? (
           <View accessibilityLabel={t("glance")} style={styles.glance}>
-            {cells.map((cell) => (
-              <View
-                accessibilityLabel={`${cell.label.replace("\n", ", ")}: ${cell.value.replace("\n", ", ")}`}
-                accessible
-                key={cell.key}
-                style={styles.cell}
-              >
+            {cells.map((cell) => {
+              const value = cell.rolls ? (
+                <View style={styles.middle}>
+                  <RollingNumber text={cell.value} variant="title" weight="medium" />
+                </View>
+              ) : (
                 <Text style={styles.center} variant="title" weight="medium">
                   {cell.value}
                 </Text>
+              );
+              const label = (
                 <Text style={[styles.center, styles.caps]} tone="ink3" variant="caption">
                   {cell.label}
                 </Text>
-              </View>
-            ))}
+              );
+              const said = `${cell.label.replace("\n", ", ")}: ${cell.value.replace("\n", ", ")}`;
+              const to = cell.to;
+              return to ? (
+                <Press
+                  accessibilityHint={tCellar("glanceGoes", { part: partTitle(to) })}
+                  accessibilityLabel={said}
+                  accessibilityRole="button"
+                  key={cell.key}
+                  onPress={() => goTo(to)}
+                  style={({ pressed }) => [
+                    styles.cell,
+                    styles.tile,
+                    pressed ? styles.tileDown : null,
+                  ]}
+                >
+                  {value}
+                  {label}
+                </Press>
+              ) : (
+                <View accessibilityLabel={said} accessible key={cell.key} style={styles.cell}>
+                  {value}
+                  {label}
+                </View>
+              );
+            })}
           </View>
         ) : null}
 
@@ -633,7 +721,9 @@ function Loaded({
           />
         </View>
 
-        <DrinkSection detail={detail} facts={facts} />
+        <View onLayout={(e) => mark("drink", e.nativeEvent.layout.y)}>
+          <DrinkSection detail={detail} facts={facts} headingRef={heading("drink")} />
+        </View>
 
         <Section title={t("about")}>
           <WineProfile
@@ -662,117 +752,125 @@ function Loaded({
         <TasteSection out={profile} />
         <PairsSection out={profile} />
 
-        <Section title={t("bottlesTitle")}>
-          {facts.count > 0 ? (
-            <>
-              {facts.groups.map((group) => (
-                <View key={group.label ?? "none"} style={styles.group}>
-                  <View accessibilityRole="header" style={styles.groupHead}>
-                    <Eyebrow style={styles.fill}>{group.label ?? t("notPlaced")}</Eyebrow>
-                    <Eyebrow>×{group.bottles.length}</Eyebrow>
-                  </View>
-                  {group.bottles.map((bottle) => {
-                    const spot = spotOf(bottle);
-                    const text = spot
-                      ? t("spot", { row: spot.row, col: spot.col })
-                      : t("notPlaced");
-                    // Its own price, in the currency it was entered in.
-                    const price = bottlePrice(bottle, detail.currency, locale);
-                    const known = extrasLine(extrasOf(bottle.id), tExtras as never, day);
-                    return (
-                      <View key={bottle.id} style={styles.bottle}>
-                        <View
-                          accessibilityLabel={[text, price, known].filter(Boolean).join(", ")}
-                          accessible
-                          style={styles.bottleFacts}
-                        >
-                          <View style={styles.between}>
-                            <Text>{text}</Text>
-                            {price ? (
+        <View onLayout={(e) => mark("bottles", e.nativeEvent.layout.y)}>
+          <Section headingRef={heading("bottles")} title={t("bottlesTitle")}>
+            {facts.count > 0 ? (
+              <>
+                {facts.groups.map((group) => (
+                  <View key={group.label ?? "none"} style={styles.group}>
+                    <View accessibilityRole="header" style={styles.groupHead}>
+                      <Eyebrow style={styles.fill}>{group.label ?? t("notPlaced")}</Eyebrow>
+                      <Eyebrow>×{group.bottles.length}</Eyebrow>
+                    </View>
+                    {group.bottles.map((bottle) => {
+                      const spot = spotOf(bottle);
+                      const text = spot
+                        ? t("spot", { row: spot.row, col: spot.col })
+                        : t("notPlaced");
+                      // Its own price, in the currency it was entered in.
+                      const price = bottlePrice(bottle, detail.currency, locale);
+                      const known = extrasLine(extrasOf(bottle.id), tExtras as never, day);
+                      return (
+                        <View key={bottle.id} style={styles.bottle}>
+                          <View
+                            accessibilityLabel={[text, price, known].filter(Boolean).join(", ")}
+                            accessible
+                            style={styles.bottleFacts}
+                          >
+                            <View style={styles.between}>
+                              <Text>{text}</Text>
+                              {price ? (
+                                <Text tone="ink2" variant="small">
+                                  {price}
+                                </Text>
+                              ) : null}
+                            </View>
+                            {known ? (
                               <Text tone="ink2" variant="small">
-                                {price}
+                                {known}
                               </Text>
                             ) : null}
                           </View>
-                          {known ? (
-                            <Text tone="ink2" variant="small">
-                              {known}
-                            </Text>
+                          {extras.data?.ready ? (
+                            <Button
+                              accessibilityHint={tExtras("editLabel", {
+                                spot: bottle.locationLabel ?? tExtras("unplaced"),
+                              })}
+                              kind="quiet"
+                              label={tExtras("edit")}
+                              onPress={() => setAbout(bottle)}
+                            />
                           ) : null}
                         </View>
-                        {extras.data?.ready ? (
-                          <Button
-                            accessibilityHint={tExtras("editLabel", {
-                              spot: bottle.locationLabel ?? tExtras("unplaced"),
-                            })}
-                            kind="quiet"
-                            label={tExtras("edit")}
-                            onPress={() => setAbout(bottle)}
-                          />
-                        ) : null}
-                      </View>
-                    );
-                  })}
-                </View>
-              ))}
-              <Facts
-                rows={[
-                  [
-                    t("averagePrice"),
-                    facts.averageCents === null ? t("notRecorded") : money(facts.averageCents),
-                  ],
-                  [
-                    t("latestPurchase"),
-                    facts.latestPurchase ? day(facts.latestPurchase) : t("notRecorded"),
-                  ],
-                ]}
-              />
-              {uncounted ? (
-                <Text tone="ink2" variant="small">
-                  {uncounted}
-                </Text>
-              ) : null}
-              <Button
-                accessibilityHint={tEdit("applyAll", { count: facts.count })}
-                icon="pencil"
-                kind="secondary"
-                label={tEdit("purchaseSection")}
-                onPress={() => setSheet("purchase")}
-              />
-              <Button
-                accessibilityHint={tEdit("yearOne")}
-                icon="pencil"
-                kind="secondary"
-                label={tEdit("yearSection")}
-                onPress={() => setSheet("vintage")}
-              />
-              {extras.error ? (
-                <Notice
-                  action={{
-                    label: tCommon("retry"),
-                    onPress: () => void extras.refetch(),
-                    busy: extras.isFetching,
-                  }}
-                  message={tCellar("extras.failed")}
-                  note={errorMessage(extras.error)}
-                  tone="info"
+                      );
+                    })}
+                  </View>
+                ))}
+                <Facts
+                  rows={[
+                    [
+                      t("averagePrice"),
+                      facts.averageCents === null ? t("notRecorded") : money(facts.averageCents),
+                    ],
+                    [
+                      t("latestPurchase"),
+                      facts.latestPurchase ? day(facts.latestPurchase) : t("notRecorded"),
+                    ],
+                  ]}
                 />
-              ) : null}
-            </>
-          ) : (
-            <Text tone="ink2">{t("noneLeftBody")}</Text>
-          )}
-        </Section>
+                {uncounted ? (
+                  <Text tone="ink2" variant="small">
+                    {uncounted}
+                  </Text>
+                ) : null}
+                <Button
+                  accessibilityHint={tEdit("applyAll", { count: facts.count })}
+                  icon="pencil"
+                  kind="secondary"
+                  label={tEdit("purchaseSection")}
+                  onPress={() => setSheet("purchase")}
+                />
+                <Button
+                  accessibilityHint={tEdit("yearOne")}
+                  icon="pencil"
+                  kind="secondary"
+                  label={tEdit("yearSection")}
+                  onPress={() => setSheet("vintage")}
+                />
+                {extras.error ? (
+                  <Notice
+                    action={{
+                      label: tCommon("retry"),
+                      onPress: () => void extras.refetch(),
+                      busy: extras.isFetching,
+                    }}
+                    message={tCellar("extras.failed")}
+                    note={errorMessage(extras.error)}
+                    tone="info"
+                  />
+                ) : null}
+              </>
+            ) : (
+              <Text tone="ink2">{t("noneLeftBody")}</Text>
+            )}
+          </Section>
+        </View>
 
-        <WorthSection
-          averageCents={facts.averageCents}
-          context={context}
-          key={`worth-${detail.vintageId}`}
-          onSaid={(message) => setSaid(success(message))}
-          title={`${wine.name} ${vintage}`}
-          view={insight.data}
-          vintageId={detail.vintageId}
-        />
+        {/* only when it has something to show: an empty wrapper would add a gap of its own */}
+        {insight.data?.ready ? (
+          <View onLayout={(e) => mark("worth", e.nativeEvent.layout.y)}>
+            <WorthSection
+              averageCents={facts.averageCents}
+              context={context}
+              headingRef={heading("worth")}
+              key={`worth-${detail.vintageId}`}
+              onSaid={(message) => setSaid(success(message))}
+              title={`${wine.name} ${vintage}`}
+              view={insight.data}
+              vintageId={detail.vintageId}
+            />
+          </View>
+        ) : null}
 
         {detail.opened.length > 0 || detail.tastings.length > 0 ? (
           <Section title={tTasting("sectionTitle")}>
@@ -885,6 +983,7 @@ function Loaded({
         <RoundButton
           icon={shownFavorite ? "heart.fill" : "heart"}
           label={tFavorite("label", { wine: name })}
+          on={shownFavorite}
           onPress={() => void toggleFavorite(!shownFavorite)}
           role="togglebutton"
           state={{ checked: shownFavorite, busy: favorite.state.status === "pending" }}
@@ -973,13 +1072,22 @@ function Loaded({
 
 /** Shows it on the page until the next one; the notice says it for VoiceOver (ui/states.tsx). */
 /** When to drink it: the phase, the years left, the window as a bar with today on it, and what that means. */
-function DrinkSection({ detail, facts }: { detail: VintageDetail; facts: WineFacts }) {
+function DrinkSection({
+  detail,
+  facts,
+  headingRef,
+}: {
+  detail: VintageDetail;
+  facts: WineFacts;
+  headingRef?: Ref<ComponentRef<typeof NativeText>> | undefined;
+}) {
   const styles = useStyles();
   const tDrink = useTranslations("drink");
   const { drink } = detail;
   const phase = drink.phase;
   return (
     <Section
+      headingRef={headingRef}
       action={
         <View style={styles.basis}>
           <Text tone="bronze" variant="caption" weight="medium">
@@ -1117,6 +1225,7 @@ const useStyles = makeStyles(({ colors }) => ({
   producer: { letterSpacing: 1.9 },
   vintage: { lineHeight: 34 },
   center: { textAlign: "center" },
+  middle: { alignItems: "center" },
   reportRow: { alignItems: "center" },
   caps: { textTransform: "uppercase", letterSpacing: 1.2 },
   badges: {
@@ -1139,6 +1248,9 @@ const useStyles = makeStyles(({ colors }) => ({
     borderColor: colors.hairline,
   },
   cell: { flexBasis: "50%", flexGrow: 1, gap: space.xxs, paddingHorizontal: space.xs },
+  // a tile that goes somewhere: the web's TILE_BUTTON, a soft ground while pressed and room for a finger
+  tile: { minHeight: MIN_TOUCH, justifyContent: "center", borderRadius: radii.control },
+  tileDown: { backgroundColor: colors.raised },
   actions: { gap: space.sm },
   row: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
   stacked: { flexDirection: "column" },

@@ -5,6 +5,7 @@ import type { TokenSet } from "../auth/tokens";
 import { createPhotoFileRegistry, type PhotoFileSystem } from "../scan/photo-files";
 import { createInsightAsks } from "../features/cellar/insight-asks";
 import { createRecommendings } from "../features/friends/recommend-store";
+import { Entrances } from "../features/home/tonight-motion";
 import { createImportMarks } from "../features/import/marks";
 import { createBatchStore } from "../scan/batch";
 import { createScanStore } from "../scan/store";
@@ -94,7 +95,7 @@ export const platformAnswer = (status: number, headers: Record<string, string> =
 /** What a fake photo file holds: its own name, as bytes, so a test can tell which file was sent. */
 export const contentOf = (uri: string) => new TextEncoder().encode(`jpeg bytes of ${uri}`);
 
-/** A device's files, in memory: the photo files the camera wrote, and the two module folders. */
+/** A device's files, in memory: the photo files the camera wrote, and the modules' folders. */
 export function fakeFiles(initial: string[] = []) {
   const files = new Set(initial);
   const failing: { delete?: boolean; read?: boolean; list?: boolean } = {};
@@ -110,7 +111,7 @@ export function fakeFiles(initial: string[] = []) {
     deleteModuleFolders() {
       if (failing.delete) throw new Error("folder delete failed");
       for (const uri of [...files])
-        if (uri.includes("/ImagePicker/") || uri.includes("/ImageManipulator/")) files.delete(uri);
+        if (/\/(ImagePicker|ImageManipulator|Camera)\//.test(uri)) files.delete(uri);
     },
     listPhotoFiles() {
       if (failing.list) throw new Error("folder list failed");
@@ -136,6 +137,8 @@ export function fakeWipeParts(queryClient: QueryClient) {
     insightAsks: createInsightAsks(),
     recommendings: createRecommendings(() => "recommendation-key"),
     importMarks: createImportMarks({ storage: fakeStorage(), key: "imports" }),
+    entrances: new Entrances(),
+    lastTaken: new Map(),
   };
   return { parts, disk, photoFiles, imageCache, unsureWithdrawals };
 }
