@@ -241,7 +241,7 @@ begin
                      'purchased_at', date '2001-01-01' + n, 'purchased_from', 'Winkel ' || n, 'notes', 'Eigen ' || n,
                      'opened', n % 5 = 0, 'opened_at', case when n % 5 = 0 then timestamptz '2016-01-01T12:00:00Z' + n * interval '1 hour' end)
                    order by pos),
-         jsonb_agg(jsonb_build_object('vintage_id', case when n % 2 = 0 then v1 else v2 end, 'bottle', pos - 1, 'score', 1 + (n % 91) / 10.0,
+         jsonb_agg(jsonb_build_object('vintage_id', case when n % 2 = 0 then v1 else v2 end, 'bottle', pos - 1, 'score', 1 + (n % 46) / 5.0,
                                       'note', 'Proef ' || n, 'tasted_at', '2020-05-01T12:00:00Z') order by n)
            filter (where n % 5 = 0)
     into big, bad
@@ -263,7 +263,7 @@ begin
             and b.purchase_price_cents = n and b.currency = 'EUR' and b.purchased_at = date '2001-01-01' + n and b.purchased_from = 'Winkel ' || n
             and case when n % 5 = 0
                 then b.status = 'opened' and b.opened_at = timestamptz '2016-01-01T12:00:00Z' + n * interval '1 hour'
-                     and t.note = 'Proef ' || n and t.score = round(1 + (n % 91) / 10.0, 1)
+                     and t.note = 'Proef ' || n and t.score = round(1 + (n % 46) / 5.0, 1)
                 else b.status = 'in_cellar' and b.opened_at is null and t.id is null
                      and l.label = 'Eigen ' || ((n - 1) / 900 + 1) and b.loc_row = ((n - 1) % 900) / 30 + 1 and b.loc_col = (n - 1) % 30 + 1 end) = 5000);
   before := test.in_household(h1);
