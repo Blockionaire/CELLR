@@ -75,6 +75,9 @@ the value over time counts an older look-up in the household's currency, also wh
 The import from Wijnkelder, for later (from the review of migration 0091, 2026-12-25; none of them loses or doubles a
 bottle):
 
+- A bottle of a wine that is in the shared catalogue, of a year the catalogue does not list: the import is refused whole.
+  Only the server may add a year to a catalogue wine (`catalogVintage`); adding a bottle asks it to, an import does not
+  yet. `server/cellar/catalogue-groups.stack.test.ts` holds how it is now.
 - Two wines merged while an import that had just found one of them is under way: the import is refused whole, and trying
   again works. What the person reads then is the general "That is still in use, so it can't be removed yet", which is
   about something else (`apps/web/src/server/db/errors.ts`, 23503). It should say that something changed meanwhile and

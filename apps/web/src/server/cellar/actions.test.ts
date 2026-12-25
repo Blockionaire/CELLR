@@ -105,6 +105,19 @@ function fake(
     async getWine(id) {
       return options.wineExists === false || id !== WINE.id ? null : WINE;
     },
+    // many at once is one by one here: catalogue-groups.test.ts has the groups
+    async findOrCreateProducers(household, wanted) {
+      return Promise.all(
+        wanted.map((w) => this.findOrCreateProducer(household, w.name, w.countryCode)),
+      );
+    },
+    async findOrCreateWines(household, wanted) {
+      const wines = wanted.map((w) => this.findOrCreateWine(household, w.producerId, w.input));
+      return (await Promise.all(wines)).map((w) => w.id);
+    },
+    async findOrCreateVintages(wanted) {
+      return Promise.all(wanted.map((w) => this.findOrCreateVintage(w.wineId, w.year)));
+    },
     async findOrCreateProducer() {
       return "p1";
     },

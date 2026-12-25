@@ -678,41 +678,8 @@ check(
   `${took} ms`,
 );
 
-// What comes before that call: the server finds or makes every wine and vintage by itself, six at a time
-// (server/cellar/import-run.ts, findCatalogue), within the same 60 seconds. Timed on 300 wines, not checked: this machine
-// is next to its database, so the hosted project is slower than this.
-const timedFrom = Date.now();
-const timed = Array.from({ length: 300 }, (_, i) => `Timed Cuvee ${i}`);
-let made = 0;
-await Promise.all(
-  Array.from({ length: 6 }, async () => {
-    for (let name = timed.pop(); name; name = timed.pop()) {
-      await rest(
-        one,
-        "GET",
-        `wines?select=id&producer_id=eq.${producer.id}&name=eq.${encodeURIComponent(name)}`,
-      );
-      const wine = await rest(one, "POST", "wines", {
-        producer_id: producer.id,
-        name,
-        wine_type: "red",
-        country_code: "FR",
-        status: "provisional",
-        owner_household_id: h1,
-        origin: "user_entered",
-      });
-      const wine_id = wine.body?.[0]?.id;
-      await rest(one, "GET", `wine_vintages?select=id&wine_id=eq.${wine_id}&year=eq.2020`);
-      const vintage = await rest(one, "POST", "wine_vintages", { wine_id, year: 2020 });
-      if (vintage.body?.[0]?.id) made += 1;
-    }
-  }),
-);
-const perRequest = (Date.now() - timedFrom) / 1200;
-check("(timing) 300 wines and their vintages are found missing and made", made === 300, `${made}`);
-console.log(
-  `INFO  finding and making wines, six at a time: ${perRequest.toFixed(1)} ms per request, so about ${Math.round((perRequest * 20_000) / 1000)} s for the 20,000 requests of the largest file's first try, and ${Math.round((perRequest * 10_000) / 1000)} s for the 10,000 of a next one`,
-);
+// What comes before that call, finding or making the wines, is timed by
+// apps/web/src/server/cellar/catalogue-groups.stack.test.ts.
 
 // 2. The function's own time (45 s) counts, not the role's: with the role cut to 1 second, another slow call is
 //    stopped and an import that has to wait 3 seconds for the one before it still comes in.

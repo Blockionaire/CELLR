@@ -3,6 +3,7 @@ import {
   DomainError,
   IMPORTED_BEFORE,
   backupOverLimit,
+  firstPart,
   isDomainError,
   normalizeText,
   planOverLimit,
@@ -14,6 +15,7 @@ import {
   type PlanOptions,
   type WijnkelderBackup,
 } from "@cellr/domain";
+import { chunks, mapLimit } from "./catalogue-groups";
 import type { ImportOnce, OncePlan } from "./import-once";
 import type { ActiveHousehold, CellarRepository, NewBottle } from "./types";
 
@@ -21,21 +23,6 @@ const BOTTLE_CHUNK = 500;
 /** Ids travel in the address of a request, so they go in modest batches. */
 const ID_CHUNK = 100;
 const PARALLEL = 6;
-
-/** Runs `work` over `items`, a few at a time, in order of appearance. */
-async function mapLimit<T>(items: readonly T[], limit: number, work: (item: T) => Promise<void>) {
-  let next = 0;
-  await Promise.all(
-    Array.from({ length: Math.min(limit, items.length) }, async () => {
-      while (next < items.length) await work(items[next++]!);
-    }),
-  );
-}
-
-const chunks = <T>(items: readonly T[], size: number): T[][] =>
-  Array.from({ length: Math.ceil(items.length / size) }, (_, i) =>
-    items.slice(i * size, (i + 1) * size),
-  );
 
 const vintageKey = (wineKey: string, year: number | null) => `${wineKey}|${year ?? "nv"}`;
 const producerKey = (producer: string, countryCode: string | null) =>
@@ -72,43 +59,52 @@ interface PlannedIds {
  * Finds or makes the wines and vintages of a plan. Doing it again finds the same ones, so it is harmless when the
  * import itself does not follow.
  */
-async function findCatalogue(
+export async function findCatalogue(
   repo: CellarRepository,
   hid: string,
   plan: ImportPlan,
 ): Promise<PlannedIds> {
-  const producerIds = new Map<string, string>();
+  const idsOf = (keys: Iterable<string>, ids: string[]) =>
+    new Map([...keys].map((key, i) => [key, ids[i]!] as const));
+
   const producers = new Map(
     plan.wines.map((w) => [producerKey(w.producer, w.countryCode), w] as const),
   );
-  await mapLimit([...producers.entries()], PARALLEL, async ([key, w]) => {
-    producerIds.set(key, await repo.findOrCreateProducer(hid, w.producer, w.countryCode));
-  });
-
-  const wineIds = new Map<string, string>();
-  await mapLimit(plan.wines, PARALLEL, async (w) => {
-    const wine = await repo.findOrCreateWine(
+  const producerIds = idsOf(
+    producers.keys(),
+    await repo.findOrCreateProducers(
       hid,
-      producerIds.get(producerKey(w.producer, w.countryCode))!,
-      {
-        producer: w.producer,
-        name: w.name,
-        type: w.type,
-        ...(w.countryCode ? { countryCode: w.countryCode } : {}),
-        ...(w.region ? { region: w.region } : {}),
-        appellation: w.appellation,
-      },
-    );
-    wineIds.set(w.key, wine.id);
-  });
+      [...producers.values()].map((w) => ({ name: w.producer, countryCode: w.countryCode })),
+    ),
+  );
 
-  const vintageIds = new Map<string, string>();
+  const wineIds = idsOf(
+    plan.wines.map((w) => w.key),
+    await repo.findOrCreateWines(
+      hid,
+      plan.wines.map((w) => ({
+        producerId: producerIds.get(producerKey(w.producer, w.countryCode))!,
+        input: {
+          producer: w.producer,
+          name: w.name,
+          type: w.type,
+          ...(w.countryCode ? { countryCode: w.countryCode } : {}),
+          ...(w.region ? { region: w.region } : {}),
+          appellation: w.appellation,
+        },
+      })),
+    ),
+  );
+
   const wanted = new Map<string, { wineKey: string; year: number | null }>();
   for (const b of plan.bottles) wanted.set(vintageKey(b.wineKey, b.year), b);
   for (const t of plan.tastings) wanted.set(vintageKey(t.wineKey, t.year), t);
-  await mapLimit([...wanted.entries()], PARALLEL, async ([key, v]) => {
-    vintageIds.set(key, await repo.findOrCreateVintage(wineIds.get(v.wineKey)!, v.year));
-  });
+  const vintageIds = idsOf(
+    wanted.keys(),
+    await repo.findOrCreateVintages(
+      [...wanted.values()].map((v) => ({ wineId: wineIds.get(v.wineKey)!, year: v.year })),
+    ),
+  );
   return { wineIds, vintageIds };
 }
 
@@ -121,10 +117,10 @@ async function freeLabels(
   if (plan.units.length === 0) return [];
   const taken = new Set((await repo.listStorage(hid)).map((u) => u.label.toLowerCase()));
   return plan.units.map((unit) => {
-    let label = unit.label.slice(0, 40);
+    let label = firstPart(unit.label, 40);
     for (let n = 2; taken.has(label.toLowerCase()); n++) {
       const suffix = ` (${n})`;
-      label = `${unit.label.slice(0, 40 - suffix.length)}${suffix}`;
+      label = `${firstPart(unit.label, 40 - suffix.length)}${suffix}`;
     }
     taken.add(label.toLowerCase());
     return label;

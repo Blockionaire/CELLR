@@ -1105,9 +1105,10 @@ gateway are only seen here:
    cellar still holds 4000 bottles and 5 racks. If the file could be added without that question: stop, as for an error.
 5. `invented-largest.json`, in a second test account with a household of its own. The review says 4000 bottles in the
    cellar, 1000 opened, 2500 wines, 200 racks, 10,000 ratings, 2500 wishes and 4000 own values, and nothing about spots.
-   Confirm, and write down how long it took. Its 2500 wines in 5000 vintages are found or made one by one before the import itself, in
-   the same 60 seconds, so the first try may run out of time. That leaves wines without bottles and no bottle at all;
-   try again with the same page (six tries an hour): each try finds what the one before it made. Write down every try. Not
+   Confirm, and write down how long it took. Its 2500 wines in 5000 vintages are found or made before the import itself, in groups of
+   fifty (`server/cellar/catalogue-groups.ts`; CI prints how long that takes next to its own database), in the same 60
+   seconds. Should a try run out of time, it leaves wines without bottles and no bottle at all; try again with the same
+   page (six tries an hour): each try finds what the one before it made. Write down every try. Not
    in after three tries: a real file is far smaller, so it does not stop the release by itself, but it is reported to the
    owner with the times before step 3.
 6. How long the call itself took, read-only in staging's SQL editor, in milliseconds:

@@ -462,6 +462,12 @@ jobs:
       - run: DB_TEST_MODE=supabase DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres bash scripts/db-test.sh
       # Storage policies through the Storage API, and account deletion through the Auth admin API.
       - run: node scripts/real-stack-smoke.mjs
+      # An import's wines looked up and made in groups, next to one by one, through PostgREST as signed-in people.
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile --filter=@cellr/web...
+      - run: REAL_STACK=1 pnpm --filter @cellr/web exec vitest run catalogue-groups.stack --reporter=verbose
       - if: always()
         run: supabase stop --no-backup
 

@@ -162,6 +162,20 @@ export interface PurchasePatch {
   purchasedFrom?: string | null;
 }
 
+/** What an import looks up or makes many of at once. */
+export interface WantedProducer {
+  name: string;
+  countryCode: string | null;
+}
+export interface WantedWine {
+  producerId: string;
+  input: NewWine;
+}
+export interface WantedVintage {
+  wineId: string;
+  year: number | null;
+}
+
 /**
  * Data access for the cellar. Every call runs AS the signed-in user, so row-level security is the
  * final authority: another household's rows are simply invisible, and writes into them are refused.
@@ -196,6 +210,10 @@ export interface CellarRepository {
   recordWineOrigin(householdId: string, wineId: string, recordId: string): Promise<string | null>;
   /** `year` null = non-vintage. Returns the vintage id. */
   findOrCreateVintage(wineId: string, year: number | null): Promise<string>;
+  /** The same three for many at once (catalogue-groups.ts): the ids in the order asked, as one by one would give. */
+  findOrCreateProducers(householdId: string, wanted: readonly WantedProducer[]): Promise<string[]>;
+  findOrCreateWines(householdId: string, wanted: readonly WantedWine[]): Promise<string[]>;
+  findOrCreateVintages(wanted: readonly WantedVintage[]): Promise<string[]>;
   /** The vintage of a wine and year, if there is one: reads only, never writes (a repeated add is answered so). */
   findVintage(wineId: string, year: number | null): Promise<string | null>;
   /**

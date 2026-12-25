@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { IMPORTED_BEFORE, slimWijnkelderBackup, type EarlierImport } from "@cellr/domain";
 import { backupHash, createImportOnce, type ImportOnce } from "./import-once";
 import { createCellarService } from "./service";
-import type { CellarRepository } from "./types";
+import type { CellarRepository, WantedProducer, WantedVintage, WantedWine } from "./types";
 
 const counts = {
   ...{ units: 1, wines: 2, bottles: 3, opened: 1 },
@@ -147,9 +147,14 @@ function cellar(labels: string[] = []) {
   const taken = [...labels];
   const repo = {
     getActiveHousehold: async () => ({ id: "h1", name: "Home", currency: "EUR", role: "owner" }),
-    findOrCreateProducer: async (_: string, name: string) => (asked.push("producer"), `p:${name}`),
-    findOrCreateWine: async (_: string, __: string, w: { name: string }) => ({ id: `w:${w.name}` }),
-    findOrCreateVintage: async (wine: string, year: number | null) => `v:${wine}:${year}`,
+    findOrCreateProducers: async (_: string, wanted: WantedProducer[]) => (
+      wanted.length && asked.push("producers"),
+      wanted.map((w) => `p:${w.name}`)
+    ),
+    findOrCreateWines: async (_: string, wanted: WantedWine[]) =>
+      wanted.map((w) => `w:${w.input.name}`),
+    findOrCreateVintages: async (wanted: WantedVintage[]) =>
+      wanted.map((w) => `v:${w.wineId}:${w.year}`),
     listStorage: async () => taken.map((label) => ({ label })),
     createStorage: async () => (asked.push("createStorage"), { id: "u1" }),
     insertBottles: async (_: string, rows: unknown[]) => (

@@ -131,6 +131,19 @@ function fakeRepo(
           [w.name, ...(w.aliases ?? [])].some((x) => n(x) === n(name)),
       );
     },
+    // many at once is one by one here: catalogue-groups.test.ts has the groups
+    async findOrCreateProducers(household, wanted) {
+      return Promise.all(
+        wanted.map((w) => this.findOrCreateProducer(household, w.name, w.countryCode)),
+      );
+    },
+    async findOrCreateWines(household, wanted) {
+      const wines = wanted.map((w) => this.findOrCreateWine(household, w.producerId, w.input));
+      return (await Promise.all(wines)).map((w) => w.id);
+    },
+    async findOrCreateVintages(wanted) {
+      return Promise.all(wanted.map((w) => this.findOrCreateVintage(w.wineId, w.year)));
+    },
     async findOrCreateProducer(_h, name, countryCode, exactCountry) {
       state.producers.push({ name, countryCode, exactCountry: exactCountry ?? false });
       return `p:${name}`;
