@@ -12,7 +12,7 @@ import { durations, radii, space, spacing } from "./tokens";
  * skeletons (apps/web/src/ui/skeletons.tsx), one shape per kind of page.
  *
  * - `home`      the figures, Tonight, a few rows
- * - `wines`     the cellar's grid under its search field (keeps the page's own margins)
+ * - `wines`     the cellar: the way into Insights, the switch, the search and the grid (keeps the page's own margins)
  * - `wine`      one wine: the bottle on its stage, the name, two facts (keeps the page's own margins)
  * - `list`      rows with a picture: the wishlist, the history, friends
  * - `figures`   figures and a chart: Insights, ratings, the taste profile
@@ -191,7 +191,11 @@ const DRAWN: Record<SkeletonShape, () => ReactNode> = {
   ),
   wines: () => (
     <Group gap={space.lg} inset>
-      <Block height={48} radius="pill" />
+      <Group gap={space.md}>
+        <Block height={64} radius="card" />
+        <Block height={44} radius="pill" />
+        <Block height={44} radius="pill" />
+      </Group>
       {times(2, () => (
         <Row gap={space.lg}>{times(2, wineCard)}</Row>
       ))}

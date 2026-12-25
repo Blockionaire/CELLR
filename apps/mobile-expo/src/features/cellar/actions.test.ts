@@ -159,6 +159,35 @@ describe("the cellar's writes", () => {
     expect(puts.map((r) => r.body)).toEqual([{ favorite: true }, { favorite: true }]);
   });
 
+  it("a favourite the server has stays when reading the cellar again fails, and an old answer cannot undo it", async () => {
+    const s = await stack();
+    const fail = () => Promise.reject(new TypeError("Network request failed"));
+    // an answer of before the write, still on its way when the write is done
+    const old = deferred<Response>();
+    s.network.mockImplementationOnce(() => old.promise);
+    void s.queryClient.invalidateQueries({ queryKey: cellarKey("user-a", s.h.id) });
+    s.network.mockImplementation((input, init) =>
+      (init.method ?? "GET") === "GET" ? fail() : s.server.fetch(input, init),
+    );
+    expect(await s.writes.setFavorite(WINE.id, true)).toEqual({ wineId: WINE.id, favorite: true });
+    await settledAll(s.queryClient);
+    expect(s.data.list().items[0]).toMatchObject({ wineId: WINE.id, favorite: true });
+    expect(s.data.wine().wine.favorite).toBe(true);
+    // it is marked as old all the same: the page's own query still says that reading it failed
+    expect(s.queryClient.getQueryState(cellarKey("user-a", s.h.id))).toMatchObject({
+      status: "error",
+      isInvalidated: true,
+    });
+  });
+
+  it("a favourite that was refused, or whose answer was lost, changes nothing on the pages", async () => {
+    const s = await stack();
+    s.faults.dropNextWriteResponse();
+    await expect(s.writes.setFavorite(WINE.id, true)).rejects.toThrow();
+    expect(s.data.list().items[0]).toMatchObject({ favorite: false });
+    expect(s.data.wine().wine.favorite).toBe(false);
+  });
+
   it("what was paid goes on every bottle in the cellar, and the wine shows it", async () => {
     const s = await stack();
     await s.writes.open("bottle-1");

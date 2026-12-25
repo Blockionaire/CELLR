@@ -19,7 +19,8 @@ export function GlassFill({
   veil,
 }: {
   radius: number;
-  tone?: "canvas" | "surface" | "raised";
+  /** `canvas` for a bar that is part of the page itself. */
+  tone?: "surface" | "raised" | "canvas";
   /** How much of the tone lies over the blur (two hex digits), for a place that needs more of it: the tab bar. */
   veil?: string;
 }) {
