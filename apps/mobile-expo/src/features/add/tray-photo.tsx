@@ -18,8 +18,9 @@ export const mayLeaveOut = (batch: Batch, item: BatchItem): boolean =>
   item.read !== "reading";
 
 /**
- * A photo of the viewfinder's tray, looked at: how far it is, and the way to check it, to take it out, or to take it
- * again (out, and back to the viewfinder). While it is being read it stays: that reading is on its way.
+ * A photo of the viewfinder's tray, looked at: how far it is, and the way to check it or to take it out, as in the
+ * web's tray. Out, the viewfinder is there again to take it anew. While it is being read it stays: that reading is on
+ * its way.
  */
 export function TrayPhoto({
   batch,
@@ -61,12 +62,6 @@ export function TrayPhoto({
         />
       ) : null}
       <Button label={t("scan.bulk.review")} onPress={onReview} />
-      <Button
-        disabled={!out}
-        kind="secondary"
-        label={t("scan.bulk.retake")}
-        onPress={() => onTakeOut(shown.key)}
-      />
       <Button
         disabled={!out}
         kind="danger"

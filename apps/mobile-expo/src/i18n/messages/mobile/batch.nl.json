@@ -8,6 +8,7 @@
   "closing": "Deze reeks staat alleen op deze iPhone. Je kunt dit scherm sluiten en later terugkomen. Sluit je {app} af, dan eindigt de reeks: foto's die nog niet zijn opgeslagen zijn weg, flessen die al zijn opgeslagen blijven in je kelder.",
   "choose": "Foto kiezen",
   "counter": "{count} van {limit} foto's",
+  "preparing": "Je laatste foto wordt nog aan deze reeks toegevoegd. Een ogenblik.",
   "full": "Deze reeks bevat {limit} foto's. Voeg deze eerst toe, of laat er een weg.",
   "notAllowed": "Meerdere flessen scannen is nu niet beschikbaar voor dit huishouden. Je kunt ze nog wel een voor een scannen.",
   "single": "Eén fles scannen",
