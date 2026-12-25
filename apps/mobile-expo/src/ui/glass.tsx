@@ -18,7 +18,8 @@ export function GlassFill({
   tone = "surface",
 }: {
   radius: number;
-  tone?: "surface" | "raised";
+  /** `canvas` for a bar that is part of the page itself. */
+  tone?: "surface" | "raised" | "canvas";
 }) {
   const styles = useStyles();
   const { colors, scheme } = useTheme();
