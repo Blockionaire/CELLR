@@ -434,6 +434,12 @@ TypeScript next to them and in `src/scan/`. The words are the web's (`scan`, `ad
 - **Add by hand saves once** (`features/add/manual.ts`): one key per add, sent with every attempt; a new wine is
   created once and its id kept; nothing retried behind the person's back. A spot taken meanwhile (409) is certain:
   the places are reloaded and the person picks another. Leaving while a save may have gone through asks first.
+- **A new place halfway** (`features/places/new-place-sheet.tsx`): **New place** under "Where does it go?" opens the
+  Places tab's own form in a sheet over the add, so the wine, the details and the add's key stay. The picker then turns
+  to the new place; a spot chosen before is let go. The form and its rule against making a place twice
+  (`features/places/new-place.ts`) are shared with the screen under Places.
+- **"Which of your wines is it?"** (`features/add/own-wine-search.tsx`, the web's `searchMine`): the search for when a
+  scan's suggestions are wrong, the household's own wines first. Ready for the scan's review, which does not show it yet.
 - **Add more** on a wine's page (also when none are left) opens the same screen with `vintage`, the wine and its vintage
   filled in from the page that was just read (`features/add/start.ts`), never the count, price or date of the bottles
   already there. **Done** goes back to the wine's page. When the phone no longer holds that wine (the household changed
@@ -915,7 +921,10 @@ the Sommelier is not in v1. The routes are `src/app/consent.tsx`; the screens an
   finger. A wrong PIN shakes the dots and is felt; under Reduce Motion they only turn red (`pinRefused` says which
   answers are a wrong PIN; a lost connection is not).
 - **PIN** (WP1): sign-in through the native branch of `POST /api/v1/auth/pin` (contract §3.1.1, S4), and the PIN set,
-  changed or switched off with `GET`/`PUT`/`DELETE /api/v1/me/pin` and the bearer token.
+  changed or switched off with `GET`/`PUT`/`DELETE /api/v1/me/pin` and the bearer token. Someone without a PIN is
+  offered one the first time they reach the tabs (`features/security/pin-offer.ts`): once per install, whoever signs in,
+  remembered as an empty file that says nothing of whom. **Not now**, the cross and a swipe skip it for good. Over an
+  open sheet or the keyboard it waits for the next launch; for someone who has a PIN the file is written at once.
 - **"Not on the list yet"** is as the contract says (§3.1 step 3, S5): it is shown for exactly the answer Supabase
   Auth gives when the sign-up allow-list refuses a new address (`500`, `unexpected_failure`,
   `Database error saving new user`), with the web's own wording from `@cellr/domain`. Any other failure to send a code
@@ -1427,6 +1436,16 @@ code under Profile. Do it once in English and once in Dutch, once in light and o
    last one can be seen whole. Tap the bottle itself: its page opens. Then with Reduce Motion on: nothing slides, falls
    or leans. With VoiceOver on, **Something else** says the new wine's name, and the bottle is not a stop of its own.
 
+### Device test: the offer to set a PIN
+
+Not run yet. Needs a fresh install (delete the app first) and an account without a PIN.
+
+1. Sign in with the code: over Home a sheet asks "Sign in faster next time?". **Set a PIN** opens Profile › Sign-in and
+   security, with Profile to go back to; set one, after the e-mailed code.
+2. Delete the app, install it again, sign in to an account without a PIN, and swipe the sheet away. Close and open the
+   app, sign out and in again: it does not come back.
+3. A new person sees it after onboarding, not during it. Someone who has a PIN never sees it.
+
 ### Device test: Adding a bottle (WP5)
 
 Not run yet. The set-up of the device test above (Expo Go, a development build, a non-production environment, accounts
@@ -1461,6 +1480,9 @@ dark mode.
    place, with **Add another**, which starts again with an empty search.
 10. **A new wine by hand.** Search for a name you do not have: **Add "…" as a new wine**, fill it in, add one bottle,
     **Not placed yet**. It is in the cellar, without a place.
+    Then once more with a price and 2 bottles, and under "Where does it go?" **New place**: make one. The picker shows
+    it; go **Back**: the price and the count are still there. Do it with airplane mode on too: the sheet says the place
+    may have been made; closed and opened again it still has the name, and trying again makes one place, not two.
 11. **Spot taken meanwhile.** Add by hand up to "Where does it go?", pick a spot; on the web, put a bottle on that spot;
     on the phone tap **Add**: "That spot was just taken. Pick another." and the places are reloaded.
 12. **Offline.** With airplane mode on, search: "CELLR can't be reached right now. What you typed is kept."; try to

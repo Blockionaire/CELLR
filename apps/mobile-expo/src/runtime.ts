@@ -15,9 +15,14 @@ import { createRecommendings, type Recommendings } from "./features/friends/reco
 import { entrances } from "./features/home/tonight-motion";
 import { createImportMarks, importMarksKey, type ImportMarks } from "./features/import/marks";
 import { lastTaken } from "./features/places/rack3d/last-taken";
+import { createPinOffer, type PinOffer } from "./features/security/pin-offer";
 import { createCamera, type DeviceCamera } from "./device/camera";
 import { imageCache } from "./device/image-cache";
-import { cleanedMarkerFile, installMarkerFile } from "./device/install-marker-file";
+import {
+  cleanedMarkerFile,
+  installMarkerFile,
+  pinOfferMarkerFile,
+} from "./device/install-marker-file";
 import { photoFileSystem } from "./device/photo-file-system";
 import { keychainStorage } from "./device/secure-storage";
 import { createBatchFlow, createBatchStore, type BatchFlow, type BatchStore } from "./scan/batch";
@@ -60,6 +65,8 @@ export interface Runtime {
   recommendings: Recommendings;
   /** Which backups of the old Wijnkelder app this phone brought over (features/import): never twice without asking. */
   importMarks: ImportMarks;
+  /** The offer to set a PIN after signing in: once per install (features/security/pin-offer.ts). */
+  pinOffer: PinOffer;
   /** A production build: there a GET /me without `aiConsent` is no consent (api/consent.ts). */
   production: boolean;
   /** The debug switch "drop the next write's answer" (protocol T6): development builds only, else null. */
@@ -226,6 +233,7 @@ export function createRuntime(config: AppConfig): Runtime {
     insightAsks,
     recommendings,
     importMarks,
+    pinOffer: createPinOffer(pinOfferMarkerFile),
     production,
     faults: debug?.faults ?? null,
     signOut: () => signOut({ session, endServerSession }),

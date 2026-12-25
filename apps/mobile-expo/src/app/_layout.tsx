@@ -11,6 +11,7 @@ import { meKey } from "../api/keys";
 import { dropOtherHouseholds, queryClient } from "../api/query-cache";
 import { friendsOn } from "../features/friends/switch";
 import { useIntro } from "../features/intro/use-intro";
+import { PinOfferSheet } from "../features/security/pin-offer-sheet";
 import { I18nProvider } from "../i18n/provider";
 import { getRuntime, type Runtime } from "../runtime";
 import { Boot, useCover } from "../ui/boot";
@@ -69,6 +70,8 @@ interface Guards {
   intro: boolean;
   /** Signed in and `GET /me` says there is no active household. */
   needsHousehold: boolean;
+  /** Signed in and `GET /me` said which household is active: not so while it has only failed. */
+  inHousehold: boolean;
   /** Not known yet who is signed in, or signed in and the first `GET /me` has not answered yet. */
   opening: boolean;
 }
@@ -110,6 +113,7 @@ function Signed({
     intro,
     // Only a definite answer leads to onboarding: when `GET /me` failed (offline), the tabs show the error instead.
     needsHousehold: signedIn && me.data !== undefined && me.data.activeHouseholdId === null,
+    inHousehold: householdId !== null,
     opening: (runtime !== null && status === "restoring") || (signedIn && me.isPending),
   };
   return <I18nProvider userId={signedIn ? userId : null}>{children(guards)}</I18nProvider>;
@@ -119,6 +123,7 @@ function Navigation({
   signedIn,
   intro,
   needsHousehold,
+  inHousehold,
   opening,
   onDrawn,
 }: Guards & { onDrawn: () => void }) {
@@ -197,6 +202,8 @@ function Navigation({
           onGone={uncover}
           waiting={opening}
         />
+        {/* after the launch scene, never over it: by then the sign-in's keyboard has gone too, which would put it off */}
+        {inHousehold && !covered ? <PinOfferSheet /> : null}
       </View>
     </ThemeProvider>
   );

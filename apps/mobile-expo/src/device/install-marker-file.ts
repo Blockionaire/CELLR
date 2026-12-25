@@ -7,7 +7,9 @@ import type { InstallMarker } from "../auth/install-marker";
  * does not do with its items (docs/mobile/NATIVE-AUTH-CONTRACT.md §3.2). They hold no data: a file's existence is
  * the fact.
  * - "cellr-installed", the install marker (auth/install-marker.ts);
- * - "cellr-cleaned": every cleaner of the last wipe has run (auth/cleanup-record.ts).
+ * - "cellr-cleaned": every cleaner of the last wipe has run (auth/cleanup-record.ts);
+ * - "cellr-pin-offered": the offer to set a PIN was made on this phone (features/security/pin-offer.ts). It says
+ *   nothing of whom, so no wipe takes it away.
  *
  * Every call is synchronous underneath (the session manager relies on `remove` having deleted the file before its
  * promise is even returned: auth/session.ts, rules 3 and 8).
@@ -35,3 +37,8 @@ function markerFile(name: string, what: string): InstallMarker {
 export const installMarkerFile: InstallMarker = markerFile("cellr-installed", "install marker");
 
 export const cleanedMarkerFile: CleanedMarker = markerFile("cellr-cleaned", "cleaned marker");
+
+export const pinOfferMarkerFile: InstallMarker = markerFile(
+  "cellr-pin-offered",
+  "PIN offer marker",
+);
