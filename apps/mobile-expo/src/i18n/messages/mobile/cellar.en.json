@@ -14,6 +14,7 @@
   "favoriteMark": "Favourite",
   "photoAlt": "The label of {wine}",
   "worth": "Worth now",
+  "glanceGoes": "Goes to {part} further down.",
   "starsHint": "Swipe up or down to change it by half a star; the actions change it by a tenth.",
   "tenthMore": "A tenth more",
   "tenthLess": "A tenth less",
@@ -79,5 +80,15 @@
   },
   "sources": {
     "failed": "The sources couldn't be checked just now, so none are named."
+  },
+  "ripeness": {
+    "label": "Ripeness and favourites",
+    "all": "Any ripeness",
+    "unknown": "No estimate",
+    "favorites": "Favourites"
+  },
+  "shown": {
+    "cellar": "Value of your cellar",
+    "selection": "Value of this selection"
   }
 }

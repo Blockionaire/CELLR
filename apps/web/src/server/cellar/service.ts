@@ -21,7 +21,9 @@ import {
   rankWithTaste,
   summarizeScores,
   formatVintage,
+  worthOf,
   STANDARD_BOTTLE_ML,
+  type KnownValue,
   type AddBottles,
   type BottleArtRef,
   type AddBottlesResult,
@@ -70,6 +72,8 @@ import type {
   TastingRow,
 } from "./types";
 import { createHash, randomUUID } from "node:crypto";
+import { logError } from "@/server/log";
+import type { FoundBy, SearchedWine } from "./found-by";
 import { backupHash, type ImportOnce } from "./import-once";
 import { planWithinLimits, runImport, runImportOnce, writesAnything } from "./import-run";
 import type { BottleAddAnswer, BottleAddOnce } from "./repository";
@@ -459,6 +463,8 @@ export function createCellarService(
     bottleArt,
     addOnce,
     importOnce,
+    foundBy,
+    profiles,
   }: {
     userId: string;
     /** Brings a backup over once (migration 0091). Missing, or its database step not taken = as before it. */
@@ -478,6 +484,18 @@ export function createCellarService(
     drinkWindows?: () => Promise<ReadonlyMap<string, { from: number; until: number }>>;
     /** The library's published 2D bottle pictures by wine. Missing or failing = none (the drawn bottle). */
     bottleArt?: (wineIds: string[]) => Promise<ReadonlyMap<string, BottleArtRef>>;
+    /** Grapes and notes per vintage, for searching the cellar's list. Missing or failing = not searched by. */
+    foundBy?: (householdId: string, wines: readonly SearchedWine[]) => Promise<FoundBy>;
+    /**
+     * For the cellar's own list, in one read: when each vintage drinks well, what one bottle of it is worth now and
+     * the grapes its profile names. Null = not switched on: nothing has a value then. Missing or failing = the style
+     * table is used, and the list says no worth.
+     */
+    profiles?: (householdId: string) => Promise<{
+      windows: ReadonlyArray<{ vintageId: string; from: number; until: number }>;
+      values: ReadonlyArray<KnownValue & { vintageId: string }>;
+      grapes: ReadonlyArray<{ vintageId: string; grapes: readonly string[] }>;
+    } | null>;
   },
 ) {
   const artFor = (wineIds: string[]) =>
@@ -542,8 +560,11 @@ export function createCellarService(
     };
   };
   /** The household's bottles, each with the AI's drinking window for its vintage when there is one. */
-  const inventoryRows = async (householdId: string): Promise<InventoryRow[]> => {
-    const [rows, known] = await Promise.all([repo.listInventory(householdId), windows()]);
+  const inventoryRows = async (
+    householdId: string,
+    known$: Promise<ReadonlyMap<string, { from: number; until: number }>> = windows(),
+  ): Promise<InventoryRow[]> => {
+    const [rows, known] = await Promise.all([repo.listInventory(householdId), known$]);
     const art = await artFor(rows.map((r) => r.wineId));
     return known.size === 0 && art.size === 0
       ? rows
@@ -560,6 +581,52 @@ export function createCellarService(
           bottles: new Set<string>(),
         }))
       : Promise.resolve({ vintages: new Map<string, Reservation>(), bottles: new Set<string>() });
+  /** The household's bottles and the cards they make; both are needed to say what a card is worth. */
+  async function readInventory(
+    id: string,
+    known$?: Promise<ReadonlyMap<string, { from: number; until: number }>>,
+  ): Promise<{ rows: InventoryRow[]; view: CellarView }> {
+    const [rows, favorites, scores] = await Promise.all([
+      inventoryRows(id, known$),
+      repo.listFavoriteWineIds(userId),
+      repo.listScores(id),
+    ]);
+    const view = aggregateInventory(rows, new Set(favorites), scores, now());
+    const kept = await reserved();
+    // Which sizes the reserved bottles are: each reservation is of one bottle, and each bottle has its size, so
+    // a count of what is free to open never has to guess whether the magnum is the one kept.
+    const keptSizes = new Map<string, Map<number, number>>();
+    for (const r of rows)
+      if (kept.bottles.has(r.bottleId)) {
+        const sizes = keptSizes.get(r.vintageId) ?? new Map<number, number>();
+        const ml = r.formatMl ?? STANDARD_BOTTLE_ML;
+        sizes.set(ml, (sizes.get(ml) ?? 0) + 1);
+        keptSizes.set(r.vintageId, sizes);
+      }
+    return {
+      rows,
+      view: {
+        ...view,
+        items: view.items.map((i) => {
+          const reservation = kept.vintages.get(i.vintageId) ?? null;
+          const sizes = keptSizes.get(i.vintageId);
+          const counted = sizes ? [...sizes.values()].reduce((a, b) => a + b, 0) : 0;
+          return {
+            ...i,
+            reserved:
+              reservation && sizes && counted === reservation.count
+                ? {
+                    ...reservation,
+                    formats: [...sizes]
+                      .sort(([a], [b]) => b - a)
+                      .map(([ml, count]) => ({ ml, count })),
+                  }
+                : reservation,
+          };
+        }),
+      },
+    };
+  }
   async function household(): Promise<ActiveHousehold> {
     const h = await repo.getActiveHousehold(userId);
     if (!h) throw new DomainError("NOT_FOUND", "Create or join a household first.");
@@ -794,42 +861,75 @@ export function createCellarService(
       };
     },
 
+    /** What is in the cellar, one item per vintage: what Insights and the Sommelier read. */
     async inventory(): Promise<CellarView> {
-      const { id } = await household();
-      const [rows, favorites, scores] = await Promise.all([
-        inventoryRows(id),
-        repo.listFavoriteWineIds(userId),
-        repo.listScores(id),
+      return (await readInventory((await household()).id)).view;
+    },
+
+    /**
+     * The cellar's own list (the web's cellar and the app's): the inventory, with what a search also looks in (grapes
+     * and the household's notes) and what each item is worth. Kept apart from `inventory`, which the Sommelier reads:
+     * a note never travels to the AI this way.
+     */
+    async browse(): Promise<CellarView> {
+      const { id, currency } = await household();
+      // Neither may cost the list: without them it is searched by less, or says no worth. A failure is written down
+      // as an event and a code, never with a note or a wine in it (log.ts).
+      const failed = (event: string) => (e: unknown) => {
+        logError(event, e);
+        return undefined;
+      };
+      const known$ = profiles
+        ? profiles(id).catch(failed("cellar_list_profiles_failed"))
+        : undefined;
+      const [{ view, rows }, known] = await Promise.all([
+        readInventory(
+          id,
+          Promise.resolve(known$).then(
+            (k) => new Map(k?.windows.map((w) => [w.vintageId, { from: w.from, until: w.until }])),
+          ),
+        ),
+        known$,
       ]);
-      const view = aggregateInventory(rows, new Set(favorites), scores, now());
-      const kept = await reserved();
-      // Which sizes the reserved bottles are: each reservation is of one bottle, and each bottle has its size, so
-      // a count of what is free to open never has to guess whether the magnum is the one kept.
-      const keptSizes = new Map<string, Map<number, number>>();
-      for (const r of rows)
-        if (kept.bottles.has(r.bottleId)) {
-          const sizes = keptSizes.get(r.vintageId) ?? new Map<number, number>();
-          const ml = r.formatMl ?? STANDARD_BOTTLE_ML;
-          sizes.set(ml, (sizes.get(ml) ?? 0) + 1);
-          keptSizes.set(r.vintageId, sizes);
-        }
+      const named = new Map(known?.grapes.map((g) => [g.vintageId, g.grapes]));
+      const found = await foundBy?.(
+        id,
+        view.items.map((i) => ({
+          vintageId: i.vintageId,
+          wineId: i.wineId,
+          profileGrapes: named.get(i.vintageId) ?? [],
+        })),
+      ).catch(failed("cellar_list_search_words_failed"));
+      const bottles = new Map<string, InventoryRow[]>();
+      for (const r of rows) {
+        const same = bottles.get(r.vintageId);
+        if (same) same.push(r);
+        else bottles.set(r.vintageId, [r]);
+      }
+      const valueOf = new Map(known?.values.map((v) => [v.vintageId, v]));
       return {
         ...view,
+        currency,
+        ...(found && Object.keys(found.grapeNames).length > 0
+          ? { grapeNames: found.grapeNames }
+          : {}),
+        ...(found?.notesCut ? { notesCut: true } : {}),
         items: view.items.map((i) => {
-          const reservation = kept.vintages.get(i.vintageId) ?? null;
-          const sizes = keptSizes.get(i.vintageId);
-          const counted = sizes ? [...sizes.values()].reduce((a, b) => a + b, 0) : 0;
+          const words = found?.wines.get(i.vintageId);
           return {
             ...i,
-            reserved:
-              reservation && sizes && counted === reservation.count
-                ? {
-                    ...reservation,
-                    formats: [...sizes]
-                      .sort(([a], [b]) => b - a)
-                      .map(([ml, count]) => ({ ml, count })),
-                  }
-                : reservation,
+            ...(words?.grapes.length ? { grapes: words.grapes } : {}),
+            ...(words?.notes.length ? { notes: words.notes } : {}),
+            // Read, and perhaps nothing is known; not read, and nothing is said.
+            ...(known !== undefined
+              ? {
+                  worth: worthOf(
+                    bottles.get(i.vintageId) ?? [],
+                    valueOf.get(i.vintageId),
+                    currency,
+                  ),
+                }
+              : {}),
           };
         }),
       };

@@ -47,6 +47,11 @@ const CAMERA = {
   message:
     "Only src/device/camera.ts takes photos, so every photo file is registered and wiped (scan/photo-files.ts).",
 };
+const LIVE_CAMERA = {
+  group: ["expo-camera"],
+  message:
+    "Only src/device/live-camera.tsx shows the live camera: pictures only, never sound, its files handed to src/device/camera.ts.",
+};
 const WEB_VIEW = {
   group: ["react-native-webview", "react-native-webview/*"],
   message:
@@ -56,6 +61,7 @@ const OWN_FILES = [
   "src/auth/supabase-gateway.ts",
   "src/device/secure-storage.ts",
   "src/device/camera.ts",
+  "src/device/live-camera.tsx",
   "src/ui/robot-check-view.tsx",
 ];
 
@@ -68,32 +74,53 @@ module.exports = defineConfig([
     rules: {
       "no-restricted-imports": [
         "error",
-        { patterns: [...NEVER, SUPABASE, KEYCHAIN, CAMERA, WEB_VIEW] },
+        { patterns: [...NEVER, SUPABASE, KEYCHAIN, CAMERA, LIVE_CAMERA, WEB_VIEW] },
       ],
     },
   },
   {
     files: ["src/ui/robot-check-view.tsx"],
     rules: {
-      "no-restricted-imports": ["error", { patterns: [...NEVER, SUPABASE, KEYCHAIN, CAMERA] }],
+      "no-restricted-imports": [
+        "error",
+        { patterns: [...NEVER, SUPABASE, KEYCHAIN, CAMERA, LIVE_CAMERA] },
+      ],
     },
   },
   {
     files: ["src/auth/supabase-gateway.ts"],
     rules: {
-      "no-restricted-imports": ["error", { patterns: [...NEVER, KEYCHAIN, CAMERA, WEB_VIEW] }],
+      "no-restricted-imports": [
+        "error",
+        { patterns: [...NEVER, KEYCHAIN, CAMERA, LIVE_CAMERA, WEB_VIEW] },
+      ],
     },
   },
   {
     files: ["src/device/secure-storage.ts"],
     rules: {
-      "no-restricted-imports": ["error", { patterns: [...NEVER, SUPABASE, CAMERA, WEB_VIEW] }],
+      "no-restricted-imports": [
+        "error",
+        { patterns: [...NEVER, SUPABASE, CAMERA, LIVE_CAMERA, WEB_VIEW] },
+      ],
     },
   },
   {
     files: ["src/device/camera.ts"],
     rules: {
-      "no-restricted-imports": ["error", { patterns: [...NEVER, SUPABASE, KEYCHAIN, WEB_VIEW] }],
+      "no-restricted-imports": [
+        "error",
+        { patterns: [...NEVER, SUPABASE, KEYCHAIN, LIVE_CAMERA, WEB_VIEW] },
+      ],
+    },
+  },
+  {
+    files: ["src/device/live-camera.tsx"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        { patterns: [...NEVER, SUPABASE, KEYCHAIN, CAMERA, WEB_VIEW] },
+      ],
     },
   },
   {

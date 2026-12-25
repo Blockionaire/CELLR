@@ -85,6 +85,7 @@ import {
 import { createRecommendings, recommendKey } from "./features/friends/recommend-store";
 import { oldBackup } from "./features/import/fixtures";
 import { createImportFlow, SETTLE_MS } from "./features/import/flow";
+import { Entrances } from "./features/home/tonight-motion";
 import { createImportMarks, importMarksKey } from "./features/import/marks";
 import { fingerprint } from "./features/import/overlap";
 import { importStatus, importWijnkelder, lookInCellar } from "./api/import";
@@ -197,6 +198,8 @@ function launch(
       insightAsks,
       recommendings,
       importMarks,
+      entrances: new Entrances(),
+      lastTaken: new Map(),
     }),
   });
   const network = vi.fn<Fetch>((input, init) => server.fetch(input, init));
