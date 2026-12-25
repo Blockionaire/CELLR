@@ -104,6 +104,7 @@
     "nextNone": "Take or choose a photo to begin.",
     "nextConfirm": "Next: photo {n}. Check what its card says and tap Confirm.",
     "nextYear": "Next: photo {n}. Its label shows no year: tap No vintage (NV), or Enter the year.",
+    "nextNear": "Next: photo {n}. You may have this wine already: tap Is it one of these?",
     "nextCheck": "Next: photo {n}. Tap Check and fill in what is missing.",
     "nextUnclear": "Next: photo {n}. Look in your cellar, then put the photo aside."
   },

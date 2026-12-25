@@ -1,0 +1,57 @@
+import { ESTATE_WORDS, normalizeText, type WineSummary } from "@cellr/domain";
+
+/**
+ * A wine's names as they are compared, made once per wine: a cellar of some thousands of wines is looked through at
+ * every key, and normalising each of them again is most of that work.
+ */
+interface WineText {
+  producer: string;
+  name: string;
+}
+
+const texts = new WeakMap<WineSummary, WineText>();
+
+export function textOf(wine: WineSummary): WineText {
+  let text = texts.get(wine);
+  if (!text) {
+    text = { producer: normalizeText(wine.producer), name: normalizeText(wine.name) };
+    texts.set(wine, text);
+  }
+  return text;
+}
+
+/** The letter pairs of each distinguishing word of a name, its ends included, as `nameSimilarity` compares them. */
+const pairsOf = (text: string): string[][] => {
+  const all = normalizeText(text).split(" ").filter(Boolean);
+  const telling = all.filter((word) => !ESTATE_WORDS.has(word));
+  return (telling.length > 0 ? telling : all).map((word) => {
+    const padded = ` ${word} `;
+    return Array.from({ length: padded.length - 1 }, (_, i) => padded.slice(i, i + 2));
+  });
+};
+
+const someWordIn = (words: readonly string[][], text: string, share: number): boolean => {
+  const padded = ` ${text} `;
+  return words.some(
+    (pairs) => pairs.filter((pair) => padded.includes(pair)).length >= share * pairs.length,
+  );
+};
+
+/**
+ * A quick look before the real comparison (`scoreWine`): the wines that can reach `MATCH.strong` at all. That takes a
+ * producer at least 0.72 alike and a name at least 0.62 alike (55 and 40 of the 100 points, 5 for the country), so at
+ * least one word of each has more than half, and more than 45 in 100, of its letter pairs in the wine's. It may let a
+ * wine through that is not alike; it leaves out none that is.
+ */
+export function mayBeStrong(
+  read: { producer: string; name: string },
+  wines: readonly WineSummary[],
+): WineSummary[] {
+  const [producer, name] = [pairsOf(read.producer), pairsOf(read.name)];
+  // a label's one big name may be the estate: the name read counts as the producer too, as in `scoreWine`
+  const estate = [...producer, ...name];
+  return wines.filter((wine) => {
+    const text = textOf(wine);
+    return someWordIn(name, text.name, 0.45) && someWordIn(estate, text.producer, 0.55);
+  });
+}

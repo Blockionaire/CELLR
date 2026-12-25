@@ -1,11 +1,13 @@
+import type { WineSummary } from "@cellr/domain";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { fetchMe } from "../../api/cellar";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { fetchCellar, fetchMe } from "../../api/cellar";
 import { fetchWines, searchCatalog } from "../../api/catalog";
-import { meKey } from "../../api/keys";
+import { cellarKey, meKey } from "../../api/keys";
 import { getRuntime, type Runtime } from "../../runtime";
 import { useSession } from "../../ui/use-session";
 import type { PlacesScope } from "../places/hooks";
+import { ownWinesOf } from "./own-wines";
 import { createWineSearch, type SearchState, type WineSearch } from "./search";
 
 /**
@@ -58,6 +60,27 @@ export function useMounted(): () => boolean {
 /** A store of plain TypeScript (the manual add, the search) as React sees it. */
 export function useStore<T>(store: { get(): T; subscribe(listener: () => void): () => void }): T {
   return useSyncExternalStore(store.subscribe, store.get);
+}
+
+/** The household's own wines, and how many bottles there are of each. */
+export interface OwnCellar {
+  wines: WineSummary[];
+  bottles: ReadonlyMap<string, number>;
+}
+
+/**
+ * What is in the cellar now, from the same answer as the Cellar tab (`GET /cellar`, the same cache), to say on a wine
+ * how many there are already. Empty until it is known, or when it cannot be read: then nothing is said, never "none".
+ */
+export function useOwnCellar(scope: AddScope): OwnCellar {
+  const { api, userId, householdId } = scope;
+  const cellar = useQuery({
+    queryKey: cellarKey(userId, householdId ?? "none"),
+    queryFn: ({ signal }) => fetchCellar(api, signal),
+    enabled: householdId !== null,
+  });
+  const items = cellar.data?.items;
+  return useMemo(() => ownWinesOf(items ?? []), [items]);
 }
 
 /** The catalogue search of one screen (features/add/search.ts): made once, stopped when the screen goes. */

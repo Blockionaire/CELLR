@@ -215,6 +215,9 @@ describe("the results", () => {
   it("a wine without an id or a kind cannot be chosen; a record starts a new wine", () => {
     expect(hitOf(hit({ wineId: null }))).toBeNull();
     expect(hitOf(hit({ type: null }))).toBeNull();
+    // a catalogue wine is told from the household's own, as the scan's review says where a wine comes from
+    expect(hitOf(hit({ verified: true }))).toMatchObject({ wine: { catalog: true } });
+    expect(hitOf(hit())).toMatchObject({ wine: WINE });
     const record = hit({ kind: "record", wineId: null, recordId: "rec-1", countryCode: "XX" });
     expect(hitOf(record)).toEqual({ kind: "record", hit: record });
     expect(fieldsOfRecord(record)).toEqual({

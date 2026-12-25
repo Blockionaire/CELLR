@@ -438,8 +438,13 @@ TypeScript next to them and in `src/scan/`. The words are the web's (`scan`, `ad
   Places tab's own form in a sheet over the add, so the wine, the details and the add's key stay. The picker then turns
   to the new place; a spot chosen before is let go. The form and its rule against making a place twice
   (`features/places/new-place.ts`) are shared with the screen under Places.
-- **"Which of your wines is it?"** (`features/add/own-wine-search.tsx`, the web's `searchMine`): the search for when a
-  scan's suggestions are wrong, the household's own wines first. Ready for the scan's review, which does not show it yet.
+- **A wine you have already stays one wine** (the review of a scan, one label or a photo of a batch). A wine that is
+  offered says how many are in the cellar and why it is offered. **Already in your cellar? Search your wines** opens the
+  web's `searchMine` as a sheet (`features/add/own-wine-search.tsx`): the producer is filled in, the household's own
+  wines come first, straight from the cellar on the phone, so also while the search is slow or refused. A new wine
+  spelled almost as one in the cellar is pointed out with its fields (`nearlyOwn` in `scan/review.ts`). In a batch, a
+  photo whose new wine nearly is one that came after it was read has no one-tap **Confirm** on its card: **Is it one of
+  these?** opens the review instead (`nearOf` in `scan/batch.ts`).
 - **Add more** on a wine's page (also when none are left) opens the same screen with `vintage`, the wine and its vintage
   filled in from the page that was just read (`features/add/start.ts`), never the count, price or date of the bottles
   already there. **Done** goes back to the wine's page. When the phone no longer holds that wine (the household changed
@@ -772,13 +777,13 @@ web's rules that are plain calculation moved to `packages/domain` (`stats.ts`, `
 **The ways in**: Profile, under "Your wine", has all four. Home's figures lead to Insights and its "Your ratings" row to
 My ratings; the taste profile leads to the ratings and back.
 
-| Screen          | What                                                                                                                                                                                                                                                                                                                                              |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `wishlist`      | `GET /wishlist`: each wine with its vintage or any, the most it should cost, how many are in the cellar and a note. **Edit** (`PATCH /wishlist/:id`) in a sheet; **Remove** (`DELETE`) at once, with **Undo**; **Bought it** opens add by hand with the wine and vintage filled in, and once those bottles are saved the wish comes off the list. |
-| `wishlist/add`  | The add flow's own catalogue search or by hand (`features/add/which-wine.tsx`), then vintage, highest price and a note: `POST /wishlist`, after `POST /wines` for a wine the household does not know.                                                                                                                                             |
-| `ratings`       | `GET /tastings/mine`: the numbers, the best wines, how the stars fall, what the ratings say (from `GET /taste-profile`) and every tasting, to search, order and narrow. An entry opens its wine; **Edit rating** opens the wine page's tasting sheet in place.                                                                                    |
-| `taste-profile` | `GET /taste-profile`: my answers and the trend of my ratings on four gauges, the kinds, regions and grapes I rate highly, all or per kind of wine. **Edit** saves every answer at once (`PUT /taste-profile/preferences`).                                                                                                                        |
-| `insights`      | `GET /stats`: what is in the cellar, spent and worth, the value by month, when it is ready, what was drunk and loved. `GET /cellar` only feeds the timeline of windows; the page is whole without it.                                                                                                                                             |
+| Screen          | What                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `wishlist`      | `GET /wishlist`: each wine with its vintage or any, the most it should cost, how many are in the cellar and a note. **Edit** (`PATCH /wishlist/:id`) in a sheet; **Remove** (`DELETE`) at once, with **Undo**; **Bought it** opens add by hand with the wine and vintage filled in, and once those bottles are saved the wish comes off the list.                                                                                                                  |
+| `wishlist/add`  | The add flow's own catalogue search or by hand (`features/add/which-wine.tsx`), then vintage, highest price and a note: `POST /wishlist`, after `POST /wines` for a wine the household does not know.                                                                                                                                                                                                                                                              |
+| `ratings`       | `GET /tastings/mine`: the numbers, the best wines, how the stars fall, what the ratings say (from `GET /taste-profile`) and every tasting, to search, order and narrow. An entry opens its wine; **Edit rating** opens the wine page's tasting sheet in place.                                                                                                                                                                                                     |
+| `taste-profile` | `GET /taste-profile`: my answers and the trend of my ratings on four gauges, the kinds, regions and grapes I rate highly, all or per kind of wine. **Edit** saves every answer at once (`PUT /taste-profile/preferences`).                                                                                                                                                                                                                                         |
+| `insights`      | `GET /stats`: what is in the cellar, spent and worth, the value by month, when it is ready, what was drunk and loved; and the cellar's other figures (`cellar-figures.ts` in the domain): litres, average price and price bands, the bottles worth most and that cost most, spending per year, the pace and how long the cellar lasts, and vintages. Each says what it leaves out. `GET /cellar` only feeds the timeline of windows; the page is whole without it. |
 
 - **Writes** go through the one write runner and are tried again only by the person. None of these routes takes an
   idempotency key (`features/wishlist/writes.ts`). After an add or an Undo whose answer was lost, the wishlist itself is
@@ -1500,6 +1505,9 @@ dark mode.
     on the phone tap **Add**: "That spot was just taken. Pick another." and the places are reloaded.
 12. **Offline.** With airplane mode on, search: "CELLR can't be reached right now. What you typed is kept."; try to
     add: "You're offline…". Off again, **Try again** works.
+    **Your own wine after a scan.** Scan a label of a wine in the cellar, with part of it covered so that it is read as a
+    new wine. Tap **Search your wines**, pick it and add: the count of that wine goes up and there is no second one. Again,
+    and now type the wine's name yourself with one letter wrong: **Is it one of these?** appears under the fields.
 13. **Too many searches.** On an environment with the search limit, type quickly many different searches: the app
     says it was a lot of searching, resumes by itself after the time the server gives, and the wine can be typed in
     meanwhile.
@@ -1619,7 +1627,10 @@ and account B in another household. Once in English and once in Dutch, once in l
 5. **My ratings.** The numbers match the web's. Search, order and pick a kind of wine. Open an entry's wine; go back;
    **Edit rating**, change the stars: the list and the numbers follow.
 6. **Taste profile.** **Edit** the answers and save: the gauges follow, and the web shows the same.
-7. **Insights.** Every figure and chart matches the web's page for the same household.
+7. **Insights.** Every figure and chart that the web's page has too matches it for the same household; only "Vintages"
+   shows years here and decades on the web, with the same bottles in all. In a cellar
+   with a magnum, a bottle without a price and one priced in another currency: the price bands, "Cost most" and "What
+   you spent" each name the bottles they leave out, and the two bottles that stand out open their wine.
 8. **Offline.** Airplane mode, pull down on each: what was there stays, with a line that it may be out of date.
 9. **VoiceOver and text size.** On Insights every row reads its figures; on the value line, swipe up and down goes
    through the months. At the largest text size nothing is cut off.
