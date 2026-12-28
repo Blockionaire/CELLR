@@ -61,7 +61,7 @@ describe("the tab bar", () => {
     expect(screen).toContain("clearOf(StyleSheet.flatten(inside), space)");
     // these two do not make the room themselves
     expect(read("app", "(tabs)", "cellar", "_layout.tsx")).toContain("<AboveTabBar>");
-    expect(read("app", "(tabs)", "places", "[id].tsx")).toContain("<AboveTabBar>");
+    expect(read("app", "places", "[id].tsx")).toContain("<AboveTabBar>");
   });
 
   it("is solid under Reduce Transparency: its glass is the app's one glass", () => {
