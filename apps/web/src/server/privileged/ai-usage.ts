@@ -4,6 +4,7 @@ import type { AiUsage } from "@/server/ai/types";
 import { logError } from "@/server/log";
 import { releaseAiBudget } from "./ai-budget";
 import { createServiceClient } from "./client";
+import { countUnrecordedLookUp } from "./price-month";
 
 export type AiUsageStatus =
   "ok" | "error" | "timeout" | "invalid_output" | "rate_limited" | "budget_exhausted";
@@ -25,7 +26,8 @@ export interface AiUsageEntry {
  *
  * The call's budget hold is released only once its row is durably written. If the write fails (or there is no
  * database), the hold stays and keeps counting as spent for its day and month: spending that was not accounted
- * for is never forgotten, at worst the budget is a little too careful.
+ * for is never forgotten, at worst the budget is a little too careful. A household's month of price look-ups is added up
+ * from the rows, so a look-up without one is counted there apart.
  */
 export async function recordAiUsage(entry: AiUsageEntry): Promise<void> {
   const { usage } = entry;
@@ -58,6 +60,7 @@ export async function recordAiUsage(entry: AiUsageEntry): Promise<void> {
       ({ error } = await db.from("ai_usage").insert(row));
     if (error) {
       logError("ai_usage_not_recorded", error);
+      if (entry.task === "wine_valuation") countUnrecordedLookUp(entry, usage);
       return;
     }
   }

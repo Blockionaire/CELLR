@@ -4,8 +4,7 @@ import type { SecureStorage } from "../../auth/token-store";
  * WHICH BACKUPS THIS PHONE SENT, so that the same file is never brought over a second time without a word: also when
  * the app was closed before the answer came, and for a backup with only opened bottles, which the cellar cannot show
  * (overlap.ts). Per person and household: the file's fingerprint, when it was sent and whether an answer came.
- * Nothing of the file itself. In one Keychain item (the app has no other storage that outlives a restart), wiped with
- * everything else (wipe.ts).
+ * Nothing of the file itself. In one Keychain item, wiped with everything else (wipe.ts).
  *
  * It also holds that a backup is being read right now: iOS ends an app that takes too much memory without a word, and
  * the next launch can then say what happened (`interrupted`).

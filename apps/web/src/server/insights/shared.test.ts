@@ -112,6 +112,7 @@ function world(
         return { eligible: canonical.has(v), profile: found };
       },
       listValuations: async () => [],
+      getPriceMiss: async () => null,
     } as unknown as InsightsRepository;
     const llm: LlmProvider = {
       async generateObject<T>(request: GenerateObjectRequest<T>) {
@@ -352,6 +353,7 @@ describe("research a wine once, reuse it in every household", () => {
         saveInsight: async () => true,
         getShared: async () => ({ eligible: true, profile: published }),
         listValuations: async () => [],
+        getPriceMiss: async () => null,
       } as unknown as InsightsRepository,
       household: async () => ({ id: "B", currency: "EUR" }),
       vintage: async () =>

@@ -1,8 +1,9 @@
 import { randomUUID } from "expo-crypto";
+import { AppState } from "react-native";
 import { createApiClient, type ApiClient, type Fetch } from "./api/client";
 import { createUnsureWithdrawals, unsureKey, type UnsureWithdrawals } from "./api/consent";
 import { withWriteFaults, type WriteFaults } from "./api/faults";
-import { queryClient, refreshAfterChange } from "./api/query-cache";
+import { queryClient, refreshAfterChange, refreshKinds } from "./api/query-cache";
 import { connection } from "./offline/connection";
 import { createSavedCopies, type SavedCopies } from "./offline/saved-copy";
 import { createCopyVault, savedCopyKey } from "./offline/vault";
@@ -18,6 +19,7 @@ import { createHint, type Hint } from "./features/cellar/once-hint";
 import { createRecommendings, type Recommendings } from "./features/friends/recommend-store";
 import { entrances } from "./features/home/tonight-motion";
 import { createImportMarks, importMarksKey, type ImportMarks } from "./features/import/marks";
+import { createPriceRounds, type PriceRoundsStore } from "./features/insights/price-rounds";
 import { lastTaken } from "./features/places/rack3d/last-taken";
 import { createPinOffer, type PinOffer } from "./features/security/pin-offer";
 import { createCamera, type DeviceCamera } from "./device/camera";
@@ -32,6 +34,7 @@ import {
   turnHintMarkerFile,
 } from "./device/install-marker-file";
 import { photoFileSystem } from "./device/photo-file-system";
+import { priceRoundsFile } from "./device/price-rounds-file";
 import { keychainStorage } from "./device/secure-storage";
 import { createBatchFlow, createBatchStore, type BatchFlow, type BatchStore } from "./scan/batch";
 import {
@@ -75,6 +78,8 @@ export interface Runtime {
   importMarks: ImportMarks;
   /** The copy of the cellar on this phone, for when CELLR cannot be reached (docs/mobile/SAVED-CELLAR.md). */
   savedCopies: SavedCopies;
+  /** The look-ups of missing prices (features/insights): one round per person and household, outside the screens. */
+  priceRounds: PriceRoundsStore;
   /** The offer to set a PIN after signing in: once per install (features/security/pin-offer.ts). */
   pinOffer: PinOffer;
   /** That a row of the cellar's list can be swiped: shown once to each person (features/cellar/swipe-hint.ts). */
@@ -114,6 +119,7 @@ export function createRuntime(config: AppConfig): Runtime {
     storage: keychainStorage,
     key: importMarksKey(config.environment),
   });
+  const priceRounds = createPriceRounds(priceRoundsFile);
   const production = config.environment === "production";
   const photoFiles = createPhotoFileRegistry(photoFileSystem);
   // Made below, once there is a session and a client; a wipe clears the vault itself until then.
@@ -148,6 +154,7 @@ export function createRuntime(config: AppConfig): Runtime {
       savedCopy,
       swipeHint,
       turnHint,
+      priceRounds,
     }),
   });
   const platformFetch: Fetch = (input, init) => fetch(input, init);
@@ -184,6 +191,15 @@ export function createRuntime(config: AppConfig): Runtime {
     }),
     unsure: unsureWithdrawals,
     production,
+  });
+  priceRounds.connect({
+    api,
+    gate: consentGate,
+    scope: () => scopeOf(session.getSnapshot().userId, queryClient),
+    found: (userId) => void refreshKinds(queryClient, userId, ["home", "cellar", "wine", "stats"]),
+  });
+  AppState.addEventListener("change", (state) => {
+    if (state === "active") priceRounds.wake();
   });
   const camera = createCamera(photoFiles);
   const currentUser = () => session.getSnapshot().userId;
@@ -276,6 +292,7 @@ export function createRuntime(config: AppConfig): Runtime {
     recommendings,
     importMarks,
     savedCopies,
+    priceRounds,
     pinOffer: createPinOffer(pinOfferMarkerFile),
     swipeHint,
     turnHint,

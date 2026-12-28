@@ -7,6 +7,8 @@ let db: { from: () => { insert: typeof insert } } | null = null;
 vi.mock("./client", () => ({ createServiceClient: () => db }));
 vi.mock("./ai-budget", () => ({ releaseAiBudget: (id: string) => release(id) }));
 vi.mock("@/server/log", () => ({ logError: () => {} }));
+const unrecorded = vi.fn();
+vi.mock("./price-month", () => ({ countUnrecordedLookUp: unrecorded }));
 
 const { recordAiUsage } = await import("./ai-usage");
 
@@ -52,6 +54,18 @@ describe("a budget hold is released only once the spending is durably recorded",
     db = null;
     await recordAiUsage(entry);
     expect(release).not.toHaveBeenCalled();
+  });
+
+  it("a price look-up whose row cannot be written is counted for its household's month, and no other task is", async () => {
+    const lookUp = { ...entry, householdId: "h1", task: "wine_valuation" };
+    insert.mockResolvedValue({ error: { code: "57014" } });
+    await recordAiUsage(entry);
+    expect(unrecorded).not.toHaveBeenCalled();
+    await recordAiUsage(lookUp);
+    expect(unrecorded).toHaveBeenCalledExactlyOnceWith(lookUp, lookUp.usage);
+    insert.mockResolvedValue({ error: null });
+    await recordAiUsage(lookUp);
+    expect(unrecorded).toHaveBeenCalledTimes(1);
   });
 
   it("an unknown cost is written as NULL with its hold, never as 0", async () => {
