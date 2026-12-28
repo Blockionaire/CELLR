@@ -27,22 +27,25 @@ describe("a wine's picture flying from its card to its page (the web's shared el
     expect(flight).toContain("if (!reduced && still && rect) flights.back(key, rect);");
   });
 
-  it("starts from every card that opens a wine with its picture: the list's cards and rows, Home's shelves", () => {
+  it("starts from every card that opens a wine with its picture: the list's, Home's shelves, dinner's answers", () => {
     const cards = read("features", "cellar", "wine-card.tsx");
     const home = read("features", "home", "home-screen.tsx");
     const tonight = read("features", "home", "tonight.tsx");
+    const dinner = read("features", "dinner", "answer-screen.tsx");
     const hook = /const \{\s*ref: flightRef,\s*style: inFlight,\s*launch,?\s*\} = useWineFlight\(/g;
     expect(cards.match(hook)).toHaveLength(2);
     expect(home.match(hook)).toHaveLength(2);
     expect(tonight.match(hook)).toHaveLength(1);
+    expect(dinner.match(hook)).toHaveLength(2);
     // it lifts off first, then the page is opened
     expect(cards.match(/launch\(picture\);\s+onOpen\(item\.vintageId\);/g)).toHaveLength(2);
     expect(home.match(/launch\(picture\);\s+onPress\(\);/g)).toHaveLength(2);
+    expect(dinner.match(/launch\(picture\);\s+onPress\(\);/g)).toHaveLength(2);
     expect(tonight).toMatch(
       /launch\(\s+<BottlePortrait[\s\S]*?\/>,\s+\);\s+onOpen\(pick\.vintageId\);/,
     );
     // the picture it starts as is the card's own, in a view that hides it while it is in the air
-    for (const file of [cards, home, tonight]) {
+    for (const file of [cards, home, tonight, dinner]) {
       expect(file).toMatch(/collapsable=\{false\}\s+ref=\{(i === current \? )?flightRef/);
       expect(file).toContain("inFlight");
     }

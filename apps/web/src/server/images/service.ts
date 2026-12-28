@@ -5,6 +5,7 @@ import {
   DomainError,
   IMAGE_LIMITS,
   sanitizeJpeg,
+  textureRevision,
   type ImageRef,
   type ImageSide,
 } from "@cellr/domain";
@@ -145,6 +146,7 @@ export function createImageService(
         width: image.width,
         height: image.height,
         texture: true,
+        textureRev: textureRevision(path),
       };
     },
 

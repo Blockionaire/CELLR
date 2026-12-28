@@ -11,6 +11,12 @@ two release gates apart and proposes the fastest safe first activation, from evi
 | **PRIVATE BETA GO**  | Technically stable on `main` (full CI); access limited to the beta group; no detected quality regression for the parts switched on; cost bounded (budgets and a blocking provider limit); rollback tested once; monitoring readable; the owner's explicit approval per activation.                                  |
 | **PUBLIC LAUNCH GO** | Everything above, plus: the full acceptance run (ACCEPTANCE_RUN.md), 3–5 external users, the wine professional's review of every kind of advice shown (incl. the fallback's knowledge, D-49), the definitive blind holdout, a longer monitoring period per phase (PRODUCTION_READINESS.md §4), App Store readiness. |
 
+**The wine professional's review list, still open.** Besides the Sommelier's parts (§2) it includes the iPhone app's
+"What do we drink with dinner": the dishes with their tips, classic grapes and colours in
+`packages/domain/src/dinner/dishes.ts`, and the grapes and regions in `packages/domain/src/dinner/grapes.ts`. No AI and
+no switch: it ships with the line that these are rules of thumb and a suggestion only, and a correction needs a new
+version of the app.
+
 Not relaxed for the beta: privacy and household isolation, authorisation, the budget guard, the stop rules, and the
 rule that a part whose paid measurement detected a regression is not switched on.
 
