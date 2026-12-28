@@ -1140,11 +1140,12 @@ With `canceling statement due to lock timeout` `beta_feedback` was busy, the onl
 
 ## 2m. Release 0092 (protections for an open sign-up): after 0088-0091; the migration and a run of its job first, then the app
 
-**What it does.** `20270111000092_open_signup_guards.sql` adds four private tables (`private.sign_in_uses` and
+**What it does.** `20270111000092_open_signup_guards.sql` adds five private tables (`private.sign_in_uses` and
 `private.sign_in_salts`: counts and salts; `private.sign_in_clean_up`: one row once the clean-up has run;
-`private.ai_spend_deleted`: one amount per UTC day and AI task, for the running UTC month), one nullable
-column with an index on each of two tables (`ai_budget_holds.user_id`, `ai_usage.hold_id`), a trigger on `ai_usage`, five functions for the service role only
-(`sign_in_budget`, `ai_budget_hold_for`, `ai_usage_settle`, `admin_sign_up_watch`, `sign_in_purge`), three in `private`, and an hourly
+`private.ai_spend_deleted`: one amount per UTC day and AI task, for the running UTC month;
+`private.ai_settled`: which holds were settled, for a week, and paid calls that had no hold), one nullable
+column with an index (`ai_budget_holds.user_id`), a trigger on `ai_usage`, five functions for the service role only
+(`sign_in_budget`, `ai_budget_hold_for`, `ai_usage_settle`, `admin_sign_up_watch`, `sign_in_purge`), four in `private`, and an hourly
 pg_cron job (`sign-in-counts-purge`). It **replaces two functions** with the same name, arguments, kind of answer and rights:
 
 - `ai_budget_hold` (0017), the budget for everybody. It also counts what deleted accounts had used, and reads everything it
@@ -1193,15 +1194,24 @@ and wait for green checks on that head. Push from a checkout of exactly that hea
 database and the checkout differ, `db push` stops, and `pnpm db:types:check` compares with types that miss their tables and
 functions. **Never answer that with `migration repair`.**
 
+**Before step 1, on each database, as the role that applies it:** both must be `t`. The migration checks the same and
+refuses to be applied without them; asked first, it is no surprise.
+
+```sql
+select has_table_privilege('auth.users', 'select') as reads_accounts,
+       has_table_privilege('auth.users', 'update') as may_lock_account;
+```
+
 **Step 1. Apply it, staging first, then production,** as in §2: `migration list`, `db push --linked --dry-run
 --skip-vault` (exactly `20270111000092_open_signup_guards.sql`), `db push --linked --skip-vault`, `migration list` again
 and `pnpm db:types:check`. Then, read-only:
 
 ```sql
--- four rows, all true
+-- five rows, all true
 select relname, relrowsecurity from pg_class
  where oid in ('private.sign_in_uses'::regclass, 'private.sign_in_salts'::regclass,
-               'private.sign_in_clean_up'::regclass, 'private.ai_spend_deleted'::regclass);
+               'private.sign_in_clean_up'::regclass, 'private.ai_spend_deleted'::regclass,
+               'private.ai_settled'::regclass);
 -- before the job's first run: 0, 0, 0 (nothing is recorded yet)
 select (select count(*) from private.sign_in_clean_up) as clean_up_ran,
        (select count(*) from private.sign_in_uses) as counts, (select count(*) from private.sign_in_salts) as salts;
@@ -1215,6 +1225,24 @@ select p.proname, has_function_privilege('service_role', p.oid, 'execute')  as s
 -- one row: ai_usage_deleted, O (on)
 select tgname, tgenabled from pg_trigger where tgrelid = 'public.ai_usage'::regclass and not tgisinternal;
 ```
+
+**Then settle one real call: not optional.** On staging after step 1, with the preview of this pull request; on production
+after step 3. When a call cannot be settled its hold stays, so within a short time the holds **fill the day's total and stop
+the AI for everybody**. Scan one label that was not scanned before (a known photo is answered without a call), wait until the
+answer is there, and ask:
+
+```sql
+-- at least 1, at least 1, 0, 0
+select (select count(*) from private.ai_settled s where s.settled_at > now() - interval '15 minutes' and s.task is null) as settled,
+       (select count(*) from public.ai_usage u where u.at > now() - interval '15 minutes') as recorded,
+       (select count(*) from public.ai_budget_holds h where h.at > now() - interval '15 minutes') as still_held,
+       (select count(*) from private.ai_settled s where s.task is not null) as without_hold;
+```
+
+`still_held` can be more than 0 while somebody's call runs: ask again after a minute. And the server's log has no
+`ai_usage_not_recorded` and no `ai_usage_without_hold` since. **Anything else on staging: stop, no step 3. On production:
+roll the app back at once** (the server from before settles in its own way on this database), and look for the cause. What was
+held meanwhile keeps counting for that day; with the owner's go the holds of that time can be removed (below).
 
 **Step 2. The gate: the clean-up job has run, on both databases. If not: STOP. The app is not deployed.** The migration only
 warns when it cannot schedule the job, and still counts as applied. **On each of the two databases,** read-only, after the
@@ -1272,7 +1300,8 @@ its `start_time` after the repair. An older success under the same `jobid` does 
 If pg_cron cannot be used on a database at all, the app is not deployed and sign-up does not open: another hourly schedule
 comes first, in a pull request of its own.
 
-**Step 3. Merge the pull request** (Vercel deploys it), with the gate `t` on both databases within the last hour. Then look:
+**Step 3. Merge the pull request** (Vercel deploys it), with the gate `t` on both databases within the last hour. First settle
+one real call, as after step 1. Then look:
 `/admin` shows "Sign-up and spending" with numbers. Ask for a code on the web: the number of codes goes up by one. Six codes
 for one address, 30 seconds apart, within one quarter of the clock: **start just after a quarter** (:00, :15, :30, :45),
 because the count begins again at the next one. The sixth is refused with a sentence that says how long to wait. An hour later System › Health shows the job as `succeeded`, and the gate still answers `t`.
@@ -1295,11 +1324,11 @@ the file stops and nothing of it stays. They do not bound:
 
 - the sum of it: each statement that takes a lock can wait up to 5 seconds, one after the other;
 - how long a lock is **held**: once taken, until the whole file is done. From then on nobody can read or write
-  `ai_budget_holds` and `ai_usage`, and nobody can be added or changed in `auth.users` (a sign-in waits). While the file
-  itself waits for such a lock, requests that come after it wait behind it;
-- how long a statement **runs**: the two indexes are built while the table is locked, which takes longer the more rows
-  `ai_usage` has. Look first: `select count(*) from public.ai_usage;`. Up to some hundred thousand rows it is a matter of
-  seconds; with more, choose a quiet hour.
+  `ai_budget_holds` (its new column), nobody can write `ai_usage` (its trigger; reading goes on), and nobody can be added or
+  changed in `auth.users` (the reference to it; a sign-in waits). While the file itself waits for such a lock, requests that
+  come after it wait behind it;
+- how long a statement **runs**. `ai_usage` gets no new column and no index, so its size does not matter. The one index on a
+  table that exists is on `ai_budget_holds`, which has a row for each open call and few more.
 
 **"AI calls never settled" on `/admin`.** A call that was cut off, or whose usage could not be written after two tries. What
 it cost is not known here. Leaving it is safe: it counts for no day or month after its own, and lowers that person's start by
@@ -1317,6 +1346,12 @@ no call was made: with the owner's go it can be removed, which gives that person
 ```sql
 delete from public.ai_budget_holds where id = '<id>' and at < now() - interval '1 day';
 ```
+
+**"AI spent outside the limits" on `/admin`.** A call that was paid for, and when it was settled its hold was not there and had
+not been settled before: it was cleared, or removed by hand, while the call ran. When it began is then only claimed, so it
+counts for no day, no month and no person; the amount is kept until somebody looks. It should be 0. More: look for
+`ai_usage_without_hold` in the server's log, and who removed holds. Read-only: `select * from private.ai_settled where task is
+not null order by settled_at;`. Once explained, and with the owner's go, such a row can be deleted by its `hold_id`.
 
 **The limits do not hold when they cannot be checked.** If the database cannot answer, the five AI tasks go on without asking
 (`METRICS.md`, "Platform AI budget"), on purpose. So the monthly limit at OpenAI itself stays necessary, also after this release

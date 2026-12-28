@@ -119,10 +119,13 @@ are counted in UTC.
   (`public.ai_usage_settle`), both or neither, and once per hold: a second try changes nothing. The row gets **the date of
   the hold**. So an amount belongs to one UTC day and month from the moment room is taken for it: a call that runs over
   midnight counts for the day it began in, before and after it is settled, and cannot pass the limits of two days at once.
+  A hold of another person or for another task is refused. A paid call whose hold is not there and was not settled before
+  (cleared, or removed by hand) is kept apart in `private.ai_settled` and shown on `/admin` ("AI spent outside the limits"): when
+  it began is not known, so it counts for no day, and never silently for today.
   If that step fails (or
   the process dies first), the hold is kept and keeps counting as spent for its UTC day and month: spending
   that was never accounted for is not forgotten. A hold counts for its own day and
-  month only. A day after its month is over it is cleared, unless it is in a person's name (0092): then it stays until its call's
+  month only. Once its month has been over for a day it is cleared, all of that month together, unless it is in a person's name (0092): then it stays until its call's
   usage is recorded or the account is deleted, because it still counts towards their start.
 - **Deleted accounts** (0092): an account's usage rows go with it, and what they had cost is added to
   `private.ai_spend_deleted`, one amount per UTC day and task for everybody who left, naming nobody. Only the running

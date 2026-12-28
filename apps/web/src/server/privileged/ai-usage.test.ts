@@ -2,13 +2,20 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const insert = vi.fn<(row: Record<string, unknown>) => Promise<{ error: unknown }>>();
 const release = vi.fn<(id: string) => Promise<void>>(async () => {});
-const rpc = vi.fn<(name: string, args: Record<string, unknown>) => Promise<{ error: unknown }>>();
+const rpc =
+  vi.fn<
+    (name: string, args: Record<string, unknown>) => Promise<{ data?: unknown; error: unknown }>
+  >();
 let db: { from: () => { insert: typeof insert }; rpc: typeof rpc } | null = null;
 
 vi.mock("./client", () => ({ createServiceClient: () => db }));
 vi.mock("./ai-budget", () => ({ releaseAiBudget: (id: string) => release(id) }));
 const logError = vi.fn();
-vi.mock("@/server/log", () => ({ logError: (...a: unknown[]) => logError(...a) }));
+const logWarn = vi.fn();
+vi.mock("@/server/log", () => ({
+  logError: (...a: unknown[]) => logError(...a),
+  logWarn: (...a: unknown[]) => logWarn(...a),
+}));
 
 const { recordAiUsage } = await import("./ai-usage");
 
@@ -31,6 +38,7 @@ beforeEach(() => {
   insert.mockReset();
   release.mockClear();
   logError.mockClear();
+  logWarn.mockClear();
   rpc.mockReset();
   db = { from: () => ({ insert }), rpc };
 });
@@ -70,6 +78,34 @@ describe("a call that held room is settled in one step (0092)", () => {
     expect(logError).toHaveBeenCalledExactlyOnceWith("ai_usage_not_recorded", { code: "57014" });
     expect(insert).not.toHaveBeenCalled();
     expect(release).not.toHaveBeenCalled();
+  });
+
+  it("an answer that got lost, and then 'no such function': the older way could write it twice, so it is not taken", async () => {
+    rpc
+      .mockResolvedValueOnce({ error: { code: "57014" } })
+      .mockResolvedValueOnce({ error: { code: "PGRST202" } });
+    await recordAiUsage(entry);
+    expect(insert).not.toHaveBeenCalled();
+    expect(release).not.toHaveBeenCalled();
+    expect(logError).toHaveBeenCalledExactlyOnceWith("ai_usage_not_recorded", { code: "PGRST202" });
+  });
+
+  it("something INSIDE the function is missing: that is not 'no such function' either", async () => {
+    const inner = { code: "42883", message: "function private.other(uuid) does not exist" };
+    rpc.mockResolvedValue({ error: inner });
+    await recordAiUsage(entry);
+    expect(rpc).toHaveBeenCalledTimes(2);
+    expect(insert).not.toHaveBeenCalled();
+    expect(logError).toHaveBeenCalledExactlyOnceWith("ai_usage_not_recorded", inner);
+  });
+
+  it("its hold was not there: said in the log, and not written a second time", async () => {
+    rpc.mockResolvedValue({ data: "no-hold", error: null });
+    await recordAiUsage(entry);
+    expect(logWarn).toHaveBeenCalledExactlyOnceWith("ai_usage_without_hold", {
+      task: "sommelier_chat",
+    });
+    expect(insert).not.toHaveBeenCalled();
   });
 
   it("a call that held nothing is only written down", async () => {

@@ -1633,7 +1633,7 @@ const components = [
     status: "implemented",
     summary: "AI usage and budget holds, events, feedback, push",
     responsibility:
-      "Operational records: AI usage and budget holds, product events, beta feedback, push subscriptions and sent notices. What deleted accounts had used of the AI is in private.ai_spend_deleted (migration 0092, outside the generated types): one amount per UTC day and task of the running UTC month, filled by a trigger when usage rows are deleted, cleared by the job sign-in-counts-purge when the month is over, read by the budget and /admin only through functions of the service role; no person, household or call.",
+      "Operational records: AI usage and budget holds, product events, beta feedback, push subscriptions and sent notices. What deleted accounts had used of the AI is in private.ai_spend_deleted (migration 0092, outside the generated types): one amount per UTC day and task of the running UTC month, filled by a trigger when usage rows are deleted, cleared by the job sign-in-counts-purge when the month is over, and which holds were settled, for a week, with the paid calls that had no hold, is in private.ai_settled; read by the budget and /admin only through functions of the service role; no person, household or call.",
     inputs: [],
     outputs: [],
     sources: ["docs/METRICS.md", M + "20270111000092_open_signup_guards.sql"],

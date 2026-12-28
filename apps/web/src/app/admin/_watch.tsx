@@ -135,6 +135,11 @@ export function SignUpWatch({ watch, personLimits }: { watch: Watch; personLimit
             value={num(n.holds_unsettled)}
             hint="Cut off or never written down, so the cost is not known. What was held still counts towards that person's start"
           />
+          <Kpi
+            label="AI spent outside the limits"
+            value={usd(n.ai_no_hold_usd)}
+            hint={`${num(n.ai_no_hold)} paid calls whose place in the budget was gone: in no day, month or total`}
+          />
         </Kpis>
       </div>
     </Section>

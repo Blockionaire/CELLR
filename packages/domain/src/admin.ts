@@ -417,6 +417,9 @@ export const AdminSignUpWatchSchema = z.object({
   counting: z.boolean(),
   /** Holds in somebody's name more than a day old: a call whose usage or whose release was not written. */
   holds_unsettled: Count,
+  /** Calls that were paid for and whose hold was not there: how many, and what they cost. In no day or month. */
+  ai_no_hold: Count,
+  ai_no_hold_usd: Count,
 });
 export type AdminSignUpWatch = z.infer<typeof AdminSignUpWatchSchema>;
 

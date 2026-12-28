@@ -1,10 +1,10 @@
 import "server-only";
 import { costOf } from "@/server/ai/pricing";
 import type { AiUsage } from "@/server/ai/types";
-import { logError } from "@/server/log";
+import { logError, logWarn } from "@/server/log";
 import { releaseAiBudget } from "./ai-budget";
 import { createServiceClient } from "./client";
-import { isMissingFunction } from "./db-errors";
+import { isMissingStep } from "./db-errors";
 
 export type AiUsageStatus =
   "ok" | "error" | "timeout" | "invalid_output" | "rate_limited" | "budget_exhausted";
@@ -28,7 +28,9 @@ export interface AiUsageEntry {
  * row is written, dated as its hold, and the hold removed, both or neither, and once per hold, so a second try is safe
  * when it is not known whether the first arrived. If it fails twice (or there is no database), the hold stays and keeps
  * counting as spent for its day and month: spending that was not accounted for is never forgotten, at worst the budget is
- * a little too careful. Until that migration is applied: the row first, and then the hold, as before.
+ * a little too careful. Until that migration is applied: the row first, and then the hold, as before. That older way is
+ * taken only when the FIRST answer is that there is no such function, so nothing was done yet. After an answer that is
+ * unknown it could write the same call twice.
  */
 export async function recordAiUsage(entry: AiUsageEntry): Promise<void> {
   const { usage } = entry;
@@ -58,11 +60,12 @@ export async function recordAiUsage(entry: AiUsageEntry): Promise<void> {
     };
     if (hold) {
       const settle = () => db.rpc("ai_usage_settle", { p_hold: hold.id, p_usage: full });
-      let { error } = await settle();
-      if (error && !isMissingFunction(error)) ({ error } = await settle());
-      if (!error) return;
-      if (!isMissingFunction(error)) {
-        logError("ai_usage_not_recorded", error);
+      let { data, error } = await settle();
+      if (!(error && isMissingStep(error, "ai_usage_settle"))) {
+        if (error) ({ data, error } = await settle());
+        if (error) logError("ai_usage_not_recorded", error);
+        // paid for, but its hold was not there: kept apart in the database and shown on /admin, counted for no day
+        else if (data === "no-hold") logWarn("ai_usage_without_hold", { task: entry.task });
         return;
       }
     }

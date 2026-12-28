@@ -18,6 +18,8 @@ const numbers = {
   ai_deleted_month: 1_250_000,
   counting: true,
   holds_unsettled: 7,
+  ai_no_hold: 3,
+  ai_no_hold_usd: 420_000,
 };
 const NONE = { daily: null, monthly: null, start: null };
 const html = (watch: Parameters<typeof SignUpWatch>[0]["watch"], personLimits = NONE as Limits) =>
@@ -35,6 +37,7 @@ describe("what /admin says about an open sign-up", () => {
     expect(page).toContain("Per person: $2.0000 a day, $3.0000 a month, after the first $4.0000");
     expect(page).toMatch(/AI this month, deleted accounts.*\$1\.2500/s);
     expect(page).toMatch(/AI calls never settled.*>7</s);
+    expect(page).toMatch(/AI spent outside the limits.*\$0\.4200.*3 paid calls/s);
     expect(page).not.toContain("Not counted");
   });
 

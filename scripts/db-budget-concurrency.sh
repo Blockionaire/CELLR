@@ -98,7 +98,7 @@ begin
     commit;
     insert into public.ai_budget_holds (task, estimate_usd_micro) values ('settled', 1000);
     commit;
-    update public.ai_usage set cost_usd_micro = 0 where hold_id = h;
+    update public.ai_usage set cost_usd_micro = 0 where id = (select max(id) from public.ai_usage);
     commit;
     n := n + 1;
   end loop;

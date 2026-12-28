@@ -362,6 +362,8 @@ describe("watching an open sign-up", () => {
     ai_deleted_month: 0,
     counting: true,
     holds_unsettled: 0,
+    ai_no_hold: 0,
+    ai_no_hold_usd: 0,
   };
   const budget = (day: number, limit: number | null = 100) => ({
     day: { recorded: day, held: 0, total: day, limit, share: limit === null ? null : day / limit },
