@@ -1,7 +1,21 @@
 import type { RackView } from "@cellr/domain";
 import { useRouter } from "expo-router";
-import { cloneElement, useRef, useState, type ReactElement, type ReactNode } from "react";
-import { ScrollView, View, type RefreshControlProps, type ScrollViewInstance } from "react-native";
+import {
+  cloneElement,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactElement,
+  type ReactNode,
+} from "react";
+import {
+  Animated,
+  ScrollView,
+  View,
+  type RefreshControlProps,
+  type ScrollViewInstance,
+} from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { Button } from "../../ui/button";
 import { Chip } from "../../ui/chip";
@@ -15,6 +29,7 @@ import { Rack3D } from "../places/rack3d/lazy-3d";
 import type { Pictures } from "../places/rack3d/rack-3d-view";
 import { cardScroll } from "../places/rack3d/view-layout";
 import { LoadFailed } from "../places/states";
+import { STRIP } from "./add-ways";
 
 /** How many bottles of one vintage the places hold, placed or not: the card's "In your cellar". */
 export function bottlesOfVintage(view: RackView, vintageId: string): number {
@@ -25,7 +40,7 @@ export function bottlesOfVintage(view: RackView, vintageId: string): number {
 
 /**
  * THE CELLAR IN 3D, the fourth way to see the cellar, as on the website: the places as chips (the rack, the shelving,
- * the wall rack, the wine fridge), how full the chosen one is with a way to add a bottle, the place itself in 3D
+ * the wall rack, the wine fridge), how full the chosen one is, the place itself in 3D
  * (places/rack3d), and a way to put a bottle in it. Read from the same places as the Places tab; pulling the page
  * down reads the cellar and the places again.
  *
@@ -36,6 +51,8 @@ export function Cellar3DPage(props: {
   viewSwitch: ReactNode;
   header: ReactNode;
   refreshControl: ReactElement<RefreshControlProps>;
+  /** How far the page is scrolled, for the strip over it (add-wines.tsx). */
+  scrolled: Animated.Value;
   onFailed: () => void;
   /** Where the label photos come from, and the token they are fetched with. */
   pictures: Pictures;
@@ -50,6 +67,7 @@ function Page({
   viewSwitch,
   header,
   refreshControl,
+  scrolled,
   onFailed,
   pictures,
 }: {
@@ -57,6 +75,8 @@ function Page({
   viewSwitch: ReactNode;
   header: ReactNode;
   refreshControl: ReactElement<RefreshControlProps>;
+  /** How far the page is scrolled, for the strip over it (add-wines.tsx). */
+  scrolled: Animated.Value;
   onFailed: () => void;
   pictures: Pictures;
 }) {
@@ -79,11 +99,25 @@ function Page({
     },
     refreshing: refreshControl.props.refreshing || pulling,
   });
-  /** The card of the bottle just taken out comes into view (view-layout.ts, cardScroll). */
+  const onScroll = useMemo(
+    () =>
+      Animated.event([{ nativeEvent: { contentOffset: { y: scrolled } } }], {
+        useNativeDriver: true,
+      }),
+    [scrolled],
+  );
+  useEffect(() => {
+    const id = scrolled.addListener(({ value }) => {
+      where.current.offset = value;
+    });
+    return () => scrolled.removeListener(id);
+  }, [scrolled]);
+  /** The card of the bottle just taken out comes into view (view-layout.ts, cardScroll), clear of the strip on top. */
   const showCard = (card: { y: number; height: number }) => {
     const w = where.current;
-    const y = cardScroll(w.body + w.view + card.y, card.height, w.offset, w.viewport);
-    if (y !== null) page.current?.scrollTo({ y, animated: true });
+    const top = w.body + w.view + card.y;
+    const y = cardScroll(top, card.height, w.offset + STRIP, w.viewport - STRIP);
+    if (y !== null) page.current?.scrollTo({ y: Math.max(0, y - STRIP), animated: true });
   };
   const view = racks.data;
   const units = view?.units ?? [];
@@ -109,7 +143,11 @@ function Page({
     body = (
       <EmptyState
         action={
-          <Button label={t("mobile.places.new.title")} onPress={() => router.push("/places/new")} />
+          <Button
+            needsConnection
+            label={t("mobile.places.new.title")}
+            onPress={() => router.push("/places/new")}
+          />
         }
         body={t("mobile.places.rack3d.noPlaces")}
         illustration={false}
@@ -136,18 +174,11 @@ function Page({
             />
           ))}
         </ScrollView>
-        <View style={styles.line}>
-          <Text style={styles.fill} tone="ink2" variant="small">
-            {t(`storageKinds.${unit.kind}`)} ·{" "}
-            {t("racks.unitMeta", { used: unit.used, capacity: unit.capacity, free: unit.free })}
-          </Text>
-          <Button
-            icon="plus"
-            kind="secondary"
-            label={t("racks.addBottle")}
-            onPress={() => router.push("/add")}
-          />
-        </View>
+        {/* adding a bottle is the plus over the page (add-wines.tsx) */}
+        <Text tone="ink2" variant="small">
+          {t(`storageKinds.${unit.kind}`)} ·{" "}
+          {t("racks.unitMeta", { used: unit.used, capacity: unit.capacity, free: unit.free })}
+        </Text>
         <View
           onLayout={(e) => {
             where.current.view = e.nativeEvent.layout.y;
@@ -178,7 +209,12 @@ function Page({
         {/* an empty place says it in the picture, with this button there (rack-3d-view.tsx) */}
         {unit.free > 0 && unit.bottles.length > 0 ? (
           <View style={styles.place}>
-            <Button kind="quiet" label={t("placement.placeHere")} onPress={placeHere} />
+            <Button
+              needsConnection
+              kind="quiet"
+              label={t("placement.placeHere")}
+              onPress={placeHere}
+            />
           </View>
         ) : null}
       </>
@@ -186,18 +222,16 @@ function Page({
 
   return (
     <GestureHandlerRootView style={styles.fill}>
-      <ScrollView
+      <Animated.ScrollView
         contentContainerStyle={styles.page}
         onLayout={(e) => {
           where.current.viewport = e.nativeEvent.layout.height;
         }}
-        onScroll={(e) => {
-          where.current.offset = e.nativeEvent.contentOffset.y;
-        }}
+        onScroll={onScroll}
         ref={page}
         refreshControl={refresh}
         scrollEnabled={!touching}
-        scrollEventThrottle={64}
+        scrollEventThrottle={16}
       >
         {header}
         <View
@@ -209,7 +243,7 @@ function Page({
           {viewSwitch}
           {body}
         </View>
-      </ScrollView>
+      </Animated.ScrollView>
     </GestureHandlerRootView>
   );
 }
@@ -220,7 +254,6 @@ const useStyles = makeStyles(() => ({
   body: { paddingHorizontal: spacing.gutter, paddingTop: space.sm, gap: space.md },
   chipStrip: { flexGrow: 0, marginHorizontal: -spacing.gutter },
   chips: { gap: space.sm, paddingHorizontal: spacing.gutter },
-  line: { flexDirection: "row", alignItems: "center", gap: space.md },
   fill: { flex: 1 },
   place: { alignItems: "flex-start" },
 }));

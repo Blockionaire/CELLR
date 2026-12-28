@@ -1,5 +1,5 @@
 import { SessionEndedError, SignedOutError } from "../auth/tokens";
-import { ApiError } from "./client";
+import { ApiError, NotSentError } from "./client";
 
 /**
  * ONE WRITE, TRIED BY THE PERSON: the one runner behind every screen that changes something on the server. The
@@ -70,9 +70,10 @@ export interface WriteRunnerOptions<R> {
  * Whether a failed WRITE may still have happened on the server: no answer came (`NETWORK`, which the client also
  * uses for a success whose body was cut off), or the server failed half-way or was cut off by the hosting platform
  * (`INTERNAL`: every answer that is not in our own words, client.ts). Anything else (our 409, 403, 404, 422, 429) is a
- * definite "no", and nothing was changed.
+ * definite "no", and nothing was changed; and so is a write the app itself did not send (`NotSentError`).
  */
 export function mayHaveHappened(error: unknown): boolean {
+  if (error instanceof NotSentError) return false;
   return error instanceof ApiError && (error.code === "NETWORK" || error.code === "INTERNAL");
 }
 

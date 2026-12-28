@@ -3,6 +3,7 @@ import { Icon, type IconProps } from "./icon";
 import { Text } from "./text";
 import { makeStyles } from "./theme";
 import { MIN_TOUCH, space } from "./tokens";
+import { useOffReason } from "./use-connection";
 
 export interface ListRowProps {
   title: string;
@@ -14,6 +15,8 @@ export interface ListRowProps {
   accessibilityHint?: string;
   /** For what cannot be undone: the title in the danger colour. */
   destructive?: boolean;
+  /** It leads only to changing something: off without a connection, and it says why (ui/button.tsx). */
+  needsConnection?: boolean;
 }
 
 /**
@@ -28,17 +31,20 @@ export function ListRow({
   onPress,
   accessibilityHint,
   destructive = false,
+  needsConnection = false,
 }: ListRowProps) {
   const styles = useStyles();
-  const label = [title, subtitle, value].filter(Boolean).join(", ");
+  const reason = useOffReason(needsConnection);
+  const under = reason ?? subtitle;
+  const label = [title, under, value].filter(Boolean).join(", ");
   const content = (
     <>
       {icon ? <Icon name={icon} size={20} color={destructive ? "danger" : "accentFg"} /> : null}
       <View style={styles.text}>
         <Text tone={destructive ? "danger" : "ink"}>{title}</Text>
-        {subtitle ? (
+        {under ? (
           <Text tone="ink2" variant="small">
-            {subtitle}
+            {under}
           </Text>
         ) : null}
       </View>
@@ -47,7 +53,9 @@ export function ListRow({
           {value}
         </Text>
       ) : null}
-      {onPress ? <Icon color="ink3" name="chevron.right" size={14} weight="semibold" /> : null}
+      {onPress && !reason ? (
+        <Icon color="ink3" name="chevron.right" size={14} weight="semibold" />
+      ) : null}
     </>
   );
   if (!onPress)
@@ -61,6 +69,8 @@ export function ListRow({
       accessibilityHint={accessibilityHint}
       accessibilityLabel={label}
       accessibilityRole="button"
+      accessibilityState={{ disabled: reason !== null }}
+      disabled={reason !== null}
       onPress={onPress}
       style={({ pressed }) => [styles.row, pressed ? styles.pressed : null]}
     >

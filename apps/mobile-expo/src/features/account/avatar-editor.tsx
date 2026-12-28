@@ -86,6 +86,7 @@ export function AvatarEditor({ scope, me }: { scope: AccountScope; me: Me }) {
         {(choose) => (
           <View style={styles.actions}>
             <Button
+              needsConnection
               busy={saving}
               disabled={saving || remove.busy}
               icon="camera"
@@ -95,6 +96,7 @@ export function AvatarEditor({ scope, me }: { scope: AccountScope; me: Me }) {
             />
             {me.avatarUrl && !saving ? (
               <Button
+                needsConnection
                 busy={remove.busy}
                 kind="quiet"
                 label={t("avatar.remove")}

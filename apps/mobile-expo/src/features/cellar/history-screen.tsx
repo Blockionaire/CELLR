@@ -91,7 +91,7 @@ function History({ context }: { context: CellarContext }) {
             />
           </View>
         ) : (
-          <Loading label={tCellar("loadingHistory")} inset shape="list" />
+          <Loading label={tCellar("loadingHistory")} />
         )}
       </View>
     );
@@ -233,6 +233,7 @@ function Item({
       <View style={styles.itemEnd}>
         {asking ? (
           <Button
+            needsConnection
             accessibilityHint={t("putBackConfirmLabel", { wine: item.wineName })}
             busy={pending}
             kind="secondary"
@@ -241,6 +242,7 @@ function Item({
           />
         ) : (
           <Button
+            needsConnection
             accessibilityHint={t("putBackLabel", { wine: item.wineName })}
             busy={pending}
             kind="quiet"

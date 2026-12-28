@@ -113,6 +113,7 @@ export function ReportForm({
         />
       ) : null}
       <Button
+        needsConnection
         busy={write.busy}
         disabled={disabled || reason === null}
         label={t("safety.send")}

@@ -75,7 +75,13 @@ export function WineProfile({
               <Text tone="ink2" variant="small">
                 {t(`${again}Hint`)}
               </Text>
-              <Button busy={ask.busy} kind="secondary" label={t(again)} onPress={ask.ask} />
+              <Button
+                needsConnection
+                busy={ask.busy}
+                kind="secondary"
+                label={t(again)}
+                onPress={ask.ask}
+              />
             </View>
           ) : null}
           {stored.output.sources.length > 0 ? (
@@ -96,6 +102,7 @@ export function WineProfile({
         <>
           <Text tone="ink2">{t("intro")}</Text>
           <Button
+            needsConnection
             busy={ask.busy}
             icon="sparkles"
             kind="secondary"

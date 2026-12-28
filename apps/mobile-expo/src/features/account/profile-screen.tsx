@@ -78,7 +78,7 @@ function Profile({ scope }: { scope: AccountScope }) {
             t={t}
           />
         ) : (
-          <Loading label={t("common.loading")} shape="cards" />
+          <Loading label={t("common.loading")} />
         )}
       </Screen>
     );
@@ -281,6 +281,7 @@ function YourData({ scope }: { scope: AccountScope }) {
       />
       <Text tone="ink2">{t("profile.exportBody")}</Text>
       <Button
+        needsConnection
         accessibilityHint={t("mobile.profile.exportHint")}
         busy={state.busy}
         icon="square.and.arrow.up"

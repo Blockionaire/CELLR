@@ -32,18 +32,17 @@ Each step needs the owner's go. Once 0070 is applied, `db push` refuses any vers
 | 0086      | `20270105000086_social_safety.sql`                                                | #318              | Applied 2026-12-24; #343 live; `../MIGRATIONS.md` §2g                  |
 | 0087      | `20270106000087_ai_spend_claim.sql`                                               | #321              | Applied 2026-12-24; #343 live; `../MIGRATIONS.md` §2h                  |
 | 0088      | `20270107000088_deleted_people_in_feedback_reports.sql`                           | #390              | Applied on staging and production; #390 merged; `../MIGRATIONS.md` §2i |
-| 0090      | `20270109000090_price_lookup_outcomes.sql`                                        | #353              | Draft PR; after 0089; `../MIGRATIONS.md` §2k                           |
-
-0089 is in #347, which adds its row here and §2j of the runbook. It is applied before 0090, whose version is higher
-(`../MIGRATIONS.md` §2k).
+| 0089      | `20270108000089_account_avatar_and_wish_merge.sql`                                | #347              | Applied on staging and production; #347 merged; `../MIGRATIONS.md` §2j |
+| 0090      | `20270109000090_price_lookup_outcomes.sql`                                        | #353              | Open; next to be applied, needs the owner's go; `../MIGRATIONS.md` §2k |
 
 SEC-2 (`../MIGRATIONS.md` §2b, 2026-12-20) takes 0076–0078 next. Once any of them is applied, 0064 and 0066–0069 must
 take versions above the newest one applied.
 
 0085, 0086 and 0087 go to the databases together, in that order, before the one merge of `release/social-and-deletion`
 (`../MIGRATIONS.md` §2f–2h). They were applied on staging and production on 2026-12-24, and the release (#343) is merged
-and live. 0088 follows as a release of its own (§2i); it replaces a function of 0086, so it never goes before it. 0084 (the postponed Sommelier) is the number of open
-work that is in neither release: it must take a version above `20270107000088` before it ships.
+and live. 0088 follows as a release of its own (§2i); it replaces a function of 0086, so it never goes before it. 0089 (#347) follows as a release of
+its own after 0088 (§2j). 0084 (the postponed Sommelier) is the number of open work that is in no release: it must take a
+version above `20270108000089` before it ships.
 
 ## Known discrepancies
 

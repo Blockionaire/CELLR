@@ -8,7 +8,7 @@ import {
   type ScanResult,
 } from "@cellr/domain";
 import { addBottle, addBottles, createWine, moveBottle, type Spot } from "../api/bottles";
-import { ApiError, PersonChangedError, type ApiClient } from "../api/client";
+import { ApiError, NotSentError, PersonChangedError, type ApiClient } from "../api/client";
 import { scanLabel, type LocalPhoto } from "../api/scan";
 import type { AiConsentGate } from "./consent-gate";
 import { EMPTY_FIELDS, newWineOf, reviewOf } from "./review";
@@ -172,6 +172,7 @@ class DraftGoneError extends Error {
  * that cannot be read, a photo too large) or a refusal (rate limit, validation) is certain: nothing was kept.
  */
 export function readMayHaveReached(error: unknown): boolean {
+  if (error instanceof NotSentError) return false;
   return (
     error instanceof ApiError &&
     (error.code === "NETWORK" || error.code === "INTERNAL" || error.code === "AI_UNAVAILABLE")

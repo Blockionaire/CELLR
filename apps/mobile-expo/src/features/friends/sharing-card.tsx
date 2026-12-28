@@ -158,6 +158,7 @@ function Choices({
                 />
                 <View style={styles.buttons}>
                   <Button
+                    needsConnection
                     accessibilityHint={t(`friends.share.${item}.title`)}
                     disabled={write.busy}
                     kind="secondary"
@@ -165,6 +166,7 @@ function Choices({
                     onPress={() => settle(item, "now")}
                   />
                   <Button
+                    needsConnection
                     accessibilityHint={t(`friends.share.${item}.title`)}
                     disabled={write.busy}
                     kind="secondary"
@@ -188,6 +190,7 @@ function Choices({
         {dirty ? (
           <View style={styles.buttons}>
             <Button
+              needsConnection
               busy={write.busy}
               disabled={asks.length > 0}
               label={t("common.save")}

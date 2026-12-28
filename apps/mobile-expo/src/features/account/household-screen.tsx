@@ -94,7 +94,7 @@ function Household({ scope, id }: { scope: AccountScope; id: string }) {
             <Button kind="secondary" label={t("common.back")} onPress={() => router.back()} />
           </Card>
         ) : (
-          <Loading label={t("common.loading")} shape="cards" />
+          <Loading label={t("common.loading")} />
         )}
       </Screen>
     );
@@ -237,6 +237,7 @@ function Details({
             </View>
             {owner && !m.isYou ? (
               <Button
+                needsConnection
                 accessibilityHint={t("mobile.profile.household.removeHint", {
                   name: m.displayName ?? unnamed,
                 })}
@@ -272,6 +273,7 @@ function Details({
           ) : null}
           {invite.error ? <WriteFailed error={invite.error} t={t} /> : null}
           <Button
+            needsConnection
             busy={invite.busy}
             disabled={anyBusy && !invite.busy}
             icon="square.and.arrow.up"
@@ -290,6 +292,7 @@ function Details({
           <>
             <Text tone="ink2">{t("profile.leaveConfirm", { household: detail.name })}</Text>
             <Button
+              needsConnection
               disabled={anyBusy || !me}
               kind="danger"
               label={t("profile.leave")}
@@ -324,6 +327,7 @@ function Details({
             />
           ) : null}
           <Button
+            needsConnection
             busy={removal.busy}
             disabled={!householdNameMatches(typed, detail) || (anyBusy && !removal.busy)}
             kind="danger"
@@ -419,6 +423,7 @@ function Settings({
       {save.error ? <WriteFailed error={save.error} t={t} /> : null}
       {changed ? (
         <Button
+          needsConnection
           busy={busy}
           disabled={anyBusy && !busy}
           label={t("profile.saveHousehold")}

@@ -7,6 +7,7 @@ import { Icon } from "../../ui/icon";
 import { Press } from "../../ui/press";
 import { makeStyles } from "../../ui/theme";
 import { space, spacing } from "../../ui/tokens";
+import { useOffReason } from "../../ui/use-connection";
 
 /** The web's size-12: a round action in the bar. */
 const ROUND = 48;
@@ -50,20 +51,27 @@ export function BarButton({
   icon,
   label,
   onPress,
+  needsConnection = false,
 }: {
   icon: SFSymbol;
   label: string;
   onPress: () => void;
+  /** Off without a connection (ui/button.tsx): the main action beside it says why in words, this one to VoiceOver. */
+  needsConnection?: boolean;
 }) {
   const styles = useStyles();
+  const reason = useOffReason(needsConnection);
+  const off = reason !== null;
   return (
     <Press
-      accessibilityLabel={label}
+      accessibilityLabel={off ? `${label}, ${reason}` : label}
       accessibilityRole="button"
+      accessibilityState={{ disabled: off }}
+      disabled={off}
       onPress={onPress}
       style={styles.round}
     >
-      <Icon color="ink2" name={icon} size={20} weight="medium" />
+      <Icon color={off ? "ink3" : "ink2"} name={icon} size={20} weight="medium" />
     </Press>
   );
 }

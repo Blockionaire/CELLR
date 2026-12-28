@@ -133,7 +133,13 @@ export function RecommendButton({
 
   return (
     <>
-      <Button icon="paperplane" kind="secondary" label={t("friends.recommend")} onPress={show} />
+      <Button
+        needsConnection
+        icon="paperplane"
+        kind="secondary"
+        label={t("friends.recommend")}
+        onPress={show}
+      />
       {finished ? (
         <Notice message={t("friends.recommended", { count: finished })} tone="ok" />
       ) : null}
@@ -143,6 +149,7 @@ export function RecommendButton({
       <Sheet
         footer={
           <Button
+            needsConnection
             busy={busy}
             disabled={to.length === 0}
             label={

@@ -79,7 +79,9 @@ export function ExtrasSheet({
 
   return (
     <Sheet
-      footer={<Button busy={busy} label={tCommon("save")} onPress={() => void submit()} />}
+      footer={
+        <Button needsConnection busy={busy} label={tCommon("save")} onPress={() => void submit()} />
+      }
       locked={busy}
       onClose={onClose}
       open

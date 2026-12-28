@@ -42,7 +42,8 @@ export function labelSource(
   base: string,
   token: PictureToken | null,
 ): LabelSource | null {
-  if (!image || !token) return null;
+  // without a connection the cellar draws its own label: the large picture is not kept on the phone
+  if (!image || !token || token.saved) return null;
   const textured = image.texture === true;
   const size = textured ? "texture" : "photo";
   return {

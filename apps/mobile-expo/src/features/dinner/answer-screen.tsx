@@ -22,6 +22,7 @@ import { Loading } from "../../ui/loading";
 import { Press } from "../../ui/press";
 import { Screen } from "../../ui/screen";
 import { Section } from "../../ui/section";
+import { OfflineBanner } from "../../ui/offline-banner";
 import { LoadFailed, StaleNote } from "../../ui/states";
 import { Eyebrow, Text } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
@@ -99,106 +100,110 @@ function Answer({ context, dish }: { context: CellarContext; dish: DishId }) {
   const failure = me.error ?? cellar.error;
 
   return (
-    <Screen
-      edges={[]}
-      refreshControl={
-        <RefreshControl
-          onRefresh={() => void refresh()}
-          refreshing={pulling}
-          tintColor={colors.accentFg}
-        />
-      }
-    >
-      <View style={styles.head}>
-        <Text variant="display">{words.name}</Text>
-        <Text tone="ink2">{words.tip}</Text>
-        {answer && answer.picks.length + answer.setAside.length > 0 ? (
-          <Text tone="ink3" variant="caption">
-            {t("mobile.dinner.about", { count: answer.considered })}
-          </Text>
-        ) : null}
-      </View>
-      {answer === null ? (
-        failure ? (
-          <LoadFailed
-            error={failure}
-            message={errorMessage(failure)}
-            onRetry={() => void refresh()}
-            retrying={pulling}
-            title={t("mobile.dinner.failed")}
+    <View style={styles.fill}>
+      {/* answered on the phone from the cellar's list: also from the saved copy, and then this says so */}
+      <OfflineBanner />
+      <Screen
+        edges={[]}
+        refreshControl={
+          <RefreshControl
+            onRefresh={() => void refresh()}
+            refreshing={pulling}
+            tintColor={colors.accentFg}
           />
-        ) : (
-          <Loading label={t("mobile.dinner.loading")} shape="list" />
-        )
-      ) : (
-        <>
-          {cellar.error ? (
-            <StaleNote message={errorMessage(cellar.error)} stale={t("mobile.dinner.stale")} />
+        }
+      >
+        <View style={styles.head}>
+          <Text variant="display">{words.name}</Text>
+          <Text tone="ink2">{words.tip}</Text>
+          {answer && answer.picks.length + answer.setAside.length > 0 ? (
+            <Text tone="ink3" variant="caption">
+              {t("mobile.dinner.about", { count: answer.considered })}
+            </Text>
           ) : null}
-          {answer.considered === 0 ? (
-            <EmptyState
-              action={
-                <Button
-                  icon="camera.viewfinder"
-                  label={t("cellar.emptyScan")}
-                  onPress={() => router.push("/scan")}
-                />
-              }
-              body={t("mobile.dinner.emptyBody")}
-              title={t("mobile.dinner.emptyTitle")}
-            />
-          ) : answer.picks.length === 0 ? (
-            <EmptyState
-              action={<Button label={t("mobile.dinner.another")} onPress={another} />}
-              body={
-                answer.setAside.length > 0
-                  ? t("mobile.dinner.notTonightBody")
-                  : t("mobile.dinner.noneBody", { count: answer.considered })
-              }
-              illustration={false}
-              title={t(
-                answer.setAside.length > 0
-                  ? "mobile.dinner.notTonightTitle"
-                  : "mobile.dinner.noneTitle",
-              )}
+        </View>
+        {answer === null ? (
+          failure ? (
+            <LoadFailed
+              error={failure}
+              message={errorMessage(failure)}
+              onRetry={() => void refresh()}
+              retrying={pulling}
+              title={t("mobile.dinner.failed")}
             />
           ) : (
-            <Section title={t("mobile.dinner.best")} variant="page">
-              {answer.picks.map((pick, i) => (
-                <PickCard
-                  first={i === 0}
-                  key={pick.item.vintageId}
-                  onPress={() => open(pick.item.vintageId)}
-                  pick={pick}
-                  pictures={pictures}
-                  t={t}
-                />
-              ))}
-            </Section>
-          )}
-          {answer.setAside.length > 0 ? (
-            <Section title={t("mobile.dinner.asideTitle")} variant="page">
-              <View>
-                {answer.setAside.map((aside) => (
-                  <AsideRow
-                    aside={aside}
-                    key={aside.item.vintageId}
-                    onPress={() => open(aside.item.vintageId)}
+            <Loading label={t("mobile.dinner.loading")} shape="list" />
+          )
+        ) : (
+          <>
+            {cellar.error ? (
+              <StaleNote message={errorMessage(cellar.error)} stale={t("mobile.dinner.stale")} />
+            ) : null}
+            {answer.considered === 0 ? (
+              <EmptyState
+                action={
+                  <Button
+                    icon="camera.viewfinder"
+                    label={t("cellar.emptyScan")}
+                    onPress={() => router.push("/scan")}
+                  />
+                }
+                body={t("mobile.dinner.emptyBody")}
+                title={t("mobile.dinner.emptyTitle")}
+              />
+            ) : answer.picks.length === 0 ? (
+              <EmptyState
+                action={<Button label={t("mobile.dinner.another")} onPress={another} />}
+                body={
+                  answer.setAside.length > 0
+                    ? t("mobile.dinner.notTonightBody")
+                    : t("mobile.dinner.noneBody", { count: answer.considered })
+                }
+                illustration={false}
+                title={t(
+                  answer.setAside.length > 0
+                    ? "mobile.dinner.notTonightTitle"
+                    : "mobile.dinner.noneTitle",
+                )}
+              />
+            ) : (
+              <Section title={t("mobile.dinner.best")} variant="page">
+                {answer.picks.map((pick, i) => (
+                  <PickCard
+                    first={i === 0}
+                    key={pick.item.vintageId}
+                    onPress={() => open(pick.item.vintageId)}
+                    pick={pick}
                     pictures={pictures}
                     t={t}
                   />
                 ))}
+              </Section>
+            )}
+            {answer.setAside.length > 0 ? (
+              <Section title={t("mobile.dinner.asideTitle")} variant="page">
+                <View>
+                  {answer.setAside.map((aside) => (
+                    <AsideRow
+                      aside={aside}
+                      key={aside.item.vintageId}
+                      onPress={() => open(aside.item.vintageId)}
+                      pictures={pictures}
+                      t={t}
+                    />
+                  ))}
+                </View>
+              </Section>
+            ) : null}
+            {answer.picks.length > 0 ? (
+              <View style={styles.foot}>
+                <Button kind="secondary" label={t("mobile.dinner.another")} onPress={another} />
               </View>
-            </Section>
-          ) : null}
-          {answer.picks.length > 0 ? (
-            <View style={styles.foot}>
-              <Button kind="secondary" label={t("mobile.dinner.another")} onPress={another} />
-            </View>
-          ) : null}
-        </>
-      )}
-    </Screen>
+            ) : null}
+          </>
+        )}
+      </Screen>
+    </View>
   );
 }
 
