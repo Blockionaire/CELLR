@@ -106,5 +106,15 @@
     "sizeReading": "Inhoud opzoeken…",
     "sizeUnknown": "Inhoud niet bekend",
     "count": "{count, plural, one {# fles} other {# flessen}}"
+  },
+  "moveMany": {
+    "pickSpot": "Tik op een vrije plek voor de eerste. {count, plural, one {De andere gaat} other {De andere # gaan}} naar de volgende vrije {count, plural, one {plek} other {plekken}} daarna.",
+    "takeOff": "Haal ze uit hun plek",
+    "moving": "{n} van {count} verplaatsen…",
+    "some": "{moved} van {count} verplaatst naar {place}.",
+    "offSome": "{moved} van {count} uit hun plek gehaald.",
+    "noRoom": "Hier is geen ruimte voor {count, plural, one {# fles} other {# flessen}}.",
+    "open": "We hoorden niets terug van {app}, dus er is er misschien nog een verplaatst. Een fles twee keer verplaatsen kan geen kwaad.",
+    "goOn": "Nog {count, plural, one {# fles} other {# flessen}} te verplaatsen: tik op een vrije plek om verder te gaan."
   }
 }

@@ -22,6 +22,7 @@ import { createRecommendings, type Recommendings } from "./features/friends/reco
 import { entrances } from "./features/home/tonight-motion";
 import { createImportMarks, importMarksKey, type ImportMarks } from "./features/import/marks";
 import { createPriceRounds, type PriceRoundsStore } from "./features/insights/price-rounds";
+import { movedNotes } from "./features/places/moved";
 import { lastTaken } from "./features/places/rack3d/last-taken";
 import { createPinOffer, type PinOffer } from "./features/security/pin-offer";
 import { createCamera, type DeviceCamera } from "./device/camera";
@@ -162,6 +163,7 @@ export function createRuntime(config: AppConfig): Runtime {
       importMarks,
       entrances,
       lastTaken,
+      movedNotes,
       savedCopy,
       swipeHint,
       turnHint,

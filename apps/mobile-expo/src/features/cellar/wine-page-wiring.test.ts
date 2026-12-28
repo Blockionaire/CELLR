@@ -93,7 +93,8 @@ describe("the heart", () => {
 describe("at a glance", () => {
   it("rolls the number of bottles, and the tiles with a part further down go there", () => {
     expect(wine).toContain('<RollingNumber text={cell.value} variant="title" weight="medium" />');
-    expect(wine).toContain('to: "bottles"');
+    // the place is shown when a bottle has one (where-wiring.test.ts), else their part of the page
+    expect(wine).toContain('to: facts.placeDetail ? "where" : "bottles"');
     expect(wine).toContain('to: "drink"');
     expect(wine).toContain('to: "worth"');
     expect(wine).toContain("animated: !reduced && !screenReader");
@@ -115,7 +116,9 @@ describe("the glance sheets, as the web's", () => {
   const worth = read("features", "cellar", "worth-section.tsx");
 
   it("open from the drinking window and worth tiles; the bottles tile goes to its part", () => {
-    expect(wine).toContain('to === "bottles" ? goTo("bottles") : setGlance(to)');
+    expect(wine).toContain(
+      'to === "where" ? showWhere() : to === "bottles" ? goTo("bottles") : setGlance(to)',
+    );
     expect(wine).toContain('{glance === "drink" ? (');
     expect(wine).toContain("<DrinkSheet");
     expect(wine).toContain('{glance === "worth" ? (');
@@ -217,7 +220,7 @@ describe("the wine page as it scrolls, with its actions pinned (the web's page)"
     expect(pinned).toMatch(/label=\{t\("open"\)\}\s+onPress=\{showOpen\}/);
     expect(pinned).toMatch(/label=\{t\("addMore"\)\}\s+onPress=\{addMore\}/);
     expect(pinned).toContain('label={t("move")}');
-    expect(pinned).toContain('pathname: "/places/move", params: { bottle: toMove.id }');
+    expect(pinned).toContain("onPress={moveSome}");
     expect(pinned).toContain('label={tTasting("howWasIt")}');
     expect(pinned).toContain('label={t("edit")}');
     // they are no longer in the page as well
@@ -277,8 +280,8 @@ describe("a bottle that left the cellar", () => {
 
   it("lets no other bottle leave while one is on its way back", () => {
     expect(screen).toContain("if (puttingBack) return;");
-    // the bar's Open, the take-out button in the page, and the count's minus and plus
-    expect(screen.match(/disabled=\{puttingBack\}/g)).toHaveLength(3);
+    // the bar's Open and Move, the take-out button in the page, "Select bottles", and the count's minus and plus
+    expect(screen.match(/disabled=\{puttingBack\}/g)).toHaveLength(5);
     expect(screen).toContain('if (puttingBack || more.state.status === "pending") return;');
   });
 

@@ -53,6 +53,7 @@ import { EditSheet } from "./edit-sheet";
 import { ExtrasSheet } from "./extras-sheet";
 import { useAccessToken, useCellarContext, useUndos, useWrite, type CellarContext } from "./hooks";
 import { LabelsSection } from "./label-photos";
+import { TickRow, useManyBottles } from "./many-bottles";
 import { MergeSheet, useMerging } from "./merge-sheet";
 import { OpenSheet, type Opened, type OpenedSaid } from "./open-sheet";
 import { extrasLine } from "./origins";
@@ -93,8 +94,11 @@ import { useStarsNumber } from "../../i18n/stars";
 /** How long the value sheet takes to go before the page scrolls (as the web's 320 ms, plus iOS's slide). */
 const MANAGE_AFTER_MS = 450;
 
-/** What an "at a glance" tile opens: its part further down (the bottles) or its own sheet, as on the web. */
-type GlanceTo = "bottles" | "drink" | "worth";
+/**
+ * What an "at a glance" tile opens: its part further down (the bottles, when none has a place), the place the bottles are
+ * in (where-screen.tsx), or its own sheet, as on the web.
+ */
+type GlanceTo = "bottles" | "where" | "drink" | "worth";
 /** The parts of the page that are gone to: from a tile, and from the value sheet's "change or look up". */
 type Part = "bottles" | "worth";
 
@@ -113,7 +117,8 @@ function nameSize(name: string): { fontSize: number; lineHeight: number } {
  * ONE WINE (WP4): `GET /api/v1/cellar/:vintageId`, as the web's page shows it
  * (apps/web/src/features/cellar/vintage-screen.tsx): the picture, the facts, when to drink it, the bottles and where
  * each one is, what was paid and (when stored) what it is worth, where each bottle came from and what it is kept for,
- * what was said about it, its label photos, its history, its ratings and its sources. Open a bottle or take one out, say how it was,
+ * what was said about it, its label photos, its history, its ratings and its sources. See where a bottle lies (where-screen.tsx),
+ * move or take out several at once (many-bottles.tsx), open a bottle or take one out, say how it was,
  * add more of it, star it, correct the wine or one bottle's vintage, say what was paid, add its photos, merge it with its double. The stored profile and value
  * are read with the page (`GET …/insight`); the AI is asked only for a tap, with the person's consent (insight-ask.ts).
  *
@@ -332,6 +337,7 @@ function Loaded({
   const tDrink = useTranslations("drink");
   const tTypes = useTranslations("wineTypes");
   const tOpen = useTranslations("openBottle");
+  const tBulk = useTranslations("bulk");
   const tAgain = useTranslations("mobile.cellar.again");
   const tFavorite = useTranslations("favorite");
   const tExtras = useTranslations("bottleExtras");
@@ -342,6 +348,7 @@ function Loaded({
   const tValueDetail = useTranslations("valueDetail");
   const tInsights = useTranslations("insights");
   const router = useRouter();
+  const openOnce = useOpenOnce();
   const insets = useSafeAreaInsets();
   const reduced = useReducedMotion();
   const scroll = useWineScroll();
@@ -364,13 +371,24 @@ function Loaded({
   const landed = useLanded(vintageId);
   const turns = mayTurn({ inView, landed, reduced, screenReader });
   const [glance, setGlance] = useState<"drink" | "worth" | null>(null);
-  const openTile = (to: GlanceTo) => (to === "bottles" ? goTo("bottles") : setGlance(to));
+  const openTile = (to: GlanceTo) =>
+    to === "where" ? showWhere() : to === "bottles" ? goTo("bottles") : setGlance(to);
+  /** "Where is it?": the place with these bottles lit, or with one of them alone. */
+  const showWhere = (bottleId?: string) =>
+    openOnce(() =>
+      router.push({
+        pathname: "/where/[vintageId]",
+        params: { vintageId: detail.vintageId, ...(bottleId ? { bottle: bottleId } : {}) },
+      }),
+    );
   const tileHint = (to: GlanceTo) =>
     to === "bottles"
       ? tCellar("glanceGoes", { part: t("bottlesTitle") })
-      : to === "drink"
-        ? tDrinkDetail("show")
-        : tValueDetail("show");
+      : to === "where"
+        ? t("whereShow")
+        : to === "drink"
+          ? tDrinkDetail("show")
+          : tValueDetail("show");
   const goTo = (to: Part) => {
     const y = below.current[to];
     if (y === undefined) return;
@@ -484,7 +502,7 @@ function Loaded({
   /**
    * Puts this very bottle back, from the pill or from its Notice. Going well is the pill's to say; a failure is
    * something to read and to try again, so it becomes a Notice in the page, whose button goes on with this bottle.
-   * Several opened at once go back one by one, each with its own Undo (undo.ts): one that fails does not stop the rest.
+   * Several at once go back one by one, each with its own Undo (undo.ts): one that fails does not stop the rest.
    */
   const putBack = async (...all: Opened[]) => {
     let back = true;
@@ -499,6 +517,7 @@ function Loaded({
       back = back && status === "done";
     }
     if (back) setSaid(success(tOpen("restored")));
+    return back;
   };
   const undoOnPill = (...of: Opened[]) => ({
     label: tOpen("undo"),
@@ -637,10 +656,25 @@ function Loaded({
     } else setSaid(done.taken.status === "elsewhere" ? noted(text) : success(text));
   };
   /** More bottles of this wine and vintage: add by hand, with both filled in (features/add/start.ts). */
-  const openOnce = useOpenOnce();
   const [sharing] = useState(createOpenOnce);
-  /** Move starts with a bottle that has no spot yet, as the web's move sheet does with its first. */
-  const toMove = detail.bottles.find((b) => b.locationId === null) ?? detail.bottles[0];
+  /** Several bottles at once: moved or taken out together (many-bottles.tsx). */
+  const many = useManyBottles({
+    context,
+    detail,
+    held: puttingBack,
+    setSaid,
+    onOut: (out) => {
+      for (const of of out) undos.start(of);
+    },
+    putBack,
+    leaveEmpty,
+  });
+  const pickSeveral = () => {
+    many.start();
+    goTo("bottles");
+  };
+  /** One bottle goes to the move screen at once; with more, first which ones. */
+  const moveSome = () => (detail.bottles.length > 1 ? pickSeveral() : many.move(detail.bottles));
   const addMore = () =>
     openOnce(() => router.push({ pathname: "/add", params: { vintage: detail.vintageId } }));
   const closeOpen = () => {
@@ -685,7 +719,7 @@ function Loaded({
         key: "where",
         value: spots ? `${place}\n${spots}` : place,
         label: t("where"),
-        to: "bottles",
+        to: facts.placeDetail ? "where" : "bottles",
       });
     }
   }
@@ -926,6 +960,7 @@ function Loaded({
             />
           ))}
         <Notice message={saying.note?.text ?? null} tone="info" />
+        {many.notice}
 
         {/* Open, move, rate and edit are in the bar pinned to the foot of the screen (wine-bar.tsx). */}
         <View style={styles.actions}>
@@ -998,13 +1033,37 @@ function Loaded({
           <Section headingRef={heading("bottles")} title={t("bottlesTitle")}>
             {facts.count > 0 ? (
               <>
-                <CountRow
-                  adding={more.state.status === "pending"}
-                  count={facts.count}
-                  disabled={puttingBack}
-                  onLess={() => showSheet(true)}
-                  onMore={again ? () => void addSame() : undefined}
-                />
+                {many.selecting ? (
+                  <View style={styles.choosing}>
+                    <Text style={styles.choosingHint} tone="ink2" variant="small">
+                      {tCellar("many.hint")}
+                    </Text>
+                    <Button
+                      kind="quiet"
+                      label={many.selectAll.label}
+                      onPress={many.selectAll.onPress}
+                    />
+                  </View>
+                ) : (
+                  <View style={styles.choosing}>
+                    <CountRow
+                      adding={more.state.status === "pending"}
+                      count={facts.count}
+                      disabled={puttingBack}
+                      onLess={() => showSheet(true)}
+                      onMore={again ? () => void addSame() : undefined}
+                    />
+                    {facts.count > 1 ? (
+                      <Button
+                        needsConnection
+                        disabled={puttingBack}
+                        kind="quiet"
+                        label={tBulk("select")}
+                        onPress={many.start}
+                      />
+                    ) : null}
+                  </View>
+                )}
                 {more.state.status === "failed" ? (
                   <Notice
                     action={{
@@ -1031,28 +1090,58 @@ function Loaded({
                         : t("notPlaced");
                       // Its own price, in the currency it was entered in.
                       const price = bottlePrice(bottle, detail.currency, locale);
+                      if (many.selecting)
+                        return (
+                          <TickRow
+                            bottle={bottle}
+                            key={bottle.id}
+                            onToggle={() => many.toggle(bottle.id)}
+                            price={price}
+                            text={text}
+                            ticked={many.ticked.has(bottle.id)}
+                          />
+                        );
                       const known = extrasLine(extrasOf(bottle.id), tExtras as never, day);
-                      return (
-                        <View key={bottle.id} style={styles.bottle}>
-                          <View
-                            accessibilityLabel={[text, price, known].filter(Boolean).join(", ")}
-                            accessible
-                            style={styles.bottleFacts}
-                          >
-                            <View style={styles.between}>
-                              <Text>{text}</Text>
-                              {price ? (
-                                <Text tone="ink2" variant="small">
-                                  {price}
-                                </Text>
+                      const said = [text, price, known].filter(Boolean).join(", ");
+                      const words = (
+                        <>
+                          <View style={styles.between}>
+                            <View style={styles.inline}>
+                              {spot ? (
+                                <Icon color="ink3" name="mappin.and.ellipse" size={14} />
                               ) : null}
+                              <Text>{text}</Text>
                             </View>
-                            {known ? (
+                            {price ? (
                               <Text tone="ink2" variant="small">
-                                {known}
+                                {price}
                               </Text>
                             ) : null}
                           </View>
+                          {known ? (
+                            <Text tone="ink2" variant="small">
+                              {known}
+                            </Text>
+                          ) : null}
+                        </>
+                      );
+                      return (
+                        <View key={bottle.id} style={styles.bottle}>
+                          {spot ? (
+                            <Press
+                              accessibilityHint={t("whereShow")}
+                              accessibilityLabel={said}
+                              accessibilityRole="button"
+                              onPress={() => showWhere(bottle.id)}
+                              style={[styles.bottleFacts, styles.toPlace]}
+                            >
+                              {words}
+                            </Press>
+                          ) : (
+                            <View accessibilityLabel={said} accessible style={styles.bottleFacts}>
+                              {words}
+                            </View>
+                          )}
                           {extras.data?.ready ? (
                             <Button
                               needsConnection
@@ -1274,46 +1363,49 @@ function Loaded({
         />
       </FloatingBar>
       <WineBar onHeight={setBarHeight}>
-        <BarMain>
-          {facts.count > 0 ? (
-            <Button
-              needsConnection
-              disabled={puttingBack}
-              icon="wineglass"
-              label={t("open")}
-              onPress={showOpen}
-            />
-          ) : (
-            <Button needsConnection icon="plus" label={t("addMore")} onPress={addMore} />
-          )}
-        </BarMain>
-        {toMove ? (
-          <BarButton
-            needsConnection
-            icon="arrow.up.and.down.and.arrow.left.and.right"
-            label={t("move")}
-            onPress={() =>
-              openOnce(() =>
-                router.push({ pathname: "/places/move", params: { bottle: toMove.id } }),
-              )
-            }
-          />
-        ) : null}
-        {facts.rateTarget ? (
-          <BarButton
-            needsConnection
-            icon="star"
-            label={tTasting("howWasIt")}
-            onPress={() => setRating(facts.rateTarget)}
-          />
-        ) : null}
-        {wine.catalog ? null : (
-          <BarButton
-            needsConnection
-            icon="pencil"
-            label={t("edit")}
-            onPress={() => setSheet("edit")}
-          />
+        {many.selecting ? (
+          many.bar
+        ) : (
+          <>
+            <BarMain>
+              {facts.count > 0 ? (
+                <Button
+                  needsConnection
+                  disabled={puttingBack}
+                  icon="wineglass"
+                  label={t("open")}
+                  onPress={showOpen}
+                />
+              ) : (
+                <Button needsConnection icon="plus" label={t("addMore")} onPress={addMore} />
+              )}
+            </BarMain>
+            {facts.count > 0 ? (
+              <BarButton
+                needsConnection
+                disabled={puttingBack}
+                icon="arrow.up.and.down.and.arrow.left.and.right"
+                label={t("move")}
+                onPress={moveSome}
+              />
+            ) : null}
+            {facts.rateTarget ? (
+              <BarButton
+                needsConnection
+                icon="star"
+                label={tTasting("howWasIt")}
+                onPress={() => setRating(facts.rateTarget)}
+              />
+            ) : null}
+            {wine.catalog ? null : (
+              <BarButton
+                needsConnection
+                icon="pencil"
+                label={t("edit")}
+                onPress={() => setSheet("edit")}
+              />
+            )}
+          </>
         )}
       </WineBar>
       <SavedBanner
@@ -1360,6 +1452,7 @@ function Loaded({
           writes={writes}
         />
       ) : null}
+      {many.sheet}
       {sheet === "edit" ? (
         <EditSheet detail={detail} onClose={() => setSheet(null)} onSaved={saved} writes={writes} />
       ) : null}
@@ -1629,6 +1722,16 @@ const useStyles = makeStyles(({ colors }) => ({
     borderBottomColor: colors.hairline,
   },
   bottleFacts: { flex: 1, gap: space.xxs, paddingVertical: space.sm },
+  // a row that opens its place: 44 points high for a finger
+  toPlace: { minHeight: MIN_TOUCH, justifyContent: "center" },
+  choosing: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: space.md,
+  },
+  choosingHint: { flexGrow: 1, flexShrink: 1, flexBasis: 180 },
   between: {
     flexDirection: "row",
     alignItems: "center",

@@ -31,7 +31,7 @@ because code comments point to them.
 | **Home** (`app/features/home`)                                                                 | done  | Open: "Help me choose" (the Sommelier, later), and the invitation to photograph a bottle                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | no            |
 | **What do we drink with dinner** (no web counterpart; the old Wijnkelder app's)                | done  | Pick a dish on Home, get the best bottles of your own cellar with the reason, the ripeness and the place. Worked out on the phone: no AI, no cost. Open: the old app's five occasions                                                                                                                                                                                                                                                                                                                                                                                                                           | —             |
 | **Cellar**: search, filters, sorting, favourites, history (`app/features/cellar`)              | done  | List and grid, as on the web (#341). Ripeness and favourites as chips on the list with live counts, sorting by worth, the value of what is shown, and searching by grape, appellation and own notes (as in the old app). As on the web: the way into Insights at the top, a search bar that sticks and frosts, a swipe of a row to favourite it, wines gliding on a search, filter or order (up to 60). The cellar as racks and in 3D is in the view switch. A plus in every view adds wines. An empty rack spot takes a bottle. Open: ways in to the wishlist and ratings, which are on Profile, not here (10) | no            |
-| **A wine's page**: facts, drinking window, bottles, purchase, gifts and occasions              | done  | "Add more" for the same wine and vintage (15, #340). Open: move a bottle from here (6), several bottles at once (8), "Where is it?" on the map (9). Moving works under Places                                                                                                                                                                                                                                                                                                                                                                                                                                   | no            |
+| **A wine's page**: facts, drinking window, bottles, purchase, gifts and occasions              | done  | "Add more" for the same wine and vintage (15, #340). "Where is it?" opens the place with the bottle lit, as racks or in 3D (9). Move from here, one bottle or several, and take several out together (6, 8)                                                                                                                                                                                                                                                                                                                                                                                                     | no            |
 | **Correct a wine or a bottle's vintage, merge doubles**                                        | done  | #312                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | —             |
 | **Label photos** on the wine's page, front and back                                            | done  | Open: marking where the label is, which only serves the web's 3D bottle                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | no            |
 | **Open a bottle, take one out, undo, history**                                                 | done  | #312, #326                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | —             |
@@ -67,8 +67,7 @@ Whether a reviewer asks for more in a household app is a judgement, not somethin
 | --- | ---------------------------------------------------------------------------------------------------------------------------- | --- | ---- |
 | 20  | **Expo SDK 59** once it is stable: Expo Go then stops opening this app ([NATIVE-APP-PLAN.md](NATIVE-APP-PLAN.md) §5, step 3) | —   | M    |
 
-Everything else is a **no** above and can follow version 1: move from the
-wine's page (6, S), several bottles at once (8, M), "Where is it?" (9, S), scan to wishlist and shortcuts from the cellar
+Everything else is a **no** above and can follow version 1: scan to wishlist and shortcuts from the cellar
 (10, S), profiles after an add or a batch (16, M), a batch that survives closing the app (17, L),
 external sources in the search from a scan's review (22, S: a record chosen there starts a new wine, with its credit).
 
@@ -104,8 +103,9 @@ a phone.
 Done since the first version of this list: 1 (take a bottle out, #312 and #326), 2 (several bottles from one scan, #322),
 3 (rename the household and its currency, #325), 4 (correct a vintage, #312), 7 (swap two bottles, #363),
 11 (profile photo, #312), 13 (send the code again), 14 (a place's kind and size), 15 (add more from the wine's page), 18
-(the privacy policy and support page speak of the iPhone app) and 19 (version `1.0.0`), the last five in #340; and 21 (the
-privacy manifest names the file picker's reason, 3B52.1).
+(the privacy policy and support page speak of the iPhone app) and 19 (version `1.0.0`), the last five in #340; 21 (the
+privacy manifest names the file picker's reason, 3B52.1); and 6 (move from the wine's page), 8 (several bottles at once) and
+9 ("Where is it?"), together.
 
 Home moves as on the web, and a little more: "Something else" slides the words in and sets the next bottle down on its
 foot, the first bottle fades in once, the shelves stop at each bottle, and tonight's bottle leans very slightly as the
@@ -121,6 +121,16 @@ with its colour beside the word) dims the rest to 22% and rings what it lights i
 moves the bottle, and the place itself is one tap further. One SVG per place, no GL. Under Reduce Motion the rings come
 at once; with VoiceOver each plan is one button that opens the place. To look at on a phone: the mark on a small
 capsule, and a 30 by 30 place.
+
+"Where is it?", moving and several bottles at once, from a wine's page (`app/features/cellar/where-screen.tsx`,
+`many-bottles.tsx`, `app/features/places/move-many.ts`). Open in it, none blocking:
+
+- **The server has no call for several bottles at once**: each is a request of its own. When the app is killed halfway, the
+  ones that went stay where they went, with no message and no Undo; the cellar shows where each is.
+- **Undo of a move is the app's own**: it reads the places and moves back only what still lies where the move put it.
+  Someone who moves such a bottle in the second between that reading and the request is overruled, as with every ordinary
+  move (below).
+- How the last look (racks or 3D) is remembered is as the Cellar's own view: until the app closes, then racks again.
 
 An empty spot that is tapped, in the racks view and on a place's own page, takes one of the bottles without a place, or a
 new one added by hand (`app/features/places/fill-spot-sheet.tsx`). Open in it, none blocking:

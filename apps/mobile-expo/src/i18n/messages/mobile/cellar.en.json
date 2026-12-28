@@ -123,5 +123,23 @@
   "shown": {
     "cellar": "Value of your cellar",
     "selection": "Value of this selection"
+  },
+  "where": {
+    "failed3d": "The 3D view couldn't start on this iPhone, so the racks are shown.",
+    "lightHint": "Lights only this bottle, or all of them again."
+  },
+  "many": {
+    "hint": "Choose bottles, then move them or take them out together.",
+    "takeOut": "Take the selected bottles out",
+    "taking": "Taking out {n} of {count}…",
+    "some": "{out} of {count} are out of your cellar.",
+    "elsewhere": "{count, plural, one {# bottle} other {# bottles}} had left your cellar already, so nothing was changed for {count, plural, one {it} other {them}}. History shows how.",
+    "goOn": "{count, plural, one {# bottle is} other {# bottles are}} still in your cellar. Try again to go on with {count, plural, one {it} other {them}}.",
+    "uncertain": "One of them may have left already. Trying again first looks at what became of it.",
+    "off": "{count, plural, one {# bottle} other {# bottles}} taken out of {count, plural, one {its place} other {their places}}.",
+    "back": "{count, plural, one {The bottle is} other {# bottles are}} back where {count, plural, one {it was} other {they were}}.",
+    "backSome": "{back} of {count} are back where they were.",
+    "since": "{count, plural, one {# bottle has} other {# bottles have}} been moved again or left since, so {count, plural, one {it was} other {they were}} left alone.",
+    "goBack": "{count, plural, one {# bottle is} other {# bottles are}} not back yet."
   }
 }

@@ -6,11 +6,13 @@ import {
   type RackView,
 } from "@cellr/domain";
 import { useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "expo-router";
 import { View } from "react-native";
 import { useLocale, useTranslations } from "use-intl";
 import { cellarKey, racksKey } from "../../api/keys";
 import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";
+import { useOpenOnce } from "../../ui/open-once";
 import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { space } from "../../ui/tokens";
@@ -57,6 +59,8 @@ export function WineBasics({
   const locale = useLocale();
   const t = useText();
   const tCellar = useTranslations("cellar");
+  const router = useRouter();
+  const openOnce = useOpenOnce();
   const from = placeLine(item.region, item.countryCode, locale);
   return (
     <View style={styles.page}>
@@ -86,6 +90,20 @@ export function WineBasics({
             {spot ? t("placement.where.spot", spot) : t("vintage.notPlaced")}
           </Text>
         ))}
+        {spots.some((spot) => spot !== null) ? (
+          <Button
+            kind="secondary"
+            label={t("vintage.whereShow")}
+            onPress={() =>
+              openOnce(() =>
+                router.push({
+                  pathname: "/where/[vintageId]",
+                  params: { vintageId: item.vintageId },
+                }),
+              )
+            }
+          />
+        ) : null}
       </Card>
       <Text tone="ink2" variant="small">
         {t("mobile.shell.savedPartly")}

@@ -106,5 +106,15 @@
     "sizeReading": "Looking up the size…",
     "sizeUnknown": "Size not known",
     "count": "{count, plural, one {# bottle} other {# bottles}}"
+  },
+  "moveMany": {
+    "pickSpot": "Tap a free spot for the first one. {count, plural, one {The other one goes} other {The other # go}} on the next free {count, plural, one {spot} other {spots}} after it.",
+    "takeOff": "Take them out of their places",
+    "moving": "Moving {n} of {count}…",
+    "some": "{moved} of {count} moved to {place}.",
+    "offSome": "{moved} of {count} taken out of their places.",
+    "noRoom": "No room here for {count, plural, one {# bottle} other {# bottles}}.",
+    "open": "We couldn't hear back from {app}, so one more may have moved already. Moving a bottle twice is harmless.",
+    "goOn": "{count, plural, one {# bottle is} other {# bottles are}} still to move: tap a free spot to go on."
   }
 }

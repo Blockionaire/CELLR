@@ -149,9 +149,12 @@ const ONLY_LOOKS: Record<string, readonly string[]> = {
   "cellar/parts.tsx": ['tCellar("noStars")'],
   "cellar/ratings-section.tsx": ['t("howWeScore")', 't("citationLink")'],
   "cellar/sources-section.tsx": ['t("creditMore")'],
+  "cellar/many-bottles.tsx": ['t("done")', 't("done")'],
   "cellar/take-out-sheet.tsx": ['tBulk("done")', 'tCommon("back")'],
-  "cellar/wine-basics.tsx": ['t("offline.retry")'],
-  "cellar/wine-screen.tsx": ['tCellar("share", { wine: name })'],
+  // where it lies is in the saved copy too
+  "cellar/where-screen.tsx": ['t("mobile.places.floor.open")'],
+  "cellar/wine-basics.tsx": ['t("vintage.whereShow")', 't("offline.retry")'],
+  "cellar/wine-screen.tsx": ["many.selectAll.label", 'tCellar("share", { wine: name })'],
   "cellar/worth-section.tsx": [
     'tCellar("ai.aboutValue")',
     'worth === null ? tInsights("valueSet") : t("manage")',
@@ -191,6 +194,7 @@ const ONLY_LOOKS: Record<string, readonly string[]> = {
   ],
   "photo/photo-steps.tsx": ["words.discard", 'tCommon("cancel")'],
   "places/edit-screen.tsx": ['t("mobile.places.backToPlaces")', "wineLine(bottle)"],
+  "places/move-many-screen.tsx": ['t("common.back")'],
   "places/move-screen.tsx": ['t("mobile.places.backToPlaces")'],
   // taking back a change to the form, and keeping a place already made as it is: on the phone only
   "places/new-place-form.tsx": ['t("builder.undo")', 't("builder.keepBasic")'],
@@ -245,6 +249,7 @@ describe("what is not a plain button", () => {
     expect(of("cellar/count-row.tsx")).toContain("const off = disabled || reason !== null;");
     expect(of("places/list-screen.tsx").match(/disabled=\{reason !== null\}/g)).toHaveLength(2);
     expect(of("places/move-screen.tsx")).toContain("disabled={write.busy || offline}");
+    expect(of("places/move-many-screen.tsx")).toContain("disabled={write.busy || offline}");
     expect(of("places/place-screen.tsx")).toContain("heldBack({ offline, saving: write.busy })");
     expect(of("places/place-screen.tsx")).toMatch(/if \(offline\) \{[^}]*kind: "offline"/);
     // an empty spot of a rack is not even a button: nothing to add or move is offered
