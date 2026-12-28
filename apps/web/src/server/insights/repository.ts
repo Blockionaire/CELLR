@@ -119,7 +119,7 @@ export function createInsightsRepository(db: Db, writes?: ProfileWrites): Insigh
       .sort((x, y) => x.valuedAt.localeCompare(y.valuedAt));
   }
 
-  /** Every last look-up without a price; none while its database step (0090) is not taken. */
+  /** Every last look-up without a price; null while its database step (0090) is not taken. */
   async function misses(householdId: string) {
     const { data, error } = await allRows((a, b) =>
       db
@@ -129,7 +129,7 @@ export function createInsightsRepository(db: Db, writes?: ProfileWrites): Insigh
         .order("vintage_id")
         .range(a, b),
     );
-    if (error && isMissingTable(error)) return [];
+    if (error && isMissingTable(error)) return null;
     if (error) throw mapDbError(error);
     return data.map((r) => ({
       vintageId: r.vintage_id,
@@ -324,7 +324,8 @@ export function createInsightsRepository(db: Db, writes?: ProfileWrites): Insigh
         lookedUp(householdId),
         misses(householdId),
       ]);
-      if (!rows || !history) return null;
+      // Without the household's rests (0090) another member would pay again for what was just looked up.
+      if (!rows || !history || !missed) return null;
       return {
         missed,
         valued: valuesOf(rows, history).map((v) => v.vintageId),

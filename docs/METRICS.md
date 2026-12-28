@@ -153,7 +153,8 @@ Unset, empty or invalid means no limit of that kind. Calendar day and month are 
 `AI_PRICES_HOUSEHOLD_MONTHLY_USD` (plain dollars, optional) bounds what price look-ups may cost per calendar month
 (UTC), for a household whoever of it asked, and for a person in whichever household they asked. Unset, empty, 0 or
 invalid: looking up the prices of many wines at once is not offered (`GET /cellar/prices` says `offered: false`), and a
-look-up on a wine's own page is bounded as before.
+look-up on a wine's own page is bounded as before. Not offered either while migration 0090 is not applied, which keeps for
+the household what was just looked up without a price.
 
 - Before a look-up, the month's recorded `wine_valuation` rows of `ai_usage` are added up (a row without a known cost
   counts with its hold) with the high estimate of one more look-up (`server/privileged/price-month.ts`).
@@ -161,6 +162,20 @@ look-up on a wine's own page is bounded as before.
 - It counts recorded look-ups, so requests at the same moment do not see each other. The clients ask one at a time;
   the hourly allowance per person and the platform budget above hold in every case.
 - The amount is never sent to a client: a screen only says that the month's look-ups are used up, and until when.
+
+**Planned, not built: one bound instead of two.** #361 (migration 0092) gives every person a daily, a monthly and a
+one-time starting amount for all AI calls. Once 0092 is live, that takes the place of this bound:
+
+- `AI_PRICES_HOUSEHOLD_MONTHLY_USD` and `server/privileged/price-month.ts` go. The button is offered where a daily or a
+  monthly amount per person is set.
+- Every look-up already takes its room in the platform budget first. 0092 checks the person's amounts in that same step,
+  under a lock, so requests at the same moment do see each other (R-INS-1 in the register is then solved).
+- The starting amount is for a whole cellar added at once: until it is used up, the day and the month do not count.
+- A round says which amount is used up: until tomorrow, or until the first of the month.
+- A round does not go ahead when the amounts cannot be read. A look-up on a wine's own page still does.
+- To decide then: whether the starting amount leaves room for the prices after the labels and the profiles; the hourly
+  allowance, which spreads a large cellar over several hours; people who used more than the starting amount before it
+  existed; and that the bound is then per person, no longer per household.
 
 **Limitations of the platform budget.**
 

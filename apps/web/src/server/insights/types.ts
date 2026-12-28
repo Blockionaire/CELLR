@@ -83,8 +83,8 @@ export interface InsightsRepository {
   /**
    * The vintages that need no look-up, for asking for many prices at once (null = not switched on): those with a value
    * (`listValues`), and those whose last look-up found only a price of an unsure bottle size (`sizeUnsure`), with when;
-   * and every last look-up without a price, with when and what was asked, or NO_ANSWER (server/ai/prompts/valuation.ts;
-   * none while 0090 is not taken, any other failure throws).
+   * and every last look-up without a price, with when and what was asked, or NO_ANSWER (server/ai/prompts/valuation.ts).
+   * Null too while 0090 is not taken: many are asked for only where the household's rests are kept.
    */
   listPriced(householdId: string): Promise<{
     valued: string[];

@@ -738,6 +738,7 @@ export function createInsightsService(deps: InsightsDeps) {
         const waits = rest === "open" && !many ? null : rest;
         return {
           last,
+          hint: missed?.otherVintages ?? null,
           end: nextValuationAt(standing(history), now()) ? ("value" as const) : waits,
         };
       };
@@ -807,8 +808,9 @@ export function createInsightsService(deps: InsightsDeps) {
               usage: result.usage,
             })
             .catch((error: unknown) => logError("price_lookup_not_recorded", error));
-        // It may have been paid for: a round leaves this wine alone for a day, whoever's it is.
-        if (many && !pages && !result.usage.notSent)
+        // It may have been paid for: a round leaves this wine alone for a day, whoever's it is. Not in place of what other
+        // vintages cost, which its page still shows: then only the device that asked leaves it alone.
+        if (many && !pages && !result.usage.notSent && !found.hint)
           await deps.repo
             .savePriceMiss(id, vintageId, { question: NO_ANSWER, otherVintages: null })
             .catch((error: unknown) => logError("price_miss_unsaved", error));

@@ -36,7 +36,10 @@ function database(
         rows = rows.filter((r) => r[column] !== value);
         return query;
       },
-      range: async (from: number, to: number) => ({ data: rows.slice(from, to + 1), error: null }),
+      range: async (from: number, to: number) =>
+        errors[table]
+          ? { data: null, error: errors[table] }
+          : { data: rows.slice(from, to + 1), error: null },
       limit: async (count: number) => ({ data: rows.slice(0, count), error: null }),
       maybeSingle: async () =>
         errors[table]
@@ -308,6 +311,27 @@ describe("a lookup that found no price (0090)", () => {
     } as unknown as InsightsDeps);
     return { service, generateObject, claim };
   };
+
+  it("without its table many wines are not asked for at once: nobody would know what was just looked up", async () => {
+    const none = { missed: [], valued: [], unsure: [] };
+    expect(await createInsightsRepository(database({})).listPriced("h1")).toEqual(none);
+    const repo = createInsightsRepository(
+      database({}, { valuation_misses: { code: "PGRST205", message: "" } }),
+    );
+    expect(await repo.listPriced("h1")).toBeNull();
+    const generateObject = vi.fn();
+    const service = createInsightsService({
+      repo,
+      household: async () => ({ id: "h1", currency: "EUR" }),
+      llm: { generateObject },
+      priceMonth: async () => ({ kind: "room" }),
+      stock: async () => [{ vintageId: "v1", type: "red", year: 2015 }],
+      now: () => new Date(NOW),
+    } as unknown as InsightsDeps);
+    expect(await service.priceGaps()).toMatchObject({ offered: false, wines: [] });
+    expect(await service.priceStep("v1")).toEqual({ result: "stop", why: "off", until: null });
+    expect(generateObject).not.toHaveBeenCalled();
+  });
 
   it("without its table everything is as before it: no miss, and a lookup may start", async () => {
     const s = reading("PGRST205");

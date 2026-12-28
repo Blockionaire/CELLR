@@ -1149,7 +1149,9 @@ day, without a wine, a person or a household), and two functions for the service
 `count_price_lookup`). No existing table, function or right changes.
 
 **The order with the app is free.** Without 0090 the new server works as before it: a lookup that finds no price is told, not kept, and
-may be tried again at once; nothing is counted. The server that is live today ignores what 0090 adds. 0090 itself needs
+may be tried again at once; nothing is counted. **One thing needs 0090 first:** the button that looks up the prices of many
+wines (#410). Without it nobody knows what the household just looked up and would pay for it again, so the server does not
+offer the button, also when `AI_PRICES_HOUSEHOLD_MONTHLY_USD` is set. The server that is live today ignores what 0090 adds. 0090 itself needs
 0087 (it uses that step's check of the person and the vintage). **A database that fails is something else than a missing
 step:** then no lookup is started. The claim of 0087, the person's hourly allowance and the platform's budget hold in
 every case.

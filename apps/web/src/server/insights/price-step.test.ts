@@ -6,6 +6,7 @@ import {
   type VintageDetail,
 } from "@cellr/domain";
 import { describe, expect, it, vi } from "vitest";
+import { valuationQuestion } from "@/server/ai/prompts/valuation";
 import type { AiResult, LlmProvider } from "@/server/ai";
 import type { PriceMonth } from "@/server/privileged/price-month";
 import { LIMITS } from "@/server/ratelimit/service";
@@ -172,6 +173,40 @@ describe("which wines have no price", () => {
       lookedUpAt: new Date(NOW.getTime() - DAY).toISOString(),
     });
     expect((await h.service.priceGaps()).wines).toHaveLength(1);
+  });
+
+  it("no answer does not take the place of what other vintages cost, which the wine's page still shows", async () => {
+    const h = household({ answer: failed("timeout") });
+    const otherVintages = {
+      cents: 1800,
+      currency: "EUR",
+      fromYear: 2018,
+      toYear: 2019,
+      sources: [{ name: "Shop", url: page }],
+    };
+    // Found by a real look-up of this wine, longer ago than the two weeks.
+    const question = valuationQuestion({
+      producer: "P",
+      wine: "W",
+      year: 2015,
+      region: null,
+      country: "FR",
+      currency: "EUR",
+    });
+    const lookedUpAt = new Date(NOW.getTime() - 20 * DAY).toISOString();
+    h.misses.set("v1", { question, lookedUpAt, otherVintages });
+    expect(await h.service.priceStep("v1")).toEqual({ result: "failed" });
+    expect(h.repo.savePriceMiss).not.toHaveBeenCalled();
+    expect((await h.service.get("v1")).priceMiss).toEqual({ lookedUpAt, otherVintages });
+    // Without such a hint, or once the wine was corrected and it is not shown any more, the day's rest goes first.
+    for (const old of [
+      { question, otherVintages: null },
+      { question: "another", otherVintages },
+    ]) {
+      h.misses.set("v1", { ...old, lookedUpAt });
+      expect(await h.service.priceStep("v1")).toEqual({ result: "failed" });
+      expect((await h.service.priceGaps()).resting).toEqual([{ vintageId: "v1", after: "open" }]);
+    }
   });
 
   it("one that was refused before anything was sent does not rest", async () => {
