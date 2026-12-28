@@ -38,6 +38,11 @@ import type { ImageService } from "@/server/images/service";
 import { grapesTrusted } from "@/server/taste/service";
 import type { WineTraitsRow } from "./repository";
 
+/** One scan let through the hourly scan budget, not counted yet: `count()` counts it once it read a label. */
+export interface ScanTicket {
+  count: () => Promise<void>;
+}
+
 export interface PurchaseCheckDeps {
   /** Checks and cleans the photo (size, type, metadata). Only `prepare`: a Koopcheck photo is never kept. */
   images: Pick<ImageService, "prepare">;
@@ -67,8 +72,8 @@ export interface PurchaseCheckDeps {
   locale?: () => Promise<string>;
   /** Null = no AI configured: the person types the wine. */
   llm: LlmProvider | null;
-  /** Spends from the scan budget (a label read costs the same either way); throws RATE_LIMITED when gone. */
-  spendScan: () => Promise<void>;
+  /** The scan budget, as for a label scan (B9): throws RATE_LIMITED when spent; counted only once a label was read. */
+  scanRoom: () => Promise<ScanTicket>;
   recordUsage: (entry: {
     householdId: string | null;
     task: string;
@@ -168,8 +173,9 @@ export function createPurchaseCheckService(deps: PurchaseCheckDeps) {
       if (!deps.llm) return unread("ai-off");
       // No consent to send the shop photo to the AI: nothing is sent and no allowance spent; the manual path stays.
       if (deps.llm.mayUse && !(await deps.llm.mayUse("purchase_check"))) return unread("consent");
+      let ticket: ScanTicket;
       try {
-        await deps.spendScan();
+        ticket = await deps.scanRoom();
       } catch (error) {
         if (error instanceof DomainError && error.code === "RATE_LIMITED") return unread("limit");
         throw error;
@@ -206,6 +212,8 @@ export function createPurchaseCheckService(deps: PurchaseCheckDeps) {
       const read = facts ? purchaseWineFrom(facts) : null;
       if (!facts || !read) return unread("not-a-label");
       const { wine, catalog } = await withCatalog(householdId, read);
+      // A label was read: only now does it count against the person's hourly scans (B9).
+      await ticket.count();
       return { wine, source: "vision", reason: null, confidence: facts.confidence, catalog };
     },
 

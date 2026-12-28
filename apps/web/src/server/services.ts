@@ -22,6 +22,7 @@ import {
   type ProfileLanguage,
 } from "@cellr/domain";
 import { createAddLookup, createKnownAddKeys } from "@/server/cellar/add-lookup";
+import { createArrivalsRepository } from "@/server/cellar/arrivals";
 import { createFoundBy } from "@/server/cellar/found-by";
 import { createBottleAddOnce, createCellarRepository } from "@/server/cellar/repository";
 import { createCellarPages, createVintagePages } from "@/server/cellar/pages";
@@ -79,8 +80,10 @@ import { createStatsService } from "@/server/stats/service";
 import { createInsightPages } from "@/server/insights/pages";
 import { createInsightsRepository, windowOf } from "@/server/insights/repository";
 import { createInsightsService, toInsightView } from "@/server/insights/service";
+import { profileAfterAdd } from "@/server/insights/auto-profile";
 import { readPriceMonth } from "@/server/privileged/price-month";
 import {
+  getAutoProfile,
   getFeatures,
   getScanBeta,
   getRatingWeights,
@@ -238,7 +241,10 @@ export function servicesFor(ctx: RequestContext) {
     householdId: async () => (await household()).id,
   });
   // The scan budget follows the household's plan; with the default allowance it is LIMITS.scans, and no plan is read.
-  const spendScan = async () => limiter.enforce(scanLimitOf(await scanSessions.allowance()));
+  // A scan is let through while the budget has room and counted only once it read a label (B9): a failed one never
+  // counts. The upload limit (every scan is an upload), the person's AI money share and the platform budget, which
+  // all still count every paid call, keep failing on purpose from being free without end.
+  const scanRoom = async () => limiter.ticket(scanLimitOf(await scanSessions.allowance()));
   const features = getFeatures();
   // The scanner's two switches for this person: the deployment's, plus the scanner beta's when they are on its list
   // (C5-OWNER-CHECKLIST.md §7). Everyone else keeps exactly CELLR_FEATURES'.
@@ -305,9 +311,29 @@ export function servicesFor(ctx: RequestContext) {
     recordUsage: ({ householdId, task, status, usage }) =>
       recordAiUsage({ userId: ctx.userId, householdId, task, status, usage }),
   });
+  const arrivals = createArrivalsRepository(ctx.db);
   return {
     avatars,
     library,
+    /**
+     * The automatic wine profile after an add (A5, docs/AUTO-PROFILE.md): only with CELLR_AUTO_PROFILE on, only for
+     * a wine that came in for the first time, through the same consent, claim, limit and budget as a tap. Called
+     * after the add answered; never throws.
+     */
+    profileAfterAdd: (added: Parameters<typeof profileAfterAdd>[1]) =>
+      profileAfterAdd(
+        {
+          enabled: getAutoProfile(),
+          householdId: async () => (await household()).id,
+          bottlesOf: arrivals.bottlesOf,
+          firstsSince: arrivals.firstsSince,
+          reuse: async (vintageId) => (await insights.reuse(vintageId)).insight !== null,
+          generate: async (vintageId) => {
+            await insights.generate(vintageId, { automatic: true });
+          },
+        },
+        added,
+      ),
     /** Home's one bottle-photo invitation, in the household Home shows; none when anything is missing. */
     bottlePhotoInvite: async () => {
       try {
@@ -386,7 +412,7 @@ export function servicesFor(ctx: RequestContext) {
         : {}),
       householdId: async () => (await household()).id,
       llm,
-      spendScan,
+      scanRoom,
       recordUsage: ({ householdId, task, status, usage }) =>
         recordAiUsage({ userId: ctx.userId, householdId, task, status, usage }),
     }),
@@ -525,7 +551,7 @@ export function servicesFor(ctx: RequestContext) {
           }
         : {}),
       llm,
-      spendScan,
+      scanRoom,
       recordUsage: ({ householdId, task, status, usage }) =>
         recordAiUsage({ userId: ctx.userId, householdId, task, status, usage }),
     }),

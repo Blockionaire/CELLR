@@ -89,7 +89,10 @@ function setup(
   const state = {
     requests: [] as GenerateObjectRequest<unknown>[],
     usage: [] as Array<{ task: string; status: string; householdId: string | null }>,
+    /** Let through the hourly scan budget (B9: looked at, not counted yet). */
     spent: 0,
+    /** Counted against the person's hourly scans: only a read label. */
+    counted: 0,
     lookups: [] as string[][],
     traitReads: [] as string[][],
     prepared: 0,
@@ -158,9 +161,14 @@ function setup(
       return { tastings: options.tastings ?? [], preferences: NO_PREFERENCES };
     },
     llm: options.noAi ? null : llm,
-    spendScan: async () => {
+    scanRoom: async () => {
       state.spent += 1;
       if (options.limited) throw new DomainError("RATE_LIMITED");
+      return {
+        count: async () => {
+          state.counted += 1;
+        },
+      };
     },
     recordUsage: async ({ task, status, householdId }) => {
       state.usage.push({ task, status, householdId });
@@ -273,6 +281,32 @@ describe("Koopcheck: recognising the bottle in the shop", () => {
     ).toMatchObject({ reason: "not-a-label", wine: null });
   });
 
+  it("only a read label counts against the person's hourly scans; a failed one never does (B9)", async () => {
+    const read = setup();
+    await read.service.recognize({ photo });
+    expect(read.state.counted).toBe(1);
+    for (const answer of [
+      "unavailable",
+      "timeout",
+      "budget",
+      raw({ is_wine_label: false }),
+    ] as const) {
+      const { service, state } = setup({ answer });
+      expect((await service.recognize({ photo })).wine).toBeNull();
+      expect(state.spent).toBe(1);
+      expect(state.counted).toBe(0);
+    }
+    // What a failed call really charged is still recorded, for the total budget.
+    const down = setup({ answer: "timeout" });
+    await down.service.recognize({ photo });
+    expect(down.state.usage).toEqual([
+      { task: "purchase_check", status: "timeout", householdId: "h1" },
+    ]);
+    const limited = setup({ limited: true });
+    await limited.service.recognize({ photo });
+    expect(limited.state.counted).toBe(0);
+  });
+
   it("without consent for wine recognition: nothing is sent, spent or recorded; the manual path stays", async () => {
     for (const consent of ["no", "during"] as const) {
       const { service, state } = setup({ consent });
@@ -280,7 +314,8 @@ describe("Koopcheck: recognising the bottle in the shop", () => {
       expect(state.consentChecks).toEqual(["purchase_check"]);
       expect(state.requests).toHaveLength(0);
       expect(state.usage).toHaveLength(0);
-      expect(state.spent).toBe(consent === "no" ? 0 : 1); // "during": refused after the allowance was taken
+      expect(state.spent).toBe(consent === "no" ? 0 : 1); // "during": refused after it was let through
+      expect(state.counted).toBe(0); // and never counted (B9)
     }
   });
 

@@ -385,11 +385,14 @@ export function createInsightsService(deps: InsightsDeps) {
     key: AiSpendKey,
     arrived: () => Promise<boolean>,
     pay: (leftMs: () => number) => Promise<void>,
+    { wait = true }: { wait?: boolean } = {},
   ): Promise<void> {
     // From before the claim was asked, so the time it is counted to have left is never more than it really has.
     const asked = now().getTime();
     const claim = await deps.spendClaims.claim(key).catch(claimRefused);
     if (claim.token === null) {
+      // Not waiting (an automatic profile): the request that holds the claim is already making it.
+      if (!wait) throw beingAsked();
       const waiter = waitingRoom.enter(key);
       if (!waiter) throw beingAsked();
       try {
@@ -511,8 +514,16 @@ export function createInsightsService(deps: InsightsDeps) {
      * Asks the AI for a profile of the wine, checks it in code, and keeps it. There is no plain fallback for
      * this (it is the AI's knowledge or nothing), so a failure is an error the screen words kindly; nothing
      * is stored and nothing is lost.
+     *
+     * `automatic`: nobody asked, the wine was just added (A5, ./auto-profile.ts). Then only a wine without any
+     * profile is looked at (an older one is never written again by itself), and it never waits for a request that
+     * is already making this profile, for this household or as the shared one: it stops, and that one makes it.
+     * Everything else is the same: the person's consent, the claim, the per-person limit, the budget hold.
      */
-    async generate(vintageId: string): Promise<VintageInsightView> {
+    async generate(
+      vintageId: string,
+      { automatic = false }: { automatic?: boolean } = {},
+    ): Promise<VintageInsightView> {
       const { id, currency } = await deps.household();
       const detail = await deps.vintage(vintageId);
       // A profile is written once. Asking again only fills in what an older kind of profile lacked, or, once,
@@ -521,7 +532,8 @@ export function createInsightsService(deps: InsightsDeps) {
       const row = (await deps.repo.getInsight(id, vintageId))?.row ?? null;
       const stored = row?.output ?? null;
       const upgrade = stored ? profileUpgrade(stored, row!.generatedAt, now()) : "new";
-      if (upgrade === "none") return view(id, currency, vintageId, detail);
+      if (upgrade === "none" || (automatic && upgrade !== "new"))
+        return view(id, currency, vintageId, detail);
 
       // The shared cache, before any budget is spent or model asked: a profile another household already had
       // researched for this very vintage (a canonical wine, so the identity is the same for everyone), in this
@@ -589,7 +601,7 @@ export function createInsightsService(deps: InsightsDeps) {
           const claim = () => deps.claimShared!(vintageId, language).catch(claimRefused);
           let answer = await claim();
           for (let waited = 0; !answer.mine; waited += CLAIM_WAIT.everyMs) {
-            if (waited >= CLAIM_WAIT.forMs) throw beingAsked();
+            if (automatic || waited >= CLAIM_WAIT.forMs) throw beingAsked();
             await sleep(CLAIM_WAIT.everyMs);
             if ((await takeShared()).taken) return;
             answer = await claim();
@@ -604,6 +616,7 @@ export function createInsightsService(deps: InsightsDeps) {
               await deps.releaseShared(vintageId, language, token).catch(() => {});
           }
         },
+        { wait: !automatic },
       );
       // read again: the profile may have filled in the wine's region or country, which a value lookup asks with
       return view(id, currency, vintageId, await deps.vintage(vintageId));

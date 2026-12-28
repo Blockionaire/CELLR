@@ -35,6 +35,11 @@ import type { ImageService, UploadInput } from "@/server/images/service";
 import type { CacheResult, TextMeasure } from "@/server/images/types";
 import type { ScanRepository } from "./repository";
 
+/** One scan let through the hourly scan budget, not counted yet: `count()` counts it once it read a label. */
+export interface ScanTicket {
+  count: () => Promise<void>;
+}
+
 export interface ScanDeps {
   images: Pick<ImageService, "prepare" | "save">;
   /** What this household confirmed an identical photo to be (the recognition cache). */
@@ -87,8 +92,12 @@ export interface ScanDeps {
   householdId: () => Promise<string>;
   /** Null = no AI configured: the photo is kept and the person fills the wine in by hand. */
   llm: LlmProvider | null;
-  /** Spends from the scan budget; throws RATE_LIMITED when it is gone. */
-  spendScan: () => Promise<void>;
+  /**
+   * The scan budget (B9): throws RATE_LIMITED when it is already spent, and counts nothing yet. The ticket's
+   * `count()` counts the scan once a label was really read; a failed one (refused, timed out, nothing on the photo,
+   * our own error) is never counted. What the AI charged is recorded either way (`recordUsage`).
+   */
+  scanRoom: () => Promise<ScanTicket>;
   recordUsage: (entry: {
     householdId: string | null;
     task: string;
@@ -385,8 +394,9 @@ export function createScanService(deps: ScanDeps) {
         input.onPath?.("refused");
         return unread("consent");
       }
+      let ticket: ScanTicket;
       try {
-        await deps.spendScan();
+        ticket = await deps.scanRoom();
       } catch (error) {
         if (error instanceof DomainError && error.code === "RATE_LIMITED") {
           // Nothing read and nothing charged: in a batch this reading is given back (it is not one of the photo's 3).
@@ -455,6 +465,8 @@ export function createScanService(deps: ScanDeps) {
         corners && image.width && image.height && isUsableQuad(corners, image.width, image.height)
           ? corners
           : null;
+      // A label was read and matched: only now does the scan count against the person's hourly scans (B9).
+      await ticket.count();
       return {
         image,
         outcome,

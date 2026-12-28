@@ -40,6 +40,58 @@ describe("rate limiter", () => {
   });
 });
 
+describe("a ticket: counted only when the call worked (B9)", () => {
+  it("looks without counting, and counts once when the call worked", async () => {
+    const { r, calls, asked } = repo(true, async () => 0);
+    const ticket = await createRateLimiter(r).ticket(LIMITS.scans);
+    expect(asked).toEqual([["scans", 200, 3600]]);
+    expect(calls).toEqual([]); // nothing counted yet
+    await ticket.count();
+    await ticket.count(); // once, however often it is told
+    expect(calls).toEqual([["scans", 200, 3600]]);
+  });
+  it("a call that failed is never told to count, so it is never counted", async () => {
+    const { r, calls } = repo(true, async () => 0);
+    await createRateLimiter(r).ticket(LIMITS.scans);
+    expect(calls).toEqual([]);
+  });
+  it("refuses, as enforce does, when the budget is already spent", async () => {
+    const { r, calls } = repo(true, async () => 420);
+    await expect(createRateLimiter(r).ticket(LIMITS.scans)).rejects.toMatchObject({
+      code: "RATE_LIMITED",
+      retryable: true,
+      limit: { name: "scans", max: 200, windowSeconds: 3600, retryAfterSeconds: 420 },
+    });
+    expect(calls).toEqual([]);
+  });
+  it("when the store cannot tell, the call is counted up front as before: never more open", async () => {
+    for (const retry of [async () => null, async () => Promise.reject(new Error("down"))]) {
+      const open = repo(true, retry);
+      const ticket = await createRateLimiter(open.r).ticket(LIMITS.scans);
+      expect(open.calls).toEqual([["scans", 200, 3600]]);
+      await ticket.count();
+      expect(open.calls).toHaveLength(1); // not twice
+      const spent = repo(false, retry);
+      await expect(createRateLimiter(spent.r).ticket(LIMITS.scans)).rejects.toMatchObject({
+        code: "RATE_LIMITED",
+      });
+    }
+  });
+  it("counting never fails the call that already worked", async () => {
+    const full = repo(false, async () => 0); // filled up by calls at the same moment
+    await expect(
+      (await createRateLimiter(full.r).ticket(LIMITS.scans)).count(),
+    ).resolves.toBeUndefined();
+    const broken: RateLimitRepository = {
+      consume: async () => Promise.reject(new Error("down")),
+      retryAfter: async () => 0,
+    };
+    await expect(
+      (await createRateLimiter(broken).ticket(LIMITS.scans)).count(),
+    ).resolves.toBeUndefined();
+  });
+});
+
 describe("the limits a person digitising a cellar meets", () => {
   it("are 200 label readings, 500 uploads and 40 profiles an hour", () => {
     expect(LIMITS.scans).toEqual({ bucket: "scans", limit: 200, windowSeconds: 3600 });

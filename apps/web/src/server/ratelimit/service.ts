@@ -81,23 +81,53 @@ export function createRateLimiter(repo: RateLimitRepository) {
       return null;
     }
   };
+  const limited = ({ bucket, limit, windowSeconds }: RateLimit, retryAfterSeconds: number | null) =>
+    new DomainError("RATE_LIMITED", undefined, {
+      retryable: true,
+      limit: { name: bucket, max: limit, windowSeconds, retryAfterSeconds },
+    });
+  const enforce = async (rate: RateLimit): Promise<void> => {
+    if (!(await repo.consume(rate.bucket, rate.limit, rate.windowSeconds))) {
+      throw limited(rate, await retryAfter(rate.bucket, rate.limit, rate.windowSeconds));
+    }
+  };
   return {
     /**
      * Counts this call, or throws RATE_LIMITED (retryable) when the budget is spent. The error says which limit it
      * was and, where the server can tell, in how many seconds the person can go on.
      */
-    async enforce({ bucket, limit, windowSeconds }: RateLimit): Promise<void> {
-      if (!(await repo.consume(bucket, limit, windowSeconds))) {
-        throw new DomainError("RATE_LIMITED", undefined, {
-          retryable: true,
-          limit: {
-            name: bucket,
-            max: limit,
-            windowSeconds,
-            retryAfterSeconds: await retryAfter(bucket, limit, windowSeconds),
-          },
-        });
+    enforce,
+
+    /**
+     * For a call that should only count when it worked (a label scan, B9): throws RATE_LIMITED, exactly as
+     * `enforce` would, when the budget is already spent, but counts nothing yet. The ticket's `count()` counts the
+     * call once it worked; a call that failed is simply never counted. `count()` never throws: the work is done.
+     *
+     * The look is read-only, so calls made at the same moment may all see the last free place, and the budget can
+     * end one burst past its number; each of them was a call that worked, and the next one is refused. When the
+     * store cannot tell (no service role, the database step 0080 not taken), the call is counted up front as
+     * `enforce` does and `count()` does nothing: never more open than before.
+     */
+    async ticket(rate: RateLimit): Promise<{ count: () => Promise<void> }> {
+      const wait = await retryAfter(rate.bucket, rate.limit, rate.windowSeconds);
+      if (wait === null) {
+        await enforce(rate);
+        return { count: async () => {} };
       }
+      if (wait > 0) throw limited(rate, wait);
+      let counted = false;
+      return {
+        count: async () => {
+          if (counted) return;
+          counted = true;
+          try {
+            if (!(await repo.consume(rate.bucket, rate.limit, rate.windowSeconds)))
+              logWarn("rate_limit_counted_over", { bucket: rate.bucket });
+          } catch (error) {
+            logWarn("rate_limit_not_counted", { bucket: rate.bucket, reason: String(error) });
+          }
+        },
+      };
     },
   };
 }
