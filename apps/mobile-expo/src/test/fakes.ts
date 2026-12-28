@@ -10,6 +10,7 @@ import { createImportMarks } from "../features/import/marks";
 import { createBatchStore } from "../scan/batch";
 import { createScanStore } from "../scan/store";
 import type { WipeParts } from "../wipe";
+import { fakeCopyFile } from "./fake-copy";
 
 /** Test doubles. The token values are plain words on purpose: nothing here should look like a real credential. */
 
@@ -118,7 +119,7 @@ export function fakeFiles(initial: string[] = []) {
       return [...files].filter((uri) => /\.(jpe?g|png|heic|heif)$/i.test(uri));
     },
   };
-  return { files, failing, fs };
+  return { files, failing, fs, copy: fakeCopyFile() };
 }
 
 /** Everything wipe.ts clears besides the query cache, with stand-ins for the device's files and image caches. */
@@ -126,6 +127,7 @@ export function fakeWipeParts(queryClient: QueryClient) {
   const disk = fakeFiles();
   const photoFiles = createPhotoFileRegistry(disk.fs);
   const imageCache = { cleared: 0, clear: async () => void (imageCache.cleared += 1) };
+  const savedCopy = { forgotten: 0, forget: async () => void (savedCopy.forgotten += 1) };
   const unsureWithdrawals = createUnsureWithdrawals();
   const parts: WipeParts = {
     queryClient,
@@ -139,6 +141,7 @@ export function fakeWipeParts(queryClient: QueryClient) {
     importMarks: createImportMarks({ storage: fakeStorage(), key: "imports" }),
     entrances: new Entrances(),
     lastTaken: new Map(),
+    savedCopy,
   };
-  return { parts, disk, photoFiles, imageCache, unsureWithdrawals };
+  return { parts, disk, photoFiles, imageCache, unsureWithdrawals, savedCopy };
 }
