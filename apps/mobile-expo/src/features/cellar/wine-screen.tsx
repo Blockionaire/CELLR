@@ -66,8 +66,9 @@ import { useOpenOnce } from "../../ui/open-once";
 import { createOpenOnce } from "../../ui/open-once-model";
 import { useScreenReader } from "../../ui/screen-reader";
 import { LoadFailed, Notice, StaleNote } from "../../ui/states";
-import { useReadOnly } from "../../ui/use-connection";
-import { useNotSaved, useWineBasics, WineBasics } from "./wine-basics";
+import { usePhoneOffline, useReadOnly } from "../../ui/use-connection";
+import { emptyPage } from "./basics";
+import { useLate, useWineBasics, WineBasics } from "./wine-basics";
 import { DrinkChart } from "./drink-chart";
 import { BottlePortrait } from "./portrait";
 import { TiltStage } from "./tilt-stage";
@@ -200,10 +201,18 @@ function Wine({
     }
   };
 
+  // one that is not on this phone still says what the saved list and places know of the wine
+  const known = useWineBasics(context, vintageId);
   // without a connection a page is there at once or not at all: it says so, and never goes on loading
   const readOnly = useReadOnly();
-  const notSaved = useNotSaved(readOnly && !wine.data);
-  const failure = wine.error ?? (notSaved ? NOT_REACHED : null);
+  const { shows, missing } = emptyPage({
+    failed: wine.error !== null,
+    phoneOffline: usePhoneOffline(),
+    readOnly,
+    late: useLate(readOnly && !wine.data),
+    known: known !== null,
+  });
+  const failure = wine.error ?? NOT_REACHED;
   // where the stage's bottle will stand (as the loaded page lays it out below); a failed page gives it up
   const landing = (
     <View
@@ -213,12 +222,10 @@ function Wine({
         { top: insets.top + spacing.gutter - space.lg + STAGE_HEIGHT - STAGE_BOTTLE.height },
       ]}
     >
-      <FlightTo as="place" failed={failure !== null} id={vintageId} style={STAGE_BOTTLE} />
+      <FlightTo as="place" failed={shows !== "loading"} id={vintageId} style={STAGE_BOTTLE} />
     </View>
   );
-  // one that is not on this phone still says what the saved list and places know of the wine
-  const known = useWineBasics(context, vintageId);
-  if (!wine.data && failure && readOnly && known)
+  if (!wine.data && known && shows === "basics")
     return (
       <View style={[styles.screen, light]}>
         <ScrollView
@@ -232,6 +239,7 @@ function Wine({
             accessToken={accessToken}
             base={runtime.config.apiBaseUrl}
             known={known}
+            missing={missing}
             onRetry={() => void refresh()}
             retrying={pulling}
           />
@@ -244,7 +252,7 @@ function Wine({
   if (!wine.data) {
     return (
       <View style={[styles.screen, light]}>
-        {failure ? (
+        {shows === "failure" ? (
           <View style={[styles.centered, { paddingTop: insets.top + FLOATING_BAR }]}>
             <LoadFailed
               error={failure}

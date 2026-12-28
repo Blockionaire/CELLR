@@ -55,9 +55,11 @@ export function LoadFailed({
   const tShell = useTranslations("mobile.shell");
   const offline = notReached(useOffline(), error);
   const heading = offline ? t("title") : title;
-  // with a cellar that does not fit in a saved copy, why there is nothing to look at now
+  // with a cellar that does not fit in a saved copy, why there is nothing to look at now: not that it is not saved "yet"
   const tooLarge = useCopyTooLarge() ? tShell("copyTooLarge") : null;
-  const body = [offline ? (notSaved ?? t("body")) : message, tooLarge].filter(Boolean).join(" ");
+  const body = [offline ? (!tooLarge && notSaved) || t("body") : message, tooLarge]
+    .filter(Boolean)
+    .join(" ");
   useAnnounce(message === null ? null : `${heading} ${body}`);
   if (message === null) return null;
   return (

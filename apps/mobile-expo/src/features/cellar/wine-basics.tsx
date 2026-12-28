@@ -13,6 +13,7 @@ import { cellarKey, racksKey } from "../../api/keys";
 import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";
 import { Notice } from "../../ui/states";
+import { useCopyTooLarge } from "../../ui/use-connection";
 import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { space } from "../../ui/tokens";
@@ -46,10 +47,10 @@ export function useWineBasics(
 const READ_WITHIN_MS = 400;
 
 /**
- * Whether what is known must be shown now: nothing can be fetched (`readOnly`) and the page is still empty a moment later.
- * Never waits for the request to fail: over a connection that just went it can hang.
+ * Whether what is known must be shown now: nothing can be changed (`readOnly`) and the page is still empty a moment later.
+ * Never waits for the request to fail: over a connection that just went it can hang. What it then says: `emptyPage`.
  */
-export function useNotSaved(empty: boolean): boolean {
+export function useLate(empty: boolean): boolean {
   const [late, setLate] = useState(false);
   useEffect(() => {
     if (!empty) return;
@@ -66,12 +67,15 @@ export function WineBasics({
   known: { item, spots },
   base,
   accessToken,
+  missing,
   onRetry,
   retrying,
 }: {
   known: NonNullable<ReturnType<typeof useWineBasics>>;
   base: string;
   accessToken: PictureToken | null;
+  /** The page is not on this phone; false while it is still on its way: then it says nothing, and the button is busy. */
+  missing: boolean;
   onRetry: () => void;
   retrying: boolean;
 }) {
@@ -79,10 +83,17 @@ export function WineBasics({
   const locale = useLocale();
   const t = useText();
   const tCellar = useTranslations("cellar");
+  // of a cellar that does not fit in a saved copy no page is saved later either
+  const tooLarge = useCopyTooLarge();
   const from = placeLine(item.region, item.countryCode, locale);
   return (
     <View style={styles.page}>
-      <Notice message={t("mobile.shell.savedPartly")} tone="info" />
+      {missing ? (
+        <Notice
+          message={t(tooLarge ? "mobile.shell.copyTooLarge" : "mobile.shell.savedPartly")}
+          tone="info"
+        />
+      ) : null}
       <WinePicture
         accessToken={accessToken}
         base={base}
@@ -110,7 +121,12 @@ export function WineBasics({
           </Text>
         ))}
       </Card>
-      <Button busy={retrying} kind="secondary" label={t("offline.retry")} onPress={onRetry} />
+      <Button
+        busy={retrying || !missing}
+        kind="secondary"
+        label={t("offline.retry")}
+        onPress={onRetry}
+      />
     </View>
   );
 }

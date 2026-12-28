@@ -321,20 +321,33 @@ describe("a wine's page without a connection", () => {
   const wine = read("features", "cellar", "wine-screen.tsx");
   const basics = read("features", "cellar", "wine-basics.tsx");
   it("is there or says it is not saved, a moment later, whether or not its request ever fails", () => {
-    expect(wine).toContain("const notSaved = useNotSaved(readOnly && !wine.data);");
-    expect(wine).toContain("const failure = wine.error ?? (notSaved ? NOT_REACHED : null);");
-    expect(wine).toContain("if (!wine.data && failure && readOnly && known)");
+    // what it shows and says is `emptyPage` (features/cellar/basics.test.ts)
     expect(wine).toMatch(
-      /\{failure \? \([\s\S]*?notSaved=\{tShell\("notSaved"\)\}[\s\S]*?<Loading /,
+      /emptyPage\(\{\s+failed: wine\.error !== null,\s+phoneOffline: usePhoneOffline\(\),\s+readOnly,\s+late: useLate\(readOnly && !wine\.data\),\s+known: known !== null,/,
+    );
+    expect(wine).toContain('if (!wine.data && known && shows === "basics")');
+    expect(wine).toMatch(
+      /\{shows === "failure" \? \([\s\S]*?notSaved=\{tShell\("notSaved"\)\}[\s\S]*?<Loading /,
     );
     // nor does a picture on its way hang over it
-    expect(wine).toContain("failed={failure !== null}");
+    expect(wine).toContain('failed={shows !== "loading"}');
     expect(basics).toMatch(/READ_WITHIN_MS = (\d{1,3});/);
-    expect(basics).toMatch(
-      /<View style=\{styles\.page\}>\s+<Notice message=\{t\("mobile\.shell\.savedPartly"\)\}/,
-    );
-    expect(read("ui", "states.tsx")).toContain('offline ? (notSaved ?? t("body")) : message');
+    expect(basics).toMatch(/<View style=\{styles\.page\}>\s+\{missing \? \(\s+<Notice/);
     expect(read("runtime.ts")).toContain("offline: { now: () => connection.get().phoneOffline,");
+  });
+
+  it("is busy, and does not say it is not saved, while its request is still on its way", () => {
+    expect(wine).toContain("missing={missing}");
+    expect(basics).toContain("busy={retrying || !missing}");
+  });
+
+  it("does not say 'not saved yet' of a cellar that is too large to save", () => {
+    expect(read("ui", "states.tsx")).toMatch(
+      /offline \? \(!tooLarge && notSaved\) \|\| t\("body"\) : message/,
+    );
+    expect(basics).toContain(
+      't(tooLarge ? "mobile.shell.copyTooLarge" : "mobile.shell.savedPartly")',
+    );
   });
 });
 

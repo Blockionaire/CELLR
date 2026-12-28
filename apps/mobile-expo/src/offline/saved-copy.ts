@@ -362,6 +362,15 @@ export function createSavedCopies(deps: {
     else if (connection.get().copy === "looking") connection.setCopy("none");
   };
 
+  /** The connection went while the app was open, and no copy can come on screen: when the cellar is too large for one, why. */
+  const whyNone = async (mine: Visit) => {
+    const owner = await inOrder(() => vault.owner()).catch(() => null);
+    if (!owner?.tooLarge || owner.userId !== mine.userId || owner.householdId !== mine.household)
+      return;
+    const { phoneOffline, copy } = connection.get();
+    if (alive(mine) && phoneOffline && copy === "none") connection.copyTooLarge();
+  };
+
   const ask = (mine: Visit) => {
     if (!alive(mine)) return;
     void client
@@ -884,8 +893,10 @@ export function createSavedCopies(deps: {
     if (!visit) return;
     if (phoneOffline) {
       void open(visit);
+      if (visit.household !== undefined) void whyNone(visit);
       for (const { queryKey } of emptyPages(visit)) void fallBack(visit, queryKey);
     } else if (visit.household === undefined || connection.get().copy === "shown") ask(visit);
+    else if (connection.get().tooLarge) connection.setCopy("none");
   });
   session.subscribe(begin);
   begin();

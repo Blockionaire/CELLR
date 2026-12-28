@@ -64,7 +64,7 @@ places or `GET /me` is that old, the whole copy goes at once.
 
 At most 16 MB together; the pages fetched longest ago go first, and Profile then says how many wines are there. The list
 and the places alone may be at most 8 MB. When they are more, there is no copy, and the screen says so when CELLR cannot be reached: "Your cellar is too large for a saved copy on this iPhone, so
-it can only be seen with a connection." It is tried again when the cellar holds more or less (wines, bottles, notes), and
+it can only be seen with a connection." A wine's page then says that too, instead of "not saved on this iPhone yet". It is tried again when the cellar holds more or less (wines, bottles, notes), and
 once after every start of the app; not at every answer.
 
 A copy of which the list, the places or the answer of `GET /me` are older than 30 days is not shown and is thrown away, with the pictures. **That age rests on the phone's own clock.** A clock put back to
@@ -103,7 +103,8 @@ The server is asked first, always. The copy is opened only for the person whose 
 fail: over a connection that just went a request can hang, renewing a token keeps trying, and leaving the page stops both
 before they fail. An app that was opened with a connection and then lost it could so stay on a wine's loading picture
 (until register 1.90.0). Now a saved page is there at once; one that is not saved says
-so after 0.4 seconds; and while the iPhone says there is no connection any read ends after 5 seconds instead of 20, on every
+so after 0.4 seconds (with a connection and the saved copy on screen it says nothing of the kind while its request is on its
+way: it shows what the list knows, with the button busy, and "not saved" only once the request failed); and while the iPhone says there is no connection any read ends after 5 seconds instead of 20, on every
 screen. It is still sent, because iOS can be wrong.
 
 That needs no valid access token: an expired one can only be renewed with a connection, and until Supabase answers

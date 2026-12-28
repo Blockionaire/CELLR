@@ -825,6 +825,29 @@ describe("a cellar too large for a copy", () => {
     expect(app.connection.get()).toMatchObject({ tooLarge: false, phoneOffline: false });
     expect(on.cleared.pictures).toBe(1); // only at the very first sign-in
   });
+
+  it("is said too when the connection goes while the app is open, and no longer once it is back", async () => {
+    const on = phone();
+    tooLarge.now = true;
+    const app = launch(on);
+    app.signIn();
+    app.openCellar();
+    app.openPlaces();
+    await pass(SAVE_AFTER_MS + 10);
+    expect(app.connection.get()).toMatchObject({ copy: "none", tooLarge: false });
+    app.connection.setPhoneOffline(true);
+    await pass();
+    expect(app.connection.get()).toMatchObject({ copy: "none", tooLarge: true });
+    app.connection.setPhoneOffline(false);
+    await pass();
+    expect(app.connection.get()).toMatchObject({ copy: "none", tooLarge: false });
+    // one that does fit is never called too large
+    tooLarge.now = false;
+    const other = await visited(phone());
+    other.connection.setPhoneOffline(true);
+    await pass();
+    expect(other.connection.get().tooLarge).toBe(false);
+  });
 });
 
 describe("a cellar that is too large", () => {
