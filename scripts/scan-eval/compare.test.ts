@@ -106,6 +106,9 @@ describe("one field against the key", () => {
   it("knows a place under its other names", () => {
     expect(judge("region", entry("Burgundy", "Bourgogne"), "Bourgogne")).toBe("right");
     expect(judge("appellation", entry("Pommard"), "Appellation Pommard Contrôlée")).toBe("right");
+    expect(judge("appellation", entry("Toscana"), "I.G.T. Toscana")).toBe("right");
+    expect(judge("appellation", entry("Rioja"), "D.O.Ca. Rioja")).toBe("right");
+    expect(judge("appellation", entry("Douro"), "PDO Douro")).toBe("right");
     expect(judge("appellation", entry("Saint-Émilion"), "Saint-Émilion Grand Cru")).toBe("wrong");
     const both = entry("Saint-Émilion", "Saint-Émilion", { accept: ["Saint-Émilion Grand Cru"] });
     expect(judge("appellation", both, "Saint-Émilion Grand Cru")).toBe("right");
