@@ -851,7 +851,7 @@ My ratings; the taste profile leads to the ratings and back.
 - **Charts** are drawn with react-native-svg and plain views in the theme's colours. For VoiceOver each row or column
   is an element with its figures in words, and the value over time is one adjustable element: swipe up or down
   through the months. A finger that slides over it, or taps it, reads a month: its amount stands above the line and
-  rolls along, with a light tick for each month (`features/insights/value-scrub.ts`). Columns become rows at large
+  rolls along, with a light tick for each month (`features/insights/value-scrub.ts`). A month whose bottles had no known value says so, instead of an amount of nothing. Columns become rows at large
   text sizes. Nothing else animates.
 - **Left out**: "Not buying it? Save to wishlist" after a scan (the scanner's files were being changed elsewhere), a
   scan button in the wishlist's add flow, and ways in from the Cellar tab.
@@ -1488,7 +1488,8 @@ Not run yet.
    once after opening it: it waits until the bottle is in sight again.
 3. **The value over time** (Insights, with values known in at least two months): slide over the line. The month and
    the amount above it follow, the digits rolling, one light tick for each month, a line under the finger. Let go: the
-   month stays. Tap another place: that month. Start on the chart and go up or down: the page scrolls.
+   month stays. Tap another place: that month. A month in which no
+   bottle had a known value says "No value known", not "€ 0". Start on the chart and go up or down: the page scrolls.
 4. **Reduce Motion:** the bottle stands still and the amount changes at once. **VoiceOver:** the bottle does nothing;
    the chart is one element, swipe up or down for the next month.
 
