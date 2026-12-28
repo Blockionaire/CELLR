@@ -17,7 +17,8 @@ import type { Asker, BatchKeep, Gone, KeptBatch, NewPicture, OpenedItem } from "
  *   asked for, for free.
  * - ANOTHER HOUSEHOLD is active: the batch leaves the memory at once and stays on the device, unopened, until its person
  *   was told (`look`) and it is thrown away (`discard`), or its household is active again. Only the server says which
- *   household is active: a saved copy that names another one is no reason to say anything.
+ *   household is active: a saved copy that names another one is no reason to say anything. A switch made in this app says
+ *   it beforehand (`left`), and the batch goes with it (`abandon`).
  * - THE COUNT IS NEVER TOO LOW: it is written before a photo comes in, and after one is done.
  * - Never in the way: without room on the device the batch goes on in memory, and says so (`Batch.kept`). What could not
  *   be written is tried again with the next new photo or after a while (`RETRY_MS`), not at every change: each try opens
@@ -40,7 +41,21 @@ export type KeptAnswer =
   | { status: "gone"; why: Gone }
   /** Of another household than the active one. Null: a newer app made it. */
   | { status: "household"; photos: number | null; bottles: number | null }
-  | { status: "kept"; photos: number; bottles: number };
+  /** `startedAt`: when it was begun, which tells it from any other. */
+  | { status: "kept"; startedAt: number; photos: number; bottles: number };
+
+/** What is neither added nor left out of a batch. */
+export type Left = Pick<KeptHead, "photos" | "bottles">;
+
+/** What a person would lose by leaving a household, and exactly which batch that is. */
+export interface Unfinished extends Left {
+  userId: string;
+  householdId: string;
+  /** Of the batch in memory (`Batch.id`); null when it is not one of that household. */
+  inMemory: number | null;
+  /** When the one on the device was begun; null when there is none of that household, or it could not be kept. */
+  onDevice: number | null;
+}
 
 /** `unsure`: which household is active was said by a saved copy, without a connection. */
 export interface Someone extends Asker {
@@ -48,8 +63,16 @@ export interface Someone extends Asker {
 }
 
 export interface KeptBatches {
-  /** What is kept for who is signed in now. That a batch had to go is said once: the note of it goes with the answer. */
+  /** What is kept for who is signed in now. That a batch had to go is answered until they read it (`told`). */
   look(): Promise<KeptAnswer>;
+  /** They read that their batch is gone: it is not said again. */
+  told(): Promise<void>;
+  /** What is left to do in the kept batch of this household, whichever is active now. Null: there is none. */
+  left(householdId: string): Promise<(Left & { startedAt: number }) | null>;
+  /** Deletes the kept batch of this household begun at that moment, not opened. Any other stays. */
+  abandon(householdId: string, startedAt: number): Promise<void>;
+  /** When the batch in memory was begun on the device; null while it is not kept there. */
+  startedAt(id: number): number | null;
   /** Throws away what is of anyone else, or too old: at every start, and when the person or household changes. */
   tidy(): Promise<void>;
   /** The batch in memory is about to go, and stays on the device: another household is active. */
@@ -91,6 +114,8 @@ export function createKeptBatches(deps: {
   interface Mine {
     id: number;
     handle: KeptBatch | null;
+    /** When it was begun there. */
+    startedAt: number | null;
     /** Another one is kept there, this one has no household, or it was too old to stay: it is not kept (any more). */
     refused: boolean;
     /** Each photo as it was last written. */
@@ -187,7 +212,9 @@ export function createKeptBatches(deps: {
       else
         await attempt(async () => {
           const owner = { userId: batch.userId, householdId: batch.householdId! };
-          at.handle = await keep.begin(owner, now(), headOf(batch, now()));
+          const startedAt = now();
+          at.handle = await keep.begin(owner, startedAt, headOf(batch, startedAt));
+          at.startedAt = startedAt;
           at.refused = at.handle === null && current() !== null;
         });
       if (!at.handle) {
@@ -258,6 +285,7 @@ export function createKeptBatches(deps: {
     mine ??= {
       id: batch.id,
       handle: null,
+      startedAt: null,
       refused: false,
       on: new Map(),
       failed: new Set(),
@@ -301,7 +329,7 @@ export function createKeptBatches(deps: {
     const has = (...reads: BatchItem["read"][]) =>
       items.some((i) => !i.dropped && reads.includes(i.read));
     const { stop } = head;
-    const passed = stop?.reason === "unreached" || stop?.reason === "device";
+    const passed = stop && ["unreached", "unchecked", "device"].includes(stop.reason);
     if (stop && !passed && has("waiting", "paused", "consent")) return stop;
     if (has("consent")) return { reason: "consent" };
     return has("waiting", "paused") ? { reason: "resumed" } : null;
@@ -316,7 +344,7 @@ export function createKeptBatches(deps: {
     if (found.status === "household" && !who.unsure) return found;
     if (found.status !== "kept") return { status: "none" };
     const { photos, bottles } = found.head;
-    if (photos > 0) return { status: "kept", photos, bottles };
+    if (photos > 0) return { status: "kept", startedAt: found.startedAt, photos, bottles };
     // everything of it was added or left out: there is nothing to go on with
     if (!mine?.handle) await keep.clear();
     return { status: "none" };
@@ -357,6 +385,7 @@ export function createKeptBatches(deps: {
         mine = {
           id,
           handle: found.batch,
+          startedAt: found.startedAt,
           refused: false,
           // what was made of a photo here is written with its next change: on the device it still says more
           on: new Map(items.map((item) => [item.key, item])),
@@ -371,14 +400,35 @@ export function createKeptBatches(deps: {
     };
   };
 
+  const left: KeptBatches["left"] = async (householdId) => {
+    const who = deps.who();
+    if (!who || mine?.handle) return null;
+    const found = await keep.look({ userId: who.userId, household: { id: householdId } });
+    if (found.status !== "kept" || found.head.photos === 0) return null;
+    const { photos, bottles } = found.head;
+    return { startedAt: found.startedAt, photos, bottles };
+  };
+
   return {
-    async look() {
-      const found = await find();
+    look: find,
+    async told() {
       const userId = deps.who()?.userId;
-      // a note that would not go is said again the next time
-      if (found.status === "gone" && userId) await keep.told(userId).catch(() => undefined);
-      return found;
+      if (userId) await keep.told(userId);
     },
+    left,
+    async abandon(householdId, startedAt) {
+      // after what is being written, so that no other batch is begun between the look and the delete
+      let failed: unknown = null;
+      await inOrder(async () => {
+        try {
+          if ((await left(householdId))?.startedAt === startedAt) await keep.clear();
+        } catch (error) {
+          failed = error ?? new Error("The kept batch could not be deleted.");
+        }
+      });
+      if (failed) throw failed;
+    },
+    startedAt: (id) => (mine?.id === id && mine.handle ? mine.startedAt : null),
     tidy: async () => void (await find().catch(() => undefined)),
     leave: () => void (mine = null),
     async open(id) {
