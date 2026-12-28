@@ -14,6 +14,8 @@ import { normalizeText } from "./cellar";
  * Aryal), "Which Winegrape Varieties are Grown Where? A Global Empirical Picture", University of Adelaide Press, 2013,
  * © 2013 Kym Anderson, under the Creative Commons Attribution 3.0 Unported License
  * (http://creativecommons.org/licenses/by/3.0/). Changed: a selection, with accents, and the name on labels first.
+ *
+ * Red or white is the colour of the berry as that book gives it; its middle class, grey or pink berries, is white here.
  */
 export const RED_GRAPES = [
   "Abouriou",
@@ -139,6 +141,7 @@ export const RED_GRAPES = [
   "Listán Negro",
   "Malbec",
   "Malbo Gentile",
+  "Malvasia Preta",
   "Mandilaria",
   "Manseng Noir",
   "Manto Negro",
@@ -186,7 +189,7 @@ export const RED_GRAPES = [
   "Papazkarası",
   "Parraleta",
   "Pascale",
-  "Pelaverga",
+  "Pelaverga Piccolo",
   "Perricone",
   "Persan",
   "Petit Rouge",
@@ -209,6 +212,7 @@ export const RED_GRAPES = [
   "Ramisco",
   "Rebo",
   "Refosco",
+  "Refosco dal Peduncolo Rosso",
   "Refošk",
   "Regent",
   "Romeiko",
@@ -282,7 +286,7 @@ export const WHITE_GRAPES = [
   "Arneis",
   "Assyrtiko",
   "Athiri",
-  "Auxerrois",
+  "Auxerrois Blanc",
   "Avesso",
   "Azal",
   "Bacchus",
@@ -449,7 +453,7 @@ export const WHITE_GRAPES = [
   "Picolit",
   "Picpoul",
   "Pignoletto",
-  "Pinela",
+  "Pinella",
   "Pinot Bianco",
   "Pinot Blanc",
   "Pinot Grigio",
@@ -547,18 +551,16 @@ export const GRAPE_ALIASES: Partial<Record<GrapeName, readonly string[]>> = {
   "Coda di Volpe": ["Coda di Volpe Bianca"],
   "Códega do Larinho": ["Codega de Larinho"],
   Dimyat: ["Smederevka", "Zoumiatiko"],
-  Durif: ["Petite Sirah", "Petite Syrah"],
+  Durif: ["Petite Sirah"],
   Faberrebe: ["Faber"],
   Frühburgunder: ["Pinot Noir Précoce"],
   "Garnacha Peluda": ["Lledoner Pelut"],
   "Grasă de Cotnari": ["Kövérszőlő"],
   Grenache: ["Cannonau"],
   "Grenache Gris": ["Garnacha Roja"],
-  "Humagne Blanche": ["Humagne"],
   Isabella: ["Isabel"],
   Jacquez: ["Lenoir", "Black Spanish"],
   Lacrima: ["Lacrima di Morro d'Alba"],
-  Malvar: ["Lairen"],
   "Malvasia Puntinata": ["Malvasia del Lazio"],
   Maraština: ["Malvasia Bianca Lunga"],
   Mauzac: ["Mauzac Blanc"],
@@ -566,12 +568,10 @@ export const GRAPE_ALIASES: Partial<Record<GrapeName, readonly string[]>> = {
   "Menu Pineau": ["Orbois"],
   Monemvasia: ["Monemvassia"],
   Monica: ["Monica Nera"],
-  Moreto: ["Malvasia Preta"],
   "Nero Buono": ["Nero Buono di Cori"],
   Norton: ["Cynthiana"],
   "Odessa Black": ["Alibernet", "Odessky Cherny"],
   Parraleta: ["Tinta Caiada"],
-  Pinela: ["Pinella"],
   "Pinot Noir": ["Spätburgunder"],
   Portugieser: ["Blauer Portugieser", "Modrý Portugal"],
   Pošip: ["Pošip Bijeli"],
@@ -591,13 +591,13 @@ export const GRAPE_ALIASES: Partial<Record<GrapeName, readonly string[]>> = {
 
 /**
  * The same grape under a name the table does not have: another language, a colour added, an older spelling. Only names
- * that mean one grape and nothing else; a name that is several grapes ("Cabernet", "Malvasia Nera") stays unknown.
+ * that mean one grape and nothing else; a name that is several grapes ("Cabernet", "Malvasia Nera", "Auxerrois",
+ * "Petite Syrah") stays unknown.
  */
 const ALSO_CALLED: Partial<Record<GrapeName, readonly string[]>> = {
   Blaufränkisch: ["Blaufraenkisch", "Frankovka", "Modra Frankinja", "Frankovka Modrá"],
   Canaiolo: ["Canaiolo Nero"],
   Carignan: ["Carignane"],
-  Carménère: ["Cabernet Gernischt"],
   Catarratto: ["Catarratto Bianco"],
   "Chenin Blanc": ["Chenin", "Steen"],
   Cinsault: ["Cinsaut", "Ottavianello"],
@@ -607,7 +607,7 @@ const ALSO_CALLED: Partial<Record<GrapeName, readonly string[]>> = {
   Gamay: ["Gamay Noir"],
   Garnacha: ["Garnacha Tinta"],
   Gewürztraminer: ["Gewuerztraminer", "Traminer Aromatico", "Tramín Červený"],
-  Graciano: ["Tinta Miúda", "Morrastel"],
+  Graciano: ["Tinta Miúda"],
   Grauburgunder: ["Grauer Burgunder", "Ruländer"],
   Greco: ["Greco di Tufo"],
   Grenache: ["Grenache Noir"],
@@ -649,7 +649,6 @@ const ALSO_CALLED: Partial<Record<GrapeName, readonly string[]>> = {
     "Blauer Spätburgunder",
     "Rulandské Modré",
   ],
-  Refosco: ["Refosco dal Peduncolo Rosso"],
   Riesling: ["Rheinriesling", "Weisser Riesling", "White Riesling", "Ryzlink Rýnský"],
   Roditis: ["Rhoditis"],
   "Sankt Laurent": ["St. Laurent", "Saint Laurent", "Svatovavřinecké", "Svätovavrinecké"],
@@ -662,7 +661,7 @@ const ALSO_CALLED: Partial<Record<GrapeName, readonly string[]>> = {
   Treixadura: ["Trajadura"],
   Trincadeira: ["Tinta Amarela"],
   Trollinger: ["Schiava Grossa"],
-  Trousseau: ["Bastardo", "Maturana Tinta"],
+  Trousseau: ["Bastardo"],
   Verdicchio: ["Trebbiano di Soave", "Verdicchio Bianco"],
   Vermentino: ["Pigato", "Favorita"],
   Weissburgunder: ["Weisser Burgunder"],

@@ -43,6 +43,30 @@ describe("grapeNamed", () => {
   );
 });
 
+it.each([
+  "Lairen", // Malvar, and Airén in the south of Spain
+  "Humagne", // Blanche and Rouge
+  "Pinela", // of Slovenia; Pinella is of the Euganean hills
+  "Morrastel", // Graciano, and Monastrell
+  "Cabernet Gernischt", // Carménère, and Cabernet Franc
+  "Maturana Tinta", // Trousseau, and a grape of its own in Rioja
+  "Auxerrois", // Auxerrois Blanc, and Malbec in Cahors
+  "Petite Syrah", // Durif, and Syrah with small berries
+  "Pelaverga", // the one of Verduno (Piccolo), and the one of Saluzzo
+])("%s means more than one grape, so it is not taken for either", (written) => {
+  expect(grapeNamed(written)).toBeNull();
+  expect(readGrapes([written])).toEqual({ names: [], renamed: [], unknown: [written] });
+});
+
+it.each([
+  ["Malvasia Preta", "Moreto"],
+  ["Refosco dal Peduncolo Rosso", "Refosco"],
+  ["Pinella", "Pinot Blanc"],
+])("%s is a grape of its own, not %s", (written, other) => {
+  expect(grapeNamed(written)).toBe(written);
+  expect(grapeNamed(other)).toBe(other);
+});
+
 it("reads every name of the list as itself, and no other name means two grapes", () => {
   for (const name of [...RED_GRAPES, ...WHITE_GRAPES]) {
     expect(splitGrapes(name)).toEqual([name]);

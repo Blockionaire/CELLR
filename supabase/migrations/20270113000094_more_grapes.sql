@@ -1,22 +1,34 @@
--- More grapes in public.grapes: 350 new rows, reference data only. No existing row changes: no table, function,
--- policy or right either. A grape that is there already (by its normalized name) is left exactly as it is, so the file can
--- be run again. The same rows are in supabase/seed/001_grapes.sql, and the names in packages/domain/src/grapes.ts: a test
--- keeps the three equal.
+-- More grapes in public.grapes: 352 new rows, reference data only. No existing row changes: no table, function,
+-- policy or right either. A grape that is there already, exactly as it is here, is left alone, so the file can be run again.
+-- The same rows are in supabase/seed/001_grapes.sql, and the names in packages/domain/src/grapes.ts: a test keeps the
+-- three equal.
 --
 -- Source of the names, their other names and which names are one grape: Kym Anderson (with the assistance of N.R. Aryal),
 -- "Which Winegrape Varieties are Grown Where? A Global Empirical Picture", University of Adelaide Press, 2013,
 -- tables 5 and 13 to 17, (c) 2013 Kym Anderson, used under the Creative Commons Attribution 3.0 Unported License
 -- (http://creativecommons.org/licenses/by/3.0/). Changed: a selection, with accents restored and the name on labels first.
 --
--- It is one statement, so it is all or nothing. Before it adds anything it looks whether a new name, or another name of a
--- new grape, already means a DIFFERENT grape, in the table or in this list. Then it stops and says which: the search and
--- the form would otherwise find two grapes under one name.
+-- Colour is the colour of the berry as that book gives it. It has three classes and this table two: its red is red, its
+-- white is white, and its middle class (grey or pink berries) is white, as Pinot Gris, Moschofilero and Roditis are here.
+--
+-- It is one statement, so it is all or nothing. Nobody else can write to the table while it runs. It stops, and says why:
+--   1. when a new name, or another name of a new grape, already means a DIFFERENT grape, in the table or in this list: the
+--      search and the form would otherwise find two grapes under one name;
+--   2. when one of these grapes is there with another colour or other names than here: a person looks at that row first;
+--   3. when the table's own counter is behind its ids: a new row would get an id that is taken;
+--   4. when, after it, not every one of these grapes is there as written here, or anything else was added.
 set local lock_timeout = '5s';
 
 do $$
 declare
-  clash text;
+  wrong       text;
+  counter     bigint;
+  rows_before bigint;
+  rows_new    bigint;
 begin
+  -- readers and the grapes of wines go on; another writer of this table waits, or makes this stop after 5 s
+  lock table public.grapes in share row exclusive mode;
+
   drop table if exists pg_temp.more_grapes;
   create temporary table more_grapes (name text not null, color text not null, aliases text[] not null) on commit drop;
   insert into pg_temp.more_grapes (name, color, aliases) values
@@ -46,7 +58,7 @@ begin
     ('Arinto', 'white', array['Pedernã', 'Arinto de Bucelas']),
     ('Athiri', 'white', '{}'),
     ('Aubun', 'red', '{}'),
-    ('Auxerrois', 'white', '{}'),
+    ('Auxerrois Blanc', 'white', '{}'),
     ('Avesso', 'white', '{}'),
     ('Azal', 'white', '{}'),
     ('Băbească Neagră', 'red', array['Rara Neagră']),
@@ -126,7 +138,7 @@ begin
     ('Dunkelfelder', 'red', '{}'),
     ('Duras', 'red', '{}'),
     ('Durella', 'white', '{}'),
-    ('Durif', 'red', array['Petite Sirah', 'Petite Syrah']),
+    ('Durif', 'red', array['Petite Sirah']),
     ('Egiodola', 'red', '{}'),
     ('Ehrenfelser', 'white', '{}'),
     ('Emerald Riesling', 'white', '{}'),
@@ -168,7 +180,7 @@ begin
     ('Groppello Gentile', 'red', '{}'),
     ('Heroldrebe', 'red', '{}'),
     ('Hondarrabi Beltza', 'red', '{}'),
-    ('Humagne Blanche', 'white', array['Humagne']),
+    ('Humagne Blanche', 'white', '{}'),
     ('Huxelrebe', 'white', '{}'),
     ('Irsai Olivér', 'white', '{}'),
     ('Isabella', 'red', array['Isabel']),
@@ -203,8 +215,9 @@ begin
     ('Listán Negro', 'red', '{}'),
     ('Maceratino', 'white', '{}'),
     ('Malbo Gentile', 'red', '{}'),
-    ('Malvar', 'white', array['Lairen']),
+    ('Malvar', 'white', '{}'),
     ('Malvasia Fina', 'white', '{}'),
+    ('Malvasia Preta', 'red', '{}'),
     ('Malvasia Puntinata', 'white', array['Malvasia del Lazio']),
     ('Mandilaria', 'red', '{}'),
     ('Manseng Noir', 'red', '{}'),
@@ -229,7 +242,7 @@ begin
     ('Monemvasia', 'white', array['Monemvassia']),
     ('Monica', 'red', array['Monica Nera']),
     ('Montonico Bianco', 'white', '{}'),
-    ('Moreto', 'red', array['Malvasia Preta']),
+    ('Moreto', 'red', '{}'),
     ('Morio-Muskat', 'white', '{}'),
     ('Moristel', 'red', '{}'),
     ('Moscato Giallo', 'white', '{}'),
@@ -271,7 +284,7 @@ begin
     ('Pascale', 'red', '{}'),
     ('Passerina', 'white', '{}'),
     ('Pedro Giménez', 'white', '{}'),
-    ('Pelaverga', 'red', '{}'),
+    ('Pelaverga Piccolo', 'red', '{}'),
     ('Perricone', 'red', '{}'),
     ('Persan', 'red', '{}'),
     ('Petit Courbu', 'white', '{}'),
@@ -283,7 +296,7 @@ begin
     ('Pignoletto', 'white', '{}'),
     ('Pignolo', 'red', '{}'),
     ('Pineau d''Aunis', 'red', '{}'),
-    ('Pinela', 'white', array['Pinella']),
+    ('Pinella', 'white', '{}'),
     ('Plavac Mali', 'red', '{}'),
     ('Plavina', 'red', '{}'),
     ('Portugieser', 'red', array['Blauer Portugieser', 'Modrý Portugal']),
@@ -299,6 +312,7 @@ begin
     ('Ramisco', 'red', '{}'),
     ('Räuschling', 'white', '{}'),
     ('Rebo', 'red', '{}'),
+    ('Refosco dal Peduncolo Rosso', 'red', '{}'),
     ('Reichensteiner', 'white', '{}'),
     ('Rieslaner', 'white', '{}'),
     ('Rkatsiteli', 'white', '{}'),
@@ -371,6 +385,7 @@ begin
     ('Zéta', 'white', '{}'),
     ('Zierfandler', 'white', '{}');
 
+  -- 1. one name, one grape
   with called as (
     select private.normalize_text(g.name) as grape, private.normalize_text(n.name) as name, false as is_new
       from public.grapes g cross join lateral unnest(g.name || g.aliases) as n (name)
@@ -380,12 +395,48 @@ begin
   ), twice as (
     select name from called group by name having count(distinct grape) > 1 and bool_or(is_new)
   )
-  select string_agg(name, ', ' order by name) into clash from twice;
-  if clash is not null then
-    raise exception 'more_grapes: these names already mean another grape: %', clash using errcode = '23505';
+  select string_agg(name, ', ' order by name) into wrong from twice;
+  if wrong is not null then
+    raise exception 'more_grapes: these names already mean another grape: %', wrong using errcode = '23505';
   end if;
+
+  -- 2. what is there already is the same grape as here
+  select string_agg(g.name, ', ' order by g.name) into wrong
+    from pg_temp.more_grapes m
+    join public.grapes g on g.normalized_name = private.normalize_text(m.name)
+   where g.color <> m.color or not (g.aliases @> m.aliases and g.aliases <@ m.aliases);
+  if wrong is not null then
+    raise exception 'more_grapes: these grapes are there with another colour or other names: %', wrong
+      using errcode = '23505';
+  end if;
+
+  -- 3. the counter of the ids is not behind the rows
+  execute format('select case when is_called then last_value else last_value - 1 end from %s',
+                 pg_get_serial_sequence('public.grapes', 'id')) into counter;
+  if counter < (select coalesce(max(id), 0) from public.grapes) then
+    raise exception 'more_grapes: the id counter of public.grapes is behind its rows' using errcode = '55000';
+  end if;
+
+  select count(*) into rows_before from public.grapes;
+  select count(*) into rows_new from pg_temp.more_grapes m
+   where not exists (select 1 from public.grapes g where g.normalized_name = private.normalize_text(m.name));
 
   insert into public.grapes (name, color, aliases)
   select name, color, aliases from pg_temp.more_grapes order by name
-  on conflict do nothing;
+  on conflict (normalized_name) do nothing;
+
+  -- 4. every one of them is there as written here, and nothing else came with it
+  select string_agg(m.name, ', ' order by m.name) into wrong
+    from pg_temp.more_grapes m
+   where not exists (
+     select 1 from public.grapes g
+      where g.normalized_name = private.normalize_text(m.name) and g.color = m.color
+        and g.aliases @> m.aliases and g.aliases <@ m.aliases);
+  if wrong is not null then
+    raise exception 'more_grapes: these grapes are not there after all: %', wrong using errcode = '55000';
+  end if;
+  if (select count(*) from public.grapes) <> rows_before + rows_new then
+    raise exception 'more_grapes: % rows were expected and % are there', rows_before + rows_new,
+      (select count(*) from public.grapes) using errcode = '55000';
+  end if;
 end $$;

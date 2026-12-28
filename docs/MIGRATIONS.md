@@ -2542,36 +2542,49 @@ group by 1 having count(*) > 500;`), and tell the owner. Getting past it needs t
 
 ## 2o. Release 0094 (more grapes): the migration first, then the app
 
-**What it does.** `20270113000094_more_grapes.sql` adds 350 grapes to `public.grapes`, the reference table that a wine's
-grapes point at. Rows only: no table, function, policy or right changes, and no existing row. A grape that is there
-already, by its normalized name, is left as it is, so the file can be run again. The same rows are in the seed, which only
-fills a new database, and the names are in `packages/domain/src/grapes.ts`; a test keeps the three equal. Where the names
-come from, and under which licence: `docs/sprints/wine-intelligence-mega/SOURCE_RIGHTS_REGISTER.md` §3a.
+**What it does.** `20270113000094_more_grapes.sql` adds 352 grapes to `public.grapes`, the reference table that a wine's
+grapes point at. Rows only: no table, function, policy or right changes, and no existing row. The same rows are in the seed,
+which only fills a new database, and the names are in `packages/domain/src/grapes.ts`; a test keeps the three equal. Where
+the names come from, and under which licence: `docs/sprints/wine-intelligence-mega/SOURCE_RIGHTS_REGISTER.md` §3a.
 
-**It stops by itself,** with nothing added, when a new name (or another name of a new grape) already means a different
-grape in the table. The error names it. Then a person looks at that row; the migration is not changed to get past it.
+**It stops by itself,** with nothing added, and says why:
+
+- a new name (or another name of a new grape) already means a different grape in the table;
+- one of these grapes is there already with another colour or other names;
+- the id counter of the table is behind its rows;
+- another writer keeps the table for more than 5 s;
+- afterwards not every one of the 352 is there as written, or the number of rows is not what it should be.
+
+Then a person looks at what it names; the migration is not changed to get past it. While it runs nobody else can write to
+`public.grapes`. Reading goes on, and so does saving a wine with its grapes.
 
 **Order.** After 0093, by its version (`db push` refuses an older version than the newest one applied). It needs nothing
 of the earlier ones but the table itself (0003). **The migration goes before the merge.** The form says "saved" for every
-grape in the code's list; without the rows a new grape would not be kept with the wine. The other way round nothing
-happens: the server that is live does not know the new names yet and says so, as it does now.
+grape in the code's list; without the rows an edit with a new grape is refused, and a new wine is saved without it. The
+other way round nothing happens: the server that is live does not know the new names yet and says so, as it does now.
 
 **Before you start.** The pull request is approved by both database reviewers, and the owner agreed. Read-only, on each
 target; write the answers down:
 
 ```sql
--- how many grapes there are now, and that no name means two of them already (0)
+-- a. how many grapes there are now
 select count(*) from public.grapes;
+-- b. names that mean two of them already: must be 0
 select count(*) from (
   select 1 from public.grapes g cross join lateral unnest(g.name || g.aliases) as n (name)
   group by private.normalize_text(n.name) having count(distinct g.id) > 1) as twice;
+-- c. grapes of 0094 that are there already: must be 0 (one of its first, one of its last and the best known)
+select count(*) from public.grapes where name in ('Abouriou', 'Marselan', 'Saperavi', 'Zierfandler');
 ```
+
+If b or c is not 0: stop, and find out why first.
 
 **Apply,** staging first, then production, each with the owner's go, from a checkout of the pull request's head that has
 `main` with every applied version in it: `migration list`, `db push --linked --dry-run --skip-vault` (exactly
-`20270113000094_more_grapes.sql`), `db push --linked --skip-vault`, `migration list` again. A lock it cannot have within
-5 s stops it with nothing applied. Then the two queries again: 350 more than before, less the ones that were there, and
-again 0. Then merge.
+`20270113000094_more_grapes.sql`), `db push --linked --skip-vault`, `migration list` again.
+
+**Check.** Query a again: **exactly 352 more than before.** Any other number: stop, do not merge, do not go on to
+production, and find out why. Query b again: 0. Then merge.
 
 **Back out.** Merge the revert of the code first. The rows do no harm and can stay. Taking them out is a new migration, and
 only for grapes that no wine has (`public.wine_grapes` refuses the others).
