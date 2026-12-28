@@ -375,7 +375,9 @@ purpose is `unfinished-accounts-purge` (0093), which deletes accounts and is swi
 were compared. The export's last statement switches that purge off in the restored database
 (`private.unfinished_accounts_cursor`: switch and place in the list cleared), inside the restore's one transaction, so
 a restored database never deletes an account before anyone looked; switching it on again is step B of
-`MIGRATIONS.md`, "Release 0093". Run
+`MIGRATIONS.md`, "Release 0093". The statement is guarded, so a dump set taken across the moment 0093 is applied still
+restores. A `platform-objects.sql` made by an older copy of the export script does not have this protection (it
+re-creates the purge's job as it was, and leaves the switch as the dump has it): make it with `main`'s script. Run
 `scripts/db-backup/export-platform-objects.sql` — read-only, catalogue tables only — in the SQL Editor (or with psql in
 a read-only session) and save its `statement` column as `platform-objects.sql`:
 

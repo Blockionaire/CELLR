@@ -34,8 +34,11 @@ select statement from (
     from cron.job j
    where j.jobname is not null and j.jobname <> 'unfinished-accounts-purge'
   union all
-  select 4, 'update private.unfinished_accounts_cursor set switched_on = null, after_created = null where one;',
+  -- always written, and guarded where it runs: a dump set taken across the moment 0093 is applied (schema.sql without
+  -- the table, this export with it, or the other way round) still restores
+  select 4, 'do $$ begin if to_regclass(''private.unfinished_accounts_cursor'') is not null then '
+            || 'update private.unfinished_accounts_cursor set switched_on = null, after_created = null where one; '
+            || 'end if; end $$;',
          'unfinished-accounts-switched-off'
-   where to_regclass('private.unfinished_accounts_cursor') is not null
 ) s
 order by part, sort;
