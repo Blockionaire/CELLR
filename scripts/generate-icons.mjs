@@ -4,7 +4,8 @@
 //   apps/web/public/brand/logo-mark.png    the glass alone
 //   apps/web/public/icons/*                home-screen / favicon icons: the glass in burgundy on ivory
 //   apps/web/public/icons/admin/*          the CELLR Admin home-screen app: the same glass, ivory on burgundy, framed
-//   apps/mobile-expo/assets/*              the iPhone app: its icon (light, dark, tinted) and the splash screen's glass
+//   apps/mobile-expo/assets/*              the iPhone app: its icon (light, dark, tinted), the splash screen's glass and
+//                                          the wine that fills it while something loads
 // The artwork stays inside the central 80% — the "safe zone" Android's maskable icons may crop to.
 import fs from "node:fs";
 import path from "node:path";
@@ -226,7 +227,117 @@ async function splash(colour, name) {
     .png({ compressionLevel: 9 })
     .toFile(path.join(appOut, name));
 }
+/**
+ * The inside of the glass's bowl, white on transparent and in the splash glass's own frame, so that the one laid over
+ * the other is a full glass (apps/mobile-expo/src/ui/filling-glass.tsx colours it and shows as much as is poured).
+ * The outline is a drawing, not a closed line: each row of the bowl is filled from the middle of its outermost stroke
+ * on the left to the middle of the one on the right, down to the middle of the stroke that is the bowl's bottom.
+ */
+async function wine(name) {
+  const height = 600;
+  const { data: glass, info: size } = await sharp(await ink_png(mark).toBuffer())
+    .resize({ height })
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  /** The strokes a row crosses, each from its first pixel to its last. */
+  const strokes = (y) => {
+    const found = [];
+    for (let x = 0, from = -1; x <= size.width; x++) {
+      const on = x < size.width && glass[(y * size.width + x) * 4 + 3] > 100;
+      if (on && from < 0) from = x;
+      if (!on && from >= 0) {
+        found.push({ from, to: x - 1, middle: Math.round((from + x - 1) / 2) });
+        from = -1;
+      }
+    }
+    return found;
+  };
+  // from below the rim, where no wine comes, to the lowest row that still has the bowl's left half
+  const rows = [];
+  for (let y = Math.round(height * 0.22); ; y++) {
+    const across = strokes(y);
+    if (across.length < 2 || across[0].middle > size.width / 2) break;
+    rows.push([y, across]);
+  }
+  const halfStroke = Math.round(height * 0.01);
+  // Low in the bowl the wine runs into the corner between the leaf and the stem, where no line closes it. It fills that
+  // corner to its mouth and ends there hollow, along a circle that touches both from below: no gap, and no drop.
+  const opening = ([y, across]) => {
+    const [leaf, stem] = across.slice(-2);
+    return { y, middle: (leaf.to + stem.from) / 2, wide: stem.from - leaf.to };
+  };
+  const mouth = rows.slice(-6 * halfStroke).map(opening);
+  const narrow = mouth.reduce((least, one) => (one.wide < least.wide ? one : least));
+  const slant = Math.hypot(mouth.at(-1).middle - mouth[0].middle, mouth.at(-1).y - mouth[0].y);
+  /** Up the corner, into the bowl. */
+  const up = {
+    x: (mouth[0].middle - mouth.at(-1).middle) / slant,
+    y: (mouth[0].y - mouth.at(-1).y) / slant,
+  };
+  const radius = height * 0.0135;
+  const inked = (x, y) => glass[(y * size.width + x) * 4 + 3] > 100;
+  /** The first place under the mouth where the circle fits between the lines. */
+  const touching = () => {
+    const reach = Math.ceil(radius);
+    const fits = (cx, cy) => {
+      for (let y = cy - reach; y <= cy + reach; y++)
+        for (let x = cx - reach; x <= cx + reach; x++)
+          if (inked(x, y) && Math.hypot(x - cx, y - cy) < radius) return false;
+      return true;
+    };
+    for (let y = narrow.y; ; y++) {
+      const stem = strokes(y).at(-1).from;
+      for (let x = stem - 1; x > stem - 6 * radius; x--) if (fits(x, y)) return { x, y };
+    }
+  };
+  const circle = touching();
+  /** Which side of the way up the corner something lies: the leaf's (below 0) or the stem's. */
+  const side = (d, of) => of.x * d.y - of.y * d.x;
+  /** Where the circle touches a line, from its middle. */
+  const touch = (sign) => {
+    let nearest = null;
+    const reach = Math.ceil(radius) + 2;
+    for (let y = -reach; y <= reach; y++)
+      for (let x = -reach; x <= reach; x++) {
+        const far = Math.hypot(x, y);
+        if (inked(circle.x + x, circle.y + y) && Math.sign(side({ x, y }, up)) === sign)
+          if (!nearest || far < nearest.far) nearest = { x, y, far };
+      }
+    return nearest;
+  };
+  const [leafward, stemward] = [touch(-1), touch(1)];
+  /** How much of this pixel is wine in the corner, 0 to 1: outside the circle, between where it touches the lines. */
+  const ending = (x, y) => {
+    const d = { x: x - circle.x, y: y - circle.y };
+    if (side(d, leafward) < 0 || side(d, stemward) > 0) return 0;
+    return Math.min(1, Math.max(0, Math.hypot(d.x, d.y) - radius + 0.5));
+  };
+  const out = Buffer.alloc(size.width * height * 4);
+  const pour = (x, y, much) =>
+    out
+      .fill(255, (y * size.width + x) * 4, (y * size.width + x) * 4 + 3)
+      .writeUInt8(Math.round(255 * much), (y * size.width + x) * 4 + 3);
+  // the bowl itself ends in the middle of its bottom stroke; the corner beside it ends by itself
+  const bottom = rows.at(-1 - halfStroke)[0];
+  for (const [y, across] of rows) {
+    const [first] = across;
+    const leaf = across.at(-2);
+    // where the bowl closes its two sides are one long stroke: from just inside its left end
+    const start = first.to - first.from > 5 * halfStroke ? first.from + halfStroke : first.middle;
+    const corner = y >= mouth[0].y;
+    for (let x = start; x <= across.at(-1).middle; x++) {
+      if (corner && x >= leaf.to - 1) pour(x, y, ending(x, y));
+      else if (y <= bottom) pour(x, y, 1);
+    }
+  }
+  for (let y = rows.at(-1)[0] + 1; y <= circle.y + radius; y++)
+    for (let x = circle.x; x <= strokes(y).at(-1).middle; x++) pour(x, y, ending(x, y));
+  return sharp(out, { raw: { width: size.width, height, channels: 4 } })
+    .png({ palette: true, compressionLevel: 9 })
+    .toFile(path.join(appOut, name));
+}
 await Promise.all([
+  wine("splash-wine.png"),
   appIcon(ink, IVORY, "icon.png"),
   appIcon(NOIR_LOGO, NOIR_CANVAS, "icon-dark.png"),
   appIcon([255, 255, 255], { r: 0, g: 0, b: 0 }, "icon-tinted.png"),

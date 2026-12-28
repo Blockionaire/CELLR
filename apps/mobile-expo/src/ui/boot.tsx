@@ -1,10 +1,9 @@
 import { LinearGradient } from "expo-linear-gradient";
 import { useEffect, useState } from "react";
 import { Animated, Easing, StyleSheet, View } from "react-native";
-import dark from "../../assets/splash-icon-dark.png";
-import light from "../../assets/splash-icon.png";
 import { BOOT, GLASS, PASSES, PASSING, ROOMS, THREAD } from "./boot-model";
 import { useAnnounceLongWait } from "./announce";
+import { FillingGlass } from "./filling-glass";
 import { useReducedMotion } from "./motion";
 import { Text } from "./text";
 import { makeStyles, useTheme } from "./theme";
@@ -15,8 +14,9 @@ const EASE_OUT = Easing.bezier(0.2, 0.8, 0.2, 1);
 /**
  * THE LAUNCH, the web's boot splash (apps/web/src/ui/boot-splash.tsx): it goes on from the system's own splash screen,
  * with the same glass on the same canvas in the same place, and brings it to life while the app finds out who is
- * signed in and opens their cellar: a warm light breathes behind the glass, light passes along a thread under it, and
- * after a while it says what it is waiting for.
+ * signed in and opens their cellar: it fills with wine, a warm light breathes behind it, light passes along a thread
+ * under it, and after a while it says what it is waiting for. A page that is still loading under it has the same glass
+ * in the same place, as full (ui/loading.tsx), so the scene dissolves and the glass stays.
  *
  * It never makes anyone wait: the page is built underneath meanwhile, and the moment there is nothing left to wait
  * for, the scene dissolves over a page that is already there and already takes taps. Under Reduce Motion nothing
@@ -163,25 +163,7 @@ function Scene({
           />
         </Animated.View>
         <View style={styles.middle}>
-          <Animated.Image
-            onError={onDrawn}
-            onLoad={onDrawn}
-            resizeMode="contain"
-            source={scheme === "dark" ? dark : light}
-            style={[
-              styles.glass,
-              // it comes a little towards you as the room opens
-              {
-                transform: [
-                  {
-                    scale: reduced
-                      ? 1
-                      : shown.interpolate({ inputRange: [0, 1], outputRange: [1.08, 1] }),
-                  },
-                ],
-              },
-            ]}
-          />
+          <FillingGlass onDrawn={onDrawn} />
         </View>
         <View style={styles.under}>
           <Animated.View style={[styles.thread, { backgroundColor: room.thread, opacity: thread }]}>
@@ -246,7 +228,6 @@ const useStyles = makeStyles(({ colors }) => ({
     alignItems: "center",
     justifyContent: "center",
   },
-  glass: { width: GLASS, height: GLASS },
   under: {
     position: "absolute",
     top: "50%",

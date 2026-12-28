@@ -34,6 +34,7 @@ export function SafetyButton({
   const t = useText();
   return (
     <Button
+      needsConnection
       accessibilityHint={hint ?? nameOf(t, about.person)}
       kind="quiet"
       label={t("safety.open")}
@@ -157,6 +158,7 @@ function Safety({
                   />
                 ) : null}
                 <Button
+                  needsConnection
                   accessibilityHint={name}
                   busy={block.busy}
                   disabled={reporting}

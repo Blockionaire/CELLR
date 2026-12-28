@@ -7,6 +7,7 @@ import {
   type WineSourcesData,
   type WineSourcesView,
 } from "@cellr/domain";
+import { linksOf } from "../../offline/copy-format";
 
 /**
  * THE WORDS AND FACTS OF THE WINE'S PAGE THAT COME FROM SEVERAL ANSWERS, as the web's page puts them together
@@ -73,7 +74,10 @@ export const sourcesOf = (
           sources: insight.insight.output.sources,
         }
       : null,
-    valuation: insight?.valuation ?? null,
+    // not the pages a saved copy left out
+    valuation: insight?.valuation
+      ? { ...insight.valuation, sources: linksOf(insight.valuation.sources) }
+      : null,
     ownValue: (insight?.myValueCents ?? null) !== null,
     yours: {
       bottles: detail.bottles.length,

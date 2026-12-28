@@ -90,6 +90,8 @@
     { "name": "wishlist_items", "references": ["households", "wines"] }
   ],
   "functions": [
+    "account_avatar_done",
+    "account_avatar_take",
     "account_deletion_ready",
     "account_deletion_step",
     "account_files_done",
@@ -168,6 +170,8 @@
     "ai_spend_running",
     "app_rate_limit_retry_after",
     "attach_back_label_if_empty",
+    "avatar_file_reserve",
+    "avatar_files_listed",
     "block_person",
     "blocked_people",
     "bottle_add_lookup",

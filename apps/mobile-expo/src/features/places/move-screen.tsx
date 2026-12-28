@@ -14,7 +14,8 @@ import { whereLabel } from "./copy";
 import { usePlacesScope, usePlaceWrite, useRacks, useText, type PlacesScope } from "./hooks";
 import { findBottle, wineLine } from "./model";
 import { PlacePicker } from "./place-picker";
-import { LoadFailed, WriteFailed } from "./states";
+import { Notice } from "../../ui/states";
+import { LoadFailed, useOffline, WriteFailed } from "./states";
 import { moveFailure, spotTakenMeanwhile } from "./writes";
 
 /**
@@ -35,6 +36,7 @@ function Move({ scope, bottleId }: { scope: PlacesScope; bottleId: string }) {
   const styles = useStyles();
   const racks = useRacks(scope);
   const write = usePlaceWrite(scope);
+  const offline = useOffline();
   const [note, setNote] = useState<string | null>(null);
 
   if (racks.data === undefined)
@@ -48,7 +50,7 @@ function Move({ scope, bottleId }: { scope: PlacesScope; bottleId: string }) {
             t={t}
           />
         ) : (
-          <Loading label={t("mobile.places.loading")} shape="rack" />
+          <Loading label={t("mobile.places.loading")} />
         )}
       </Screen>
     );
@@ -110,16 +112,21 @@ function Move({ scope, bottleId }: { scope: PlacesScope; bottleId: string }) {
       {units.length === 0 ? (
         <Card>
           <Text tone="ink2">{t("moveBottle.noPlaces")}</Text>
-          <Button label={t("moveBottle.createPlace")} onPress={() => router.push("/places/new")} />
+          <Button
+            needsConnection
+            label={t("moveBottle.createPlace")}
+            onPress={() => router.push("/places/new")}
+          />
         </Card>
       ) : (
         <>
           <Text tone="ink2" variant="small">
             {t("moveBottle.pickSpot")}
           </Text>
+          {offline ? <Notice message={t("mobile.shell.lookOnly")} tone="info" /> : null}
           <PlacePicker
             currentBottleId={bottleId}
-            disabled={write.busy}
+            disabled={write.busy || offline}
             notPlaced={
               where.kind === "placed"
                 ? { label: t("moveBottle.takeOut"), onPick: () => void move(NO_PLACE, null) }

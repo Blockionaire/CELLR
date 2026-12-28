@@ -66,6 +66,18 @@ export class ApiError extends Error {
 export const householdChanged = (error: unknown): boolean =>
   error instanceof ApiError && error.code === "HOUSEHOLD_CHANGED";
 
+/**
+ * A write refused here, before anything was sent: the phone has no connection, or shows a saved copy the server has not
+ * confirmed (offline/connection.ts). To every screen it is "not reached"; unlike any other `NETWORK` failure it is
+ * certain that nothing happened (write-runner.ts, `mayHaveHappened`), and nothing is kept to be sent later.
+ */
+export class NotSentError extends ApiError {
+  constructor() {
+    super("NETWORK", "", true);
+    this.name = "NotSentError";
+  }
+}
+
 /** A number of seconds the server gave, if it is a plausible one: whole, positive, at most a day. */
 export function retrySeconds(value: unknown): number | null {
   const n = typeof value === "string" && /^\d+$/.test(value.trim()) ? Number(value) : value;
@@ -255,8 +267,13 @@ export function createApiClient(options: {
    * (auth/person-recovery.ts). Nothing is resent.
    */
   onHouseholdChanged?: () => void;
+  /** Whether anything but a read may be sent now (offline/connection.ts). Left out: always. */
+  mayWrite?: () => boolean;
+  /** Called for every answer in our server's own words, a refusal too: so there is a connection (offline/connection.ts). */
+  onAnswer?: () => void;
 }): ApiClient {
   const { baseUrl, session, onPersonChanged, expectedHousehold, onHouseholdChanged } = options;
+  const { mayWrite = () => true, onAnswer } = options;
   const doFetch: Fetch = options.fetch ?? ((input, init) => fetch(input, init));
   const timeoutMs = options.timeoutMs ?? REQUEST_TIMEOUT_MS;
 
@@ -353,6 +370,7 @@ export function createApiClient(options: {
       if (session.epoch() !== started) throw new SignedOutError();
     };
     stillOurs(); // work begun for a session that has ended since sends nothing
+    if (method !== "GET" && !mayWrite()) throw new NotSentError();
     // the household this request is meant for, the same for its retry after a 401
     const household = options.household !== undefined ? options.household : expectedHousehold?.();
     let accessToken = await token(() => session.accessToken());
@@ -369,6 +387,8 @@ export function createApiClient(options: {
       stillOurs();
     }
 
+    const own = answer.ok ? answer.readable : ownErrorOf(answer.status, answer.body) !== null;
+    if (own) onAnswer?.();
     if (answer.status === 204) return undefined as T;
     if (answer.ok) {
       // A success whose body cannot be read (cut off on the way) is not a success: a write may or may not have

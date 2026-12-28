@@ -1,34 +1,42 @@
-import { useNetworkState } from "expo-network";
 import { useEffect, useRef } from "react";
 import { AccessibilityInfo, View } from "react-native";
-import { useTranslations } from "use-intl";
+import { useLocale, useTranslations } from "use-intl";
+import { savedWhen } from "../offline/when";
 import { Icon } from "./icon";
 import { Text } from "./text";
 import { makeStyles } from "./theme";
 import { space, spacing } from "./tokens";
+import { useCopyFrom, useReadOnly } from "./use-connection";
 
 /**
- * "You're offline": a line above the tab bar while the iPhone has no connection, in the web's words (`offline`).
- * Answers already loaded stay on screen; a write that failed is retried by the person, with the same key
- * (docs/mobile/NATIVE-APP-PLAN.md §2, "Offline"). VoiceOver hears it once, when the connection goes.
+ * "You're offline": a line above the tab bar while nothing can be changed (offline/connection.ts). While the saved copy
+ * of the cellar is on screen it says that it is one and from when, and that changing something needs a connection
+ * (docs/mobile/SAVED-CELLAR.md); while the iPhone only lost its connection, the web's words (`offline`): what is on
+ * screen stays. VoiceOver hears it once, when it comes, and again when it becomes the other.
  */
 export function OfflineBanner() {
   const styles = useStyles();
   const t = useTranslations("offline");
-  const network = useNetworkState();
-  // Unknown (null or undefined) is not offline: only a definite "no" shows the line.
-  const offline = network.isConnected === false || network.isInternetReachable === false;
-  const said = useRef(false);
+  const tShell = useTranslations("mobile.shell");
+  const locale = useLocale();
+  const readOnly = useReadOnly();
+  const from = useCopyFrom();
+  const words = !readOnly
+    ? null
+    : from === null
+      ? t("notice")
+      : tShell("savedCopy", { when: savedWhen(from, locale) });
+  const said = useRef<string | null>(null);
   useEffect(() => {
-    if (offline && !said.current) AccessibilityInfo.announceForAccessibility(t("notice"));
-    said.current = offline;
-  }, [offline, t]);
-  if (!offline) return null;
+    if (words && said.current !== words) AccessibilityInfo.announceForAccessibility(words);
+    said.current = words;
+  }, [words]);
+  if (!words) return null;
   return (
     <View accessibilityRole="summary" accessible style={styles.banner}>
       <Icon color="peakInk" name="wifi.slash" size={14} weight="semibold" />
       <Text style={styles.text} variant="small" weight="medium">
-        {t("notice")}
+        {words}
       </Text>
     </View>
   );

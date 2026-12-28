@@ -28,6 +28,7 @@ const boot = source("ui", "boot.tsx");
 const layout = source("app", "_layout.tsx");
 const skeleton = source("ui", "skeleton.tsx");
 const loading = source("ui", "loading.tsx");
+const glass = source("ui", "filling-glass.tsx");
 const banner = source("ui", "banner.tsx");
 const settle = source("ui", "settle.tsx");
 const uncork = source("ui", "uncork.tsx");
@@ -41,8 +42,9 @@ describe("the launch", () => {
     expect(config).toContain(`backgroundColor: "${noir.canvas}"`);
     for (const file of ["splash-icon.png", "splash-icon-dark.png"]) {
       expect(config).toContain(`./assets/${file}`);
-      expect(boot).toContain(`../../assets/${file}`);
+      expect(glass).toContain(`../../assets/${file}`);
     }
+    expect(boot).toContain("<FillingGlass onDrawn={onDrawn} />");
     expect(boot).toContain("backgroundColor: colors.canvas,");
   });
 
@@ -62,7 +64,9 @@ describe("the launch", () => {
     expect(fonts).toContain("setTimeout(() => setLate(true), FONTS_AT_MOST)");
     expect(fonts).toContain("return loaded || error !== null || late;");
     expect(FONTS_AT_MOST).toBeLessThanOrEqual(3000);
-    expect(boot).toContain("onError={onDrawn}");
+    expect(glass).toMatch(/const outline = \(\) => \{\s+setDrawn\(true\);\s+onDrawn\?\.\(\);/);
+    expect(glass).toContain("onError={outline}");
+    expect(glass).toContain("onLoad={outline}");
     expect(boot).toContain("if (!waiting) onDrawn();");
   });
 
@@ -108,7 +112,11 @@ describe("the launch", () => {
 });
 
 describe("a page that is coming", () => {
-  it("is drawn in blocks, named once for VoiceOver, and stops breathing when the page is there", () => {
+  it("is the glass, or for a part of a page blocks; named once for VoiceOver, and still when it is there", () => {
+    expect(loading).toContain("const drawn = shape ?? coming;");
+    expect(loading).toContain("<PageGlass inView={inView} />");
+    // the same glass as at the launch, at the same moment of its turn (filling-glass-model.ts)
+    expect(glass).toContain("pours ? pouring.begin() : undefined");
     expect(loading).toContain("accessibilityLabel={label}");
     expect(loading).toContain("accessible\n");
     expect(skeleton).toContain("if (finished && !reduced) pulse.start();");
@@ -124,15 +132,25 @@ describe("a page that is coming", () => {
     expect(boot).toContain("useAnnounceLongWait(label, waiting);");
   });
 
-  it("has the shape of the page: the cellar's grid, a wine, and few lines in a sheet over either", () => {
-    expect(source("app", "(tabs)", "cellar", "index.tsx")).toContain('<LoadingAs shape="wines">');
+  it("is the glass on a whole page, and has a shape in a part of one, in a sheet, and where a wine's picture lands", () => {
+    for (const [folder, page] of [
+      ["home", "home-screen"],
+      ["cellar", "cellar-screen"],
+      ["cellar", "history-screen"],
+      ["places", "list-screen"],
+      ["places", "place-screen"],
+      ["mine", "read-screen"],
+      ["account", "profile-screen"],
+    ] as const)
+      expect(source("features", folder, `${page}.tsx`), page).toMatch(
+        /<Loading label=\{[^}]+\} \/>/,
+      );
     expect(source("app", "wine", "[vintageId].tsx")).toContain('<LoadingAs shape="wine">');
     for (const part of ["profile-section.tsx", "sources-section.tsx"])
       expect(source("features", "cellar", part)).toMatch(
         /<Loading label=\{[^}]+\} shape="lines" \/>/,
       );
     expect(source("ui", "sheet.tsx")).toContain('<LoadingAs shape="lines">{children}</LoadingAs>');
-    expect(source("features", "home", "home-screen.tsx")).toContain('shape="home"');
     // being done, not fetched: the words stay, and a label being read has a scene of its own
     expect(source("features", "places", "move-screen.tsx")).toContain(
       '<Loading label={t("mobile.places.move.moving")} shape="working" />',

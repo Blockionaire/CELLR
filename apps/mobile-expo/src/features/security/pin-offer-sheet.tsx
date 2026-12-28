@@ -82,6 +82,7 @@ function Offer({ runtime, userId }: { runtime: Runtime; userId: string }) {
       footer={
         <>
           <Button
+            needsConnection
             label={t("pin.offerYes")}
             onPress={() => {
               close();

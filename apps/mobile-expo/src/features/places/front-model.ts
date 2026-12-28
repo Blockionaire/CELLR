@@ -65,7 +65,31 @@ export interface FrontLayout {
   detail: Detail;
   /** Whether the capsules carry the CELLR mark. */
   marks: boolean;
+  /** Above the first row: a cooler's worktop and head with its display (0 for every other place). */
+  top: number;
+  /** Below the last row: a cooler's foot (0 for every other place). */
+  foot: number;
+  /** The rows a cooler's zone ends under, each followed by an insulated bar of `bar` points. */
+  barsAfter: readonly number[];
+  bar: number;
 }
+
+/**
+ * A wine cooler, as the website builds it from its template (features/places/templates.ts): the colour of its body,
+ * its door and light, and the zones its shelves are split into. Drawn with a head that has its display, an insulated
+ * bar with a display between two zones, a light at the top of every zone, a glass door (a solid one stands open, so
+ * that the bottles show) and a foot; built in, under a worktop.
+ */
+export interface CoolerShape {
+  builtIn: boolean;
+  tone: string;
+  door: "none" | "glass" | "solid";
+  light: "none" | "warm" | "cool";
+  zones: readonly { fromRow: number; toRow: number; targetTempC: number | null }[];
+}
+
+/** The light inside a cooler. */
+const LIGHT = { warm: "#f2d9a6", cool: "#d4e6f5" } as const;
 
 const gapOf = (size: number) => Math.max(2, Math.round(size * 0.14));
 const padOf = (size: number) => Math.max(6, Math.round(size * 0.42));
@@ -82,6 +106,7 @@ export function frontLayout(
   rows: number,
   cols: number,
   width: number,
+  cooler: CoolerShape | null = null,
 ): FrontLayout {
   const r = Math.max(1, rows);
   const c = Math.max(1, cols);
@@ -94,9 +119,21 @@ export function frontLayout(
     pad = 4;
     size = Math.max(3, Math.min(MIN_CELL, Math.floor((width - 2 * pad - (c - 1) * gap) / c)));
   }
-  const board = BOARDS.has(kind) ? Math.max(1, Math.round(size * 0.18)) : 0;
+  // a cooler has a cooler's slide-out shelves, whatever kind it was filed under
+  const board = cooler || BOARDS.has(kind) ? Math.max(1, Math.round(size * 0.18)) : 0;
   const busy = r * c > BUSY;
   const detail = detailOf(size);
+  // a cooler: its worktop (built in) and head above, its foot below, and a bar between two zones
+  const head = cooler ? Math.max(10, Math.round(size * 0.55)) : 0;
+  const worktop = cooler?.builtIn ? Math.max(4, Math.round(size * 0.2)) : 0;
+  const foot = cooler ? Math.max(5, Math.round(size * 0.3)) : 0;
+  const barsAfter = cooler
+    ? cooler.zones
+        .slice(0, -1)
+        .map((z) => z.toRow)
+        .filter((row) => row >= 1 && row < r)
+    : [];
+  const bar = barsAfter.length > 0 ? Math.max(6, Math.round(size * 0.42)) : 0;
   return {
     rows: r,
     cols: c,
@@ -105,9 +142,14 @@ export function frontLayout(
     pad,
     board,
     width: 2 * pad + c * size + (c - 1) * gap,
-    height: 2 * pad + r * size + (r - 1) * (gap + board),
+    height:
+      worktop + head + 2 * pad + r * size + (r - 1) * (gap + board) + barsAfter.length * bar + foot,
     detail: busy && detail === "full" ? "simple" : detail,
     marks: size >= MARK_MIN && !busy,
+    top: worktop + head,
+    foot,
+    barsAfter,
+    bar,
   };
 }
 
@@ -117,11 +159,17 @@ export function spotCentre(
   row: number,
   col: number,
 ): { x: number; y: number } {
-  const { pad, size, gap, board } = layout;
   return {
-    x: pad + (col - 1) * (size + gap) + size / 2,
-    y: pad + (row - 1) * (size + gap + board) + size / 2,
+    x: layout.pad + (col - 1) * (layout.size + layout.gap) + layout.size / 2,
+    y: rowTop(layout, row) + layout.size / 2,
   };
+}
+
+/** The top of a row's spots: under the head, and under every zone bar above it. */
+function rowTop(layout: FrontLayout, row: number): number {
+  const { top, pad, size, gap, board, barsAfter, bar } = layout;
+  const bars = barsAfter.filter((after) => after < row).length;
+  return top + pad + (row - 1) * (size + gap + board) + bars * bar;
 }
 
 // --- colour ---------------------------------------------------------------------------------------------------
@@ -198,6 +246,8 @@ export interface FrontDrawing {
   marks: Mark[];
   /** Gold rings round what a highlight lights. */
   rings: { x: number; y: number; r: number }[];
+  /** A cooler's displays: the temperature a zone is SET to (never a reading), at the middle of the display's face. */
+  displays: { x: number; y: number; size: number; tempC: number | null; zone: number }[];
 }
 
 /** What sits in a spot: a bottle of a kind of wine (lit, dimmed or neither) or nothing. */
@@ -216,9 +266,11 @@ export const DIMMED = 0.22;
 const SCALE: Partial<Record<WineType, number>> = { dessert: 0.82 };
 
 /** Every gradient a place may use: one glass and one capsule per kind of wine, and the body's own. */
-function gradientsFor(kind: StorageKind): Gradient[] {
-  const look = STORAGE_LOOK[kind];
-  const frame = look.frame.tone;
+function gradientsFor(kind: StorageKind, cooler: CoolerShape | null): Gradient[] {
+  const base = STORAGE_LOOK[kind];
+  // a cooler is lit zone by zone (coolerBody), in the colour chosen for its body
+  const look = cooler ? { ...base, glow: false } : base;
+  const frame = cooler ? cooler.tone : look.frame.tone;
   const out: Gradient[] = [
     {
       id: "frame",
@@ -294,6 +346,20 @@ function gradientsFor(kind: StorageKind): Gradient[] {
       ],
     },
   ];
+  if (cooler && cooler.light !== "none")
+    out.push({
+      // the light at the top of a zone, falling off downwards
+      id: "zoneglow",
+      type: "linear",
+      x1: 0,
+      y1: 0,
+      x2: 0,
+      y2: 1,
+      stops: [
+        { offset: 0, color: LIGHT[cooler.light], opacity: 0.5 },
+        { offset: 1, color: LIGHT[cooler.light], opacity: 0 },
+      ],
+    });
   for (const type of [...Object.keys(GLASS), PLAIN] as Bottle[]) {
     const glass = glassOf(type);
     const tint = tintOf(type);
@@ -427,6 +493,189 @@ function bodyOf(kind: StorageKind, layout: FrontLayout): { under: Shape[]; over:
     );
   }
   return { under, over };
+}
+
+/** A wine cooler's body: worktop, head with its display, the lit inside, shelves, zone bars, foot and door. */
+function coolerBody(
+  layout: FrontLayout,
+  cooler: CoolerShape,
+): { under: Shape[]; over: Shape[]; displays: FrontDrawing["displays"] } {
+  const { width, height, pad, size, gap, board, rows, top, foot, barsAfter, bar } = layout;
+  const inset = Math.max(3, pad * 0.55);
+  const radius = Math.min(10, pad);
+  const worktop = cooler.builtIn ? top - Math.max(10, Math.round(size * 0.55)) : 0;
+  const head = top - worktop;
+  const trim = darker(cooler.tone, 0.35);
+  const under: Shape[] = [
+    {
+      type: "rect",
+      x: 0,
+      y: worktop,
+      w: width,
+      h: height - worktop,
+      rx: radius,
+      fill: "url(#frame)",
+    },
+  ];
+  if (worktop > 0)
+    // built in under a stone worktop
+    under.push({ type: "rect", x: 0, y: 0, w: width, h: worktop + 2, rx: 2, fill: "#8f8a83" });
+  // the inside, from under the head to over the foot
+  const inside = { y: top + inset * 0.4, h: height - foot - inset * 0.4 - (top + inset * 0.4) };
+  under.push({
+    type: "rect",
+    x: inset,
+    y: inside.y,
+    w: width - 2 * inset,
+    h: inside.h,
+    rx: 3,
+    fill: "url(#back)",
+    stroke: darker(cooler.tone, 0.5),
+    strokeWidth: 1,
+  });
+  // the zones top to bottom (one when it has none), each lit from its top
+  const ends = [...barsAfter, rows];
+  const displays: FrontDrawing["displays"] = [];
+  const shown = (zone: number) => cooler.zones[zone - 1]?.targetTempC ?? null;
+  const display = (cx: number, cy: number, h: number, zone: number) => {
+    const w = Math.min(width * 0.3, h * 4.2);
+    under.push({ type: "rect", x: cx - w / 2, y: cy - h / 2, w, h, rx: 2, fill: "#0d0f11" });
+    // a cooler without zones shows no setting at all
+    if (cooler.zones.length > 0)
+      displays.push({ x: cx, y: cy, size: h * 0.72, tempC: shown(zone), zone });
+  };
+  let from = 1;
+  ends.forEach((to, i) => {
+    const y0 = i === 0 ? inside.y : rowTop(layout, from) - gap / 2;
+    const y1 = to === rows ? inside.y + inside.h : rowTop(layout, to) + size + gap / 2;
+    if (cooler.light !== "none")
+      under.push({
+        type: "rect",
+        x: inset + 1,
+        y: y0,
+        w: width - 2 * inset - 2,
+        h: Math.min(y1 - y0, size * 1.4),
+        fill: "url(#zoneglow)",
+      });
+    from = to + 1;
+  });
+  // shelves under each row; where a zone ends, the insulated bar with its display
+  for (let r = 1; r < rows; r += 1) {
+    const y = rowTop(layout, r) + size + gap / 2;
+    if (barsAfter.includes(r)) {
+      under.push({
+        type: "rect",
+        x: inset,
+        y,
+        w: width - 2 * inset,
+        h: board + bar,
+        fill: "url(#frame)",
+      });
+      display(width / 2, y + (board + bar) / 2, Math.max(5, bar * 0.62), barsAfter.indexOf(r) + 2);
+      continue;
+    }
+    under.push({ type: "rect", x: inset, y, w: width - 2 * inset, h: board, fill: "url(#board)" });
+    under.push({
+      type: "line",
+      x1: inset,
+      y1: y + board,
+      x2: width - inset,
+      y2: y + board,
+      stroke: "#c9ccd1",
+      strokeWidth: 1,
+      opacity: 0.7,
+    });
+  }
+  // the head with the cooler's controls: the display shows the top zone's setting
+  display(width / 2, worktop + head / 2, Math.max(6, head * 0.5), 1);
+  // the foot, with a vent
+  under.push({
+    type: "rect",
+    x: inset,
+    y: height - foot,
+    w: width - 2 * inset,
+    h: foot - 1,
+    rx: 2,
+    fill: trim,
+  });
+  for (const dy of [0.35, 0.65])
+    under.push({
+      type: "line",
+      x1: width * 0.3,
+      y1: height - foot + foot * dy,
+      x2: width * 0.7,
+      y2: height - foot + foot * dy,
+      stroke: darker(trim, 0.4),
+      strokeWidth: 1,
+    });
+  const over: Shape[] = [];
+  if (cooler.door === "glass")
+    // a closed pane over the inside: a faint sheen and its frame; its handle along the side, or along the top of a
+    // built-in one
+    over.push(
+      {
+        type: "rect",
+        x: inset,
+        y: inside.y,
+        w: width - 2 * inset,
+        h: inside.h,
+        rx: 3,
+        fill: "#dfe8ef",
+        opacity: 0.08,
+        stroke: lighter(cooler.tone, 0.35),
+        strokeWidth: 1.5,
+      },
+      cooler.builtIn
+        ? {
+            type: "rect",
+            x: width * 0.3,
+            y: inside.y + 2,
+            w: width * 0.4,
+            h: Math.max(2, pad * 0.22),
+            rx: 2,
+            fill: "#c9ccd1",
+            opacity: 0.9,
+          }
+        : {
+            type: "rect",
+            x: width - inset - Math.max(2, pad * 0.25),
+            y: inside.y + inside.h * 0.3,
+            w: Math.max(2, pad * 0.22),
+            h: inside.h * 0.4,
+            rx: 2,
+            fill: "#c9ccd1",
+            opacity: 0.9,
+          },
+    );
+  if (cooler.door === "solid") {
+    // a solid door would hide every bottle: it stands open, folded back against its hinge side (as in 3D,
+    // rack3d/scene-model.ts), so from the front only its edge shows, along the left, with the handle on it
+    const edge = Math.max(3, inset * 0.8);
+    over.push(
+      {
+        type: "rect",
+        x: 0,
+        y: inside.y - inset * 0.4,
+        w: edge,
+        h: inside.h + inset * 0.8,
+        rx: 1.5,
+        fill: lighter(cooler.tone, 0.18),
+        stroke: darker(cooler.tone, 0.45),
+        strokeWidth: 1,
+      },
+      {
+        type: "rect",
+        x: edge * 0.3,
+        y: inside.y + inside.h * 0.35,
+        w: edge * 0.4,
+        h: inside.h * 0.3,
+        rx: 1,
+        fill: "#c9ccd1",
+        opacity: 0.9,
+      },
+    );
+  }
+  return { under, over, displays };
 }
 
 /** A bottle lying neck forward: its round end, in the spot's middle. */
@@ -567,10 +816,12 @@ export function frontDrawing(
   storage: StorageKind,
   layout: FrontLayout,
   spots: readonly SpotFill[],
+  cooler: CoolerShape | null = null,
 ): FrontDrawing {
-  const kind = knownKind(storage);
+  // a cooler has a cooler's shelves, whatever kind it was filed under
+  const kind = cooler ? "fridge" : knownKind(storage);
   const { detail } = layout;
-  const body = bodyOf(kind, layout);
+  const body = cooler ? coolerBody(layout, cooler) : { ...bodyOf(kind, layout), displays: [] };
   const shapes: Shape[] = [...body.under];
   const marks: Mark[] = [];
   const rings: FrontDrawing["rings"] = [];
@@ -604,9 +855,10 @@ export function frontDrawing(
   return {
     width: layout.width,
     height: layout.height,
-    gradients: gradientsFor(kind),
+    gradients: gradientsFor(kind, cooler),
     shapes,
     marks,
     rings,
+    displays: body.displays,
   };
 }
