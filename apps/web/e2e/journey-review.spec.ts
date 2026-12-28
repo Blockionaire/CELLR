@@ -63,6 +63,10 @@ async function firstRun(page: Page, shot: (n: string) => Promise<void>, nl: bool
   }
   await page.waitForURL((url) => !url.pathname.startsWith("/sign-in"));
   await page.waitForTimeout(800);
+  await shot("04-age");
+  await page.getByRole("checkbox").check();
+  await page.locator("form").getByRole("button").click();
+  await page.waitForTimeout(300);
   await shot("04-household");
   await page.getByRole("textbox").first().fill("Prins");
   await page

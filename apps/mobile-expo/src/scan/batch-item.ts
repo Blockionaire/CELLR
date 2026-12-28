@@ -1,4 +1,11 @@
-import type { AddBottlesResult, DraftFields, ScanResult, Slot, WineSummary } from "@cellr/domain";
+import type {
+  AddBottlesResult,
+  AiSharePeriod,
+  DraftFields,
+  ScanResult,
+  Slot,
+  WineSummary,
+} from "@cellr/domain";
 import type { Spot } from "../api/bottles";
 import type { LocalPhoto } from "../api/scan";
 import { AUTO_PLACE, type PlaceChoice } from "./batch-places";
@@ -115,7 +122,9 @@ export type BottleMove =
 
 /** Why the batch sends no more photos until the person taps. */
 export type BatchStop =
-  | { reason: "limit" | "budget"; until: number | null }
+  | { reason: "limit"; until: number | null }
+  /** The AI is used up: this person's own (`share`: for the day or the month) or, without it, everybody's. */
+  | { reason: "budget"; share: AiSharePeriod | null }
   | { reason: "consent" }
   /** The app was closed with photos not read yet, and the batch was opened again (scan/batch-kept.ts). */
   | { reason: "resumed" }

@@ -91,6 +91,7 @@ vi.mock("@/server/services", async () => {
   return {
     getAuthService: async () =>
       createAuthService(await createAuthGateway(), {
+        spendSignIn: async () => {},
         isSignupAllowed: async () => true,
         checkPin: fake.checkPin,
         pinStatus: async () => ({ ready: true, enabled: true }),

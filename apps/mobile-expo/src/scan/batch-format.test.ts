@@ -189,8 +189,12 @@ describe("a photo's record", () => {
           why: "x",
         },
       );
-    for (const reason of ["limit", "consent"]) {
-      const stop = { reason, until: null, plan: "free" };
+    for (const known of [
+      { reason: "limit", until: null },
+      { reason: "budget", share: "day" },
+      { reason: "consent" },
+    ]) {
+      const stop = { ...known, plan: "free" };
       const head = readHead(JSON.stringify({ v: 1, touchedAt: 1, stop }));
       if (head === null || head === NEWER) throw new Error("not read");
       expect(JSON.parse(headText(head.value, head.extra))).toMatchObject({ stop });
@@ -220,6 +224,25 @@ describe("a photo's record", () => {
     expect(
       again({ ...decided, sent: SENT }, (raw) => void (raw.saved = { ...SAVED, wine: short })).item,
     ).toMatchObject({ saved: null, mayHaveSaved: true, sent: SENT });
+  });
+
+  it("that was not read keeps whose AI limit it was, and one we have no words for is everybody's", () => {
+    const unread = {
+      ...reading("image-1", "Réserve"),
+      outcome: "unread",
+      reason: "budget",
+    } as const;
+    for (const share of ["day", "month"] as const)
+      expect(again({ ...decided, result: { ...unread, share } }).item).toMatchObject({
+        read: "read",
+        result: { reason: "budget", share },
+      });
+    expect(again({ ...decided, result: unread }).item.result).toEqual(unread);
+    for (const share of ["week", null, 3, "toString"]) {
+      const { item } = again(decided, (raw) => void (raw.result = { ...unread, share }));
+      expect(item).toMatchObject({ read: "read", result: { reason: "budget" } });
+      expect(item.result).not.toHaveProperty("share");
+    }
   });
 
   it("of a newer version is not read at all", () => {
@@ -306,10 +329,22 @@ describe("the batch's record", () => {
         extra: { sessions: ["s-0"] },
       });
     }
-    for (const stop of [null, { reason: "consent" }, { reason: "unreached" }] as const)
+    for (const stop of [
+      null,
+      { reason: "budget", share: "day" },
+      { reason: "budget", share: "month" },
+      { reason: "budget", share: null },
+      { reason: "consent" },
+      { reason: "unreached" },
+    ] as const)
       expect(readHead(headText({ ...headOf(batch, 2), stop }))).toMatchObject({
         value: { stop },
       });
+    // whose limit it was is not said, or in a word we do not know: everybody's
+    for (const share of [undefined, "week", 3, "toString"])
+      expect(
+        readHead(JSON.stringify({ v: 1, touchedAt: 1, stop: { reason: "budget", share } })),
+      ).toMatchObject({ value: { stop: { reason: "budget", share: null } } });
     // without its time nobody knows how old it is
     expect(readHead('{"v":1,"counter":1}')).toBeNull();
   });

@@ -19,6 +19,7 @@ import {
   BUDGET_EUROS,
   BUDGETS,
   ERROR_MESSAGES,
+  shareWord,
   type Budget,
   type BuySuggestion,
   type Me,
@@ -805,7 +806,7 @@ export function Answer({
         >
           {answer.reason && (
             <p className="text-caption text-ink-3" data-testid="answer-reason">
-              {t(`reason.${answer.reason}`)}
+              {t(`reason.${answer.reason}`, { share: shareWord(answer.share) })}
             </p>
           )}
           {feedback}
@@ -906,7 +907,11 @@ export function Answer({
       {part && interactive?.older && <InteractiveCounted part={part} />}
       <div className="flex items-center justify-between gap-3 px-1">
         <p className="text-caption text-ink-3">
-          {answer.source === "ai" ? t("aiNote") : answer.reason ? t(`reason.${answer.reason}`) : ""}
+          {answer.source === "ai"
+            ? t("aiNote")
+            : answer.reason
+              ? t(`reason.${answer.reason}`, { share: shareWord(answer.share) })
+              : ""}
         </p>
         {feedback}
       </div>
