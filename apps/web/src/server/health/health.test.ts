@@ -453,57 +453,101 @@ describe("the endpoints", () => {
 });
 
 describe("the watch on an open sign-up", () => {
-  const watchOf = async (over: Partial<HealthPort> = {}, d: Partial<ProbeDeps> = {}) =>
-    byId(await runProbes(deps({ port: fakePort(over), ...d }))).get("watch.signup")!;
+  const run = async (over: Partial<HealthPort> = {}, d: Partial<ProbeDeps> = {}) =>
+    byId(await runProbes(deps({ port: fakePort(over), ...d })));
+  const activity = async (over: Partial<HealthPort> = {}, d: Partial<ProbeDeps> = {}) =>
+    (await run(over, d)).get("watch.activity")!;
+  const budgetOf = async (over: Partial<HealthPort> = {}, d: Partial<ProbeDeps> = {}) =>
+    (await run(over, d)).get("watch.budget")!;
+  const unreadable = vi.fn(async () => {
+    throw new Error("x");
+  });
 
-  it("is healthy on a quiet day, with counts only in its detail", async () => {
-    const w = await watchOf();
-    expect(w).toMatchObject({ status: "healthy", reason: "ok" });
-    expect(w.detail).toMatchObject({
+  it("is healthy on a quiet day, with counts only in its details", async () => {
+    const all = await run();
+    for (const id of ["watch.activity", "watch.budget"]) {
+      const w = all.get(id)!;
+      expect(w, id).toMatchObject({ status: "healthy", reason: "ok" });
+      for (const v of Object.values(w.detail))
+        expect(v === null || ["number", "boolean"].includes(typeof v)).toBe(true);
+    }
+    expect(all.get("watch.activity")!.detail).toMatchObject({
       warnings: 0,
       accounts1h: 1,
       codes24h: 9,
+      codesPrevHour: 2,
       budgetDayShare: 0.1,
     });
-    for (const v of Object.values(w.detail))
-      expect(v === null || ["number", "boolean"].includes(typeof v)).toBe(true);
   });
-  it("fails on /admin's warnings, the AI first", async () => {
+  it("fails on /admin's warnings of the hours, the AI first", async () => {
     expect(
-      await watchOf({ signUpWatch: vi.fn(async () => ({ ...QUIET_WATCH, accounts_1h: 10 })) }),
+      await activity({ signUpWatch: vi.fn(async () => ({ ...QUIET_WATCH, accounts_1h: 10 })) }),
     ).toMatchObject({ status: "failed", reason: "accounts_burst" });
     expect(
-      await watchOf({
+      await activity({
         signUpWatch: vi.fn(async () => ({ ...QUIET_WATCH, codes_1h: 20 })),
         budgetStatus: vi.fn(async () => ({ ...BUDGET, recorded_day: 85 })),
       }),
     ).toMatchObject({ status: "failed", reason: "budget_day" });
-    // no budget set while an AI is configured: unbounded spending is itself the warning
-    expect(
-      await watchOf({}, { watch: { budget: { daily: null, monthly: null }, ai: true } }),
-    ).toMatchObject({ status: "failed", reason: "budget_unset" });
+  });
+  it("a burst of codes in the previous clock hour still counts after the hour turned", async () => {
+    // the counter of this hour started again a few minutes ago; the hour before had the burst
+    const port = {
+      signUpWatch: vi.fn(async (at: Date) =>
+        at.getTime() < NOW.getTime() ? { ...QUIET_WATCH, codes_1h: 25 } : QUIET_WATCH,
+      ),
+    };
+    const w = await activity(port);
+    expect(w).toMatchObject({ status: "failed", reason: "codes_burst" });
+    expect(w.detail).toMatchObject({ codes1h: 2, codesPrevHour: 25 });
+    expect(port.signUpWatch).toHaveBeenCalledWith(new Date(NOW.getTime() - 3_600_000));
+  });
+  it("the month's budget and a missing budget are their own measurement, so they never keep E failing", async () => {
+    const month = { budgetStatus: vi.fn(async () => ({ ...BUDGET, recorded_month: 90 })) };
+    const monthly = { watch: { budget: { daily: null, monthly: 100 }, ai: true } };
+    expect(await budgetOf(month, monthly)).toMatchObject({
+      status: "failed",
+      reason: "budget_month",
+    });
+    expect(await activity(month, monthly)).toMatchObject({ status: "healthy", reason: "ok" });
+    const none = { watch: { budget: { daily: null, monthly: null }, ai: true } };
+    expect(await budgetOf({}, none)).toMatchObject({ status: "failed", reason: "budget_unset" });
+    expect(await activity({}, none)).toMatchObject({ status: "healthy", reason: "ok" });
   });
   it("is only degraded before the codes are counted", async () => {
     expect(
-      await watchOf({ signUpWatch: vi.fn(async () => ({ ...QUIET_WATCH, counting: false })) }),
+      await activity({ signUpWatch: vi.fn(async () => ({ ...QUIET_WATCH, counting: false })) }),
     ).toMatchObject({ status: "degraded", reason: "not_counting" });
   });
-  it("judges without the budget when that cannot be read, and is unknown without the counts", async () => {
-    const w = await watchOf({
-      budgetStatus: vi.fn(async () => {
-        throw new Error("x");
-      }),
+  it("spending that cannot be read while an AI is on is unknown, never quiet", async () => {
+    const a = await activity({ budgetStatus: unreadable });
+    expect(a).toMatchObject({ status: "unknown", reason: "budget_unreadable" });
+    expect(a.detail).toMatchObject({ budgetRead: false, budgetDayShare: null });
+    expect(await budgetOf({ budgetStatus: unreadable })).toMatchObject({
+      status: "unknown",
+      reason: "budget_unreadable",
     });
-    expect(w).toMatchObject({ status: "healthy", reason: "ok" });
-    expect(w.detail).toMatchObject({ budgetRead: false, budgetDayShare: null });
+    // ...but a warning the counts show still says look
     expect(
-      await watchOf({
-        signUpWatch: vi.fn(async () => {
-          throw new HealthNotInstalledError();
-        }),
+      await activity({
+        budgetStatus: unreadable,
+        signUpWatch: vi.fn(async () => ({ ...QUIET_WATCH, refused_24h: 25 })),
       }),
-    ).toMatchObject({ status: "unknown", reason: "not_installed" });
-    expect(await watchOf({ signUpWatch: never })).toMatchObject({
+    ).toMatchObject({ status: "failed", reason: "refusals" });
+    // no AI configured: there is no spending to read
+    const noAi = { watch: { budget: { daily: null, monthly: null }, ai: false } };
+    expect(await activity({ budgetStatus: unreadable }, noAi)).toMatchObject({ status: "healthy" });
+    expect(await budgetOf({ budgetStatus: unreadable }, noAi)).toMatchObject({ status: "healthy" });
+  });
+  it("is unknown without the counts; the budget part is judged on its own", async () => {
+    const missing = {
+      signUpWatch: vi.fn(async () => {
+        throw new HealthNotInstalledError();
+      }),
+    };
+    expect(await activity(missing)).toMatchObject({ status: "unknown", reason: "not_installed" });
+    expect(await budgetOf(missing)).toMatchObject({ status: "healthy", reason: "ok" });
+    expect(await activity({ signUpWatch: never })).toMatchObject({
       status: "unknown",
       reason: "watch_unreadable",
     });
@@ -519,12 +563,12 @@ describe("GET /api/health/watch", () => {
   afterEach(() => {
     process.env = { ...saved };
   });
-  const req = (auth?: string) =>
+  const req = (auth?: string, query = "") =>
     new Request(
-      "http://app.test/api/health/watch",
+      `http://app.test/api/health/watch${query}`,
       auth ? { headers: { authorization: auth } } : {},
     );
-  const stored = (status: string, ageSec = 60) =>
+  const stored = (activity: string, budget = "healthy", ageSec = 60) =>
     fakePort({
       latest: async () => ({
         rounds: [
@@ -537,40 +581,62 @@ describe("GET /api/health/watch", () => {
           },
         ],
         samples: [
-          {
-            probe: "watch.signup",
-            status: status as "healthy",
-            reason: status === "failed" ? "accounts_burst" : "ok",
-            latencyMs: 5,
-            detail: { accounts1h: 12 },
-            measuredAt: ago(ageSec),
-          },
-        ],
+          ["watch.activity", activity],
+          ["watch.budget", budget],
+        ].map(([probe, status]) => ({
+          probe: probe!,
+          status: status as "healthy",
+          reason: status === "failed" ? "accounts_burst" : "ok",
+          latencyMs: 5,
+          detail: { accounts1h: 12 },
+          measuredAt: ago(ageSec),
+        })),
       }),
     });
-  const answer = async (port: HealthPort | null, auth = `Bearer ${TOKEN}`) => {
-    const res = await handleWatch(req(auth), { port, now: () => NOW });
-    return { status: res.status, body: await res.json() };
+  const answer = async (port: HealthPort | null, query = "", auth = `Bearer ${TOKEN}`) => {
+    const res = await handleWatch(req(auth, query), { port, now: () => NOW });
+    return { status: res.status, body: res.status === 404 ? null : await res.json() };
   };
 
-  it("is not there without a token, and refuses a wrong one", async () => {
+  it("is not there without a token, refuses a wrong one, and knows only its two parts", async () => {
     delete process.env.CELLR_HEALTH_READY_TOKEN;
     expect((await handleWatch(req(`Bearer ${TOKEN}`), { port: stored("healthy") })).status).toBe(
       404,
     );
     process.env.CELLR_HEALTH_READY_TOKEN = TOKEN;
-    expect((await answer(stored("healthy"), "Bearer nope")).status).toBe(401);
+    expect((await answer(stored("healthy"), "", "Bearer nope")).status).toBe(401);
+    expect((await answer(stored("healthy"), "?part=other")).status).toBe(404);
+    expect((await answer(stored("healthy"), "?part=toString")).status).toBe(404);
   });
   it("answers one word, never a number or a reason", async () => {
     expect(await answer(stored("healthy"))).toEqual({ status: 200, body: { status: "quiet" } });
     expect(await answer(stored("degraded"))).toEqual({ status: 200, body: { status: "quiet" } });
     expect(await answer(stored("failed"))).toEqual({ status: 503, body: { status: "look" } });
+    expect(await answer(stored("failed"), "?part=activity")).toEqual({
+      status: 503,
+      body: { status: "look" },
+    });
   });
-  it("cannot vouch for quiet when it was not measured lately", async () => {
-    expect(await answer(stored("healthy", 3 * 3600))).toEqual({
+  it("the month's budget answers apart: a long budget warning leaves E free for the next wave", async () => {
+    expect(await answer(stored("healthy", "failed"))).toEqual({
+      status: 200,
+      body: { status: "quiet" },
+    });
+    expect(await answer(stored("healthy", "failed"), "?part=budget")).toEqual({
+      status: 503,
+      body: { status: "look" },
+    });
+    expect(await answer(stored("failed", "healthy"), "?part=budget")).toEqual({
+      status: 200,
+      body: { status: "quiet" },
+    });
+  });
+  it("cannot vouch for quiet when it was not measured lately, or not at all", async () => {
+    expect(await answer(stored("healthy", "healthy", 3 * 3600))).toEqual({
       status: 503,
       body: { status: "unknown" },
     });
+    expect(await answer(stored("unknown"))).toEqual({ status: 503, body: { status: "unknown" } });
     expect(await answer(fakePort())).toEqual({ status: 503, body: { status: "unknown" } });
     expect(await answer(null)).toEqual({ status: 503, body: { status: "unknown" } });
   });

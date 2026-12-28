@@ -3,6 +3,7 @@ import {
   AI_HEALTH,
   assertMeasurement,
   budgetUse,
+  budgetWarnings,
   classifyWatch,
   classifyAiWindow,
   classifyBuckets,
@@ -13,6 +14,7 @@ import {
   type HealthDetail,
   type HealthStatus,
   type Measurement,
+  watchPartOf,
   watchWarnings,
 } from "@cellr/domain";
 import type { HealthEnv } from "@/server/env";
@@ -307,44 +309,69 @@ async function deployStatus(d: ProbeDeps): Promise<Measurement[]> {
 const share = (v: number | null) => (v === null ? null : Math.round(v * 100) / 100);
 
 /**
- * /admin's warnings for an open sign-up (docs/OPEN-SIGNUP.md), as one measurement, so the outside monitor can alert
- * the owner (OPERATIONS.md §3, monitor E): the same counts and thresholds as /admin (watchWarnings), judged by
- * classifyWatch. Counts only in the detail, never a person or an address. The budget is optional, as on /admin:
- * without it the AI is simply not judged.
+ * /admin's warnings for an open sign-up (docs/OPEN-SIGNUP.md) as two measurements, so outside monitors can alert the
+ * owner (OPERATIONS.md §3): `watch.activity` (monitor E: accounts, codes, refusals, the day's AI spending) and
+ * `watch.budget` (optional monitor F: the month's AI spending, a missing budget). The same counts and thresholds as
+ * /admin (watchWarnings), judged by classifyWatch. Counts only in the details, never a person or an address.
+ *
+ * The codes of the previous full clock hour are read too (the same function, an hour earlier): the hourly count
+ * starts again at every full hour, so a burst just before it would otherwise be gone by the next round. A burst split
+ * over two clock hours is still judged per hour (and by the 24-hour count).
+ *
+ * Cost per round (every 10 minutes): admin_sign_up_watch twice (counts over auth.users, the day's sign-in counts and
+ * AI calls) and admin_budget_status once: an index range scan of this month's ai_usage rows (ai_usage_at_idx) and
+ * holds, the same sum ai_budget_hold() already makes for every AI call. No kept total exists to read instead.
  */
 async function signUpWatch(d: ProbeDeps): Promise<Measurement[]> {
-  const [w, b] = await Promise.all([
+  const hourAgo = new Date(d.now.getTime() - 3_600_000);
+  const [w, prev, b] = await Promise.all([
     timed(() => d.port.signUpWatch(d.now), d.timeoutMs),
+    timed(() => d.port.signUpWatch(hourAgo), d.timeoutMs),
     timed(() => d.port.budgetStatus(d.now), d.timeoutMs),
   ]);
+  const use = b.ok ? budgetUse(b.value, d.watch.budget) : null;
+  const budget = !d.watch.ai ? "no-ai" : b.ok ? "read" : "unread";
+  const spending = {
+    budgetRead: b.ok,
+    budgetDayShare: share(use?.day.share ?? null),
+    budgetMonthShare: share(use?.month.share ?? null),
+    dailyLimitSet: d.watch.budget.daily !== null,
+    monthlyLimitSet: d.watch.budget.monthly !== null,
+  };
+  const bc = classifyWatch(budgetWarnings(use, d.watch.ai), "budget", budget);
+  const budgetSample = m("watch.budget", bc.status, bc.reason, b.latencyMs, spending);
+
   if (!w.ok)
     return [
       m(
-        "watch.signup",
+        "watch.activity",
         "unknown",
         w.reason === "not_installed" ? "not_installed" : "watch_unreadable",
         w.latencyMs,
       ),
+      budgetSample,
     ];
-  const use = b.ok ? budgetUse(b.value, d.watch.budget) : null;
-  const warnings = watchWarnings(w.value, use, d.watch.ai);
-  const c = classifyWatch(warnings);
   const v = w.value;
+  const codesPrevHour = prev.ok ? prev.value.codes_1h : null;
+  const judged = { ...v, codes_1h: Math.max(v.codes_1h, codesPrevHour ?? 0) };
+  const warnings = watchWarnings(judged, use, d.watch.ai);
+  const c = classifyWatch(warnings, "activity", budget);
   return [
-    m("watch.signup", c.status, c.reason, w.latencyMs, {
-      warnings: warnings.length,
+    m("watch.activity", c.status, c.reason, w.latencyMs, {
+      warnings: warnings.filter((x) => watchPartOf(x) === "activity").length,
       accounts1h: v.accounts_1h,
       accounts24h: v.accounts_24h,
       accountsWeekBefore: v.accounts_week_before,
       codes1h: v.codes_1h,
+      codesPrevHour,
       codes24h: v.codes_24h,
       codesOneAddressHour: v.code_address_hour,
       refused24h: v.refused_24h,
       counting: v.counting,
       budgetRead: b.ok,
-      budgetDayShare: share(use?.day.share ?? null),
-      budgetMonthShare: share(use?.month.share ?? null),
+      budgetDayShare: spending.budgetDayShare,
     }),
+    budgetSample,
   ];
 }
 

@@ -22,7 +22,7 @@ import { createProbeClient } from "./client";
  * kinds of caller, each authorised before it gets here:
  *  - the probe round (`healthPort`), started by the heartbeat with CRON_SECRET or by an admin; it also reads the
  *    numbers behind /admin's warnings (admin_sign_up_watch, admin_budget_status: counts, no person), for the
- *    watch.signup probe;
+ *    watch.activity and watch.budget probes;
  *  - the admin's Health view (`readHealth`), which takes the admin session and checks it again.
  * Every request is abandoned after the given timeout. Nothing read here is sent anywhere but those two.
  */

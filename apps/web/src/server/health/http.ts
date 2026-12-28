@@ -19,9 +19,10 @@ import { runHealthRound, type RoundResult } from "./round";
  *                           monitor runs on time and every infrastructure check is measured and not failed; 503
  *                           otherwise. 404 while no token is configured.
  *   GET /api/health/watch   /admin's warnings for an open sign-up, for an external uptime provider, with the same
- *                           CELLR_HEALTH_READY_TOKEN: one word from the stored watch.signup measurement (no probe
- *                           runs): 200 "quiet", 503 "look" (a warning is up: look at /admin) or 503 "unknown" (not
- *                           measured lately). 404 while no token is configured.
+ *                           CELLR_HEALTH_READY_TOKEN: one word from a stored measurement (no probe runs): 200
+ *                           "quiet", 503 "look" (a warning is up: look at /admin) or 503 "unknown" (not measured
+ *                           lately, or spending unreadable). Plain: watch.activity (monitor E); ?part=budget:
+ *                           watch.budget (monitor F). 404 while no token is configured, or for another part.
  *   GET /api/cron/health    runs one round, with CELLR_HEALTH_ROUND_SECRET (or CRON_SECRET when that is not set). Says whether it was recorded and how
  *                           many infrastructure checks failed; 503 when nothing could be recorded.
  *
@@ -114,7 +115,12 @@ export async function handleReadiness(request: Request): Promise<Response> {
   }
 }
 
-/** The one word GET /api/health/watch answers, from the stored watch.signup measurement; nothing else is said. */
+const WATCH_PART: Readonly<Record<string, string>> = {
+  activity: "watch.activity",
+  budget: "watch.budget",
+};
+
+/** The one word GET /api/health/watch answers, from the stored measurement of its part; nothing else is said. */
 export async function handleWatch(
   request: Request,
   // tests give these; the route gives neither
@@ -123,13 +129,16 @@ export async function handleWatch(
   const token = getHealthEnv().readyToken;
   if (!token) return new Response(null, { status: 404, headers: { "Cache-Control": "no-store" } });
   if (!bearerMatches(request, token)) return jsonResponse({ status: "unauthorized" }, 401);
+  const part = new URL(request.url).searchParams.get("part") ?? "activity";
+  const probe = Object.hasOwn(WATCH_PART, part) ? WATCH_PART[part] : undefined;
+  if (!probe) return new Response(null, { status: 404, headers: { "Cache-Control": "no-store" } });
   const port = given !== undefined ? given : healthPort(HEALTH_PROBE_TIMEOUT_MS);
   if (!port) return jsonResponse({ status: "unknown" }, 503);
   try {
     const latest = await withTimeout(port.latest(), HEALTH_PROBE_TIMEOUT_MS);
     const o = summarizeHealth(PROBES, latest, [], now());
     // stale or missing reads unknown (summarizeHealth): an alert, because quiet cannot be vouched for
-    const watch = o.probes.find((p) => p.probe.id === "watch.signup")?.status ?? "unknown";
+    const watch = o.probes.find((p) => p.probe.id === probe)?.status ?? "unknown";
     if (watch === "failed") return jsonResponse({ status: "look" }, 503);
     if (watch === "unknown") return jsonResponse({ status: "unknown" }, 503);
     return jsonResponse({ status: "quiet" });
