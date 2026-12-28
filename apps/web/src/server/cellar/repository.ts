@@ -3,6 +3,7 @@ import {
   DomainError,
   legacyEditProblem,
   normalizeText,
+  textureRevision,
   type LegacyEditProblem,
   type BottleStatus,
   type CreateStorage,
@@ -128,6 +129,8 @@ export const toImageRef = (r: {
   width: r.width,
   height: r.height,
   texture: r.texture_path !== null,
+  // a label straightened again keeps its id: the revision tells the two apart (the app's 3D label)
+  ...(r.texture_path !== null ? { textureRev: textureRevision(r.texture_path) } : {}),
   addedBy: r.created_by ?? null,
 });
 

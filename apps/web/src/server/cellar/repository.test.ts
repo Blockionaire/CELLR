@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isMissingTable } from "./repository";
+import { isMissingTable, toImageRef } from "./repository";
 
 describe("a database that has not had the tastings step yet", () => {
   it("is recognised from what PostgREST and Postgres say", () => {
@@ -482,5 +482,25 @@ describe("the active household: the profile and its household in one round trip"
       profiles: { data: null, error: { code: "PGRST200", message: "no relationship" } },
     });
     await expect((await repoFor(db)).getActiveHousehold("u1")).rejects.toBeTruthy();
+  });
+});
+
+describe("a picture as the screens get it", () => {
+  const row = { id: "img-1", blur_color: null, width: 800, height: 1000, created_by: "u-1" };
+
+  it("says which straightening of its label it has, so a label straightened again is another texture", () => {
+    const one = toImageRef({ ...row, texture_path: "h/img-1/texture-aaaa.jpg" });
+    const two = toImageRef({ ...row, texture_path: "h/img-1/texture-bbbb.jpg" });
+    expect(one).toMatchObject({ id: "img-1", texture: true });
+    expect(one.textureRev).toMatch(/^[0-9a-f]{8}$/);
+    expect(two.textureRev).not.toBe(one.textureRev);
+    // where the file is kept is not shown
+    expect(JSON.stringify(one)).not.toContain("texture-aaaa");
+  });
+
+  it("has no revision without a straightened label", () => {
+    const plain = toImageRef({ ...row, texture_path: null });
+    expect(plain.texture).toBe(false);
+    expect(plain).not.toHaveProperty("textureRev");
   });
 });
