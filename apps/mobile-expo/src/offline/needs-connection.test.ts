@@ -295,10 +295,9 @@ describe("what a copy cannot say", () => {
 describe("filling the copy", () => {
   it("gives way to the person and to the camera, and Profile says how far it is", () => {
     const runtime = read("runtime.ts");
-    expect(runtime).toContain("onWaiting: (count) => (waiting = count)");
-    expect(runtime).toContain(
-      "busy: () => waiting > 0 || scans.get() !== null || batches.get() !== null",
-    );
+    expect(runtime).toContain("onWaiting: busy.waiting");
+    expect(runtime).toContain("const busy = createBusy([scans, batches]);");
+    expect(runtime).toMatch(/createSavedCopies\(\{[\s\S]*?\n {4}busy,\n/);
     expect(runtime).toContain("labelPictures: createLabelPictures(");
     expect(runtime).toContain("progress: copyProgress");
     expect(read("features", "account", "profile-screen.tsx")).toContain("<OfflineLine />");

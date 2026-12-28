@@ -16,8 +16,15 @@ import {
   racksOf,
 } from "../test/fake-copy";
 import { fakeStorage } from "../test/fakes";
+import { createBusy, type Busy } from "./busy";
 import { createConnection } from "./connection";
-import { parseList, type SavedWine } from "./copy-format";
+import {
+  CATCH_UP_MS,
+  COPY_MAX_AGE_MS,
+  COPY_PAGE_UNCONFIRMED_MS,
+  parseList,
+  type SavedWine,
+} from "./copy-format";
 import {
   BACK_OFF_MS,
   GIVE_WAY_MS,
@@ -119,7 +126,7 @@ function launch(
   options: {
     offline?: boolean;
     wifi?: boolean;
-    busy?: () => boolean;
+    busy?: Busy;
     pictures?: LabelPictures;
   } = {},
 ) {
@@ -190,6 +197,8 @@ function launch(
       become({ status: "signedIn", userId });
       return watch(meKey(userId), () => fetchMe(api));
     },
+    /** The first half of a sign-out: the session is over, the wipe has still to come. */
+    sessionEnds: () => become({ status: "signedOut", userId: null }),
     signOut: async () => {
       become({ status: "signedOut", userId: null });
       await copies.forget();
@@ -980,6 +989,10 @@ describe("the pages of every wine", () => {
     insight: { ready: true, insight: null, valuation: null, myValueCents: null } as never,
     extras: { ready: true, items: [] },
   });
+  const pagesOf = (of: string[], householdId = H): CellarPages => ({
+    ...{ householdId, items: of.map(answerOf) },
+    ...{ missing: [], more: [] },
+  });
   const racks = (of: string[]) => racksOf(of.map((id, i) => placed(id, `${id}-1`, 1, i + 1)));
   /** A cellar of so many wines, on a server that knows the question. */
   function cellar(count: number) {
@@ -987,6 +1000,7 @@ describe("the pages of every wine", () => {
     const all = ids(0, count);
     on.server.answers = { "/me": meOf(A, H), "/cellar": cellarOf(...all), "/racks": racks(all) };
     on.server.answerPages = async (asked) => ({
+      householdId: H,
       items: asked.map(answerOf),
       missing: [],
       more: [],
@@ -1061,22 +1075,46 @@ describe("the pages of every wine", () => {
 
   it("nothing while someone waits for an answer or scans, and a question under way gives way", async () => {
     const { on } = cellar(60);
-    let busy = true;
-    const app = launch(on, { wifi: true, busy: () => busy });
+    const busy = createBusy([]);
+    busy.waiting(1);
+    const app = launch(on, { wifi: true, busy });
     app.signIn();
     await pass(FIRST + 60_000);
     expect(on.server.pages).toEqual([]);
     const { answerPages } = on.server;
     on.server.answerPages = () => new Promise(() => undefined);
-    busy = false;
+    busy.waiting(0);
     await pass(PAUSE_MS + 10);
     expect(on.server.pages).toHaveLength(1);
-    busy = true;
+    busy.waiting(2);
     await pass(GIVE_WAY_MS + 600);
     on.server.answerPages = answerPages;
-    busy = false;
+    busy.waiting(0);
     await pass(PAUSE_MS + 10);
     expect(app.progress.get()?.saved).toBe(50); // asked again, without a rest first: nothing had failed
+  });
+
+  it("no timer runs while a batch of labels is open, and it goes on when that is closed", async () => {
+    const { on } = cellar(60);
+    let batch: object | null = {};
+    const listeners = new Set<() => void>();
+    const change = (to: object | null) => {
+      batch = to;
+      for (const listener of listeners) listener();
+    };
+    const busy = createBusy([
+      { get: () => batch, subscribe: (l) => (listeners.add(l), () => void listeners.delete(l)) },
+    ]);
+    const app = launch(on, { wifi: true, busy });
+    app.signIn();
+    await pass(FIRST);
+    expect(vi.getTimerCount()).toBe(0);
+    change({}); // a photo was added: still open
+    await pass(DAY / 24);
+    expect([vi.getTimerCount(), on.server.pages.length]).toEqual([0, 0]);
+    change(null);
+    await pass(PAUSE_MS + 10);
+    expect(on.server.pages).toHaveLength(1);
   });
 
   it("nothing in the background, and at the front again it goes on", async () => {
@@ -1099,7 +1137,7 @@ describe("the pages of every wine", () => {
     on.server.answerPages = async () => {
       throw error;
     };
-    const app = launch(on);
+    const app = launch(on); // on mobile data
     app.signIn();
     await pass(FIRST);
     const tries = async (ms: number) => {
@@ -1110,13 +1148,17 @@ describe("the pages of every wine", () => {
     expect(await tries(BACK_OFF_MS[0]! - 1000)).toBe(0);
     expect(await tries(1010)).toBe(1);
     expect(await tries(BACK_OFF_MS[1]! - 1000)).toBe(0);
-    error = new ApiError("RATE_LIMITED", "", true, 7200, 429); // the server says how long
-    expect(await tries(1010)).toBe(1);
-    expect(await tries(7190_000)).toBe(0);
-    expect(app.progress.get()).toMatchObject({ saved: 0, filling: true });
-    on.server.answerPages = answerPages;
+    // its own rest ends with Wi-Fi; what the server says does not
+    error = new ApiError("RATE_LIMITED", "", true, 7200, 429);
     app.connection.setWifi(true);
     expect(await tries(PAUSE_MS + 10)).toBe(1);
+    expect(app.progress.get()).toMatchObject({ saved: 0, filling: true });
+    on.server.answerPages = answerPages;
+    app.connection.setWifi(false);
+    expect(await tries(3600_000)).toBe(0);
+    app.connection.setWifi(true);
+    expect(await tries(3590_000)).toBe(0);
+    expect(await tries(10_010)).toBe(1);
     expect(app.progress.get()?.saved).toBe(30);
   });
 
@@ -1144,6 +1186,7 @@ describe("the pages of every wine", () => {
     on.server.pages.length = 0;
     await pass(RENEW_AFTER_MS.wifi);
     on.server.answerPages = async (asked) => ({
+      householdId: H,
       items: asked.slice(0, 1).map(answerOf),
       missing: asked.includes(all[1]!) && asked[0] !== all[1] ? [all[1]!] : [],
       more: asked.slice(1).filter((id) => id !== all[1]),
@@ -1181,7 +1224,7 @@ describe("the pages of every wine", () => {
     on.server.answers["/cellar"] = list([]);
     await app.client.refetchQueries({ queryKey: cellarKey(A, H) });
     on.server.answerPages = answerPages;
-    answer({ items: all.map(answerOf), missing: [], more: [] });
+    answer(pagesOf(all));
     await pass(10);
     expect((await on.saved())?.wines.map((w) => w.page.data.vintageId)).toEqual([all[1]]);
     await pass(PAUSE_MS); // and it is asked for again
@@ -1207,16 +1250,172 @@ describe("the pages of every wine", () => {
       const app = launch(on, { wifi: true });
       app.signIn();
       await pass(FIRST);
-      if (wait > 0) answer({ items: all.slice(0, 50).map(answerOf), missing: [], more: [] });
+      if (wait > 0) answer(pagesOf(all.slice(0, 50)));
       for (let i = 0; i < wait * 3; i += 1) await Promise.resolve();
       const asked = on.server.pages.length;
       await end(app);
-      answer({ items: all.slice(0, 50).map(answerOf), missing: [], more: [] });
+      answer(pagesOf(all.slice(0, 50)));
       await pass(5);
       expect([on.disk.files.size, on.storage.items.size]).toEqual([0, 0]);
       expect(on.server.pages).toHaveLength(asked);
       expect(app.progress.get()).toBeNull();
     }
+  });
+
+  const OTHER = "house-other";
+  /** The person has another household active now, with one wine, and everything the app holds of it. */
+  function moved(on: Phone, app: ReturnType<typeof launch>) {
+    const me = meOf(A, H, { activeHouseholdId: OTHER });
+    on.server.answers = { "/me": me, "/cellar": cellarOf("theirs"), "/racks": racks(["theirs"]) };
+    on.server.answerPages = async (asked) => pagesOf(asked, OTHER);
+    app.client.setQueryData(meKey(A), me);
+  }
+
+  it("an answer that waits for its turn when the household changes is written for neither, and all of the first goes", async () => {
+    const { on, all } = cellar(120);
+    let answer!: (pages: CellarPages) => void;
+    const app = launch(on, { wifi: true });
+    app.signIn();
+    app.openCellar();
+    await pass(FIRST);
+    expect((await on.saved())?.wines).toHaveLength(50);
+    on.server.answerPages = () => new Promise((resolve) => (answer = resolve));
+    await pass(PAUSE_MS + 10);
+    expect(on.server.pages).toHaveLength(2);
+
+    // the queue is held up: a newer list is being compared
+    let go!: () => void;
+    during.compare = () => new Promise((resolve) => (go = resolve));
+    on.server.answers["/cellar"] = { ...cellarOf(...all), items: cellarOf(...all).items.reverse() };
+    await app.client.refetchQueries({ queryKey: cellarKey(A, H) });
+    await pass();
+    // the answer comes while this household is still the active one: its pages wait in the queue. Then it changes.
+    answer(pagesOf(all.slice(50, 100)));
+    await pass();
+    const { pictures } = on.cleared;
+    moved(on, app);
+    during.compare = undefined;
+    go();
+    await pass();
+    expect([on.disk.files.size, on.storage.items.size]).toEqual([0, 0]);
+    expect(on.cleared.pictures).toBe(pictures + 1);
+    expect(app.progress.get()).toBeNull();
+
+    // and what is saved after it is the other household's, and nothing else
+    await pass(FIRST + PAUSE_MS);
+    const saved = await on.saved();
+    expect(saved?.householdId).toBe(OTHER);
+    expect(saved?.cellar.data.items.map((item) => item.vintageId)).toEqual(["theirs"]);
+    expect(saved?.wines.map((wine) => wine.page.data.vintageId)).toEqual(["theirs"]);
+  });
+
+  it("back in the first household within the hour, its pages are fetched again, and none from before is kept", async () => {
+    const { on, all } = cellar(3);
+    const { answers, answerPages } = on.server;
+    const app = launch(on, { wifi: true });
+    on.server.answers[`/cellar/${all[0]}`] = pageOf(all[0]!);
+    app.signIn();
+    app.openWine(all[0]!); // stays in the memory of the app
+    await pass(FIRST + PAUSE_MS);
+    expect(app.progress.get()?.saved).toBe(3);
+    moved(on, app);
+    await pass(FIRST + PAUSE_MS);
+    on.server.answers = answers;
+    on.server.pages.length = 0;
+    on.server.answerPages = answerPages;
+    const back = Date.now();
+    app.client.setQueryData(meKey(A), meOf(A, H));
+    await pass(FIRST + PAUSE_MS);
+    expect(askedFor(on)).toEqual([all]);
+    const saved = await on.saved();
+    expect(saved?.householdId).toBe(H);
+    expect(saved?.wines).toHaveLength(3);
+    expect(Math.min(...saved!.wines.map((wine) => wine.page.at))).toBeGreaterThan(back);
+  });
+
+  it("an answer that names another household than was asked for is not kept, and not asked for again at once", async () => {
+    const { on } = cellar(3);
+    const { answerPages } = on.server;
+    on.server.answerPages = async (asked) => pagesOf(asked, OTHER);
+    const app = launch(on, { wifi: true });
+    app.signIn();
+    await pass(FIRST + BACK_OFF_MS[0]! - 1000);
+    expect(on.server.pages).toHaveLength(1);
+    expect((await on.saved())?.wines).toEqual([]);
+    on.server.answerPages = answerPages;
+    await pass(PAUSE_MS + 1000);
+    expect(app.progress.get()?.saved).toBe(3);
+  });
+
+  it("a page older than thirty days is not shown, also when the list is younger", async () => {
+    const { on, all } = cellar(2);
+    const first = launch(on, { wifi: true });
+    first.signIn();
+    await pass(FIRST);
+    const fetched = (await on.saved())!.wines[0]!.page.at;
+    await first.copies.leaving();
+    // twelve days later the list comes through and the pages do not
+    await pass(12 * DAY);
+    on.server.answerPages = async () => {
+      throw NOT_REACHED;
+    };
+    const later = launch(on);
+    later.signIn();
+    await pass(FIRST);
+    expect((await on.saved())?.cellar.at).toBeGreaterThan(fetched + 12 * DAY);
+    await later.copies.leaving();
+
+    noServer(on);
+    const open = async () => {
+      const app = launch(on, { offline: true });
+      app.signIn();
+      app.openCellar();
+      app.openWine(all[0]!);
+      await pass();
+      expect(app.client.getQueryData(cellarKey(A, H))).toBeDefined();
+      return [app.progress.get()?.saved, app.client.getQueryData(wineKey(A, H, all[0]!))];
+    };
+    await pass(fetched + COPY_MAX_AGE_MS - Date.now());
+    expect(await open()).toEqual([2, pageOf(all[0]!)]);
+    await pass(1);
+    expect(await open()).toEqual([0, undefined]);
+  });
+
+  it("a page a week old gets ten minutes with a connection, however long ago the first of them was", async () => {
+    const { on, all } = cellar(2);
+    const first = launch(on, { wifi: true });
+    first.signIn();
+    await pass(FIRST);
+    await first.copies.leaving();
+    await pass(COPY_PAGE_UNCONFIRMED_MS + DAY);
+    on.server.answerPages = async () => {
+      throw NOT_REACHED;
+    };
+    const app = launch(on);
+    app.signIn();
+    app.openCellar();
+    /** The list says something new, so the copy is written again. */
+    const kept = async (count: number) => {
+      on.server.answers["/cellar"] = { ...cellarOf(...all), totalBottles: count };
+      await app.client.refetchQueries({ queryKey: cellarKey(A, H) });
+      await pass(SAVE_AFTER_MS + 10);
+      return (await on.saved())!.wines.length;
+    };
+    await pass(FIRST);
+    expect(await kept(11)).toBe(2);
+    // an hour without a connection, and one in the background
+    app.connection.setPhoneOffline(true);
+    await pass(DAY / 24);
+    app.connection.setPhoneOffline(false);
+    await app.client.refetchQueries({ queryKey: meKey(A) });
+    await pass(SETTLE_MS + 10);
+    await app.copies.leaving();
+    await pass(DAY / 24);
+    app.copies.askAgain();
+    await pass(10);
+    expect(await kept(12)).toBe(2);
+    await pass(CATCH_UP_MS);
+    expect(await kept(13)).toBe(0);
   });
 
   it("killed at any moment of a change, the next start has a whole copy and no stray file", async () => {
@@ -1347,6 +1546,27 @@ describe("the pages of every wine", () => {
       expect(on.cleared.pictures).toBe(cleared + 1);
       await pass(DAY / 24);
       expect(cache.size).toBe(1);
+    });
+
+    it("one that lands between the end of the session and the last step of the wipe goes too", async () => {
+      const { on, cache, pictures } = labelled(4);
+      let store!: () => void;
+      const slow: LabelPictures = {
+        ...pictures,
+        store: (id) => new Promise((resolve) => (store = () => resolve((cache.set(id, 0), 1)))),
+      };
+      const app = launch(on, { wifi: true, pictures: slow });
+      app.signIn();
+      await pass(FIRST + PAUSE_MS + 1000);
+      const { pictures: cleared } = on.cleared;
+      app.sessionEnds(); // here wipe.ts empties the picture cache
+      store();
+      await pass(10);
+      expect(cache.size).toBe(1); // it came after that
+      await app.copies.forget();
+      expect(on.cleared.pictures).toBe(cleared + 1);
+      await app.copies.forget(); // once is enough
+      expect(on.cleared.pictures).toBe(cleared + 1);
     });
   });
 });

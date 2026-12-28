@@ -47,11 +47,15 @@ A note or a tasting that was changed or deleted must not live on in a copy. When
   show: what was paid, who gave a bottle, a tasting's own words. The app fetches every page again well before that (see
   "How it is filled"). Only a phone that was without a connection for more than a week has older ones when it is back:
   those get ten minutes to be fetched again first, or the cellar would be empty when that connection is gone a moment
-  later. After 14 days a page goes at the first change that is saved, whatever the connection was.
+  later. Only time counts in which the app was in front, had a connection and knew who this is, all together since the page
+  was a week old and since the app was started. After 14 days a page goes at the first change that is saved, whatever the
+  connection was.
 
 The list that is saved has always been compared first, also when it came in while the copy was being made.
 
-A phone that never gets a connection cannot know: there the 30 days are the limit.
+Without a connection nobody knows what was taken back, so nothing is deleted for it: there the 30 days are the limit, for
+each page by itself. A page can be older than the list it is with (the list came through and the pages did not); one that
+was fetched more than 30 days ago is not shown, the wine then stays on what the list knows, and Profile does not count it.
 
 ### Bounds
 
@@ -60,7 +64,7 @@ and the places alone may be at most 8 MB. When they are more, there is no copy, 
 it can only be seen with a connection." It is tried again when the cellar holds more or less (wines, bottles, notes), and
 once after every start of the app; not at every answer.
 
-A copy older than 30 days is not shown and is thrown away. **That age rests on the phone's own clock.** A clock put back to
+A copy of which the list or the places are older than 30 days is not shown and is thrown away. **That age rests on the phone's own clock.** A clock put back to
 more than a day before the copy was made is noticed, and the copy is thrown away; one put back by less, or put back
 while the copy is young, lets it live that much longer. There is no other clock without a connection.
 
@@ -107,14 +111,14 @@ with a connection.
 
 ## When it goes
 
-| When                                                                      | How                                                                                                                                                                           |
-| ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Sign-out, a deleted account, another person signs in, the session is over | It is on the one list of what a wipe clears (`wipe.ts`): the key first, then the whole folder. A wipe that was cut off is finished at the next start, before anything is read |
-| Another household becomes active, or the person was removed from this one | The first answer of `GET /me` that says so deletes it, pictures included. A phone that never gets a connection cannot know: there the 30 days are the limit                   |
-| CELLR names a household and the phone has no record of whose copy it had  | The pictures go too: nobody knows whose they are. "Not answered yet" is never taken for "no household"                                                                        |
-| CELLR says that a wine on screen is gone or not theirs                    | What the copy had of it leaves the screen at once                                                                                                                             |
-| Older than 30 days, damaged, an older format, or not this person's        | Deleted when it is read, without a word                                                                                                                                       |
-| A page made from it crashes                                               | Deleted; "Try again" starts without it                                                                                                                                        |
+| When                                                                      | How                                                                                                                                                                                                                                             |
+| ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sign-out, a deleted account, another person signs in, the session is over | It is on the one list of what a wipe clears (`wipe.ts`): the key first, then the whole folder. A wipe that was cut off is finished at the next start, before anything is read                                                                   |
+| Another household becomes active, or the person was removed from this one | The first answer of `GET /me` that says so deletes it, pictures included. What was still waiting to be written for the first one is not written, for neither. A phone that never gets a connection cannot know: there the 30 days are the limit |
+| CELLR names a household and the phone has no record of whose copy it had  | The pictures go too: nobody knows whose they are. "Not answered yet" is never taken for "no household"                                                                                                                                          |
+| CELLR says that a wine on screen is gone or not theirs                    | What the copy had of it leaves the screen at once                                                                                                                                                                                               |
+| Older than 30 days, damaged, an older format, or not this person's        | Deleted when it is read, without a word                                                                                                                                                                                                         |
+| A page made from it crashes                                               | Deleted; "Try again" starts without it                                                                                                                                                                                                          |
 
 ## Keeping it fresh
 
@@ -140,12 +144,13 @@ What the iPhone does not say counts as mobile data. The app cannot see Low Data 
 hotspot: `expo-network` does not tell.
 
 **Never in the way.** One question at a time, with a second and a half after each. Only while the app is in front, the
-server has said who this is, no request of a screen is under way and no label is being scanned. A question under way when
+server has said who this is, no request of a screen is under way and no scan or batch of labels is open; it goes on when the
+last of those ends, without looking in between. A question under way when
 the person asks for something gets one second more and is then stopped. At rest no timer runs.
 
 **It steps back.** After a failure, a refusal for asking too much (429) or an error of the server it waits 1, then 5, then
 30 minutes, or as long as the server says; after an answer that took more than 8 seconds, a minute. Wi-Fi that comes
-starts afresh. A server that does not know the question (404) is not asked again in this start of the app. No wine is
+starts afresh, but does not shorten what the server said. A server that does not know the question (404) is not asked again in this start of the app. No wine is
 asked for twice within an hour unless it changed.
 
 **It stops at once** at sign-out, when another household becomes active, without a connection and when the app leaves the

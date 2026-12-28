@@ -40,9 +40,9 @@ export const COPY_FORMAT = 2;
 const DAY_MS = 86_400_000;
 /** Older than this it is not shown any more: a cellar changes. By the phone's own clock, the only one there is offline. */
 export const COPY_MAX_AGE_MS = 30 * DAY_MS;
-/** A wine's page not fetched again for this long goes, once the phone had the time to fetch it (`unconfirmed`). */
+/** A wine's page not fetched again for this long goes, once the phone had the time to fetch it since (`unconfirmed`). */
 export const COPY_PAGE_UNCONFIRMED_MS = 7 * DAY_MS;
-/** That time: this long with a connection. And however short the connections were, a page this old goes. */
+/** That time: this long with a connection, all together. And however short the connections were, a page this old goes. */
 export const CATCH_UP_MS = 10 * 60_000;
 export const COPY_PAGE_AT_MOST_MS = 14 * DAY_MS;
 /** Everything together: the list, the places and the pages. The pages fetched longest ago go first. */
@@ -51,13 +51,17 @@ export const COPY_MAX_BYTES = 16 * 1024 * 1024;
 export const LIST_MAX_BYTES = 8 * 1024 * 1024;
 
 /**
- * Whether a page last fetched at `at` may no longer be kept by a phone that is online since `since`. Someone who comes
- * back after ten days gets the time to fetch it again first: thrown away at the first sign of a connection, the
- * cellar would be empty when that connection is gone again a moment later.
+ * Whether a page last fetched at `at` may no longer be kept. `connected`: how long the phone had a connection since a
+ * moment. Someone who comes back after ten days gets the time to fetch it again first: thrown away at the first sign of a
+ * connection, the cellar would be empty when that connection is gone again a moment later.
  */
-export const unconfirmed = (at: number, now: number, since: number): boolean =>
+export const unconfirmed = (
+  at: number,
+  now: number,
+  connected: (since: number) => number,
+): boolean =>
   now - at > COPY_PAGE_AT_MOST_MS ||
-  (now - at > COPY_PAGE_UNCONFIRMED_MS && now - since > CATCH_UP_MS);
+  (now - at > COPY_PAGE_UNCONFIRMED_MS && connected(at + COPY_PAGE_UNCONFIRMED_MS) > CATCH_UP_MS);
 
 /** An answer of the API and when it came (ms). */
 export interface Saved<T> {

@@ -2,6 +2,7 @@ import type { CellarItem } from "@cellr/domain";
 import { fetchPages } from "../api/cellar";
 import { ApiError, type ApiClient } from "../api/client";
 import { marksOf, NO_BOTTLES, type SavedList, type SavedWine } from "./copy-format";
+import type { Busy } from "./busy";
 import { bytesOf, isWhole, oldestOf, type Kept, type Shelf } from "./pages";
 
 /**
@@ -12,11 +13,12 @@ import { bytesOf, isWhole, oldestOf, type Kept, type Shelf } from "./pages";
  * 2. ONE QUESTION AT A TIME, for many wines at once (`GET /cellar/pages`), with a pause after each. The answer is
  *    stored pages: nothing here can start an AI call.
  * 3. ONLY WHILE the app is in front, the server has said who this is, and nobody waits for anything: no request of a
- *    screen is under way, no label is being scanned. One that is on its way when the person asks something gets
- *    `GIVE_WAY_MS` more and is then stopped.
+ *    screen is under way, no label is being scanned (busy.ts, which says when that is over). One that is on its way when
+ *    the person asks something gets `GIVE_WAY_MS` more and is then stopped.
  * 4. LESS ON MOBILE DATA: what is new, changed or about to be thrown away, and no pictures. Everything else on Wi-Fi.
- * 5. IT STEPS BACK when the server is busy, cannot be reached or is slow (`BACK_OFF_MS`, or as long as the server says), and
- *    stops for this start of the app when the server does not know the question (an older one).
+ * 5. IT STEPS BACK when the server is busy, cannot be reached or is slow (`BACK_OFF_MS`, or as long as the server
+ *    says, which joining Wi-Fi does not shorten), and stops for this start of the app when the server does
+ *    not know the question (an older one).
  * 6. IT ENDS AT ONCE with the session, with another household, and when the app leaves the screen. What still comes
  *    in then is not kept (saved-copy.ts, rule 5).
  *
@@ -29,7 +31,7 @@ const DAY_MS = 86_400_000;
 export const WINES_AT_ONCE = { wifi: 50, mobile: 20 };
 /** From how old a page is fetched again: well before it goes (`COPY_PAGE_UNCONFIRMED_MS`, seven days). */
 export const RENEW_AFTER_MS = { wifi: 4 * DAY_MS, mobile: 6 * DAY_MS };
-/** Between two questions, and until it looks again while the person is doing something. */
+/** Between two questions, and after the person was doing something. */
 export const PAUSE_MS = 1_500;
 export const GIVE_WAY_MS = 1_000;
 const LOOK_EVERY_MS = 250;
@@ -124,7 +126,7 @@ export interface Filler {
   stop(options?: { forget?: boolean }): void;
   /** Whether the app is in front. */
   setActive(active: boolean): void;
-  /** Wi-Fi came: what failed on mobile data is tried again now. */
+  /** Wi-Fi came: what failed on mobile data is tried again now, unless the server said to wait. */
   onWifi(): void;
   /** Whether more pages are to come; `full`: not all of them fit. */
   progress(view: FillView): { filling: boolean; full: boolean };
@@ -135,7 +137,7 @@ export function createFiller(deps: {
   now: () => number;
   wifi: () => boolean;
   /** The person waits for something, or is busy with the camera. */
-  busy: () => boolean;
+  busy: Busy;
   /** Null: nobody signed in, not confirmed by the server, or a copy on screen. */
   view: () => FillView | null;
   /** Keeps the answered pages, fetched at `at`; what is `missing` goes. */
@@ -152,6 +154,10 @@ export function createFiller(deps: {
   let active = true;
   let failures = 0;
   let restUntil = 0;
+  /** Until when the server said to wait (`Retry-After`): that is about this person, not about the connection. */
+  let toldUntil = 0;
+  /** There is work, and it waits until the person is done. */
+  let held = false;
   /** The server does not know the question. */
   let unknown = false;
   let visit: object | null = null;
@@ -167,6 +173,7 @@ export function createFiller(deps: {
     pictureBytes = 0;
     failures = 0;
     restUntil = 0;
+    held = false;
     visit = null;
   };
   const plan = (ms: number) => {
@@ -180,7 +187,8 @@ export function createFiller(deps: {
     const wait = BACK_OFF_MS[Math.min(failures, BACK_OFF_MS.length - 1)]!;
     const told = error instanceof ApiError ? (error.retryAfterSeconds ?? 0) * 1000 : 0;
     failures += 1;
-    restUntil = now() + Math.max(wait, told);
+    restUntil = now() + wait;
+    toldUntil = Math.max(toldUntil, now() + told);
   };
 
   /** Runs `work` until it is done, is stopped, or the person has waited `GIVE_WAY_MS` next to it. */
@@ -189,7 +197,7 @@ export function createFiller(deps: {
     running = control;
     let since: number | null = null;
     const look = setInterval(() => {
-      since = busy() ? (since ?? now()) : null;
+      since = busy.now() ? (since ?? now()) : null;
       if (since !== null && now() - since >= GIVE_WAY_MS) control.abort();
     }, LOOK_EVERY_MS);
     try {
@@ -213,6 +221,8 @@ export function createFiller(deps: {
         throw error;
       });
       if (signal.aborted) return;
+      // Another household became active after the server had checked which one was asked for.
+      if (answer.householdId !== view.householdId) throw new Error("another household's pages");
       const slow = now() - at > SLOW_MS;
       const later = new Set(answer.more);
       for (const id of ids) if (!later.has(id)) asked.set(id, at);
@@ -285,14 +295,23 @@ export function createFiller(deps: {
     const { ids } = unknown ? { ids: [] } : choose(view, { wifi: wifi(), now: now(), asked });
     const labels = ids.length > 0 ? [] : picturesLeft(view);
     if (ids.length === 0 && labels.length === 0) return;
-    if (now() < restUntil) return plan(restUntil - now());
-    if (busy()) return plan(PAUSE_MS);
+    const rest = Math.max(restUntil, toldUntil) - now();
+    if (rest > 0) return plan(rest);
+    // no timer: a batch of labels can stay open for an hour
+    held = busy.now();
+    if (held) return;
     if (labels.length > 0 && pictures) await nextPicture(view, labels, pictures);
     else await pages(view, ids.slice(0, wifi() ? WINES_AT_ONCE.wifi : WINES_AT_ONCE.mobile));
     if (!timer) plan(labels.length > 0 ? PICTURE_PAUSE_MS : PAUSE_MS);
   };
 
-  return {
+  busy.subscribe(() => {
+    if (!held || busy.now()) return;
+    held = false;
+    filler.wake();
+  });
+
+  const filler: Filler = {
     wake() {
       if (!timer && !running && active) plan(PAUSE_MS);
     },
@@ -320,4 +339,5 @@ export function createFiller(deps: {
       return { filling: missing && !unknown, full };
     },
   };
+  return filler;
 }

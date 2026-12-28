@@ -5,12 +5,14 @@ import { fetchRacks } from "../api/bottles";
 import { ApiError, type ApiClient } from "../api/client";
 import { cellarKey, meKey, racksKey } from "../api/keys";
 import type { SessionManager } from "../auth/session";
+import { createBusy, type Busy } from "./busy";
 import type { Connection } from "./connection";
 import {
   buildList,
   bulkOf,
   changedWines,
   COPY_MAX_BYTES,
+  COPY_PAGE_UNCONFIRMED_MS,
   copyFrom,
   listEntries,
   parseList,
@@ -34,6 +36,7 @@ import {
   parseShelf,
   readWine,
   shelfBytes,
+  tooOld,
   type Kept,
   type Shelf,
 } from "./pages";
@@ -51,7 +54,8 @@ import type { CopyVault } from "./vault";
  *    page when it is opened: there can be thousands (pages.ts).
  * 2. ONE PERSON, ONE HOUSEHOLD. It is opened only for the person whose session this is. The first real `GET /me` decides:
  *    when it names another household as the active one, or none, the copy goes at once, with the pictures. When nobody
- *    knows whose pictures the phone has, they go too.
+ *    knows whose pictures the phone has, they go too. What waits in the queue is for the household it was asked for, and
+ *    does nothing when that is not the active one any more; the copy in memory only serves its own household (`copyOf`).
  * 3. READ ONLY WHILE IT IS SHOWN (offline/connection.ts): until `GET /me` has answered AND everything on screen that came
  *    from the copy has been fetched again. On a weak signal the small answer comes and the large one does not: then it is
  *    still a copy, says so, and nothing can be written from it. A copy is never a permission: `aiConsent` is not in it.
@@ -109,8 +113,12 @@ interface Visit {
   household: string | null | undefined;
   /** The copy as last read or written; undefined while the files have not been read. */
   copy: Copy | null | undefined;
-  /** Since when the server answers in this session: what it had time to fetch again (`unconfirmed`). */
-  onlineSince: number;
+  /** The household the server named last, also while a copy is shown since: `pagesFrom` is about that one. */
+  last: string | null | undefined;
+  /** Another household was active before this moment: no page fetched before it is kept. */
+  pagesFrom: number;
+  /** When the server could be asked, in this session (`count`); the last one is still going on when it has no `to`. */
+  online: { from: number; to?: number }[];
   /** By wine: the answers of the app itself that are in the copy, to see that the next one says nothing new. */
   written: Map<string, Partial<SavedWine>>;
   /** The keys filled from the copy and not fetched since. */
@@ -172,7 +180,7 @@ export function createSavedCopies(deps: {
   /** The label pictures of the bottles, for without internet (device/label-pictures.ts). Left out: none are fetched. */
   labelPictures?: LabelPictures;
   /** The person waits for an answer or is using the camera: nothing is fetched for the copy then. */
-  busy?: () => boolean;
+  busy?: Busy;
   progress?: Pick<ProgressStore, "set">;
   now?: () => number;
 }): SavedCopies {
@@ -184,6 +192,10 @@ export function createSavedCopies(deps: {
   let filling = false;
   /** A label picture is being put in the picture cache now. */
   let storing = false;
+  /** One was, when a session ended: it may have landed after the picture cache was emptied (`forget`). */
+  let stored = false;
+  /** The app is in front. */
+  let inFront = true;
 
   /** Rule 5. */
   let queue: Promise<unknown> = Promise.resolve();
@@ -194,6 +206,9 @@ export function createSavedCopies(deps: {
   };
   const alive = (mine: Visit) => visit === mine && session.epoch() === mine.epoch;
   const ownerOf = ({ list }: Copy) => ({ userId: list.userId, householdId: list.householdId });
+  /** The copy in memory, when it is this household's. */
+  const copyOf = (mine: Visit, household: string): Copy | null =>
+    mine.copy?.list.householdId === household ? mine.copy : null;
   /** The parts of the copy are read and written for its owner only. */
   const readPart = (copy: Copy) => (name: string) => vault.readPart(ownerOf(copy), name);
 
@@ -209,6 +224,26 @@ export function createSavedCopies(deps: {
     const state = stateOf<T>(key);
     return state?.data === undefined ? undefined : { at: state.dataUpdatedAt, data: state.data };
   };
+
+  /**
+   * Rule 4: the time in which pages could be fetched again: the server has said who this is, nothing is shown from the
+   * copy, the iPhone does not say it is offline, and the app is in front. Called when one of those changes.
+   */
+  const count = (mine: Visit) => {
+    const on = inFront && mine.household !== undefined && !connection.readOnly();
+    const last = mine.online.at(-1);
+    const going = last !== undefined && last.to === undefined;
+    if (on === going) return;
+    if (on) mine.online.push({ from: now() });
+    else if (last) last.to = now();
+    // older than this nobody asks for (`unconfirmed`)
+    mine.online = mine.online.filter(({ to }) => !to || now() - to < COPY_PAGE_UNCONFIRMED_MS);
+  };
+  const connected = (mine: Visit) => (since: number) =>
+    mine.online.reduce(
+      (sum, { from, to = now() }) => sum + Math.max(0, to - Math.max(from, since)),
+      0,
+    );
 
   /** The list and the index, once per visit. Null: none, or none that may be used. Rejects when the phone did not answer. */
   const load = async (mine: Visit): Promise<Copy | null> => {
@@ -231,7 +266,7 @@ export function createSavedCopies(deps: {
   /** A wine's saved answers, as far as they may be shown (rule 4). In the queue: its file may be replaced. */
   const pageFrom = async (mine: Visit, copy: Copy, id: string): Promise<CopyEntry[]> => {
     const kept = copy.shelf.wines.get(id);
-    if (!kept || oldestOf(kept) < (mine.notBefore.get(id) ?? 0)) return [];
+    if (!kept || tooOld(kept, now()) || oldestOf(kept) < (mine.notBefore.get(id) ?? 0)) return [];
     const wine = await readWine(copy.shelf, id, readPart(copy));
     // not readable: then it is fetched again
     if (!wine) mine.notBefore.set(id, now());
@@ -367,10 +402,16 @@ export function createSavedCopies(deps: {
     const household = me.userId === mine.userId ? me.activeHouseholdId : null;
     mine.filled.delete(hashKey(meKey(mine.userId)));
     if (mine.household !== household) {
-      if (mine.household === undefined) mine.onlineSince = now();
-      filler.stop();
-      mine.household = household;
+      const another = mine.last !== undefined && mine.last !== household;
+      filler.stop({ forget: another });
+      mine.household = mine.last = household;
       mine.tooLarge = null;
+      count(mine);
+      if (another) {
+        // the lists of two households are not held against each other, so nothing says what changed meanwhile
+        mine.list = null;
+        mine.pagesFrom = now();
+      }
       void inOrder(async () => {
         const owner = mine.copy ? ownerOf(mine.copy) : await vault.owner();
         if (owner?.userId === mine.userId && owner.householdId === household) return;
@@ -393,8 +434,8 @@ export function createSavedCopies(deps: {
    * Rule 4: a newer list was fetched. Which wines does it say something else about than the one before? Their pages from
    * before it are not kept, except one read again after a change made on this phone, which is that change.
    */
-  const compare = async (mine: Visit, next: Saved<CellarView>) => {
-    const last = mine.list ?? mine.copy?.list.cellar;
+  const compare = async (mine: Visit, household: string, next: Saved<CellarView>) => {
+    const last = mine.list ?? copyOf(mine, household)?.list.cellar;
     if (last && next.at < last.at) return;
     mine.list = next;
     if (!last || last.data === next.data) return;
@@ -409,9 +450,10 @@ export function createSavedCopies(deps: {
       const at = Math.max(stateOf(key)?.dataUpdatedAt ?? 0, kept ?? 0);
       return now() - at > TOP_UP_AFTER_MS || at < mine.changedAt;
     };
+    const list = copyOf(mine, household)?.list;
     const lists = [
-      { key: cellarKey(mine.userId, household), fetch: fetchCellar, at: mine.copy?.list.cellar.at },
-      { key: racksKey(mine.userId, household), fetch: fetchRacks, at: mine.copy?.list.racks.at },
+      { key: cellarKey(mine.userId, household), fetch: fetchCellar, at: list?.cellar.at },
+      { key: racksKey(mine.userId, household), fetch: fetchRacks, at: list?.racks.at },
     ];
     for (const { key, fetch, at } of lists) {
       if (!alive(mine) || mine.household !== household || connection.readOnly()) return;
@@ -428,7 +470,8 @@ export function createSavedCopies(deps: {
 
   /** The list and the places the cache has now, or else the copy. Null: not enough for a copy yet. */
   const listNow = (mine: Visit, household: string): SavedList | null => {
-    const { userId, copy } = mine;
+    const { userId } = mine;
+    const copy = copyOf(mine, household);
     const me = savedOf<Me>(meKey(userId));
     const cellar = newest(savedOf<CellarView>(cellarKey(userId, household)), copy?.list.cellar);
     const racks = newest(savedOf<RackView>(racksKey(userId, household)), copy?.list.racks);
@@ -445,11 +488,12 @@ export function createSavedCopies(deps: {
   ): Promise<Shelf> => {
     const { userId, householdId } = list;
     const owner = { userId, householdId };
-    const shelf = mine.copy?.shelf ?? EMPTY_SHELF;
+    const shelf = copyOf(mine, householdId)?.shelf ?? EMPTY_SHELF;
     const read = (name: string) => vault.readPart(owner, name);
     const listed = new Set(list.cellar.data.items.map((item) => item.vintageId));
     const good = (id: string, at: number) =>
-      at >= (mine.notBefore.get(id) ?? 0) && !unconfirmed(at, now(), mine.onlineSince);
+      at >= Math.max(mine.notBefore.get(id) ?? 0, mine.pagesFrom) &&
+      !unconfirmed(at, now(), connected(mine));
     const drop = new Set<string>();
     for (const [id, kept] of shelf.wines)
       if (!listed.has(id) || !good(id, oldestOf(kept))) drop.add(id);
@@ -496,19 +540,20 @@ export function createSavedCopies(deps: {
     });
     if (!stillOurs()) return shelf;
     await vault.writePart(owner, INDEX, shelfBytes(next), stillOurs);
-    if (mine.copy) mine.copy = { ...mine.copy, shelf: next };
+    const copy = copyOf(mine, householdId);
+    if (copy) mine.copy = { ...copy, shelf: next };
     await vault.keepOnly(filesOf(next)).catch(() => undefined); // else at the next change, or the next start
     return next;
   };
 
+  /** `household`: whose answers these are. When its turn comes and another one is active, it writes nothing (rule 2). */
   const save = (
     mine: Visit,
+    household: string,
     fetched: ReadonlyMap<string, SavedWine> = new Map(),
   ): Promise<void> => {
     if (fetched.size === 0) stop("save");
     return inOrder(async () => {
-      const { household } = mine;
-      if (typeof household !== "string") return;
       const stillOurs = () => alive(mine) && mine.household === household;
       if (!stillOurs()) return;
       await load(mine);
@@ -518,13 +563,13 @@ export function createSavedCopies(deps: {
       let compared: CellarView | undefined;
       for (let list = cached(); list && list.data !== compared; list = cached()) {
         compared = list.data;
-        await compare(mine, list);
+        await compare(mine, household, list);
         if (!stillOurs()) return;
       }
       const next = listNow(mine, household);
       if (!next || !stillOurs()) return;
       const owner = { userId: mine.userId, householdId: household };
-      const last = mine.copy;
+      const last = copyOf(mine, household);
       let text: Uint8Array | null = null;
       if (!last || saysMore(last.list, next)) {
         const bulk = bulkOf(next);
@@ -569,14 +614,18 @@ export function createSavedCopies(deps: {
     api,
     now,
     wifi: () => connection.get().wifi,
-    busy: deps.busy ?? (() => false),
+    busy: deps.busy ?? createBusy([]),
     view: viewNow,
     async keep(view, wines, missing, at) {
       const mine = visit;
-      if (!mine || mine !== view.visit) return;
+      if (!mine || mine !== view.visit || mine.household !== view.householdId) return;
       for (const id of missing)
         mine.notBefore.set(id, Math.max(mine.notBefore.get(id) ?? 0, at + 1));
-      await save(mine, new Map(wines.map((wine) => [wine.page.data.vintageId, wine])));
+      await save(
+        mine,
+        view.householdId,
+        new Map(wines.map((wine) => [wine.page.data.vintageId, wine])),
+      );
     },
     stopped: () => visit && tell(visit),
     pictures: deps.labelPictures,
@@ -594,7 +643,11 @@ export function createSavedCopies(deps: {
     const { copy } = mine;
     if (!copy) return progress?.set(null);
     const { items } = copy.list.cellar.data;
-    const saved = items.filter((item) => isThere(copy, item.vintageId)).length;
+    const at = now();
+    const saved = items.filter(({ vintageId: id }) => {
+      const kept = copy.shelf.wines.get(id);
+      return kept !== undefined && !tooOld(kept, at) && isThere(copy, id);
+    }).length;
     const view = viewNow();
     const more = view ? filler.progress(view) : { filling: false, full: false };
     progress?.set({ wines: items.length, saved, ...more });
@@ -609,7 +662,7 @@ export function createSavedCopies(deps: {
       void inOrder(() => load(mine))
         .catch(() => null)
         .then(() => topUp(mine, household))
-        .then(() => save(mine));
+        .then(() => save(mine, household));
     }, SAVE_AFTER_MS);
   };
 
@@ -624,7 +677,9 @@ export function createSavedCopies(deps: {
         userId,
         household: undefined,
         copy: undefined,
-        onlineSince: now(),
+        last: undefined,
+        pagesFrom: 0,
+        online: [],
         written: new Map(),
         filled: new Map(),
         opening: false,
@@ -641,6 +696,8 @@ export function createSavedCopies(deps: {
     } else end();
   };
   const end = () => {
+    // Now: when the wipe comes to `forget` it may be done, after the picture cache was emptied.
+    stored ||= storing;
     visit = null;
     stop("first");
     stop("save");
@@ -680,7 +737,9 @@ export function createSavedCopies(deps: {
         const list = { at: state.dataUpdatedAt, data: state.data as CellarView };
         void inOrder(async () => {
           await load(mine).catch(() => null); // not readable now: then there is only the list of this start
-          if (alive(mine) && queryKey[2] === mine.household) await compare(mine, list);
+          const of = mine.household;
+          if (alive(mine) && typeof of === "string" && queryKey[2] === of)
+            await compare(mine, of, list);
         });
       }
       // the server answers again while the copy is shown (a page pulled down): then it can say who this is, too
@@ -731,6 +790,7 @@ export function createSavedCopies(deps: {
     wasOnWifi = wifi;
     if (copy !== wasCopy || phoneOffline !== wasOffline) {
       wasCopy = copy;
+      if (visit) count(visit);
       if (connection.readOnly()) filler.stop();
       else filler.wake();
       if (visit) tell(visit);
@@ -747,18 +807,24 @@ export function createSavedCopies(deps: {
   return {
     forget() {
       // The picture cache is emptied before this (wipe.ts): a picture that was just being put there may come after.
-      const late = storing;
       end();
       return inOrder(async () => {
-        await Promise.all([vault.delete(), late ? deps.clearPictures() : undefined]);
+        const pictures = stored ? deps.clearPictures() : undefined;
+        await Promise.all([vault.delete(), pictures]);
+        stored = false; // when it could not be done, the next wipe does it
       });
     },
     async leaving() {
+      inFront = false;
       filler.setActive(false);
       const mine = visit;
-      if (mine && timers.save) await save(mine);
+      if (!mine) return;
+      count(mine);
+      if (timers.save && typeof mine.household === "string") await save(mine, mine.household);
     },
     askAgain() {
+      inFront = true;
+      if (visit) count(visit);
       filler.setActive(true);
       if (visit && (visit.household === undefined || connection.get().copy === "shown")) ask(visit);
     },

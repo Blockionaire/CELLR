@@ -210,12 +210,16 @@ describe("what is in the copy", () => {
   });
 
   it("a page goes after seven days, once the phone had ten minutes to fetch it again, and after fourteen anyway", () => {
-    const ten = CATCH_UP_MS + 1;
+    const ten = () => CATCH_UP_MS + 1;
     const week = NOW - COPY_PAGE_UNCONFIRMED_MS;
-    expect(unconfirmed(week, NOW, NOW - ten)).toBe(false);
-    expect(unconfirmed(week - 1, NOW, NOW - ten)).toBe(true);
-    expect(unconfirmed(week - 1, NOW, NOW - 1000)).toBe(false); // back online a moment ago
-    expect(unconfirmed(NOW - COPY_PAGE_AT_MOST_MS - 1, NOW, NOW)).toBe(true);
+    expect(unconfirmed(week, NOW, ten)).toBe(false);
+    expect(unconfirmed(week - 1, NOW, ten)).toBe(true);
+    expect(unconfirmed(week - 1, NOW, () => 1000)).toBe(false); // back online a moment ago
+    expect(unconfirmed(NOW - COPY_PAGE_AT_MOST_MS - 1, NOW, () => 0)).toBe(true);
+    // asked for the time since the page was a week old, not for all of it
+    const asked: number[] = [];
+    unconfirmed(NOW - COPY_PAGE_AT_MOST_MS, NOW, (since) => (asked.push(since), 0));
+    expect(asked).toEqual([NOW - COPY_PAGE_AT_MOST_MS + COPY_PAGE_UNCONFIRMED_MS]);
   });
 
   it("knows by a few characters whether the places have other bottles of a wine", () => {

@@ -2,6 +2,7 @@ import { utf8Text } from "../features/import/read";
 import {
   bottlesMark,
   COPY_FORMAT,
+  COPY_MAX_AGE_MS,
   joined,
   nextTurn,
   parseWine,
@@ -56,6 +57,8 @@ export const isWhole = (kept: Kept): boolean =>
 /** When the part of it that was fetched longest ago was. */
 export const oldestOf = ({ page, insight, extras }: Pick<Kept, "page" | "insight" | "extras">) =>
   Math.min(...[page, insight, extras].filter((at) => at > 0));
+/** Not shown any more: the list may be younger than its pages, so its own age does not see to that. */
+export const tooOld = (kept: Kept, now: number): boolean => now - oldestOf(kept) > COPY_MAX_AGE_MS;
 /** What a wine takes besides its page: its row in the index. */
 const ROW_BYTES = 160;
 export const bytesOf = (shelf: Shelf): number =>

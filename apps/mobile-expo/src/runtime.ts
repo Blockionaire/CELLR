@@ -3,6 +3,7 @@ import { createApiClient, type ApiClient, type Fetch } from "./api/client";
 import { createUnsureWithdrawals, unsureKey, type UnsureWithdrawals } from "./api/consent";
 import { withWriteFaults, type WriteFaults } from "./api/faults";
 import { queryClient, refreshAfterChange } from "./api/query-cache";
+import { createBusy } from "./offline/busy";
 import { connection } from "./offline/connection";
 import { copyProgress } from "./offline/progress";
 import { createSavedCopies, type SavedCopies } from "./offline/saved-copy";
@@ -154,8 +155,8 @@ export function createRuntime(config: AppConfig): Runtime {
   });
   const platformFetch: Fetch = (input, init) => fetch(input, init);
   const debug = __DEV__ ? withWriteFaults(platformFetch) : null;
-  /** How many requests someone may be waiting for (offline/filler.ts gives way to them). */
-  let waiting = 0;
+  /** What the filler of the saved copy gives way to (offline/filler.ts). */
+  const busy = createBusy([scans, batches]);
   // Set once the scan flow exists, below: the client is made first.
   let recoverPerson: PersonRecovery = Object.assign(async () => undefined, {
     household: async () => undefined,
@@ -175,7 +176,7 @@ export function createRuntime(config: AppConfig): Runtime {
     // Without a connection, or with a copy on screen that the server has not confirmed: nothing but reads.
     mayWrite: () => !connection.readOnly(),
     onAnswer: connection.answered,
-    onWaiting: (count) => (waiting = count),
+    onWaiting: busy.waiting,
   });
   const endServerSession = createServerSignOut({ baseUrl: config.apiBaseUrl });
 
@@ -242,7 +243,7 @@ export function createRuntime(config: AppConfig): Runtime {
     connection,
     clearPictures: () => imageCache.clear(),
     labelPictures: createLabelPictures({ baseUrl: config.apiBaseUrl, session }),
-    busy: () => waiting > 0 || scans.get() !== null || batches.get() !== null,
+    busy,
     progress: copyProgress,
   });
   limitPictures();
