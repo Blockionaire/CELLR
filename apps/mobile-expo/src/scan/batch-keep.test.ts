@@ -322,8 +322,11 @@ describe("what is not opened", () => {
         expect(phone.empty).toBe(true);
         continue;
       }
-      // a new batch does not wait for it, and being told of the old one does not touch it
+      // a new batch does not take its place before they were told, and being told of the old one does not touch it
       const head = { ...HEAD, touchedAt: late, photos: 1 };
+      expect(await keep.begin(OWNER, late, head)).toBeNull();
+      onlyNoted(phone, "old");
+      await keep.told("user-a");
       expect(await keep.begin(OWNER, late, head)).not.toBeNull();
       await keep.told("user-a");
       expect(await keep.look(A)).toMatchObject({ status: "kept" });
