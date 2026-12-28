@@ -247,6 +247,7 @@ const SENDS: Record<string, string[]> = {
   insight: ["ProductInteraction"], // each call is counted for the person's AI budget
   journal: [],
   keys: [],
+  landings: [], // sends nothing: which bottles a write just put in a spot, in memory, for their movement
   me: ["Name", "EmailAddress", "PhotosorVideos"],
   multipart: [],
   photos: ["PhotosorVideos"],
