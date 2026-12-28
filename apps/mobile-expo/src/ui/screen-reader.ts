@@ -1,10 +1,14 @@
 import { useEffect, useState } from "react";
 import { AccessibilityInfo } from "react-native";
 
-/** Whether VoiceOver is on, kept up to date while the component lives. */
-export function useScreenReader(): boolean {
+/**
+ * Whether VoiceOver is on, kept up to date while the component lives. `enabled` false: not asked (always false), for a
+ * caller that only needs it some of the time.
+ */
+export function useScreenReader(enabled = true): boolean {
   const [on, setOn] = useState(false);
   useEffect(() => {
+    if (!enabled) return;
     let live = true;
     void AccessibilityInfo.isScreenReaderEnabled()
       .then((value) => {
@@ -16,6 +20,6 @@ export function useScreenReader(): boolean {
       live = false;
       subscription.remove();
     };
-  }, []);
-  return on;
+  }, [enabled]);
+  return enabled && on;
 }
