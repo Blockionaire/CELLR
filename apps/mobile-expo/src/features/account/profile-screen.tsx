@@ -22,6 +22,8 @@ import { FriendsEntry } from "../friends/entry";
 import { errorText } from "../places/copy";
 import { sessionGone } from "../places/writes";
 import { AvatarEditor } from "./avatar-editor";
+import { useContribution } from "./contribution";
+import { ContributionSection } from "./contribution-section";
 import { exportMyData } from "./export";
 import { useAccountScope, useText, type AccountScope } from "./hooks";
 import { legalUrl, versionLine, type LegalDoc } from "./model";
@@ -33,7 +35,7 @@ import { useSignOut } from "./use-sign-out";
 /**
  * PROFILE (WP8), after the web's Profile: who I am (photo, name, e-mail), my household and the others, the ways into the
  * wishlist, my ratings, my taste profile and Insights (features/wishlist, ratings, taste, insights), the language, the
- * rows to sign-in and security (WP1) and label reading (WP3), feedback, the privacy policy, terms and support, a copy
+ * rows to sign-in and security (WP1) and label reading (WP3), helping the shared wine list, feedback, the privacy policy, terms and support, a copy
  * of my data (export.ts), the app's version, signing out, and deleting the account: findable without scrolling past
  * anything hidden, and marked as what cannot be undone.
  *
@@ -56,6 +58,7 @@ function Profile({ scope }: { scope: AccountScope }) {
   const { signingOut, signOut } = useSignOut(scope.runtime);
   const { me, household } = scope;
   const unsureWithdrawal = useUnsureWithdrawal(scope);
+  const contribution = useContribution(scope);
 
   const openLegal = async (doc: LegalDoc) => {
     try {
@@ -93,7 +96,13 @@ function Profile({ scope }: { scope: AccountScope }) {
     <Screen
       edges={[]}
       refreshControl={
-        <RefreshControl onRefresh={() => void me.refetch()} refreshing={me.isRefetching} />
+        <RefreshControl
+          onRefresh={() => {
+            void me.refetch();
+            void contribution.refetch();
+          }}
+          refreshing={me.isRefetching}
+        />
       }
     >
       <Section variant="group" title={t("profile.accountSection")}>
@@ -179,6 +188,8 @@ function Profile({ scope }: { scope: AccountScope }) {
           title={t("mobile.profile.labelReading")}
         />
       </Section>
+
+      <ContributionSection contribution={contribution} scope={scope} />
 
       <Section variant="group" title={t("mobile.profile.helpSection")}>
         <ListRow

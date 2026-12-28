@@ -824,7 +824,9 @@ const components = [
     responsibility:
       "Reads the platform's learning mode and the person's own choice to contribute confirmed scans to catalogue learning.",
     inputs: ["Person's choice"],
-    outputs: ["Contribution setting on the profile"],
+    outputs: [
+      "Contribution setting on the profile and the note at a scan, on the web and in the app",
+    ],
     sources: [W + "server/catalog/contribution.ts"],
     routes: ["/api/v1/catalog-contribution"],
   },
@@ -2127,7 +2129,7 @@ const edges: SystemEdge[] = [
     "app-expo-proof",
     "api-v1",
     "request",
-    "GET /me, /cellar, /cellar/:vintageId, /cellar/:vintageId/insight, /cellar/history and /racks; POST and PUT /cellar/:vintageId/insight and POST /cellar/:vintageId/value; POST /scans (multipart photo), /wines and /bottles (one bottle, with idempotencyKey); PATCH /bottles/:id (move, also off a spot; open; restore) and /wines/:id; PUT and DELETE /bottles/:id/tasting; PUT /wines/:id/favorite; POST /storage, PATCH and DELETE /storage/:id (places); GET /home and /reminders; PATCH /me, POST /households and /households/join, PUT /households/active (onboarding and Profile); DELETE /me (account deletion, the e-mail in the body), GET and DELETE /households/:id, POST /households/:id/invites, DELETE /households/:id/members/:userId, POST /feedback (Profile); since 1.36.0 GET /catalog/search and /wines, and POST /bottles for several bottles with a place, first spot, price and purchase date; since 1.45.0 GET and POST /wishlist, PATCH and DELETE /wishlist/:id, GET /tastings/mine, GET /taste-profile, PUT /taste-profile/preferences and GET /stats; since 1.43.0 PATCH /me with aiConsent alone (the wine consent given with the shown text's version, the revision and generation seen and the userId, or withdrawn with the userId), GET /me before every label photo, and x-cellr-ai-consent: 1 and x-cellr-person (the session's user id) on every request; since 1.50.0 GET /scan-sessions/access, POST /scan-sessions, GET /scan-sessions/:id/items and POST /scan-sessions/:id/complete, POST /scans with sessionId and sessionItem (Bulk Scan), and POST /bottles after a scan with quantity, place, price, date and imageId; GET, PUT and DELETE /me/pin, POST /me/pin/code and /me/pin/confirm; POST /auth/sign-out; each with Authorization: Bearer and no cookies; and POST /auth/pin with x-cellr-client: native and no token (PIN sign-in); since 1.54.0, only in builds with the friends area, GET and POST /friends, GET /friends/search, GET and DELETE /friends/:userId, POST /friends/requests/:id, PUT /me/handle, GET and PUT /sharing, GET and POST /recommendations, POST /recommendations/seen and /recommendations/:id/save, DELETE /recommendations/:id",
+    "GET /me, /cellar, /cellar/:vintageId, /cellar/:vintageId/insight, /cellar/history and /racks; POST and PUT /cellar/:vintageId/insight and POST /cellar/:vintageId/value; POST /scans (multipart photo), /wines and /bottles (one bottle, with idempotencyKey); PATCH /bottles/:id (move, also off a spot; open; restore) and /wines/:id; PUT and DELETE /bottles/:id/tasting; PUT /wines/:id/favorite; POST /storage, PATCH and DELETE /storage/:id (places); GET /home and /reminders; PATCH /me, POST /households and /households/join, PUT /households/active (onboarding and Profile); DELETE /me (account deletion, the e-mail in the body), GET and DELETE /households/:id, POST /households/:id/invites, DELETE /households/:id/members/:userId, POST /feedback (Profile); since 1.36.0 GET /catalog/search and /wines, and POST /bottles for several bottles with a place, first spot, price and purchase date; since 1.45.0 GET and POST /wishlist, PATCH and DELETE /wishlist/:id, GET /tastings/mine, GET /taste-profile, PUT /taste-profile/preferences and GET /stats; since 1.43.0 PATCH /me with aiConsent alone (the wine consent given with the shown text's version, the revision and generation seen and the userId, or withdrawn with the userId), GET /me before every label photo, and x-cellr-ai-consent: 1 and x-cellr-person (the session's user id) on every request; since 1.50.0 GET /scan-sessions/access, POST /scan-sessions, GET /scan-sessions/:id/items and POST /scan-sessions/:id/complete, POST /scans with sessionId and sessionItem (Bulk Scan), and POST /bottles after a scan with quantity, place, price, date and imageId; GET, PUT and DELETE /me/pin, POST /me/pin/code and /me/pin/confirm; POST /auth/sign-out; each with Authorization: Bearer and no cookies; and POST /auth/pin with x-cellr-client: native and no token (PIN sign-in); since 1.54.0, only in builds with the friends area, GET and POST /friends, GET /friends/search, GET and DELETE /friends/:userId, POST /friends/requests/:id, PUT /me/handle, GET and PUT /sharing, GET and POST /recommendations, POST /recommendations/seen and /recommendations/:id/save, DELETE /recommendations/:id; since 1.77.0 GET and PUT /catalog-contribution (whether my confirmed wines help the shared list: Profile, and the note under the viewfinder)",
     expo("api/client.ts", "doFetch(`${baseUrl}/api/v1${path}`"),
     expo("api/client.ts", "authorization: bearer(accessToken)"),
     expo("api/scan.ts", "api.postMultipart<ScanResult>("),
@@ -2152,6 +2154,8 @@ const edges: SystemEdge[] = [
     expo("api/households.ts", "/invites`"),
     expo("api/households.ts", "/members/${encodeURIComponent(userId)}"),
     expo("api/feedback.ts", 'api.post<{ ok: true }>("/feedback", feedback, options)'),
+    expo("api/contribution.ts", 'api.get<ContributionView>("/catalog-contribution", options)'),
+    expo("api/contribution.ts", '"/catalog-contribution", { contribute }, options'),
     expo("api/safety.ts", 'api.get<BlocksView>("/blocks", options)'),
     expo("api/safety.ts", 'api.post<{ ok: true }>("/blocks", { userId }, options)'),
     expo("api/safety.ts", 'api.post<{ ok: true }>("/reports", report, options)'),
@@ -4264,7 +4268,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.72.3",
+  version: "1.77.0",
   reviewedOn: "2026-12-28",
   repository: "Blockionaire/CELLR",
   components,

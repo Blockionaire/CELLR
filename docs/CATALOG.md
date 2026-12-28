@@ -190,6 +190,8 @@ is a new use of household data, so it ships **off**: `catalog_learning.mode = 'o
   origin may help CELLR's shared wine list (never the photo or your cellar). You can turn this off in Profile."
 - **In Profile → "Help improve the shared wine list":** what is and is never shared, and a Help / Stop helping
   button. Saying no deletes what that person contributed, straight away.
+- **In the iPhone app:** the same two, in the same words: the line under the viewfinder and the part in Profile. Wines
+  added in the app count like those added on the website.
 
 Normal use is unchanged: nobody submits, approves or waits for anything.
 

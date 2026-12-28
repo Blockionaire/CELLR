@@ -95,6 +95,7 @@ import { parseMultipart, partBytes } from "./parse-multipart";
  *   the owner's (403); `DELETE /households/:id/members/:userId` is leaving with my own id, else the owner's (403);
  * - `POST /import/wijnkelder` only reports while `dryRun` is set, and otherwise ADDS EVERYTHING EVERY TIME, as the real
  *   one does (server/cellar/import-run.ts): it has no idempotency key;
+ * - `GET` and `PUT /catalog-contribution`: each person's own choice, where the owner collects unless someone says no;
  * - friends, sharing and recommendations: fake-friends.ts.
  *
  * So the tests prove what the CLIENT does (one key per add, kept across retries; the right routes; the bearer). That
@@ -271,6 +272,7 @@ export function fakeCellr() {
   let next = 1;
   const id = (prefix: string) => `${prefix}-${next++}`;
   const friends = fakeFriends(id);
+  const contributions = new Map<string, boolean>(); // user id → their choice
 
   const household = (name: string, wines: WineSummary[] = []): FakeHousehold => {
     const h: FakeHousehold = {
@@ -687,6 +689,11 @@ export function fakeCellr() {
   /** The routes a person without a household can use (onboarding). Null: not one of them. */
   function personRoute(userId: string, method: string, path: string, body: unknown) {
     if (method === "GET" && path === "/me") return jsonResponse(200, meOf(userId));
+    if (path === "/catalog-contribution") {
+      if (method === "PUT") contributions.set(userId, (body as { contribute: boolean }).contribute);
+      const contribute = contributions.get(userId) ?? null;
+      return jsonResponse(200, { mode: "opt_out", contribute, active: contribute !== false });
+    }
     if (method === "PATCH" && path === "/me") {
       if ((body as Record<string, unknown>).aiConsent !== undefined)
         return changeConsent(userId, body as Record<string, unknown>);
