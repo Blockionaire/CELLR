@@ -110,6 +110,22 @@ describe("the other screens that lead to a place", () => {
     }
   });
 
+  it("a fridge's zones go back to managing it, and from a bottle in the way back to the zones", () => {
+    for (const start of ["/cellar", "/places"]) {
+      const r = realRouter();
+      r.navigate(start);
+      r.push(PLACE);
+      r.push({ pathname: "/places/edit", params: { id: "rack-1" } });
+      r.push({ pathname: "/places/zones", params: { id: "rack-1" } });
+      r.push({ pathname: "/places/move", params: { bottle: "b1" } });
+      r.back();
+      expect(r.at()).toBe("places/zones");
+      r.back();
+      expect(r.at()).toBe("places/edit");
+      expect(r.stack().filter((name) => name === "(tabs)")).toHaveLength(1);
+    }
+  });
+
   it("deleting a place goes to the Places list, wherever it was opened", () => {
     for (const start of ["/cellar", "/places"]) {
       const r = realRouter();

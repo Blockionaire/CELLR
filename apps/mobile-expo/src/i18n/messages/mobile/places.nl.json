@@ -84,6 +84,17 @@
     "deleteConfirm": "Verwijderen",
     "deleteUncertain": "We hoorden niets terug van {app}. De plek is misschien al verwijderd; opnieuw proberen kan geen kwaad."
   },
+  "zones": {
+    "hint": "Opent de zones, hun ingestelde temperatuur en het aantal planken",
+    "now": "{count, plural, =0 {Nog geen} one {# zone} other {# zones}}",
+    "shelvesThere": "Deze wijnkoelkast heeft zones, en die verdelen de planken. Het aantal planken verander je bij “{zones}”.",
+    "bottlesStay": "Je flessen blijven op hun plek. Een plank die onder een andere zone komt, neemt zijn flessen mee.",
+    "preview": "“{name}” zoals hij wordt: {rows, plural, one {# plank} other {# planken}} van {cols, plural, one {# plek} other {# plekken}}",
+    "closed": "De zones veranderen staat hier nog niet aan. Je ziet hoe ze nu zijn.",
+    "unchecked": "We konden niet nagaan of de zones hier veranderd kunnen worden.",
+    "none": "De zones van deze plek kun je niet in de app veranderen.",
+    "saved": "De zones zijn opgeslagen."
+  },
   "move": {
     "title": "Fles verplaatsen",
     "moving": "Verplaatsen…",

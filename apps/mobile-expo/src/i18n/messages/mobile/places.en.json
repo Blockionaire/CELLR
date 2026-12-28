@@ -84,6 +84,17 @@
     "deleteConfirm": "Delete",
     "deleteUncertain": "We couldn't hear back from {app}. The place may be deleted already; trying again is harmless."
   },
+  "zones": {
+    "hint": "Opens the zones, what they are set to and the number of shelves",
+    "now": "{count, plural, =0 {None yet} one {# zone} other {# zones}}",
+    "shelvesThere": "This wine fridge has zones, which divide its shelves. You change the number of shelves under “{zones}”.",
+    "bottlesStay": "Your bottles stay on their spots. A shelf that comes under another zone takes its bottles along.",
+    "preview": "“{name}” as it will be: {rows, plural, one {# shelf} other {# shelves}} of {cols, plural, one {# spot} other {# spots}}",
+    "closed": "Changing the zones isn't switched on here yet. What you see is how they are now.",
+    "unchecked": "We couldn't check whether the zones can be changed here.",
+    "none": "The zones of this place can't be changed in the app.",
+    "saved": "The zones are saved."
+  },
   "move": {
     "title": "Move a bottle",
     "moving": "Moving…",

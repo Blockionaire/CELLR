@@ -179,6 +179,10 @@ function Navigation({
               options={{ ...overTabs, title: web("racks.manageTitle") }}
             />
             <Stack.Screen
+              name="places/zones"
+              options={{ ...overTabs, title: web("placement.zonesTitle") }}
+            />
+            <Stack.Screen
               name="places/move"
               options={{ ...overTabs, title: t("places.move.title") }}
             />
