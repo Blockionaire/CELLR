@@ -64,6 +64,7 @@ const decided = photoItem("k", 3, {
     type: "red",
     countryCode: "FR",
     region: "Médoc",
+    appellation: "Pauillac",
   },
   year: 2019,
   vintageSet: true,
@@ -255,6 +256,7 @@ describe("a photo's record", () => {
       type: null,
       countryCode: "",
       region: "Médoc",
+      appellation: "",
     });
     // what was added cannot be read: perhaps added, so only ever sent with its own key
     expect(with_({ saved: { bottleIds: 3 } })).toMatchObject({ saved: null, mayHaveSaved: true });
