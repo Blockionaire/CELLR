@@ -1,13 +1,16 @@
-import type { HouseholdSummary, RackView } from "@cellr/domain";
+import type { HouseholdSummary, RackView, SmartStorageUnitView } from "@cellr/domain";
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { AccessibilityInfo } from "react-native";
 import { useTranslations } from "use-intl";
 import type { ApiClient } from "../../api/client";
 import { fetchMe } from "../../api/cellar";
-import { meKey, racksKey } from "../../api/keys";
+import { meKey, racksKey, smartPlacesKey } from "../../api/keys";
 import { fetchRacks } from "../../api/places";
 import { refreshAfterChange } from "../../api/query-cache";
+import { fetchSmartPlaces } from "../../api/smart-places";
+import { useReadOnly } from "../../ui/use-connection";
+import { holdForTemplates } from "./templates";
 import { getRuntime } from "../../runtime";
 import { useSession } from "../../ui/use-session";
 import type { Translate } from "./copy";
@@ -58,6 +61,48 @@ export function useRacks(scope: PlacesScope): UseQueryResult<RackView> {
     queryKey: racksKey(scope.userId, scope.householdId ?? "none"),
     queryFn: ({ signal }) => fetchRacks(scope.api, signal),
     enabled: scope.householdId !== null,
+  });
+}
+
+/**
+ * What each place is built as, from the website (api/smart-places.ts): null while it is not known, where the Smart
+ * Cellar API is closed, and when it could not be read. Never an error on screen: without it a place is drawn as its
+ * kind, rows and columns, as before. Not asked again for a minute (a template changes on the website, rarely).
+ */
+export function useSmartPlaces(scope: PlacesScope): UseQueryResult<SmartStorageUnitView[] | null> {
+  return useQuery({
+    queryKey: smartPlacesKey(scope.userId, scope.householdId ?? "none"),
+    queryFn: ({ signal }) => fetchSmartPlaces(scope.api, signal),
+    enabled: scope.householdId !== null,
+    staleTime: 60_000,
+    retry: 1,
+  });
+}
+
+/** The longest a screen waits for the website's answer before it draws its places without it. */
+export const TEMPLATES_WAIT_MS = 800;
+
+/**
+ * Whether a screen should hold its places back for a moment: the website's answer is being asked for the first time
+ * and that started less than TEMPLATES_WAIT_MS ago. Without the wait a cooler is first drawn as a plain fridge and
+ * then again as a cooler (and 3D built twice). Never longer: after that, or once an answer (or a failure) is in, the
+ * places are drawn with what is known. Not at all without a connection or over the saved copy (offline/connection.ts):
+ * then a cooler is drawn as a plain fridge at once (templates.ts, holdForTemplates).
+ */
+export function useTemplatesWait(
+  smart: Pick<UseQueryResult<unknown>, "isPending" | "fetchStatus">,
+) {
+  const readOnly = useReadOnly();
+  const [patient, setPatient] = useState(true);
+  useEffect(() => {
+    const timer = setTimeout(() => setPatient(false), TEMPLATES_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  return holdForTemplates({
+    patient,
+    readOnly,
+    isPending: smart.isPending,
+    fetchStatus: smart.fetchStatus,
   });
 }
 

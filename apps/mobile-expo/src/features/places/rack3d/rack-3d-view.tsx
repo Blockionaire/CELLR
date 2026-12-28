@@ -66,6 +66,7 @@ import { createRackRenderer, type RackRenderer } from "./three-scene";
 import { createTouches } from "./touches";
 import { advance, orbitAt, SWING_SECONDS, tween, type Tween } from "./tween";
 import { glBox, msaaFor } from "./view-layout";
+import { zoneWords, type Cooler } from "../templates";
 
 /** Where the label photos come from (the API's address), and the token they are fetched with. */
 export interface Pictures {
@@ -77,6 +78,8 @@ export interface Pictures {
 
 export interface Rack3DProps {
   unit: RackUnit;
+  /** The wine cooler the place is built as on the website (templates.ts), or null: drawn as its kind. */
+  cooler?: Cooler | null;
   pictures: Pictures;
   t: Translate;
   /** How many bottles of this vintage are in the cellar, for the card. */
@@ -149,6 +152,7 @@ const NO_LIMITS = {
  */
 export default function Rack3DView({
   unit,
+  cooler = null,
   t,
   ofVintage,
   onMove,
@@ -166,7 +170,7 @@ export default function Rack3DView({
   const focused = useIsFocused();
   // at the largest text sizes a fact's name stands above its value, not in a narrow column beside it
   const stacked = useWindowDimensions().fontScale >= ONE_COLUMN_SCALE;
-  const scene = useMemo(() => rackScene(unit), [unit]);
+  const scene = useMemo(() => rackScene(unit, cooler), [unit, cooler]);
   const [pickedId, setPickedId] = useState<string | null>(null);
   const [turned, setTurned] = useState(false);
   // A new reading of the place without the bottle on display (opened, moved): it is no longer on display, and stays
@@ -601,7 +605,10 @@ export default function Rack3DView({
         <GestureDetector gesture={gesture}>
           <View
             accessibilityHint={t("mobile.places.rack3d.voiceOver")}
-            accessibilityLabel={t("cellar3d.canvasLabel", { unit: unit.label })}
+            accessibilityLabel={[
+              t("cellar3d.canvasLabel", { unit: unit.label }),
+              ...zoneWords(t, cooler, locale),
+            ].join(". ")}
             accessibilityRole="image"
             accessible
             collapsable={false}

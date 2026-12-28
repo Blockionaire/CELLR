@@ -11,8 +11,9 @@ import type { ApiClient, RequestOptions } from "./client";
  * THE PLACES (WP6): a household's wine fridges, racks and cabinets, through the same /api/v1 routes the web's
  * "Places" uses, with the bearer token. The places and what sits in each spot are read with `GET /racks`
  * (api/bottles.ts `fetchRacks`, key `racksKey`): one answer for the list, the map and the picker, so that they never
- * disagree. Never the Smart Cellar routes (`/smart-cellar/*`, the Rack Builder, Shared Racks): they are gated server
- * features and answer 404 or 403 unless their flags allow them.
+ * disagree. Never a Smart Cellar write (`/smart-cellar/*`, the Rack Builder, Shared Racks): they are gated server
+ * features and answer 404 or 403 unless their flags allow them. What a place is built as on the website (its template,
+ * zones and look) is read, where it is open, with api/smart-places.ts.
  *
  * None of these writes carries a key, and none is resent by this client: the person retries (README, "Places").
  * - `POST /storage` makes a place. Names are unique in a household, so a retry after a lost answer is refused
