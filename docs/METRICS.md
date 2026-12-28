@@ -148,7 +148,21 @@ Unset, empty or invalid means no limit of that kind. Calendar day and month are 
 - If the budget cannot be checked (no service role, migration not applied, database error), the call goes
   ahead and the error is logged. A broken guard does not switch AI off for everyone.
 
-**Limitations.**
+### A household's price look-ups
+
+`AI_PRICES_HOUSEHOLD_MONTHLY_USD` (plain dollars, optional) bounds what price look-ups may cost per calendar month
+(UTC), for a household whoever of it asked, and for a person in whichever household they asked. Unset, empty, 0 or
+invalid: looking up the prices of many wines at once is not offered (`GET /cellar/prices` says `offered: false`), and a
+look-up on a wine's own page is bounded as before.
+
+- Before a look-up, the month's recorded `wine_valuation` rows of `ai_usage` are added up (a row without a known cost
+  counts with its hold) with the high estimate of one more look-up (`server/privileged/price-month.ts`).
+- When that cannot be read, a round stops and a look-up on a wine's own page goes ahead.
+- It counts recorded look-ups, so requests at the same moment do not see each other. The clients ask one at a time;
+  the hourly allowance per person and the platform budget above hold in every case.
+- The amount is never sent to a client: a screen only says that the month's look-ups are used up, and until when.
+
+**Limitations of the platform budget.**
 
 - This is an application-level guard, not a provider spending cap. Set a hard limit in the OpenAI
   dashboard as well.

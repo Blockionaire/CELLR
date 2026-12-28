@@ -119,6 +119,21 @@ export function createInsightsRepository(db: Db, writes?: ProfileWrites): Insigh
       .sort((x, y) => x.valuedAt.localeCompare(y.valuedAt));
   }
 
+  /** Every look-up that found no price; none while its database step (0090) is not taken. */
+  async function misses(householdId: string) {
+    const { data, error } = await allRows((a, b) =>
+      db
+        .from("valuation_misses")
+        .select("vintage_id, looked_up_at")
+        .eq("household_id", householdId)
+        .order("vintage_id")
+        .range(a, b),
+    );
+    if (error && isMissingTable(error)) return [];
+    if (error) throw mapDbError(error);
+    return data.map((r) => ({ vintageId: r.vintage_id, lookedUpAt: r.looked_up_at }));
+  }
+
   /** What is kept about every vintage: the AI's profile, checked again on the way out, and the household's own value. */
   async function profiles(householdId: string) {
     const { data, error } = await allRows((a, b) =>
@@ -297,6 +312,23 @@ export function createInsightsRepository(db: Db, writes?: ProfileWrites): Insigh
       if (error && isMissingTable(error)) return null;
       if (error) throw mapDbError(error);
       return new Map(data.map((r) => [r.vintage_id, r.my_value_cents!]));
+    },
+
+    async listPriced(householdId) {
+      const [rows, history, missed] = await Promise.all([
+        profiles(householdId),
+        lookedUp(householdId),
+        misses(householdId),
+      ]);
+      if (!rows || !history) return null;
+      return {
+        missed,
+        valued: valuesOf(rows, history).map((v) => v.vintageId),
+        // oldest first, so the last one of a vintage is the one that stays
+        unsure: [
+          ...new Map(history.filter((v) => v.unsure).map((v) => [v.vintageId, v.valuedAt])),
+        ].map(([vintageId, valuedAt]) => ({ vintageId, valuedAt })),
+      };
     },
 
     async listValues(householdId) {

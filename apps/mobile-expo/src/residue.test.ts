@@ -87,6 +87,7 @@ import { oldBackup } from "./features/import/fixtures";
 import { createImportFlow, SETTLE_MS } from "./features/import/flow";
 import { Entrances } from "./features/home/tonight-motion";
 import { createImportMarks, importMarksKey } from "./features/import/marks";
+import { createPriceRounds } from "./features/insights/price-rounds";
 import { fingerprint } from "./features/import/overlap";
 import { importWijnkelder, lookInCellar } from "./api/import";
 import { createFriendWriter } from "./features/friends/writes";
@@ -109,6 +110,7 @@ import {
   deferred,
   fakeFiles,
   fakeStorage,
+  fakeTextFile,
   jsonResponse,
   settle,
   tokens,
@@ -182,6 +184,7 @@ function launch(
   // As runtime.ts keeps them: in the Keychain, across a restart, wiped with everything else.
   const unsureWithdrawals = createUnsureWithdrawals({ storage: keychain, key: unsureKey("local") });
   const importMarks = createImportMarks({ storage: keychain, key: importMarksKey("local") });
+  const priceRounds = createPriceRounds(fakeTextFile());
   const production = options.production ?? false;
   const refresh = vi.fn<(...args: [string]) => Promise<TokenSet>>(async () => tokens(2));
   const session = createSessionManager({
@@ -200,6 +203,7 @@ function launch(
       importMarks,
       entrances: new Entrances(),
       lastTaken: new Map(),
+      priceRounds,
     }),
   });
   const network = vi.fn<Fetch>((input, init) => server.fetch(input, init));

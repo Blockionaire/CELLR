@@ -73,6 +73,7 @@ import { createPurchaseCheckService } from "@/server/purchase-check/service";
 import { createStatsService } from "@/server/stats/service";
 import { createInsightsRepository } from "@/server/insights/repository";
 import { createInsightsService } from "@/server/insights/service";
+import { readPriceMonth } from "@/server/privileged/price-month";
 import {
   getFeatures,
   getScanBeta,
@@ -187,6 +188,9 @@ export function servicesFor(ctx: RequestContext) {
     llm,
     spend: () => limiter.enforce(LIMITS.insights),
     spendValuation: () => limiter.enforce(LIMITS.valuations),
+    // what this household, and this person, may still look up this month (AI_PRICES_HOUSEHOLD_MONTHLY_USD)
+    priceMonth: (householdId) => readPriceMonth({ householdId, userId: ctx.userId }),
+    stock: (householdId) => cellars.listInventory(householdId),
     publishShared: publishSharedProfile,
     // one paid call at a time per household, vintage and kind (0087): without this claim nothing is spent
     spendClaims: aiSpendClaims(ctx.userId),
