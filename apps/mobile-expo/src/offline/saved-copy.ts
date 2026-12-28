@@ -17,6 +17,7 @@ import {
   copyFrom,
   listEntries,
   parseList,
+  pricedAnew,
   serializeList,
   slimWine,
   unconfirmed,
@@ -133,6 +134,8 @@ interface Visit {
   list: Saved<CellarView> | null;
   /** By wine: a page fetched before this moment is not kept (rule 4). */
   notBefore: Map<string, number>;
+  /** By wine: the list that had another price than the one before. Its page is fetched again soon (filler.ts). */
+  due: Map<string, number>;
   /** What the server refused since it last gave it (gone, or not theirs): not shown from the copy. */
   refused: Set<string>;
   /** How much the cellar held when it was too large for a copy (`bulkOf`): not tried again until that changes. */
@@ -361,13 +364,14 @@ export function createSavedCopies(deps: {
     const old = [...mine.filled.values()].filter(
       (key) => now() - (stateOf(key)?.dataUpdatedAt ?? 0) > COPY_MAX_AGE_MS,
     );
-    if (!old.some(([kind]) => kind === "cellar" || kind === "racks")) {
+    if (old.every(([kind]) => kind === "wine")) {
       if (old.length === 0) return;
       drop(mine, old);
       tell(mine);
       return settle(mine);
     }
-    // the list itself: then the whole copy is over, as when it is read from the phone (`parseList`)
+    // The list, the places or who this is: then the whole copy is over, as when it is read from the phone (`parseList`).
+    // One of them alone cannot go: without who this is the app has no screen for the others.
     mine.copy = undefined;
     const all = [...mine.filled.values()];
     connection.setCopy("none");
@@ -470,6 +474,7 @@ export function createSavedCopies(deps: {
     if (last && next.at < last.at) return;
     mine.list = next;
     if (!last || last.data === next.data) return;
+    for (const id of pricedAnew(last.data, next.data)) mine.due.set(id, next.at);
     const own = mine.changedAt > last.at ? mine.changedAt : Infinity;
     for (const id of await changedWines(last.data, next.data))
       mine.notBefore.set(id, Math.min(next.at, own));
@@ -639,7 +644,15 @@ export function createSavedCopies(deps: {
     if (mine.household !== list.householdId) return null;
     const room = COPY_MAX_BYTES - bytes - bytesOf(shelf);
     const { householdId } = list;
-    return { visit: mine, householdId, list, shelf, notBefore: mine.notBefore, room };
+    return {
+      visit: mine,
+      householdId,
+      list,
+      shelf,
+      notBefore: mine.notBefore,
+      due: mine.due,
+      room,
+    };
   };
   const filler = createFiller({
     api,
@@ -718,6 +731,7 @@ export function createSavedCopies(deps: {
         changedAt: 0,
         list: null,
         notBefore: new Map(),
+        due: new Map(),
         refused: new Set(),
         tooLarge: null,
       };

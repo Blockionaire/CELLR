@@ -1420,6 +1420,78 @@ describe("the pages of every wine", () => {
     expect(app.progress.get()).toBeNull();
   });
 
+  it("ends as a whole at thirty days, also when who this is was fetched two days before the list", async () => {
+    const { on, all } = cellar(2);
+    const first = launch(on, { wifi: true });
+    first.signIn();
+    await pass(FIRST);
+    const named = first.client.getQueryState(meKey(A))!.dataUpdatedAt;
+    await pass(2 * DAY);
+    first.openCellar();
+    first.openPlaces();
+    await pass(FIRST);
+    await first.copies.leaving();
+    const saved = (await on.saved())!;
+    expect(saved.me.at).toBe(named);
+    expect(Math.min(saved.cellar.at, saved.racks.at)).toBeGreaterThanOrEqual(named + 2 * DAY);
+    noServer(on);
+
+    const start = async () => {
+      const app = launch(on, { offline: true });
+      app.signIn();
+      app.openCellar();
+      app.openPlaces();
+      app.openWine(all[0]!);
+      await pass();
+      return app;
+    };
+    const shown = (app: ReturnType<typeof launch>) => [
+      app.connection.get().copy,
+      ...[meKey(A), cellarKey(A, H), racksKey(A, H)].map(
+        (key) => app.client.getQueryData(key) !== undefined,
+      ),
+    ];
+    await pass(named + 29 * DAY - Date.now());
+    const open = await start();
+    for (let day = 29; day <= 33; day += 0.5) {
+      await pass(Math.max(0, named + day * DAY - Date.now()));
+      await pass(ASK_AGAIN_MS + 10);
+      const whole = day < 30 ? ["shown", true, true, true] : ["none", false, false, false];
+      expect(shown(open), `left open, day ${day}`).toEqual(whole);
+      expect(shown(await start()), `started again, day ${day}`).toEqual(whole);
+      expect(on.disk.files.size > 0).toBe(day < 30);
+    }
+  });
+
+  it("a price that was looked up since: its page stays, and is fetched again soon, once", async () => {
+    const { on, all } = cellar(3);
+    const list = (cents: number | null) => {
+      const view = cellarOf(...all);
+      for (const item of view.items)
+        item.worth = { cents: 4000, counted: 1, unknown: 0, otherCurrency: 0 };
+      view.items[1]!.worth =
+        cents === null
+          ? { cents: null, counted: 0, unknown: 1, otherCurrency: 0 }
+          : { cents, counted: 1, unknown: 0, otherCurrency: 0 };
+      return view;
+    };
+    on.server.answers["/cellar"] = list(null);
+    const app = launch(on); // on mobile data
+    app.signIn();
+    app.openCellar();
+    await pass(FIRST);
+    expect(app.progress.get()?.saved).toBe(3);
+    on.server.pages.length = 0;
+    on.server.answers["/cellar"] = list(2500);
+    await app.client.refetchQueries({ queryKey: cellarKey(A, H) });
+    await pass(10);
+    expect(app.progress.get()).toMatchObject({ saved: 3, filling: false });
+    await pass(FIRST);
+    expect(askedFor(on)).toEqual([[all[1]]]);
+    await pass(DAY / 2);
+    expect(on.server.pages).toHaveLength(1);
+  });
+
   it("a server that does not say whose pages they are is asked once, and nothing of it is kept", async () => {
     const { on } = cellar(3);
     on.server.answerPages = async (asked) => {
