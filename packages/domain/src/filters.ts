@@ -11,8 +11,19 @@ export const SORTS = [
   "count",
   "rating",
   "drink",
+  "value",
 ] as const;
 export type CellarSort = (typeof SORTS)[number];
+
+/** The orders this list can be put in: by worth only where the answer says a worth (worth.ts), known or not. */
+export const sortsFor = (items: readonly Pick<CellarItem, "worth">[]): readonly CellarSort[] =>
+  items.some((item) => item.worth) ? SORTS : SORTS.filter((sort) => sort !== "value");
+
+/** The order the list is in: the chosen one, or the server's own when this answer cannot be put in that order. */
+export const sortFor = (
+  items: readonly Pick<CellarItem, "worth">[],
+  chosen: CellarSort,
+): CellarSort => (sortsFor(items).includes(chosen) ? chosen : "recent");
 
 /** Vintages grouped the way people talk about them. */
 export const VINTAGE_BANDS = ["2020s", "2010s", "2000s", "older", "nv"] as const;
@@ -31,7 +42,8 @@ export function vintageBand(year: number | null): VintageBand {
 export const DRINK_FILTERS = ["ready", "soon", "waiting"] as const;
 export type DrinkFilter = (typeof DRINK_FILTERS)[number];
 
-const DRINK_GROUPS: Record<DrinkFilter, readonly DrinkPhase[]> = {
+/** The stages each of those questions covers. */
+export const DRINK_GROUPS: Record<DrinkFilter, readonly DrinkPhase[]> = {
   ready: ["developing", "peak", "ready"], // fine to open now
   soon: ["ready", "past"], // at the end of the window, or past it
   waiting: ["young"], // give it time
@@ -43,6 +55,8 @@ export interface CellarFilters {
   places: string[];
   bands: VintageBand[];
   drink: DrinkFilter[];
+  /** Exact stages of the drinking window, as the ripeness chips on the app's list choose them. */
+  phases: DrinkPhase[];
   favoritesOnly: boolean;
 }
 
@@ -52,6 +66,7 @@ export const NO_FILTERS: CellarFilters = {
   places: [],
   bands: [],
   drink: [],
+  phases: [],
   favoritesOnly: false,
 };
 
@@ -63,6 +78,7 @@ export function activeFilterCount(f: CellarFilters): number {
     f.places.length +
     f.bands.length +
     f.drink.length +
+    f.phases.length +
     (f.favoritesOnly ? 1 : 0)
   );
 }
@@ -76,6 +92,7 @@ export function applyFilters(items: readonly CellarItem[], f: CellarFilters): Ce
       (f.places.length === 0 || i.places.some((p) => f.places.includes(p))) &&
       (f.bands.length === 0 || f.bands.includes(vintageBand(i.year))) &&
       (f.drink.length === 0 || f.drink.some((d) => DRINK_GROUPS[d].includes(i.drink.phase))) &&
+      (f.phases.length === 0 || f.phases.includes(i.drink.phase)) &&
       (!f.favoritesOnly || i.favorite),
   );
 }
@@ -106,6 +123,8 @@ export function sortItems(items: readonly CellarItem[], sort: CellarSort): Cella
     count: (a, b) => b.count - a.count || byName(a, b),
     // What to open first: past its best, then the end of the window, then at its best…
     drink: (a, b) => a.drink.urgency - b.drink.urgency || byName(a, b),
+    // What all its bottles are worth together (worth.ts), most first; without a known worth last.
+    value: (a, b) => (b.worth?.cents ?? -1) - (a.worth?.cents ?? -1) || byName(a, b),
     // Rated wines first, best first (ties: more people agreeing first); unrated last.
     rating: (a, b) =>
       (b.rating?.average ?? -1) - (a.rating?.average ?? -1) ||
@@ -128,7 +147,18 @@ export interface Facets {
   countries: Array<Facet<string>>;
   places: Array<Facet<string>>;
   bands: Array<Facet<VintageBand>>;
+  phases: Array<Facet<DrinkPhase>>;
 }
+
+/** The stages of a drinking window from "open me" to "leave me", those without a window last. */
+export const RIPENESS_ORDER = [
+  "past",
+  "ready",
+  "peak",
+  "developing",
+  "young",
+  "unknown",
+] as const satisfies readonly DrinkPhase[];
 
 /** The choices worth offering, most common first, each with how many cards it would show. */
 export function facetsOf(items: readonly CellarItem[]): Facets {
@@ -140,6 +170,7 @@ export function facetsOf(items: readonly CellarItem[]): Facets {
       .sort((a, b) => b.count - a.count || a.value.localeCompare(b.value));
   };
   const bands = tally(items.map((i) => vintageBand(i.year)));
+  const phases = tally(items.map((i) => i.drink.phase));
   return {
     types: tally(items.map((i) => i.type)),
     countries: tally(items.flatMap((i) => (i.countryCode ? [i.countryCode] : []))),
@@ -147,6 +178,9 @@ export function facetsOf(items: readonly CellarItem[]): Facets {
     // Bands keep their natural order (newest first), not "most common first".
     bands: [...bands].sort(
       (a, b) => VINTAGE_BANDS.indexOf(a.value) - VINTAGE_BANDS.indexOf(b.value),
+    ),
+    phases: [...phases].sort(
+      (a, b) => RIPENESS_ORDER.indexOf(a.value) - RIPENESS_ORDER.indexOf(b.value),
     ),
   };
 }

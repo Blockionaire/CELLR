@@ -6,8 +6,10 @@ import {
   chartYears,
   drinkQuality,
   phaseInYear,
+  stretchYears,
   windowStretches,
   yearFraction,
+  yearSpan,
   type DrinkPhase,
   type DrinkSummary,
 } from "@cellr/domain";
@@ -155,8 +157,9 @@ export function DrinkChart({
   const area = `${line} L${x(end).toFixed(1)},${BASE} L${x(start).toFixed(1)},${BASE} Z`;
 
   const stretches = windowStretches(from, until);
-  const bestFrom = Math.round(stretches.best[0]);
-  const bestUntil = Math.round(stretches.best[1]);
+  // in words: whole years inside the window, never backwards (stretchYears)
+  const spans = stretchYears(from, until);
+  const [bestFrom, bestUntil] = spans.best;
   const marks = opened.flatMap((o) => (o.openedAt ? [o.openedAt] : []));
 
   const todayV = Math.min(end, Math.max(start, today));
@@ -450,17 +453,13 @@ export function DrinkChart({
         <Legend
           colour={PHASE_COLOUR.developing}
           label={t("phase.developing")}
-          years={`${from}–${Math.round(stretches.opening[1])}`}
+          years={yearSpan(spans.opening)}
         />
-        <Legend
-          colour={PHASE_COLOUR.peak}
-          label={t("phase.peak")}
-          years={`${bestFrom}–${bestUntil}`}
-        />
+        <Legend colour={PHASE_COLOUR.peak} label={t("phase.peak")} years={yearSpan(spans.best)} />
         <Legend
           colour={PHASE_COLOUR.ready}
           label={t("phase.ready")}
-          years={`${Math.round(stretches.ready[0])}–${until}`}
+          years={yearSpan(spans.ready)}
         />
         {marks.length > 0 && <span>{t("openedLegend", { count: marks.length })}</span>}
       </figcaption>

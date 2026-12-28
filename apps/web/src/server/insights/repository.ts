@@ -97,6 +97,66 @@ export function createInsightsRepository(db: Db, writes?: ProfileWrites): Insigh
       .sort((x, y) => x.valuedAt.localeCompare(y.valuedAt));
   }
 
+  /** What is kept about every vintage: the AI's profile, checked again on the way out, and the household's own value. */
+  async function profiles(householdId: string) {
+    const { data, error } = await allRows((a, b) =>
+      db
+        .from("vintage_insights")
+        .select("vintage_id, my_value_cents, output")
+        .eq("household_id", householdId)
+        .order("vintage_id")
+        .range(a, b),
+    );
+    if (error && isMissingTable(error)) return null;
+    if (error) throw mapDbError(error);
+    return data.map((r) => {
+      const parsed = InsightOutputSchema.safeParse(r.output);
+      return {
+        vintageId: r.vintage_id,
+        ownCents: r.my_value_cents,
+        output: parsed.success ? parsed.data : null,
+      };
+    });
+  }
+  type Profile = NonNullable<Awaited<ReturnType<typeof profiles>>>[number];
+  type LookedUp = NonNullable<Awaited<ReturnType<typeof lookedUp>>>[number];
+
+  /** The latest looked-up value per vintage (when value history is switched on), or the household's own, or the AI's. */
+  function valuesOf(rows: readonly Profile[], history: readonly LookedUp[]) {
+    // Each with the currency it was made in; the household's own value has none (it is the household's).
+    const out = new Map<string, { cents: number; currency: string | null }>();
+    // Looked up, but of an unsure bottle size: no value here, also not the older guess in the profile.
+    const unsure = new Set<string>();
+    for (const v of history)
+      if (v.unsure) unsure.add(v.vintageId);
+      else out.set(v.vintageId, { cents: v.cents, currency: v.currency });
+    for (const r of rows) {
+      if (r.ownCents !== null) {
+        out.set(r.vintageId, { cents: r.ownCents, currency: null });
+        continue;
+      }
+      if (out.has(r.vintageId) || unsure.has(r.vintageId)) continue;
+      const value = r.output?.value;
+      if (value)
+        out.set(r.vintageId, {
+          cents: Math.round((value.lowCents + value.highCents) / 2),
+          currency: value.currency,
+        });
+    }
+    return [...out].map(([vintageId, v]) => ({
+      vintageId,
+      valueCents: v.cents,
+      currency: v.currency,
+    }));
+  }
+
+  /** The AI's drinking windows. A guess the AI itself is unsure about is worse than the style table. */
+  const windowsOf = (rows: readonly Profile[]) =>
+    rows.flatMap(({ vintageId, output }) => {
+      const w = output?.drinkWindow;
+      return w && output.confidence !== "low" ? [{ vintageId, from: w.from, until: w.until }] : [];
+    });
+
   return {
     async getInsight(householdId, vintageId) {
       const { data, error } = await db
@@ -196,64 +256,26 @@ export function createInsightsRepository(db: Db, writes?: ProfileWrites): Insigh
     },
 
     async listValues(householdId) {
-      const { data, error } = await allRows((a, b) =>
-        db
-          .from("vintage_insights")
-          .select("vintage_id, my_value_cents, output")
-          .eq("household_id", householdId)
-          .order("vintage_id")
-          .range(a, b),
-      );
-      if (error && isMissingTable(error)) return null;
-      if (error) throw mapDbError(error);
-      // The latest looked-up value per vintage (when value history is switched on).
-      // Each with the currency it was made in; the household's own value has none (it is the household's).
-      const out = new Map<string, { cents: number; currency: string | null }>();
-      // Looked up, but of an unsure bottle size: no value here, also not the older guess in the profile.
-      const unsure = new Set<string>();
-      for (const v of (await lookedUp(householdId)) ?? [])
-        if (v.unsure) unsure.add(v.vintageId);
-        else out.set(v.vintageId, { cents: v.cents, currency: v.currency });
-      for (const r of data) {
-        if (r.my_value_cents !== null) {
-          out.set(r.vintage_id, { cents: r.my_value_cents, currency: null });
-          continue;
-        }
-        if (out.has(r.vintage_id) || unsure.has(r.vintage_id)) continue;
-        const parsed = InsightOutputSchema.safeParse(r.output);
-        const value = parsed.success ? parsed.data.value : null;
-        if (value)
-          out.set(r.vintage_id, {
-            cents: Math.round((value.lowCents + value.highCents) / 2),
-            currency: value.currency,
-          });
-      }
-      return [...out].map(([vintageId, v]) => ({
-        vintageId,
-        valueCents: v.cents,
-        currency: v.currency,
-      }));
+      const rows = await profiles(householdId);
+      return rows && valuesOf(rows, (await lookedUp(householdId)) ?? []);
     },
 
     async listWindows(householdId) {
-      const { data, error } = await allRows((a, b) =>
-        db
-          .from("vintage_insights")
-          .select("vintage_id, output")
-          .eq("household_id", householdId)
-          .order("vintage_id")
-          .range(a, b),
+      const rows = await profiles(householdId);
+      return rows && windowsOf(rows);
+    },
+
+    async listForCellar(householdId) {
+      const [rows, history] = await Promise.all([profiles(householdId), lookedUp(householdId)]);
+      return (
+        rows && {
+          windows: windowsOf(rows),
+          values: valuesOf(rows, history ?? []),
+          grapes: rows.flatMap(({ vintageId, output }) =>
+            output && output.grapes.length > 0 ? [{ vintageId, grapes: output.grapes }] : [],
+          ),
+        }
       );
-      if (error && isMissingTable(error)) return null;
-      if (error) throw mapDbError(error);
-      return data.flatMap((r) => {
-        const parsed = InsightOutputSchema.safeParse(r.output);
-        const w = parsed.success ? parsed.data.drinkWindow : null;
-        // A guess the AI itself is unsure about is worse than the style table.
-        return w && parsed.success && parsed.data.confidence !== "low"
-          ? [{ vintageId: r.vintage_id, from: w.from, until: w.until }]
-          : [];
-      });
     },
 
     async reservedBottles(householdId) {

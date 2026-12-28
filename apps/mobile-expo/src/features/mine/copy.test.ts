@@ -200,7 +200,12 @@ describe("Insights' words", () => {
       stats([bottle(), bottle({ vintageId: "v2" })], [{ vintageId: "v1", valueCents: 2500 }]),
       "nl",
     );
-    expect(part).toMatchObject({ gain: null, comparable: false });
+    expect(part).toMatchObject({
+      gain: null,
+      comparable: false,
+      leftOut: ["Zonder 1 fles waarvan de waarde niet bekend is."],
+    });
+    expect(same.leftOut).toEqual([]);
     expect(moneyWords(en, stats([bottle()], []), "en")).toMatchObject({
       worth: null,
       tone: "ink2",

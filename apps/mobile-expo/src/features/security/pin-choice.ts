@@ -11,6 +11,16 @@ export const pinDigits = (text: string): string => text.replace(/\D/g, "").slice
  */
 export type PinProblem = "errors.known.sixDigits" | "pin.tooEasy" | "pin.noMatch";
 
+/** What the pad shakes for: the PIN itself was not taken. Not for a lost connection or a server that failed. */
+const PIN_REFUSALS: ReadonlySet<string> = new Set([
+  "errors.PIN_INVALID",
+  "errors.known.sixDigits",
+  "pin.tooEasy",
+  "pin.noMatch",
+]);
+export const pinRefused = (problem: string | null): boolean =>
+  problem !== null && PIN_REFUSALS.has(problem);
+
 export function chosenPinProblem(pin: string): PinProblem | null {
   if (!/^\d{6}$/.test(pin)) return "errors.known.sixDigits";
   if (isGuessablePin(pin) || !PinSchema.safeParse(pin).success) return "pin.tooEasy";

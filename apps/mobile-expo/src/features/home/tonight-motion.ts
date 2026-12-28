@@ -24,7 +24,8 @@ export type Entrance = "fade" | "setDown" | "still";
 /**
  * How a bottle comes onto the card. The first time this visit shows it, it fades in, and never again on coming back
  * to Home (the web's `entered`, hero-art.tsx); one that "Something else" brings is set down each time; under Reduce
- * Motion it is simply there. Only the ids of wines, in memory: gone when the app closes.
+ * Motion it is simply there. Only the ids of wines, in memory: gone when the app closes and at
+ * sign-out (wipe.ts).
  */
 export class Entrances {
   private readonly shown = new Set<string>();
@@ -42,7 +43,15 @@ export class Entrances {
     if (turned) return "setDown";
     return first ? "fade" : "still";
   }
+
+  /** The next person's bottles are all new. */
+  clear(): void {
+    this.shown.clear();
+  }
 }
+
+/** The bottles this visit has shown on the card: coming back to Home, none of them makes its entrance again. */
+export const entrances = new Entrances();
 
 /**
  * Which suggestions' bottles are drawn (only the current one to be seen): those shown so far and the next, so that

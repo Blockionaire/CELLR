@@ -4,7 +4,7 @@ import {
   DRINK_FILTERS,
   facetsOf,
   NO_FILTERS,
-  SORTS,
+  sortsFor,
   VINTAGE_BANDS,
   WINE_TYPES,
   type CellarItem,
@@ -15,14 +15,14 @@ import { useLocale, useTranslations } from "use-intl";
 import { Button } from "../../ui/button";
 import { makeStyles } from "../../ui/theme";
 import { space } from "../../ui/tokens";
-import { toggle, type ListChoice } from "./list";
+import { askQuestion, isQuestion, toggle, type ListChoice } from "./list";
 import { tintOf } from "../../ui/bottle";
 import { Chip, ChipGroup } from "../../ui/chip";
 import { Sheet } from "../../ui/sheet";
 
 /**
  * Filter and sort, as the web's sheet (apps/web/src/features/cellar/cellar-filters.tsx): the order, only my
- * favourites, ready to drink, and the types, countries, vintages and places that are actually in the cellar, each
+ * favourites, ready to drink (shortcuts to the ripeness chips above the list), and the types, countries, vintages and places that are actually in the cellar, each
  * with how many wines carry it. Every choice applies at once; the button says how many wines that leaves.
  */
 export function FilterSheet({
@@ -69,7 +69,7 @@ export function FilterSheet({
       title={t("title")}
     >
       <ChipGroup title={t("sortBy")}>
-        {SORTS.map((s) => (
+        {sortsFor(items).map((s) => (
           <Chip
             key={s}
             label={t(`sort.${s}`)}
@@ -92,8 +92,8 @@ export function FilterSheet({
           <Chip
             key={d}
             label={t(`drinkOptions.${d}`)}
-            onPress={() => set({ drink: toggle(filters.drink, d) })}
-            selected={filters.drink.includes(d)}
+            onPress={() => set({ phases: askQuestion(filters.phases, d) })}
+            selected={isQuestion(filters.phases, d)}
           />
         ))}
       </ChipGroup>

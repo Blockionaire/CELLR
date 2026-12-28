@@ -28,8 +28,10 @@ import { makeStyles, useTheme } from "../../ui/theme";
 import { space } from "../../ui/tokens";
 import { useAccessToken, useCellarContext, type CellarContext } from "../cellar/hooks";
 import type { PictureToken } from "../cellar/image-source";
+import { ONE_COLUMN_SCALE } from "../cellar/grid";
 import { useErrorText } from "../cellar/parts";
 import { WinePicture } from "../cellar/picture";
+import { useWineFlight } from "../cellar/wine-flight";
 import type { Translate } from "../places/copy";
 import {
   asideText,
@@ -44,7 +46,7 @@ import {
 
 /**
  * THE ANSWER FOR ONE DISH: the bottles of the household's own cellar that suit it best, why, how ripe they are and
- * where they lie; each leads to the wine's page. Worked out on the phone (`pairDinner`) from the same cellar list the
+ * where they lie; each leads to the wine's page, its picture flying there as from Home's cards. Worked out on the phone (`pairDinner`) from the same cellar list the
  * Cellar tab reads: no request of its own, no AI, no cost. What suits and is too young or kept for an occasion is
  * named apart, and when nothing suits the screen says so. That these are rules of thumb is said before the first wine.
  */
@@ -126,7 +128,7 @@ function Answer({ context, dish }: { context: CellarContext; dish: DishId }) {
             title={t("mobile.dinner.failed")}
           />
         ) : (
-          <Loading label={t("mobile.dinner.loading")} />
+          <Loading label={t("mobile.dinner.loading")} shape="list" />
         )
       ) : (
         <>
@@ -218,9 +220,11 @@ function Level({ level, t }: { level: DinnerLevel; t: Translate }) {
   );
 }
 
-/** From this text size on a name stands under its picture and is never cut: beside it too little width is left. */
-const LARGE_TEXT = 1.35;
-const useLargeText = () => useWindowDimensions().fontScale >= LARGE_TEXT;
+/**
+ * From the text size at which the Cellar goes to one column, a name stands under its picture and is never cut: beside
+ * it too little width is left.
+ */
+const useLargeText = () => useWindowDimensions().fontScale >= ONE_COLUMN_SCALE;
 
 /** One line of a card, with what kind of line it is. */
 function Line({ icon, children }: { icon: IconProps["name"]; children: string }) {
@@ -258,24 +262,38 @@ function PickCard({
   const thin = knowledgeText(t, pick);
   const kept = keptText(t, item);
   const large = useLargeText();
+  // its picture flies to the wine page's stage (features/cellar/wine-flight.tsx)
+  const {
+    ref: flightRef,
+    style: inFlight,
+    launch,
+  } = useWineFlight(item, pictures.base, pictures.accessToken);
+  const picture = (
+    <WinePicture
+      accessToken={pictures.accessToken}
+      base={pictures.base}
+      bottle={92}
+      size="thumb"
+      stage="wine"
+      style={styles.picture}
+      wine={item}
+    />
+  );
   return (
     <Press
       accessibilityHint={t("mobile.dinner.wineHint")}
       accessibilityLabel={pickLabel(t, pick, year, first)}
       accessibilityRole="button"
-      onPress={onPress}
+      onPress={() => {
+        launch(picture);
+        onPress();
+      }}
     >
       <Card padding="sm">
         <View style={[styles.wine, large ? styles.stacked : null]}>
-          <WinePicture
-            accessToken={pictures.accessToken}
-            base={pictures.base}
-            bottle={92}
-            size="thumb"
-            stage="wine"
-            style={styles.picture}
-            wine={item}
-          />
+          <View collapsable={false} ref={flightRef} style={inFlight}>
+            {picture}
+          </View>
           <View style={large ? styles.under : styles.name}>
             {first ? <Eyebrow>{t("mobile.dinner.first")}</Eyebrow> : null}
             <Text numberOfLines={large ? 0 : 2} serif variant="title">
@@ -321,26 +339,39 @@ function AsideRow({
   const line = `${item.producer} · ${formatVintage(item.year)}`;
   const why = asideText(t, aside);
   const large = useLargeText();
+  const {
+    ref: flightRef,
+    style: inFlight,
+    launch,
+  } = useWineFlight(item, pictures.base, pictures.accessToken);
+  const picture = (
+    <WinePicture
+      accessToken={pictures.accessToken}
+      base={pictures.base}
+      bottle={56}
+      size="thumb"
+      style={styles.asidePicture}
+      wine={item}
+    />
+  );
   return (
     <Pressable
       accessibilityHint={t("mobile.dinner.wineHint")}
       accessibilityLabel={[item.wineName, line, why].join(", ")}
       accessibilityRole="button"
-      onPress={onPress}
+      onPress={() => {
+        launch(picture);
+        onPress();
+      }}
       style={({ pressed }) => [
         styles.aside,
         large ? styles.stacked : null,
         pressed ? styles.pressed : null,
       ]}
     >
-      <WinePicture
-        accessToken={pictures.accessToken}
-        base={pictures.base}
-        bottle={56}
-        size="thumb"
-        style={styles.asidePicture}
-        wine={item}
-      />
+      <View collapsable={false} ref={flightRef} style={inFlight}>
+        {picture}
+      </View>
       <View style={large ? styles.under : styles.name}>
         <Text numberOfLines={large ? 0 : 2} serif variant="title">
           {item.wineName}

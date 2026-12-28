@@ -94,8 +94,14 @@ describe("the outcome is always told", () => {
     );
     expect(safety).toContain("onBusy={setReporting}");
     const sheet = read("ui", "sheet.tsx");
-    expect(sheet).toContain("if (!locked) onClose();");
-    expect(sheet.match(/(onRequestClose|onPress)=\{close\}/g)).toHaveLength(2);
+    // both ways out wait for it: the swipe (which also waits for a held finger) and the close button
+    expect(sheet).toContain("onRequestClose={swipe}");
+    expect(sheet).toContain("onPress={close}");
+    expect(sheet).toMatch(
+      /const swipe = \(\) => \{\s+if \(held\) return;\s+if \(!locked\) onClose\(\);\s+\};/,
+    );
+    expect(sheet).toMatch(/const close = \(\) => \{\s+if \(!locked\) onClose\(\);\s+\};/);
+    expect(sheet.match(/onClose\(\)/g)).toHaveLength(2);
   });
 
   it("done and failed are notices, and a notice is said to VoiceOver when it appears", () => {

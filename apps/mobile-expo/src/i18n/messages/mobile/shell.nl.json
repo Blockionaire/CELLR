@@ -1,6 +1,7 @@
 {
   "comingSoon": "Binnenkort",
   "places": "Plekken",
+  "tab": "{name}, tabblad, {index} van {count}",
   "opening": "Je kelder wordt geopend",
   "testEnvironment": "Testomgeving",
   "signOut": "Uitloggen",

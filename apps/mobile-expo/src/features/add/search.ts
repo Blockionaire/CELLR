@@ -9,6 +9,7 @@ import {
   type WineSummary,
 } from "@cellr/domain";
 import { ApiError } from "../../api/client";
+import { textOf } from "../../scan/wine-text";
 
 /**
  * FINDING THE WINE as the person types (WP5): the web's search controller
@@ -83,6 +84,8 @@ export function hitOf(hit: CatalogSearchHit): SearchHit | null {
       type: hit.type,
       countryCode: hit.countryCode,
       region: hit.region,
+      // only the catalogue's wines are verified: a review then says where its details come from
+      ...(hit.verified ? { catalog: true } : {}),
     },
   };
 }
@@ -111,7 +114,8 @@ export function filterWines(wines: readonly WineSummary[], query: string): Searc
   const words = normalizeText(query).split(" ").filter(Boolean);
   const scored = wines
     .map((wine) => {
-      const text = normalizeText(`${wine.producer} ${wine.name}`);
+      const { producer, name } = textOf(wine);
+      const text = `${producer} ${name}`;
       if (!words.every((w) => text.includes(w))) return null;
       return { wine, starts: text.startsWith(words[0] ?? "") ? 0 : 1 };
     })

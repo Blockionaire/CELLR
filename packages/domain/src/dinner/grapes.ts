@@ -4,9 +4,10 @@ import { phraseFinder } from "../phrases";
 
 /**
  * GRAPES AND LABEL WORDS, for pairing with dinner. The grape table is the old Wijnkelder app's own (its
- * `catalog.js`), on the same 0–5 scales as `pairing.ts`; what was changed is said beside the entry. CELLR's wines
- * carry no grape field, so the grape is read from what is recorded: the wine's name, else the place it comes from
- * where that place is known for one grape (a Sancerre is Sauvignon Blanc). Judgements, not measurements.
+ * `catalog.js`), on the same 0–5 scales as `pairing.ts`; what was changed is said beside the entry. The
+ * grape is read from the wine's name, else from the place it comes from where that place is known for one grape (a
+ * Sancerre is Sauvignon Blanc). The grapes the cellar's list carries (`CellarItem.grapes`) are there to search by and
+ * are not used here. Judgements, not measurements.
  */
 
 interface Grape {

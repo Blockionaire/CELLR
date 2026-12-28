@@ -1,0 +1,19 @@
+{
+  "rack": {
+    "title": "Your cellar in your pocket",
+    "body": "Every bottle in its place. See what you have and where it lies."
+  },
+  "scan": {
+    "title": "Scan a label",
+    "body": "Take a photo of the label. {app} reads it, you check it, and the bottle is in your cellar."
+  },
+  "window": {
+    "title": "Know when to open it",
+    "body": "See which wines are at their best now, and which can rest a little longer."
+  },
+  "skip": "Skip",
+  "skipHint": "Goes straight to signing in",
+  "next": "Next",
+  "signIn": "Sign in",
+  "page": "Page {page} of {count}"
+}

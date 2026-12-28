@@ -2,7 +2,7 @@ import { DINNER_GROUPS, dinnerMenu, findDishes } from "@cellr/domain/dinner";
 import { useState } from "react";
 import { View } from "react-native";
 import { useLocale, useTranslations } from "use-intl";
-import { useAnnounce } from "../../ui/announce";
+import { useAnnounceSettled } from "../../ui/announce";
 import { ChipGroup } from "../../ui/chip";
 import { EmptyState } from "../../ui/empty-state";
 import { Field } from "../../ui/field";
@@ -25,7 +25,7 @@ export function DinnerMenuScreen() {
   const searching = query.trim() !== "";
   const found = findDishes(query, language);
   const count = t("found", { count: found.length });
-  useAnnounce(searching ? (found.length > 0 ? count : t("notFoundTitle")) : null);
+  useAnnounceSettled(searching ? (found.length > 0 ? count : t("notFoundTitle")) : null, query);
   return (
     <Screen edges={[]}>
       <Text tone="ink2">{t("intro")}</Text>

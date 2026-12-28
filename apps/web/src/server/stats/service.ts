@@ -1,12 +1,11 @@
 import "server-only";
-import {
-  buildStats,
-  countsIn,
-  valueOverTime,
-  type BottleSpan,
-  type StatsView,
-} from "@cellr/domain";
-import type { ActiveHousehold, InventoryRow, OpenedRow } from "@/server/cellar/types";
+import { buildStats, cellarFigures, countsIn, valueOverTime, type StatsView } from "@cellr/domain";
+import type {
+  ActiveHousehold,
+  BottleHistory,
+  InventoryRow,
+  OpenedRow,
+} from "@/server/cellar/types";
 
 export interface StatsDeps {
   household: () => Promise<ActiveHousehold>;
@@ -16,8 +15,8 @@ export interface StatsDeps {
   values: (
     householdId: string,
   ) => Promise<Array<{ vintageId: string; valueCents: number; currency?: string | null }>>;
-  /** For the value over time; absent = not shown. */
-  spans?: (householdId: string) => Promise<BottleSpan[]>;
+  /** For the value over time, and for spending and pace; absent = not shown. */
+  spans?: (householdId: string) => Promise<BottleHistory[]>;
   valuations?: (
     householdId: string,
   ) => Promise<
@@ -51,16 +50,32 @@ export function createStatsService(deps: StatsDeps) {
         currency,
         now,
       });
+      // A value without a currency is the household's own, which is a value of whatever bottles they have (worth.ts).
+      const isOwn = (v: { currency?: string | null }) => (v.currency ?? null) === null;
       return {
         ...stats,
+        ...(deps.spans
+          ? {
+              figures: cellarFigures({
+                bottles: rows,
+                lives: spans.flatMap((s) => s.life ?? []),
+                values,
+                currency,
+                now,
+              }),
+            }
+          : {}),
         // The same rule over time: a value looked up in another currency is not counted (money.ts).
         valueByMonth: valueOverTime({
           spans,
           points: points.filter((p) => countsIn(currency, p.currency)),
-          own,
+          own: new Map([
+            ...own,
+            ...values.filter(isOwn).map((v) => [v.vintageId, v.valueCents] as const),
+          ]),
           today: new Map(
             values
-              .filter((v) => countsIn(currency, v.currency))
+              .filter((v) => !isOwn(v) && countsIn(currency, v.currency))
               .map((v) => [v.vintageId, v.valueCents]),
           ),
           now,

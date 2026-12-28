@@ -1,21 +1,40 @@
-import { createContext, useContext, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useState,
+  type ReactNode,
+} from "react";
 import { KeyboardAvoidingView, Modal, Pressable, ScrollView, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useTranslations } from "use-intl";
+import { cover } from "./covers";
 import { Icon } from "./icon";
 import { useReducedMotion } from "./motion";
+import { sheetOpened } from "./open-sheets";
+import { LoadingAs } from "./skeleton";
 import { Text } from "./text";
+import { SheetHolds } from "./sheet-holds";
 import { makeStyles } from "./theme";
 import { MIN_TOUCH, radii, space, spacing } from "./tokens";
 
 /**
- * Something inside a sheet that keeps a finger for itself (the stars' slide) holds the sheet still while it does:
- * the content does not scroll and the sheet does not close by a swipe until it lets go. Outside a sheet it does
- * nothing.
+ * Something inside a sheet that keeps a finger for itself (the stars' slide, the chart's drag or lift) holds the sheet
+ * still while it does: the content does not scroll and the sheet does not close by a swipe until it lets go. Each
+ * caller holds under its own name (sheet-holds.ts), so one letting go never frees the sheet while another holds it,
+ * and its hold goes when it unmounts, even mid-gesture: a sheet can never stay held by something no longer there.
+ * The close button always works. Outside a sheet it does nothing.
  */
-const HoldContext = createContext<(held: boolean) => void>(() => undefined);
-export const useSheetHold = () => useContext(HoldContext);
+const HoldContext = createContext<(who: string, held: boolean) => void>(() => undefined);
+export function useSheetHold(): (held: boolean) => void {
+  const who = useId();
+  const holdAs = useContext(HoldContext);
+  useEffect(() => () => holdAs(who, false), [holdAs, who]);
+  return useCallback((held: boolean) => holdAs(who, held), [holdAs, who]);
+}
 
 /**
  * A sheet over the screen: iOS's own page sheet (swipe down to close, VoiceOver's escape gesture too), with a title,
@@ -45,31 +64,35 @@ export function Sheet({
   const styles = useStyles();
   const reduced = useReducedMotion();
   const t = useTranslations("common");
+  const [holds] = useState(() => new SheetHolds());
   const [held, setHeld] = useState(false);
+  useEffect(() => (open ? sheetOpened() : undefined), [open]);
+  useEffect(() => (open ? cover() : undefined), [open]);
+  const holdAs = useCallback((who: string, on: boolean) => setHeld(holds.set(who, on)), [holds]);
+  // a swipe down (or VoiceOver's escape) waits while a finger is on a slide inside the sheet (useSheetHold)
+  const swipe = () => {
+    if (held) return;
+    if (!locked) onClose();
+  };
+  // the close button always closes, held or not: only a send in flight (locked) makes it wait
   const close = () => {
-    if (held) return; // a finger is on a slide inside the sheet (useSheetHold)
     if (!locked) onClose();
   };
   return (
     <Modal
       animationType={reduced ? "none" : "slide"}
-      onRequestClose={close}
+      onRequestClose={swipe}
       presentationStyle="pageSheet"
       visible={open}
     >
       <GestureHandlerRootView style={styles.fill}>
-        <HoldContext.Provider value={setHeld}>
+        <HoldContext.Provider value={holdAs}>
           <SafeAreaView edges={["bottom"]} style={styles.sheet}>
             <KeyboardAvoidingView behavior="padding" style={styles.fill}>
               <View style={styles.grabber} />
               <View style={styles.header}>
                 <View style={styles.fill}>
                   <Text variant="headline">{title}</Text>
-                  {subtitle ? (
-                    <Text tone="ink2" variant="small">
-                      {subtitle}
-                    </Text>
-                  ) : null}
                 </View>
                 <Pressable
                   accessibilityLabel={t("close")}
@@ -89,7 +112,14 @@ export function Sheet({
                 keyboardShouldPersistTaps="handled"
                 scrollEnabled={!held}
               >
-                {children}
+                {/* what the sheet is about (a wine's name) scrolls with it: at the largest text a long name
+                    would otherwise fill the fixed header and leave no room for the body */}
+                {subtitle ? (
+                  <Text style={styles.subtitle} tone="ink2" variant="small">
+                    {subtitle}
+                  </Text>
+                ) : null}
+                <LoadingAs shape="lines">{children}</LoadingAs>
               </ScrollView>
               {footer ? <View style={styles.footer}>{footer}</View> : null}
             </KeyboardAvoidingView>
@@ -120,6 +150,8 @@ const useStyles = makeStyles(({ colors }) => ({
     paddingBottom: space.md,
   },
   content: { padding: spacing.gutter, gap: space.xl, paddingBottom: space.xxl },
+  // close under the title it belongs to, before the body's own spacing
+  subtitle: { marginTop: -spacing.gutter, marginBottom: -space.md },
   footer: {
     gap: space.sm,
     paddingHorizontal: spacing.gutter,
