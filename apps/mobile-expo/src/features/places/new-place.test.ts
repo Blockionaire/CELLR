@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { RackUnit } from "@cellr/domain";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../api/client";
-import { makeDesignedPlace, makePlace, type PlaceDraft } from "./new-place";
+import { designStateIn, makeDesignedPlace, makePlace, type PlaceDraft } from "./new-place";
 import { designConfig, designOf } from "./place-design";
 import type { WriteResult } from "./writes";
 
@@ -82,7 +82,7 @@ describe("making a place", () => {
       { status: "refused" },
       { uncertain: true, now: [unit("p1", "Wine fridge")] },
     );
-    expect(await run()).toEqual({ status: "made", id: "p1", label: "Wine fridge" });
+    expect(await run()).toEqual({ status: "made", id: "p1", label: "Wine fridge", found: true });
     expect(create).not.toHaveBeenCalled();
   });
 
@@ -107,7 +107,7 @@ describe("making a place", () => {
       create: async () => ({ status: "failed", error: exists(), uncertain: false }),
       before: new Set(),
     });
-    expect(outcome).toEqual({ status: "made", id: "p1", label: "Wine fridge" });
+    expect(outcome).toEqual({ status: "made", id: "p1", label: "Wine fridge", found: true });
   });
 
   it("claims nothing at a first refusal, a lost answer, or a screen that went away", async () => {
@@ -135,6 +135,7 @@ describe("making a place from a template", () => {
     before: new Set<string>(),
     pending: null,
     saveLayout: vi.fn(async (): Promise<WriteResult<unknown>> => ({ status: "done", value: {} })),
+    designState: vi.fn(async () => "none" as const),
     ...over,
   });
 
@@ -242,6 +243,40 @@ describe("making a place from a template", () => {
       }
     });
 
+    it("leaves a found place that has a design already, and says so: nothing is sent to it", async () => {
+      const d = deps({
+        uncertain: true,
+        before: new Set(["p0"]),
+        reread: vi.fn(async () => [unit("p7", "Wine fridge")]),
+        designState: vi.fn(async () => "designed" as const),
+      });
+      expect(await makeDesignedPlace(draft, config, d)).toEqual({
+        status: "designedAlready",
+        label: "Wine fridge",
+      });
+      expect(d.designState).toHaveBeenCalledWith("p7");
+      expect(d.saveLayout).not.toHaveBeenCalled();
+    });
+
+    it("asks only of a place read back, never of the one this attempt made or one waiting for its design", async () => {
+      const made = deps();
+      await makeDesignedPlace(draft, config, made);
+      expect(made.designState).not.toHaveBeenCalled();
+      const waiting = deps({ pending: { id: "p1", label: "Wine fridge" }, uncertain: true });
+      await makeDesignedPlace(draft, config, waiting);
+      expect(waiting.designState).not.toHaveBeenCalled();
+    });
+
+    it("where the design cannot be read, madeByUs's checks stand alone", async () => {
+      const d = deps({
+        uncertain: true,
+        reread: vi.fn(async () => [unit("p7", "Wine fridge")]),
+        designState: vi.fn(async () => "unknown" as const),
+      });
+      expect(await makeDesignedPlace(draft, config, d)).toMatchObject({ status: "made", id: "p7" });
+      expect(d.saveLayout).toHaveBeenCalledWith("p7", config);
+    });
+
     it("gives it to the new, empty place of the draft's kind that the attempt made", async () => {
       const d = deps({
         uncertain: true,
@@ -251,6 +286,17 @@ describe("making a place from a template", () => {
       expect(await makeDesignedPlace(draft, config, d)).toMatchObject({ status: "made", id: "p7" });
       expect(d.saveLayout).toHaveBeenCalledWith("p7", config);
     });
+  });
+
+  it("reads a place's design from the Smart Cellar's list", () => {
+    const list = [
+      { id: "p1", templateId: null },
+      { id: "p2", templateId: "cooler_dual" },
+    ];
+    expect(designStateIn(list, "p1")).toBe("none");
+    expect(designStateIn(list, "p2")).toBe("designed");
+    expect(designStateIn(list, "p3")).toBe("unknown");
+    expect(designStateIn(null, "p1")).toBe("unknown");
   });
 
   it("sends no design when the place could not be made", async () => {
@@ -324,6 +370,9 @@ describe("the new-place screen and sheet", () => {
     expect(ui).toMatch(
       /pinned: \{\s+backgroundColor: colors\.canvas,\s+marginHorizontal: -spacing\.gutter,/,
     );
+    // clear of what is above and below it
+    expect(form).toMatch(/band: \{[^}]*paddingVertical: space\.sm,/);
+    expect(ui).toMatch(/pinned: \{[^}]*paddingVertical: space\.sm,/);
   });
   it("only a sheet that pins something listens to the keyboard and VoiceOver", () => {
     expect(ui).toContain("useKeyboardShown(pinned !== undefined)");

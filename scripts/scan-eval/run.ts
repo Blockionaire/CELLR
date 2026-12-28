@@ -11,12 +11,12 @@ import { existsSync } from "node:fs";
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import sharp from "sharp";
 import { IMAGE_LIMITS, sanitizeJpeg } from "@cellr/domain";
 import { getEvaluationLlmProvider } from "@/server/ai";
 import { LABEL_EXTRACTION_VERSION } from "@/server/ai/prompts/label-extraction";
 import { getAiEnv } from "@/server/env";
 import { createScanService } from "@/server/scans/service";
+import { preparePhoto } from "./photo";
 import { formatReport, summarize, type PhotoOutcome } from "./report";
 import {
   DEFAULT_THRESHOLD,
@@ -92,22 +92,6 @@ async function loadExpected(): Promise<Map<string, Expected>> {
   );
 }
 
-/** What the phone does before sending: upright, longest side 1600 px, on white, JPEG at 85%. */
-async function prepare(file: string): Promise<Uint8Array> {
-  const bytes = await sharp(await readFile(path.join(photosDir, file)))
-    .rotate()
-    .resize({
-      width: IMAGE_LIMITS.photoEdge,
-      height: IMAGE_LIMITS.photoEdge,
-      fit: "inside",
-      withoutEnlargement: true,
-    })
-    .flatten({ background: "#ffffff" })
-    .jpeg({ quality: 85 })
-    .toBuffer();
-  return new Uint8Array(bytes);
-}
-
 type Provider = NonNullable<ReturnType<typeof getEvaluationLlmProvider>>;
 
 async function evaluate(
@@ -118,7 +102,7 @@ async function evaluate(
 ): Promise<{ outcome: PhotoOutcome; got: Got | null }> {
   const base = { file, tokensIn: null, tokensOut: null, latencyMs: null };
   try {
-    const photo = await prepare(file);
+    const photo = await preparePhoto(path.join(photosDir, file));
     let usage: { tokensIn: number; tokensOut: number; latencyMs: number } | null = null;
     const service = createScanService({
       // The real service keeps the photo first; here it is only cleaned the same way and handed back.

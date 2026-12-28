@@ -68,7 +68,8 @@
     "designSaved": "“{name}” is ready, with its design.",
     "intro": "Choose what it is and how many shelves and spots it has; for a wine cooler, its temperature zones too. The picture shows it as it will be.",
     "unchecked": "We couldn't check whether this design can be saved. For now it would be made as a plain {kind}; check again to keep the design.",
-    "checkAgain": "Check again"
+    "checkAgain": "Check again",
+    "designedAlready": "There is already a place called “{name}” with a design of its own, so it was left as it is. Choose another name."
   },
   "edit": {
     "uncertain": "We couldn't hear back from {app}. The change may be saved already; saving it again is harmless.",
