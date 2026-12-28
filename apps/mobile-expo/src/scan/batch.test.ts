@@ -1948,6 +1948,7 @@ describe("the wipe list", () => {
       counter: 0,
       limit: 20,
       stop: null,
+      kept: null,
       saving: false,
       preparing: 0,
     });
