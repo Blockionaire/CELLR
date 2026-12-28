@@ -44,8 +44,9 @@ function Households({ scope, me }: { scope: AccountScope; me: Me }) {
     if (write.busy) return;
     setSwitching(household.id);
     await write.run(async () => {
-      const next = await setActiveHousehold(scope.api, household.id);
-      await batch.gone();
+      const { me: next } = await batch.switching(async () => ({
+        me: await setActiveHousehold(scope.api, household.id),
+      }));
       AccessibilityInfo.announceForAccessibility(
         t("mobile.profile.households.switched", { household: household.name }),
       );

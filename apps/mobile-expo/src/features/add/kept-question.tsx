@@ -1,7 +1,7 @@
 import { useRouter, useSegments } from "expo-router";
 import { useEffect, useState } from "react";
 import { Keyboard } from "react-native";
-import type { KeptAnswer } from "../../scan/batch-kept";
+import type { Asked } from "../../scan/batch-start";
 import { Button } from "../../ui/button";
 import { aSheetIsOpen } from "../../ui/open-sheets";
 import { Sheet } from "../../ui/sheet";
@@ -13,7 +13,7 @@ import { confirmDelete, elsewhereText, useKeptBatch } from "./kept-batch";
 
 /**
  * THE QUESTION AT THE START: "Continue your batch of 87 bottles?" (docs/mobile/KEPT-BATCH.md), in a sheet over the tabs,
- * once per start and per household. It says the same as Bulk Scan does (kept-batch.tsx), which asks it again: that one is
+ * once per start for each person, whatever household becomes active (scan/batch-start.ts). It says the same as Bulk Scan does (kept-batch.tsx), which asks it again: that one is
  * gone and why, or that it is of another household, too. "Not now", the cross and a swipe leave everything as it is.
  *
  * - Nothing is sent by it: "Continue" opens the batch's list, where reading waits for a tap.
@@ -27,36 +27,32 @@ export function KeptQuestion() {
   return <Question key={scope.key} scope={scope} />;
 }
 
-type Asked = Exclude<KeptAnswer, { status: "none" } | { status: "newer" }>;
-const askedOf = (answer: KeptAnswer | null): Asked | null =>
-  answer === null || answer.status === "none" || answer.status === "newer" ? null : answer;
-
 function Question({ scope }: { scope: AccountScope }) {
   const t = useText();
   const router = useRouter();
   const [page] = useSegments();
-  const onTabs = page === "(tabs)";
-  const scanning = page === "scan" || page === "scan-batch";
+  const where =
+    page === "(tabs)" ? "tabs" : page === "scan" || page === "scan-batch" ? "scanner" : "elsewhere";
+  const start = scope.runtime.batchStart;
+  const { userId } = scope;
   const kept = useKeptBatch(scope.runtime, true, useOffline());
   /** What the sheet says, also while it goes; null before it asked. */
   const [asked, setAsked] = useState<Asked | null>(null);
   const [open, setOpen] = useState(false);
-  /** Asked here, or by the scanner. */
-  const [over, setOver] = useState(false);
   const [going, setGoing] = useState(false);
-  const found = askedOf(kept.answer);
+  const { answer } = kept;
   useEffect(() => {
-    if (over || !(scanning || (onTabs && found))) return;
     let live = true;
     queueMicrotask(() => {
       if (!live) return;
-      setOver(true);
-      if (scanning || aSheetIsOpen() || Keyboard.isVisible()) return;
+      const covered = aSheetIsOpen() || Keyboard.isVisible();
+      const found = start.ask({ userId, answer, where, covered });
+      if (!found) return;
       setAsked(found);
       setOpen(true);
     });
     return () => void (live = false);
-  }, [found, onTabs, over, scanning]);
+  }, [answer, start, userId, where]);
 
   if (!asked) return null;
   const close = () => setOpen(false);
@@ -77,6 +73,7 @@ function Question({ scope }: { scope: AccountScope }) {
               <Button
                 label={t("mobile.batch.kept.open")}
                 onPress={() => {
+                  start.goAhead(userId, asked);
                   setGoing(true);
                   close();
                 }}
@@ -90,7 +87,7 @@ function Question({ scope }: { scope: AccountScope }) {
       onClose={close}
       onGone={() => {
         // the scanner is a sheet itself: iOS shows it once this one has gone
-        if (going) router.push({ pathname: "/scan-batch", params: { goOn: "1" } });
+        if (going) router.push("/scan-batch");
         setGoing(false);
       }}
       open={open}

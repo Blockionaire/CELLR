@@ -30,7 +30,7 @@ import {
   type PlanItem,
 } from "./batch-places";
 import { leftOf } from "./batch-format";
-import { isKept, type KeptAnswer, type KeptBatches, type Left } from "./batch-kept";
+import { isKept, type KeptAnswer, type KeptBatches, type Unfinished } from "./batch-kept";
 import type { AiConsentGate } from "./consent-gate";
 import {
   defaultChoice,
@@ -737,9 +737,12 @@ export interface BatchFlow {
    * What is neither added nor left out of this person's batch in this household, in memory or on the device: it would be
    * lost by leaving that household, or by making another one active. Null: nothing.
    */
-  unfinished(householdId: string): Promise<Left | null>;
-  /** Deletes that batch: they left the household, or made another one active, after they were warned (`unfinished`). */
-  abandon(householdId: string): Promise<void>;
+  unfinished(householdId: string): Promise<Unfinished | null>;
+  /**
+   * Deletes that batch and no other: they left the household, or made another one active, after they were warned of it
+   * (`unfinished`). One begun since, or another person's, stays.
+   */
+  abandon(which: Unfinished): Promise<void>;
   /** Goes on with it: it is the batch now. `damaged`: photos of it that could not be read. Null: there is none. */
   open(): Promise<{ damaged: number } | null>;
   /** Deletes it, not opened: chosen by the person, or read by them that it is of another household. Rejects when anything of it may still be there. */
@@ -1679,20 +1682,41 @@ export function createBatchFlow(deps: {
     told: async () => kept?.told(),
 
     async unfinished(householdId) {
+      const userId = deps.currentUser();
+      if (!userId) return null;
       const batch = store.get();
-      if (!batch?.items.length) return (await kept?.left(householdId)) ?? null;
-      const left = leftOf(batch.items);
-      return batch.householdId === householdId && left.photos > 0 ? left : null;
+      const here =
+        batch?.userId === userId && batch.householdId === householdId && batch.items.length > 0
+          ? { id: batch.id, startedAt: kept?.startedAt(batch.id) ?? null, ...leftOf(batch.items) }
+          : null;
+      const inMemory = here && here.photos > 0 ? here : null;
+      // also beside one in memory that is not kept: of another household, for one
+      const onDevice = (await kept?.left(householdId)) ?? null;
+      if ((!inMemory && !onDevice) || deps.currentUser() !== userId) return null;
+      return {
+        userId,
+        householdId,
+        photos: (inMemory?.photos ?? 0) + (onDevice?.photos ?? 0),
+        bottles: (inMemory?.bottles ?? 0) + (onDevice?.bottles ?? 0),
+        inMemory: inMemory?.id ?? null,
+        onDevice: onDevice?.startedAt ?? inMemory?.startedAt ?? null,
+      };
     },
 
-    async abandon(householdId) {
+    async abandon({ userId, householdId, inMemory, onDevice }) {
+      if (deps.currentUser() !== userId) return;
       const batch = store.get();
-      if (!batch?.items.length) return kept?.abandon(householdId);
-      if (batch.householdId !== householdId) return;
-      epoch += 1;
-      store.set(null);
-      for (const item of batch.items) await files.forget(urisOf(item));
-      await kept?.written(); // off the device too
+      // opened since, it is still that one
+      const same =
+        batch?.id === inMemory ||
+        (batch !== null && onDevice !== null && kept?.startedAt(batch.id) === onDevice);
+      if (batch && same) {
+        epoch += 1;
+        store.set(null);
+        for (const item of batch.items) await files.forget(urisOf(item));
+        await kept?.written(); // off the device too
+      }
+      if (onDevice !== null) await kept?.abandon(householdId, onDevice);
     },
 
     // one at a time: a second tap gets what the first one gets

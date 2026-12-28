@@ -34,6 +34,7 @@
   "switch": {
     "title": "Delete your unfinished batch?",
     "body": "Your batch still has {count, plural, one {# bottle} other {# bottles}} to add. It belongs to this household only, so it is deleted from this iPhone when you go on, photos included. Bottles already added stay where they are.",
+    "deletedBody": "Your batch still has {count, plural, one {# bottle} other {# bottles}} to add. It is deleted from this iPhone together with this household, photos included. Bottles of it that you already added are deleted too, with everything else in the household.",
     "confirm": "Delete and go on"
   },
   "choose": "Choose photo",

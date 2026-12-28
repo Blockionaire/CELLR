@@ -1,6 +1,7 @@
 import type { AddBottles, AddBottlesResult, ScanResult, WineSummary } from "@cellr/domain";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError, type ApiClient, type RequestOptions } from "../api/client";
+import { createBatchWarning, type LeavingBatch } from "../features/account/leaving-batch";
 import type { MultipartBody } from "../api/multipart";
 import type { LocalPhoto } from "../api/scan";
 import { bytesOf, fakePhone } from "../test/fake-batch";
@@ -474,7 +475,12 @@ describe("going on with a batch", () => {
     const { at, app } = await twoRead();
     expect(app.store.get()!.kept).toBe(true);
     const next = launch(at);
-    expect(await next.flow.kept()).toEqual({ status: "kept", photos: 2, bottles: 7 });
+    expect(await next.flow.kept()).toEqual({
+      status: "kept",
+      startedAt: T,
+      photos: 2,
+      bottles: 7,
+    });
     expect(await next.flow.open()).toEqual({ damaged: 0 });
     const { items, counter, sessionId, stop, kept } = next.store.get()!;
     expect({ counter, sessionId, stop, kept }).toEqual({
@@ -910,10 +916,11 @@ describe("a household left in this app, after the warning", () => {
 
   it("says how much would be lost, of a batch in memory and of a kept one, and only of that household's", async () => {
     const { at, app } = await twoRead();
-    expect(await app.flow.unfinished("house-a")).toEqual({ photos: 2, bottles: 7 });
+    const of = { ...A, photos: 2, bottles: 7, onDevice: T };
+    expect(await app.flow.unfinished("house-a")).toEqual({ ...of, inMemory: 1 });
     expect(await app.flow.unfinished("house-b")).toBeNull();
     const next = launch(at);
-    expect(await next.flow.unfinished("house-a")).toEqual({ photos: 2, bottles: 7 });
+    expect(await next.flow.unfinished("house-a")).toEqual({ ...of, inMemory: null });
     expect(await next.flow.unfinished("house-b")).toBeNull();
     // of a household that is not the active one: to leave it takes its batch as well
     expect(await launch(at, Infinity, elsewhere).flow.unfinished("house-a")).toMatchObject({
@@ -929,9 +936,16 @@ describe("a household left in this app, after the warning", () => {
     for (const inMemory of [true, false]) {
       const { at, app: first } = await twoRead();
       const app = inMemory ? first : launch(at);
-      await app.flow.abandon("house-b");
+      const which = (await app.flow.unfinished("house-a"))!;
+      for (const other of [
+        { ...which, userId: "user-b" },
+        { ...which, inMemory: 99, onDevice: T - 1 },
+      ])
+        await app.flow.abandon(other);
+      if (!inMemory) await app.flow.abandon({ ...which, householdId: "house-b" });
       expect(keysOn(at)).toHaveLength(2);
-      await app.flow.abandon("house-a");
+      expect(app.store.get() !== null).toBe(inMemory);
+      await app.flow.abandon(which);
       expect(app.store.get()).toBeNull();
       expect(at.phone.empty).toBe(true);
       if (inMemory) expect(app.working.size).toBe(0);
@@ -946,7 +960,9 @@ describe("a household left in this app, after the warning", () => {
     for (let steps = 0; !done; steps += 1) {
       const { at } = await twoRead();
       const app = launch(at, steps, elsewhere);
-      await app.run(() => app.flow.abandon("house-a"));
+      await app.run(async () => {
+        await app.flow.abandon((await app.flow.unfinished("house-a"))!);
+      });
       done = !app.dead;
       const next = launch(at, Infinity, elsewhere);
       await next.flow.scopeChanged("user-a", "house-b");
@@ -965,8 +981,87 @@ describe("a household left in this app, after the warning", () => {
     at.phone.items.set(KEY, JSON.stringify({ ...item, v: 99 }));
     const next = launch(at);
     expect(await next.flow.unfinished("house-a")).toBeNull();
-    await next.flow.abandon("house-a");
+    await next.flow.abandon({ ...A, photos: 2, bottles: 7, inMemory: null, onDevice: T });
     expect(keysOn(at)).toHaveLength(2);
+  });
+
+  /** Warned about what is there now, as the screens of the households do, and gone on with. */
+  const warned = async (app: App, household = "house-a") => {
+    let leaving: LeavingBatch | null = null;
+    await createBatchWarning()({
+      batch: app.flow,
+      householdId: household,
+      current: () => true,
+      always: false,
+      ask: (_, yes) => yes(),
+      then: (batch) => (leaving = batch),
+    });
+    return leaving as unknown as LeavingBatch;
+  };
+  const another = async (at: World, app: App) => {
+    at.clock += 60_000;
+    await app.run(async () => {
+      expect(app.flow.begin("user-a")).not.toBeNull();
+      await app.flow.add("camera");
+    });
+  };
+
+  it("replaced while the request was on its way: the new batch of the same household stays", async () => {
+    for (const inMemory of [true, false]) {
+      const { at, app: first } = await twoRead();
+      const app = inMemory ? first : launch(at);
+      const leaving = await warned(app);
+      expect(leaving.left?.bottles).toBe(7);
+      await app.run(async () => {
+        if (inMemory) await app.flow.end();
+        else await app.flow.discardKept();
+      });
+      await another(at, app);
+      expect(keysOn(at)).toEqual(["key-3"]);
+      await app.run(() => leaving.gone());
+      expect(app.store.get()?.items.map((i) => i.key)).toEqual(["key-3"]);
+      expect(keysOn(at)).toEqual(["key-3"]);
+    }
+  });
+
+  it("opened while the request was on its way: it is still the batch they were told of, and goes", async () => {
+    const { at } = await twoRead();
+    const app = launch(at);
+    const leaving = await warned(app);
+    await app.run(() => app.flow.open());
+    await app.run(() => leaving.gone());
+    expect(app.store.get()).toBeNull();
+    expect(at.phone.empty).toBe(true);
+  });
+
+  it("the same household active after all (an invite code of one's own): the batch stays", async () => {
+    const { at, app } = await twoRead();
+    const leaving = await warned(app);
+    await app.run(() => leaving.switching(async () => ({ me: { activeHouseholdId: "house-a" } })));
+    expect(app.store.get()?.items).toHaveLength(2);
+    expect(keysOn(at)).toHaveLength(2);
+    await app.run(() => leaving.switching(async () => ({ me: { activeHouseholdId: "house-b" } })));
+    expect(app.store.get()).toBeNull();
+    expect(at.phone.empty).toBe(true);
+  });
+
+  it("kept for one household, with another's in memory: each is counted and deleted for its own", async () => {
+    const { at } = await twoRead();
+    const app = launch(at, Infinity, elsewhere);
+    await another(at, app); // not kept: the one of house-a has the place
+    expect(app.store.get()).toMatchObject({ householdId: "house-b", kept: false });
+    expect(await app.flow.unfinished("house-a")).toMatchObject({
+      bottles: 7,
+      inMemory: null,
+      onDevice: T,
+    });
+    expect(await app.flow.unfinished("house-b")).toMatchObject({ bottles: 1, onDevice: null });
+
+    await app.run(async () => (await warned(app, "house-a")).gone());
+    expect(app.store.get()?.items).toHaveLength(1);
+    await app.run(async () => (await warned(app, "house-b")).gone());
+    expect(app.store.get()).toBeNull();
+    expect(at.phone.empty).toBe(true);
   });
 });
 

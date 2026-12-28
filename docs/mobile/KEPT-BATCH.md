@@ -9,8 +9,9 @@ The batch on screen lives in memory, and every change of it is written to the ph
 within half a second, and all of it when the app leaves the foreground (`scan/batch-kept.ts`).
 
 **At the next start the app asks**, in a sheet over the tabs: "Continue your batch of 87 bottles?", with continue, delete,
-or not now (`features/add/kept-question.tsx`). Once per start, and not over another sheet or
-the keyboard. Bulk Scan asks the same before a new batch is begun; whoever opened the scanner first is asked only there. It
+or not now (`features/add/kept-question.tsx`). Once per start for each person, also when another household becomes active
+meanwhile, and not over another sheet or the keyboard. "Continue" lets the scanner open that one batch once
+(`scan/batch-start.ts`, in memory only); a link to the scanner opens nothing by itself, and is asked there. Bulk Scan asks the same before a new batch is begun; whoever opened the scanner first is asked only there. It
 also works without a connection, when the saved copy names the same household. Opening the batch sends nothing by itself:
 
 - **No photo is read twice.** Right before a photo is sent, its record says so. When that cannot be written (the phone is
@@ -93,8 +94,10 @@ again later than that would add its bottles twice.
 It is looked for at every start of the app, so that it goes in time.
 
 **A household is left in this app**: another one is made active, started or joined, or the batch's own is left or deleted.
-The app warns first, with how many bottles are still to be added (`features/account/batch-warning.ts`). When the person goes
-on and the server has done it, the batch is deleted. When it failed, or they cancel, the batch is still there. Closed in the
+The app warns first, with how many bottles are still to be added (`features/account/leaving-batch.ts`); before a household is
+deleted it also says that the bottles already added go with it. When the person goes on and the server has done it, exactly
+the batch they were told of is deleted: not one begun in that household since. When it failed, when they cancel, or when the
+same household turns out to be active (an invite code of one's own), the batch is still there. Closed in the
 moment between, it is a batch of another household, as below.
 
 **Another household became active elsewhere** (on the web, or removed from it by someone else). The batch is never opened or

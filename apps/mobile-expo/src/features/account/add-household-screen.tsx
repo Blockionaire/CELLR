@@ -52,8 +52,7 @@ function AddHousehold({ scope, me }: { scope: AccountScope; me: Me }) {
   async function send(value: string, batch: LeavingBatch) {
     if (write.busy) return;
     await write.run(async () => {
-      const { household, me: next } = await adder.add(mode, value, currency);
-      await batch.gone();
+      const { household, me: next } = await batch.switching(() => adder.add(mode, value, currency));
       AccessibilityInfo.announceForAccessibility(
         t("mobile.profile.households.switched", { household: household.name }),
       );

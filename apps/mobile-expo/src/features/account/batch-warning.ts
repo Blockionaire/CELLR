@@ -1,41 +1,49 @@
-import { useRef } from "react";
+import { useState } from "react";
 import { Alert } from "react-native";
 import { useText, type AccountScope } from "./hooks";
-import { leavingBatch, type LeavingBatch } from "./leaving-batch";
+import { createBatchWarning, type LeavingBatch } from "./leaving-batch";
 
-/**
- * The question before a household is left or another one made active, while a batch of it is unfinished
- * (leaving-batch.ts). Without one it goes on at once. One question at a time.
- */
+/** That question (leaving-batch.ts), as iOS asks it. */
 export function useBatchWarning(scope: AccountScope, current: () => boolean) {
   const t = useText();
-  const asking = useRef(false);
-  return async (
+  const [warn] = useState(createBatchWarning);
+  return (
     householdId: string | null,
     then: (batch: LeavingBatch) => void,
-    /** Asked anyway, with or without a batch. */
-    own?: { title: string; body: string; confirm: string },
+    options: {
+      /** Asked anyway, with or without a batch. */
+      own?: { title: string; body: string; confirm: string };
+      /** The household is deleted for everyone, with every bottle in it: those of the batch that were added, too. */
+      deletes?: boolean;
+    } = {},
   ): Promise<void> => {
-    if (asking.current) return;
-    asking.current = true;
-    const batch = await leavingBatch(scope.runtime.batch, householdId);
-    asking.current = false;
-    if (!current()) return;
-    if (!batch.left && !own) return then(batch);
-    const warning = batch.left
-      ? t("mobile.batch.switch.body", { count: batch.left.bottles })
-      : null;
-    Alert.alert(
-      own?.title ?? t("mobile.batch.switch.title"),
-      [own?.body, warning].filter(Boolean).join("\n\n"),
-      [
-        { text: t("common.cancel"), style: "cancel" },
-        {
-          text: own?.confirm ?? t("mobile.batch.switch.confirm"),
-          style: "destructive",
-          onPress: () => then(batch),
-        },
-      ],
-    );
+    const { own, deletes } = options;
+    return warn({
+      batch: scope.runtime.batch,
+      householdId,
+      current,
+      always: own !== undefined,
+      then,
+      ask: (left, yes) => {
+        const count = left?.bottles ?? 0;
+        const warning = !left
+          ? null
+          : deletes
+            ? t("mobile.batch.switch.deletedBody", { count })
+            : t("mobile.batch.switch.body", { count });
+        Alert.alert(
+          own?.title ?? t("mobile.batch.switch.title"),
+          [own?.body, warning].filter(Boolean).join("\n\n"),
+          [
+            { text: t("common.cancel"), style: "cancel" },
+            {
+              text: own?.confirm ?? t("mobile.batch.switch.confirm"),
+              style: "destructive",
+              onPress: yes,
+            },
+          ],
+        );
+      },
+    });
   };
 }
