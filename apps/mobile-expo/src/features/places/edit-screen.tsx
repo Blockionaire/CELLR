@@ -63,7 +63,7 @@ function EditPlace({ scope, id }: { scope: PlacesScope; id: string }) {
             t={t}
           />
         ) : (
-          <Loading label={t("mobile.places.loading")} shape="form" />
+          <Loading label={t("mobile.places.loading")} />
         )}
       </Screen>
     );
@@ -214,6 +214,7 @@ function Form({
         />
       ) : null}
       <Button
+        needsConnection
         busy={change.busy}
         disabled={remove.busy || checked.ok === "wontFit"}
         label={t("racks.save")}
@@ -235,6 +236,7 @@ function Form({
           />
         ) : null}
         <Button
+          needsConnection
           busy={remove.busy}
           disabled={full || change.busy}
           kind="danger"

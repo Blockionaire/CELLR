@@ -571,6 +571,7 @@ function Row({
         ) : null}
         {canReadAgain(item) && !batch.saving ? (
           <Button
+            needsConnection
             accessibilityHint={t("mobile.batch.actions.readAgainHint")}
             kind="secondary"
             label={t("mobile.batch.actions.readAgain")}
@@ -579,6 +580,7 @@ function Row({
         ) : null}
         {state === "lost" && item.sentIn ? (
           <Button
+            needsConnection
             disabled={batch.saving}
             kind="secondary"
             label={t("mobile.batch.actions.checkAnswer")}
@@ -1334,6 +1336,7 @@ function SaveAll({
         )
       ) : null}
       <Button
+        needsConnection
         busy={batch.saving}
         disabled={
           batch.saving || batch.preparing > 0 || held !== undefined || bottles === 0 || !loaded

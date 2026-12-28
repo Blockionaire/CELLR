@@ -243,6 +243,7 @@ export function OpenSheet({
       footer={
         <>
           <Button
+            needsConnection
             busy={busy || rating}
             disabled={!selected && !allOpen} // the rating's retry needs no bottle left to choose
             label={allOpen ? tCellar("open.saveRating") : t("submit")}
@@ -251,6 +252,7 @@ export function OpenSheet({
           {going || busy || rating ? null : (
             <>
               <Button
+                needsConnection
                 disabled={!selected && !unsettled(out.write.state)} // back to a held try, also of the last bottle
                 kind="quiet"
                 label={t("remove")}

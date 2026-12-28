@@ -11,6 +11,7 @@ import { Screen } from "../../ui/screen";
 import { Text } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
 import { MIN_TOUCH, radii, space } from "../../ui/tokens";
+import { useOffReason } from "../../ui/use-connection";
 import type { Translate } from "./copy";
 import { usePlacesScope, useRacks, useText, type PlacesScope } from "./hooks";
 import { KIND_SYMBOL } from "./kinds";
@@ -35,19 +36,23 @@ function PlacesList({ scope }: { scope: PlacesScope }) {
   const styles = useStyles();
   const racks = useRacks(scope);
   const newPlace = () => router.push("/places/new");
+  const reason = useOffReason(true);
+  const newLabel = reason ? `${t("racks.newPlace")}, ${reason}` : t("racks.newPlace");
 
   const header = (
     <Stack.Screen
       options={{
         headerRight: () => (
           <Pressable
-            accessibilityLabel={t("racks.newPlace")}
+            accessibilityLabel={newLabel}
             accessibilityRole="button"
+            accessibilityState={{ disabled: reason !== null }}
+            disabled={reason !== null}
             hitSlop={8}
             onPress={newPlace}
             style={styles.headerButton}
           >
-            <Icon name="plus" size={22} weight="medium" />
+            <Icon color={reason ? "ink3" : "ink"} name="plus" size={22} weight="medium" />
           </Pressable>
         ),
       }}
@@ -61,7 +66,7 @@ function PlacesList({ scope }: { scope: PlacesScope }) {
       <Screen edges={[]}>
         {header}
         {loading ? (
-          <Loading label={t("mobile.places.loading")} shape="cards" />
+          <Loading label={t("mobile.places.loading")} />
         ) : (
           <LoadFailed
             error={failure}
@@ -95,7 +100,9 @@ function PlacesList({ scope }: { scope: PlacesScope }) {
 
       {units.length === 0 ? (
         <EmptyState
-          action={<Button icon="plus" label={t("racks.newPlace")} onPress={newPlace} />}
+          action={
+            <Button needsConnection icon="plus" label={t("racks.newPlace")} onPress={newPlace} />
+          }
           body={t("racks.emptyBody")}
           title={t("racks.emptyTitle")}
         />
@@ -126,6 +133,7 @@ function PlacesList({ scope }: { scope: PlacesScope }) {
           {units.length > 0
             ? unplaced.map((bottle) => (
                 <ListRow
+                  needsConnection
                   accessibilityHint={t("mobile.places.unplacedRowHint")}
                   key={bottle.bottleId}
                   onPress={() =>
@@ -140,14 +148,24 @@ function PlacesList({ scope }: { scope: PlacesScope }) {
 
       {units.length > 0 ? (
         <Pressable
+          accessibilityLabel={newLabel}
           accessibilityRole="button"
+          accessibilityState={{ disabled: reason !== null }}
+          disabled={reason !== null}
           onPress={newPlace}
           style={({ pressed }) => [styles.add, pressed ? styles.pressed : null]}
         >
-          <Icon color="ink2" name="plus" size={18} weight="medium" />
-          <Text tone="ink2" weight="medium">
-            {t("racks.newPlace")}
-          </Text>
+          <Icon color={reason ? "ink3" : "ink2"} name="plus" size={18} weight="medium" />
+          <View>
+            <Text tone={reason ? "ink3" : "ink2"} weight="medium">
+              {t("racks.newPlace")}
+            </Text>
+            {reason ? (
+              <Text tone="ink3" variant="small">
+                {reason}
+              </Text>
+            ) : null}
+          </View>
         </Pressable>
       ) : null}
     </Screen>

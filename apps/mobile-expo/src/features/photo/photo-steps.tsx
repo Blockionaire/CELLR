@@ -65,7 +65,11 @@ export function PhotoSteps({
       {state.step === "failed" ? (
         <>
           <Notice
-            action={{ label: tCommon("retry"), onPress: () => void flow.retry() }}
+            action={{
+              label: tCommon("retry"),
+              onPress: () => void flow.retry(),
+              needsConnection: true,
+            }}
             message={errorMessage(state.error)}
             note={state.uncertain ? words.uncertain : words.kept}
           />
@@ -74,12 +78,14 @@ export function PhotoSteps({
       ) : choosing ? (
         <View style={styles.choices}>
           <Button
+            needsConnection
             icon="camera"
             kind="secondary"
             label={tScan("takePhoto")}
             onPress={() => take("camera")}
           />
           <Button
+            needsConnection
             icon="photo.on.rectangle"
             kind="secondary"
             label={tScan("choosePhoto")}

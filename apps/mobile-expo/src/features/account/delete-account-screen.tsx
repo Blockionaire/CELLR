@@ -62,7 +62,7 @@ function DeleteAccount({ scope, sortOut }: { scope: AccountScope; sortOut: boole
         <Form machine={machine} me={me} scope={scope} sortOut={sortOut} state={state} />
       ) : (
         <Screen edges={[]}>
-          <Loading label={t("common.loading")} shape="page" />
+          <Loading label={t("common.loading")} />
         </Screen>
       )}
     </>
@@ -157,6 +157,7 @@ function Form({
             {state.step === "uncertain" ? (
               <>
                 <Button
+                  needsConnection
                   busy={false}
                   kind="secondary"
                   label={t("mobile.profile.deleteAccount.checkAgain")}
@@ -171,6 +172,7 @@ function Form({
               </>
             ) : (
               <Button
+                needsConnection
                 busy={busy}
                 disabled={!matches}
                 kind="danger"

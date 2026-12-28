@@ -169,6 +169,7 @@ function Feedback({ scope }: { scope: AccountScope }) {
         />
       ) : null}
       <Button
+        needsConnection
         busy={write.busy}
         label={write.error ? t("feedback.retry") : t("feedback.submit")}
         onPress={() => void send()}

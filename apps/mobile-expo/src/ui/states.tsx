@@ -1,7 +1,7 @@
-import { useNetworkState } from "expo-network";
 import { View } from "react-native";
-import { useTranslations } from "use-intl";
+import { useLocale, useTranslations } from "use-intl";
 import { ApiError } from "../api/client";
+import { savedWhen } from "../offline/when";
 import { useAnnounce } from "./announce";
 import { Button } from "./button";
 import { Card } from "./card";
@@ -9,6 +9,7 @@ import { Icon, type IconProps } from "./icon";
 import { Text } from "./text";
 import { makeStyles } from "./theme";
 import { radii, space } from "./tokens";
+import { useCopyFrom, useCopyTooLarge, useReadOnly } from "./use-connection";
 
 /**
  * THE STATES every screen shares besides loading (ui/loading.tsx) and empty (ui/empty-state.tsx): a read that failed
@@ -18,11 +19,8 @@ import { radii, space } from "./tokens";
  * announced to VoiceOver when it appears.
  */
 
-/** Whether the iPhone says it has no connection (unknown is not offline, as in the offline banner). */
-export function useOffline(): boolean {
-  const network = useNetworkState();
-  return network.isConnected === false || network.isInternetReachable === false;
-}
+/** Whether nothing can be changed now: no connection, or a saved copy on screen (offline/connection.ts, one rule). */
+export const useOffline = useReadOnly;
 
 /** The server was not reached while the phone says it is offline: the web's "You're offline" says it best. */
 const notReached = (offline: boolean, error: unknown) =>
@@ -38,6 +36,7 @@ export function LoadFailed({
   message,
   onRetry,
   retrying = false,
+  other,
 }: {
   title: string;
   error: unknown;
@@ -45,13 +44,18 @@ export function LoadFailed({
   message: string | null;
   onRetry: () => void;
   retrying?: boolean;
+  /** Another way on: from a page the saved copy does not have, to the cellar it has. */
+  other?: { label: string; onPress: () => void } | null;
 }) {
   const styles = useStyles();
   const t = useTranslations("offline");
+  const tShell = useTranslations("mobile.shell");
   const offline = notReached(useOffline(), error);
   const heading = offline ? t("title") : title;
-  const body = offline ? t("body") : message;
-  useAnnounce(message === null ? null : `${heading} ${body ?? ""}`);
+  // with a cellar that does not fit in a saved copy, why there is nothing to look at now
+  const tooLarge = useCopyTooLarge() ? tShell("copyTooLarge") : null;
+  const body = [offline ? t("body") : message, tooLarge].filter(Boolean).join(" ");
+  useAnnounce(message === null ? null : `${heading} ${body}`);
   if (message === null) return null;
   return (
     <Card>
@@ -66,26 +70,36 @@ export function LoadFailed({
         <Text tone={offline ? "ink2" : "danger"}>{body}</Text>
       </View>
       <Button busy={retrying} kind="secondary" label={t("retry")} onPress={onRetry} />
+      {other ? <Button kind="quiet" label={other.label} onPress={other.onPress} /> : null}
     </Card>
   );
 }
 
 /**
  * A refresh that failed while an older answer is on screen: it stays, with a line that it may be out of date (the
- * web's offline notice when the phone has no connection).
+ * web's offline notice when the phone has no connection). While the saved copy is on screen the banner says that and
+ * from when, so this says nothing more; except on a page with a time of its own (`from`), which says that time.
  */
 export function StaleNote({
   message,
   stale,
+  from,
 }: {
   /** What went wrong, in words; null says nothing. */
   message: string | null;
   /** The area's sentence that what is shown may be old. */
   stale: string;
+  /** When this page was fetched, where that can be another moment than the rest of the saved copy (a wine's page). */
+  from?: number;
 }) {
   const t = useTranslations("offline");
+  const tShell = useTranslations("mobile.shell");
+  const locale = useLocale();
   const offline = useOffline();
-  if (message === null) return null;
+  const copy = useCopyFrom() !== null;
+  if (offline && from !== undefined)
+    return <Notice message={tShell("savedPage", { when: savedWhen(from, locale) })} tone="info" />;
+  if (message === null || copy) return null;
   return <Notice message={offline ? t("notice") : `${message} ${stale}`} tone="info" />;
 }
 
@@ -109,7 +123,15 @@ export function Notice({
   /** Null shows nothing. */
   message: string | null;
   note?: string | null;
-  action?: { label: string; onPress: () => void; busy?: boolean } | undefined;
+  action?:
+    | {
+        label: string;
+        onPress: () => void;
+        busy?: boolean;
+        /** It sends a change again (ui/button.tsx). */
+        needsConnection?: boolean;
+      }
+    | undefined;
 }) {
   const styles = useStyles();
   useAnnounce(message ? [message, note].filter(Boolean).join(" ") : null);
@@ -138,6 +160,7 @@ export function Notice({
       {action ? (
         <Button
           busy={action.busy ?? false}
+          needsConnection={action.needsConnection ?? false}
           kind="secondary"
           label={action.label}
           onPress={action.onPress}

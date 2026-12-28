@@ -122,7 +122,7 @@ function Friend({ scope, friendId }: { scope: FriendScope; friendId: string }) {
             title={t("mobile.friends.friendFailed")}
           />
         ) : (
-          <Loading label={t("mobile.friends.friendLoading")} shape="list" />
+          <Loading label={t("mobile.friends.friendLoading")} />
         )}
       </Screen>
       {sheet}
@@ -305,6 +305,7 @@ function Page({
         />
       ) : null}
       <Button
+        needsConnection
         busy={removal.busy}
         kind="danger"
         label={t("friends.unfriend")}

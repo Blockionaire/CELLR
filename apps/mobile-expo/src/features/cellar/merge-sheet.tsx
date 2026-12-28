@@ -121,6 +121,7 @@ export function MergeSheet({
         ) : target ? (
           <>
             <Button
+              needsConnection
               busy={busy}
               label={t("go", { target: target.name })}
               onPress={() => void go(target)}

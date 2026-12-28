@@ -6,6 +6,7 @@ import { Pressable, View } from "react-native";
 import { useTranslations } from "use-intl";
 import { wineInsightKey } from "../../api/keys";
 import { scopeOf } from "../../scan/scope";
+import { LoadingAs } from "../../ui/skeleton";
 import { Notice } from "../../ui/states";
 import { Text } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
@@ -97,7 +98,9 @@ export function AskOutcome({ ask, context }: { ask: Ask; context: CellarContext 
   return (
     <Notice
       action={
-        offersAgain(ask.kind, state) ? { label: tCommon("retry"), onPress: ask.ask } : undefined
+        offersAgain(ask.kind, state)
+          ? { label: tCommon("retry"), onPress: ask.ask, needsConnection: true }
+          : undefined
       }
       message={
         problem === "noPrice"
@@ -134,13 +137,16 @@ function AskConsent({ ask, context }: { ask: Ask; context: CellarContext }) {
   if (allowedNow)
     return (
       <Notice
-        action={{ label: t("common.retry"), onPress: ask.ask }}
+        action={{ label: t("common.retry"), onPress: ask.ask, needsConnection: true }}
         message={t("aiConsent.allowedNow")}
         tone="info"
       />
     );
+  // a part of the wine's page here, not a page of its own
   return (
-    <ConsentPanel control={{ ...control, allow }} mode="settings" onDecline={ask.dismiss} t={t} />
+    <LoadingAs shape="lines">
+      <ConsentPanel control={{ ...control, allow }} mode="settings" onDecline={ask.dismiss} t={t} />
+    </LoadingAs>
   );
 }
 

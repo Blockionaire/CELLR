@@ -1,5 +1,5 @@
 import { ERROR_CODES, isGuessablePin, PinSchema, type PinStatus } from "@cellr/domain";
-import { ApiError } from "../../api/client";
+import { ApiError, NotSentError } from "../../api/client";
 
 /** A PIN is six digits; anything typed is cut to that. */
 export const PIN_LENGTH = 6;
@@ -64,6 +64,7 @@ export function apiErrorKey(error: unknown): ApiErrorKey {
  * why. A refusal with a reason (the PIN too easy, a code needed) saved nothing.
  */
 export function changeMayHaveBeenSaved(error: unknown): boolean {
+  if (error instanceof NotSentError) return false;
   return !(error instanceof ApiError) || error.code === "NETWORK" || error.code === "INTERNAL";
 }
 

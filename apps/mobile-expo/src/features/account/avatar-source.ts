@@ -10,7 +10,13 @@ export function avatarSource(
   base: string,
   accessToken: PictureToken | null,
 ): { uri: string; headers: Record<string, string> } | null {
-  if (!url || !accessToken || !/^\/api\/v1\/avatars\/[\w-]+(\?v=[\w.%-]*)?$/.test(url)) return null;
+  if (
+    !url ||
+    !accessToken ||
+    accessToken.saved ||
+    !/^\/api\/v1\/avatars\/[\w-]+(\?v=[\w.%-]*)?$/.test(url)
+  )
+    return null;
   return { uri: `${base}${url}`, headers: pictureHeaders(accessToken) };
 }
 
