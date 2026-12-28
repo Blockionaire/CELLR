@@ -188,7 +188,8 @@ server-only engines, anything from `apps/web` and `console` are refused.
   and a running request goes on: coming back shows it, "Try saving again" can only answer the first add, and a new scan
   is refused until it is finished or discarded. "Discard this scan" drops the key only after a confirmation that says
   the bottle may already be saved. A step whose scan was discarded (or wiped) meanwhile sends nothing more: no
-  `POST /bottles` after a `POST /wines`.
+  `POST /bottles` after a `POST /wines`. A wine filled in by hand under a photo that was not read is kept the same way
+  (`filledIn`, scan/flow.ts), in memory only, as without a connection it cannot be saved yet; "Try another photo" ends it.
 - **What was saved** is shown from the server's answer: after a replay that asked for something else
   (`replayedDifferent`), the first add's wine and year, not the last choice.
 - **A success that cannot be read** (a body cut off on the way) is a retryable network failure, not a success: the
@@ -1786,9 +1787,11 @@ dark mode.
 16. **To the wishlist, in a shop.** Scan a wine you do not have. Above the number of bottles: **To wishlist**. One tap: "On
     your wishlist", with the vintage, and nothing in the cellar. **Undo**: it is off the list and your scan is back as it was.
     Tap again, then **See your wishlist**: it is there once. Scan the same wine and vintage again: it says it is on your
-    wishlist already. With **Drop the next write's answer** on: it says it may have gone through; again: once on the list.
+    wishlist already; **See your wishlist** there opens it over the scan, and back is the scan; another vintage takes the
+    message away. With **Drop the next write's answer** on: it says it may have gone through; again: once on the list.
 17. **Every dead end has a way on.** Scan, and turn airplane mode on while the label is being read: under the photo, next to trying again, **Fill in the wine
-    myself**: the fields open with your photo above them; back online, add it: the bottle is there without a label photo.
+    myself**: the fields open with your photo above them; leave the scanner and open it again: what you filled in is
+    still there; back online, add it: the bottle is there without a label photo.
     In the cellar's list search for a wine you do not have: **Add "…" by hand** opens the add with those words
     searched. Do the same from an empty spot of a rack. Deny the camera: **Add it by hand** is under the view.
 

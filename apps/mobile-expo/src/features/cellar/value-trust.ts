@@ -20,7 +20,7 @@ export type Trust =
   | "few"
   /** Several sites, far apart. */
   | "wide"
-  /** One shop. */
+  /** One website. */
   | "one"
   /** Auctions only. */
   | "auction"
@@ -68,11 +68,15 @@ export function trustWords(
   if (trust === null) return [];
   const looked = lookedUpOn(view);
   const written = looked === null ? view.insight?.generatedAt : undefined;
+  // an estimate is as old as the profile it was written in, a found price as its look-up
+  const since = looked ?? written;
+  const old = since !== undefined && now - Date.parse(since) > OLD_DAYS * 86_400_000;
   return [
-    t(key(trust)),
+    // no known size is said at the amount itself, with what it means for the totals: not a second time
+    ...(trust === "size" ? [] : [t(key(trust))]),
     // a profile can be filled in later without its value changing: the day is the profile's, and is called that
     ...(written ? [t(key("profileOf"), { day: formatOwnDay(written, locale) })] : []),
-    ...(looked !== null && now - Date.parse(looked) > OLD_DAYS * 86_400_000 ? [t(key("old"))] : []),
+    ...(old ? [t(key(looked === null ? "oldProfile" : "old"))] : []),
   ];
 }
 

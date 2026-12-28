@@ -9,11 +9,13 @@
   "byHandHint": "Search the catalogue, or type the wine in yourself.",
   "fillIn": "Fill in the wine myself",
   "fillInHint": "Opens the wine's fields, with your photo beside them. The photo is not read again.",
+  "fillInOffline": "You're offline. You can fill it in now; adding the bottle needs a connection. The wine you fill in stays in the scanner until you close the app; how many, the price and the place do not.",
   "fillInBody": "Fill in the wine yourself, with your photo as a guide. The photo is not kept with the bottle.",
   "wish": {
     "action": "To wishlist",
     "hint": "Saves this wine to your household's wishlist. No bottle is added to the cellar.",
     "as": "Not buying it now? Saves {wine}, {vintage}, as a wish.",
+    "stillHere": "This scan stays here: you can still add the bottle to your cellar below.",
     "undoHint": "Takes it off the wishlist and brings the scan back"
   },
   "camera": {

@@ -17,46 +17,66 @@ import { EarlierWish } from "../wishlist/earlier-wish";
 import { alreadyThere, createWishAdd, takeOff, type WishAdded } from "../wishlist/writes";
 import type { Translate } from "./copy";
 import { useMounted, type AddScope } from "./hooks";
-import { wishOf } from "./wish-of-scan";
+import {
+  answered,
+  asking,
+  canUndo,
+  NO_WISH,
+  stillAsked,
+  wishOf,
+  type WishStand,
+} from "./wish-of-scan";
 
 /**
  * A SCANNED WINE TO THE WISHLIST instead of the cellar (the web's "Not buying it? Save to wishlist"), for a bottle in a
  * shop or a restaurant: one tap in the review, with the wine and the vintage as they stand there. The writes and their
  * rules (one wish per wine and vintage, a lost answer, the household it began in) are the wishlist's own
- * (features/wishlist/writes.ts). The scan stays behind it until the person goes on, so Undo brings the review back as it was.
+ * (features/wishlist/writes.ts), where it stands is wish-of-scan.ts. The scan stays behind it until the person goes on,
+ * so Undo brings the review back as it was. `onBusy`: the way out is held while a request is on its way.
  */
-export function useScanWish(scope: AddScope, onWished: (wished: boolean) => void) {
+export function useScanWish(
+  scope: AddScope,
+  { onWished, onBusy }: { onWished: (wished: boolean) => void; onBusy: (busy: boolean) => void },
+) {
   const mounted = useMounted();
   const [add] = useState(() => createWishAdd(scope.api, mounted));
   const save = useRefreshingWrite<WishAdded>(scope, ["wishlist"]);
   const removal = useRefreshingWrite<"removed">(scope, ["wishlist"]);
-  const [wished, setWished] = useState<{ wish: WishlistItem; mine: boolean } | null>(null);
-  const [earlier, setEarlier] = useState<{ wish: WishlistItem; exact: boolean } | null>(null);
+  const [stand, setStand] = useState<WishStand>(NO_WISH);
+  const held = async <T,>(work: Promise<T>): Promise<T> => {
+    onBusy(true);
+    try {
+      return await work;
+    } finally {
+      onBusy(false);
+    }
+  };
   return {
     busy: save.state.status === "pending",
     /** An attempt may have gone through: the next one looks on the list first. */
     unsettled: add.open(),
     state: save.state,
-    wished,
-    earlier,
+    stand,
     removing: removal.state,
     async send(draft: ScanDraft, vintageReady: boolean) {
       if (!draft.choice || draft.busy || save.busy()) return;
-      setEarlier(null);
-      const outcome = await save.run(add.send(draft.choice, wishOf(draft, vintageReady)));
+      const asked = asking(draft, vintageReady);
+      setStand(asked);
+      const outcome = await held(save.run(add.send(draft.choice, wishOf(draft, vintageReady))));
       if (outcome.status !== "done") return;
       save.reset();
-      const { result } = outcome;
-      if (result.kind === "earlier") return setEarlier(result);
+      const now = answered(asked, outcome.result);
+      setStand(now);
+      if (!now.wished) return;
       removal.reset();
-      setWished(result);
       onWished(true);
     },
     async undo(said: string) {
-      if (!wished) return;
-      const outcome = await removal.run(() => takeOff(scope.api, wished.wish.id, mounted));
+      const { wished } = stand;
+      if (!wished || !canUndo(stand)) return;
+      const outcome = await held(removal.run(() => takeOff(scope.api, wished.wish.id, mounted)));
       if (outcome.status !== "done") return;
-      setWished(null);
+      setStand(NO_WISH);
       onWished(false);
       say(said);
     },
@@ -80,7 +100,12 @@ export function ToWishlist({
   const router = useRouter();
   const { choice } = draft;
   const { year } = wishOf(draft, vintageReady);
-  const there = wish.state.status === "failed" && alreadyThere(wish.state.error);
+  const onList = wish.state.status === "failed" && alreadyThere(wish.state.error);
+  // what the list had is said of the wine and vintage that were asked for, not of another
+  const asked = stillAsked(wish.stand, draft, vintageReady);
+  const { earlier } = wish.stand;
+  // over the scanner, never instead of it: "back" is this review again
+  const seeWishlist = () => router.push("/wishlist");
   return (
     <View style={styles.part}>
       <Button
@@ -101,15 +126,15 @@ export function ToWishlist({
             })
           : t("scan.review.pickFirst")}
       </Text>
-      {there ? (
-        <Notice
-          action={{
-            label: t("wishlist.seeWishlist"),
-            onPress: () => router.dismissTo("/wishlist"),
-          }}
-          message={t("errors.known.onWishlist")}
-          tone="info"
-        />
+      {onList ? (
+        asked ? (
+          <Notice
+            action={{ label: t("wishlist.seeWishlist"), onPress: seeWishlist }}
+            message={t("errors.known.onWishlist")}
+            note={t("mobile.add.wish.stillHere")}
+            tone="info"
+          />
+        ) : null
       ) : (
         <WriteFailed
           note={wish.unsettled ? t("mobile.mine.wishlist.checksFirst") : null}
@@ -117,7 +142,14 @@ export function ToWishlist({
           t={t}
         />
       )}
-      {wish.earlier ? <EarlierWish earlier={wish.earlier} t={t} /> : null}
+      {earlier && asked ? (
+        <EarlierWish
+          earlier={earlier}
+          note={t("mobile.add.wish.stillHere")}
+          onSee={seeWishlist}
+          t={t}
+        />
+      ) : null}
     </View>
   );
 }
@@ -125,12 +157,12 @@ export function ToWishlist({
 /** It is on the wishlist: what is on it, and the ways on. */
 export function WishedDone({
   wish,
-  wished: { wish: item, mine },
+  item,
   onAnother,
   t,
 }: {
   wish: ScanWish;
-  wished: { wish: WishlistItem; mine: boolean };
+  item: WishlistItem;
   onAnother: () => void;
   t: Translate;
 }) {
@@ -159,7 +191,7 @@ export function WishedDone({
         label={t("wishlist.seeWishlist")}
         onPress={() => router.dismissTo("/wishlist")}
       />
-      {mine ? (
+      {canUndo(wish.stand) ? (
         <Button
           needsConnection
           accessibilityHint={t("mobile.add.wish.undoHint")}

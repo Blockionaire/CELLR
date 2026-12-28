@@ -9,7 +9,7 @@
     "checksFirst": "It may have gone through already. Trying again checks your wishlist first, so nothing is added twice.",
     "earlier": "An earlier try did go through: {wine} ({vintage}) is on your wishlist.",
     "already": "A wish for {wine} ({vintage}) is on your wishlist already.",
-    "earlierNote": "What you typed here is not saved. Add it only if you want this wish as well; to change the other one, edit it on your wishlist.",
+    "earlierNote": "Nothing was saved this time. Add it only if you want this wish as well; to change the other one, edit it on your wishlist.",
     "boughtHint": "Adds {wine} to your cellar and takes it off the wishlist"
   },
   "ratings": {

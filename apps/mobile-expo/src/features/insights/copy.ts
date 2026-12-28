@@ -3,12 +3,14 @@ import {
   formatDay,
   moneyComparison,
   placeLine,
+  type CellarItem,
   type LeftOut,
   type PriceLine,
   type StatsView,
   type Uncounted,
 } from "@cellr/domain";
 import { clockTime } from "../add/copy";
+import { shownOf } from "../cellar/list";
 import type { Translate } from "../places/copy";
 
 /** INSIGHTS' WORDS that are built from data, checked in both languages by copy.test.ts. */
@@ -107,6 +109,21 @@ export function basisWords(
   const { own, estimated } = counted;
   if (estimated === 0) return t("mobile.cellar.basis.own");
   return `${own === 0 ? t("mobile.cellar.basis.estimates") : t("mobile.cellar.basis.both", { own, estimated })} ${t("mobile.cellar.basis.where")}`;
+}
+
+/**
+ * Whose values Insights' total is made of. The total is `GET /stats`, whose values they are only `GET /cellar`, and
+ * the two were asked for at two moments: a bottle added or a value changed in between is in one and not in the other.
+ * So they are shown as one only when both count the very same bottles at the very same worth; otherwise null.
+ */
+export function basisOfTotal(
+  money: Pick<StatsView["money"], "worthCents" | "valuedCount">,
+  items: readonly CellarItem[] | null,
+): { own: number; estimated: number } | null {
+  if (!items || items.length === 0) return null;
+  const { worth, basis } = shownOf(items);
+  if (!worth || !basis || worth.cents !== money.worthCents) return null;
+  return basis.own + basis.estimated === money.valuedCount ? basis : null;
 }
 
 export function moneyWords(t: Translate, stats: StatsView, locale: string): MoneyWords {

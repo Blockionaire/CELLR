@@ -25,7 +25,6 @@ import { Text } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
 import { MIN_TOUCH, radii, space } from "../../ui/tokens";
 import { useAccountScope, useText, type AccountScope } from "../account/hooks";
-import { basisOf } from "../cellar/list";
 import { Stars, usePhaseColours } from "../cellar/parts";
 import { phaseDot, wineFill } from "../mine/colours";
 import { useRead } from "../mine/hooks";
@@ -42,6 +41,7 @@ import {
   WindowTimeline,
 } from "./charts";
 import {
+  basisOfTotal,
   basisWords,
   bottlesWord,
   countryLabel,
@@ -126,9 +126,10 @@ function Numbers({
   const { figures, currency } = stats;
   const volume = figures ? volumeWords(t, figures.volume, locale) : null;
   const windows = pressingWindows(cellar?.items ?? []);
-  // whose values they are is only in the cellar's own answer
-  const basis = basisWords(t, cellar ? basisOf(cellar.items) : null);
+  const madeOf = basisOfTotal(stats.money, cellar?.items ?? null);
+  const basis = basisWords(t, madeOf);
   const ownValue = (vintageId: string) => {
+    if (!madeOf) return undefined; // the amount is the total's answer, whose it is the other's
     const worth = cellar?.items.find((item) => item.vintageId === vintageId)?.worth;
     return worth && worth.own === true;
   };
@@ -433,7 +434,7 @@ function Value({
 }: {
   stats: StatsView;
   money: MoneyWords;
-  /** What the total is made of; null while the cellar is not at hand. */
+  /** What the total is made of; null while the cellar is not at hand, or is of another moment. */
   basis: string | null;
   t: Translate;
 }) {

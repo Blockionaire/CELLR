@@ -83,7 +83,7 @@ describe("how sure a value is", () => {
       valuation: looked([site(1), site(2)], { valuedAt: "2025-11-01T10:00:00Z" }),
     });
     expect(trustWords(en, old, at)).toEqual([
-      "An indication: two websites ask about the same.",
+      "An indication: the prices of two websites are close together.",
       "This was looked up more than a year ago, so the price may have changed.",
     ]);
     const guess = trustWords(en, view({ insight: profile }), at);
@@ -91,9 +91,28 @@ describe("how sure a value is", () => {
     expect(guess[1]).toMatch(/^From the wine's AI profile, last written on .*2026\.$/);
   });
 
+  it("says that an old estimate of the AI's may have changed too, by the day it was written", () => {
+    const old = { ...profile, generatedAt: "2025-02-01T10:00:00Z" } as typeof profile;
+    expect(trustWords(en, view({ insight: old }), at).at(-1)).toBe(
+      "This was written more than a year ago, so the price may have changed.",
+    );
+  });
+
+  it("an auction among the websites is a price, not a shop asking one", () => {
+    const mixed = view({ valuation: looked([site(1, { auction: true }), site(2), site(3)]) });
+    expect(valueTrust(mixed)).toBe("fair");
+    for (const t of [en, words("nl")])
+      expect(trustWords(t, mixed, at).join(" ")).not.toMatch(/\bask|\bvra/);
+  });
+
+  it("a size that is not known is said once, at the amount", () => {
+    const unsure = view({ valuation: looked([site(1, { sizeUnknown: true })]) });
+    expect(trustWords(en, unsure, at)).toEqual([]);
+  });
+
   it("every sentence exists in both languages", () => {
     for (const t of [en, words("nl")])
-      for (const key of ["fair", "few", "wide", "one", "auction", "guess", "size", "old"])
+      for (const key of ["fair", "few", "wide", "one", "auction", "guess", "old", "oldProfile"])
         expect(t(`mobile.cellar.trust.${key}`)).not.toBe("");
   });
 });

@@ -125,7 +125,9 @@ function AddWish({ scope }: { scope: AddScope }) {
               state={save.state}
               t={t}
             />
-            {earlier ? <EarlierWish earlier={earlier} t={t} /> : null}
+            {earlier ? (
+              <EarlierWish earlier={earlier} onSee={() => router.dismissTo("/wishlist")} t={t} />
+            ) : null}
             <Button
               needsConnection
               busy={pending}

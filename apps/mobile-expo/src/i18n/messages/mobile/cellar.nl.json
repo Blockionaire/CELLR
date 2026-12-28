@@ -19,19 +19,19 @@
   "paid": "betaald: {price}",
   "paidNote": "Wat je betaalde",
   "trust": {
-    "fair": "Redelijk zeker: drie of meer websites vragen ongeveer hetzelfde.",
-    "few": "Een indicatie: twee websites vragen ongeveer hetzelfde.",
+    "fair": "Redelijk zeker: de prijzen van drie of meer websites liggen dicht bij elkaar.",
+    "few": "Een indicatie: de prijzen van twee websites liggen dicht bij elkaar.",
     "wide": "Een indicatie: de gevonden prijzen liggen ver uit elkaar.",
-    "one": "Niet erg zeker: het komt van één winkel.",
+    "one": "Niet erg zeker: het komt van één website.",
     "auction": "Niet erg zeker: het komt alleen van veilingen.",
     "guess": "Een ruwe schatting: er is geen pagina met een prijs.",
-    "size": "Niet zeker: de flesmaat is niet bekend.",
     "profileOf": "Uit het AI-profiel van de wijn, voor het laatst geschreven op {day}.",
-    "old": "Dit is meer dan een jaar geleden opgezocht, dus de prijs kan veranderd zijn."
+    "old": "Dit is meer dan een jaar geleden opgezocht, dus de prijs kan veranderd zijn.",
+    "oldProfile": "Dit is meer dan een jaar geleden geschreven, dus de prijs kan veranderd zijn."
   },
   "basis": {
     "own": "Je eigen waardes.",
-    "estimates": "Schattingen, geen biedingen.",
+    "estimates": "Dit zijn schattingen, geen bedragen die iemand ervoor heeft geboden.",
     "both": "Je eigen waarde voor {own, plural, one {# fles} other {# flessen}}, een schatting voor {estimated}.",
     "where": "Op de pagina van elke wijn staat waar de waarde vandaan komt.",
     "oneOwn": "{amount}, je eigen waarde",

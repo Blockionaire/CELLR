@@ -128,11 +128,13 @@ export function savedLines(
  */
 export function leaveLabel(
   t: Translate,
-  draft: Pick<ScanDraft, "busy" | "saved" | "attempts"> | null,
+  draft: Pick<ScanDraft, "busy" | "saved" | "attempts" | "wished"> | null,
+  /** A wine filled in by hand stays too (scan/flow.ts, `filledIn`). */
+  filled = false,
 ): string {
-  if (draft?.saved) return t("mobile.add.leave.done");
+  if (draft?.saved || draft?.wished) return t("mobile.add.leave.done");
   if (draft?.busy === "saving") return t("mobile.add.leave.saving");
-  if (draft && draft.attempts > 0) return t("mobile.add.leave.kept");
+  if (filled || (draft && draft.attempts > 0)) return t("mobile.add.leave.kept");
   return t("common.cancel");
 }
 

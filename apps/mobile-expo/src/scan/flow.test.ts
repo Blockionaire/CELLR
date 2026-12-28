@@ -1477,6 +1477,51 @@ describe("a photo that was not read is filled in by hand", () => {
     }
   });
 
+  describe("leaving the scanner", () => {
+    const unread = async () => {
+      const ctx = setup();
+      ctx.network.mockRejectedValueOnce(new TypeError("Network request failed"));
+      await ctx.flow.start("user-a", "camera");
+      ctx.flow.byHand();
+      return ctx;
+    };
+
+    it("keeps what was filled in, by the button and by the swipe, until it is thrown away", async () => {
+      const ctx = await unread();
+      ctx.flow.editNew({ ...typed, type: null });
+      const before = ctx.store.get();
+      expect(await ctx.flow.leave()).toBe(true);
+      leaveWhenGone(ctx.flow)();
+      await settle();
+      expect(ctx.store.get()).toEqual(before);
+      expect(ctx.disk.files.size).toBeGreaterThan(0); // its photo too
+      await ctx.flow.discard();
+      expect(ctx.store.get()).toBeNull();
+      expect(ctx.disk.files.size).toBe(0);
+    });
+
+    it("keeps nothing where nothing was filled in, nor of a label that was read", async () => {
+      const ctx = await unread();
+      expect(await ctx.flow.leave()).toBe(false);
+      expect(ctx.store.get()).toBeNull();
+      const read = setup();
+      await read.flow.start("user-a", "camera");
+      read.flow.setYear(2019);
+      expect(await read.flow.leave()).toBe(false);
+    });
+
+    it("keeps nothing once it is on the wishlist, and again when it was taken off", async () => {
+      const ctx = await unread();
+      ctx.flow.editNew(typed);
+      ctx.flow.wished(true);
+      ctx.flow.wished(false);
+      expect(await ctx.flow.leave()).toBe(true);
+      ctx.flow.wished(true);
+      expect(await ctx.flow.leave()).toBe(false);
+      expect(ctx.store.get()).toBeNull();
+    });
+  });
+
   it("does nothing to a label that was read, while it is being read, or without a scan", async () => {
     const ctx = setup();
     ctx.flow.byHand();

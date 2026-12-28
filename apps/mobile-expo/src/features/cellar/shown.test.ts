@@ -37,7 +37,9 @@ describe("the line above the list", () => {
       title: "Value of this selection",
       amount: "€1,240",
       count: "10 bottles · 4 wines",
-      notes: ["Estimates, not offers. Each wine's page shows where its value comes from."],
+      notes: [
+        "These are estimates, not amounts someone offered for them. Each wine's page shows where its value comes from.",
+      ],
     });
     expect(
       shownWords(
