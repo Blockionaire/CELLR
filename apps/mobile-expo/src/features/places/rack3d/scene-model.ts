@@ -1,5 +1,4 @@
 import { rack3d, type PlacedBottle, type RackUnit, type WineType } from "@cellr/domain";
-import { shapeFor } from "../../../ui/bottle-shapes";
 
 /**
  * ONE PLACE AS A 3D SCENE, in plain numbers (no three.js here, so every rule is tested under Node). The geometry is the
@@ -147,7 +146,8 @@ export function rackScene(unit: RackUnit): RackScene {
       row: b.row,
       col: b.col,
       type: b.type,
-      shape: shapeFor(b.type),
+      // the 3D shapes: the 2D ones, and a Port bottle for a fortified wine (rack3d.shapeOf)
+      shape: rack3d.shapeOf(b.type),
       at: [x, y, 0],
       bottle: b,
     });

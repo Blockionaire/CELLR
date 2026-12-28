@@ -36,6 +36,19 @@ export const IMAGE_LIMITS = {
   thumbEdge: 480,
 } as const;
 
+/**
+ * The revision of a straightened label, from where it is kept: every straightening is kept under a new name, so a
+ * new one is another revision. A short hash (FNV-1a, 32 bits), so the place a file is kept is never shown.
+ */
+export function textureRevision(path: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < path.length; i += 1) {
+    h ^= path.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(16).padStart(8, "0");
+}
+
 export const BlurColorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 
 /** What a screen needs to show a photo: an id to ask the server for, and a colour to hold the place. */
@@ -47,6 +60,12 @@ export interface ImageRef {
   height: number | null;
   /** Whether a straightened picture of just the label exists (what the 3D bottle wears). */
   texture?: boolean;
+  /**
+   * Which straightening it is, when there is one: a new one (the label straightened again) has another, while the
+   * picture's id and `texture` stay the same, so a screen that keeps a texture knows to fetch it again
+   * (`textureRevision`). Absent from an older server: then only the id tells pictures apart.
+   */
+  textureRev?: string | null;
   /**
    * Who in the household added the photo (their user id; null when not known): so another member can report it,
    * and nobody is offered to report their own.

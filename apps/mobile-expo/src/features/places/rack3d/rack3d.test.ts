@@ -97,6 +97,37 @@ const overlaps = (a: Board, box: { min: number[]; max: number[] }) =>
   );
 
 describe("a place as a 3D scene", () => {
+  it("stands an empty place as its own furniture, boards and all, with no bottle in it", () => {
+    for (const kind of KINDS) {
+      const scene = rackScene(unit({ kind, rows: 3, cols: 4 }));
+      expect(scene.bottles).toEqual([]);
+      expect(scene.boards.length).toBeGreaterThan(0);
+      // the same furniture as when it is full: only the bottles differ
+      const full = rackScene(unit({ kind, rows: 3, cols: 4, bottles: [bottle("b-1", 1, 1)] }));
+      expect(scene.boards).toEqual(full.boards);
+      expect(scene.bounds).toEqual(full.bounds);
+    }
+  });
+
+  it("lays each kind of wine in its own bottle: a Port bottle for a fortified wine", () => {
+    const scene = rackScene(
+      unit({
+        bottles: [
+          bottle("p", 1, 1, { type: "fortified" }),
+          bottle("s", 1, 2, { type: "sparkling" }),
+          bottle("r", 1, 3, { type: "red" }),
+          bottle("w", 1, 4, { type: "white" }),
+        ],
+      }),
+    );
+    expect(scene.bottles.map((b) => b.shape)).toEqual([
+      "port",
+      "champagne",
+      "bordeaux",
+      "burgundy",
+    ]);
+  });
+
   it("puts every bottle in its own spot, where the web's 3D view puts it", () => {
     const scene = rackScene(
       unit({ bottles: [bottle("a", 1, 1), bottle("b", 3, 4, { type: "sparkling" })] }),

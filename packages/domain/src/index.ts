@@ -31,6 +31,7 @@ export * from "./wishlist";
 export * from "./insights";
 export * from "./export";
 export * from "./label-crop";
+export * from "./cellar-figures";
 export * from "./stats";
 export * from "./money";
 export * from "./drink-curve";

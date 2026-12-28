@@ -14,7 +14,13 @@
   "photo": {
     "uncertain": "Misschien is de foto al opgeslagen. Opnieuw proberen is veilig: je hebt één profielfoto.",
     "kept": "Je foto is er nog. Als je deze pagina verlaat, vervalt hij.",
-    "discard": "Deze foto weggooien"
+    "discard": "Deze foto weggooien",
+    "zoomIn": "Inzoomen",
+    "zoomOut": "Uitzoomen",
+    "left": "Naar links",
+    "right": "Naar rechts",
+    "up": "Omhoog",
+    "down": "Omlaag"
   },
   "language": {
     "note": "{app} spreekt deze taal op deze iPhone tot je uitlogt, en je profiel bewaart hem voor het web.",

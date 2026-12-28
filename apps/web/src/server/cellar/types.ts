@@ -17,6 +17,8 @@ import type {
   WineDetail,
   WineSummary,
   WineType,
+  BottleLife,
+  BottleSpan,
 } from "@cellr/domain";
 
 export interface ActiveHousehold {
@@ -74,6 +76,8 @@ export interface TastingRow {
   descriptors: Descriptor[];
   note: string | null;
   tastedAt: string;
+  /** When it was last changed: what a take-back of exactly this answer names (TastingView.updatedAt). */
+  updatedAt?: string;
 }
 
 export interface NewTasting {
@@ -166,6 +170,9 @@ export interface PurchasePatch {
  * Data access for the cellar. Every call runs AS the signed-in user, so row-level security is the
  * final authority: another household's rows are simply invisible, and writes into them are refused.
  */
+/** A bottle's stay, with what it cost and when it was opened; `life` is null for one taken out as a mistake. */
+export type BottleHistory = BottleSpan & { life: BottleLife | null };
+
 export interface CellarRepository {
   /** The household the caller is working in (their active one, else their first), or null. */
   getActiveHousehold(userId: string): Promise<ActiveHousehold | null>;
@@ -259,9 +266,7 @@ export interface CellarRepository {
   /** The most recently opened bottles, newest first. */
   listRecentlyOpened(householdId: string, limit: number): Promise<OpenedRow[]>;
   /** Every bottle the household ever had: when it came in, and when it left (opened, given, removed). */
-  listBottleSpans(
-    householdId: string,
-  ): Promise<Array<{ vintageId: string; from: string; until: string | null }>>;
+  listBottleSpans(householdId: string): Promise<BottleHistory[]>;
 
   getVintage(householdId: string, vintageId: string): Promise<VintageRows | null>;
   getBottle(householdId: string, bottleId: string): Promise<BottleRow | null>;
@@ -334,7 +339,12 @@ export interface CellarRepository {
   /** CONFLICT when this person already has a tasting for the bottle. */
   insertTasting(input: NewTasting): Promise<TastingRow>;
   updateTasting(id: string, patch: TastingPatch): Promise<TastingRow | null>;
-  deleteMyTasting(userId: string, bottleId: string): Promise<boolean>;
+  /** With `only`: just that answer, as it was then (its id and `updated_at`); false when it is no longer so. */
+  deleteMyTasting(
+    userId: string,
+    bottleId: string,
+    only?: { id: string; updatedAt: string },
+  ): Promise<boolean>;
   /** This person's tastings of the given bottles (score may be null when only words were left). */
   listMyTastingScores(
     userId: string,

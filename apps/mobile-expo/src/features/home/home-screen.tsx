@@ -35,6 +35,8 @@ import { useAccessToken } from "../cellar/hooks";
 import { Stars } from "../cellar/parts";
 import { WinePicture } from "../cellar/picture";
 import { BottlePortrait } from "../cellar/portrait";
+import { useWineFlight } from "../cellar/wine-flight";
+import { DinnerOnHome } from "../dinner/entry";
 import { FriendsOnHome, useFriendsWaiting } from "../friends/entry";
 import { errorText } from "../places/copy";
 import {
@@ -61,7 +63,8 @@ import { scoreNumber } from "../../i18n/stars";
 /**
  * HOME (WP7), dressed as the web's Home on a phone (apps/web/src/features/home/home-screen.tsx): the day and the
  * greeting, the cellar in one line, what waits from friends (features/friends/entry.tsx, in builds with that area),
- * tonight's bottle in the deep-wine card with the bottle standing taller than it, a bottle opened lately to rate,
+ * tonight's bottle in the deep-wine card with the bottle standing taller than it, what to drink with dinner
+ * (features/dinner/entry.tsx), a bottle opened lately to rate,
  * what is coming up, the bottles to open standing on the page, the newest additions as a shelf of pictures and what
  * was opened lately; each leads to its tab or screen. From `GET /home` and
  * `GET /reminders`, pulled down to refresh. The rules of what shows are in model.ts, the words in copy.ts. Without
@@ -123,7 +126,7 @@ function Home({ scope }: { scope: HomeScope }) {
       <Screen scroller={{ ref: page, scrollEventThrottle: 16 }}>
         {header}
         {loading ? (
-          <Loading label={t("mobile.home.loading")} />
+          <Loading label={t("mobile.home.loading")} shape="home" />
         ) : (
           <LoadFailed
             error={failure}
@@ -234,6 +237,8 @@ function HomeBody({
       {model.tonight.length > 0 ? (
         <Tonight {...pictures} onOpen={go.wine} picks={model.tonight} scrolled={scrolled} t={t} />
       ) : null}
+
+      {model.empty ? null : <DinnerOnHome />}
 
       {toRate ? (
         <RateNudge
@@ -475,21 +480,35 @@ function StandingBottle({
   const { colors } = useTheme();
   const phase = phaseWord(t, item.drink);
   const label = [item.wineName, wineLine(item), phase].filter(Boolean).join(", ");
+  // the bottle flies to the wine page's stage (features/cellar/wine-flight.tsx)
+  const {
+    ref: flightRef,
+    style: inFlight,
+    launch,
+  } = useWineFlight(item, pictures.base, pictures.accessToken);
+  const picture = (
+    <BottlePortrait
+      accessToken={pictures.accessToken}
+      base={pictures.base}
+      height={128}
+      lit
+      wine={item}
+    />
+  );
   return (
     <Lift
       accessibilityHint={t("mobile.home.wineHint")}
       accessibilityLabel={label}
       accessibilityRole="button"
-      onPress={onPress}
+      onPress={() => {
+        launch(picture);
+        onPress();
+      }}
       style={styles.standing}
     >
-      <BottlePortrait
-        accessToken={pictures.accessToken}
-        base={pictures.base}
-        height={128}
-        lit
-        wine={item}
-      />
+      <View collapsable={false} ref={flightRef} style={inFlight}>
+        {picture}
+      </View>
       <Text numberOfLines={2} serif style={styles.standingName}>
         {item.wineName}
       </Text>
@@ -521,24 +540,35 @@ function ShelfCard({
   t: Translate;
 }) {
   const styles = useStyles();
+  const {
+    ref: flightRef,
+    style: inFlight,
+    launch,
+  } = useWineFlight(item, pictures.base, pictures.accessToken);
+  const picture = (
+    <WinePicture
+      accessToken={pictures.accessToken}
+      base={pictures.base}
+      bottle={140}
+      size="thumb"
+      stage="wine"
+      style={styles.cardPicture}
+      wine={item}
+    />
+  );
   return (
     <Press
       accessibilityHint={t("mobile.home.wineHint")}
       accessibilityLabel={[item.wineName, wineLine(item)].join(", ")}
       accessibilityRole="button"
-      onPress={onPress}
+      onPress={() => {
+        launch(picture);
+        onPress();
+      }}
       style={styles.card}
     >
-      <View style={styles.cardShadow}>
-        <WinePicture
-          accessToken={pictures.accessToken}
-          base={pictures.base}
-          bottle={140}
-          size="thumb"
-          stage="wine"
-          style={styles.cardPicture}
-          wine={item}
-        />
+      <View collapsable={false} ref={flightRef} style={[styles.cardShadow, inFlight]}>
+        {picture}
       </View>
       <Eyebrow numberOfLines={1} style={styles.cardProducer}>
         {item.producer}

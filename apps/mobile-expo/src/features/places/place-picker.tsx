@@ -39,6 +39,8 @@ export interface PlacePickerProps {
    * spot). Shown only when given. `label` replaces the words "Not placed yet".
    */
   notPlaced?: { onPick: () => void; label?: string; selected?: boolean } | undefined;
+  /** A place that was just made for this bottle: the picker turns to it, once. */
+  turnTo?: string | null;
 }
 
 export function PlacePicker({
@@ -47,11 +49,18 @@ export function PlacePicker({
   onPick,
   currentBottleId = null,
   notPlaced,
+  turnTo = null,
 }: PlacePickerProps) {
   const styles = useStyles();
   const t = useText();
   const [view, setView] = usePlaceView();
   const [chosenId, setChosenId] = useState<string | null>(null);
+  const [turned, setTurned] = useState<string | null>(null);
+  if (turnTo !== turned) {
+    // Adjusted while rendering (React's pattern for state that follows a change): another place can be chosen after.
+    setTurned(turnTo);
+    if (turnTo !== null) setChosenId(turnTo);
+  }
   const hint = t("mobile.places.picker.hint");
   const freeOf = (unit: RackUnit) =>
     unit.free === 0

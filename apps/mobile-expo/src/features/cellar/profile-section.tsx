@@ -56,7 +56,7 @@ export function WineProfile({
         tone="info"
       />
     ) : (
-      <Loading label={tCellar("ai.loading")} />
+      <Loading label={tCellar("ai.loading")} shape="lines" />
     );
   if (!view.ready) return <Text tone="ink2">{t("notReady")}</Text>;
 

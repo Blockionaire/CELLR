@@ -21,5 +21,9 @@
     "loadFailed": "We konden niet laden of je een pincode hebt.",
     "notStored": "Je pincode wordt nooit op deze iPhone bewaard. {app} controleert hem, en na vijf foute pogingen op rij wordt hij geblokkeerd tot je een nieuwe instelt.",
     "lostChange": "Je laatste wijziging van je pincode is misschien niet bewaard: het antwoord kwam niet aan. De code die dat toestond werkt maar één keer, dus bevestig met een nieuwe code dat jij het bent en kies daarna opnieuw je pincode."
+  },
+  "offer": {
+    "body": "Stel een pincode van 6 cijfers in: dan is die genoeg om in te loggen, zonder op een e-mail te wachten. Om te bevestigen dat jij het bent, mailen we je eerst nog één code.",
+    "later": "Het kan altijd later nog, bij Profiel > Inloggen en beveiliging."
   }
 }

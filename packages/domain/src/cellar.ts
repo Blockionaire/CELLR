@@ -783,6 +783,8 @@ export interface BottleView {
   purchasedAt: string | null;
   addedAt: string;
   openedAt: string | null;
+  /** Its size in millilitres (750 for an ordinary bottle), so that "the same again" is the same size. */
+  formatMl?: number;
 }
 
 export interface WineDetail extends WineSummary {

@@ -11,6 +11,8 @@ import { Icon } from "./icon";
 import { PRESSED_STILL, useReducedMotion } from "./motion";
 import { OfflineBanner } from "./offline-banner";
 import { useOpenOnce } from "./open-once";
+import { usePageLight } from "./page-light";
+import { LIGHT_REACH, over } from "./page-light-model";
 import { Press } from "./press";
 import { springsOn } from "./spring-on";
 import { makeStyles, useTheme } from "./theme";
@@ -118,25 +120,50 @@ export const FLOATING_BAR = MIN_TOUCH + space.xs * 2;
  * right, floating over the page; the offline line under them. Behind the clock and the Dynamic Island the page's own
  * colour, fading out below them, so text scrolling up never runs through the status bar. The route hides the native
  * header (`headerShown: false`) and keeps the back swipe; a page opened without one before it goes back to Home, and
- * a double tap goes back once.
+ * a double tap goes back once. `title`: what stands between the buttons (a wine's name once its own has scrolled away).
+ * `onBack`: just before the back button goes back (a picture flying home, ui/flight.tsx). `lit`: the page stands in
+ * the page's light from the top (ui/page-light.tsx), and so does the colour behind the clock: the same light at the
+ * same place, so no band shows.
  */
-export function FloatingBar({ children }: { children?: ReactNode }) {
+export function FloatingBar({
+  children,
+  title,
+  onBack,
+  lit = false,
+}: {
+  children?: ReactNode;
+  title?: ReactNode;
+  onBack?: () => void;
+  lit?: boolean;
+}) {
   const styles = useStyles();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const t = useTranslations("common");
   const { colors } = useTheme();
   const once = useOpenOnce();
-  const back = () => once(() => (router.canGoBack() ? router.back() : router.replace("/")));
+  const light = usePageLight();
+  const band = lit ? light : null;
+  // where the band ends, the light has faded by that share of its reach (at the middle; the fade is short)
+  const edge = band
+    ? over(colors.pageGlow, colors.canvas, Math.max(0, 1 - insets.top / LIGHT_REACH))
+    : colors.canvas;
+  const back = () =>
+    once(() => {
+      if (!router.canGoBack()) return router.replace("/");
+      onBack?.();
+      router.back();
+    });
   return (
     <>
       <View pointerEvents="none" style={[styles.status, { height: insets.top }]}>
-        <View style={[styles.fill, { backgroundColor: colors.canvas }]} />
-        <LinearGradient colors={[colors.canvas, `${colors.canvas}00`]} style={styles.fade} />
+        <View style={[styles.fill, { backgroundColor: colors.canvas }, band]} />
+        <LinearGradient colors={[edge, `${edge}00`]} style={styles.fade} />
       </View>
       <View pointerEvents="box-none" style={[styles.bar, { top: insets.top }]}>
         <View pointerEvents="box-none" style={styles.row}>
           <RoundButton icon="chevron.left" label={t("back")} onPress={back} />
+          {title}
           <View pointerEvents="box-none" style={styles.right}>
             {children}
           </View>

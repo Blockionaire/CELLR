@@ -66,7 +66,7 @@ export function ConsentPanel(props: {
           {decline}
         </Card>
       );
-    return <Loading label={t("mobile.consent.title")} />;
+    return <Loading label={t("mobile.consent.title")} shape="page" />;
   }
 
   const current = consent.kind === "known" && consent.view.current;
