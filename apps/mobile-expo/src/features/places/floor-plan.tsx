@@ -141,7 +141,7 @@ export function FloorPlan({
 
   const picture = (
     <View style={{ width: layout.width, height: layout.height }}>
-      <Drawing drawing={drawing} locale={locale} />
+      <FrontPicture drawing={drawing} locale={locale} />
       <Marks drawing={drawing} />
       {drawing.rings.length > 0 ? (
         <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: glow }]}>
@@ -246,8 +246,11 @@ function shapeOf(shape: Shape, i: number, ids: string) {
 
 const pct = (v: number) => `${v * 100}%`;
 
-/** The place and its bottles, as one SVG: drawn again only for a new drawing. */
-const Drawing = memo(function Drawing({
+/**
+ * The place and its bottles, as one SVG: drawn again only for a new drawing. Also the new-place preview's picture
+ * (place-preview.tsx). Hidden from VoiceOver: whoever shows it says what it is.
+ */
+export const FrontPicture = memo(function FrontPicture({
   drawing,
   locale,
 }: {

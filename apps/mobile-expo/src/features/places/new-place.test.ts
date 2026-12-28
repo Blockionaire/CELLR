@@ -3,7 +3,8 @@ import { join } from "node:path";
 import type { RackUnit } from "@cellr/domain";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../api/client";
-import { makePlace, type PlaceDraft } from "./new-place";
+import { makeDesignedPlace, makePlace, type PlaceDraft } from "./new-place";
+import { designConfig, designOf } from "./place-design";
 import type { WriteResult } from "./writes";
 
 const unit = (id: string, label: string) => ({ id, label }) as RackUnit;
@@ -111,5 +112,93 @@ describe("making a place", () => {
       status: "failed",
     });
     expect(await setup({ status: "dropped" }).run()).toEqual({ status: "failed" });
+  });
+});
+
+describe("making a place from a template", () => {
+  const config = designConfig(designOf("cooler_dual"))!;
+  const made: Answer = { status: "done", value: { id: "p1", label: "Wine fridge" } };
+  const deps = (over: Partial<Parameters<typeof makeDesignedPlace>[2]> = {}) => ({
+    units: [],
+    uncertain: false,
+    reread: vi.fn(async () => []),
+    create: vi.fn(async () => made),
+    pending: null,
+    saveLayout: vi.fn(async (): Promise<WriteResult<unknown>> => ({ status: "done", value: {} })),
+    ...over,
+  });
+
+  it("makes the place once, then saves its design for that place", async () => {
+    const d = deps();
+    expect(await makeDesignedPlace(draft, config, d)).toEqual({
+      status: "made",
+      id: "p1",
+      label: "Wine fridge",
+    });
+    expect(d.create).toHaveBeenCalledTimes(1);
+    expect(d.saveLayout).toHaveBeenCalledTimes(1);
+    expect(d.saveLayout).toHaveBeenCalledWith("p1", config);
+  });
+
+  it("without a design (made plain), only makes the place", async () => {
+    const d = deps();
+    expect((await makeDesignedPlace(draft, null, d)).status).toBe("made");
+    expect(d.saveLayout).not.toHaveBeenCalled();
+  });
+
+  it("keeps the place it made when its design is not saved, and says why", async () => {
+    const d = deps({
+      saveLayout: vi.fn(async () => ({
+        status: "failed" as const,
+        error: lost(),
+        uncertain: true,
+      })),
+    });
+    const outcome = await makeDesignedPlace(draft, config, d);
+    expect(outcome).toMatchObject({ status: "partial", id: "p1", label: "Wine fridge" });
+  });
+
+  it("tries again with the design alone, for the same place: a second place is never made", async () => {
+    const d = deps({ pending: { id: "p1", label: "Wine fridge" }, uncertain: true });
+    expect(await makeDesignedPlace(draft, config, d)).toEqual({
+      status: "made",
+      id: "p1",
+      label: "Wine fridge",
+    });
+    expect(d.create).not.toHaveBeenCalled();
+    expect(d.reread).not.toHaveBeenCalled();
+    expect(d.saveLayout).toHaveBeenCalledWith("p1", config);
+  });
+
+  it("gives the design to the place an earlier attempt without an answer made", async () => {
+    const d = deps({ uncertain: true, reread: vi.fn(async () => [unit("p7", "Wine fridge")]) });
+    expect(await makeDesignedPlace(draft, config, d)).toMatchObject({ status: "made", id: "p7" });
+    expect(d.create).not.toHaveBeenCalled();
+    expect(d.saveLayout).toHaveBeenCalledWith("p7", config);
+  });
+
+  it("sends no design when the place could not be made", async () => {
+    const d = deps({
+      create: vi.fn(async () => ({ status: "failed" as const, error: lost(), uncertain: false })),
+    });
+    expect(await makeDesignedPlace(draft, config, d)).toEqual({ status: "failed" });
+    expect(d.saveLayout).not.toHaveBeenCalled();
+  });
+});
+
+// Read from the source: the form itself cannot run under Node.
+describe("the new-place form", () => {
+  const form = readFileSync(join(__dirname, "new-place-form.tsx"), "utf8");
+  it("sends both writes through the screen's one write, so an answer for another household is dropped", () => {
+    expect(form).toContain("create: (place) => write.run(() => createPlace(scope.api, place))");
+    expect(form).toContain(
+      "saveLayout: (id, layout) => write.run(() => saveLayout(scope.api, id, layout))",
+    );
+    expect(form).toContain("if (!write.current()) return;");
+  });
+  it("sends a design only where the server saves designs, and says before saving when it does not", () => {
+    expect(form).toContain("const config = writes ? designConfig(design) : null;");
+    expect(form).toContain('t("mobile.places.new.closed"');
+    expect(form).toContain("(checking && isDesigned(design.type))");
   });
 });

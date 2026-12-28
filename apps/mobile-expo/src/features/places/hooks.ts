@@ -1,14 +1,19 @@
-import type { HouseholdSummary, RackView, SmartStorageUnitView } from "@cellr/domain";
+import type {
+  HouseholdSummary,
+  RackView,
+  SmartCellarCapabilities,
+  SmartStorageUnitView,
+} from "@cellr/domain";
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { AccessibilityInfo } from "react-native";
 import { useTranslations } from "use-intl";
 import type { ApiClient } from "../../api/client";
 import { fetchMe } from "../../api/cellar";
-import { meKey, racksKey, smartPlacesKey } from "../../api/keys";
+import { meKey, racksKey, smartCellarKey, smartPlacesKey } from "../../api/keys";
 import { fetchRacks } from "../../api/places";
 import { refreshAfterChange } from "../../api/query-cache";
-import { fetchSmartPlaces } from "../../api/smart-places";
+import { fetchSmartCellarCapabilities, fetchSmartPlaces } from "../../api/smart-places";
 import { getRuntime } from "../../runtime";
 import { useSession } from "../../ui/use-session";
 import type { Translate } from "./copy";
@@ -71,6 +76,22 @@ export function useSmartPlaces(scope: PlacesScope): UseQueryResult<SmartStorageU
   return useQuery({
     queryKey: smartPlacesKey(scope.userId, scope.householdId ?? "none"),
     queryFn: ({ signal }) => fetchSmartPlaces(scope.api, signal),
+    enabled: scope.householdId !== null,
+    staleTime: 60_000,
+    retry: 1,
+  });
+}
+
+/**
+ * Whether this server saves a new place's design (`GET /smart-cellar`): asked when the new-place form opens, so that
+ * the form can say before saving that a place will be made plain (place-design.ts, designWrites).
+ */
+export function useSmartCellarCapabilities(
+  scope: PlacesScope,
+): UseQueryResult<SmartCellarCapabilities | null> {
+  return useQuery({
+    queryKey: smartCellarKey(scope.userId, scope.householdId ?? "none"),
+    queryFn: ({ signal }) => fetchSmartCellarCapabilities(scope.api, signal),
     enabled: scope.householdId !== null,
     staleTime: 60_000,
     retry: 1,

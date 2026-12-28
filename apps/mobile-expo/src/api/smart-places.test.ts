@@ -1,6 +1,13 @@
+import type { StorageConfig } from "@cellr/domain";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError, type ApiClient } from "./client";
-import { fetchSmartPlaces, readSmartPlaces } from "./smart-places";
+import {
+  fetchSmartCellarCapabilities,
+  fetchSmartPlaces,
+  readCapabilities,
+  readSmartPlaces,
+  saveLayout,
+} from "./smart-places";
 
 const place = (over: Record<string, unknown> = {}) => ({
   id: "p1",
@@ -64,5 +71,45 @@ describe("an answer of a shape this version does not know", () => {
     const [b] = readSmartPlaces([place({ zones: "none", appearance: { v: 9 } })])!;
     expect(b?.zones).toEqual([]);
     expect(b?.appearance).toBeNull();
+  });
+});
+
+describe("whether this server saves a design", () => {
+  const caps = {
+    version: 1,
+    reads: true,
+    writes: true,
+    depthPlacement: false,
+    schema: { reads: "ready", writes: "ready" },
+    catalogVersion: 1,
+    appearanceVersion: 1,
+    exportVersions: [1],
+  };
+
+  it("is asked with GET /smart-cellar", async () => {
+    const get = vi.fn().mockResolvedValue(caps);
+    expect(await fetchSmartCellarCapabilities(answering(get))).toEqual(caps);
+    expect(get).toHaveBeenCalledWith("/smart-cellar", undefined);
+  });
+
+  it("is not known where the API is closed (404), not for this person (403), or another API answers", async () => {
+    for (const status of [404, 403]) {
+      const get = vi.fn().mockRejectedValue(new ApiError("NOT_FOUND", "", false, null, status));
+      expect(await fetchSmartCellarCapabilities(answering(get))).toBeNull();
+    }
+    expect(readCapabilities({ ...caps, version: 2 })).toBeNull();
+    expect(readCapabilities({ ...caps, catalogVersion: 2 })).toBeNull();
+    expect(readCapabilities({ ...caps, schema: null })).toBeNull();
+    expect(readCapabilities({ ...caps, writes: "yes" })).toBeNull();
+    expect(readCapabilities([caps])).toBeNull();
+  });
+});
+
+describe("a new place's design", () => {
+  it("is saved whole with PUT /smart-cellar/storage/:id/layout", async () => {
+    const put = vi.fn().mockResolvedValue({ id: "p 1" });
+    const config = { structure: {}, appearance: {} } as unknown as StorageConfig;
+    await saveLayout({ put } as unknown as ApiClient, "p 1", config);
+    expect(put).toHaveBeenCalledWith("/smart-cellar/storage/p%201/layout", config, undefined);
   });
 });

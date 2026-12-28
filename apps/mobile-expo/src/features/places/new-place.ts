@@ -1,4 +1,4 @@
-import type { CreateStorage, RackUnit, StorageKind } from "@cellr/domain";
+import type { CreateStorage, RackUnit, StorageConfig, StorageKind } from "@cellr/domain";
 import { checkNewPlace, placeNamed, type FormProblem } from "./model";
 import { createdAfterAll, type WriteResult } from "./writes";
 
@@ -55,4 +55,48 @@ export async function makePlace(
     if (earlier) return made(earlier);
   }
   return { status: "failed" };
+}
+
+export type DesignedOutcome =
+  | NewPlaceOutcome
+  /**
+   * The place is made, but its design was not saved (the layout write failed or had no answer). Nothing is deleted
+   * to hide that: the place is a plain one with the chosen name, shelves and positions until its design is saved.
+   * Trying again sends only the design, for this same place (`pending`), so a second place is never made.
+   */
+  | { status: "partial"; id: string; label: string; error: unknown };
+
+/**
+ * MAKING A PLACE FROM A TEMPLATE, as the website's builder does: two writes, said so.
+ * 1. The plain place, once (makePlace above: a unique name, read again after an attempt that may have gone through).
+ * 2. Its design (`PUT /smart-cellar/storage/:id/layout`), for that place's id. The same design sent again replaces
+ *    the place's design with the same one, so a retry, or a second answer to an attempt that had none, never makes
+ *    anything twice and never leaves half a design: the database saves it whole in one transaction, or not at all.
+ * With a place made by an earlier attempt whose design was not saved (`pending`), only step 2 is sent.
+ * Without a design (a type made plain, or a server that does not save designs), it is step 1 alone, as before.
+ */
+export async function makeDesignedPlace(
+  draft: PlaceDraft,
+  config: StorageConfig | null,
+  deps: Parameters<typeof makePlace>[1] & {
+    /** A place an earlier attempt made, whose design was not saved yet. */
+    pending: Named | null;
+    /** The one write (usePlaceWrite), around the layout save. */
+    saveLayout: (placeId: string, config: StorageConfig) => Promise<WriteResult<unknown>>;
+  },
+): Promise<DesignedOutcome> {
+  let place: Named;
+  if (deps.pending) place = deps.pending;
+  else {
+    const made = await makePlace(draft, deps);
+    if (made.status !== "made" || config === null) return made;
+    place = { id: made.id, label: made.label };
+  }
+  if (config === null) return { status: "made", ...place };
+  const saved = await deps.saveLayout(place.id, config);
+  if (saved.status === "done") return { status: "made", ...place };
+  if (saved.status === "failed") return { status: "partial", ...place, error: saved.error };
+  // not sent (another write of this screen on its way) or dropped (the screen is gone): the place is made all the
+  // same, and stays the one a retry gives its design
+  return { status: "partial", ...place, error: null };
 }

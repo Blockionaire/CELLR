@@ -53,7 +53,16 @@
     "goneBody": "Misschien is hij verwijderd, hier of op het web."
   },
   "new": {
-    "title": "Nieuwe plek"
+    "title": "Nieuwe plek",
+    "preview": "Voorbeeld van “{name}”: {type}, {rows, plural, one {# plank} other {# planken}} van {cols, plural, one {# plek} other {# plekken}}",
+    "checking": "Even kijken of deze server ontwerpen opslaat…",
+    "closed": "Deze server slaat nog geen ontwerpen op, dus “{name}” wordt gemaakt als een eenvoudige {kind} met deze planken en plekken.",
+    "closedZones": "De temperatuurzones worden niet bewaard: je kunt ze op de website toevoegen zodra ontwerpen daar worden opgeslagen.",
+    "plainKind": "Gemaakt als een eenvoudige plek met deze planken en plekken, zoals voorheen.",
+    "twoSteps": "Gemaakt in twee stappen: de plek, dan het ontwerp. Mislukt de tweede stap, dan blijft de plek en slaat opnieuw proberen alleen het ontwerp op.",
+    "tempLabel": "Ingestelde temperatuur, zone {n}",
+    "undone": "Ongedaan gemaakt.",
+    "designSaved": "“{name}” staat klaar, met het ontwerp."
   },
   "edit": {
     "uncertain": "We hoorden niets terug van {app}. De wijziging is misschien al opgeslagen; nog eens opslaan kan geen kwaad.",

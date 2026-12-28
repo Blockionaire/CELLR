@@ -262,10 +262,14 @@ messages); what only the app says is in `mobile/places.*.json`.
 - **Accessibility**: every spot is its own VoiceOver element ("Shelf 2, spot 5: Producer · Wine 2019", "…: free"); the
   list reads free spots as runs ("Free: 1–4, 6–8"); targets are 44 points or more; text follows Dynamic Type (the
   spot numbers are capped so they stay inside their spot); nothing animates, so there is nothing to reduce.
-- **Not used**: Shared Racks, the Rack Builder and every Smart Cellar write (`/smart-cellar/*`), gated server features.
-  Only the plain grid templates are offered. Read only, where it is open: `GET /smart-cellar/storage`
-  (`src/api/smart-places.ts`), so that a wine cooler built on the website (single, dual-zone, undercounter) is drawn
-  as one in Racks and 3D, with its zones; a 404 or 403 there means "not known", and the place is drawn as its kind.
+- **Not used**: Shared Racks, the website's Rack Builder screens and every other Smart Cellar write
+  (`/smart-cellar/*`), gated server features. Used where it is open (`src/api/smart-places.ts`):
+  - `GET /smart-cellar/storage`, so that a wine cooler built on the website (single, dual-zone, undercounter) is
+    drawn as one in Racks and 3D, with its zones; a 404 or 403 there means "not known", and the place is drawn as its
+    kind;
+  - `GET /smart-cellar` and `PUT /smart-cellar/storage/:id/layout`, when a new place is made as the builder's classic
+    rack or one of its three coolers (`features/places/place-design.ts`): the place (`POST /storage`), then its
+    design. Where the server does not save designs, the place is made plain, and the form says so before saving.
 - **`ApiClient.delete`** (`src/api/client.ts`) was added for `DELETE /storage/:id`: a request without a body, under
   the same rules as the others.
 
