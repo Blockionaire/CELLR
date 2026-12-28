@@ -26,6 +26,8 @@ export interface ScreenProps {
   edges?: readonly Edge[];
   refreshControl?: React.ReactElement<RefreshControlProps>;
   contentStyle?: StyleProp<ViewStyle>;
+  /** Children kept in sight at the top while the rest scrolls under them (ScrollView's own); scrolling screens only. */
+  stickyHeaderIndices?: number[] | undefined;
   /** For a screen that follows or drives its own scrolling (dragging a bottle, features/places/drag.tsx). */
   scroller?: Pick<
     ScrollViewProps,
@@ -43,6 +45,7 @@ export function Screen({
   edges = ["top"],
   refreshControl,
   contentStyle,
+  stickyHeaderIndices,
   scroller,
 }: ScreenProps) {
   const styles = useStyles();
@@ -66,6 +69,7 @@ export function Screen({
           keyboardShouldPersistTaps="handled"
           refreshControl={refreshControl}
           scrollIndicatorInsets={{ bottom: space }}
+          stickyHeaderIndices={stickyHeaderIndices}
           {...scroller}
         >
           {children}
