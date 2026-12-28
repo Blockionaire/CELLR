@@ -36,6 +36,7 @@ export function LoadFailed({
   message,
   onRetry,
   retrying = false,
+  notSaved,
   other,
 }: {
   title: string;
@@ -44,6 +45,8 @@ export function LoadFailed({
   message: string | null;
   onRetry: () => void;
   retrying?: boolean;
+  /** Without a connection: that this page is not in the saved copy, for one that could have been. */
+  notSaved?: string;
   /** Another way on: from a page the saved copy does not have, to the cellar it has. */
   other?: { label: string; onPress: () => void } | null;
 }) {
@@ -52,9 +55,11 @@ export function LoadFailed({
   const tShell = useTranslations("mobile.shell");
   const offline = notReached(useOffline(), error);
   const heading = offline ? t("title") : title;
-  // with a cellar that does not fit in a saved copy, why there is nothing to look at now
+  // with a cellar that does not fit in a saved copy, why there is nothing to look at now: not that it is not saved "yet"
   const tooLarge = useCopyTooLarge() ? tShell("copyTooLarge") : null;
-  const body = [offline ? t("body") : message, tooLarge].filter(Boolean).join(" ");
+  const body = [offline ? (!tooLarge && notSaved) || t("body") : message, tooLarge]
+    .filter(Boolean)
+    .join(" ");
   useAnnounce(message === null ? null : `${heading} ${body}`);
   if (message === null) return null;
   return (

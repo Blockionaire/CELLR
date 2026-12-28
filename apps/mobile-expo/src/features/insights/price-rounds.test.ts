@@ -77,6 +77,9 @@ async function stack(options: { consent?: boolean; file?: ReturnType<typeof fake
     answer: (_id: string): PriceStep | Response | Promise<Response> => ({ result: "found" }),
     /** Set by a test: false without a connection, or with a saved copy on screen (offline/connection.ts). */
     mayWrite: true,
+    /** How many requests someone waited for now, and that added up at every question for a price. */
+    waiting: 0,
+    waitedFor: 0,
     /** Set by a test: runs before every other request. */
     before: (_path: string): void => undefined,
   };
@@ -96,6 +99,7 @@ async function stack(options: { consent?: boolean; file?: ReturnType<typeof fake
         otherSize: 0,
       } satisfies PriceGapsView);
     const { vintageId } = JSON.parse(String(init.body)) as { vintageId: string };
+    line.waitedFor += line.waiting;
     asked.push({
       id: vintageId,
       household: (init.headers as Record<string, string>)["x-cellr-household"],
@@ -112,6 +116,7 @@ async function stack(options: { consent?: boolean; file?: ReturnType<typeof fake
     fetch: network,
     expectedHousehold: () => scope().householdId,
     mayWrite: () => line.mayWrite,
+    onWaiting: (count) => void (line.waiting = count),
   });
   const unsure = createUnsureWithdrawals();
   const found = vi.fn();
@@ -155,6 +160,7 @@ describe("the app's round", () => {
       { id: TWO, household: app.h.id },
     ]);
     expect(rounds.getView().round).toMatchObject({ found: 2, stop: null });
+    expect(app.line.waitedFor).toBe(0); // nobody waits for them: the saved copy is filled meanwhile (offline/busy.ts)
     expect(app.found).toHaveBeenCalledExactlyOnceWith(ANN);
     expect(app.prices.of(app.owner)).toBe(rounds);
   });

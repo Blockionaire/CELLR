@@ -1,5 +1,6 @@
 import { ERROR_MESSAGES, knownMessage, type ErrorCode } from "@cellr/domain";
 import { ApiError } from "../../api/client";
+import { sizesInOrder, sizesToName, STANDARD_ML, type BottleSize } from "./fill-spot";
 import { wineLine, type Cell, type FormProblem } from "./model";
 import { sessionGone } from "./writes";
 
@@ -28,6 +29,40 @@ export function whereLabel(
   where: { unit: string; row: number; col: number } | null,
 ): string {
   return where ? t("placement.where.spot", where) : t("placement.where.none");
+}
+
+/** A bottle's size, always named: "Size: 150 cl", or that it is not known. */
+export const sizeName = (t: Translate, size: number | null): string =>
+  size === null
+    ? t("mobile.places.fill.sizeUnknown")
+    : t("mobile.places.fill.size", { cl: size / 10 });
+
+/** The same beside one bottle or row: an ordinary bottle's is not named. */
+export const sizeText = (t: Translate, size: BottleSize): string | null =>
+  size === STANDARD_ML
+    ? null
+    : size === "reading"
+      ? t("mobile.places.fill.sizeReading")
+      : sizeName(t, size);
+
+/**
+ * How big several bottles are that go together, in the order they go: "In this order: 2 of 75 cl, one of 150 cl." The
+ * one size when they are alike; null when all are ordinary ones.
+ */
+export function sizesLine(
+  t: Translate,
+  bottles: readonly { id: string; formatMl?: number }[],
+): string | null {
+  const runs = sizesInOrder(sizesToName(bottles).values());
+  const [first] = runs;
+  if (!first) return null;
+  if (runs.length === 1) return sizeName(t, first.size);
+  const sizes = runs.map(({ size, count }) =>
+    size === null
+      ? t("mobile.places.moveMany.unknownSize", { count })
+      : t("mobile.places.moveMany.ofSize", { count, cl: size / 10 }),
+  );
+  return t("mobile.places.moveMany.sizes", { sizes: sizes.join(", ") });
 }
 
 /**

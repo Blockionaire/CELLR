@@ -112,6 +112,30 @@ export function sizeOf(
   return ml ?? (known.reading(bottle.vintageId) ? "reading" : null);
 }
 
+/**
+ * The sizes to name beside bottles that are chosen together (several of one wine, move-many-screen.tsx): none when all
+ * are ordinary ones; else every one's, also the ordinary ones', so that a magnum among them stands out.
+ */
+export function sizesToName(
+  bottles: readonly { id: string; formatMl?: number }[],
+): ReadonlyMap<string, number | null> {
+  const sizes = bottles.map(({ id, formatMl = null }) => [id, formatMl] as const);
+  return new Map(sizes.every(([, ml]) => ml === STANDARD_ML) ? [] : sizes);
+}
+
+/** Sizes in the order the bottles go, neighbours alike taken together. */
+export function sizesInOrder(
+  sizes: Iterable<number | null>,
+): { size: number | null; count: number }[] {
+  const runs: { size: number | null; count: number }[] = [];
+  for (const size of sizes) {
+    const last = runs.at(-1);
+    if (last && last.size === size) last.count += 1;
+    else runs.push({ size, count: 1 });
+  }
+  return runs;
+}
+
 // ---- The rows ----------------------------------------------------------------------------------------------------
 
 /** One row to choose: a vintage of a wine in one size, with its bottles that have no place yet. */

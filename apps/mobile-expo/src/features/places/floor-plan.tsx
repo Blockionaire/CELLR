@@ -15,7 +15,7 @@ import mark from "../../../assets/brand/logo-mark.png";
 import { useLocaleChoice } from "../../i18n/provider";
 import { Text } from "../../ui/text";
 import { spotLabel, type Translate } from "./copy";
-import { litCount, litOf, type Highlight, type PhaseOf } from "./floor-model";
+import { highlightKey, litCount, litOf, type Highlight, type PhaseOf } from "./floor-model";
 import {
   frontDrawing,
   frontLayout,
@@ -117,7 +117,7 @@ export function FloorPlan({
   // The gold rings of what a highlight lights glow up once, for each new highlight: a new value for each, that starts
   // unseen (so the new rings never flash at full strength for a frame before the glow begins), or at once under
   // Reduce Motion.
-  const key = highlight ? (highlight.kind === "ready" ? "ready" : highlight.type) : null;
+  const key = highlightKey(highlight);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- a new value for each new highlight
   const glow = useMemo(() => new Animated.Value(reduced ? 1 : 0), [key, reduced]);
   useEffect(() => {
