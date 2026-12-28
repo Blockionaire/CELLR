@@ -292,6 +292,12 @@ messages); what only the app says is in `mobile/places.*.json`.
   reading, publishing and reporting community reviews (the app shows the numbers only), and editing a wine from the
   shared catalogue, which the API refuses (403): the page says so instead of offering it. The favourite is a
   heart to tap on every card, every row of the list and the wine's page.
+- **Adding is one plus, at the top right of every view** (`features/cellar/add-wines.tsx`): the grid, the list, the racks and
+  3D. It stands over the page while that scrolls, and the search makes room for it when it comes up beside it. It opens a
+  sheet with what the app has: scan a label, add by hand, several bottles in a row, bring a cellar over. The chosen page
+  opens when the sheet has gone, because iOS shows no scanner over a sheet that is still going down. An empty cellar has
+  its own three buttons instead, and the 3D page no button of its own any more. Tapping an empty spot of a rack to fill
+  it, as on the web, is not built.
 - **The swipe shows itself once.** In the list a row swiped to the right becomes a favourite, which nobody can guess: the
   first time someone sees the list with a wine in it, the first row slides open by itself, shows its heart and closes
   (`features/cellar/swipe-hint.ts`, `Swipe.peek`). It gives way to a finger, and who swipes first never gets it. Under
@@ -1461,6 +1467,15 @@ with at least three wines, one with two bottles in a place, and one wine from th
     start once letting go counts; with Reduce Transparency on the bar is plain. Tap a heart in airplane mode's first
     moment: the notice sits under the search, at the largest text at the top of the page. In a cellar of more than 60
     wines the order changes at once, and the bar stays while you scroll to the end and back.
+16. **The plus.** In the grid, the list, the racks and 3D: a round plus at the top right, beside **History**. Scroll far
+    down: it stays, and in the grid and the list the search and its filter button come up beside it, never under it. Tap
+    it: a light tap in the hand, and a sheet with **Scan a label**, **Add it by hand**, **Several bottles** and **Bring your
+    cellar over**. Each opens its page after the sheet has gone, also when tapped twice; back again, the plus still works,
+    and so it does after the sheet was swiped away. In 3D there is no other button to add with. In airplane mode the plus
+    is grey and does nothing; VoiceOver reads "Add a bottle, Needs a connection". With the sheet open when the connection
+    goes, each row says it. An empty cellar has its three buttons and no plus. Then once with VoiceOver (the plus is
+    found near the top of the page), at the largest text (held down, its name shows large), on the smallest iPhone you
+    have, light and dark, and in Dutch.
 
 Write down per step: worked or not, and anything unexpected, as for Phase 0.
 

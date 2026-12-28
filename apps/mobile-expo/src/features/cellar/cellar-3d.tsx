@@ -25,7 +25,7 @@ export function bottlesOfVintage(view: RackView, vintageId: string): number {
 
 /**
  * THE CELLAR IN 3D, the fourth way to see the cellar, as on the website: the places as chips (the rack, the shelving,
- * the wall rack, the wine fridge), how full the chosen one is with a way to add a bottle, the place itself in 3D
+ * the wall rack, the wine fridge), how full the chosen one is, the place itself in 3D
  * (places/rack3d), and a way to put a bottle in it. Read from the same places as the Places tab; pulling the page
  * down reads the cellar and the places again.
  *
@@ -140,19 +140,11 @@ function Page({
             />
           ))}
         </ScrollView>
-        <View style={styles.line}>
-          <Text style={styles.fill} tone="ink2" variant="small">
-            {t(`storageKinds.${unit.kind}`)} ·{" "}
-            {t("racks.unitMeta", { used: unit.used, capacity: unit.capacity, free: unit.free })}
-          </Text>
-          <Button
-            needsConnection
-            icon="plus"
-            kind="secondary"
-            label={t("racks.addBottle")}
-            onPress={() => router.push("/add")}
-          />
-        </View>
+        {/* adding a bottle is the plus over the page (add-wines.tsx) */}
+        <Text tone="ink2" variant="small">
+          {t(`storageKinds.${unit.kind}`)} ·{" "}
+          {t("racks.unitMeta", { used: unit.used, capacity: unit.capacity, free: unit.free })}
+        </Text>
         <View
           onLayout={(e) => {
             where.current.view = e.nativeEvent.layout.y;
@@ -230,7 +222,6 @@ const useStyles = makeStyles(() => ({
   body: { paddingHorizontal: spacing.gutter, paddingTop: space.sm, gap: space.md },
   chipStrip: { flexGrow: 0, marginHorizontal: -spacing.gutter },
   chips: { gap: space.sm, paddingHorizontal: spacing.gutter },
-  line: { flexDirection: "row", alignItems: "center", gap: space.md },
   fill: { flex: 1 },
   place: { alignItems: "flex-start" },
 }));

@@ -36,6 +36,8 @@ import { narrowSegmentMin } from "../../ui/segment-width";
 import { Eyebrow, Text } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
 import { MIN_TOUCH, radii, space, spacing } from "../../ui/tokens";
+import { ADD_ROOM, ADD_TOP } from "./add-ways";
+import { WithAdd } from "./add-wines";
 import { Cellar3DPage } from "./cellar-3d";
 import { CellarRacksPage } from "./cellar-racks";
 import { FilterSheet } from "./filter-sheet";
@@ -367,8 +369,10 @@ function CellarList({ context }: { context: CellarContext }) {
     ],
   );
 
+  // An empty cellar has its own three buttons to add with, and no plus: the header needs no room for one.
+  const plus = cellar.data?.items.length !== 0;
   const header = (
-    <View style={styles.header}>
+    <View style={[styles.header, plus ? styles.besidePlus : null]}>
       <View style={styles.headerText}>
         {householdName ? <Eyebrow numberOfLines={1}>{householdName}</Eyebrow> : null}
         <Text variant="display">{t("title")}</Text>
@@ -472,29 +476,33 @@ function CellarList({ context }: { context: CellarContext }) {
   if (chosenView === "racks")
     return (
       <SafeAreaView edges={["top"]} style={styles.screen}>
-        <CellarRacksPage
-          header={header}
-          phaseOf={phaseOf}
-          phasesKnown={all !== undefined}
-          refreshControl={refreshControl}
-          viewSwitch={viewSwitch}
-        />
+        <WithAdd>
+          <CellarRacksPage
+            header={header}
+            phaseOf={phaseOf}
+            phasesKnown={all !== undefined}
+            refreshControl={refreshControl}
+            viewSwitch={viewSwitch}
+          />
+        </WithAdd>
       </SafeAreaView>
     );
 
   if (chosenView === "3d")
     return (
       <SafeAreaView edges={["top"]} style={styles.screen}>
-        <Cellar3DPage
-          header={header}
-          pictures={{ base: runtime.config.apiBaseUrl, token: accessToken, files: runtime.files }}
-          onFailed={() => {
-            setChosenView("list");
-            setFailed3d(true);
-          }}
-          refreshControl={refreshControl}
-          viewSwitch={viewSwitch}
-        />
+        <WithAdd>
+          <Cellar3DPage
+            header={header}
+            pictures={{ base: runtime.config.apiBaseUrl, token: accessToken, files: runtime.files }}
+            onFailed={() => {
+              setChosenView("list");
+              setFailed3d(true);
+            }}
+            refreshControl={refreshControl}
+            viewSwitch={viewSwitch}
+          />
+        </WithAdd>
       </SafeAreaView>
     );
 
@@ -720,30 +728,32 @@ function CellarList({ context }: { context: CellarContext }) {
   return (
     <GestureHandlerRootView style={styles.screen}>
       <SafeAreaView edges={["top"]} style={styles.screen}>
-        <Animated.FlatList
-          contentContainerStyle={[
-            styles.list,
-            // a search that leaves two wines must not pull the bar down from under the finger that types in it, nor may
-            // clearing it before all the wines are back
-            held && rest !== null ? { minHeight: tall + rest } : null,
-          ]}
-          data={parts}
-          initialNumToRender={counts.initial + 2}
-          keyboardDismissMode="on-drag"
-          keyboardShouldPersistTaps="handled"
-          // One list for the whole page and both views (grid.ts, pageParts): the switch VoiceOver is on stays as it is
-          // when the view changes, and the search keeps its keyboard while the wines under it change.
-          keyExtractor={(part) => part.key}
-          ListHeaderComponent={top}
-          maxToRenderPerBatch={counts.batch}
-          onLayout={(e) => setTall(e.nativeEvent.layout.height)}
-          onScroll={onScroll}
-          refreshControl={refreshControl}
-          renderItem={({ item: part }) => partOf(part)}
-          scrollEventThrottle={16}
-          stickyHeaderIndices={STICKS}
-          windowSize={7}
-        />
+        <WithAdd>
+          <Animated.FlatList
+            contentContainerStyle={[
+              styles.list,
+              // a search that leaves two wines must not pull the bar down from under the finger that types in it, nor may
+              // clearing it before all the wines are back
+              held && rest !== null ? { minHeight: tall + rest } : null,
+            ]}
+            data={parts}
+            initialNumToRender={counts.initial + 2}
+            keyboardDismissMode="on-drag"
+            keyboardShouldPersistTaps="handled"
+            // One list for the whole page and both views (grid.ts, pageParts): the switch VoiceOver is on stays as it is
+            // when the view changes, and the search keeps its keyboard while the wines under it change.
+            keyExtractor={(part) => part.key}
+            ListHeaderComponent={top}
+            maxToRenderPerBatch={counts.batch}
+            onLayout={(e) => setTall(e.nativeEvent.layout.height)}
+            onScroll={onScroll}
+            refreshControl={refreshControl}
+            renderItem={({ item: part }) => partOf(part)}
+            scrollEventThrottle={16}
+            stickyHeaderIndices={STICKS}
+            windowSize={7}
+          />
+        </WithAdd>
       </SafeAreaView>
 
       <FilterSheet
@@ -802,15 +812,19 @@ const useStyles = makeStyles(({ colors }) => ({
   screen: { flex: 1, backgroundColor: colors.canvas },
   header: {
     flexDirection: "row",
-    alignItems: "flex-end",
+    alignItems: "flex-start",
     justifyContent: "space-between",
     gap: space.lg,
     paddingHorizontal: spacing.gutter,
     paddingTop: space.lg,
     paddingBottom: space.md,
   },
+  // the plus stands over the page's corner (add-wines.tsx)
+  besidePlus: { paddingRight: spacing.gutter + ADD_ROOM },
   headerText: { flex: 1, gap: space.xxs },
+  // in line with the plus, above the title's own first line
   round: {
+    marginTop: ADD_TOP - space.lg,
     minWidth: MIN_TOUCH,
     minHeight: MIN_TOUCH,
     alignItems: "center",

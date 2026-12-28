@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Animated, Pressable, TextInput, View } from "react-native";
 import { useTranslations } from "use-intl";
 import { GlassFill } from "../../ui/glass";
@@ -6,6 +6,8 @@ import { Icon } from "../../ui/icon";
 import { Text } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
 import { fonts, MIN_TOUCH, radii, space, spacing, typeScale } from "../../ui/tokens";
+
+import { ADD_ROOM, besideFrom } from "./add-ways";
 
 /** Over how many points of scrolling the line under the bar comes in. */
 const LINE_OVER = 24;
@@ -18,7 +20,7 @@ const AWAY = 2000;
  * is only seen as the wines come under it; then a hairline. The glass is put there by moving it, never by fading it:
  * a blur in a fading view may not draw (ui/glass.tsx). What must be seen
  * however far the list scrolled (an old list, a heart that did not go through) sits under the field (`children`), but
- * at the largest text sizes (grid.ts, `noteAt`).
+ * at the largest text sizes (grid.ts, `noteAt`). Up there the field makes room for the page's plus (add-wines.tsx).
  */
 export function SearchBar({
   query,
@@ -44,6 +46,7 @@ export function SearchBar({
   const t = useTranslations("cellar");
   const tFilters = useTranslations("cellarFilters");
   const tCellar = useTranslations("mobile.cellar");
+  const beside = useBeside(scrolled, rest);
   return (
     <View style={styles.bar}>
       {rest === null ? null : (
@@ -83,7 +86,7 @@ export function SearchBar({
           />
         </>
       )}
-      <View style={styles.field}>
+      <View style={[styles.field, beside ? styles.beside : null]}>
         <Icon color="ink3" name="magnifyingglass" size={16} />
         <TextInput
           accessibilityLabel={t("searchLabel")}
@@ -120,6 +123,18 @@ export function SearchBar({
   );
 }
 
+/** Whether the search has come up beside the plus at the top of the page. */
+function useBeside(scrolled: Animated.Value, rest: number | null): boolean {
+  const [beside, setBeside] = useState(false);
+  useEffect(() => {
+    if (rest === null) return;
+    const from = besideFrom(rest);
+    const id = scrolled.addListener(({ value }) => setBeside(value > from));
+    return () => scrolled.removeListener(id);
+  }, [scrolled, rest]);
+  return beside;
+}
+
 const useStyles = makeStyles(({ colors }) => ({
   bar: { gap: space.sm, paddingHorizontal: spacing.gutter, paddingVertical: space.sm },
   under: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0 },
@@ -135,6 +150,7 @@ const useStyles = makeStyles(({ colors }) => ({
     borderColor: colors.hairline,
     backgroundColor: colors.surface,
   },
+  beside: { marginRight: ADD_ROOM },
   input: {
     flex: 1,
     minHeight: MIN_TOUCH,
