@@ -6,6 +6,7 @@ import { Pressable, View } from "react-native";
 import { useTranslations } from "use-intl";
 import { wineInsightKey } from "../../api/keys";
 import { scopeOf } from "../../scan/scope";
+import { LoadingAs } from "../../ui/skeleton";
 import { Notice } from "../../ui/states";
 import { Text } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
@@ -141,8 +142,11 @@ function AskConsent({ ask, context }: { ask: Ask; context: CellarContext }) {
         tone="info"
       />
     );
+  // a part of the wine's page here, not a page of its own
   return (
-    <ConsentPanel control={{ ...control, allow }} mode="settings" onDecline={ask.dismiss} t={t} />
+    <LoadingAs shape="lines">
+      <ConsentPanel control={{ ...control, allow }} mode="settings" onDecline={ask.dismiss} t={t} />
+    </LoadingAs>
   );
 }
 

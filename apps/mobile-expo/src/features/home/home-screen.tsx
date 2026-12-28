@@ -129,7 +129,7 @@ function Home({ scope }: { scope: HomeScope }) {
       <Screen scroller={{ ref: page, scrollEventThrottle: 16 }}>
         {header}
         {loading ? (
-          <Loading label={t("mobile.home.loading")} shape="home" />
+          <Loading label={t("mobile.home.loading")} />
         ) : (
           <LoadFailed
             error={failure}

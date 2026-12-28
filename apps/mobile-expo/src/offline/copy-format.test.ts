@@ -1,15 +1,25 @@
-import { AI_CONSENT_VERSIONS, aiConsentViews, type VintageInsightView } from "@cellr/domain";
+import {
+  AI_CONSENT_VERSIONS,
+  aiConsentViews,
+  valueBasisOf,
+  valueSizeUnsure,
+  type ImageRef,
+  type ValuationSource,
+  type VintageInsightView,
+} from "@cellr/domain";
 import { wineConsentOf } from "../api/consent";
 import { describe, expect, it } from "vitest";
 import { cellarOf, meOf, pageOf, placed, racksOf } from "../test/fake-copy";
 import {
   buildCopy,
+  bulkOf,
   COPY_FORMAT,
   COPY_MAX_AGE_MS,
   COPY_MAX_BYTES,
   COPY_MAX_WINES,
   copyEntries,
   copyFrom,
+  linksOf,
   parseCopy,
   serializeCopy,
   changedWines,
@@ -123,6 +133,62 @@ describe("what is in the copy", () => {
     expect(again!.insight).toBe(copy.wines[0]!.insight);
   });
 
+  it("keeps what a price says about itself, and from how many sites it is, without their names", async () => {
+    const marked = (...sources: ValuationSource[]) => {
+      const valuation = { lowCents: 1000, highCents: 2000, currency: "EUR", sources };
+      const data = { ready: true, insight: null, myValueCents: null, valuation };
+      const insight = { at: NOW, data: data as unknown as VintageInsightView };
+      const wines = new Map([["v1", { page: { at: NOW, data: pageOf("v1") }, insight }]]);
+      return { from: insight.data, copy: copyOf(["v1"], { wines }) };
+    };
+    const at = (host: string, more: Partial<ValuationSource> = {}): ValuationSource => ({
+      name: "A shop",
+      url: `https://${host}/wine?id=7`,
+      ...more,
+    });
+    for (const sources of [
+      [at("one.example", { sizeUnknown: true }), at("two.example", { sizeUnknown: true })],
+      [at("one.example", { auction: true })],
+      [at("one.example"), at("www.one.example")],
+      [at("one.example"), at("two.example", { sizeUnknown: true, converted: true })],
+    ]) {
+      const { from, copy } = marked(...sources);
+      const text = await textOf(copy);
+      expect(text).not.toMatch(/A shop|example|id=7/);
+      const saved = parseCopy(text, A, NOW)!.wines[0]!.insight!.data;
+      expect(valueSizeUnsure(saved)).toBe(valueSizeUnsure(from));
+      expect(valueBasisOf(saved)).toBe(valueBasisOf(from));
+      expect(saved.valuation!.sources).toHaveLength(sources.length);
+      expect(linksOf(saved.valuation!.sources)).toEqual([]); // nothing to open
+      expect(linksOf(sources)).toEqual(sources);
+    }
+  });
+
+  it("does not say who added a photo: in the list, the places and the pages", async () => {
+    const image: ImageRef = {
+      id: "photo-1",
+      blurColor: null,
+      width: 1,
+      height: 1,
+      addedBy: "user-ben",
+    };
+    const all = parts(["v1", "v2"]);
+    all.cellar.data.items[0]!.image = image;
+    all.racks.data.units[0]!.bottles[0]!.image = image;
+    all.racks.data.unplaced = [{ ...placed("v2", "v2-9", null), image }];
+    const page = { ...pageOf("v1"), image, backImage: image };
+    const wines = new Map([["v1", { page: { at: NOW, data: page } }]]);
+    const made = () => buildCopy({ ...all, wines }, NOW)!;
+    const copy = made();
+    const text = await textOf(copy);
+    expect(text).not.toContain("user-ben");
+    expect(text.match(/photo-1/g)).toHaveLength(5);
+    expect(image.addedBy).toBe("user-ben"); // the app itself still knows
+    // the same answers are the same objects again, so there is nothing new to write
+    expect(made().cellar.data).toBe(copy.cellar.data);
+    expect(made().racks.data).toBe(copy.racks.data);
+  });
+
   it("keeps the page only of wines still in the list", () => {
     const gone = { ...parts(["v1", "v2"]), cellar: { at: NOW, data: cellarOf("v2") } };
     expect(buildCopy(gone, NOW)!.wines.map((w) => w.page.data.vintageId)).toEqual(["v2"]);
@@ -153,6 +219,47 @@ describe("what is in the copy", () => {
     after.items.splice(2, 1);
     expect([...(await changedWines(before, after))]).toEqual(["v2", "v3"]);
     expect((await changedWines(before, structuredClone(before))).size).toBe(0);
+  });
+
+  it("does not take a new month, a value or a moved bottle for a change by the household", async () => {
+    const before = cellarOf("v1", "v2");
+    const january = structuredClone(before);
+    for (const item of january.items) {
+      item.drink = { ...item.drink, phase: "peak", position: 0.4, urgency: 2, yearsLeft: 4 };
+      item.worth = { cents: 4000, counted: 1 } as NonNullable<typeof item.worth>;
+      item.places = ["Fridge"];
+      item.favorite = true;
+      item.image = null;
+    }
+    expect([...(await changedWines(before, january))]).toEqual([]);
+  });
+
+  it.each<[string, (item: ReturnType<typeof cellarOf>["items"][number]) => void]>([
+    ["a note", (i) => void (i.notes = ["Ben: plums"])],
+    ["a score", (i) => void (i.rating = { average: 4, count: 1 })],
+    ["the photo", (i) => void (i.image = { id: "p", blurColor: null, width: 1, height: 1 })],
+    ["an occasion", (i) => void (i.reserved = { count: 1, title: "Birthday", on: null })],
+    ["the name", (i) => void (i.wineName = "Another")],
+    ["their own window", (i) => void (i.drink = { ...i.drink, source: "own" })],
+  ])("takes %s for one, given as well as taken back", async (_, change) => {
+    const without = cellarOf("v1", "v2");
+    const withIt = structuredClone(without);
+    change(withIt.items[0]!);
+    expect([...(await changedWines(without, withIt))]).toEqual(["v1"]);
+    expect([...(await changedWines(withIt, without))]).toEqual(["v1"]);
+  });
+
+  it("knows roughly how much a cellar holds", () => {
+    const of = (change: (p: CopyParts) => void) => {
+      const all = parts(["v1", "v2"]);
+      change(all);
+      return bulkOf(all);
+    };
+    const now = of(() => undefined);
+    expect(of((p) => void (p.cellar.data.items[0]!.favorite = true))).toBe(now);
+    expect(of((p) => void p.cellar.data.items.pop())).not.toBe(now);
+    expect(of((p) => void (p.cellar.data.items[0]!.notes = ["Plums"]))).not.toBe(now);
+    expect(of((p) => void p.racks.data.units[0]!.bottles.pop())).not.toBe(now);
   });
 });
 

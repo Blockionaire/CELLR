@@ -1,6 +1,6 @@
 import { countryName, NO_FILTERS, sortFor, type CellarItem, type DrinkPhase } from "@cellr/domain";
 import { useQuery } from "@tanstack/react-query";
-import { useRouter } from "expo-router";
+import { useIsFocused, useRouter } from "expo-router";
 import {
   memo,
   startTransition,
@@ -59,6 +59,7 @@ import { Chip } from "../../ui/chip";
 import { EmptyState } from "../../ui/empty-state";
 import { useAnnounce, useAnnounceSettled } from "../../ui/announce";
 import { useReducedMotion } from "../../ui/motion";
+import { useScreenReader } from "../../ui/screen-reader";
 import { LoadFailed, Notice, StaleNote, useOffline } from "../../ui/states";
 import { heartOf, heartTaps, type HeartWish } from "./favorite";
 import { Arrive, Glide, Ground } from "./glide";
@@ -77,6 +78,7 @@ import {
 import { InsightsStrip } from "./insights-strip";
 import { SearchBar } from "./search-bar";
 import { SwipeFavorite } from "./swipe-favorite";
+import { hintFor, WORDS_AFTER } from "./swipe-hint";
 import { useWrite } from "./hooks";
 import { feel } from "../places/feel";
 import { useText } from "../places/hooks";
@@ -284,6 +286,29 @@ function CellarList({ context }: { context: CellarContext }) {
 
   // The same while only the search field changes: typing draws no card again.
   const status = favorite.state.status;
+
+  // How anyone knows that a row can be swiped, once for each person (swipe-hint.ts).
+  const { swipeHint } = runtime;
+  const inView = useIsFocused();
+  const screenReader = useScreenReader();
+  const [hinted, setHinted] = useState(false);
+  const [hintWords, setHintWords] = useState(false);
+  const how = hintFor({
+    list: chosenView === "list" && inView && !hinted,
+    stars: !offline && items.length > 0,
+    reduced,
+    screenReader,
+  });
+  const takeHint = useCallback(() => {
+    setHinted(true);
+    return swipeHint.take();
+  }, [swipeHint]);
+  useEffect(() => {
+    if (how !== "words") return;
+    const late = setTimeout(() => void takeHint().then(setHintWords), WORDS_AFTER);
+    return () => clearTimeout(late);
+  }, [how, takeHint]);
+  const hintOn = how === "row" ? items[0]!.vintageId : null;
   const base = runtime.config.apiBaseUrl;
   const cardOf = useCallback(
     (item: CellarItem): ReactElement => {
@@ -306,7 +331,15 @@ function CellarList({ context }: { context: CellarContext }) {
       return (
         <SwipeFavorite
           favorite={heart.on}
-          onSwipe={swipes ? (on) => onToggleFavorite(item.wineId, on) : null}
+          hint={item.vintageId === hintOn ? takeHint : null}
+          onSwipe={
+            swipes
+              ? (on) => {
+                  void takeHint(); // found without it
+                  onToggleFavorite(item.wineId, on);
+                }
+              : null
+          }
           reduced={reduced}
         >
           <WineRow {...shared} />
@@ -319,6 +352,7 @@ function CellarList({ context }: { context: CellarContext }) {
       byWorth,
       cardWidth,
       currency,
+      hintOn,
       locale,
       offline,
       onToggleFavorite,
@@ -327,6 +361,7 @@ function CellarList({ context }: { context: CellarContext }) {
       reduced,
       status,
       tAny,
+      takeHint,
       view,
       wish,
     ],
@@ -616,6 +651,16 @@ function CellarList({ context }: { context: CellarContext }) {
         <Text style={styles.gutter} tone="ink2" variant="small">
           {t("notesCut")}
         </Text>
+      ) : null}
+
+      {hintWords && view === "list" ? (
+        <View style={styles.gutter}>
+          <Notice
+            action={{ label: tCommon("close"), onPress: () => setHintWords(false) }}
+            message={tCellar("swipeHint")}
+            tone="info"
+          />
+        </View>
       ) : null}
 
       {/* Without a known value the whole cellar's count is in the strip above already. */}

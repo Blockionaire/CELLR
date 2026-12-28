@@ -9,6 +9,7 @@ import type { SessionManager } from "../auth/session";
 import type { Connection } from "./connection";
 import {
   buildCopy,
+  bulkOf,
   changedWines,
   copyEntries,
   copyFrom,
@@ -90,6 +91,8 @@ interface Visit {
   list: Saved<CellarView> | null;
   /** By wine: a page fetched before this moment is not kept (rule 4). */
   notBefore: Map<string, number>;
+  /** How much the cellar held when it was too large for a copy (`bulkOf`): not tried again until that changes. */
+  tooLarge: string | null;
 }
 
 const newest = <T>(a: Saved<T> | undefined, b: Saved<T> | undefined) =>
@@ -277,6 +280,7 @@ export function createSavedCopies(deps: {
     mine.filled.delete(hashKey(meKey(mine.userId)));
     if (mine.household !== household) {
       mine.household = household;
+      mine.tooLarge = null;
       void inOrder(async () => {
         const owner = mine.copy ?? (await vault.owner());
         if (owner?.userId === mine.userId && owner.householdId === household) return;
@@ -300,7 +304,7 @@ export function createSavedCopies(deps: {
    */
   const compare = async (mine: Visit, next: Saved<CellarView>) => {
     const last = mine.list ?? mine.copy?.cellar;
-    if (last && next.at <= last.at) return;
+    if (last && next.at < last.at) return;
     mine.list = next;
     if (!last || last.data === next.data) return;
     const own = mine.changedAt > last.at ? mine.changedAt : Infinity;
@@ -368,15 +372,25 @@ export function createSavedCopies(deps: {
       const stillOurs = () => alive(mine) && mine.household === household;
       if (!stillOurs()) return;
       await load(mine);
-      const list = savedOf<CellarView>(cellarKey(mine.userId, household));
-      if (list) await compare(mine, list);
-      if (!stillOurs()) return;
+      // A newer list can come in while two are compared. The one that is saved must have been compared: saved with pages
+      // of before it, no later list would show any more that something in them was taken back.
+      const listNow = () => savedOf<CellarView>(cellarKey(mine.userId, household));
+      let compared: CellarView | undefined;
+      for (let list = listNow(); list && list.data !== compared; list = listNow()) {
+        compared = list.data;
+        await compare(mine, list);
+        if (!stillOurs()) return;
+      }
       const next = collect(mine, household);
       if (!next || !saysMore(mine.copy, next)) return;
+      const bulk = bulkOf(next);
+      if (mine.tooLarge === bulk) return;
       const bytes = await serializeCopy(next);
       if (!stillOurs()) return;
       await vault.write({ userId: mine.userId, householdId: household }, bytes, stillOurs);
-      if (stillOurs()) mine.copy = bytes && next;
+      if (!stillOurs()) return;
+      mine.copy = bytes && next;
+      mine.tooLarge = bytes ? null : bulk;
     }).catch(() => undefined); // the disk or the Keychain said no: the copy stays as it was, the next answer tries again
   };
   const saveSoon = (mine: Visit) => {
@@ -409,6 +423,7 @@ export function createSavedCopies(deps: {
         changedAt: 0,
         list: null,
         notBefore: new Map(),
+        tooLarge: null,
       };
       visit = mine;
       if (connection.get().phoneOffline) void open(mine);
@@ -472,7 +487,10 @@ export function createSavedCopies(deps: {
     const copy = await inOrder(() => load(mine)).catch(() => null);
     if (!copy || !alive(mine) || mine.distrusted) return;
     if (mine.household !== undefined && mine.household !== copy.householdId) return;
-    if (copyEntries(copy).some(({ key }) => hashKey(key) === hash)) show(mine, copy);
+    if (!copyEntries(copy).some(({ key }) => hashKey(key) === hash)) return;
+    show(mine, copy);
+    // Perhaps only that page fails: once, at once, and after that at the usual pace. No answer leads back here.
+    if (!connection.get().phoneOffline) ask(mine);
   };
 
   let wasOffline = connection.get().phoneOffline;

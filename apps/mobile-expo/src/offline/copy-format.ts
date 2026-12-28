@@ -1,9 +1,14 @@
 import {
   averagePrice,
+  samePageKey,
+  sourceMarks,
   splitByCurrency,
+  type CellarItem,
   type CellarView,
+  type ImageRef,
   type Me,
   type RackView,
+  type ValuationSource,
   type VintageDetail,
   type VintageInsightView,
 } from "@cellr/domain";
@@ -20,7 +25,7 @@ import { cellarKey, meKey, racksKey, wineExtrasKey, wineInsightKey, wineKey } fr
  * the wine changed (`changedWines`), and after `COPY_PAGE_UNCONFIRMED_MS` on a phone that has been online since.
  *
  * Not in it, on purpose: tokens, the e-mail address, the photo, the choices about the AI (a copy must never count as
- * consent), other households, who wrote something by their user id, the web pages a profile or a price was read from, and
+ * consent), other households, who wrote something or added a photo by their user id, the web pages a profile or a price was read from, and
  * a wine's sources and community ratings (those can be withdrawn at any moment, and are never shown from memory: the
  * domain's SOURCES_FRESHNESS).
  */
@@ -85,25 +90,74 @@ export function meForCopy(me: Me, householdId: string): Me | null {
   };
 }
 
-/** A page as the copy keeps it: without what no screen shows offline (`TastingView.userId` only serves a report). */
+/** Without who added the photo: like `TastingView.userId` that only serves a report, which needs a connection. */
+const slimImage = (image: ImageRef | null): ImageRef | null =>
+  image?.addedBy ? { ...image, addedBy: null } : image;
+const slimImages = <T extends { image: ImageRef | null }>(entries: T[]): T[] =>
+  entries.some((e) => e.image?.addedBy)
+    ? entries.map((e) => (e.image?.addedBy ? { ...e, image: slimImage(e.image) } : e))
+    : entries;
+
+const slimCellar = (view: CellarView): CellarView => {
+  const items = slimImages(view.items);
+  return items === view.items ? view : { ...view, items };
+};
+
+function slimRacks(view: RackView): RackView {
+  let same = true;
+  const of = (bottles: RackView["unplaced"]) => {
+    const slimmer = slimImages(bottles);
+    if (slimmer !== bottles) same = false;
+    return slimmer;
+  };
+  const units = view.units.map((unit) => ({ ...unit, bottles: of(unit.bottles) }));
+  const unplaced = of(view.unplaced);
+  return same ? view : { ...view, units, unplaced };
+}
+
 const slimPage = (page: VintageDetail): VintageDetail =>
-  page.tastings.some((t) => t.userId !== "")
-    ? { ...page, tastings: page.tastings.map((t) => ({ ...t, userId: "" })) }
+  page.tastings.some((t) => t.userId !== "") || page.image?.addedBy || page.backImage?.addedBy
+    ? {
+        ...page,
+        image: slimImage(page.image),
+        backImage: slimImage(page.backImage),
+        tastings: page.tastings.map((t) => ({ ...t, userId: "" })),
+      }
     : page;
+
+/** Stands for a web page that is left out ("" for one without an address). Its number tells the sites apart: from how many a price is, is said. */
+const LEFT_OUT = /^(https:\/\/site-\d+\.invalid\/)?$/;
+/** The pages that can be opened: not those a saved copy left out. */
+export const linksOf = <T extends { url: string }>(sources: readonly T[]): T[] =>
+  sources.filter((source) => !LEFT_OUT.test(source.url));
+
+/** What a price says about itself (no bottle size, an auction) stays; the name and the address of its page do not. */
+function slimSources(sources: ValuationSource[]): ValuationSource[] {
+  const sites: string[] = [];
+  return sources.map((source) => {
+    const site = samePageKey(source.url)?.split("/")[0] ?? "";
+    if (!sites.includes(site)) sites.push(site);
+    const url = site && `https://site-${sites.indexOf(site) + 1}.invalid/`;
+    return { name: "", url, ...sourceMarks(source) };
+  });
+}
 
 /** The stored profile and value, without the links to the pages they were read from: opening one needs a connection. */
 function slimInsight(view: VintageInsightView): VintageInsightView {
   const { insight, valuation } = view;
-  if (!insight?.output.sources.length && !valuation?.sources.length) return view;
+  if (!insight?.output.sources.length && !linksOf(valuation?.sources ?? []).length) return view;
   return {
     ...view,
     insight: insight && { ...insight, output: { ...insight.output, sources: [] } },
-    valuation: valuation && { ...valuation, sources: [] },
+    valuation: valuation && { ...valuation, sources: slimSources(valuation.sources) },
   };
 }
 
-const slim = <T>(saved: Saved<T>, of: (data: T) => T): Saved<T> => {
-  const data = of(saved.data);
+/** By answer: made once, so that the same answer is the same object again and is not written again. */
+const slimmed = new WeakMap<object, object>();
+const slim = <T extends object>(saved: Saved<T>, of: (data: T) => T): Saved<T> => {
+  const data = (slimmed.get(saved.data) as T | undefined) ?? of(saved.data);
+  slimmed.set(saved.data, data);
   return data === saved.data ? saved : { at: saved.at, data };
 };
 
@@ -207,7 +261,24 @@ function stretches(pause: Pause) {
   };
 }
 
-/** The wines that a newer list says something else about than an older one did, or does not have any more. */
+/**
+ * What the household itself says about a wine in the list: what it wrote, scored, photographed, keeps for an occasion, and
+ * how it named the wine or set its window. Not what changes by itself, or a new month would empty the copy: an estimated
+ * window's phase and position, what is worked out (`worth`, which is also absent when it could not be read), and where
+ * the bottles are (`withPlaces`). A field left out here lives at most `COPY_PAGE_UNCONFIRMED_MS`.
+ */
+const householdSays = (item: CellarItem): string =>
+  JSON.stringify([
+    [item.producer, item.wineName, item.type, item.year],
+    [item.region, item.appellation ?? null, item.countryCode],
+    item.image?.id ?? null,
+    item.rating,
+    item.reserved ?? null,
+    item.notes ?? [],
+    item.drink.source === "own" ? [item.drink.from, item.drink.until] : null,
+  ]);
+
+/** The wines about which the household says something else in a newer list than in an older one, or that are gone. */
 export async function changedWines(
   before: CellarView,
   after: CellarView,
@@ -219,7 +290,8 @@ export async function changedWines(
   for (const item of before.items) {
     const next = now.get(item.vintageId);
     // an answer that did not change keeps its objects (query-core)
-    if (next !== item && JSON.stringify(next) !== JSON.stringify(item)) changed.add(item.vintageId);
+    if (next !== item && (!next || householdSays(next) !== householdSays(item)))
+      changed.add(item.vintageId);
     await breathe();
   }
   return changed;
@@ -256,10 +328,21 @@ export function buildCopy(parts: CopyParts, now: number): SavedCopy | null {
     userId: me.userId,
     householdId: parts.householdId,
     me: { at: parts.me.at, data: me },
-    cellar: parts.cellar,
-    racks: parts.racks,
+    cellar: slim(parts.cellar, slimCellar),
+    racks: slim(parts.racks, slimRacks),
     wines,
   };
+}
+
+/** About how much the list and the places hold, at no cost: whether one that was too large is worth another try. */
+export function bulkOf({ cellar, racks }: Pick<SavedCopy, "cellar" | "racks">): string {
+  const { items } = cellar.data;
+  const written = items.reduce(
+    (sum, i) => sum + (i.notes ?? []).reduce((n, t) => n + t.length, 0),
+    0,
+  );
+  const placed = racks.data.units.reduce((sum, unit) => sum + unit.bottles.length, 0);
+  return [items.length, written, placed, racks.data.unplaced.length].join();
 }
 
 /** Arrays longer than this are written in pieces of so many entries. */

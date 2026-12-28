@@ -287,7 +287,7 @@ describe("what a copy cannot say", () => {
   it("is said: that the cellar is too large for one, and nothing about links it leaves out", () => {
     expect(read("ui", "states.tsx")).toContain('useCopyTooLarge() ? tShell("copyTooLarge") : null');
     expect(read("features", "cellar", "worth-section.tsx")).toMatch(
-      /\) : readOnly \? null : \([^)]*<Text tone="ink2" variant="caption">\s*\{t\("valueNoSources"\)\}/,
+      /\{links\.length > 0 \? \([\s\S]*\) : looked\.sources\.length > 0 \? null : \([^)]*<Text tone="ink2" variant="caption">\s*\{t\("valueNoSources"\)\}/,
     );
   });
 });

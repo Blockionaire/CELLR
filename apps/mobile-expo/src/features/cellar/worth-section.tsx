@@ -14,6 +14,7 @@ import {
 import { useState, type ComponentRef, type Ref } from "react";
 import { View, type Text as NativeText } from "react-native";
 import { useLocale, useTranslations } from "use-intl";
+import { linksOf } from "../../offline/copy-format";
 import { Button } from "../../ui/button";
 import { Field } from "../../ui/field";
 import { Section } from "../../ui/section";
@@ -22,7 +23,6 @@ import { Notice } from "../../ui/states";
 import { Eyebrow, Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { radii, space } from "../../ui/tokens";
-import { useReadOnly } from "../../ui/use-connection";
 import { AskOutcome, SourceLinks, useInsightAsk } from "./ai-ask";
 import { useWrite, type CellarContext } from "./hooks";
 import { useErrorText } from "./parts";
@@ -114,7 +114,6 @@ export function WorthSection({
 /** The value, what it rests on, its pages, when it was looked up and how it went. Looks nothing up. */
 function WorthFacts({ view }: { view: VintageInsightView }) {
   const styles = useStyles();
-  const readOnly = useReadOnly();
   const t = useTranslations("insights");
   const locale = useLocale();
   // The value, its range and its history in the currency they were made in, never relabelled (money.ts).
@@ -126,6 +125,7 @@ function WorthFacts({ view }: { view: VintageInsightView }) {
   const words = valueWordsOf(view);
   const estimated = view.myValueCents === null;
   const looked = estimated ? view.valuation : null;
+  const links = linksOf(looked?.sources ?? []);
   const basis = looked ? looked.basis : estimated ? view.insight?.output.value?.basis : null;
   return (
     <>
@@ -146,15 +146,15 @@ function WorthFacts({ view }: { view: VintageInsightView }) {
       {basis ? <Text variant="small">{basis}</Text> : null}
       {looked ? (
         <View style={styles.group}>
-          {looked.sources.length > 0 ? (
+          {links.length > 0 ? (
             <>
               <Eyebrow accessibilityRole="header">{t("valueSources")}</Eyebrow>
               <Text tone="ink2" variant="caption">
                 {t("valueSourcesNote")}
               </Text>
-              <SourceLinks sources={looked.sources} />
+              <SourceLinks sources={links} />
             </>
-          ) : readOnly ? null : ( // a saved copy leaves the links out: that says nothing about whether there are any
+          ) : looked.sources.length > 0 ? null : ( // there are pages, but a saved copy leaves the links out
             <Text tone="ink2" variant="caption">
               {t("valueNoSources")}
             </Text>

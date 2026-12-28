@@ -3,6 +3,7 @@ import type { UnsureWithdrawals } from "./api/consent";
 import { createQueryCacheCleaner } from "./api/query-cache";
 import type { Cleaner } from "./auth/session";
 import type { InsightAsks } from "./features/cellar/insight-asks";
+import type { SwipeHint } from "./features/cellar/swipe-hint";
 import type { Recommendings } from "./features/friends/recommend-store";
 import type { Entrances } from "./features/home/tonight-motion";
 import type { ImportMarks } from "./features/import/marks";
@@ -33,6 +34,8 @@ import type { ScanStore } from "./scan/store";
  * 10. the last bottle taken out of each place in 3D, in memory (features/places/rack3d/last-taken.ts);
  * 11. the copy of the cellar for a phone without internet: its Keychain item first, then its file
  *     (offline/saved-copy.ts).
+ * 12. that the swipe in the cellar's list was shown: an empty file (features/cellar/swipe-hint.ts), so that the next
+ *     person is shown it too.
  *
  * Every cleaner must also be safe to run at launch, with nobody signed in yet: when a wipe may not have finished (a
  * cleaner failed, the app was killed halfway, a fresh install, an upgrade), the next launch runs them all again before
@@ -60,6 +63,7 @@ export interface WipeParts {
   entrances: Pick<Entrances, "clear">;
   lastTaken: Pick<typeof lastTaken, "clear">;
   savedCopy: Pick<SavedCopies, "forget">;
+  swipeHint: Pick<SwipeHint, "clear">;
 }
 
 export function wipeCleaners(parts: WipeParts): Cleaner[] {
@@ -76,5 +80,6 @@ export function wipeCleaners(parts: WipeParts): Cleaner[] {
     () => parts.entrances.clear(),
     () => parts.lastTaken.clear(),
     () => parts.savedCopy.forget(),
+    () => parts.swipeHint.clear(),
   ];
 }

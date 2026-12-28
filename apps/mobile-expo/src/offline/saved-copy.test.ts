@@ -29,6 +29,28 @@ import {
 } from "./saved-copy";
 import { createCopyVault, savedCopyKey } from "./vault";
 
+/** What happens between two lists having been compared and the save going on: a real phone pauses there. */
+const during = vi.hoisted(() => ({
+  compare: undefined as (() => Promise<void>) | undefined,
+  serialized: 0,
+}));
+vi.mock("./copy-format", async (original) => {
+  const real = await original<typeof import("./copy-format")>();
+  return {
+    ...real,
+    changedWines: async (...of: Parameters<typeof real.changedWines>) => {
+      const changed = await real.changedWines(...of);
+      await during.compare?.();
+      return changed;
+    },
+    serializeCopy: (...of: Parameters<typeof real.serializeCopy>) => {
+      during.serialized += 1;
+      return tooLarge.now ? Promise.resolve(null) : real.serializeCopy(...of);
+    },
+  };
+});
+const tooLarge = vi.hoisted(() => ({ now: false }));
+
 const A = "user-a";
 const H = "house-a";
 const KEY = savedCopyKey("staging");
@@ -147,7 +169,11 @@ async function visited(on: Phone) {
 }
 
 beforeEach(() => void vi.useFakeTimers({ now: 1_800_000_000_000 }));
-afterEach(() => void vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  during.compare = undefined;
+  tooLarge.now = false;
+});
 
 describe("a cold start without internet", () => {
   it("shows the list, the places and the wines opened, as of when they were fetched, and nothing may change", async () => {
@@ -375,6 +401,39 @@ describe("the app is open and the connection goes", () => {
     expect(app.connection.get().copy).toBe("none");
   });
 
+  it("with a good connection and one page that fails, asks who this is at once, and once", async () => {
+    const on = phone();
+    await visited(on);
+    const app = launch(on);
+    app.signIn();
+    await pass();
+    on.server.answers["/cellar/v1"] = NOT_REACHED;
+    on.server.asked.length = 0;
+    const close = app.openWine("v1");
+    await settled();
+    // the page, then who this is, then the page once more; no loop
+    expect(on.server.asked).toEqual(["/cellar/v1", "/me", "/cellar/v1"]);
+    expect(app.connection.get()).toMatchObject({ copy: "shown" }); // that page is a copy
+    await pass(ASK_AGAIN_MS / 2);
+    expect(on.server.asked).toHaveLength(3);
+    close();
+    await settled();
+    expect(app.connection.readOnly()).toBe(false); // the rest of the app does not wait for the half minute
+  });
+
+  it("without any answer that asks once more, not over and over", async () => {
+    const on = phone();
+    await visited(on);
+    const app = launch(on);
+    app.signIn();
+    await pass();
+    noServer(on);
+    on.server.asked.length = 0;
+    app.openWine("v1");
+    await pass(ASK_AGAIN_MS / 2);
+    expect(on.server.asked).toEqual(["/cellar/v1", "/me"]);
+  });
+
   it("asks who this is as soon as another page answers again: pulling the cellar down ends reading only", async () => {
     const on = phone();
     await visited(on);
@@ -526,6 +585,56 @@ describe("words that were taken back", () => {
     expect((await on.saved())?.wines).toEqual([]);
   });
 
+  it("go also when the list without them comes in while the copy is being saved", async () => {
+    const on = phone();
+    on.server.answers["/cellar"] = listed("Ben: plums");
+    const app = await visited(on);
+    const fetched = async (...notes: string[]) => {
+      await pass(10);
+      const list = listed(...notes);
+      list.items[1]!.notes = [String(Date.now())]; // the other wine changes every time
+      on.server.answers["/cellar"] = list;
+      await app.client.refetchQueries({ queryKey: cellarKey(A, H) });
+    };
+    /** Every comparison waits here, so that the next list comes in during it. */
+    const held: (() => void)[] = [];
+    during.compare = () => new Promise((resolve) => void held.push(resolve));
+    const goOn = async () => {
+      expect(held).toHaveLength(1);
+      held.shift()!();
+      await pass();
+    };
+    await fetched("Ben: plums");
+    await pass(SAVE_AFTER_MS); // the save waits for the comparison of that list, and then for that of the next
+    await fetched("Ben: plums");
+    await goOn();
+    await fetched("Ben: plums");
+    await goOn();
+    const written = on.disk.writes;
+    await fetched(); // the save itself is comparing the last list now, and here the note is gone
+    during.compare = undefined;
+    await goOn();
+    expect(on.disk.writes).toBe(written + 1);
+    // the app is closed here: nothing is saved after this
+    const saved = await on.saved();
+    expect(saved?.cellar.data.items[0]!.notes).toEqual([]);
+    expect(saved?.wines).toEqual([]);
+  });
+
+  it("a new month keeps every page", async () => {
+    const on = phone();
+    const app = await visited(on);
+    const january = cellarOf("v1", "v2");
+    for (const item of january.items) item.drink = { ...item.drink, position: 0.3, yearsLeft: 4 };
+    on.server.answers["/cellar"] = january;
+    await pass(SAME_FOR_MS);
+    await app.client.refetchQueries({ queryKey: cellarKey(A, H) });
+    await pass(SAVE_AFTER_MS + 10);
+    const saved = await on.saved();
+    expect(saved?.cellar.data.items[0]!.drink.position).toBe(0.3);
+    expect(saved?.wines).toHaveLength(1);
+  });
+
   it("a change made on this phone keeps the page that was read after it", async () => {
     const on = phone();
     const app = await visited(on);
@@ -558,6 +667,45 @@ describe("a cellar too large for a copy", () => {
     await pass();
     expect(app.connection.get()).toMatchObject({ tooLarge: false, phoneOffline: false });
     expect(on.cleared.pictures).toBe(1); // only at the very first sign-in
+  });
+});
+
+describe("a cellar that is too large", () => {
+  it("is not written out again at every answer, only when it holds more or less, or after a restart", async () => {
+    const on = phone();
+    tooLarge.now = true;
+    const start = (app: ReturnType<typeof launch>) => {
+      app.signIn();
+      app.openCellar();
+      app.openPlaces();
+      return pass(SAVE_AFTER_MS + 10);
+    };
+    const app = launch(on);
+    during.serialized = 0;
+    await start(app);
+    expect(during.serialized).toBe(1);
+    const again = async (list: unknown) => {
+      on.server.answers["/cellar"] = list;
+      await pass(SAME_FOR_MS);
+      await app.client.refetchQueries({ queryKey: cellarKey(A, H) });
+      await pass(SAVE_AFTER_MS + 10);
+    };
+    await again(cellarOf("v1", "v2"));
+    const moved = cellarOf("v1", "v2");
+    moved.items[0]!.places = ["Fridge"];
+    await again(moved);
+    expect(during.serialized).toBe(1);
+    expect(await on.vault().owner()).toMatchObject({ tooLarge: true });
+    // still too large with a wine more, and it fits with one less
+    await again(cellarOf("v1", "v2", "v3"));
+    expect(during.serialized).toBe(2);
+    tooLarge.now = false;
+    await again(cellarOf("v1"));
+    expect(during.serialized).toBe(3);
+    expect((await on.saved())?.cellar.data.items).toHaveLength(1);
+    tooLarge.now = true;
+    await start(launch(on));
+    expect(during.serialized).toBe(4);
   });
 });
 

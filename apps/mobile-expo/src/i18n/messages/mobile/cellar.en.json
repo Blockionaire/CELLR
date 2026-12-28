@@ -9,6 +9,7 @@
   "historyFailed": "Your history couldn't be loaded.",
   "historyEmptyAction": "Go to your cellar",
   "stale": "This couldn't be refreshed, so it may be out of date.",
+  "swipeHint": "Swipe a wine to the right to make it a favourite, or tap its heart.",
   "clearSearch": "Clear the search",
   "filters": "Filter and sort",
   "favoriteMark": "Favourite",

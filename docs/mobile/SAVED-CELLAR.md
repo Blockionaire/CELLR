@@ -23,17 +23,23 @@ sees those anyway, so they are kept, and the privacy page says so.
 
 **Never stored:** tokens, the e-mail address, the profile photo, the choices about the AI, Home, history, the
 wishlist, my ratings, the taste profile, Insights, and anything of friends or other households. Left out of what is
-stored, because no screen needs it without a connection: the user id of who wrote a tasting, the web pages a profile or a
-price was read from, and what other sites and people outside the household say about a wine (its sources and community
-ratings, which can be withdrawn at any moment). Where links are missing the page does not say that there are none.
+stored, because no screen needs it without a connection: the user id of who wrote a tasting or added a photo, the name and
+address of the web pages a profile or a price was read from, and what other sites and people outside the household say about a wine (its sources and community
+ratings, which can be withdrawn at any moment). Where links are missing the page does not say that there are none. Of a price's pages
+stays what the price says about itself (no bottle size given, an auction, converted, without tax) and from how many
+different sites it is, as a number: without those an unsure price would look sure.
 
 ### What someone takes back
 
 A note or a tasting that was changed or deleted must not live on in a copy. When the app has a connection:
 
-- as soon as a newer list says something else about a wine than the one before, the saved page of that wine goes. It is
-  kept again when it is opened again. After a change made on this phone, a page read after that change stays;
+- as soon as the household says something else about a wine in a newer list than in the one before, the saved page of that
+  wine goes: its notes, score, photo, occasion, name or own drinking window. It is kept again when it is opened again. After
+  a change made on this phone, a page read after that change stays. What changes by itself does not count, or a new month
+  would empty the copy: an estimated window's phase, a worked-out value, where the bottles are;
 - a page, profile or purchase that was not fetched again for 7 days goes. That covers what the list does not show.
+
+The list that is saved has always been compared first, also when it came in while the copy was being made.
 
 A phone that never gets a connection cannot know: there the 30 days are the limit.
 
@@ -41,7 +47,8 @@ A phone that never gets a connection cannot know: there the 30 days are the limi
 
 At most 8 MB; the pages opened longest ago go first. When the list and the places alone are more than that, there is no
 copy, and the screen says so when CELLR cannot be reached: "Your cellar is too large for a saved copy on this iPhone, so
-it can only be seen with a connection."
+it can only be seen with a connection." It is tried again when the cellar holds more or less (wines, bottles, notes), and
+once after every start of the app; not at every answer.
 
 A copy older than 30 days is not shown and is thrown away. **That age rests on the phone's own clock.** A clock put back to
 more than a day before the copy was made is noticed, and the copy is thrown away; one put back by less, or put back
@@ -116,4 +123,5 @@ be written over newer data of someone else. What is in the copy and on no screen
 fetched when it is opened.
 
 The app asks when the phone says it is connected again, when it comes to the front, every half minute while it is open,
-and as soon as a page pulled down is answered.
+and as soon as a page pulled down is answered. It also asks once, at once, when the copy comes on screen because one page
+could not be loaded. When only that page fails, the rest of the app can be changed again as soon as that page is closed.

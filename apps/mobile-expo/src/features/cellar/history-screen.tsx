@@ -91,7 +91,7 @@ function History({ context }: { context: CellarContext }) {
             />
           </View>
         ) : (
-          <Loading label={tCellar("loadingHistory")} inset shape="list" />
+          <Loading label={tCellar("loadingHistory")} />
         )}
       </View>
     );

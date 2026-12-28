@@ -14,6 +14,7 @@ import { createSupabaseAuthGateway, type AuthGateway } from "./auth/supabase-gat
 import { createTokenStore } from "./auth/token-store";
 import { ENVIRONMENTS, readConfig, type AppConfig } from "./config/env";
 import { createInsightAsks, type InsightAsks } from "./features/cellar/insight-asks";
+import { createSwipeHint, type SwipeHint } from "./features/cellar/swipe-hint";
 import { createRecommendings, type Recommendings } from "./features/friends/recommend-store";
 import { entrances } from "./features/home/tonight-motion";
 import { createImportMarks, importMarksKey, type ImportMarks } from "./features/import/marks";
@@ -27,6 +28,7 @@ import {
   cleanedMarkerFile,
   installMarkerFile,
   pinOfferMarkerFile,
+  swipeHintMarkerFile,
 } from "./device/install-marker-file";
 import { photoFileSystem } from "./device/photo-file-system";
 import { keychainStorage } from "./device/secure-storage";
@@ -74,6 +76,8 @@ export interface Runtime {
   savedCopies: SavedCopies;
   /** The offer to set a PIN after signing in: once per install (features/security/pin-offer.ts). */
   pinOffer: PinOffer;
+  /** That a row of the cellar's list can be swiped: shown once to each person (features/cellar/swipe-hint.ts). */
+  swipeHint: SwipeHint;
   /** A production build: there a GET /me without `aiConsent` is no consent (api/consent.ts). */
   production: boolean;
   /** The debug switch "drop the next write's answer" (protocol T6): development builds only, else null. */
@@ -117,6 +121,7 @@ export function createRuntime(config: AppConfig): Runtime {
     file: savedCopyFile(config.environment),
     cipher: copyCipher,
   });
+  const swipeHint = createSwipeHint(swipeHintMarkerFile);
   const session = createSessionManager({
     store,
     refresh: (refreshToken) => auth.refresh(refreshToken),
@@ -136,6 +141,7 @@ export function createRuntime(config: AppConfig): Runtime {
       entrances,
       lastTaken,
       savedCopy: { forget: () => savedCopies?.forget() ?? vault.delete() },
+      swipeHint,
     }),
   });
   const platformFetch: Fetch = (input, init) => fetch(input, init);
@@ -265,6 +271,7 @@ export function createRuntime(config: AppConfig): Runtime {
     importMarks,
     savedCopies,
     pinOffer: createPinOffer(pinOfferMarkerFile),
+    swipeHint,
     production,
     faults: debug?.faults ?? null,
     signOut: () => signOut({ session, endServerSession }),
