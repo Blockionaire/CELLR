@@ -135,6 +135,22 @@ describe("what is in the copy", () => {
     const text = wineText(wine);
     for (const kept of ["Ben", "Plums", "Dark", "highCents"]) expect(text).toContain(kept);
     for (const never of ["user-ben", "shop.example", "A shop"]) expect(text).not.toContain(never);
+    // nor the pages of what other years cost, when no price was found
+    const missed = {
+      ...{ ready: true, insight: null, valuation: null },
+      priceMiss: {
+        lookedUpAt: "2026-12-01T20:00:00Z",
+        otherVintages: {
+          ...{ cents: 2500, currency: "EUR", fromYear: 2018, toYear: 2020 },
+          sources: [{ ...link, sizeUnknown: true }],
+        },
+      },
+    } as unknown as VintageInsightView;
+    const without = slimWine({ ...wine, insight: { at: NOW, data: missed } });
+    expect(JSON.stringify(without)).not.toMatch(/shop\.example|A shop/);
+    const other = without.insight!.data.priceMiss!.otherVintages!;
+    expect(other).toMatchObject({ cents: 2500, fromYear: 2018, sources: [{ sizeUnknown: true }] });
+    expect(linksOf(other.sources)).toEqual([]);
     // made again from itself it is the same
     const once = slimWine(wine);
     expect(slimWine(once)).toEqual(once);

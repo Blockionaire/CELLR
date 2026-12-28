@@ -221,6 +221,11 @@ export function createFiller(deps: {
         throw error;
       });
       if (signal.aborted) return;
+      // An older server does not say whose pages these are, and will not in this start of the app.
+      if (!answer.householdId) {
+        unknown = true;
+        return stopped();
+      }
       // Another household became active after the server had checked which one was asked for.
       if (answer.householdId !== view.householdId) throw new Error("another household's pages");
       const slow = now() - at > SLOW_MS;

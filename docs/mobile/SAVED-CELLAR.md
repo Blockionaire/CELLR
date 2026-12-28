@@ -29,7 +29,8 @@ and address of the web pages a profile or a price was read from, what the AI wro
 text, which can name a shop), and what other sites and people outside the household say about a wine (its sources and
 community ratings, which can be withdrawn at any moment). Where links are missing the page does not say that there are
 none. Of a price's pages stays what the price says about itself (no bottle size given, an auction, converted, without
-tax) and from how many different sites it is, as a number: without those an unsure price would look sure.
+tax) and from how many different sites it is, as a number: without those an unsure price would look sure. The same goes for
+what other years cost, when a look-up found no price for this one.
 
 ### What someone takes back
 
@@ -56,6 +57,8 @@ The list that is saved has always been compared first, also when it came in whil
 Without a connection nobody knows what was taken back, so nothing is deleted for it: there the 30 days are the limit, for
 each page by itself. A page can be older than the list it is with (the list came through and the pages did not); one that
 was fetched more than 30 days ago is not shown, the wine then stays on what the list knows, and Profile does not count it.
+What is on screen already is held against it as well, every half minute: a page goes by itself, and when the list is that
+old, the whole copy goes.
 
 ### Bounds
 
@@ -195,7 +198,8 @@ there so that the app can keep every wine's page without asking three questions 
 It reads as the signed-in person, in the active household, behind the same `x-cellr-person` and `x-cellr-household` checks
 as every route. It never asks the AI and never writes: it is built without anything it could do that with
 (`server/services.ts`). It has no hourly limit of its own; one answer costs about a dozen questions to the database, for one
-wine as for fifty. A server from before it answers 404.
+wine as for fifty. A server from before it answers 404; one that does not say `householdId` is treated the same, and not
+asked again in that start of the app.
 
 ## Changing something
 

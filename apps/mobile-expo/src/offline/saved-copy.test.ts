@@ -1381,6 +1381,59 @@ describe("the pages of every wine", () => {
     expect(await open()).toEqual([0, undefined]);
   });
 
+  it("what stays on screen past its thirty days goes from it: a page by itself, and everything with the list", async () => {
+    const { on, all } = cellar(2);
+    const first = launch(on, { wifi: true });
+    first.signIn();
+    await pass(FIRST);
+    const fetched = (await on.saved())!.wines[0]!.page.at;
+    await first.copies.leaving();
+    await pass(12 * DAY);
+    on.server.answerPages = async () => {
+      throw NOT_REACHED;
+    };
+    const later = launch(on);
+    later.signIn();
+    await pass(FIRST);
+    const listed = (await on.saved())!.cellar.at;
+    await later.copies.leaving();
+    noServer(on);
+
+    const app = launch(on, { offline: true });
+    app.signIn();
+    app.openCellar();
+    app.openPlaces();
+    app.openWine(all[0]!);
+    await pass();
+    const shown = () => [
+      app.connection.get().copy,
+      app.client.getQueryData(cellarKey(A, H)) !== undefined,
+      app.client.getQueryData(wineKey(A, H, all[0]!)) !== undefined,
+    ];
+    await pass(fetched + COPY_MAX_AGE_MS - Date.now() - ASK_AGAIN_MS);
+    expect(shown()).toEqual(["shown", true, true]);
+    await pass(2 * ASK_AGAIN_MS + 10);
+    expect(shown()).toEqual(["shown", true, false]);
+    await pass(listed + COPY_MAX_AGE_MS - Date.now() + ASK_AGAIN_MS + 10);
+    expect(shown()).toEqual(["none", false, false]);
+    expect(on.disk.files.size).toBe(0);
+    expect(app.progress.get()).toBeNull();
+  });
+
+  it("a server that does not say whose pages they are is asked once, and nothing of it is kept", async () => {
+    const { on } = cellar(3);
+    on.server.answerPages = async (asked) => {
+      const { householdId: _, ...older } = pagesOf(asked);
+      return older as CellarPages;
+    };
+    const app = launch(on, { wifi: true });
+    app.signIn();
+    await pass(DAY / 2);
+    expect(on.server.pages).toHaveLength(1);
+    expect((await on.saved())?.wines).toEqual([]);
+    expect(app.progress.get()).toMatchObject({ saved: 0, filling: false });
+  });
+
   it("a page a week old gets ten minutes with a connection, however long ago the first of them was", async () => {
     const { on, all } = cellar(2);
     const first = launch(on, { wifi: true });
