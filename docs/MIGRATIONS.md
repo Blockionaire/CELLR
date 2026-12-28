@@ -1406,8 +1406,9 @@ trigger, no foreign key) and changes no existing table or function. Of the earli
 and last check, which are on `main` and applied.
 
 **Who is deleted.** An account that was never confirmed, never signed in, was not invited, holds nothing, and whose
-last code is more than 7 days old, **whoever made it**. Deleting it loses nothing, and whoever has the address can ask
-for a new code, which makes a new account. How the account came to be is not part of the rule. **In doubt it is kept.**
+last code is more than 7 days old, **whoever made it**, as long as its address may sign up now. Deleting it loses
+nothing, and whoever has the address can ask for a new code, which makes a new account. How the account came to be is
+not part of the rule. **In doubt it is kept.**
 The rule, read from Supabase Auth's own columns, keeps an account (the reason it is counted under in brackets) that:
 
 - has no e-mail address (`no_email`), a confirmed e-mail address or phone (`confirmed`), ever signed in (`signed_in`),
@@ -1415,6 +1416,9 @@ The rule, read from Supabase Auth's own columns, keeps an account (the reason it
 - was invited through Supabase Auth (`invited`). Such an invitation stays open until it is accepted. CELLR's own
   household invitations are codes that a member makes; they are addressed to nobody and make no account;
 - is anonymous, single sign-on or soft-deleted by Auth (`other_kind`);
+- has an address that may not sign up now (`signup_closed`): sign-up is limited to a list (0007,
+  `private.is_signup_allowed`) and the address is not on it, so its owner could not make a new account. It is looked at
+  again in every run, and may go once its address may sign up again;
 - has any administrative state (`admin_state`): a ban (`banned_until` set, also one that has ended), a role or
   audience other than the ordinary `authenticated` (or none), or super admin;
 - has app metadata other than exactly `{"provider": "email", "providers": ["email"]}`, what Auth writes for an e-mail
@@ -1571,8 +1575,11 @@ select distinct c.conrelid::regclass as unreadable from pg_constraint c
   join pg_class t on t.oid = c.conrelid join pg_namespace n on n.oid = t.relnamespace
  where c.contype = 'f' and c.confrelid in ('auth.users'::regclass, 'public.profiles'::regclass)
    and n.nspname <> 'auth' and not has_table_privilege(c.conrelid, 'select');
--- write it down: the accounts that ever confirmed or signed in. It must be the same after the first run (step C)
-select count(*) from auth.users where email_confirmed_at is not null or last_sign_in_at is not null;
+-- write it down: the "use counts", the accounts that ever confirmed or signed in, the households and their members.
+-- An unfinished account has none of them, so the job can never lower them (steps B and C compare them again)
+select (select count(*) from auth.users where email_confirmed_at is not null or last_sign_in_at is not null) as ever_used,
+       (select count(*) from public.households)        as households,
+       (select count(*) from public.household_members) as members;
 -- write it down: the entries of Auth's own audit log. Whether Auth writes this table depends on a hosted setting; count
 -- again after the first run (step C, and "Known and accepted" below)
 select count(*) from auth.audit_log_entries;
@@ -1604,6 +1611,7 @@ with fk as (
     when u.phone_confirmed_at is not null or u.confirmed_at is not null then 'confirmed'
     when u.invited_at is not null then 'invited'
     when coalesce(u.is_anonymous, false) or coalesce(u.is_sso_user, false) or u.deleted_at is not null then 'other_kind'
+    when not coalesce(private.is_signup_allowed(u.email), false) then 'signup_closed'
     when u.banned_until is not null or u.role is distinct from 'authenticated' or u.aud is distinct from 'authenticated'
          or coalesce(u.is_super_admin, false)
       then 'admin_state'
@@ -1661,6 +1669,8 @@ not explained:**
 - `admin_state` (a ban, another role or audience, super admin) and `app_metadata` (other app metadata): expected 0, or
   the accounts you know an administrator changed, and the Apple and Google sign-ins that never finished;
 - `metadata` (user metadata our sign-up does not write): expected 0 or explained;
+- `signup_closed`: 0 while the sign-up list is empty (open sign-up); while it is in use, the unfinished accounts of
+  addresses not on it;
 - `email_change` and `phone`: CELLR offers neither a change of address before sign-in nor a phone sign-in, so expected
   0;
 - `provider` and `no_identity` (an identity that is not the expected one): expected 0, or the Apple and Google
@@ -1699,8 +1709,10 @@ select g.tgname from pg_trigger g join pg_proc p on p.oid = g.tgfoid
 union all
 select c.conname from pg_constraint c
  where c.contype = 'f' and c.confrelid = 'auth.users'::regclass and c.conrelid::regclass::text like 'private.unfinished%';
--- {"switched_off": true}: the purge does nothing yet, also by hand
-select private.unfinished_accounts_purge();
+-- t: the purge is switched off, with no place in the list: exactly one row of the switch, switched_on and
+-- after_created both null. (Never call the purge itself to see this: it locks, and where it is on, it deletes.)
+select count(*) = 1 and bool_and(switched_on is null and after_created is null) as off
+  from private.unfinished_accounts_cursor;
 -- {"runs": 0, "switched_on": false}
 select private.unfinished_accounts_check();
 -- the counts by reason, now from the function itself
@@ -1708,37 +1720,66 @@ select private.unfinished_accounts_report();
 ```
 
 **Step B. Compare the counts, then switch the purge on,** staging first, then production, each with the owner's go.
-Run these at the same moment (in one read-only transaction), and write them down:
-
-1. `select private.unfinished_accounts_report();` (the function);
-2. the runbook query above (written apart from the function);
-3. an independent count of everything the rule looks at, and an upper bound of what may go:
+Run all of these in **one transaction that sees one moment**, and write every answer down:
 
 ```sql
--- the accounts never confirmed and never signed in: the same total as the report's would_go plus all its kept
--- (signed_in is never among them)
+begin transaction isolation level repeatable read read only;
+-- 1. the function's counts
+select private.unfinished_accounts_report();
+-- 2. here the runbook query above, without its own begin and rollback (written apart from the function)
+-- 3. an independent count of everything the rule looks at: the same total as the report's would_go plus all its kept
+--    (signed_in is never among them)
 select count(*) from auth.users where email_confirmed_at is null and last_sign_in_at is null;
--- an upper bound of would_go: never confirmed, never signed in, not invited, a code sent, and made and last mailed more
--- than 7 days ago
+-- 4. an upper bound of would_go: never confirmed, never signed in, not invited, a code sent, and made and last mailed
+--    more than 7 days ago
 select count(*) from auth.users
  where email_confirmed_at is null and phone_confirmed_at is null and last_sign_in_at is null and invited_at is null
    and confirmation_sent_at < now() - interval '7 days' and created_at < now() - interval '7 days';
+-- 5. signs of use that the rule does not read, among the accounts that would go: every column but would_go is 0
+with go as (
+  select u.* from auth.users u
+   where u.email_confirmed_at is null and u.last_sign_in_at is null and private.unfinished_account_reason(u.id) is null)
+select count(*) as would_go,
+       count(*) filter (where exists (select 1 from auth.refresh_tokens t where t.user_id::text = go.id::text))
+         as refresh_token,
+       count(*) filter (where exists (select 1 from auth.mfa_factors f where f.user_id = go.id)) as mfa_factor,
+       count(*) filter (where exists (select 1 from public.household_members m where m.user_id = go.id))
+         as household_member,
+       count(*) filter (where greatest(go.created_at, go.confirmation_sent_at, go.recovery_sent_at,
+                                       go.email_change_sent_at, go.reauthentication_sent_at)
+                              > now() - interval '7 days') as made_or_mailed_within_7_days
+  from go;
+-- 6. the use counts (as before step A): ever-used accounts, households, members
+select (select count(*) from auth.users where email_confirmed_at is not null or last_sign_in_at is not null) as ever_used,
+       (select count(*) from public.households)        as households,
+       (select count(*) from public.household_members) as members;
+rollback;
 ```
 
-**Compare:** the report's `would_go` and every kept reason equal the runbook query's rows, one for one; the report's
-total (`would_go` plus the sum of `kept`) equals the first count; `would_go` is at most the upper bound. Any
-difference, or an unexplained reason (the STOP list above): STOP; the purge stays off. When all agree, switch it on,
-one statement: it records the switch-on (the check counts its 2 hours from there) and schedules the purge every hour
-at minute 41.
+**Compare:**
+
+- the report's `would_go` and every kept reason equal the runbook query's rows, one for one;
+- the report's total (`would_go` plus the sum of `kept`) equals count 3;
+- `would_go` is at most the upper bound (4), and equals `would_go` of 5;
+- in 5, `refresh_token`, `mfa_factor`, `household_member` and `made_or_mailed_within_7_days` are all 0;
+- the use counts (6) did not drop since before step A, other than by people deleting their own account or leaving a
+  household in the app.
+
+Any difference, a sign in 5 above 0, or an unexplained reason (the STOP list above): STOP; the purge stays off. When
+all agree, switch it on, one statement: it records the switch-on (the check counts its 2 hours from there) and schedules
+the purge every hour at minute 41, each run with a statement timeout of 10 minutes of its own (pg_cron runs a job in a
+session of its own, so the setting ends with the run; a run lasts seconds).
 
 ```sql
 with go as (update private.unfinished_accounts_cursor set switched_on = now() where one returning 1)
-select cron.schedule('unfinished-accounts-purge', '41 * * * *', 'select private.unfinished_accounts_purge()') from go;
+select cron.schedule('unfinished-accounts-purge', '41 * * * *',
+                     'set statement_timeout = ''10min''; select private.unfinished_accounts_purge()') from go;
 ```
 
-Then `select jobname, schedule, active from cron.job where jobname like 'unfinished-accounts-%';` shows both jobs, and
-`select private.unfinished_accounts_check();` answers `"switched_on": true`. Switch on just after minute 41, so that the
-first run is an hour away and the checks of step C start from a quiet moment.
+Then `select jobname, schedule, active, command from cron.job where jobname like 'unfinished-accounts-%';` shows both
+jobs, the purge with exactly that command, and `select private.unfinished_accounts_check();` answers
+`"switched_on": true`. Switch on just after minute 41, so that the first run is an hour away and the checks of step C
+start from a quiet moment.
 
 **The stop rule, from step B on.** Switch the purge off at once (below, "Switching it off"), then tell the owner and
 look, when any of these holds:
@@ -1749,8 +1790,8 @@ look, when any of these holds:
   when it comes back or the cause is not plain. The check job fails for 24 hours after any failure either way;
 - a run of the purge that pg_cron shows as failed (`cron.job_run_details`, below): a cancelled or failed run leaves no
   row of counts, so only pg_cron's history shows it;
-- the number of accounts that ever confirmed or signed in (written down in the checks above) dropped, other than by
-  people deleting their own account in the app at that moment;
+- a use count (ever-used accounts, households, members; written down in the checks above) dropped, other than by
+  people deleting their own account or leaving a household in the app at that moment;
 - `would_go` of `private.unfinished_accounts_report()` differs from `would_go` of the runbook query, run at the same
   moment (accounts whose 7 days end in between aside: run both again).
 
@@ -1758,8 +1799,9 @@ look, when any of these holds:
 
 ```sql
 -- t or f: the newest run of both jobs (by run id) succeeded, in the last 2 hours, with their commands on this
--- database; and the purge's counts show a run in the last 2 hours and no failure in the last 24
-select count(*) = 3 and bool_and(ok) as ready from (
+-- database; the purge's counts show a run in the last 2 hours and no failure in the last 24; and the backlog is gone
+-- (would_go 0; reads every account never confirmed and never signed in, so run it at a quiet moment)
+select count(*) = 4 and bool_and(ok) as ready from (
   select coalesce((select d.status = 'succeeded' and d.start_time > now() - interval '2 hours'
                           and d.command = j.command and d.database = current_database()
                      from cron.job_run_details d where d.jobid = j.jobid order by d.runid desc limit 1), false) as ok
@@ -1767,7 +1809,9 @@ select count(*) = 3 and bool_and(ok) as ready from (
   union all
   select coalesce((select sum(x.failed) = 0 and max(x.ran_at) > now() - interval '2 hours'
                      from private.unfinished_accounts_runs x where x.ran_at > now() - interval '24 hours'
-                   having count(*) > 0), false)) y;
+                   having count(*) > 0), false)
+  union all
+  select (private.unfinished_accounts_report() ->> 'would_go')::int = 0) y;
 -- the purge's newest runs, counts and SQLSTATEs only
 select ran_at, examined, deleted, kept, busy, failed, failed_states, at_limit, at_budget, oldest_may_go
   from private.unfinished_accounts_runs order by id desc limit 5;
@@ -1776,6 +1820,7 @@ select j.jobname, d.status, d.start_time, d.end_time from cron.job_run_details d
  where j.jobname like 'unfinished-accounts-%' order by d.runid desc limit 10;
 ```
 
+The gate's last part is `f` also when an account's 7 days ended since the last run: ask it again after the next run.
 With more than 50 in `would_go`, the first runs take an hour each per 50. The owner may run the job by hand, with a go
 for that: `select private.unfinished_accounts_purge();`. It answers
 `{"examined": n, "deleted": n, "kept": n, "busy": n, "failed": n, "at_limit": …, "at_budget": …, "failed_states": {…},
@@ -1786,8 +1831,9 @@ stay. Look at pg_cron's history too: a run cancelled by a timeout leaves no coun
 applies (`kept` and `busy` are fine; they are looked at again in a later run). After the first run that deleted
 anything:
 
-- the count of accounts that ever confirmed or signed in (written down before step A) is the same, other than by
-  people deleting their own account in the app at that moment; **otherwise the stop rule applies**;
+- the use counts (ever-used accounts, households, members; written down before step A and in step B) did not drop,
+  other than by people deleting their own account or leaving a household in the app at that moment; **otherwise the
+  stop rule applies**;
 - count Auth's audit log again (`select count(*) from auth.audit_log_entries;`, written down before step A). 0 both
   times: Auth does not write it on this target. Above 0: Auth writes it; tell the owner, no need to switch off.
 
@@ -1802,19 +1848,21 @@ privacy page's new line goes live and is true from then on. Its "last changed" d
   last run;
 - the purge's counts of the day: `select sum(deleted), sum(failed), count(*) from private.unfinished_accounts_runs where
 ran_at > now() - interval '1 day';` show no failure and about 24 runs, and pg_cron's history shows no failed run;
-- the number of accounts that ever confirmed or signed in did not drop, other than by people deleting their own
-  account in the app. Write the number down before step A and compare:
-  `select count(*) from auth.users where email_confirmed_at is not null or last_sign_in_at is not null;`.
+- the use counts (the query of the checks before step A) did not drop, other than by people deleting their own account
+  or leaving a household in the app.
 
-**Switching it off,** with the owner's go: `select cron.unschedule('unfinished-accounts-purge');`. Then wait until no
-run is under way; this must answer 0 before you call it off (a run lasts seconds; a run under way finishes the accounts
-it is on). Then mark it off and clear its place in the list, so that it keeps no time of any account and does nothing
-when called by hand:
+**Switching it off,** with the owner's go, in this order. First clear the switch and its place in the list: from then
+on the purge does nothing, also when pg_cron or someone starts it, and keeps no time of any account. A run under way
+holds that row, so the statement waits until the run has ended (seconds). Then unschedule it, and read both back:
 
 ```sql
-select count(*) from pg_stat_activity
- where query like '%unfinished_accounts_purge%' and pid <> pg_backend_pid() and state <> 'idle';
-update private.unfinished_accounts_cursor set switched_on = null, after_created = null;
+update private.unfinished_accounts_cursor set switched_on = null, after_created = null where one;
+select cron.unschedule('unfinished-accounts-purge');
+-- t: one row, switched off, no place in the list
+select count(*) = 1 and bool_and(switched_on is null and after_created is null) as off
+  from private.unfinished_accounts_cursor;
+-- 0: the purge is not scheduled
+select count(*) from cron.job where jobname = 'unfinished-accounts-purge';
 ```
 
 The check job may stay: switched off, it fails only on failures of the last 24 hours. For a full rollback unschedule it
@@ -1823,6 +1871,23 @@ D), it then promises what does not happen, so the text goes back in the same hou
 the functions and the two tables is a later forward migration. An account deleted by the job does not come back; only
 a backup has it, and it held nothing but the address. Whoever owned the address can ask for a code again, which makes a
 new account. While the sign-up list is not empty, that address must be on it.
+
+**After any restore from a backup** (`BACKUP-RECOVERY.md`), on the restored database, before anything else: the switch,
+its place in the list and pg_cron's jobs come back as they were at the backup's moment. Read them and decide again:
+
+```sql
+select count(*), bool_and(switched_on is null) as off, bool_and(after_created is null) as no_place
+  from private.unfinished_accounts_cursor;
+select jobname, schedule, active, command from cron.job where jobname like 'unfinished-accounts-%';
+```
+
+- **Restored to a moment before the switch-on:** `off` is t and there is no purge job. It stays off. If it was on before
+  the restore, switch it on again only after step B on the restored data: its counts are not the ones compared before.
+- **Restored to a moment after the switch-on:** `off` is f and the purge job is scheduled. It would run again at the
+  next minute 41, on restored data, with accounts that had been deleted since the backup back in it. Switch it off
+  first (above), then step B again before switching it on.
+- One without the other (a switch without a job, or a job while the switch is off): switch it off fully all the same,
+  then step B again.
 
 **If step A aborts.** `db push` applies the file with its history row in one transaction: nothing of 0093 is applied.
 `auth.users has no column(s) …` or `the role applying this … may not …`: Supabase Auth or its rights differ from what
@@ -1854,7 +1919,14 @@ timeout`: something held a table it needs, or the target was slow; rerun at a qu
 - A display name in user metadata keeps the account (`metadata`). Our sign-up writes none; this replaces the earlier
   ruling that a display name typed at sign-up keeps nothing.
 - A run can look at more than 500 candidates: the rest of the group of accounts made at the same moment as its 500th.
-  Accounts are made one by one, so such a group is small; a very large one makes that run longer, never wrong.
+  Accounts are made one by one, so such a group is small; a very large one (a bulk import in one transaction) makes
+  that run longer, never wrong. If it makes every run hit its 10 minutes, the sign is pg_cron's history showing the
+  purge's runs failed with a statement timeout, and then the check failing as stale: switch it off (stop rule), count
+  the group (`select created_at, count(*) from auth.users where email_confirmed_at is null and last_sign_in_at is null
+group by 1 having count(*) > 500;`), and tell the owner; a run by hand at a quiet moment with a longer
+  `statement_timeout` gets the job past it.
+- An account whose address may not sign up now (`signup_closed`) stays as long as sign-up is limited to a list
+  without it.
 - A file in Storage whose path names the person in a folder of another form, or whose owner is someone else, is not
   seen. Every upload of the apps lies in a folder named after the person or their household, and an unfinished
   account cannot upload anything: it never had a session. (The profile photo window of 0089, an upload during an

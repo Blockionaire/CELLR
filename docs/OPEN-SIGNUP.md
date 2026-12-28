@@ -150,7 +150,7 @@ a migration or a change to the privacy policy. Size: S is up to a day, M a few d
 2. **Accounts that never finish stay for ever** (R-AUTH-2), **S**. Asking for a code makes the account before the code is
    typed, also for an address somebody else typed in. **Built, not applied yet:** migration 0093 installs, switched off, a job in the
    database that deletes such an account 7 days after its last code, when it was never confirmed, never signed in, not
-   invited, its profile is untouched and it holds nothing, whoever made it (in doubt it is kept), and the privacy policy
+   invited, its address may still sign up, its profile is untouched and it holds nothing, whoever made it (in doubt it is kept), and the privacy policy
    says so. It is switched on by hand, a step of its own after its counts were compared. Until then, nothing removes
    them. Its release, with a
    read-only count by reason beforehand: `docs/MIGRATIONS.md`, "Release 0093".

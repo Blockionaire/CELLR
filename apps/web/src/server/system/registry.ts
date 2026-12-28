@@ -577,7 +577,7 @@ const components = [
         title:
           "Open sign-up: accounts that never finish are kept, and one person can use up the AI budget",
         detail:
-          "Asking for a code creates the auth user and its profile before the code is typed (shouldCreateUser). Migration 0093 installs a purge, switched off, and a check job; once the purge is switched on by hand (a runbook step, not a migration), it deletes hourly an account 7 days after its last code when it was never confirmed, never signed in, not invited, has no administrative state, its profile is untouched and it holds nothing, whoever made it (in doubt it is kept); until it is switched on and seen running on a database (not visible here), nothing removes them. AI is limited per person per hour in calls and for everybody together in money per day and month; there is no money limit per person, so a few accounts can spend the day's budget, after which everybody gets the no-AI path until the next UTC day. Both, with their size: docs/OPEN-SIGNUP.md.",
+          "Asking for a code creates the auth user and its profile before the code is typed (shouldCreateUser). Migration 0093 installs a purge, switched off, and a check job; once the purge is switched on by hand (a runbook step, not a migration), it deletes hourly an account 7 days after its last code when it was never confirmed, never signed in, not invited, has no administrative state, its address may still sign up, its profile is untouched and it holds nothing, whoever made it (in doubt it is kept); until it is switched on and seen running on a database (not visible here), nothing removes them. AI is limited per person per hour in calls and for everybody together in money per day and month; there is no money limit per person, so a few accounts can spend the day's budget, after which everybody gets the no-AI path until the next UTC day. Both, with their size: docs/OPEN-SIGNUP.md.",
       },
       {
         id: "R-NAT-9",
@@ -4283,7 +4283,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.73.3",
+  version: "1.73.4",
   reviewedOn: "2026-12-28",
   repository: "Blockionaire/CELLR",
   components,

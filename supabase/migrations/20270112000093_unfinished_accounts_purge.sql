@@ -11,6 +11,8 @@
 --      - it has an e-mail address, and neither it nor a phone number was ever confirmed (email_confirmed_at,
 --        phone_confirmed_at and confirmed_at, Auth's generated least of the two, are null);
 --      - it never signed in (last_sign_in_at null) and has no session;
+--      - its address may sign up now (private.is_signup_allowed, 0007): while sign-up is limited to a list and the
+--        address is not on it, its owner could not make a new account, so it is kept;
 --      - it was never invited by Supabase Auth (invited_at null): an Auth invitation stays open until it is accepted;
 --      - it is no anonymous, single sign-on or soft-deleted account;
 --      - it has no administrative state: no ban (banned_until null; also no ban that ended), the ordinary role and
@@ -85,9 +87,9 @@
 -- Privileges: every function and table here is for the owner (the role the migrations are applied with, which pg_cron
 -- runs the jobs as) only: nothing for public, anon, authenticated or service_role. security definer, search_path ''.
 --
--- Rollback (nothing to repair; deleted accounts do not come back from this): unschedule both jobs and clear the
--- cursor, as the runbook says ("Switching it off"); then, in a forward migration that records it, drop the four
--- functions and the two tables.
+-- Rollback (nothing to repair; deleted accounts do not come back from this): clear the switch and the cursor, then
+-- unschedule both jobs, as the runbook says ("Switching it off"); then, in a forward migration that records it, drop
+-- the four functions and the two tables.
 set local lock_timeout = '5s';
 set local statement_timeout = '60s';
 
@@ -110,6 +112,9 @@ begin
   end if;
   if to_regclass('auth.identities') is null or to_regclass('auth.sessions') is null then
     raise exception 'auth.identities or auth.sessions is missing: unfinished accounts cannot be told apart safely';
+  end if;
+  if to_regprocedure('private.is_signup_allowed(text)') is null then
+    raise exception 'private.is_signup_allowed(text) is missing (0007): whether an address may sign up again cannot be told';
   end if;
   -- delete the row, and lock it first (FOR UPDATE needs the update right)
   if not has_table_privilege('auth.users', 'delete') or not has_table_privilege('auth.users', 'update')
@@ -201,6 +206,8 @@ begin
   if coalesce(u.is_anonymous, false) or coalesce(u.is_sso_user, false) or u.deleted_at is not null then
     return 'other_kind';
   end if;
+  -- its owner could not sign up again (sign-up limited to a list without the address): kept
+  if not coalesce(private.is_signup_allowed(u.email), false) then return 'signup_closed'; end if;
   -- an administrator's mark on it: a ban (also one that ended), a role or audience other than the ordinary one
   -- (or none), super admin
   if u.banned_until is not null or u.role is distinct from 'authenticated' or u.aud is distinct from 'authenticated'
