@@ -233,7 +233,9 @@ describe("the wine page as it scrolls, with its actions pinned (the web's page)"
     expect(bar).toContain("<GlassFill radius={0} />");
     expect(bar).toContain("paddingBottom: insets.bottom + space.sm");
     // no second bottle leaves from the bar while one is on its way back
-    expect(pinned).toMatch(/<Button\s+needsConnection\s+disabled=\{puttingBack\}\s+icon="wineglass"/);
+    expect(pinned).toMatch(
+      /<Button\s+needsConnection\s+disabled=\{puttingBack\}\s+icon="wineglass"/,
+    );
     // the page leaves room for it, and the saved banner (with its queue and Undo) floats above it
     expect(wine).toContain("paddingBottom: space.xxl + barHeight");
     expect(wine).toMatch(/<SavedBanner\s+queue=\{saying\.pills\}\s+clear=\{barHeight\}/);
