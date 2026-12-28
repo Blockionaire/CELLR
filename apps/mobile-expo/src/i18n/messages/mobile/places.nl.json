@@ -56,7 +56,19 @@
     "goneBody": "Misschien is hij verwijderd, hier of op het web."
   },
   "new": {
-    "title": "Nieuwe plek"
+    "title": "Nieuwe plek",
+    "preview": "Voorbeeld van “{name}”: {type}, {rows, plural, one {# plank} other {# planken}} van {cols, plural, one {# plek} other {# plekken}}",
+    "checking": "Even kijken of dit ontwerp kan worden opgeslagen…",
+    "closed": "Dit ontwerp kan nog niet worden opgeslagen, dus het wordt een eenvoudige {kind} met deze planken en plekken.",
+    "closedZones": "De temperatuurzones worden voorlopig niet opgeslagen.",
+    "plainKind": "Gemaakt als een eenvoudige plek met deze planken en plekken, zoals voorheen.",
+    "twoSteps": "Lukt het niet om het ontwerp meteen op te slaan, dan blijft de plek bestaan en kun je het opnieuw proberen: er wordt niets dubbel gemaakt.",
+    "tempLabel": "Ingestelde temperatuur, zone {n}",
+    "undone": "Ongedaan gemaakt.",
+    "designSaved": "“{name}” staat klaar, met het ontwerp.",
+    "intro": "Kies wat het is en hoeveel planken en plekken het heeft; voor een wijnklimaatkast ook de temperatuurzones. De afbeelding laat zien hoe het wordt.",
+    "unchecked": "We konden niet nagaan of dit ontwerp kan worden opgeslagen. Voorlopig wordt het een eenvoudige {kind}; ga het opnieuw na om het ontwerp te houden.",
+    "checkAgain": "Opnieuw nagaan"
   },
   "edit": {
     "uncertain": "We hoorden niets terug van {app}. De wijziging is misschien al opgeslagen; nog eens opslaan kan geen kwaad.",

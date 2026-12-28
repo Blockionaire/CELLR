@@ -190,6 +190,8 @@ const ONLY_LOOKS: Record<string, readonly string[]> = {
   "photo/photo-steps.tsx": ["words.discard", 'tCommon("cancel")'],
   "places/edit-screen.tsx": ['t("mobile.places.backToPlaces")', "wineLine(bottle)"],
   "places/move-screen.tsx": ['t("mobile.places.backToPlaces")'],
+  // taking back a change to the form, and keeping a place already made as it is: on the phone only
+  "places/new-place-form.tsx": ['t("builder.undo")', 't("builder.keepBasic")'],
   "places/place-picker.tsx": ['notPlaced.label ?? t("mobile.places.picker.notPlaced")'],
   "places/place-screen.tsx": ['t("mobile.places.backToPlaces")'],
   "places/rack3d/rack-3d-view.tsx": ['t("smart3d.wineDetails")', 't("showcase.putBack")'],
