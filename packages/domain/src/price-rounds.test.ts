@@ -10,6 +10,7 @@ import {
   type KeptPrices,
   type PriceAnswer,
   type PriceGapsView,
+  type PriceRest,
   type PriceRoundDeps,
   type PriceRoundView,
 } from "./price-rounds";
@@ -181,27 +182,30 @@ describe("a round", () => {
     expect(rounds.getView()).toMatchObject({ askable: 1, resting: 0 });
   });
 
-  it("counts a lost answer as nothing found when the household's list says so, and adds those that rest", async () => {
-    const w = world(2);
-    const resting = ["elsewhere"];
-    w.answers.w001 = () => {
-      w.missing.delete("w001");
-      resting.push("w001");
-      w.server.down = true;
-      return { result: "lost" };
-    };
-    const rounds = w.open({ gaps: async () => ({ ...(await w.gaps()), resting }) });
-    await rounds.open();
-    expect(rounds.getView()).toMatchObject({ askable: 2, resting: 1 });
-    await rounds.start();
-    w.server.down = false;
-    await rounds.wake();
-    expect(rounds.getView()).toMatchObject({
-      askable: 0,
-      resting: 2,
-      round: { found: 1, none: 1, open: 0, stop: null },
-    });
-  });
+  it.each(["none", "open"] as const)(
+    "counts a lost answer as the household's list says: %s",
+    async (after) => {
+      const w = world(2);
+      const resting: PriceRest[] = [{ vintageId: "elsewhere", after: "open" }];
+      w.answers.w001 = () => {
+        w.missing.delete("w001");
+        resting.push({ vintageId: "w001", after });
+        w.server.down = true;
+        return { result: "lost" };
+      };
+      const rounds = w.open({ gaps: async () => ({ ...(await w.gaps()), resting }) });
+      await rounds.open();
+      expect(rounds.getView()).toMatchObject({ askable: 2, resting: 1 });
+      await rounds.start();
+      w.server.down = false;
+      await rounds.wake();
+      expect(rounds.getView()).toMatchObject({
+        askable: 0,
+        resting: 2,
+        round: { found: 1, none: 0, open: 0, [after]: 1, stop: null },
+      });
+    },
+  );
 
   it("does not leave a wine alone that was never sent", async () => {
     const w = world(2, { w001: { result: "unsent" } });

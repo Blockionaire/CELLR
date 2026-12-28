@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { priceRoundsFile } from "./price-rounds-file";
 
-/** The app's documents directory, as expo-file-system sees it. */
+/** The app's caches directory, as expo-file-system sees it. */
 const disk = vi.hoisted(() => ({ files: new Map<string, string>() }));
 
 vi.mock("expo-file-system", () => {
@@ -25,7 +25,7 @@ vi.mock("expo-file-system", () => {
       if (!disk.files.delete(this.uri)) throw new Error("no such file");
     }
   }
-  return { File, Paths: { document: { uri: "documents" } } };
+  return { File, Paths: { cache: { uri: "caches" }, document: { uri: "documents" } } };
 });
 
 it("is nothing at first, keeps the last text at once, and is gone after a wipe, also twice", () => {
@@ -33,7 +33,7 @@ it("is nothing at first, keeps the last text at once, and is gone after a wipe, 
   priceRoundsFile.write("one");
   priceRoundsFile.write("two");
   expect(priceRoundsFile.read()).toBe("two");
-  expect([...disk.files.keys()]).toEqual(["documents/cellr-prices.json"]);
+  expect([...disk.files.keys()]).toEqual(["caches/cellr-prices.json"]);
   priceRoundsFile.remove();
   priceRoundsFile.remove();
   expect(priceRoundsFile.read()).toBeNull();

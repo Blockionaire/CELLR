@@ -13,6 +13,7 @@ import {
   sizeUnsure,
   daysUntil,
   DomainError,
+  PRICE_REST_DAYS,
   REMINDER_AHEAD_DAYS,
   REMINDER_BEHIND_DAYS,
   type BottleExtras,
@@ -39,6 +40,7 @@ import {
   parseInsight,
 } from "@/server/ai/prompts/insight";
 import {
+  NO_ANSWER,
   VALUATION_LIMITS,
   valuationQuestion,
   valuationRequest,
@@ -48,7 +50,7 @@ import { logError, logWarn } from "@/server/log";
 import type { AiSpendClaims, AiSpendKey } from "@/server/privileged/ai-spend-claims";
 import type { PriceLookupCount } from "@/server/privileged/price-lookups";
 import type { PriceMonth } from "@/server/privileged/price-month";
-import type { InsightsRepository } from "./types";
+import type { InsightsRepository, StoredPriceMiss } from "./types";
 import { createWaitingRoom } from "./waiters";
 
 export interface InsightsDeps {
@@ -249,13 +251,25 @@ const standing = (history: readonly Valuation[] | null): string | null =>
  * The last "no price", when it still says something: it was about the wine as it is now, and no value was found since.
  */
 function standingMiss(
-  kept: (PriceMiss & { question: string }) | null,
+  kept: StoredPriceMiss | null,
   question: string,
   lastValuedAt: string | null,
-): PriceMiss | null {
+): StoredPriceMiss | null {
   if (!kept || kept.question !== question) return null;
   if (lastValuedAt !== null && Date.parse(kept.lookedUpAt) <= Date.parse(lastValuedAt)) return null;
-  return { lookedUpAt: kept.lookedUpAt, otherVintages: kept.otherVintages };
+  return kept;
+}
+
+/**
+ * How a wine without a price rests for the whole household, for a round of many: two weeks after "no price", a day after
+ * a look-up that gave no answer. Null: it may be asked for.
+ */
+function restOf(kept: Pick<StoredPriceMiss, "lookedUpAt" | "question"> | null, at: Date) {
+  if (!kept) return null;
+  if (kept.question !== NO_ANSWER)
+    return nextValuationAt(null, at, kept.lookedUpAt) ? ("none" as const) : null;
+  const since = at.getTime() - Date.parse(kept.lookedUpAt);
+  return since < PRICE_REST_DAYS.open * 86_400_000 ? ("open" as const) : null;
 }
 
 export function createInsightsService(deps: InsightsDeps) {
@@ -275,11 +289,15 @@ export function createInsightsService(deps: InsightsDeps) {
       deps.repo.getPriceMiss(householdId, vintageId),
     ]);
     const latest = valuations?.at(-1) ?? null;
-    const priceMiss = standingMiss(
+    const miss = standingMiss(
       kept,
       valuationQuestion(valuationFacts(detail, currency)),
       latest?.valuedAt ?? null,
     );
+    const priceMiss: PriceMiss | null = miss && {
+      lookedUpAt: miss.lookedUpAt,
+      otherVintages: miss.otherVintages,
+    };
     const history = {
       valuationsReady: valuations !== null,
       valuation: latest,
@@ -395,18 +413,17 @@ export function createInsightsService(deps: InsightsDeps) {
     for (const u of priced.unsure)
       if (nextValuationAt(u.valuedAt, now()) !== null) skip.add(u.vintageId);
     const { wines, ...leftOut } = gapsIn(stock, skip);
-    const missed = new Set(
-      priced.missed
-        .filter((m) => nextValuationAt(null, now(), m.lookedUpAt) !== null)
-        .map((m) => m.vintageId),
-    );
+    const rests = new Map(priced.missed.map((m) => [m.vintageId, restOf(m, now())]));
     return {
       ...nothing,
       offered: true,
       monthDoneUntil: month.kind === "done" ? month.until : null,
       ...leftOut,
-      wines: wines.filter((w) => !missed.has(w.vintageId)),
-      resting: wines.filter((w) => missed.has(w.vintageId)).map((w) => w.vintageId),
+      wines: wines.filter((w) => !rests.get(w.vintageId)),
+      resting: wines.flatMap(({ vintageId }) => {
+        const after = rests.get(vintageId);
+        return after ? [{ vintageId, after }] : [];
+      }),
     };
   }
 
@@ -705,10 +722,9 @@ export function createInsightsService(deps: InsightsDeps) {
       const question = valuationQuestion(valuationFacts(detail, currency));
       /**
        * What is stored, read afresh: the last value, and whether a paid answer still stands (`end`), so that no new one
-       * may be asked for. The look-up a client makes by itself, or one of a round of many, also waits after a miss about the wine as it was before a
-       * correction: only a person's own tap may ask the new question within those two weeks.
+       * may be asked for. The look-up a client makes by itself, or one of a round of many, also waits after a miss about
+       * the wine as it was before a correction: only a person's own tap may ask the new question within those two weeks.
        */
-      const longer = automatic || many;
       const stored = async () => {
         const [history, kept] = await Promise.all([
           deps.repo.listValuations(id, vintageId),
@@ -717,12 +733,13 @@ export function createInsightsService(deps: InsightsDeps) {
         if (history === null) throw new DomainError("INTERNAL", NOT_READY);
         const last = history.at(-1)?.valuedAt ?? null;
         const missed = standingMiss(kept, question, last);
-        const end = nextValuationAt(standing(history), now())
-          ? ("value" as const)
-          : nextValuationAt(null, now(), (longer ? kept : missed)?.lookedUpAt ?? null)
-            ? ("miss" as const)
-            : null;
-        return { last, end };
+        const rest = restOf(automatic || many ? kept : missed, now());
+        // After no answer only a round waits: a wine's own page may try again at once.
+        const waits = rest === "open" && !many ? null : rest;
+        return {
+          last,
+          end: nextValuationAt(standing(history), now()) ? ("value" as const) : waits,
+        };
       };
       // Only for an answer that IS stored, never for one that is still being looked up (`beingAsked`). No sentence of
       // its own: the clients read the wine again, which says from which day it can be (nextValuationAt).
@@ -740,7 +757,8 @@ export function createInsightsService(deps: InsightsDeps) {
         },
         lookUp,
       );
-      if (found.end === "miss") throw noPrice();
+      if (found.end === "none") throw noPrice();
+      if (found.end === "open") throw beingAsked();
       return view(id, currency, vintageId, detail);
 
       async function lookUp(leftMs: () => number): Promise<void> {
@@ -788,7 +806,12 @@ export function createInsightsService(deps: InsightsDeps) {
               status: !result.ok ? STATUS[result.kind] : pages ? "ok" : STATUS.invalid,
               usage: result.usage,
             })
-            .catch(() => {});
+            .catch((error: unknown) => logError("price_lookup_not_recorded", error));
+        // It may have been paid for: a round leaves this wine alone for a day, whoever's it is.
+        if (many && !pages && !result.usage.notSent)
+          await deps.repo
+            .savePriceMiss(id, vintageId, { question: NO_ANSWER, otherVintages: null })
+            .catch((error: unknown) => logError("price_miss_unsaved", error));
         if (!result.ok && result.kind === "consent") throw consentRequired();
         if (!result.ok && result.kind === "budget") throw noRoom();
         if (!result.ok) throw new DomainError("AI_UNAVAILABLE", undefined, { retryable: true });

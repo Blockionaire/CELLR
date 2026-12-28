@@ -11,7 +11,7 @@ import type { PriceMonth } from "@/server/privileged/price-month";
 import { LIMITS } from "@/server/ratelimit/service";
 import { createInsightsService, type InsightsDeps } from "./service";
 import { memorySpendClaims } from "./spend-claims.testkit";
-import type { InsightsRepository } from "./types";
+import type { InsightsRepository, StoredPriceMiss } from "./types";
 
 vi.mock("server-only", () => ({}));
 
@@ -55,6 +55,7 @@ function household(options: {
 }) {
   const values = new Map<string, Valuation[]>();
   const own = new Set<string>();
+  const misses = new Map<string, StoredPriceMiss>();
   const stock = options.stock ?? [{ vintageId: "v1", type: "red", year: 2015 }];
   const unsureOf = (v: Valuation) => v.sources.every((s) => s.sizeUnknown);
   const repo = {
@@ -64,7 +65,15 @@ function household(options: {
       values.set(id, [...(values.get(id) ?? []), { ...v, valuedAt: NOW.toISOString() }]);
       return true;
     },
+    getPriceMiss: async (_h: string, id: string) => misses.get(id) ?? null,
+    savePriceMiss: vi.fn(
+      async (_h: string, id: string, miss: Omit<StoredPriceMiss, "lookedUpAt">) => {
+        misses.set(id, { ...miss, lookedUpAt: NOW.toISOString() });
+        return true;
+      },
+    ),
     listPriced: vi.fn(async () => ({
+      missed: [...misses].map(([vintageId, m]) => ({ vintageId, ...m })),
       valued: [
         ...own,
         ...[...values].filter(([, all]) => !all.every(unsureOf)).map(([vintageId]) => vintageId),
@@ -102,7 +111,7 @@ function household(options: {
     recordUsage: async () => {},
     ...options.over,
   });
-  return { service, values, own, llm, spend, repo };
+  return { service, values, own, misses, llm, spend, repo };
 }
 
 describe("which wines have no price", () => {
@@ -119,7 +128,67 @@ describe("which wines have no price", () => {
       wines: [{ vintageId: "v1", bottles: 2 }],
       withoutYear: 0,
       otherSize: 0,
+      resting: [],
     });
+  });
+
+  it("not one the household found no price for in two weeks, whoever looked", async () => {
+    const h = household({ answer: found([offer({ same_wine: false })]) });
+    expect(await h.service.priceStep("v1")).toEqual({ result: "none" });
+    const rest = [{ vintageId: "v1", after: "none" }];
+    expect(await h.service.priceGaps()).toMatchObject({ wines: [], resting: rest });
+    // Another device, another member: nothing is paid for.
+    expect(await h.service.priceStep("v1")).toEqual({ result: "known" });
+    expect(h.llm.generateObject).toHaveBeenCalledTimes(1);
+    const old = (days: number) =>
+      h.misses.set("v1", {
+        ...h.misses.get("v1")!,
+        lookedUpAt: new Date(NOW.getTime() - days * DAY).toISOString(),
+      });
+    old(13.9);
+    expect(await h.service.priceGaps()).toMatchObject({ wines: [], resting: rest });
+    old(14.1);
+    expect(await h.service.priceGaps()).toMatchObject({
+      wines: [{ vintageId: "v1", bottles: 1 }],
+      resting: [],
+    });
+  });
+
+  it("not one whose look-up gave no answer, for a day; its own page may ask again, and says nothing of it", async () => {
+    const h = household({ answer: failed("timeout") });
+    expect(await h.service.priceStep("v1")).toEqual({ result: "failed" });
+    const rest = [{ vintageId: "v1", after: "open" }];
+    expect(await h.service.priceGaps()).toMatchObject({ wines: [], resting: rest });
+    expect(await h.service.priceStep("v1")).toEqual({ result: "known" });
+    expect(await h.service.get("v1")).toMatchObject({ priceMiss: null, nextValuationAt: null });
+    expect(h.llm.generateObject).toHaveBeenCalledTimes(1);
+    for (const options of [{}, { automatic: true }])
+      await expect(h.service.valuate("v1", options)).rejects.toMatchObject({
+        code: "AI_UNAVAILABLE",
+      });
+    expect(h.llm.generateObject).toHaveBeenCalledTimes(3);
+    h.misses.set("v1", {
+      ...h.misses.get("v1")!,
+      lookedUpAt: new Date(NOW.getTime() - DAY).toISOString(),
+    });
+    expect((await h.service.priceGaps()).wines).toHaveLength(1);
+  });
+
+  it("one that was refused before anything was sent does not rest", async () => {
+    for (const kind of ["budget", "consent"] as const) {
+      const h = household({ answer: failed(kind) });
+      expect(await h.service.priceStep("v1")).toMatchObject({ result: "stop", why: kind });
+      expect(h.repo.savePriceMiss).not.toHaveBeenCalled();
+      expect((await h.service.priceGaps()).wines).toHaveLength(1);
+    }
+  });
+
+  it("is seen by a round that had read the list before the other one looked", async () => {
+    const h = household({});
+    vi.mocked(h.repo.listPriced).mockResolvedValueOnce({ valued: [], unsure: [], missed: [] });
+    h.misses.set("v1", { question: "q", lookedUpAt: NOW.toISOString(), otherVintages: null });
+    expect(await h.service.priceStep("v1")).toEqual({ result: "known" });
+    expect(h.llm.generateObject).not.toHaveBeenCalled();
   });
 
   it("not one whose last look-up found a price of an unknown bottle size, for a month", async () => {

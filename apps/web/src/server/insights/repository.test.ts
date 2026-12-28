@@ -80,12 +80,28 @@ describe("the vintages that need no look-up", () => {
           { ...unsure, vintage_id: "size", valued_at: "2026-12-01T00:00:00Z" },
           { ...unsure, vintage_id: "size", valued_at: "2026-12-15T00:00:00Z" },
         ],
+        valuation_misses: [
+          {
+            household_id: "h1",
+            vintage_id: "miss",
+            looked_up_at: "2026-12-20T00:00:00Z",
+            question: "q",
+          },
+          {
+            household_id: "h2",
+            vintage_id: "theirs",
+            looked_up_at: "2026-12-20T00:00:00Z",
+            question: "q",
+          },
+        ],
       }),
     );
     const priced = await repo.listPriced("h1");
     expect(priced?.valued.sort()).toEqual(["own", "v1"]);
     expect(priced?.unsure).toEqual([{ vintageId: "size", valuedAt: "2026-12-15T00:00:00Z" }]);
-    expect(priced?.missed).toEqual([{ vintageId: "miss", lookedUpAt: "2026-12-20T00:00:00Z" }]);
+    expect(priced?.missed).toEqual([
+      { vintageId: "miss", lookedUpAt: "2026-12-20T00:00:00Z", question: "q" },
+    ]);
   });
 });
 

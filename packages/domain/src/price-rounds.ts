@@ -14,8 +14,9 @@ import type { WineType } from "./cellar";
  * - ONE AT A TIME. After each wine what is left is kept on the device: ids and counts, never a name or a price.
  * - EVERY START READS THE LIST AFRESH, so what was priced meanwhile (by an answer that got lost, by another member) is
  *   found, not bought.
- * - NOTHING FOUND: the wine rests for `PRICE_REST_DAYS.none`, for the whole household where the server keeps it. NO ANSWER, or a failed one, may have been paid for as well:
- *   it rests for a day instead of being asked again straight away.
+ * - NOTHING FOUND: the wine rests for `PRICE_REST_DAYS.none`, for the whole household where the server keeps it. NO
+ *   ANSWER, or a failed one, may have been paid for as well: it rests for a day instead of being asked again straight
+ *   away, for the household too where the server saw it.
  * - IT STOPS and says why: the hour's allowance, the household's month, the platform's budget, no consent, the AI away
  *   (two failures in a row), no connection, or `PRICE_BARREN_STOP` wines in a row without a price.
  */
@@ -45,6 +46,12 @@ export interface PriceGap {
   bottles: number;
 }
 
+/** A wine without a price that is left alone for now, and after what. */
+export interface PriceRest {
+  vintageId: string;
+  after: keyof typeof PRICE_REST_DAYS;
+}
+
 /** `GET /cellar/prices`. */
 export interface PriceGapsView {
   /** Whose cellar this is, so that a list of another household is never taken for this one's. */
@@ -60,10 +67,11 @@ export interface PriceGapsView {
   /** Left out too: there is no 75 cl bottle of it, and a price is what a 75 cl bottle sells for. */
   otherSize: number;
   /**
-   * Vintages the household found no price for in the last PRICE_REST_DAYS.none days, whoever looked and wherever: not in
-   * `wines` until that is over. Absent or empty: the server keeps none, and only this device knows (`KeptPrices`).
+   * Left alone for the whole household, whoever looked and wherever, and not in `wines` until that is over: nothing was
+   * found (`none`), or no answer came (`open`), each for its PRICE_REST_DAYS. Absent or empty: the server keeps none, and
+   * only this device knows (`KeptPrices`).
    */
-  resting?: string[];
+  resting?: PriceRest[];
 }
 
 /** A bottle in the cellar, as far as a missing price goes. */
@@ -453,8 +461,10 @@ export class PriceRounds {
         if (missing.has(asking)) {
           round.open += 1;
           resting[asking] = this.now() + PRICE_REST_DAYS.open * DAY_MS;
-        } else if (this.gaps.resting?.includes(asking)) round.none += 1;
-        else round.found += 1;
+        } else {
+          const rest = this.gaps.resting?.find((r) => r.vintageId === asking);
+          round[rest?.after ?? "found"] += 1;
+        }
       }
       // Priced or gone meanwhile: not this round's any more.
       const left = round.left.filter((id) => missing.has(id));

@@ -58,6 +58,13 @@ export const valuationQuestion = (facts: Omit<ValuationFacts, "language">): stri
     )
     .digest("hex");
 
+/**
+ * Kept in the place of the question when a look-up was sent and gave no usable answer (it failed, or no search was
+ * reported): it may have been paid for. A round of many wines leaves the wine alone for a day then. It is the fingerprint
+ * of no question, so nothing takes it for "no price".
+ */
+export const NO_ANSWER = createHash("sha256").update("no answer").digest("hex");
+
 export function valuationUserMessage(facts: ValuationFacts): string {
   return [
     `Language: ${facts.language}`,

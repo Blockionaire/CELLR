@@ -1,11 +1,12 @@
 import "server-only";
 import { planCall } from "@/server/ai/models";
-import { estimateCost } from "@/server/ai/pricing";
+import { costOf, estimateCost } from "@/server/ai/pricing";
 import {
   VALUATION_LIMITS,
   VALUATION_SYSTEM,
   valuationRequest,
 } from "@/server/ai/prompts/valuation";
+import type { AiUsage } from "@/server/ai/types";
 import { allRows } from "@/server/db/paging";
 import { getAiEnv, getPriceMonthUsdMicro } from "@/server/env";
 import { createServiceClient } from "./client";
@@ -32,6 +33,33 @@ export function lookUpEstimateUsdMicro(): number {
     webSearch: true,
     searches: VALUATION_LIMITS.maxSearches,
   });
+}
+
+/** Look-ups that were made, but whose row could not be written: kept by this server process for its month. */
+let unrecorded: Array<{
+  householdId: string | null;
+  userId: string;
+  at: number;
+  usdMicro: number;
+}> = [];
+
+/**
+ * A look-up was paid for and its row in `ai_usage` could not be written (that is logged there, and its hold goes on
+ * counting for the platform). The month counts it here instead, for as long as this server process lives.
+ */
+export function countUnrecordedLookUp(
+  who: { householdId: string | null; userId: string },
+  usage: AiUsage,
+  now: Date = new Date(),
+): void {
+  const from = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1);
+  const usdMicro =
+    costOf(usage).usdMicro ?? usage.budgetHold?.estimateUsdMicro ?? lookUpEstimateUsdMicro();
+  const { householdId, userId } = who;
+  unrecorded = [
+    ...unrecorded.filter((u) => u.at >= from),
+    { householdId, userId, at: now.getTime(), usdMicro },
+  ];
 }
 
 /**
@@ -71,6 +99,11 @@ export async function readPriceMonth(
     const cost = r.cost_usd_micro ?? r.cost_hold_usd_micro ?? estimate;
     if (r.household_id === who.householdId) household += cost;
     if (r.user_id === who.userId) person += cost;
+  }
+  for (const u of unrecorded) {
+    if (u.at < from.getTime()) continue;
+    if (u.householdId === who.householdId) household += u.usdMicro;
+    if (u.userId === who.userId) person += u.usdMicro;
   }
   return Math.max(household, person) + estimate <= bound
     ? { kind: "room" }
