@@ -2,7 +2,7 @@ import type { RackView } from "@cellr/domain";
 import { useQuery } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { Stack, useIsFocused, useNavigation, useRouter } from "expo-router";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Alert, Linking, ScrollView, StyleSheet, Switch, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocale } from "use-intl";
@@ -91,7 +91,7 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
   }, [focused, ways]);
   const [mode, setMode] = useState(first);
   const [notice, setNotice] = useState<StartResult | null>(null);
-  /** The scan whose wine went to the wishlist: leaving it is "Done", not "Cancel". */
+  /** A wish, or its Undo, is on its way: the way out is held. */
   const [wishing, setWishing] = useState(false);
   const [added, setAdded] = useState<AddResult | null>(null);
   /** A single photo is on its way from the camera or the library to its draft. */
@@ -125,13 +125,21 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
   });
 
   // A batch this iPhone still has from before the app was closed: asked about before a new one is begun.
-  const kept = useKeptBatch(scope, scope.me.data !== undefined, readOnly);
+  const kept = useKeptBatch(runtime, scope.me.data !== undefined, readOnly);
   const found = open.length === 0 && kept.answer?.status !== "none" ? kept.answer : null;
   const goOn = async () => {
     if (!(await kept.open()) || !mounted()) return;
     setMode("bulk");
     setList(true);
   };
+  // They tapped "Continue" at the start (kept-question.tsx): not asked again here. Only that tap: this screen's address
+  // says nothing of it, so a link that opens it still asks.
+  const checked = useRef(false);
+  useEffect(() => {
+    if (checked.current || kept.answer === null) return;
+    checked.current = true;
+    if (runtime.batchStart.mayOpen(userId, kept.answer)) queueMicrotask(() => void goOn());
+  });
 
   // The swipe that dismisses this modal presses no button: leaving is tied to the screen going away instead.
   useEffect(() => leaveWhenGone(runtime.scan), [runtime.scan]);
@@ -301,7 +309,7 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
         {runtime.faults ? <DebugSwitch faults={runtime.faults} t={t} /> : null}
         {!bulk && notice ? <StartNotice result={notice} t={t} /> : null}
         {bulk && added ? <AddNotice limit={limit} result={added} t={t} /> : null}
-        {/* said once, by whichever way the scanner was opened: the note of it is gone by now */}
+        {/* said by whichever way the scanner was opened, until it was read */}
         {!bulk && found?.status === "gone" ? keptCard : null}
         {bulk && kept.damaged > 0 ? (
           <Text accessibilityLiveRegion="polite" tone="danger">
