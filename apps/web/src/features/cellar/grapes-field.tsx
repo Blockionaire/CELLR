@@ -15,6 +15,7 @@ export function GrapesField({
   onChange,
   hint,
   kept = [],
+  told = false,
 }: {
   value: string;
   onChange: (grapes: string) => void;
@@ -22,9 +23,12 @@ export function GrapesField({
   hint?: ReactNode;
   /** An edit: the grapes the wine has. One taken out stays while another in the text is not known, and that is said. */
   kept?: readonly string[] | undefined;
+  /** The form was about to save, and says so with these notes: they are there while the person is still typing too. */
+  told?: boolean;
 }) {
   const t = useTranslations("addBottle");
-  const [typing, setTyping] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const typing = focused && !told;
   const { renamed, unknown } = grapeNotes(value, typing, kept);
   const held = typing ? [] : grapesEdit(kept, value).held;
   return (
@@ -37,8 +41,8 @@ export function GrapesField({
         maxLength={400}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        onFocus={() => setTyping(true)}
-        onBlur={() => setTyping(false)}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
       />
       {/* always there, so that a screen reader hears the message when it comes */}
       <div role="status" data-testid="grape-notes" className="text-small text-ink-2 empty:hidden">

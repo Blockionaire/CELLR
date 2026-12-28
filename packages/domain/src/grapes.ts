@@ -247,6 +247,8 @@ const byName = () =>
 
 /** How many grapes one wine keeps: more than any label lists. */
 export const MAX_GRAPES = 20;
+/** Said when an edit would leave more than that. */
+export const TOO_MANY_GRAPES = "A wine keeps at most 20 grapes. Take one out first.";
 /** How long one grape's name may be, as written. */
 export const MAX_GRAPE_LENGTH = 80;
 
@@ -277,8 +279,14 @@ export interface GrapeReading {
   unknown: string[];
 }
 
-/** What the grapes as written mean: what is saved, under which name, and what we do not know. */
+/** What the grapes as written mean: what is saved (the first `MAX_GRAPES`), under which name, and what we do not know. */
 export function readGrapes(written: string | readonly string[]): GrapeReading {
+  const reading = readAll(written);
+  return { ...reading, names: reading.names.slice(0, MAX_GRAPES) };
+}
+
+/** The same, with every grape in it: an edit must see one too many, never take it for one taken out. */
+function readAll(written: string | readonly string[]): GrapeReading {
   const reading: GrapeReading = { names: [], renamed: [], unknown: [] };
   for (const text of typeof written === "string" ? splitGrapes(written) : written) {
     const name = grapeNamed(text);
@@ -292,8 +300,7 @@ export function readGrapes(written: string | readonly string[]): GrapeReading {
       !reading.renamed.some((r) => r.name === name)
     )
       reading.renamed.push({ written: withoutShare(text), name });
-    if (!reading.names.includes(name) && reading.names.length < MAX_GRAPES)
-      reading.names.push(name);
+    if (!reading.names.includes(name)) reading.names.push(name);
   }
   return reading;
 }
@@ -329,7 +336,7 @@ export function grapeNotes(
 
 export interface GrapesEdit {
   /** What goes in the patch; null when the person changed nothing. */
-  patch: { grapes: string[]; grapesRemoved?: string[] } | null;
+  patch: { grapes?: string[]; grapesRemoved?: string[] } | null;
   /** Taken out of the text, and kept all the same: another grape in it is one we do not know (yet). */
   held: string[];
 }
@@ -339,9 +346,14 @@ export interface GrapesEdit {
  * says now. `grapes` is the whole list, as a server from before `grapesRemoved` takes it; what goes is named apart,
  * so that a grape this version cannot read is never taken for one the person took out. Nothing is taken out while the
  * text holds a grape we do not know: put in the place of another, it would leave the wine with neither.
+ *
+ * More than `MAX_GRAPES` with one added: the whole list goes in the patch, and `UpdateWineSchema` refuses it with
+ * `TOO_MANY_GRAPES`; nothing is cut off. A wine can have more already (two people adding at once): then one can still
+ * be taken out, and only that is sent.
  */
 export function grapesEdit(kept: readonly string[], text: string): GrapesEdit {
-  const { names, unknown } = readGrapes(text);
+  if (text.trim() === kept.join(", ")) return { patch: null, held: [] }; // not touched
+  const { names, unknown } = readAll(text);
   const own = new Set(kept.map(grapeKey));
   const written = new Set([...names, ...unknown].map(grapeKey));
   const gone = kept.filter((g) => !written.has(grapeKey(g)));
@@ -349,9 +361,10 @@ export function grapesEdit(kept: readonly string[], text: string): GrapesEdit {
   const held = unknown.some((g) => !own.has(grapeKey(g))) ? gone : [];
   const removed = held.length > 0 ? [] : gone;
   if (added.length === 0 && removed.length === 0) return { patch: null, held };
+  const grapes = [...kept.filter((g) => !removed.includes(g)), ...added];
   return {
     patch: {
-      grapes: [...kept.filter((g) => !removed.includes(g)), ...added],
+      ...(added.length > 0 || grapes.length <= MAX_GRAPES ? { grapes } : {}),
       ...(removed.length > 0 ? { grapesRemoved: removed } : {}),
     },
     held,

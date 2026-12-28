@@ -1047,6 +1047,7 @@
       "spotTaken": "Die plek is net bezet. Kies een andere.",
       "catalogueWine": "Die wijn komt uit de gedeelde catalogus en kan daarom niet worden aangepast.",
       "grapeUnknown": "We kennen een van die druiven nog niet, dus er is niets veranderd. Haal hem weg, of probeer het na een update opnieuw.",
+      "tooManyGrapes": "Bij een wijn passen hoogstens 20 druiven. Haal er eerst een weg.",
       "onWishlist": "Die wijn staat al op je verlanglijst.",
       "stillBottles": "Er liggen nog flessen in. Haal ze er eerst uit.",
       "stillBottlesPart": "Er liggen nog flessen in het deel dat je weghaalt. Verplaats ze eerst.",
@@ -1190,6 +1191,7 @@
     "grapesSavedAs": "{written} wordt bewaard als {name}.",
     "grapesUnknown": "{count, plural, one {{names} kennen we nog niet en wordt niet bewaard.} other {Deze kennen we nog niet en worden niet bewaard: {names}.}}",
     "grapesHeld": "{count, plural, one {{names} blijft} other {{names} blijven}} bij deze wijn staan totdat we elke druif kennen die je invult.",
+    "grapesLook": "Niet elke druif kan bewaard worden: kijk onder Druiven. Bewaar nog eens om je andere wijzigingen te houden.",
     "placeCheck": {
       "differs": "{name} ligt in {place}. Controleer het land.",
       "open": "{count, plural, one {{name} ligt in {place}. Land invullen?} other {{name} kan in {place} liggen. Welk land is het?}}",

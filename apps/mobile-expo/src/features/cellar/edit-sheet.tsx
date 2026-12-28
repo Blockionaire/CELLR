@@ -6,7 +6,7 @@ import type { Translate } from "../add/copy";
 import { GrapesField } from "../add/fields";
 import type { CellarWrites } from "./actions";
 import { checkText } from "./errors";
-import { winePatch, wineFormOf, type WineForm } from "./forms";
+import { grapesToTell, winePatch, wineFormOf, type WineForm } from "./forms";
 import { useWrite } from "./hooks";
 import { Chip, ChipGroup } from "../../ui/chip";
 import { Field } from "../../ui/field";
@@ -44,6 +44,8 @@ export function EditSheet({
   const [wine] = useState<WineDetail>(detail.wine);
   const [form, setForm] = useState<WineForm>(() => wineFormOf(wine));
   const [problem, setProblem] = useState<string | null>(null);
+  /** The grapes as they were when the form said that not all of them can be saved: saved again like that, they go. */
+  const [toldGrapes, setToldGrapes] = useState<string | null>(null);
   const save = useWrite<WineDetail>();
   const busy = save.state.status === "pending";
   const countries = [
@@ -52,6 +54,11 @@ export function EditSheet({
 
   const submit = async () => {
     if (busy) return;
+    if (toldGrapes !== form.grapes && grapesToTell(wine, form)) {
+      setToldGrapes(form.grapes);
+      setProblem(tAdd("grapesLook"));
+      return;
+    }
     const checked = winePatch(wine, form);
     if (!checked.ok) {
       setProblem(wordError(checkText(checked.message), tErrors));
@@ -119,6 +126,7 @@ export function EditSheet({
           kept={wine.grapes}
           onChange={(grapes) => setForm((f) => ({ ...f, grapes }))}
           t={tAll}
+          told={toldGrapes === form.grapes}
           value={form.grapes}
         />
       )}
