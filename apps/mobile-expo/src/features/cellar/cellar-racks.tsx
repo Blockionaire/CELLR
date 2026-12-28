@@ -1,4 +1,4 @@
-import type { RackUnit } from "@cellr/domain";
+import type { RackUnit, SmartStorageUnitView } from "@cellr/domain";
 import { useRouter } from "expo-router";
 import { cloneElement, useMemo, useState, type ReactElement, type ReactNode } from "react";
 import {
@@ -33,10 +33,13 @@ import {
   usePlacesScope,
   useRacks,
   useScreenReader,
+  useSmartPlaces,
+  useTemplatesWait,
   useText,
   type PlacesScope,
 } from "../places/hooks";
 import { LoadFailed } from "../places/states";
+import { byPlace, coolerOf } from "../places/templates";
 
 /** The card's padding round a plan, on each side. */
 const CARD_PAD = space.lg;
@@ -86,6 +89,11 @@ function Page({
   const styles = useStyles();
   const router = useRouter();
   const racks = useRacks(scope);
+  // what each place is built as on the website (a dual-zone cooler...); without it, each is drawn as its kind
+  const smart = useSmartPlaces(scope);
+  // the first time, a short wait for it, so that a cooler is not drawn first as a plain fridge (hooks.ts)
+  const waiting = useTemplatesWait(smart);
+  const templates = useMemo(() => byPlace(smart.data), [smart.data]);
   const reduced = useReducedMotion();
   const screenReader = useScreenReader();
   const { width } = useWindowDimensions();
@@ -96,7 +104,7 @@ function Page({
     onRefresh: () => {
       refreshControl.props.onRefresh?.();
       setPulling(true);
-      void racks.refetch().finally(() => setPulling(false));
+      void Promise.all([racks.refetch(), smart.refetch()]).finally(() => setPulling(false));
     },
     refreshing: refreshControl.props.refreshing || pulling,
   });
@@ -122,7 +130,7 @@ function Page({
   const planWidth = width - 2 * spacing.gutter - 2 * CARD_PAD;
 
   let body: ReactNode;
-  if (!view)
+  if (!view || (waiting && !racks.error))
     body = racks.error ? (
       <LoadFailed
         error={racks.error}
@@ -221,6 +229,7 @@ function Page({
             planWidth={planWidth}
             reduced={reduced}
             screenReader={screenReader}
+            templates={templates}
             unit={unit}
           />
         ))}
@@ -262,6 +271,7 @@ function Place({
   planWidth,
   reduced,
   screenReader,
+  templates,
 }: {
   unit: RackUnit;
   expanded: boolean;
@@ -272,11 +282,16 @@ function Place({
   planWidth: number;
   reduced: boolean;
   screenReader: boolean;
+  templates: ReadonlyMap<string, SmartStorageUnitView> | null;
 }) {
   const t = useText();
+  const cooler = useMemo(() => coolerOf(unit, templates), [unit, templates]);
   const styles = useStyles();
   const router = useRouter();
-  const kind = t(`storageKinds.${unit.kind}`);
+  // a cooler built on the website is named as its template ("Dual-zone cooler"), any other place as its kind
+  const kind = cooler
+    ? t(`storageTemplates.${cooler.template}.name`)
+    : t(`storageKinds.${unit.kind}`);
   const meta = `${unit.label === kind ? "" : `${kind} · `}${t("racks.unitMeta", {
     used: unit.used,
     capacity: unit.capacity,
@@ -315,6 +330,7 @@ function Place({
             onHold={(bottle) =>
               router.push({ pathname: "/places/move", params: { bottle: bottle.bottleId } })
             }
+            cooler={cooler}
             onOpen={onOpen}
             phaseOf={phaseOf}
             reduced={reduced}
