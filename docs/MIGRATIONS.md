@@ -1226,10 +1226,13 @@ The first gives exactly these five rows, the second `t, f, f, f`:
 
 The private ones run for a signed-in person only through the public ones: the `private` schema is not in the API.
 
-**Step 2. The largest import, on staging, with invented data, before production has anything of it.** The time a call may
-take is set by the function itself (45 seconds) and honoured by PostgREST; CI proves that on the real Supabase stack
-(`scripts/real-stack-smoke.mjs`), where the largest plan also goes in through the API. The hosted project's own speed and
-gateway are only seen here:
+**Step 2. The largest import, on staging, with invented data, before production has anything of it.** The function sets
+a time-out of 45 seconds for itself. **That is a setting, not a deadline anyone has seen at work on the hosted project.**
+What CI shows on the real Supabase stack (`scripts/real-stack-smoke.mjs`) is that the function's own setting counts there
+instead of the role's: with the role cut to 1 second, an import that waits about 3 seconds still comes in. No test runs
+into the 45 seconds. The largest plan also goes in through the API there. How long an import takes on the hosted project,
+and what its gateway allows, is only seen here, so two things are written down apart from each other: the **setting** (45
+seconds, `own_time` in step 1) and the **measured time of this run** (3, 5 and 6 below).
 
 1. Make both files, outside the checkout, or delete them afterwards. `apps/web/src/server/cellar/invented-backup.test.ts`
    holds the numbers below to them.
@@ -1260,16 +1263,26 @@ gateway are only seen here:
    Confirm. It must end in "Your cellar is here", within 60 seconds (the route's own limit). Write down how long it took.
    **No answer, a lost connection or a time-out does not say that it failed:** the import may have been finished just
    before the answer was lost. So first press the button again on the same page, without choosing the file again. That
-   sends the same key: when it was in, the page says so and nothing is added; when it was not, it comes in now. When the
-   page is gone, wait a minute (the call may still be running, for at most 45 seconds) and look before trying again,
-   read-only in staging's SQL editor:
+   sends the same key: when it was in, the page says so and nothing is added; when it was not, it comes in now. For
+   when the page is gone: have the browser's network panel open before you confirm, and write down the `idempotencyKey`
+   of the request as soon as the button is pressed. Then look, read-only in staging's SQL editor, with the test account's
+   address and that key filled in:
 
    ```sql
-   select household_id, key, created_at, counts from private.wijnkelder_imports order by created_at desc limit 5;
+   select i.household_id, i.key, i.created_at, i.counts
+   from private.wijnkelder_imports i
+   join public.household_members m on m.household_id = i.household_id
+   join auth.users u on u.id = m.user_id
+   where u.email = '…' and i.key = '…';
    ```
 
-   A line for this household with its counts: it is in, all of it. No line: nothing of it is in, and the file may be chosen
-   again. An error that the page does show: keep the message, press the button again once in the same way, and **do not go
+   One row with its counts: it is in, all of it. **No row means "not known yet", not "not imported":** the request may still
+   be looking up wines, waiting, or writing, and nothing of that is seen from outside before it is finished. Wait
+   until two minutes after the button was pressed and look again: the route may take 60 seconds, and the call with its own 45
+   can start late in them. Without the key, leave the last condition out: that gives every import of this household, and
+   `created_at` and the counts tell which one it is. Choosing the file again is safe at any moment, also while the first
+   request still runs: imports into one household take their turn, and a file that is in is shown first and not added
+   without the tick of 4. An error that the page does show: keep the message, press the button again once in the same way, and **do not go
    on to step 3** before it is understood. A cellar with only a part of the file: stop, that must not be possible.
 
 4. The doubles check. Choose the same file again: the review says when it came over and asks for a tick. Do not tick. The
@@ -1286,7 +1299,22 @@ gateway are only seen here:
    A year the catalogue does not list: in the first account, bring over a file with one bottle of a wine that is in
    staging's catalogue, of a year it does not have
    (`{"app":"wijnkelder","flessen":[{"id":"1","producent":"…","naam":"…","kleur":"rood","land":"…","jaargang":1999,"aantal":1}]}`).
-   It must come in, as a bottle of the catalogue's wine. The year it added to the catalogue stays.
+   It must come in, as a bottle of the catalogue's wine. That it "comes in" does not prove that: a copy of the household's
+   own would come in as well. So look, read-only in staging's SQL editor, with the wine's name and the test account's
+   address filled in:
+
+   ```sql
+   select w.id, w.name, v.year, v.created_at,
+          (select count(*) from public.bottles b join public.household_members m on m.household_id = b.household_id
+             join auth.users u on u.id = m.user_id where b.vintage_id = v.id and u.email = '…') as bottles_of_the_test
+   from public.wine_vintages v join public.wines w on w.id = v.wine_id
+   where w.owner_household_id is null and w.name = '…' and v.year = 1999;
+   ```
+
+   One row, made just now, with 1 bottle of the test account. No row, or 0 bottles: the household got a copy of its own;
+   stop, as for an error. Run it before the import too: no row then, or the year was there already and another one is
+   needed. The year it added to the catalogue stays.
+
 6. How long the call itself took, read-only in staging's SQL editor, in milliseconds:
 
    ```sql
@@ -1298,14 +1326,23 @@ gateway are only seen here:
    select unnest(rolconfig) as signed_in_role from pg_roles where rolname = 'authenticated';
    ```
 
-   Write it down, and whether it is over 8000. It must stay well under the function's own 45,000, and with the time
-   before it under the route's 60 seconds. On CI the check is 15 seconds, with the largest import the app allows;
-   10 to 21 were seen before the test ran `analyze` after filling the two wine tables. CI also prints how long the whole
-   largest file takes there, as the route does it, next to those 60 seconds (`catalogue-groups.stack.test.ts`). Over 15,000 here is reported to
-   the owner before step 3, with what the query of 2 says then. **Over 8000** and the import came in: the hosted database honours the
-   function's 45 seconds, because the signed-in role's own limit is 8 (the second query: `statement_timeout=8s`).
-   **Under 8000**: that is not shown on the hosted project, and the largest file does not need it. An import that stopped with "canceling statement due to statement timeout" at about 8
-   seconds: the 45 seconds are not honoured there; stop, and do not go on to step 3.
+   Write down `longest_ms` as the measured time of this run, next to the whole times of 3 and 5, and not as "within 45
+   seconds": it only counts calls that finished. What it says:
+
+   - **Over 15,000:** reported to the owner before step 3, with what the query of 2 says then. On CI the check is 15 seconds,
+     with the largest import the app allows; 10 to 21 were seen before the test ran `analyze` after filling the two wine
+     tables. CI also prints how long the whole largest file takes there, as the route does it, next to the route's 60
+     seconds (`catalogue-groups.stack.test.ts`).
+   - **Over 8000, and the import came in:** the signed-in role's own limit of 8 seconds (the second query:
+     `statement_timeout=8s`) did not stop this call on the hosted project. It took this long, and that is all it shows: not
+     that a call may take 45 seconds there.
+   - **Under 8000:** whether the hosted project lets a call go past the role's 8 seconds is not known, and the largest file
+     does not need it.
+   - **Stopped with "canceling statement due to statement timeout"** at about 8 seconds: the function's setting does not
+     count there; stop, and do not go on to step 3. Stopped at any other moment, also by the gateway: write down after how
+     many seconds and with what message, and stop as well.
+
+   With the time before it, the call must stay under the route's 60 seconds.
 
 7. Remove it. Delete both test accounts in the app (Profile → Delete account). Each household goes with it, with the
    bottles, places, wines, wishes, own values and the record of the import. Then, read-only, both must be 0:

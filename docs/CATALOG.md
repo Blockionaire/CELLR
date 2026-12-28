@@ -161,10 +161,10 @@ The import never changes an existing identity. A wrong entry is corrected by han
   `delete from public.wine_aliases where alias = '…' and wine_id = (select id from public.wines where name = '…' and status = 'canonical');`
 - **A wrong detail** (region, appellation, classification):
   `update public.wines set region = '…' where id = '…' and status = 'canonical';`
-- **A wrong vintage nobody has bottles of:** `delete from public.wine_vintages where id = '…';`. The database
-  refuses if bottles use it.
-- **A wine that should not be in the catalogue.** If no household has bottles of it, delete it. Otherwise leave it
-  and ask: households' bottles are never relinked automatically.
+- **A wine or a year that should not be in the catalogue:** leave it and ask. **Never delete a shared wine or a shared
+  year by hand, also not when no household has bottles of it.** The database only refuses when there are bottles:
+  everybody's tastings, valuations and own values of it would go along without a word. Households' bottles are never
+  relinked automatically either.
 
 ## Catalogue learning (Sprint J): confirmed wines become candidates
 
