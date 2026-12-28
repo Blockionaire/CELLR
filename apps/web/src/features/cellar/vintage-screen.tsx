@@ -557,6 +557,9 @@ export function VintageScreen({
               ...(wine.appellation
                 ? [[t("appellation"), wine.appellation] as [string, string]]
                 : []),
+              ...(wine.grapes?.length
+                ? [[t("grapes"), wine.grapes.join(", ")] as [string, string]]
+                : []),
               ...(wine.countryCode
                 ? [[t("country"), placeLine(null, wine.countryCode, locale)] as [string, string]]
                 : []),

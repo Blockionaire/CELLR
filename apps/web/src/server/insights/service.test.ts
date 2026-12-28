@@ -16,9 +16,9 @@ import {
   type ValuationFacts,
 } from "@/server/ai/prompts/valuation";
 import type { PriceLookupCount } from "@/server/privileged/price-lookups";
-import { createInsightsService, type InsightsDeps, PAID_CALL_MS } from "./service";
+import { createInsightsService, type InsightsDeps, PAID_CALL_MS, toInsightView } from "./service";
 import { memorySpendClaims } from "./spend-claims.testkit";
-import type { InsightsRepository, StoredPriceMiss } from "./types";
+import type { InsightRow, InsightsRepository, StoredPriceMiss } from "./types";
 
 vi.mock("server-only", () => ({}));
 
@@ -662,6 +662,28 @@ describe("a wine profile", () => {
     expect(call.user).toContain("Language: Dutch");
     // what the household paid stays here (the wine has an average price of 30 euros)
     expect(call.user).not.toMatch(/paid|30/);
+  });
+
+  it("shows the grapes kept with the wine before its own, and its own where the wine has none", () => {
+    const shown = (grapes?: string[]) =>
+      toInsightView({
+        found: {
+          row: {
+            output: { ...raw, grapes: ["Merlot"] },
+            model: "m",
+            generatedAt: "2026-12-01T00:00:00Z",
+            myValueCents: null,
+          } as unknown as InsightRow,
+        },
+        valuations: null,
+        kept: null,
+        detail: { ...detail, wine: { ...detail.wine, ...(grapes ? { grapes } : {}) } },
+        currency: "EUR",
+        now: new Date("2026-12-28T00:00:00Z"),
+      }).insight?.output.grapes;
+    expect(shown(["Syrah"])).toEqual(["Syrah"]);
+    expect(shown([])).toEqual(["Merlot"]);
+    expect(shown()).toEqual(["Merlot"]);
   });
 
   it("fills in only what the person left empty, and never overwrites", async () => {

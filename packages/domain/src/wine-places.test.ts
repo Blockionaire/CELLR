@@ -12,6 +12,7 @@ import {
   namesToChoose,
   placeContradicts,
   placeIssue,
+  placeSentence,
   type PlaceFields,
 } from "./wine-places";
 
@@ -156,7 +157,9 @@ describe("a name that is not one country's place", () => {
     for (const [name, others] of Object.entries(ALSO_IN)) {
       const known = knownPlace(name)!;
       expect(known, name).toMatchObject({ word: false, also: others });
-      expect(derivePlace(place(null, name, null)).countryCode, name).toBe(known.countries[0]);
+      // (a place of two countries still leaves the choice)
+      const own = known.countries.length === 1 ? known.countries[0] : null;
+      expect(derivePlace(place(null, name, null)).countryCode, name).toBe(own);
       for (const c of others) expect(placeIssue(place(c, name, null)), `${name} ${c}`).toBeNull();
       // but a profile does not fill that other country in by itself
       for (const c of others)
@@ -405,5 +408,59 @@ describe("what a profile may fill in, as one place", () => {
         const patch = fill(known, place("FR", null, give));
         expect(placeContradicts({ ...known, ...patch }), `${have} + ${give}`).toBe(false);
       }
+  });
+});
+
+describe("names that say less than they seem to", () => {
+  it("takes Moselle for a style as well: an Australian or American one is not wrong", () => {
+    for (const country of ["AU", "US"])
+      expect(placeIssue(place(country, "Moselle", null)), country).toBeNull();
+    expect(derivePlace(place(null, "Moselle", null)).countryCode).toBeNull();
+    expect(placeIssue(place(null, "Moselle", null))).toMatchObject({
+      word: true,
+      options: ["LU", "FR", "DE"],
+    });
+  });
+
+  it("offers Italy or the United States for Piedmont, and fills nothing in", () => {
+    expect(placeIssue(place(null, "Piedmont", null))).toMatchObject({
+      kind: "open",
+      options: ["IT", "US"],
+    });
+    expect(derivePlace(place(null, "Piedmont", null)).countryCode).toBeNull();
+    expect(derivePlace(place(null, "Piemonte", null)).countryCode).toBe("IT");
+    expect(derivePlace(place(null, "Piedmont", "Barolo")).countryCode).toBe("IT");
+  });
+
+  it.each([
+    ["MX", "Jerez"],
+    ["PT", "Faro"],
+    ["FR", "Nizza"],
+    ["AU", "Wellington"],
+  ])("never calls %s wrong for %s", (country, name) => {
+    expect(placeIssue(place(country, name, null))).toBeNull();
+    expect(placeIssue(place("DE", name, null))).toMatchObject({ kind: "differs" });
+  });
+
+  it("knows Oc only behind the legal words", () => {
+    expect(placeIssue(place("US", "OC", null))).toBeNull();
+    expect(derivePlace(place(null, "Oc", null)).countryCode).toBeNull();
+    for (const text of ["IGP Oc", "Vin de Pays d'Oc", "Pays d'Oc"])
+      expect(derivePlace(place(null, null, text)).countryCode, text).toBe("FR");
+  });
+});
+
+describe("the sentence for what does not fit", () => {
+  const sentence = (...fields: Parameters<typeof place>) =>
+    placeSentence(placeIssue(place(...fields))!);
+  it("does not say that Beaujolais is in Beaujolais", () => {
+    expect(sentence("FR", "Rhône", "Beaujolais")).toBe("itself");
+    expect(sentence("FR", "Rhône", "Beaujolais AOC")).toBe("itself");
+    expect(sentence("FR", "Rhône", "Fleurie")).toBe("region");
+  });
+  it("is otherwise the one of the country", () => {
+    expect(sentence("DE", "Alsace", null)).toBe("differs");
+    expect(sentence(null, "Patagonia", null)).toBe("open");
+    expect(sentence(null, "Champagne", null)).toBe("word");
   });
 });

@@ -160,6 +160,7 @@ describe("a new wine's fields", () => {
       countryCode: { source: "label" },
       region: { source: "unknown" },
       appellation: { source: "unknown" },
+      grapes: { source: "unknown" },
     });
     const changed = draftOrigins(
       { ...start, name: "Grande Année", type: "sparkling" },

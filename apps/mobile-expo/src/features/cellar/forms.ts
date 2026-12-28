@@ -1,4 +1,6 @@
 import {
+  readGrapes,
+  sameGrapes,
   SaveTastingSchema,
   scoreOfStars,
   starsOf,
@@ -23,6 +25,8 @@ export interface WineForm {
   /** "" for none. */
   countryCode: string;
   appellation: string;
+  /** With commas between them; null when the server does not say (an older one): then there is no field for it. */
+  grapes: string | null;
 }
 
 export const wineFormOf = (wine: WineDetail): WineForm => ({
@@ -30,6 +34,7 @@ export const wineFormOf = (wine: WineDetail): WineForm => ({
   region: wine.region ?? "",
   countryCode: wine.countryCode ?? "",
   appellation: wine.appellation ?? "",
+  grapes: wine.grapes?.join(", ") ?? null,
 });
 
 export type WinePatch =
@@ -46,6 +51,10 @@ export function winePatch(wine: WineDetail, form: WineForm): WinePatch {
   if (form.countryCode !== (wine.countryCode ?? ""))
     patch.countryCode = form.countryCode === "" ? null : form.countryCode;
   if (form.appellation.trim() !== (wine.appellation ?? "")) patch.appellation = form.appellation;
+  if (form.grapes !== null) {
+    const { names } = readGrapes(form.grapes);
+    if (!sameGrapes(names, wine.grapes ?? [])) patch.grapes = names;
+  }
   if (Object.keys(patch).length === 0) return { ok: true, patch: null };
   const parsed = UpdateWineSchema.safeParse(patch);
   return parsed.success

@@ -162,6 +162,21 @@ describe("one field against the key", () => {
     expect(judge("appellation", both, "Saint-Émilion Grand Cru")).toBe("right");
   });
 
+  it("takes a producer with or without the legal form of its company, and nothing else off", () => {
+    for (const given of [
+      "Bodegas Voorbeeld S.L.",
+      "Bodegas Voorbeeld SA",
+      "BODEGAS VOORBEELD, S.L.U.",
+    ])
+      expect(judge("producer", entry("Bodegas Voorbeeld"), given), given).toBe("right");
+    expect(judge("producer", entry("Weingut Muster"), "Weingut Muster GmbH & Co. KG")).toBe(
+      "right",
+    );
+    expect(judge("producer", entry("Voorbeeld SARL"), "Voorbeeld")).toBe("right");
+    expect(judge("producer", entry("Voorbeeld"), "Ander S.L.")).toBe("wrong");
+    expect(judge("name", entry("Alpha"), "Alpha SA")).toBe("wrong");
+  });
+
   it("wants every printed grape, and none besides", () => {
     const printed = entry(["Shiraz", "Viognier"]);
     expect(judge("grapes", printed, ["Syrah", "Viognier"])).toBe("right");
