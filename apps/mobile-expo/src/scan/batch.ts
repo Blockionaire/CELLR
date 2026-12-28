@@ -351,7 +351,8 @@ const sameFields = (a: DraftFields, b: DraftFields) =>
   a.type === b.type &&
   a.countryCode === b.countryCode &&
   a.region === b.region &&
-  (a.appellation ?? "") === (b.appellation ?? "");
+  (a.appellation ?? "") === (b.appellation ?? "") &&
+  (a.grapes ?? "") === (b.grapes ?? "");
 
 export function quickLookOf(item: BatchItem): QuickLook {
   const vintageMissing = !item.vintageSet;

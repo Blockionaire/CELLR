@@ -36,8 +36,9 @@ export type FieldSource = (typeof FIELD_SOURCES)[number];
 
 export const WINE_FIELDS = ["producer", "name", "type", "countryCode", "region"] as const;
 export type WineField = (typeof WINE_FIELDS)[number];
-/** The fields of a new wine: a wine's own, and its appellation (which a wine in a list does not carry). */
-export type NewWineField = WineField | "appellation";
+/** The fields of a new wine: a wine's own, and its appellation and grapes (which a wine in a list does not carry). */
+export const NEW_WINE_FIELDS = [...WINE_FIELDS, "appellation", "grapes"] as const;
+export type NewWineField = (typeof NEW_WINE_FIELDS)[number];
 
 export interface FieldOrigin {
   source: FieldSource;
@@ -158,6 +159,8 @@ export interface DraftFields {
   region: string;
   /** Left out by a review kept before there was a field for it. */
   appellation?: string | undefined;
+  /** As read or typed, with commas between them (`readGrapes` says what is saved). Left out likewise. */
+  grapes?: string | undefined;
 }
 
 /**
@@ -185,6 +188,7 @@ export function draftOrigins(
     countryCode: one("countryCode"),
     region: one("region"),
     appellation: one("appellation"),
+    grapes: one("grapes"),
   };
 }
 

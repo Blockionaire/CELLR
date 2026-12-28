@@ -355,6 +355,11 @@ export interface CellarRepository {
   markOpened(householdId: string, bottleIds: string[], openedAt: string | null): Promise<number>;
   /** Purchase facts for every bottle of the vintage still in the cellar. Returns how many changed. */
   updatePurchase(householdId: string, vintageId: string, patch: PurchasePatch): Promise<number>;
+  /**
+   * Keeps grapes (by their names in the reference table) with one of the household's own wines. "fill": only when it
+   * has none yet. "replace": exactly these; a share that was known stays with its grape.
+   */
+  setWineGrapes(wineId: string, names: readonly string[], mode: "fill" | "replace"): Promise<void>;
   /** Null = nothing changed (not yours to edit, e.g. a shared-catalogue wine). */
   updateWine(wineId: string, patch: UpdateWine): Promise<WineSummary | null>;
 

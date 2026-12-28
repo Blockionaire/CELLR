@@ -2,6 +2,7 @@ import { countryName, WINE_COUNTRIES, type VintageDetail, type WineDetail } from
 import { useState } from "react";
 import { useLocale, useTranslations } from "use-intl";
 import { Button } from "../../ui/button";
+import { GrapesField } from "../add/fields";
 import type { CellarWrites } from "./actions";
 import { checkText } from "./errors";
 import { winePatch, wineFormOf, type WineForm } from "./forms";
@@ -13,7 +14,7 @@ import { Notice } from "../../ui/states";
 import { useErrorText, wordError } from "./parts";
 
 /**
- * EDIT THE WINE: its name, region, country and appellation, as the web's sheet has them (`PATCH /wines/:id`, for a
+ * EDIT THE WINE: its name, region, country, appellation and grapes, as the web's sheet has them (`PATCH /wines/:id`, for a
  * wine the household added itself; the page offers it only for those). Only what changed is sent, checked with the
  * domain's schema first. What was paid has a sheet of its own (purchase-sheet.tsx); one bottle's year too
  * (vintage-sheet.tsx).
@@ -30,6 +31,7 @@ export function EditSheet({
   /** A real save, or "note" for an outcome that changed nothing (a Notice in the page, not the banner). */
   onSaved: (message: string, kind?: "note") => void;
 }) {
+  const tAll = useTranslations();
   const t = useTranslations("editWine");
   const tAdd = useTranslations("addBottle");
   const tVintage = useTranslations("vintage");
@@ -111,6 +113,13 @@ export function EditSheet({
         onChange={(appellation) => setForm((f) => ({ ...f, appellation }))}
         value={form.appellation}
       />
+      {form.grapes === null ? null : (
+        <GrapesField
+          onChange={(grapes) => setForm((f) => ({ ...f, grapes }))}
+          t={tAll}
+          value={form.grapes}
+        />
+      )}
 
       {problem ? <Notice message={problem} /> : null}
       {save.state.status === "failed" ? (

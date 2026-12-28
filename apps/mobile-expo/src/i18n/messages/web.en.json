@@ -44,6 +44,10 @@
     "regionLabel": "Region",
     "regionPlaceholder": "Bordeaux",
     "regionHint": "Optional",
+    "grapesLabel": "Grapes",
+    "grapesHint": "Optional. Put a comma between them.",
+    "grapesSavedAs": "{written} is saved as {name}.",
+    "grapesUnknown": "{count, plural, one {We don't know {names} yet, so it is not saved.} other {We don't know these yet, so they are not saved: {names}.}}",
     "placeCheck": {
       "differs": "{name} is in {place}. Please check the country.",
       "open": "{count, plural, one {{name} is in {place}. Fill in the country?} other {{name} can be in {place}. Which country is it?}}",
@@ -2493,6 +2497,7 @@
     "style": "Style",
     "region": "Region",
     "appellation": "Appellation",
+    "grapes": "Grapes",
     "country": "Country",
     "history": "History",
     "historyAdded": "{count, plural, one {# bottle added} other {# bottles added}}",

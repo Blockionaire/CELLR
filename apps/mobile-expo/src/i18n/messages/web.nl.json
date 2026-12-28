@@ -44,6 +44,10 @@
     "regionLabel": "Regio",
     "regionPlaceholder": "Bordeaux",
     "regionHint": "Optioneel",
+    "grapesLabel": "Druiven",
+    "grapesHint": "Optioneel. Zet er een komma tussen.",
+    "grapesSavedAs": "{written} wordt bewaard als {name}.",
+    "grapesUnknown": "{count, plural, one {{names} kennen we nog niet en wordt niet bewaard.} other {Deze kennen we nog niet en worden niet bewaard: {names}.}}",
     "placeCheck": {
       "differs": "{name} ligt in {place}. Controleer het land.",
       "open": "{count, plural, one {{name} ligt in {place}. Land invullen?} other {{name} kan in {place} liggen. Welk land is het?}}",
@@ -2493,6 +2497,7 @@
     "style": "Stijl",
     "region": "Regio",
     "appellation": "Appellation",
+    "grapes": "Druiven",
     "country": "Land",
     "history": "Geschiedenis",
     "historyAdded": "{count, plural, one {# fles toegevoegd} other {# flessen toegevoegd}}",

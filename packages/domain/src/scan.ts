@@ -183,6 +183,8 @@ export function suggestWine(facts: LabelFacts): {
   countryCode: string | null;
   region: string | null;
   appellation: string | null;
+  /** As printed. */
+  grapes: readonly string[];
   /** What was worked out from the names on the label rather than read: to show as such. */
   derived: readonly ("countryCode" | "region")[];
 } {
@@ -197,6 +199,7 @@ export function suggestWine(facts: LabelFacts): {
     countryCode: facts.countryCode,
     region: facts.region ?? region ?? facts.appellation,
     appellation: facts.appellation,
+    grapes: facts.grapes,
     derived: [...(facts.derived ?? []), ...(region ? (["region"] as const) : [])],
   };
 }

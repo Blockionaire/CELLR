@@ -230,6 +230,9 @@ function fakeRepo(
     async updateWine() {
       return null;
     },
+    async setWineGrapes(wineId, names, mode) {
+      state.grapes.push([wineId, mode, ...names]);
+    },
     async listRecentlyOpened() {
       return [];
     },

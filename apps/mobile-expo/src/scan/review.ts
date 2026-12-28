@@ -2,6 +2,7 @@ import {
   CreateWineSchema,
   draftOrigins,
   existingWineOrigins,
+  grapesInput,
   MATCH,
   RESOLVE_REASONS,
   resolveWine,
@@ -83,6 +84,7 @@ export const EMPTY_FIELDS: DraftFields = {
   countryCode: "",
   region: "",
   appellation: "",
+  grapes: "",
 };
 
 /** Whether the label disagrees with who this wine is: another producer, name or kind. */
@@ -112,6 +114,7 @@ export function reviewOf(result: ScanResult): Review {
         countryCode: read.countryCode ?? "",
         region: read.region ?? "",
         appellation: read.appellation ?? "",
+        grapes: read.grapes.join(", "),
       }
     : EMPTY_FIELDS;
   const startedFrom: FieldsStart =
@@ -163,6 +166,7 @@ export function newWineOf(fields: DraftFields): CreateWine | null {
     ...(fields.countryCode.trim() ? { countryCode: fields.countryCode.trim() } : {}),
     ...(fields.region.trim() ? { region: fields.region.trim() } : {}),
     ...(fields.appellation?.trim() ? { appellation: fields.appellation.trim() } : {}),
+    ...grapesInput(fields.grapes),
   });
   return parsed.success ? parsed.data : null;
 }

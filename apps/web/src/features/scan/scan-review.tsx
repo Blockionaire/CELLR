@@ -18,6 +18,7 @@ import {
   WINE_FIELDS,
   type FieldOrigin,
   type FieldSource,
+  NEW_WINE_FIELDS,
   type NewWineField,
   type WineField,
   type AddBottlesResult,
@@ -334,7 +335,7 @@ export function ScanReview({
   /** A quiet line per field of a new wine: where it comes from, and only when that says something. */
   const draftSources = (origins: Record<NewWineField, FieldOrigin>) =>
     Object.fromEntries(
-      ([...WINE_FIELDS, "appellation"] as const).map((f) => [
+      NEW_WINE_FIELDS.map((f) => [
         f,
         <SourceTag key={f} field={f} source={origins[f].source} />,
       ]),
