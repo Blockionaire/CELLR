@@ -372,6 +372,53 @@ describe("the label loader, after the review of #400", () => {
   });
 });
 
+describe("the label loader, after Astra's review of #397", () => {
+  const renewed = (bottleId: string): WantedLabel => ({
+    ...wanted(bottleId),
+    source: { ...source("img-1"), headers: { authorization: "Bearer t2" } },
+  });
+
+  it("sends a request that failed on its old token again at once with the renewed one", async () => {
+    const r = rig();
+    r.loader.want(wanted("b1"));
+    r.loader.want(renewed("b1"));
+    expect(r.requests).toHaveLength(1);
+    await r.fail();
+    // no waiting for the view to come back
+    expect(r.requests).toHaveLength(2);
+    expect(r.requests[1]!.source.headers).toEqual({ authorization: "Bearer t2" });
+    await r.arrive(1);
+    expect(r.uploads).toEqual(["b1|img-1|photo"]);
+  });
+
+  it("does the same for one that ran out of time, and the renewed request keeps its one retry", async () => {
+    const r = rig();
+    r.loader.want(wanted("b1"));
+    r.loader.want(renewed("b1"));
+    await r.runTimers();
+    expect(r.requests).toHaveLength(2);
+    expect(r.requests[1]!.source.headers).toEqual({ authorization: "Bearer t2" });
+    // the renewed one fails on its own token: tried once more on return, not at once
+    await r.fail(1);
+    expect(r.requests).toHaveLength(2);
+    r.loader.setActive(false);
+    r.loader.setActive(true);
+    expect(r.requests).toHaveLength(3);
+    await r.fail(2);
+    r.loader.setActive(false);
+    r.loader.setActive(true);
+    expect(r.requests).toHaveLength(3);
+  });
+
+  it("is not sent again at once when the token is the one it was sent with", async () => {
+    const r = rig();
+    r.loader.want(wanted("b1"));
+    r.loader.want(wanted("b1"));
+    await r.fail();
+    expect(r.requests).toHaveLength(1);
+  });
+});
+
 describe("the label textures kept on the GPU", () => {
   it("are counted in bytes, with their mipmaps", () => {
     expect(textureBytes(1024, 1024)).toBe(Math.ceil((1024 * 1024 * 16) / 3));

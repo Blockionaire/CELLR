@@ -44,6 +44,17 @@ describe("the real label's picture", () => {
   it("is known by the bottle, the picture and which picture: a new or straightened photo is another label", () => {
     expect(labelKey("b1", photo)).toBe("b1|0f9a-11|photo");
     expect(labelKey("b1", { ...photo, texture: true })).toBe("b1|0f9a-11|texture");
+    // straightened again: the same id, another revision, another label (an older server sends none)
+    expect(labelKey("b1", { ...photo, texture: true, textureRev: "0a1b2c3d" })).toBe(
+      "b1|0f9a-11|texture@0a1b2c3d",
+    );
+    expect(labelKey("b1", { ...photo, texture: true, textureRev: "0a1b2c3d" })).not.toBe(
+      labelKey("b1", { ...photo, texture: true, textureRev: "99999999" }),
+    );
+    // a revision without a straightened picture does not count
+    expect(labelKey("b1", { ...photo, texture: false, textureRev: "0a1b2c3d" })).toBe(
+      "b1|0f9a-11|photo",
+    );
     expect(labelKey("b1", { ...photo, id: "new" })).not.toBe(labelKey("b1", photo));
     expect(labelKey("b2", photo)).not.toBe(labelKey("b1", photo));
     expect(labelKey("b1", null)).toBeNull();
