@@ -102,6 +102,7 @@ export function LabelPhotoActions({
         {(choose) => (
           <View style={styles.row}>
             <Button
+              needsConnection
               busy={busy && !removing}
               disabled={busy}
               icon="camera"
@@ -123,6 +124,7 @@ export function LabelPhotoActions({
             />
             {image && !saving ? (
               <Button
+                needsConnection
                 busy={removing}
                 disabled={busy}
                 kind="quiet"

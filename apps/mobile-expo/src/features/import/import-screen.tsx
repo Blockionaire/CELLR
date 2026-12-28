@@ -183,6 +183,7 @@ function Pick({ flow, state, t }: { flow: ImportFlow; state: Step<"pick">; t: Tr
       <Notice message={t("mobile.import.keepOld")} tone="info" />
       {state.problem ? <Notice message={problemText(t, state.problem, locale)} /> : null}
       <Button
+        needsConnection
         accessibilityHint={t("mobile.import.chooseHint")}
         busy={state.busy !== null}
         icon="folder"
@@ -271,6 +272,7 @@ function Review({
       ) : null}
       {busy === "sending" ? <Notice message={t("mobile.import.sending")} tone="info" /> : null}
       <Button
+        needsConnection
         accessibilityHint={t("mobile.import.confirmHint", { household })}
         busy={busy !== null}
         disabled={nothing || (caution !== null && !review.accepted)}
@@ -378,6 +380,7 @@ function Unsure({ flow, state, t }: { flow: ImportFlow; state: Step<"unsure">; t
       <Notice message={t("mobile.import.unsure.title")} note={t("mobile.import.unsure.body")} />
       {look ? <Notice message={lookText(t, look, locale)} tone="info" /> : null}
       <Button
+        needsConnection
         busy={busy}
         label={busy ? t("mobile.import.unsure.checking") : t("mobile.import.unsure.check")}
         onPress={() => void flow.check()}

@@ -2,6 +2,7 @@ import type { RackUnit, SmartStorageUnitView } from "@cellr/domain";
 import { useRouter } from "expo-router";
 import { cloneElement, useMemo, useState, type ReactElement, type ReactNode } from "react";
 import {
+  Animated,
   Pressable,
   ScrollView,
   useWindowDimensions,
@@ -54,6 +55,8 @@ export function CellarRacksPage(props: {
   viewSwitch: ReactNode;
   header: ReactNode;
   refreshControl: ReactElement<RefreshControlProps>;
+  /** How far the page is scrolled, for the strip over it (add-wines.tsx). */
+  scrolled: Animated.Value;
   /** The stage of ripeness of a vintage, from the cellar's list. */
   phaseOf: PhaseOf;
   /** Whether the cellar's list is there (without it, "Ready now" is not offered). */
@@ -69,6 +72,7 @@ function Page({
   viewSwitch,
   header,
   refreshControl,
+  scrolled,
   phaseOf,
   phasesKnown,
 }: {
@@ -76,6 +80,8 @@ function Page({
   viewSwitch: ReactNode;
   header: ReactNode;
   refreshControl: ReactElement<RefreshControlProps>;
+  /** How far the page is scrolled, for the strip over it (add-wines.tsx). */
+  scrolled: Animated.Value;
   phaseOf: PhaseOf;
   phasesKnown: boolean;
 }) {
@@ -114,6 +120,13 @@ function Page({
     else next.add(id);
     setOpen(next);
   };
+  const onScroll = useMemo(
+    () =>
+      Animated.event([{ nativeEvent: { contentOffset: { y: scrolled } } }], {
+        useNativeDriver: true,
+      }),
+    [scrolled],
+  );
   const planWidth = width - 2 * spacing.gutter - 2 * CARD_PAD;
 
   let body: ReactNode;
@@ -131,7 +144,13 @@ function Page({
   else if (units.length === 0)
     body = (
       <EmptyState
-        action={<Button label={t("racks.newPlace")} onPress={() => router.push("/places/new")} />}
+        action={
+          <Button
+            needsConnection
+            label={t("racks.newPlace")}
+            onPress={() => router.push("/places/new")}
+          />
+        }
         body={t("racks.emptyBody")}
         illustration={false}
         title={t("racks.emptyTitle")}
@@ -215,6 +234,7 @@ function Page({
           />
         ))}
         <Button
+          needsConnection
           icon="plus"
           kind="secondary"
           label={t("racks.newPlace")}
@@ -225,13 +245,18 @@ function Page({
   }
 
   return (
-    <ScrollView contentContainerStyle={styles.page} refreshControl={refresh}>
+    <Animated.ScrollView
+      contentContainerStyle={styles.page}
+      onScroll={onScroll}
+      refreshControl={refresh}
+      scrollEventThrottle={16}
+    >
       {header}
       <View style={styles.body}>
         {viewSwitch}
         {body}
       </View>
-    </ScrollView>
+    </Animated.ScrollView>
   );
 }
 

@@ -89,6 +89,7 @@ export function TastingSheet({
     <Sheet
       footer={
         <Button
+          needsConnection
           busy={save.state.status === "pending"}
           disabled={busy}
           label={t("saveReview")}
@@ -140,6 +141,7 @@ export function TastingSheet({
       {existing ? (
         <View style={styles.remove}>
           <Button
+            needsConnection
             busy={remove.state.status === "pending"}
             disabled={busy}
             kind="danger"

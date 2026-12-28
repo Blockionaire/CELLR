@@ -142,3 +142,17 @@ export function zoneWords(
     ].join(", ");
   });
 }
+
+/**
+ * Whether Racks and 3D hold their places back for a moment (hooks.ts, useTemplatesWait): only while the website's
+ * answer is being asked for the first time, within the short wait, and with a connection. Without one (the iPhone
+ * says so, or the saved copy is on screen), the places are drawn at once, a cooler as a plain fridge: the answer
+ * could only come late, or not at all.
+ */
+export const holdForTemplates = (state: {
+  patient: boolean;
+  readOnly: boolean;
+  isPending: boolean;
+  fetchStatus: "fetching" | "paused" | "idle";
+}): boolean =>
+  state.patient && !state.readOnly && state.isPending && state.fetchStatus === "fetching";

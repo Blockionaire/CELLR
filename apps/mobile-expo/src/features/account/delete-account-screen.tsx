@@ -157,6 +157,7 @@ function Form({
             {state.step === "uncertain" ? (
               <>
                 <Button
+                  needsConnection
                   busy={false}
                   kind="secondary"
                   label={t("mobile.profile.deleteAccount.checkAgain")}
@@ -171,6 +172,7 @@ function Form({
               </>
             ) : (
               <Button
+                needsConnection
                 busy={busy}
                 disabled={!matches}
                 kind="danger"

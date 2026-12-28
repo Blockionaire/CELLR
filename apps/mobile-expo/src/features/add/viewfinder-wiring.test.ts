@@ -98,7 +98,7 @@ describe("the live camera", () => {
     expect(finder.split("const landed = bulk.photos.length;")).toHaveLength(3);
     expect(finder).toContain('t("scan.bulk.reviewCount", { count: landed })');
     expect(finder).toContain('t("scan.bulk.counter", { count: landed, limit: bulk.limit })');
-    expect(screen).toMatch(/\{landedFull\s*\? t\("mobile\.batch\.full"/);
+    expect(screen).toMatch(/: landedFull\s*\? t\("mobile\.batch\.full"/);
     expect(list).toContain("useAnnounce(landedFull ?");
   });
 

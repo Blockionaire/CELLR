@@ -21,6 +21,7 @@ import { FlightLayer } from "../ui/flight";
 import { useAppFonts } from "../ui/fonts";
 import { useStackHeader } from "../ui/header";
 import { navigationTheme, useTheme } from "../ui/theme";
+import { useCopyState } from "../ui/use-connection";
 import { useSession } from "../ui/use-session";
 
 /** A screen that crashed shows the web's "something went wrong" with a way to try again (ui/error-boundary.tsx). */
@@ -73,7 +74,10 @@ interface Guards {
   needsHousehold: boolean;
   /** Signed in and `GET /me` said which household is active: not so while it has only failed. */
   inHousehold: boolean;
-  /** Not known yet who is signed in, or signed in and the first `GET /me` has not answered yet. */
+  /**
+   * Not known yet who is signed in, or signed in and the first `GET /me` has not answered yet, nor the saved copy been
+   * read that stands in for it without a connection.
+   */
   opening: boolean;
 }
 
@@ -108,6 +112,8 @@ function Signed({
     if (userId && householdId) dropOtherHouseholds(client, userId, householdId);
   }, [client, userId, householdId]);
 
+  // The saved copy of the cellar is being read from the phone (offline/saved-copy.ts): the launch scene stays for it.
+  const looking = useCopyState() === "looking";
   const intro = useIntro(runtime ? status : null);
   const guards: Guards = {
     signedIn,
@@ -115,7 +121,9 @@ function Signed({
     // Only a definite answer leads to onboarding: when `GET /me` failed (offline), the tabs show the error instead.
     needsHousehold: signedIn && me.data !== undefined && me.data.activeHouseholdId === null,
     inHousehold: householdId !== null,
-    opening: (runtime !== null && status === "restoring") || (signedIn && me.isPending),
+    opening:
+      (runtime !== null && status === "restoring") ||
+      (signedIn && (me.isPending || (looking && me.data === undefined))),
   };
   return <I18nProvider userId={signedIn ? userId : null}>{children(guards)}</I18nProvider>;
 }
