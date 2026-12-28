@@ -91,6 +91,7 @@ export function BlockedCard({
         {people.map((person) => (
           <PersonRow key={person.userId} person={person} t={t}>
             <Button
+              needsConnection
               accessibilityHint={nameOf(t, person)}
               busy={write.busy && write.target === person.userId}
               disabled={write.busy && write.target !== person.userId}

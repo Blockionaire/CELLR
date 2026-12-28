@@ -155,7 +155,12 @@ function WishlistBody({
   const router = useRouter();
   const styles = useStyles();
   const add = (
-    <Button icon="plus" label={t("wishlist.add")} onPress={() => router.push("/wishlist/add")} />
+    <Button
+      needsConnection
+      icon="plus"
+      label={t("wishlist.add")}
+      onPress={() => router.push("/wishlist/add")}
+    />
   );
   if (!data.ready)
     return <EmptyState body={t("wishlist.notReadyBody")} title={t("wishlist.notReadyTitle")} />;
@@ -277,12 +282,14 @@ function WishCard({
       {failed}
       <View style={styles.actions}>
         <Button
+          needsConnection
           accessibilityHint={t("mobile.mine.wishlist.boughtHint", { wine })}
           disabled={busy}
           label={t("wishlist.bought")}
           onPress={onBought}
         />
         <Button
+          needsConnection
           accessibilityHint={wine}
           disabled={busy}
           kind="secondary"
@@ -290,6 +297,7 @@ function WishCard({
           onPress={onEdit}
         />
         <Button
+          needsConnection
           accessibilityHint={wine}
           busy={busy}
           kind="quiet"

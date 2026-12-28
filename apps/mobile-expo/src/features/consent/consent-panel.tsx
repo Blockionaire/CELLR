@@ -94,12 +94,14 @@ export function ConsentPanel(props: {
     actions = (
       <View style={styles.pair}>
         <Button
+          needsConnection
           busy={control.busy}
           kind="secondary"
           label={t("aiConsent.withdraw")}
           onPress={() => void control.withdraw()}
         />
         <Button
+          needsConnection
           disabled={control.busy || control.tooOld}
           kind="secondary"
           label={t("aiConsent.allow")}
@@ -114,6 +116,7 @@ export function ConsentPanel(props: {
           <Button label={t("mobile.consent.readNow")} onPress={() => props.onAllowed?.()} />
         ) : null}
         <Button
+          needsConnection
           busy={control.busy}
           kind="secondary"
           label={t("aiConsent.withdraw")}
@@ -126,6 +129,7 @@ export function ConsentPanel(props: {
     actions = (
       <View style={styles.pair}>
         <Button
+          needsConnection
           busy={control.busy}
           kind="secondary"
           label={t("aiConsent.allow")}

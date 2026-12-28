@@ -66,6 +66,7 @@ function Households({ scope, me }: { scope: AccountScope; me: Me }) {
               </View>
               {current ? null : (
                 <Button
+                  needsConnection
                   accessibilityHint={t("mobile.profile.households.switchHint", {
                     household: h.name,
                   })}
@@ -91,6 +92,7 @@ function Households({ scope, me }: { scope: AccountScope; me: Me }) {
         {t("mobile.profile.households.switchNote")}
       </Text>
       <Button
+        needsConnection
         icon="plus"
         kind="secondary"
         label={t("profile.addHousehold")}

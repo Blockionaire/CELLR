@@ -120,6 +120,7 @@ function AddHousehold({ scope, me }: { scope: AccountScope; me: Me }) {
         />
       ) : null}
       <Button
+        needsConnection
         busy={busy}
         label={
           write.error && write.uncertain

@@ -45,7 +45,14 @@ export function EditWishSheet({
   };
   return (
     <Sheet
-      footer={<Button busy={pending} label={t("common.save")} onPress={() => void submit()} />}
+      footer={
+        <Button
+          needsConnection
+          busy={pending}
+          label={t("common.save")}
+          onPress={() => void submit()}
+        />
+      }
       locked={pending}
       onClose={onClose}
       open

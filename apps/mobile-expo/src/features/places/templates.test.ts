@@ -2,7 +2,16 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { STORAGE_COLORS, type SmartStorageUnitView } from "@cellr/domain";
 import { describe, expect, it } from "vitest";
-import { byPlace, coolerOf, tempText, tempWords, TONES, zoneOfShelf, zoneWords } from "./templates";
+import {
+  byPlace,
+  coolerOf,
+  holdForTemplates,
+  tempText,
+  tempWords,
+  TONES,
+  zoneOfShelf,
+  zoneWords,
+} from "./templates";
 
 const view = (over: Partial<SmartStorageUnitView> = {}): SmartStorageUnitView =>
   ({
@@ -144,5 +153,24 @@ describe("the colours of a cooler's body", () => {
     );
     expect(Object.keys(web).sort()).toEqual([...STORAGE_COLORS].sort());
     expect(TONES).toEqual(web);
+  });
+});
+
+describe("the short wait for what each place is built as", () => {
+  const asking = {
+    patient: true,
+    readOnly: false,
+    isPending: true,
+    fetchStatus: "fetching" as const,
+  };
+  it("holds the places only while the first answer is on its way, within the wait, with a connection", () => {
+    expect(holdForTemplates(asking)).toBe(true);
+    expect(holdForTemplates({ ...asking, patient: false })).toBe(false);
+    expect(holdForTemplates({ ...asking, isPending: false })).toBe(false);
+    expect(holdForTemplates({ ...asking, fetchStatus: "paused" })).toBe(false);
+    expect(holdForTemplates({ ...asking, fetchStatus: "idle" })).toBe(false);
+  });
+  it("never without a connection or over the saved copy: a cooler is then drawn as a plain fridge at once", () => {
+    expect(holdForTemplates({ ...asking, readOnly: true })).toBe(false);
   });
 });

@@ -448,6 +448,7 @@ export function CreatePlaceButton({ form }: { form: NewPlaceForm }) {
     );
   return (
     <Button
+      needsConnection
       busy={write.busy}
       disabled={form.checking && isDesigned(form.design.type)}
       label={write.error && write.uncertain ? t("mobile.places.tryAgain") : t("builder.create")}

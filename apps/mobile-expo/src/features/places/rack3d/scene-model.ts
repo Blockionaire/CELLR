@@ -232,20 +232,22 @@ function coolerShell(
           },
     );
   if (cooler.door === "solid") {
-    // a solid door would hide every bottle: it stands open, swung out to 90 degrees on its hinge side, as the
-    // website draws it (storage3d/families.ts), with its handle on the inside of its far edge
+    // A solid door would hide every bottle, so it stands open. Swung out to 90 degrees, as the website draws it, the
+    // leaf of a wide cooler reaches as far forward as the cooler is wide, into where the camera comes when it turns
+    // and comes close. So here it is folded right back against the hinge side: never in front of a bottle, never
+    // toward the camera (rack3d.test.ts walks the camera's whole range), its handle on its outer face.
     const leaf = outerW;
-    const x = -(outerW / 2 + 0.05);
+    const x = -(outerW / 2 + 0.06);
     out.push(
       {
         material: "frame",
-        at: [x, 0, depth / 2 + leaf / 2],
+        at: [x, 0, depth / 2 - leaf / 2],
         size: [0.1, innerH + 2 * t, leaf],
         door: true,
       },
       {
         material: "lip",
-        at: [x + 0.08, 0, depth / 2 + leaf - 0.2],
+        at: [x - 0.08, 0, depth / 2 - leaf + 0.2],
         size: [0.05, Math.min(innerH * 0.4, 2), 0.05],
         door: true,
       },

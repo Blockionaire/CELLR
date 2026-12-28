@@ -63,7 +63,12 @@ function NameForm({ scope, me }: { scope: AccountScope; me: Me }) {
           t={t}
         />
       ) : null}
-      <Button busy={write.busy} label={t("common.save")} onPress={() => void save()} />
+      <Button
+        needsConnection
+        busy={write.busy}
+        label={t("common.save")}
+        onPress={() => void save()}
+      />
     </Screen>
   );
 }

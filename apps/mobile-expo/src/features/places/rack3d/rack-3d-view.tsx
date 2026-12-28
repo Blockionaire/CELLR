@@ -650,7 +650,12 @@ export default function Rack3DView({
               </Text>
             </View>
             {onPlace ? (
-              <Button kind="secondary" label={t("placement.placeHere")} onPress={onPlace} />
+              <Button
+                needsConnection
+                kind="secondary"
+                label={t("placement.placeHere")}
+                onPress={onPlace}
+              />
             ) : null}
           </View>
         ) : null}
@@ -700,7 +705,12 @@ export default function Rack3DView({
             {t("showcase.spin")}
           </Text>
           <Button label={t("smart3d.wineDetails")} onPress={() => onDetails(picked)} />
-          <Button kind="secondary" label={t("showcase.move")} onPress={() => onMove(picked)} />
+          <Button
+            needsConnection
+            kind="secondary"
+            label={t("showcase.move")}
+            onPress={() => onMove(picked)}
+          />
           <Button kind="quiet" label={t("showcase.putBack")} onPress={goHome} />
         </View>
       ) : empty ? null : (

@@ -18,7 +18,7 @@ describe("the 3D cellar's page", () => {
     const end = page.indexOf("</GestureHandlerRootView>");
     expect(root).toBeGreaterThan(-1);
     const inside = page.slice(root, end);
-    expect(inside).toContain("<ScrollView");
+    expect(inside).toContain("<Animated.ScrollView");
     // the 3D view is in the page's body, which the root holds
     expect(inside).toContain("{body}");
     expect(page.indexOf("<Rack3D")).toBeGreaterThan(-1);
@@ -87,9 +87,7 @@ describe("an empty place in 3D", () => {
   });
 
   it("offers Place a bottle there, and only there, when the place has a free spot", () => {
-    expect(view).toContain(
-      '<Button kind="secondary" label={t("placement.placeHere")} onPress={onPlace} />',
-    );
+    expect(view).toMatch(/label=\{t\("placement\.placeHere"\)\}\s+onPress=\{onPlace\}/);
     expect(page).toContain("onPlace={unit.free > 0 ? placeHere : undefined}");
     // the button under the view is for a place with bottles in it: never twice
     expect(page).toContain("{unit.free > 0 && unit.bottles.length > 0 ? (");

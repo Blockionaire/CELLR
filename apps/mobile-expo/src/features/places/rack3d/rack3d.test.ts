@@ -8,6 +8,8 @@ import {
   hitBox,
   limitsFor,
   MAX_AZIMUTH,
+  MAX_ELEVATION,
+  MIN_ELEVATION,
   MIN_SPOT,
   moveBy,
   pickBottle,
@@ -773,12 +775,56 @@ describe("a wine cooler built on the website, in 3D", () => {
     expect(count("glow")).toBe(0);
     expect(count("glass")).toBe(0);
     expect(count("display")).toBe(1);
-    // the solid door swung out on its hinge side, in front of the place and beside every bottle
+    // the solid door folded back against its hinge side: beside every bottle, never in front of the place
     const leaf = scene.boards.find((b) => b.door && b.material === "frame")!;
     expect(leaf.at[0] + leaf.size[0] / 2).toBeLessThan(
       Math.min(...scene.bottles.map((b) => b.at[0])),
     );
-    expect(leaf.at[2] - leaf.size[2] / 2).toBeGreaterThanOrEqual(rack3d.RACK_DEPTH / 2);
+    expect(leaf.at[2] + leaf.size[2] / 2).toBeLessThanOrEqual(rack3d.RACK_DEPTH / 2);
+  });
+
+  it("an open solid door never comes near the camera, however wide the cooler and wherever the camera goes", () => {
+    // how far a point is from a box (0 inside it)
+    const away = (p: readonly number[], b: Board) =>
+      Math.hypot(...[0, 1, 2].map((i) => Math.max(0, Math.abs(p[i]! - b.at[i]!) - b.size[i]! / 2)));
+    // how much nearer the camera the leaf ever is than the cooler's own body: only its thickness beside the wall
+    let worst = -Infinity;
+    for (const [rows, cols] of [
+      [5, 4],
+      [8, 12],
+      [20, 12],
+      [2, 1],
+    ] as const) {
+      const scene = rackScene(unit({ kind: "fridge", rows, cols }), {
+        ...cooler,
+        door: "solid",
+        builtIn: false,
+      });
+      const leaves = scene.boards.filter((b) => b.door);
+      const body = scene.boards.filter((b) => !b.door);
+      for (const aspect of [0.5, 0.75, 1.4]) {
+        const limits = limitsFor(scene, aspect);
+        for (let a = -1; a <= 1; a += 0.1)
+          for (let e = 0; e <= 1; e += 0.1)
+            for (const distance of [limits.near, (limits.near + limits.fit) / 2, limits.far])
+              for (const tx of [-limits.reach.x, 0, limits.reach.x])
+                for (const ty of [-limits.reach.y, 0, limits.reach.y]) {
+                  const eye = eyeOf({
+                    azimuth: a * MAX_AZIMUTH,
+                    elevation: MIN_ELEVATION + e * (MAX_ELEVATION - MIN_ELEVATION),
+                    distance,
+                    target: [tx, ty, 0],
+                  });
+                  const toLeaf = Math.min(...leaves.map((b) => away(eye, b)));
+                  const toBody = Math.min(...body.map((b) => away(eye, b)));
+                  // the leaf lies 0.06 beside the side wall and is 0.1 thick: never nearer than that
+                  worst = Math.max(worst, toBody - toLeaf);
+                }
+      }
+    }
+    // at every turn, height, distance and pan the camera allows, the open door is never in its way more than the
+    // cooler itself (swung out to 90 degrees instead, as before, it came up to 12 units nearer than the cooler)
+    expect(worst).toBeLessThanOrEqual(0.17);
   });
 
   it("a bottle lies on the same spot with and without a cooler, and a tap through its door finds it", () => {

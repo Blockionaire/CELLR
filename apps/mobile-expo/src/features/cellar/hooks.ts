@@ -1,4 +1,4 @@
-import type { PictureToken } from "./image-source";
+import { savedPictures, type PictureToken } from "./image-source";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { AppState } from "react-native";
@@ -6,6 +6,7 @@ import { fetchMe } from "../../api/cellar";
 import { meKey } from "../../api/keys";
 import type { SessionManager } from "../../auth/session";
 import { getRuntime, type Runtime } from "../../runtime";
+import { useReadOnly } from "../../ui/use-connection";
 import { useSession } from "../../ui/use-session";
 import { createCellarWrites, type CellarWrites } from "./actions";
 import { Undos, type UndoState } from "./undo";
@@ -70,12 +71,16 @@ const TOKEN_EVERY_MS = 4 * 60_000;
 /**
  * The access token for picture requests (image-source.ts). Read from the session manager, which renews it when
  * little time is left; read again every few minutes and when the app comes back to the foreground. Kept in this
- * screen's state only, never in the query cache, and gone with the screen.
+ * screen's state only, never in the query cache, and gone with the screen. Without a connection there is none to be had:
+ * then the pictures already seen are shown, without one.
  */
 export function useAccessToken(session: SessionManager, userId: string): PictureToken | null {
+  const readOnly = useReadOnly();
+  const [saved] = useState(() => savedPictures(userId));
   const [token, setToken] = useState<PictureToken | null>(null);
   useEffect(() => {
     let live = true;
+    if (readOnly) return;
     const read = () =>
       session.accessToken().then(
         (value) => {
@@ -95,7 +100,8 @@ export function useAccessToken(session: SessionManager, userId: string): Picture
       clearInterval(timer);
       foreground.remove();
     };
-  }, [session, userId]);
+  }, [session, userId, readOnly]);
+  if (readOnly) return saved.person === userId ? saved : null;
   return token && token.person === userId ? token : null;
 }
 

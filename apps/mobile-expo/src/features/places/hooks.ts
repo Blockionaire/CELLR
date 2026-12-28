@@ -14,6 +14,8 @@ import { meKey, racksKey, smartCellarKey, smartPlacesKey } from "../../api/keys"
 import { fetchRacks } from "../../api/places";
 import { refreshAfterChange } from "../../api/query-cache";
 import { fetchSmartCellarCapabilities, fetchSmartPlaces } from "../../api/smart-places";
+import { useReadOnly } from "../../ui/use-connection";
+import { holdForTemplates } from "./templates";
 import { getRuntime } from "../../runtime";
 import { useSession } from "../../ui/use-session";
 import type { Translate } from "./copy";
@@ -105,17 +107,24 @@ export const TEMPLATES_WAIT_MS = 800;
  * Whether a screen should hold its places back for a moment: the website's answer is being asked for the first time
  * and that started less than TEMPLATES_WAIT_MS ago. Without the wait a cooler is first drawn as a plain fridge and
  * then again as a cooler (and 3D built twice). Never longer: after that, or once an answer (or a failure) is in, the
- * places are drawn with what is known.
+ * places are drawn with what is known. Not at all without a connection or over the saved copy (offline/connection.ts):
+ * then a cooler is drawn as a plain fridge at once (templates.ts, holdForTemplates).
  */
 export function useTemplatesWait(
   smart: Pick<UseQueryResult<unknown>, "isPending" | "fetchStatus">,
 ) {
+  const readOnly = useReadOnly();
   const [patient, setPatient] = useState(true);
   useEffect(() => {
     const timer = setTimeout(() => setPatient(false), TEMPLATES_WAIT_MS);
     return () => clearTimeout(timer);
   }, []);
-  return patient && smart.isPending && smart.fetchStatus === "fetching";
+  return holdForTemplates({
+    patient,
+    readOnly,
+    isPending: smart.isPending,
+    fetchStatus: smart.fetchStatus,
+  });
 }
 
 /** What a screen shows of its write: on its way, or what went wrong and whether it may have gone through. */
