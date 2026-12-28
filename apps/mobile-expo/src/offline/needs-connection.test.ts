@@ -245,6 +245,8 @@ describe("what is not a plain button", () => {
     expect(of("places/move-screen.tsx")).toContain("disabled={write.busy || offline}");
     expect(of("places/place-screen.tsx")).toContain("heldBack({ offline, saving: write.busy })");
     expect(of("places/place-screen.tsx")).toMatch(/if \(offline\) \{[^}]*kind: "offline"/);
+    // an empty spot of a rack is not even a button: nothing to add or move is offered
+    expect(of("places/fill-spot-sheet.tsx")).toContain("fill: off ? undefined : fill,");
     expect(of("account/language-screen.tsx")).toContain("disabled={write.busy || offline}");
     expect(of("add/scanner-screen.tsx")).toContain("(!bulk && readOnly)");
     // another scale is worked out by the server again
@@ -302,6 +304,18 @@ describe("what a copy cannot say", () => {
     expect(read("features", "cellar", "worth-section.tsx")).toMatch(
       /\{links\.length > 0 \? \([\s\S]*\) : looked\.sources\.length > 0 \? null : \([^)]*<Text tone="ink2" variant="caption">\s*\{t\("valueNoSources"\)\}/,
     );
+  });
+});
+
+describe("filling the copy", () => {
+  it("gives way to the person and to the camera, and Profile says how far it is", () => {
+    const runtime = read("runtime.ts");
+    expect(runtime).toContain("onWaiting: busy.waiting");
+    expect(runtime).toContain("const busy = createBusy([scans, batches]);");
+    expect(runtime).toMatch(/createSavedCopies\(\{[\s\S]*?\n {4}busy,\n/);
+    expect(runtime).toContain("labelPictures: createLabelPictures(");
+    expect(runtime).toContain("progress: copyProgress");
+    expect(read("features", "account", "profile-screen.tsx")).toContain("<OfflineLine />");
   });
 });
 

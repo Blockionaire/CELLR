@@ -20,6 +20,8 @@ export interface ConnectionState {
   copy: CopyState;
   /** While the copy is on screen: from when it is, for the line that says so (ui/offline-banner.tsx). */
   from: number | null;
+  /** The iPhone says it is on Wi-Fi (or a cable). What it does not say counts as mobile data (offline/filler.ts). */
+  wifi: boolean;
   /** The server cannot be reached and there is no copy because the cellar does not fit in one (ui/states.tsx says so). */
   tooLarge: boolean;
 }
@@ -30,6 +32,7 @@ export interface Connection {
   readOnly(): boolean;
   subscribe(listener: () => void): () => void;
   setPhoneOffline(offline: boolean): void;
+  setWifi(wifi: boolean): void;
   /** CELLR answered a request just now. */
   answered(): void;
   setCopy(copy: "none" | "looking"): void;
@@ -40,13 +43,20 @@ export interface Connection {
 }
 
 export function createConnection(): Connection {
-  let state: ConnectionState = { phoneOffline: false, copy: "none", from: null, tooLarge: false };
+  let state: ConnectionState = {
+    phoneOffline: false,
+    copy: "none",
+    from: null,
+    wifi: false,
+    tooLarge: false,
+  };
   const listeners = new Set<() => void>();
   const set = (next: ConnectionState) => {
     if (
       next.phoneOffline === state.phoneOffline &&
       next.copy === state.copy &&
       next.from === state.from &&
+      next.wifi === state.wifi &&
       next.tooLarge === state.tooLarge
     )
       return;
@@ -61,6 +71,7 @@ export function createConnection(): Connection {
       return () => void listeners.delete(listener);
     },
     setPhoneOffline: (phoneOffline) => set({ ...state, phoneOffline }),
+    setWifi: (wifi) => set({ ...state, wifi }),
     answered: () => set({ ...state, phoneOffline: false }),
     setCopy: (copy) => set({ ...state, copy, from: null, tooLarge: false }),
     copyTooLarge: () => set({ ...state, copy: "none", from: null, tooLarge: true }),

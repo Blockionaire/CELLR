@@ -59,6 +59,8 @@ function fake(
     purchase: [] as PurchasePatch[],
     tastings: [] as TastingRow[],
     swaps: 0,
+    /** Something someone else does between the service's read and its write. */
+    beforeWrite: undefined as (() => void) | undefined,
   };
   const repo: CellarRepository = {
     async listBottleSpans() {
@@ -183,10 +185,12 @@ function fake(
     async getBottle(_h, id) {
       return state.bottles.find((b) => b.id === id) ?? null;
     },
-    async updateBottle(_h, id, patch, fromStatuses) {
+    async updateBottle(_h, id, patch, fromStatuses, only) {
       state.updates.push(patch);
+      state.beforeWrite?.();
       const b = state.bottles.find((x) => x.id === id);
       if (!b || !fromStatuses.includes(b.status)) return null;
+      if (only?.unplaced && b.locationId !== null) return null;
       const next = { ...b };
       if (patch.status) next.status = patch.status;
       if (patch.locationId !== undefined) {
@@ -420,6 +424,66 @@ describe("moving a bottle", () => {
     expect(out.bottle).toMatchObject({ locationId: null, row: null, col: null });
   });
 
+  describe("a bottle that was seen without a place", () => {
+    const loose = () => bottle({ id: "a", ...nowhere, locationLabel: null });
+    const put = { action: "move", to: place(2, 3), from: "unplaced" } as const;
+    const stale = {
+      code: "CONFLICT",
+      message: "That bottle was moved by someone else. Nothing was changed.",
+    };
+
+    it("goes on the spot, and the same move sent again is answered as it is", async () => {
+      const { service, state } = fake([loose()]);
+      expect((await service.bottleAction("a", put)).bottle).toMatchObject({ row: 2, col: 3 });
+      expect((await service.bottleAction("a", put)).bottle).toMatchObject({ row: 2, col: 3 });
+      expect(state.updates).toHaveLength(1);
+    });
+
+    it("stays where someone else put it meanwhile; without the word it is moved, as before", async () => {
+      const { service, state } = fake([bottle({ id: "a", row: 1, col: 1 })]);
+      await expect(service.bottleAction("a", put)).rejects.toMatchObject(stale);
+      expect(state.updates).toHaveLength(0);
+      const { bottle: moved } = await service.bottleAction("a", {
+        action: "move",
+        to: place(2, 3),
+      });
+      expect(moved).toMatchObject({ row: 2, col: 3 });
+    });
+
+    it("is refused by the write itself when it was placed, or left, just before it", async () => {
+      const placed = fake([loose()]);
+      placed.state.beforeWrite = () => {
+        placed.state.bottles = [bottle({ id: "a", row: 1, col: 1 })];
+      };
+      await expect(placed.service.bottleAction("a", put)).rejects.toMatchObject(stale);
+      expect(placed.state.bottles[0]).toMatchObject({ row: 1, col: 1 });
+
+      const opened = fake([loose()]);
+      opened.state.beforeWrite = () => {
+        opened.state.bottles = [{ ...loose(), status: "opened" }];
+      };
+      await expect(opened.service.bottleAction("a", put)).rejects.toMatchObject({
+        code: "CONFLICT",
+        message: "That bottle is no longer in the cellar.",
+      });
+    });
+
+    it("is done when the same move, sent twice at once, got there first", async () => {
+      const { service, state } = fake([loose()]);
+      state.beforeWrite = () => {
+        state.bottles = [bottle({ id: "a", row: 2, col: 3 })];
+      };
+      expect((await service.bottleAction("a", put)).bottle).toMatchObject({ row: 2, col: 3 });
+    });
+
+    it("still hears that the spot was just taken", async () => {
+      const { service } = fake([loose(), bottle({ id: "b", row: 2, col: 3 })]);
+      await expect(service.bottleAction("a", put)).rejects.toMatchObject({
+        message: "That spot was just taken. Pick another.",
+      });
+    });
+  });
+
   it("an opened bottle cannot be moved", async () => {
     const { service } = fake([bottle({ id: "a" })]);
     await service.bottleAction("a", { action: "open" });
@@ -624,6 +688,15 @@ describe("the racks view", () => {
     expect(racks.units[0]!.bottles.map((b) => b.bottleId)).toEqual(["a", "c"]);
     expect(racks.unplaced.map((b) => b.bottleId)).toEqual(["u"]);
     expect(racks.units[0]).toMatchObject({ capacity: 6, used: 2, free: 4 });
+  });
+
+  it("says how big each bottle is, when that is known", () => {
+    const racks = buildRacks(
+      [unit],
+      [row({ bottleId: "a", formatMl: 1500 }), row({ bottleId: "x", locationId: "gone" })],
+    );
+    expect(racks.units[0]!.bottles[0]).toMatchObject({ formatMl: 1500 });
+    expect(racks.unplaced[0]).not.toHaveProperty("formatMl");
   });
 
   it("a bottle that points at a unit we do not know is treated as unplaced, never dropped", () => {

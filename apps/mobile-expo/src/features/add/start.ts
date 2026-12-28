@@ -1,5 +1,6 @@
 import type { VintageDetail, WineSummary, WishlistItem } from "@cellr/domain";
 import { wineOfWish } from "../wishlist/writes";
+import type { Target } from "../places/fill-spot";
 import { EMPTY_DETAILS, type DetailsText } from "./details";
 
 /**
@@ -72,3 +73,20 @@ export const startOf = (origin: AddOrigin): AddStart =>
     : origin.kind === "wine"
       ? startFromVintage(origin.detail)
       : EMPTY_START;
+
+/**
+ * "/add?place=…&row=2&col=3": the empty spot this add was opened for (places/fill-spot-sheet.tsx), as the website's
+ * add-spot.ts reads it. Anything else is no spot. Whether it is one of this household's, inside its place and still
+ * free is looked up in the places when the spot is about to be chosen (add-screen.tsx), and by the server at the save.
+ */
+export function spotOfAdd(params: {
+  place?: string | undefined;
+  row?: string | undefined;
+  col?: string | undefined;
+}): Target | null {
+  const number = (text: string | undefined) =>
+    /^[1-9]\d?$/.test(text ?? "") ? Number(text) : null;
+  const row = number(params.row);
+  const col = number(params.col);
+  return params.place && row !== null && col !== null ? { unitId: params.place, row, col } : null;
+}

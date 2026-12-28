@@ -31,6 +31,7 @@ import {
   type ImportRequest,
   type JournalView,
   type Me,
+  type PlacedBottle,
   type Reminder,
   type RackUnit,
   type RackView,
@@ -61,7 +62,8 @@ import { parseMultipart, partBytes } from "./parse-multipart";
  *   `replayedDifferent` when the repeat asked for something else (server/cellar/service.ts, `add_bottles_once`);
  * - `POST /wines` answers the existing wine when the household already has it;
  * - `PATCH /bottles/:id { action: "move" }` answers a bottle already on that spot as it is, and 409 for a spot
- *   another bottle holds; `to` with no place takes it off its spot;
+ *   another bottle holds; `to` with no place takes it off its spot; `from: "unplaced"` is refused (409) for a bottle
+ *   that has another place by then;
  * - `POST /bottles` with a place: the first bottle on the spot asked for and the others on the next free ones
  *   (`slotsFor`, the server's own rule), 409 when that spot is taken, never another spot instead;
  * - `GET /catalog/search`: the household's wines and its `catalog` records whose producer and name hold the query,
@@ -113,6 +115,8 @@ export interface FakeBottle {
   locationId: string | null;
   row: number | null;
   col: number | null;
+  /** Its size, in millilitres; not told by the places when left out (a server from before it was). */
+  formatMl?: number;
   priceCents?: number | null;
   purchasedAt?: string | null;
   /** In the cellar unless set. */
@@ -436,30 +440,33 @@ export function fakeCellr() {
       }),
   });
 
+  const racked = (h: FakeHousehold, b: FakeBottle): PlacedBottle => {
+    const wine = wineOf(h, b.wineId);
+    return {
+      bottleId: b.id,
+      vintageId: vintageOf(b),
+      producer: wine.producer,
+      wineName: wine.name,
+      type: wine.type,
+      year: b.year,
+      region: wine.region,
+      countryCode: wine.countryCode,
+      row: b.row,
+      col: b.col,
+      ...(b.formatMl === undefined ? {} : { formatMl: b.formatMl }),
+      image: null,
+    };
+  };
+
   const racks = (h: FakeHousehold): RackView => ({
     units: h.units.map((u) => {
-      const bottles = h.bottles
-        .filter((b) => b.locationId === u.id)
-        .map((b) => {
-          const wine = wineOf(h, b.wineId);
-          return {
-            bottleId: b.id,
-            vintageId: `vintage-${b.wineId}:${b.year}`,
-            producer: wine.producer,
-            wineName: wine.name,
-            type: wine.type,
-            year: b.year,
-            region: wine.region,
-            countryCode: wine.countryCode,
-            row: b.row,
-            col: b.col,
-            image: null,
-          };
-        });
+      const bottles = h.bottles.filter((b) => b.locationId === u.id).map((b) => racked(h, b));
       const capacity = u.rows * u.cols;
       return { ...u, bottles, capacity, used: bottles.length, free: capacity - bottles.length };
     }),
-    unplaced: [],
+    unplaced: h.bottles
+      .filter((b) => inCellar(b) && b.locationId === null)
+      .map((b) => racked(h, b)),
   });
 
   const error = (status: number, code: string, message = "", extra: Record<string, unknown> = {}) =>
@@ -1276,7 +1283,8 @@ export function fakeCellr() {
     if (method === "PATCH" && move) {
       const bottle = h.bottles.find((b) => b.id === decodeURIComponent(move[1]!));
       if (!bottle) return error(404, "NOT_FOUND");
-      const { action, to, year, reason } = body as {
+      const { action, to, from, year, reason } = body as {
+        from?: "unplaced";
         action: "move" | "open" | "remove" | "restore" | "setYear";
         reason?: "removed" | "gifted";
         year: number | null;
@@ -1317,6 +1325,12 @@ export function fakeCellr() {
       }
       if (bottle.locationId === to.locationId && bottle.row === to.row && bottle.col === to.col)
         return jsonResponse(200, view());
+      if (from === "unplaced" && bottle.locationId !== null)
+        return error(
+          409,
+          "CONFLICT",
+          "That bottle was moved by someone else. Nothing was changed.",
+        );
       if (to.locationId === null) {
         Object.assign(bottle, { locationId: null, row: null, col: null });
         return jsonResponse(200, view());

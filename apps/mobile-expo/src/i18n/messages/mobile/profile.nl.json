@@ -8,6 +8,12 @@
   "tryAgain": "Probeer opnieuw",
   "sameAgain": "Misschien is het al opgeslagen. Opnieuw proberen doet hetzelfde nog een keer, niets dubbel.",
   "version": "{app} versie {version}",
+  "offline": {
+    "all": "{wines, plural, one {Je wijn is beschikbaar zonder internet.} other {Alle # wijnen zijn beschikbaar zonder internet.}}",
+    "saving": "Nog bezig met bewaren voor gebruik zonder internet: {saved, number} van {wines, plural, one {# wijn} other {# wijnen}}.",
+    "part": "{saved, number} van de {wines, plural, one {# wijn} other {# wijnen}} {saved, plural, one {is} other {zijn}} beschikbaar zonder internet.",
+    "full": "{saved, number} van de {wines, plural, one {# wijn} other {# wijnen}} {saved, plural, one {is} other {zijn}} beschikbaar zonder internet. Voor meer is geen plaats."
+  },
   "name": {
     "hint": "Wijzig de naam die je huishouden ziet"
   },

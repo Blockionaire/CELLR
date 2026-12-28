@@ -77,6 +77,32 @@ describe("a swap before the swap step has been run", () => {
   });
 });
 
+describe("a write to one bottle", () => {
+  it("asks for a bottle without a place only when told to, in the write itself", async () => {
+    const { createCellarRepository } = await import("./repository");
+    const filters: string[] = [];
+    const chain = {
+      update: () => chain,
+      eq: (c: string, v: unknown) => (filters.push(`${c}=${String(v)}`), chain),
+      in: (c: string, v: string[]) => (filters.push(`${c} in ${v.join()}`), chain),
+      is: (c: string, v: unknown) => (filters.push(`${c} is ${String(v)}`), chain),
+      select: () => chain,
+      maybeSingle: async () => ({ data: null, error: null }),
+    };
+    const repo = createCellarRepository({ from: () => chain } as unknown as Parameters<
+      typeof createCellarRepository
+    >[0]);
+    const to = { locationId: "u1", row: 1, col: 1 };
+    const always = ["id=a", "household_id=h1", "status in in_cellar"];
+    await repo.updateBottle("h1", "a", to, ["in_cellar"]);
+    expect(filters.splice(0)).toEqual(always);
+    await repo.updateBottle("h1", "a", to, ["in_cellar"], { unplaced: false });
+    expect(filters.splice(0)).toEqual(always);
+    await repo.updateBottle("h1", "a", to, ["in_cellar"], { unplaced: true });
+    expect(filters.splice(0)).toEqual([...always, "location_id is null"]);
+  });
+});
+
 describe("the old API's edit of a place, next to Smart Cellar templates (sprint 1C)", () => {
   type Answer = { data: unknown; error: { code: string; message?: string } | null };
   /** A PostgREST client that answers from a script and writes down every statement it was asked for. */

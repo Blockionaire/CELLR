@@ -362,6 +362,7 @@
     { "path": "/api/v1/cellar/[vintageId]/purchase", "methods": ["PATCH"] },
     { "path": "/api/v1/cellar/[vintageId]/value", "methods": ["POST"] },
     { "path": "/api/v1/cellar/history", "methods": ["GET"] },
+    { "path": "/api/v1/cellar/pages", "methods": ["GET"] },
     { "path": "/api/v1/cellar/prices", "methods": ["GET", "POST"] },
     { "path": "/api/v1/events", "methods": ["POST"] },
     { "path": "/api/v1/export", "methods": ["GET"] },

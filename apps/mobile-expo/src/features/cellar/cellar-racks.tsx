@@ -19,6 +19,7 @@ import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { radii, space, spacing } from "../../ui/tokens";
 import { FillRing } from "../places/fill-ring";
+import { useFillSpot } from "../places/fill-spot-sheet";
 import {
   highlightsOf,
   openAtFirst,
@@ -38,6 +39,7 @@ import {
   useText,
   type PlacesScope,
 } from "../places/hooks";
+import type { Cell } from "../places/model";
 import { LoadFailed } from "../places/states";
 import { byPlace, coolerOf } from "../places/templates";
 
@@ -89,6 +91,7 @@ function Page({
   const styles = useStyles();
   const router = useRouter();
   const racks = useRacks(scope);
+  const { fill, sheet } = useFillSpot(scope);
   // what each place is built as on the website (a dual-zone cooler...); without it, each is drawn as its kind
   const smart = useSmartPlaces(scope);
   // the first time, a short wait for it, so that a cooler is not drawn first as a plain fridge (hooks.ts)
@@ -223,6 +226,7 @@ function Page({
             expanded={opened.has(unit.id)}
             highlight={highlight}
             key={unit.id}
+            onFree={fill ? (cell) => fill(unit.id, cell) : undefined}
             onOpen={() => router.push({ pathname: "/places/[id]", params: { id: unit.id } })}
             onToggle={() => toggle(unit.id)}
             phaseOf={phaseOf}
@@ -245,18 +249,21 @@ function Page({
   }
 
   return (
-    <Animated.ScrollView
-      contentContainerStyle={styles.page}
-      onScroll={onScroll}
-      refreshControl={refresh}
-      scrollEventThrottle={16}
-    >
-      {header}
-      <View style={styles.body}>
-        {viewSwitch}
-        {body}
-      </View>
-    </Animated.ScrollView>
+    <>
+      <Animated.ScrollView
+        contentContainerStyle={styles.page}
+        onScroll={onScroll}
+        refreshControl={refresh}
+        scrollEventThrottle={16}
+      >
+        {header}
+        <View style={styles.body}>
+          {viewSwitch}
+          {body}
+        </View>
+      </Animated.ScrollView>
+      {sheet}
+    </>
   );
 }
 
@@ -265,6 +272,7 @@ function Place({
   unit,
   expanded,
   onToggle,
+  onFree,
   onOpen,
   highlight,
   phaseOf,
@@ -276,6 +284,8 @@ function Place({
   unit: RackUnit;
   expanded: boolean;
   onToggle: () => void;
+  /** An empty spot was tapped; absent without a connection. */
+  onFree: ((cell: Cell) => void) | undefined;
   onOpen: () => void;
   highlight: Highlight;
   phaseOf: PhaseOf;
@@ -330,6 +340,7 @@ function Place({
             onHold={(bottle) =>
               router.push({ pathname: "/places/move", params: { bottle: bottle.bottleId } })
             }
+            onFree={onFree}
             cooler={cooler}
             onOpen={onOpen}
             phaseOf={phaseOf}

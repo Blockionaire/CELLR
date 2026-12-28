@@ -36,7 +36,10 @@
     "spot": "Plek {col}",
     "free": "Vrij: {spots}",
     "noneFree": "Geen vrije plekken",
-    "takenHint": "Verplaats deze fles, of bekijk de wijn"
+    "takenHint": "Verplaats deze fles, of bekijk de wijn",
+    "run": "Plekken {from}–{to}",
+    "runLabel": "Plank {row}, plek {from} tot en met {to}: vrij",
+    "runHint": "Legt een fles op de eerste van deze plekken, plek {from}"
   },
   "picker": {
     "free": "({count} vrij)",
@@ -91,5 +94,16 @@
     "saving": "De vorige verplaatsing wordt nog opgeslagen. Een ogenblik.",
     "uncertain": "We hoorden niets terug van {app}, dus de fles is misschien al verplaatst. Trek omlaag om te zien waar hij nu ligt; nog eens verplaatsen kan geen kwaad.",
     "unplacedHint": "Houd een fles vast en sleep hem naar een vrije plek, of tik erop om er een te kiezen."
+  },
+  "fill": {
+    "hint": "Legt een fles op deze plek",
+    "tapHint": "Tik op een lege plek om er een fles in te leggen.",
+    "taken": "{wine} ligt nu op deze plek. Kies een andere.",
+    "gone": "Deze plek is er niet meer. Het rek is aangepast of verwijderd.",
+    "uncertain": "We hoorden niets terug van {app}, dus de fles ligt misschien al op deze plek. Tik nog eens op dezelfde fles: hem hier twee keer neerleggen kan geen kwaad.",
+    "size": "Inhoud: {cl, number} cl",
+    "sizeReading": "Inhoud opzoeken…",
+    "sizeUnknown": "Inhoud niet bekend",
+    "count": "{count, plural, one {# fles} other {# flessen}}"
   }
 }
