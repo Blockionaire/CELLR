@@ -2,19 +2,19 @@ import { useEffect, useRef, useState } from "react";
 import { Alert, View } from "react-native";
 import type { Batch } from "../../scan/batch";
 import type { KeptAnswer } from "../../scan/batch-kept";
-import { useAnnounce } from "../../ui/announce";
 import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";
 import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { space } from "../../ui/tokens";
 import type { Translate } from "./copy";
-import { useMounted, type AddScope } from "./hooks";
+import { useMounted } from "./hooks";
+import type { Runtime } from "../../runtime";
 
 /**
- * A BATCH THIS IPHONE STILL HAS (docs/mobile/KEPT-BATCH.md), asked about in Bulk Scan before a new one is begun: go on
- * with it, delete it, or not now. And what is said once when there is none to go on with any more: it was too old, it is
- * of another household, or a newer app made it.
+ * A BATCH THIS IPHONE STILL HAS (docs/mobile/KEPT-BATCH.md), asked about at the start of the app (kept-question.tsx) and
+ * in Bulk Scan before a new one is begun: go on with it, delete it, or not now. And what is said, until it was read, when
+ * there is none to go on with any more: it was too old, it is of another household, or a newer app made it.
  */
 export interface Kept {
   /** Null while it is being looked for. */
@@ -23,14 +23,18 @@ export interface Kept {
   damaged: number;
   opening: boolean;
   open(): Promise<boolean>;
-  remove(): Promise<void>;
-  /** Read: nothing more is asked while this screen is open. */
+  /** Answers whether it is gone. */
+  remove(): Promise<boolean>;
+  /** Read: nothing more is asked while this screen is open. That a batch had to go is not said anywhere again. */
   dismiss(): void;
 }
 
 /** `ready`: the active household is known. `offline` in it, as then only a saved copy says so. */
-export function useKeptBatch(scope: AddScope, ready: boolean, offline: boolean): Kept {
-  const { batch } = scope.runtime;
+export function useKeptBatch(
+  { batch }: Pick<Runtime, "batch">,
+  ready: boolean,
+  offline: boolean,
+): Kept {
   const mounted = useMounted();
   const [answer, setAnswer] = useState<KeptAnswer | null>(null);
   const [damaged, setDamaged] = useState(0);
@@ -44,10 +48,7 @@ export function useKeptBatch(scope: AddScope, ready: boolean, offline: boolean):
     void batch
       .kept()
       .catch(nothing)
-      .then((found) => {
-        // what was said once stays until it was read
-        if (asked) setAnswer((now) => (now?.status === "gone" ? now : found));
-      });
+      .then((found) => asked && setAnswer(found));
     return () => void (asked = false);
   }, [batch, ready, offline]);
   return {
@@ -79,22 +80,37 @@ export function useKeptBatch(scope: AddScope, ready: boolean, offline: boolean):
         ? await batch.kept().catch((): KeptAnswer => ({ status: "none" }))
         : { status: "none" };
       if (mounted()) setAnswer(next);
+      return !failed;
     },
-    dismiss: () => setAnswer({ status: "none" }),
+    dismiss() {
+      // a note that would not go is said again the next time
+      if (answer?.status === "gone") void batch.told().catch(() => undefined);
+      setAnswer({ status: "none" });
+    },
   };
 }
 
-function confirmDelete(t: Translate, remove: () => void) {
+export function confirmDelete(t: Translate, remove: () => void) {
   Alert.alert(t("mobile.batch.kept.deleteTitle"), t("mobile.batch.kept.deleteBody"), [
     { text: t("mobile.batch.kept.keep"), style: "cancel" },
     { text: t("mobile.batch.kept.delete"), style: "destructive", onPress: remove },
   ]);
 }
 
+/** Of another household: how much is left in it, where that is known, and what can be done. */
+export function elsewhereText(
+  t: Translate,
+  { photos, bottles }: Extract<KeptAnswer, { status: "household" }>,
+): string {
+  const body = t("mobile.batch.kept.elsewhereBody");
+  return photos === null || bottles === null
+    ? body
+    : `${t("mobile.batch.kept.elsewhereCount", { photos, bottles })} ${body}`;
+}
+
 /** That closing the app would lose this batch: a line of its own, whatever else is said of the batch. */
 export function NotKept({ batch, t }: { batch: Batch | null; t: Translate }) {
   const text = batch?.kept === false ? t("mobile.batch.notKept") : null;
-  useAnnounce(text);
   return text ? (
     <Text accessibilityLiveRegion="polite" tone="danger" variant="small">
       {text}
@@ -155,16 +171,7 @@ export function KeptBatchCard({
         <Text accessibilityRole="header" variant="title" weight="semibold">
           {t("mobile.batch.kept.elsewhereTitle")}
         </Text>
-        <Text tone="ink2">
-          {answer.photos !== null && answer.bottles !== null
-            ? t("mobile.batch.kept.elsewhereCount", {
-                photos: answer.photos,
-                bottles: answer.bottles,
-              })
-            : null}
-          {answer.photos !== null ? " " : null}
-          {t("mobile.batch.kept.elsewhereBody")}
-        </Text>
+        <Text tone="ink2">{elsewhereText(t, answer)}</Text>
         <View style={styles.actions}>
           {/* not kept, and that is said with it (NotKept): the one of the other household stays as it is */}
           <Button kind="secondary" label={t("mobile.batch.kept.startNew")} onPress={onDismiss} />
