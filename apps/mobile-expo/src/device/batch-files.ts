@@ -1,6 +1,8 @@
 import { Directory, File, Paths } from "expo-file-system";
 import { wholeFiles, type Disk } from "../scan/batch-disk";
 import type { BatchFiles } from "../scan/batch-keep";
+import type { PhotoFileRegistry } from "../scan/photo-files";
+import { BATCH_FOLDER } from "./photo-file-system";
 
 /**
  * The kept batch's files (docs/mobile/KEPT-BATCH.md), in the app's own Documents: a photo that was not read yet is
@@ -53,3 +55,23 @@ export function batchFiles(environment: string): BatchFiles {
   };
   return wholeFiles(disk);
 }
+
+/**
+ * Puts a small picture of the kept batch in the cache, where the list can show it, and answers where. It is a photo file
+ * like any other from then on (scan/photo-files.ts); one made while a wipe ran is nobody's, and goes at once.
+ */
+export const showSmall =
+  (photos: Pick<PhotoFileRegistry, "add" | "forget" | "wipes">) =>
+  async (key: string, small: Uint8Array): Promise<string> => {
+    const wipes = photos.wipes();
+    const dir = new Directory(Paths.cache, BATCH_FOLDER);
+    if (!dir.exists) dir.create({ intermediates: true, idempotent: true });
+    const file = new File(dir, `${key}.jpg`);
+    photos.add(file.uri);
+    if (file.exists) file.delete();
+    file.create();
+    file.write(small);
+    if (photos.wipes() === wipes) return file.uri;
+    await photos.forget([file.uri]);
+    throw new Error("Everything was wiped meanwhile.");
+  };

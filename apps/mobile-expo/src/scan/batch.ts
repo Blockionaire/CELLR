@@ -17,6 +17,7 @@ import { addBottles, createWine, type Spot } from "../api/bottles";
 import { ApiError, PersonChangedError, type ApiClient, type RequestOptions } from "../api/client";
 import { scanLabel, type LocalPhoto } from "../api/scan";
 import { moveBottleTo, NO_PLACE } from "../api/places";
+import { lookupAdds } from "../api/add-lookup";
 import { completeScanSession, fetchSessionItems, startScanSession } from "../api/scan-sessions";
 import { mayHaveHappened } from "../api/write-runner";
 import { newItem, type Batch, type BatchItem, type BottleMove, type SentAdd } from "./batch-item";
@@ -28,6 +29,7 @@ import {
   type PlannedPlace,
   type PlanItem,
 } from "./batch-places";
+import { isKept, type KeptAnswer, type KeptBatches } from "./batch-kept";
 import type { AiConsentGate } from "./consent-gate";
 import {
   defaultChoice,
@@ -102,9 +104,15 @@ export type { Batch, BatchItem, BatchStop, BottleMove, ReadState, SentAdd } from
  *
  * WHOSE IT IS
  * - A batch belongs to one person and one household: a switch of either, a sign-out or a session that ends drops it,
- *   its photo files included (`scopeChanged`, the wipe list), also while a step of it is on its way.
- * - It lives in memory only. Closing the app ends it: the bottles already saved stay in the cellar, everything else is
- *   gone (the screen says so). Keeping it would mean a queue of photos and keys on disk to wipe as well.
+ *   its photo files included (`scopeChanged`, the wipe list), also while a step of it is on its way. What the device keeps
+ *   of it goes too; only when another household is active are they told first (`kept` answers `household`).
+ *
+ * CLOSING THE APP does not end it (scan/batch-kept.ts keeps it on the device, sealed; docs/mobile/KEPT-BATCH.md)
+ * - `kept` says what of this person's is there, `open` goes on with it. Opening sends no photo and adds no bottle: photos
+ *   not read yet wait for a tap (`resume`), a photo that was being read is a lost answer (`check`, free), and the server
+ *   is asked which photos have their bottles in already (`POST /bottles/lookup`): also those that wait, as a phone put
+ *   back from its own back-up has the batch of that day. None of them is read before that answer is there.
+ * - Right before a photo is sent, the device says that it is: when it cannot, the photo is not sent (stop `device`).
  */
 
 // ---- What the screen shows -------------------------------------------------------------------------------------
@@ -330,8 +338,8 @@ const nearTheirs = new WeakMap<DraftFields, { own: readonly WineSummary[]; near:
  * that may already be in the cellar is always sent again, exactly as it was.
  */
 export function ready(batch: Batch, item: BatchItem): boolean {
-  if (item.saved || item.saving) return false;
-  if (item.mayHaveSaved && item.sent) return !item.unclear && !item.dropped;
+  if (item.saved || item.saving || item.unclear) return false;
+  if (item.mayHaveSaved && item.sent) return !item.dropped;
   return savable(batch, item) && looked(batch, item);
 }
 
@@ -492,6 +500,10 @@ export function canReadAgain(item: BatchItem): boolean {
     item.read === "read" && item.result?.outcome === "unread" && item.result.reason === "ai-down"
   );
 }
+
+/** Not read yet, and waiting for that. */
+export const unread = (item: BatchItem): boolean =>
+  item.read === "waiting" || item.read === "paused" || item.read === "consent";
 
 /** The full photo is still needed: it has no answer yet, or its answer can be asked again. */
 const keepsPhoto = (item: BatchItem): boolean =>
@@ -715,6 +727,12 @@ export interface BatchFlow {
    * nothing is done, while it is being added or a photo is on its way into it.
    */
   end(): Promise<boolean>;
+  /** What of this person's batch is on the device, to go on with: none while there is one with photos in memory. */
+  kept(): Promise<KeptAnswer>;
+  /** Goes on with it: it is the batch now. `damaged`: photos of it that could not be read. Null: there is none. */
+  open(): Promise<{ damaged: number } | null>;
+  /** Deletes it, not opened: chosen by the person, or read by them that it is of another household. Rejects when anything of it may still be there. */
+  discardKept(): Promise<void>;
   /** As the single scan's (scan/flow.ts): a batch of anyone or any household else is dropped, files included. */
   scopeChanged(userId: string | null, householdId: string | null | undefined): Promise<boolean>;
 }
@@ -740,6 +758,14 @@ class BatchRefusedError extends Error {
   constructor() {
     super("This household may not scan a batch.");
     this.name = "BatchRefusedError";
+  }
+}
+
+/** The device could not note that a photo is being read: it was not sent. */
+class NotNotedError extends Error {
+  constructor() {
+    super("The device could not note that the photo is being read.");
+    this.name = "NotNotedError";
   }
 }
 
@@ -774,6 +800,16 @@ const placesOf = (
     ? { units: places as readonly RackUnit[], unplaced: [] }
     : { units: (places as RackView).units, unplaced: (places as RackView).unplaced };
 
+/** What the server says of a key whose bottles were removed since. */
+const addedAndGone = () =>
+  new ApiError(
+    "CONFLICT",
+    "These bottles were already added, and they are no longer in the cellar.",
+    false,
+    null,
+    409,
+  );
+
 /** A refusal a retry of the same body will meet again: the thing is not there, the body is refused, a conflict. */
 const refusedForGood = (error: unknown): boolean =>
   error instanceof ApiError &&
@@ -786,7 +822,7 @@ const saveMayHaveReached = (error: unknown): boolean =>
 
 const urisOf = (item: BatchItem): string[] =>
   [item.photo?.uri, item.photo?.thumbUri, item.thumbUri].filter(
-    (u, i, all): u is string => typeof u === "string" && all.indexOf(u) === i,
+    (u, i, all): u is string => typeof u === "string" && !isKept(u) && all.indexOf(u) === i,
   );
 
 export function createBatchFlow(deps: {
@@ -801,6 +837,8 @@ export function createBatchFlow(deps: {
   currentHousehold?: () => string | null | undefined;
   /** Asked before every photo is sent to be read. Without it, photos are always sent. */
   consent?: AiConsentGate;
+  /** Keeps the batch on the device. Without it, it lives in memory only. */
+  kept?: KeptBatches;
   /** Told when bottles were saved, within the session that saved them. */
   changed?: (userId: string) => void;
   /** The clock (ms), for when the allowance lets the batch go on. */
@@ -808,7 +846,7 @@ export function createBatchFlow(deps: {
   /** Runs `run` in `ms` (the second look at a lost answer). */
   later?: (run: () => void, ms: number) => void;
 }): BatchFlow {
-  const { api, store, camera, files, newKey, currentUser } = deps;
+  const { api, store, camera, files, newKey, currentUser, kept } = deps;
   const now = deps.now ?? (() => Date.now());
   const later = deps.later ?? ((run: () => void, ms: number) => void setTimeout(run, ms));
   let nextId = 1;
@@ -840,6 +878,8 @@ export function createBatchFlow(deps: {
     const current = store.get();
     if (current?.id !== batch.id) return;
     epoch += 1;
+    // of another household now: what the device has of it waits there until the person was told
+    if (currentUser() === current.userId && foreign(current)) kept?.leave();
     store.set(null);
     for (const item of current.items) await files.forget(urisOf(item));
   }
@@ -874,9 +914,9 @@ export function createBatchFlow(deps: {
   async function releasePhoto(batch: Batch, key: string) {
     const item = itemOf(batch, key);
     if (!item?.photo || keepsPhoto(item)) return;
-    const uri = item.photo.uri;
+    const { uri } = item.photo;
     patch(batch, key, { photo: null });
-    await files.forget([uri]);
+    if (!isKept(uri)) await files.forget([uri]);
   }
 
   /** The answer of a photo, applied to it (also one asked back from the batch). */
@@ -942,7 +982,8 @@ export function createBatchFlow(deps: {
   }
 
   async function readItem(batch: Batch, key: string) {
-    patch(batch, key, { read: "reading", readError: null });
+    // `sentIn` null: not sent (this time)
+    patch(batch, key, { read: "reading", readError: null, sentIn: null });
     const userId = batch.userId;
     const consent = deps.consent;
     const since = consent?.withdrawals?.(userId);
@@ -959,10 +1000,13 @@ export function createBatchFlow(deps: {
       const sessionId = await ensureSession(batch);
       const photo = itemOf(batch, key)?.photo;
       if (!photo) throw new BatchGoneError();
-      const send = (id: string | null) => {
-        // where its answer is asked if it is lost (also after the batch was replaced)
+      const bytes = (uri: string) => (kept && isKept(uri) ? kept.read(uri) : files.read(uri));
+      const send = async (id: string | null) => {
+        // where its answer is asked if it is lost (also after the batch was replaced, or the app was closed)
         patch(batch, key, { sentIn: id });
-        return scanLabel(api, photo, (uri) => files.read(uri), {
+        if (kept && !(await kept.beforeReading(key))) throw new NotNotedError();
+        ensure(batch);
+        return scanLabel(api, photo, bytes, {
           session: id ? { sessionId: id, sessionItem: key } : null,
           ...meantFor(batch),
           beforeSend: () => {
@@ -979,6 +1023,7 @@ export function createBatchFlow(deps: {
       } catch (error) {
         // The batch ended meanwhile (expired, replaced): nothing was read. A new one, and this photo once more.
         if (!sessionId || !(error instanceof ApiError) || error.code !== "NOT_FOUND") throw error;
+        patch(batch, key, { sentIn: null });
         patchBatch(batch, { sessionId: undefined });
         result = await send(await ensureSession(batch));
       }
@@ -994,6 +1039,9 @@ export function createBatchFlow(deps: {
       } else if (error instanceof BatchRefusedError) {
         patch(batch, key, { read: "waiting" });
         patchBatch(batch, { stop: { reason: "refused" } });
+      } else if (error instanceof NotNotedError) {
+        patch(batch, key, { read: "waiting", sentIn: null });
+        patchBatch(batch, { stop: { reason: "device" } });
       } else if (error instanceof BatchUnreachedError) {
         patch(batch, key, { read: "waiting", readError: error.reason });
         patchBatch(batch, { stop: { reason: "unreached" } });
@@ -1028,6 +1076,12 @@ export function createBatchFlow(deps: {
         if (foreign(batch)) return void (await dropBatch(batch));
         const next = batch.items.find((i) => !i.dropped && i.read === "waiting");
         if (!next) return;
+        if (unasked === batch.id) {
+          // it may have been read, and its bottles added, after this batch was kept
+          await askAdds();
+          if (unasked === batch.id) patchBatch(batch, { stop: { reason: "unreached" } });
+          continue;
+        }
         await readItem(batch, next.key);
       }
     } finally {
@@ -1066,6 +1120,82 @@ export function createBatchFlow(deps: {
     }
   }
 
+  /** The opened batch whose adds the server did not tell of yet. */
+  let unasked: number | null = null;
+  let asking: { id: number; done: Promise<void> } | null = null;
+  /**
+   * Which photos of a batch opened again have their bottles in: an add that arrived right before the app was closed, or
+   * all that was done since the back-up this phone was put back from. Until it is known no photo is read (`pump`); adding
+   * one goes on, as its key answers what it added.
+   */
+  function askAdds(): Promise<void> {
+    const batch = store.get();
+    if (!batch || batch.id !== unasked) return Promise.resolve();
+    if (asking?.id !== batch.id) {
+      const mine = { id: batch.id, done: Promise.resolve() };
+      asking = mine;
+      mine.done = askAddsOf(batch).finally(() => {
+        if (asking === mine) asking = null;
+      });
+    }
+    return asking!.done;
+  }
+  async function askAddsOf(batch: Batch) {
+    const open = (i: BatchItem) => !i.saved && !i.saving && !i.dropped;
+    const keys = batch.items.filter(open).map((i) => i.key);
+    if (keys.length === 0) return void (unasked = null);
+    const generation = api.generation();
+    try {
+      const adds = await lookupAdds(api, keys, requestFor(batch));
+      ensure(batch);
+      for (const { key, result } of adds) {
+        const item = itemOf(batch, key);
+        if (!item || !open(item)) continue;
+        // there is nothing left to read it for, whatever this phone still knows of it
+        const read = { read: "read", readError: null } as const;
+        if (result)
+          patch(batch, key, { ...read, saved: result, mayHaveSaved: false, unclear: false });
+        // added, and removed from the cellar since: its key adds nothing any more
+        else
+          patch(batch, key, {
+            ...read,
+            mayHaveSaved: true,
+            unclear: true,
+            saveError: addedAndGone(),
+          });
+        await releasePhoto(batch, key);
+      }
+      if (unasked === batch.id) unasked = null;
+      store.update(batch.id, (b) =>
+        b.stop?.reason === "resumed" && !b.items.some((i) => !i.dropped && unread(i))
+          ? { ...b, stop: null }
+          : b,
+      );
+      if (adds.some((add) => add.result) && api.generation() === generation)
+        deps.changed?.(batch.userId);
+    } catch (error) {
+      if (error instanceof PersonChangedError) return dropBatch(batch);
+      // a server that does not know the question has no other answer to wait for
+      if (error instanceof ApiError && error.status === 404 && unasked === batch.id) unasked = null;
+    }
+  }
+
+  let opening: Promise<{ damaged: number } | null> | null = null;
+  async function openKept() {
+    if (!kept || store.get()?.items.length) return null;
+    const id = nextId++;
+    const opened = await kept.open(id);
+    if (!opened) return null;
+    if (!opened.adopt()) {
+      for (const item of opened.batch.items) await files.forget(urisOf(item));
+      return null;
+    }
+    unasked = id;
+    void askAdds();
+    for (const item of opened.batch.items) if (item.read === "lost") void check(item.key);
+    return { damaged: opened.damaged };
+  }
+
   /** Changes an item the person may change (`editable`). */
   const edit = (key: string, change: (item: BatchItem) => Partial<BatchItem> | null) => {
     const batch = store.get();
@@ -1093,6 +1223,7 @@ export function createBatchFlow(deps: {
         counter: 0,
         limit: SCAN_BATCH_LIMIT,
         stop: null,
+        kept: null,
         saving: false,
         preparing: 0,
       };
@@ -1185,6 +1316,7 @@ export function createBatchFlow(deps: {
         ),
       }));
       for (const item of batch.items) if (item.read === "lost") void check(item.key);
+      void askAdds();
       void pump();
     },
 
@@ -1386,7 +1518,12 @@ export function createBatchFlow(deps: {
           if (!frozen && where === "hold") continue;
           const { choice, year, wineId: known } = effective(current, item);
           const into = target(current, item);
-          patch(batch, key, { saving: true, saveAttempts: item.saveAttempts + 1, saveError: null });
+          patch(batch, key, {
+            saving: true,
+            saveAttempts: item.saveAttempts + 1,
+            saveError: null,
+            sent: frozen, // what an earlier, refused try sent is not on its way now
+          });
           let sent = false;
           try {
             let body: SentAdd;
@@ -1421,6 +1558,9 @@ export function createBatchFlow(deps: {
               };
             }
             patch(batch, key, { sent: body });
+            // on the device before it goes; a device that cannot does not hold it up: its key adds once
+            await kept?.written();
+            ensure(batch);
             sent = true;
             const result = await addBottles(
               api,
@@ -1501,6 +1641,7 @@ export function createBatchFlow(deps: {
       epoch += 1;
       store.set(null);
       for (const item of batch.items) await files.forget(urisOf(item));
+      await kept?.written(); // off the device too, before a slow connection is asked anything
       if (batch.sessionId && batch.items.length > 0) {
         try {
           await completeScanSession(api, batch.sessionId, sessionSummaryOf(batch), meantFor(batch));
@@ -1511,9 +1652,22 @@ export function createBatchFlow(deps: {
       return true;
     },
 
+    async kept() {
+      if (!kept || store.get()?.items.length) return { status: "none" };
+      return kept.look();
+    },
+
+    // one at a time: a second tap gets what the first one gets
+    open: () => (opening ??= openKept().finally(() => (opening = null))),
+
+    discardKept: async () => kept?.discard(),
+
     async scopeChanged(userId, householdId) {
       const batch = store.get();
-      if (!batch) return false;
+      if (!batch) {
+        await kept?.tidy();
+        return false;
+      }
       const otherPerson = batch.userId !== userId;
       const otherHousehold =
         householdId !== undefined &&
@@ -1521,6 +1675,8 @@ export function createBatchFlow(deps: {
         batch.householdId !== householdId;
       if (!otherPerson && !otherHousehold) return false;
       await dropBatch(batch);
+      await kept?.written(); // off the device too
+      await kept?.tidy();
       return true;
     },
   };
