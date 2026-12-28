@@ -27,6 +27,9 @@ eval/scan/expected.json
 eval/scan/expected.csv
 eval/scan/report.json
 eval/scan/bench-report.json
+eval/scan/answer-key*.json
+eval/scan/compare/
+eval/scan/compare-dry-run/
 eval/scan/bench-synthetic.json
 eval/scan/catalog*.json
 
