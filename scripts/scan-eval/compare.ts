@@ -21,6 +21,7 @@ import { parseKey, type KeyPhoto } from "./compare-score";
 import { compareReport, type Answers } from "./compare-report";
 import { dryLines } from "./dry-run";
 import { preparePhoto } from "./photo";
+import { judgedNote, withLimit, type Plan } from "./plan";
 import { openPurse, PurseEmpty } from "./purse";
 import { mostItCosts, PROMPTS, READERS, readPhoto, type Lines, type Reading } from "./readers";
 
@@ -66,16 +67,21 @@ const promptHash = (name: keyof typeof PROMPTS) => {
   const { system, user, schema, maxOutputTokens } = PROMPTS[name];
   return sha(JSON.stringify([system, user, schema, maxOutputTokens]));
 };
+const source = (file: string) =>
+  readFileSync(path.join(import.meta.dirname, file), "utf8").replaceAll("\r\n", "\n");
 /** Everything of the candidate, its own checks after the answer too. */
-const candidate = sha(
-  readFileSync(path.join(import.meta.dirname, "label-v3.ts"), "utf8").replaceAll("\r\n", "\n"),
-);
+const candidate = sha(source("label-v3.ts"));
+/** Everything that decides whether an answer is right: these files, and the names of places and grapes they ask. */
+const scoring = () =>
+  sha(
+    [
+      ...["compare-score.ts", "columns.ts", "score.ts"],
+      ...["wine-places.ts", "grapes.ts"].map((f) => `../../packages/domain/src/${f}`),
+    ]
+      .map(source)
+      .join("\n"),
+  );
 
-interface Plan {
-  pilot: number[];
-  /** The candidate as it was when the other photos were first read; null while it may still change. */
-  frozen: string | null;
-}
 const planFile = path.join(out, "plan.json");
 const savePlan = (plan: Plan) => writeFileSync(planFile, JSON.stringify(plan));
 const loadPlan = (): Plan | null =>
@@ -120,7 +126,9 @@ const keyFrom = (option: "openai-key-file" | "claude-key-file"): string => {
 };
 
 async function main() {
-  const key = parseKey(JSON.parse(readFileSync(path.resolve(dir, args.key), "utf8")));
+  const keyText = readFileSync(path.resolve(dir, args.key), "utf8");
+  const key = parseKey(JSON.parse(keyText));
+  const judged = { key: sha(keyText), scoring: scoring() };
   const photos = [...key.keys()].sort((a, b) => a - b);
   let plan = loadPlan();
 
@@ -131,7 +139,7 @@ async function main() {
     if (plan && String(plan.pilot) !== String(pilot))
       fail("the pilot photos were chosen already; they stay the same.");
     if (plan?.frozen) fail("the other photos have been read: the pilot is over.");
-    savePlan((plan = { pilot, frozen: null }));
+    savePlan((plan = { ...plan, pilot, frozen: null }));
   }
   if (!plan) fail("start with the pilot.");
   const { pilot } = plan;
@@ -141,7 +149,7 @@ async function main() {
       fail("the candidate prompt changed after the other photos were read. Put it back.");
     if (pilot.some((n) => FIRST.some((r) => !load(answerFile(r, n, 1)))))
       fail("the pilot is not complete with this candidate: run it again first.");
-    if (!plan.frozen) savePlan((plan = { pilot, frozen: candidate }));
+    if (!plan.frozen) savePlan((plan = { ...plan, frozen: candidate, judged }));
   }
 
   const work: Array<{ reader: string; photo: number; round: number }> = [];
@@ -163,7 +171,7 @@ async function main() {
     add(FIRST, photos, complete(2) ? 3 : 2);
   }
 
-  if (work.length > 0) await ask(work, photoFiles(key), key);
+  if (work.length > 0) await ask(work, photoFiles(key), key, plan);
 
   const answers: Answers = new Map();
   let tokens = 0;
@@ -175,7 +183,8 @@ async function main() {
         tokens += saved.tokensIn + saved.tokensOut;
         answers.set(`${reader}/${photo}/${round}`, saved);
       }
-  const report = compareReport({ key, pilot, answers, candidate, dry });
+  const note = judgedNote(plan, judged);
+  const report = compareReport({ key, pilot, answers, candidate, note, dry });
   writeFileSync(path.join(out, "report.md"), report.full);
   console.log(report.numbers);
   console.log(
@@ -187,6 +196,7 @@ async function ask(
   all: ReadonlyArray<{ reader: string; photo: number; round: number }>,
   files: ReadonlyMap<number, string>,
   key: ReadonlyMap<number, KeyPhoto>,
+  plan: Plan,
 ) {
   const work = all.filter(({ reader, photo, round }) => {
     const saved = load(answerFile(reader, photo, round));
@@ -194,7 +204,10 @@ async function ask(
   });
   if (work.length === 0) return;
   const limitUsd = Number(args["limit-usd"]);
-  if (!(limitUsd > 0)) fail("--limit-usd is the most all runs together may cost.");
+  if (!(limitUsd > 0 && Number.isFinite(limitUsd)))
+    fail("--limit-usd is the most all runs together may cost.");
+  const limited = withLimit(plan, limitUsd);
+  if (!limited) fail(`the limit of these runs is $${plan.limitUsd}; it stays the same.`);
   const concurrency = Number(args.concurrency);
   if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 5)
     fail("--concurrency is a number from 1 to 5.");
@@ -204,7 +217,13 @@ async function ask(
     : {
         openAiKey: keyFrom("openai-key-file"),
         fetcher: fetch,
-        claude: new Anthropic({ apiKey: keyFrom("claude-key-file"), maxRetries: 0 }),
+        // everything the SDK would otherwise take from the environment, said here
+        claude: new Anthropic({
+          apiKey: keyFrom("claude-key-file"),
+          authToken: null,
+          baseURL: "https://api.anthropic.com",
+          maxRetries: 0,
+        }),
       };
 
   // two runs at once would each think the whole limit is theirs
@@ -217,6 +236,7 @@ async function ask(
     );
   }
   try {
+    savePlan(limited);
     const purse = openPurse(path.join(out, "purse.jsonl"), limitUsd * 1_000_000);
     const most = work.reduce((sum, w) => sum + mostItCosts(READERS[w.reader]!), 0);
     console.error(

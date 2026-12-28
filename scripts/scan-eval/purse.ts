@@ -10,6 +10,21 @@ import { appendFileSync, existsSync, readFileSync } from "node:fs";
  */
 type Line = { hold: string; most: number } | { settle: string; cost: number };
 
+/** An amount that is no number would make every comparison with the limit false, and the stop with it. */
+const amount = (value: unknown): value is number =>
+  typeof value === "number" && Number.isFinite(value) && value >= 0;
+function lineOf(value: unknown): Line {
+  const line = value as Partial<{
+    hold: string;
+    most: number;
+    settle: string;
+    cost: number;
+  }> | null;
+  if (typeof line?.hold === "string" && amount(line.most)) return line as Line;
+  if (typeof line?.settle === "string" && amount(line.cost)) return line as Line;
+  throw new Error("A line about the money cannot be read. Stopped.");
+}
+
 export class PurseEmpty extends Error {
   constructor() {
     super("The limit is reached: no more requests.");
@@ -31,8 +46,9 @@ export function openPurse(file: string | null, limit: number) {
   // a line that cannot be read is an error, never a fresh start
   if (file && existsSync(file))
     for (const line of readFileSync(file, "utf8").split("\n").filter(Boolean))
-      apply(JSON.parse(line) as Line);
+      apply(lineOf(JSON.parse(line)));
   const write = (line: Line) => {
+    lineOf(line);
     if (file) appendFileSync(file, `${JSON.stringify(line)}\n`);
     apply(line);
   };
@@ -44,7 +60,7 @@ export function openPurse(file: string | null, limit: number) {
     hold(id: string, most: number) {
       if (held.has(id)) throw new Error(`"${id}" is already set aside.`);
       if (!Number.isFinite(most) || most <= 0) throw new Error("A request needs a highest cost.");
-      if (total() + most > limit) throw new PurseEmpty();
+      if (!(total() + most <= limit)) throw new PurseEmpty();
       write({ hold: id, most });
     },
     /** The real cost; null when it is not known (the amount set aside then stays). */

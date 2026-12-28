@@ -23,6 +23,10 @@ dist-plain/
 
 # Scan eval: your own label photos, their expected values and the results never leave your machine
 eval/scan/photos/
+eval/scan/*.[jJ][pP][gG]
+eval/scan/*.[jJ][pP][eE][gG]
+eval/scan/*.[pP][nN][gG]
+eval/scan/*.[hH][eE][iI][cC]
 eval/scan/expected.json
 eval/scan/expected.csv
 eval/scan/report.json
