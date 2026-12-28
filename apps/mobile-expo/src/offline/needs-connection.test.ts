@@ -127,6 +127,12 @@ const ONLY_LOOKS: Record<string, readonly string[]> = {
     't("mobile.batch.kept.read")',
     't("mobile.batch.kept.startNew")',
   ],
+  "add/kept-question.tsx": [
+    't("mobile.batch.kept.read")',
+    't("mobile.batch.kept.open")',
+    't("mobile.batch.kept.delete")',
+    't("mobile.batch.kept.notNow")',
+  ],
   "add/own-wine-search.tsx": ['t("scan.noneOfThese")', 't("scan.review.closeSearch")'],
   "add/scan-review.tsx": [
     't("scan.review.useMatch", { wine: `${review.match.producer} ${review.match.name}`, })',
