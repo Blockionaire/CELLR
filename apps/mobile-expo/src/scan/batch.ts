@@ -702,7 +702,7 @@ export interface BatchFlow {
   /** Reads a photo again after a certain failure (`canReadAgain`): an explicit tap, as it may be paid. */
   readAgain(key: string): void;
   /** Asks the batch for a lost answer (free). */
-  check(key: string): Promise<void>;
+  check(key: string): Promise<unknown>;
   /** Goes on after a stop (allowance, consent, connection): the photos kept are read again, lost answers asked. */
   resume(): void;
   choose(key: string, choice: WineChoice): void;
