@@ -1,14 +1,19 @@
 begin;
--- Unfinished accounts are deleted after 7 days (20270112000093): an e-mail address never confirmed, never signed in,
--- nothing of theirs anywhere. Every case that must stay, the order and limit of the job, that it can run again, the
--- counts by reason, and that no client role can call any of it.
+-- Unfinished accounts are deleted after 7 days (20270112000093): a sign-in code sent to an e-mail address and never
+-- entered, never signed in, an untouched profile, nothing of theirs anywhere. Every case that must stay, the order, the
+-- limit and the place in the list of the job, that it can run again, that one account's failure is its own, the check
+-- System health sees, the counts by reason, and that no client role can call any of it. Races between sessions:
+-- scripts/db-unfinished-accounts-concurrency.sh.
 
--- An account as Supabase Auth makes it when someone asks for a sign-in code and never enters it: the auth.users row
--- (our trigger adds its empty profile) and its 'email' identity. p_age: how long ago it was made.
-create function test.uf_user(n int, p_age interval) returns uuid language plpgsql as $$
+-- An account as Supabase Auth makes it when someone asks for a sign-in code and never enters it: the auth.users row,
+-- with the code's send recorded and 'email' as how it was made (our trigger adds its empty profile), and its 'email'
+-- identity. p_age: how long ago it was made and the code sent; p_meta: what the sign-up brought (a display name).
+create function test.uf_user(n int, p_age interval, p_meta jsonb default '{}') returns uuid language plpgsql as $$
 begin
-  insert into auth.users (id, email, created_at, updated_at, confirmation_sent_at)
-  values (test.uid(n), 'uf' || n || '@unfinished.test', now() - p_age, now() - p_age, now() - p_age);
+  insert into auth.users (id, email, created_at, updated_at, confirmation_sent_at, raw_app_meta_data,
+                          raw_user_meta_data)
+  values (test.uid(n), 'uf' || n || '@unfinished.test', now() - p_age, now() - p_age, now() - p_age,
+          '{"provider": "email", "providers": ["email"]}', p_meta);
   insert into auth.identities (provider_id, user_id, identity_data, provider)
   values (test.uid(n)::text, test.uid(n), jsonb_build_object('sub', test.uid(n)::text), 'email');
   return test.uid(n);
@@ -18,10 +23,72 @@ create function test.uf_exists(n int) returns boolean language sql as $$
   select exists (select 1 from auth.users where id = test.uid(n))
 $$;
 
+-- The runbook's read-only count before applying (docs/MIGRATIONS.md, "Release 0093"), copied as it stands there: it
+-- must give the same numbers as the function. Change both together.
+create function test.uf_runbook() returns jsonb language plpgsql as $$
+declare q jsonb;
+begin
+  with fk as (
+    select c.conrelid::regclass::text as rel, a.attname as col
+      from pg_constraint c
+      join pg_class t on t.oid = c.conrelid
+      join pg_namespace n on n.oid = t.relnamespace
+      cross join lateral unnest(c.conkey, c.confkey) as k(own, ref)
+      join pg_attribute a on a.attrelid = c.conrelid and a.attnum = k.own
+      join pg_attribute fa on fa.attrelid = c.confrelid and fa.attnum = k.ref
+     where c.contype = 'f' and c.confrelid in ('auth.users'::regclass, 'public.profiles'::regclass)
+       and fa.attname = 'id' and n.nspname <> 'auth'
+       and c.conrelid not in ('public.profiles'::regclass, 'private.account_deletions'::regclass)
+  ), reasons as (
+    select case
+      when coalesce(btrim(u.email), '') = '' then 'no_email'
+      when u.phone_confirmed_at is not null or u.confirmed_at is not null then 'confirmed'
+      when u.invited_at is not null then 'invited'
+      when coalesce(u.is_anonymous, false) or coalesce(u.is_sso_user, false) or u.deleted_at is not null then 'other_kind'
+      when u.confirmation_sent_at is null then 'no_code_sent'
+      when coalesce(u.email_change, '') <> '' or u.email_change_sent_at is not null then 'email_change'
+      when coalesce(u.phone, '') <> '' or coalesce(u.phone_change, '') <> '' then 'phone'
+      when coalesce(greatest(u.created_at, u.updated_at, u.confirmation_sent_at, u.recovery_sent_at,
+                             u.email_change_sent_at, u.reauthentication_sent_at), now()) > now() - interval '7 days'
+        then 'recent'
+      when (u.raw_app_meta_data ->> 'provider') is distinct from 'email'
+           or exists (select 1 from auth.identities i where i.user_id = u.id and i.provider is distinct from 'email')
+        then 'provider'
+      when not exists (select 1 from auth.identities i where i.user_id = u.id and i.provider = 'email')
+        then 'no_identity'
+      when exists (select 1 from auth.sessions s where s.user_id = u.id) then 'session'
+      when not exists (select 1 from public.profiles p where p.id = u.id) then 'no_profile'
+      when exists (select 1 from public.profiles p cross join lateral to_jsonb(p) pj
+                    where p.id = u.id
+                      and ((pj -> 'updated_at') is distinct from (pj -> 'created_at')
+                           or coalesce(pj ->> 'locale', 'en') <> 'en'
+                           or ((pj ->> 'display_name') is not null
+                               and (pj ->> 'display_name') is distinct from
+                                   nullif(btrim(coalesce(u.raw_user_meta_data ->> 'display_name', '')), ''))
+                           or exists (select 1 from jsonb_each(pj - array['id', 'display_name', 'locale', 'friend_code',
+                                                                          'created_at', 'updated_at']) e
+                                       where e.value <> 'null'::jsonb))) then 'profile'
+      when exists (select 1 from storage.objects o
+                    where o.owner = u.id or o.name like u.id::text || '/%' or to_jsonb(o) ->> 'owner_id' = u.id::text)
+        then 'files'
+      when exists (select 1 from fk
+                    where (xpath('/row/e/text()', query_to_xml(
+                             format('select exists (select 1 from %s x where x.%I = %L) as e', fk.rel, fk.col, u.id),
+                             false, true, '')))[1]::text = 'true') then 'data'
+      else 'would_go' end as reason
+    from auth.users u
+    where u.email_confirmed_at is null and u.last_sign_in_at is null)
+  select jsonb_object_agg(x.reason, x.n) into q
+    from (select reason, count(*) as n from reasons group by reason) x;
+  return q;
+end $$;
+
 do $$
 declare
-  h1 uuid; cp uuid; cw uuid; v uuid; r jsonb; q jsonb; ok boolean; fn regprocedure;
-  kept int[] := array[11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 33, 34];
+  h1 uuid; cp uuid; cw uuid; v uuid; r jsonb; q jsonb; ok boolean; fn regprocedure; n int;
+  go_now int[] := array[10, 30, 31, 32, 40];
+  kept int[] := array[11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 33, 34,
+                      42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 56, 57];
 begin
   perform test.mk_users(2);
   -- whatever else this database holds is not part of the test: no account but ours looks unfinished
@@ -42,6 +109,8 @@ begin
   perform test.uf_user(30, interval '9 days 3 hours');
   perform test.uf_user(31, interval '9 days 2 hours');
   perform test.uf_user(32, interval '9 days 1 hour');
+  -- the display name the sign-up brought, on the profile as the trigger put it: what was typed then keeps nothing
+  perform test.uf_user(40, interval '7 days 12 hours', '{"display_name": "Ann"}');
 
   -- ---- must stay -------------------------------------------------------------------------------------------------
   perform test.uf_user(11, interval '6 days');                                          -- younger than 7 days
@@ -93,10 +162,45 @@ begin
   perform test.uf_user(34, interval '30 days');                                         -- a file still to remove (0085)
   insert into private.storage_deletions (bucket, path, user_id)
     values ('bottle-images', 'unfinished-test/' || gen_random_uuid()::text || '.jpg', test.uid(34));
+  -- no positive evidence of an unfinished sign-up: kept
+  perform test.uf_user(42, interval '30 days');                                         -- made by an administrator:
+  update auth.users set confirmation_sent_at = null where id = test.uid(42);           -- no code was ever sent
+  perform test.uf_user(43, interval '30 days');                                         -- a change of address pending
+  update auth.users set email_change = 'other43@unfinished.test' where id = test.uid(43);
+  perform test.uf_user(44, interval '30 days');                                         -- a change of address mailed
+  update auth.users set email_change_sent_at = now() - interval '29 days' where id = test.uid(44);
+  perform test.uf_user(45, interval '30 days');                                         -- a phone number
+  update auth.users set phone = '31600000045' where id = test.uid(45);
+  perform test.uf_user(46, interval '30 days');                                         -- Auth made it another way
+  update auth.users set raw_app_meta_data = '{"provider": "apple", "providers": ["apple"]}' where id = test.uid(46);
+  perform test.uf_user(47, interval '30 days');                                         -- no identity at all
+  delete from auth.identities where user_id = test.uid(47);
+  perform test.uf_user(48, interval '30 days');                                         -- no profile
+  delete from public.profiles where id = test.uid(48);
+  -- a profile that is not the trigger's, untouched one (the ruling: only the name typed at sign-up keeps nothing)
+  perform test.uf_user(49, interval '30 days', '{"display_name": "Bea"}');             -- a name other than that
+  update public.profiles set display_name = 'Someone Else' where id = test.uid(49);
+  perform test.uf_user(50, interval '30 days');                                         -- an account name
+  update public.profiles set handle = 'uf_fifty' where id = test.uid(50);
+  perform test.uf_user(51, interval '30 days');                                         -- a language chosen
+  update public.profiles set locale = 'nl' where id = test.uid(51);
+  perform test.uf_user(52, interval '30 days');                                         -- a choice about the catalogue
+  update public.profiles set catalog_contribute = false where id = test.uid(52);
+  perform test.uf_user(53, interval '30 days');                                         -- an invitation dismissed
+  update public.profiles set bottle_photo_invite_dismissed_at = now() where id = test.uid(53);
+  perform test.uf_user(54, interval '30 days');                                         -- changed and changed back:
+  update public.profiles set created_at = now() - interval '30 days' where id = test.uid(54); -- updated_at moved on
+  alter table public.profiles add column uf_later_choice text;                          -- a column added later
+  perform test.uf_user(56, interval '30 days');
+  update public.profiles set uf_later_choice = 'dark' where id = test.uid(56);
+  perform test.uf_user(57, interval '30 days');                                         -- a friend request to them
+  insert into public.friendships (requester, addressee) values (test.uid(1), test.uid(57));
 
   -- ---- why each stays ----------------------------------------------------------------------------------------------
   perform test.rec('0093 reason: an unfinished account 8 days old may go',
                    private.unfinished_account_reason(test.uid(10)) is null);
+  perform test.rec('0093 reason: the display name typed at sign-up keeps nothing',
+                   private.unfinished_account_reason(test.uid(40)) is null);
   perform test.rec('0093 reason: younger than 7 days', private.unfinished_account_reason(test.uid(11)) = 'recent');
   perform test.rec('0093 reason: a code asked again on day 6 starts the 7 days again',
                    private.unfinished_account_reason(test.uid(12)) = 'recent');
@@ -113,7 +217,7 @@ begin
   perform test.rec('0093 reason: any other row about them', private.unfinished_account_reason(test.uid(22)) = 'data');
   perform test.rec('0093 reason: a file they own', private.unfinished_account_reason(test.uid(23)) = 'files');
   perform test.rec('0093 reason: a file in their folder', private.unfinished_account_reason(test.uid(24)) = 'files');
-  perform test.rec('0093 reason: a profile photo', private.unfinished_account_reason(test.uid(25)) = 'data');
+  perform test.rec('0093 reason: a profile photo', private.unfinished_account_reason(test.uid(25)) = 'profile');
   perform test.rec('0093 reason: no address', private.unfinished_account_reason(test.uid(26)) = 'no_email');
   perform test.rec('0093 reason: anonymous', private.unfinished_account_reason(test.uid(27)) = 'other_kind');
   perform test.rec('0093 reason: single sign-on', private.unfinished_account_reason(test.uid(28)) = 'other_kind');
@@ -121,90 +225,86 @@ begin
                    private.unfinished_account_reason(test.uid(29)) = 'other_kind');
   perform test.rec('0093 reason: a row in a table added later', private.unfinished_account_reason(test.uid(33)) = 'data');
   perform test.rec('0093 reason: a file still to remove', private.unfinished_account_reason(test.uid(34)) = 'data');
+  perform test.rec('0093 reason: made by an administrator, no code ever sent',
+                   private.unfinished_account_reason(test.uid(42)) = 'no_code_sent');
+  perform test.rec('0093 reason: a change of address pending',
+                   private.unfinished_account_reason(test.uid(43)) = 'email_change');
+  perform test.rec('0093 reason: a change of address mailed',
+                   private.unfinished_account_reason(test.uid(44)) = 'email_change');
+  perform test.rec('0093 reason: a phone number', private.unfinished_account_reason(test.uid(45)) = 'phone');
+  perform test.rec('0093 reason: made by Auth another way than e-mail',
+                   private.unfinished_account_reason(test.uid(46)) = 'provider');
+  perform test.rec('0093 reason: no e-mail identity', private.unfinished_account_reason(test.uid(47)) = 'no_identity');
+  perform test.rec('0093 reason: no profile', private.unfinished_account_reason(test.uid(48)) = 'no_profile');
+  perform test.rec('0093 reason: a display name other than the one of the sign-up',
+                   private.unfinished_account_reason(test.uid(49)) = 'profile');
+  perform test.rec('0093 reason: an account name', private.unfinished_account_reason(test.uid(50)) = 'profile');
+  perform test.rec('0093 reason: a language chosen', private.unfinished_account_reason(test.uid(51)) = 'profile');
+  perform test.rec('0093 reason: a choice about the catalogue, also "no"',
+                   private.unfinished_account_reason(test.uid(52)) = 'profile');
+  perform test.rec('0093 reason: an invitation dismissed', private.unfinished_account_reason(test.uid(53)) = 'profile');
+  perform test.rec('0093 reason: a profile ever updated', private.unfinished_account_reason(test.uid(54)) = 'profile');
+  perform test.rec('0093 reason: a column a later migration adds, with a value',
+                   private.unfinished_account_reason(test.uid(56)) = 'profile');
+  perform test.rec('0093 reason: a friend request to them', private.unfinished_account_reason(test.uid(57)) = 'data');
   perform test.rec('0093 reason: no such account', private.unfinished_account_reason(gen_random_uuid()) = 'gone');
   perform test.rec('0093 reason: a confirmed account of the suite',
                    private.unfinished_account_reason(test.uid(1)) = 'confirmed');
 
   -- ---- the counts, before anything goes: by reason, no id or address -----------------------------------------------
   r := private.unfinished_accounts_report();
-  perform test.rec('0093 report: four would go', (r ->> 'would_go')::int = 4);
+  perform test.rec('0093 report: five would go', (r ->> 'would_go')::int = 5);
   perform test.rec('0093 report: the kept, by reason (only accounts never confirmed and never signed in)',
-                   r -> 'kept' = '{"recent": 2, "confirmed": 1, "invited": 1, "provider": 2, "session": 1, "data": 6,
-                                   "files": 2, "no_email": 1, "other_kind": 3}'::jsonb);
+                   r -> 'kept' = '{"recent": 2, "confirmed": 1, "invited": 1, "provider": 3, "session": 1, "data": 6,
+                                   "files": 2, "no_email": 1, "other_kind": 3, "no_code_sent": 1, "email_change": 2,
+                                   "phone": 1, "no_identity": 1, "no_profile": 1, "profile": 8}'::jsonb);
   perform test.rec('0093 report: names nobody', r::text !~ '@' and r::text !~ test.uid(10)::text);
-
-  -- The runbook's read-only query before applying (docs/MIGRATIONS.md, "Release 0093"), copied as it stands there:
-  -- it must give the same numbers as the function. Change both together.
-  with fk as (
-    select c.conrelid::regclass::text as rel, a.attname as col
-      from pg_constraint c
-      join pg_class t on t.oid = c.conrelid
-      join pg_namespace n on n.oid = t.relnamespace
-      cross join lateral unnest(c.conkey, c.confkey) as k(own, ref)
-      join pg_attribute a on a.attrelid = c.conrelid and a.attnum = k.own
-      join pg_attribute fa on fa.attrelid = c.confrelid and fa.attnum = k.ref
-     where c.contype = 'f' and c.confrelid in ('auth.users'::regclass, 'public.profiles'::regclass)
-       and fa.attname = 'id' and n.nspname <> 'auth'
-       and c.conrelid not in ('public.profiles'::regclass, 'private.account_deletions'::regclass)
-  ), reasons as (
-    select case
-      when coalesce(btrim(u.email), '') = '' then 'no_email'
-      when u.phone_confirmed_at is not null or u.confirmed_at is not null then 'confirmed'
-      when u.invited_at is not null then 'invited'
-      when coalesce(u.is_anonymous, false) or coalesce(u.is_sso_user, false) or u.deleted_at is not null then 'other_kind'
-      when coalesce(greatest(u.created_at, u.updated_at, u.confirmation_sent_at, u.recovery_sent_at,
-                             u.email_change_sent_at, u.reauthentication_sent_at), now()) > now() - interval '7 days'
-        then 'recent'
-      when exists (select 1 from auth.identities i where i.user_id = u.id and i.provider is distinct from 'email')
-        then 'provider'
-      when exists (select 1 from auth.sessions s where s.user_id = u.id) then 'session'
-      when exists (select 1 from public.profiles p
-                    where p.id = u.id and (p.avatar_path is not null or p.active_household_id is not null)) then 'data'
-      when exists (select 1 from storage.objects o
-                    where o.owner = u.id or o.name like u.id::text || '/%' or to_jsonb(o) ->> 'owner_id' = u.id::text)
-        then 'files'
-      when exists (select 1 from fk
-                    where (xpath('/row/e/text()', query_to_xml(
-                             format('select exists (select 1 from %s x where x.%I = %L) as e', fk.rel, fk.col, u.id),
-                             false, true, '')))[1]::text = 'true') then 'data'
-      else 'would_go' end as reason
-    from auth.users u
-    where u.email_confirmed_at is null and u.last_sign_in_at is null)
-  select jsonb_object_agg(x.reason, x.n) into q
-    from (select reason, count(*) as n from reasons group by reason) x;
+  q := test.uf_runbook();
   perform test.rec('0093 report: the runbook''s read-only query gives the same numbers as the function',
                    q = (r -> 'kept') || jsonb_build_object('would_go', (r ->> 'would_go')::int));
 
-  -- ---- the job: oldest first, at most the limit, again and again ---------------------------------------------------
+  -- ---- the job: oldest first, at most the limit, carrying on where it stopped ------------------------------------
   r := private.unfinished_accounts_purge(2);
   perform test.rec('0093 purge: at most the limit, and says so',
-                   r = '{"deleted": 2, "kept": 0, "busy": 0, "failed": 0}'::jsonb);
+                   (r ->> 'deleted')::int = 2 and (r ->> 'busy')::int = 0 and (r ->> 'failed')::int = 0
+                   and (r ->> 'at_limit')::boolean);
   perform test.rec('0093 purge: the oldest first',
                    not test.uf_exists(30) and not test.uf_exists(31) and test.uf_exists(32) and test.uf_exists(10));
+  perform test.rec('0093 purge: every candidate looked at is counted',
+                   (r ->> 'examined')::int = (r ->> 'deleted')::int + (r ->> 'kept')::int);
   r := private.unfinished_accounts_purge();
-  perform test.rec('0093 purge: the next run takes the rest', (r ->> 'deleted')::int = 2
-                   and not test.uf_exists(32) and not test.uf_exists(10));
+  perform test.rec('0093 purge: the next run carries on after the last one looked at and takes the rest',
+                   (r ->> 'deleted')::int = 3 and (r ->> 'kept')::int = 0 and not (r ->> 'at_limit')::boolean
+                   and not test.uf_exists(32) and not test.uf_exists(10) and not test.uf_exists(40));
+  perform test.rec('0093 purge: at the end of the list it starts at the oldest next time',
+                   (select after_created is null and after_id is null from private.unfinished_accounts_cursor));
   r := private.unfinished_accounts_purge();
   perform test.rec('0093 purge: once nothing is left it deletes nothing',
-                   r = '{"deleted": 0, "kept": 0, "busy": 0, "failed": 0}'::jsonb);
+                   (r ->> 'deleted')::int = 0 and (r ->> 'failed')::int = 0 and (r ->> 'examined')::int > 0);
   perform test.rec('0093 purge: the report agrees', (private.unfinished_accounts_report() ->> 'would_go')::int = 0);
+  perform test.rec('0093 purge: each run wrote its counts, and nothing else',
+                   (select count(*) from private.unfinished_accounts_runs) = 3
+                   and (select sum(deleted) from private.unfinished_accounts_runs) = 5
+                   and (select bool_and(examined = deleted + kept + busy + failed) from private.unfinished_accounts_runs));
 
   -- what went with them, through the same cascades as Auth's own delete
   perform test.rec('0093 purge: their profile went with them',
-                   not exists (select 1 from public.profiles where id in (test.uid(10), test.uid(30), test.uid(31), test.uid(32))));
+                   not exists (select 1 from public.profiles where id = any (select test.uid(k) from unnest(go_now) k)));
   perform test.rec('0093 purge: their identities went with them',
-                   not exists (select 1 from auth.identities where user_id in (test.uid(10), test.uid(30), test.uid(31), test.uid(32))));
+                   not exists (select 1 from auth.identities where user_id = any (select test.uid(k) from unnest(go_now) k)));
   perform test.rec('0093 purge: no lease of 0085 is left behind',
-                   not exists (select 1 from private.account_deletions where user_id in (test.uid(10), test.uid(30), test.uid(31), test.uid(32))));
+                   not exists (select 1 from private.account_deletions
+                                where user_id = any (select test.uid(k) from unnest(go_now) k)));
 
   -- every account that must stay is still there, and so is everything it holds
   select bool_and(test.uf_exists(k)) into ok from unnest(kept) k;
   perform test.rec('0093 purge: every account that must stay is still there', ok);
   perform test.rec('0093 purge: the confirmed accounts of the suite are still there',
                    test.uf_exists(1) and test.uf_exists(2));
-  perform test.rec('0093 purge: the household member, the bottle and the files are untouched',
+  perform test.rec('0093 purge: the household member, the bottle, the friend request and the files are untouched',
                    exists (select 1 from public.household_members where user_id = test.uid(20))
                    and exists (select 1 from public.bottles where added_by = test.uid(21))
+                   and exists (select 1 from public.friendships where addressee = test.uid(57))
                    and (select count(*) from storage.objects where name like 'aaaaaaaa-0000-0000-0000-00000000002_/%') = 2);
   perform test.rec('0093 purge: no lease was taken for an account that stays',
                    not exists (select 1 from private.account_deletions where user_id = any (
@@ -216,6 +316,50 @@ begin
   perform test.rec('0093 purge: the account of a repeated sign-up goes 7 days after its last code',
                    (private.unfinished_accounts_purge() ->> 'deleted')::int = 1 and not test.uf_exists(12));
 
+  -- ---- 500 accounts that must stay never block one behind them -------------------------------------------------------
+  insert into auth.users (id, email, created_at, updated_at, confirmation_sent_at, raw_app_meta_data)
+  select gen_random_uuid(), 'many' || g || '@unfinished.test', now() - interval '20 days', now() - interval '20 days',
+         now() - interval '20 days', '{"provider": "phone"}'
+    from generate_series(1, 500) g;
+  perform test.uf_user(61, interval '10 days');
+  r := private.unfinished_accounts_purge();
+  perform test.rec('0093 purge: a run looks at no more than 500 candidates',
+                   (r ->> 'examined')::int = 500 and (r ->> 'deleted')::int = 0 and test.uf_exists(61));
+  r := private.unfinished_accounts_purge();
+  perform test.rec('0093 purge: the next run carries on behind them and finds the one that may go',
+                   (r ->> 'deleted')::int = 1 and not test.uf_exists(61));
+  delete from auth.users where email like 'many%@unfinished.test';
+
+  -- ---- one account's failure is its own, the first look included, and the check job fails on it --------------------
+  perform test.rec('0093 check: a run without failures passes', (private.unfinished_accounts_check() ->> 'runs')::int > 0);
+  -- a Storage whose owner_id the first look cannot compare: the first look of every account that gets that far errs
+  -- (62, and those kept for their data); the others are kept before it, 63 for its session
+  alter table storage.objects add column owner_id int;
+  perform test.uf_user(62, interval '10 days');
+  perform test.uf_user(63, interval '10 days 1 hour');
+  insert into auth.sessions (id, user_id) values (gen_random_uuid(), test.uid(63));
+  r := private.unfinished_accounts_purge();
+  perform test.rec('0093 purge: an error in the first look fails that account alone, and the run goes on and counts it',
+                   (r ->> 'failed')::int >= 1 and (r ->> 'kept')::int >= 1 and (r ->> 'deleted')::int = 0
+                   and (r ->> 'examined')::int = (r ->> 'failed')::int + (r ->> 'kept')::int
+                   and test.uf_exists(62) and test.uf_exists(63)
+                   and (select failed from private.unfinished_accounts_runs order by id desc limit 1) = (r ->> 'failed')::int);
+  perform test.rec('0093 check: the newest run had a failure: the check job fails, with counts only',
+                   test.error_of('select private.unfinished_accounts_check()') like 'P0001:unfinished_accounts_failed: % of % looked at failed in the newest run');
+  alter table storage.objects drop column owner_id;
+  r := private.unfinished_accounts_purge();
+  perform test.rec('0093 purge: once that is mended the account goes, and the check passes again',
+                   (r ->> 'deleted')::int = 1 and not test.uf_exists(62)
+                   and (private.unfinished_accounts_check() ->> 'runs')::int > 0);
+  -- a backlog that does not shrink: the last 24 runs all stopped at their limit
+  insert into private.unfinished_accounts_runs (examined, deleted, kept, busy, failed, at_limit)
+  select 50, 50, 0, 0, 0, true from generate_series(1, 24);
+  perform test.rec('0093 check: 24 runs in a row at their limit: the check job fails',
+                   test.error_of('select private.unfinished_accounts_check()') = 'P0001:unfinished_accounts_backlog: the last 24 runs all stopped at their limit');
+  insert into private.unfinished_accounts_runs (examined, deleted, kept, busy, failed, at_limit) values (10, 3, 7, 0, 0, false);
+  perform test.rec('0093 check: one run that got through it all, and it passes again',
+                   (private.unfinished_accounts_check() ->> 'at_limit')::int = 23);
+
   -- ---- arguments -------------------------------------------------------------------------------------------------
   perform test.rec('0093 purge: a limit of 0 is refused',
                    test.error_of('select private.unfinished_accounts_purge(0)') like '22023:%');
@@ -226,7 +370,7 @@ begin
 
   -- ---- privileges: the owner only ----------------------------------------------------------------------------------
   foreach fn in array array['private.unfinished_account_reason(uuid)', 'private.unfinished_accounts_report()',
-                            'private.unfinished_accounts_purge(int)']::regprocedure[] loop
+                            'private.unfinished_accounts_purge(int)', 'private.unfinished_accounts_check()']::regprocedure[] loop
     perform test.rec('0093 privileges: ' || fn::text || ' is for no client role and not the server',
                      not has_function_privilege('anon', fn, 'execute')
                      and not has_function_privilege('authenticated', fn, 'execute')
@@ -235,6 +379,11 @@ begin
                      exists (select 1 from pg_proc p where p.oid = fn and p.prosecdef
                                and 'search_path=""' = any (p.proconfig)));
   end loop;
+  perform test.rec('0093 privileges: the job''s two tables are for no client role and not the server',
+                   not has_table_privilege('service_role', 'private.unfinished_accounts_runs', 'select')
+                   and not has_table_privilege('authenticated', 'private.unfinished_accounts_runs', 'select')
+                   and not has_table_privilege('service_role', 'private.unfinished_accounts_cursor', 'update')
+                   and not has_table_privilege('anon', 'private.unfinished_accounts_cursor', 'select'));
   perform test.as_user(1);
   perform test.rec('0093 privileges: a signed-in person cannot run the job',
                    test.error_of('select private.unfinished_accounts_purge()') like '42501:%');
@@ -244,6 +393,8 @@ begin
   perform test.as_service();
   perform test.rec('0093 privileges: the server cannot run the job either',
                    test.error_of('select private.unfinished_accounts_purge()') like '42501:%');
+  perform test.rec('0093 privileges: nor the check',
+                   test.error_of('select private.unfinished_accounts_check()') like '42501:%');
   perform test.su();
 end $$;
 

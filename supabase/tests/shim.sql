@@ -29,7 +29,12 @@ create table auth.users (
   reauthentication_sent_at timestamptz,
   is_anonymous      boolean not null default false,
   is_sso_user       boolean not null default false,
-  deleted_at        timestamptz
+  deleted_at        timestamptz,
+  -- a change of address or phone under way, the phone number, and how Auth made the account (app metadata)
+  email_change      text default '',
+  phone             text unique,
+  phone_change      text default '',
+  raw_app_meta_data jsonb
 );
 -- GoTrue's identities: one per way of signing in ('email', 'apple', 'google', ...), only the columns migrations read.
 create table auth.identities (

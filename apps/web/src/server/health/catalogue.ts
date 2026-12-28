@@ -37,6 +37,11 @@ export const EXPECTED_CRON_JOBS = [
   },
   { name: "sommelier-conversations-purge", purpose: "Deletes expired sommelier conversations" },
   {
+    name: "unfinished-accounts-check",
+    purpose:
+      "Fails when the newest purge of unfinished accounts had a failure, or a day of runs all stopped at their limit",
+  },
+  {
     name: "unfinished-accounts-purge",
     purpose: "Deletes accounts whose sign-in code was never entered, 7 days after the last code",
   },

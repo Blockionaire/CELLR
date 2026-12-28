@@ -561,7 +561,7 @@ const components = [
         title:
           "Open sign-up: accounts that never finish are kept, and one person can use up the AI budget",
         detail:
-          "Asking for a code creates the auth user and its profile before the code is typed (shouldCreateUser). Migration 0093 adds a daily job that deletes such an account 7 days after its last code when it was never confirmed, never signed in and holds nothing; until it is applied and seen running on a database (not visible here), nothing removes them. AI is limited per person per hour in calls and for everybody together in money per day and month; there is no money limit per person, so a few accounts can spend the day's budget, after which everybody gets the no-AI path until the next UTC day. Both, with their size: docs/OPEN-SIGNUP.md.",
+          "Asking for a code creates the auth user and its profile before the code is typed (shouldCreateUser). Migration 0093 adds an hourly job that deletes such an account 7 days after its last code when a code was sent and never entered, it never signed in, its profile is untouched and it holds nothing (in doubt it is kept; one made by an administrator without a code is kept for ever); until it is applied and seen running on a database (not visible here), nothing removes them. AI is limited per person per hour in calls and for everybody together in money per day and month; there is no money limit per person, so a few accounts can spend the day's budget, after which everybody gets the no-AI path until the next UTC day. Both, with their size: docs/OPEN-SIGNUP.md.",
       },
       {
         id: "R-NAT-9",
@@ -1713,6 +1713,7 @@ const components = [
       "pin-attempts-purge",
       "scan-sessions-purge",
       "sommelier-conversations-purge",
+      "unfinished-accounts-check",
       "unfinished-accounts-purge",
     ],
     risks: [
@@ -3565,16 +3566,20 @@ const edges: SystemEdge[] = [
     "pg-cron",
     "data-identity",
     "ops",
-    "deletes PIN budget counts a day old, the salts of past days and expired proofs (hourly); deletes accounts whose sign-in code was never entered (address never confirmed, never signed in, nothing of theirs anywhere) 7 days after the last code, at most 50 a run (daily)",
+    "deletes PIN budget counts a day old, the salts of past days and expired proofs (hourly); deletes accounts whose sign-in code was sent and never entered (address never confirmed, never signed in, an untouched profile, nothing of theirs anywhere; in doubt kept) 7 days after the last code, at most 50 a run and 500 looked at, carrying on where the last run stopped (hourly), and fails a check job when a run had a failure or the backlog does not shrink (hourly)",
     ev(M + "20270102000083_pin_attempts.sql", "cron.schedule('pin-attempts-purge', '7 * * * *'"),
     ev(M + "20270102000083_pin_attempts.sql", "create or replace function public.pin_purge()"),
     ev(
       M + "20270112000093_unfinished_accounts_purge.sql",
-      "cron.schedule('unfinished-accounts-purge', '41 4 * * *'",
+      "cron.schedule('unfinished-accounts-purge', '41 * * * *'",
     ),
     ev(
       M + "20270112000093_unfinished_accounts_purge.sql",
-      "delete from auth.users a where a.id = v_user;",
+      "cron.schedule('unfinished-accounts-check', '51 * * * *'",
+    ),
+    ev(
+      M + "20270112000093_unfinished_accounts_purge.sql",
+      "delete from auth.users a where a.id = cand.id;",
     ),
   ),
   edge(
@@ -3637,6 +3642,14 @@ const edges: SystemEdge[] = [
     ev("scripts/db-account-deletion-concurrency.sh", "account_deletion_step"),
     ev(".github/workflows/ci.yml", "bash scripts/db-account-deletion-upgrade.sh"),
     ev("scripts/db-account-deletion-upgrade.sh", "account_content_deletion.sql"),
+  ),
+  edge(
+    "github-actions",
+    "pg-cron",
+    "verifies",
+    "the purge of unfinished accounts under real concurrency, on a throwaway database, on every PR: a friend request to the account at the moment of the purge in either order, a code confirmed at that moment, two runs at once",
+    ev(".github/workflows/ci.yml", "bash scripts/db-unfinished-accounts-concurrency.sh"),
+    ev("scripts/db-unfinished-accounts-concurrency.sh", "private.unfinished_accounts_purge()"),
   ),
   edge(
     "github-actions",
@@ -4229,7 +4242,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.72.0",
+  version: "1.73.0",
   reviewedOn: "2026-12-28",
   repository: "Blockionaire/CELLR",
   components,
