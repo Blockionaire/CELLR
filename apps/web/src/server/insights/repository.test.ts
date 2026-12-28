@@ -145,7 +145,12 @@ describe("the values looked up for a vintage", () => {
       values: async (id) => (await repo.listValues(id)) ?? [],
       valuations: async (id) => (await repo.allValuations(id)) ?? [],
       spans: async () =>
-        ["v1", "v2"].map((vintageId) => ({ vintageId, from: "2026-12-01T00:00:00Z", until: null })),
+        ["v1", "v2"].map((vintageId) => ({
+          vintageId,
+          from: "2026-12-01T00:00:00Z",
+          until: null,
+          life: null,
+        })),
       now: () => new Date(NOW),
     }).overview();
     // two bottles, one of them with a value

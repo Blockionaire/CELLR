@@ -2,7 +2,7 @@ import type { ApiClient } from "../../api/client";
 import type { LocalPhoto } from "../../api/scan";
 import { createWrite } from "../../api/write-runner";
 import { SignedOutError } from "../../auth/tokens";
-import type { Camera, PhotoFiles, PhotoSource } from "../../scan/flow";
+import type { PhotoFiles, PhotoSource } from "../../scan/flow";
 
 /**
  * ONE PHOTO, TAKEN AND KEPT: what a wine's own label photo (features/cellar/photo.ts) and the profile photo
@@ -48,7 +48,8 @@ export type SendPhoto = (
 
 export interface PhotoSaveOptions {
   api: ApiClient;
-  camera: Camera;
+  /** iOS's own camera or the library; the scanner's viewfinder is not used here. */
+  camera: { take(source: PhotoSource): Promise<LocalPhoto | null> };
   files: PhotoFiles;
   /** Whether what it was opened for (the person, and a wine's household) is still the active one. */
   stillHere: () => boolean;

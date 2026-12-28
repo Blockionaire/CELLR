@@ -12,6 +12,7 @@ import { makeStyles } from "../../ui/theme";
 import { space, spacing } from "../../ui/tokens";
 import { usePlacesScope, useRacks, useText, type PlacesScope } from "../places/hooks";
 import { Rack3D } from "../places/rack3d/lazy-3d";
+import type { Pictures } from "../places/rack3d/rack-3d-view";
 import { cardScroll } from "../places/rack3d/view-layout";
 import { LoadFailed } from "../places/states";
 
@@ -36,6 +37,8 @@ export function Cellar3DPage(props: {
   header: ReactNode;
   refreshControl: ReactElement<RefreshControlProps>;
   onFailed: () => void;
+  /** Where the label photos come from, and the token they are fetched with. */
+  pictures: Pictures;
 }) {
   const scope = usePlacesScope();
   if (!scope) return null;
@@ -48,12 +51,14 @@ function Page({
   header,
   refreshControl,
   onFailed,
+  pictures,
 }: {
   scope: PlacesScope;
   viewSwitch: ReactNode;
   header: ReactNode;
   refreshControl: ReactElement<RefreshControlProps>;
   onFailed: () => void;
+  pictures: Pictures;
 }) {
   const t = useText();
   const styles = useStyles();
@@ -83,6 +88,10 @@ function Page({
   const view = racks.data;
   const units = view?.units ?? [];
   const unit = units.find((u) => u.id === chosen) ?? units[0] ?? null;
+  /** Put a bottle in this place: its own page, where a free spot is chosen. */
+  const placeHere = () => {
+    if (unit) router.push({ pathname: "/places/[id]", params: { id: unit.id } });
+  };
 
   let body: ReactNode;
   if (!view)
@@ -94,7 +103,7 @@ function Page({
         t={t}
       />
     ) : (
-      <Loading label={t("cellar3d.loading")} />
+      <Loading label={t("cellar3d.loading")} shape="rack" />
     );
   else if (!unit)
     body = (
@@ -155,22 +164,21 @@ function Page({
               })
             }
             onFailed={onFailed}
+            pictures={pictures}
             onMove={(bottle) =>
               router.push({ pathname: "/places/move", params: { bottle: bottle.bottleId } })
             }
             onCard={showCard}
+            onPlace={unit.free > 0 ? placeHere : undefined}
             onTouching={setTouching}
             t={t}
             unit={unit}
           />
         </View>
-        {unit.free > 0 ? (
+        {/* an empty place says it in the picture, with this button there (rack-3d-view.tsx) */}
+        {unit.free > 0 && unit.bottles.length > 0 ? (
           <View style={styles.place}>
-            <Button
-              kind="quiet"
-              label={t("placement.placeHere")}
-              onPress={() => router.push({ pathname: "/places/[id]", params: { id: unit.id } })}
-            />
+            <Button kind="quiet" label={t("placement.placeHere")} onPress={placeHere} />
           </View>
         ) : null}
       </>

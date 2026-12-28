@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { chartYears, drinkQuality, windowStretches, yearFraction } from "./drink-curve";
+import {
+  chartYears,
+  drinkQuality,
+  stretchYears,
+  windowStretches,
+  yearFraction,
+  yearSpan,
+} from "./drink-curve";
 
 describe("the drinking curve", () => {
   const q = (t: number) => drinkQuality(t, 2020, 2030);
@@ -47,6 +54,38 @@ describe("the stretches of the window", () => {
       best: [2022.5, 2027],
       ready: [2027, 2030],
     });
+  });
+
+  it("in whole years, never run backwards or past the window, however short it is", () => {
+    expect(stretchYears(2020, 2030)).toEqual({
+      opening: [2020, 2023],
+      best: [2023, 2027],
+      ready: [2027, 2030],
+    });
+    // a window of one year: every stretch is that year, never "2025–2024"
+    const one = stretchYears(2024, 2024);
+    expect(one).toEqual({ opening: [2024, 2024], best: [2024, 2024], ready: [2024, 2024] });
+    expect(yearSpan(one.ready)).toBe("2024");
+    // two years: the ready stretch is the last year alone
+    expect(yearSpan(stretchYears(2024, 2025).ready)).toBe("2025");
+    for (const [from, until] of [
+      [2024, 2024],
+      [2024, 2025],
+      [2024, 2026],
+      [2020, 2030],
+      [2019, 2061],
+    ] as const) {
+      for (const [a, b] of Object.values(stretchYears(from, until))) {
+        expect(a).toBeLessThanOrEqual(b);
+        expect(a).toBeGreaterThanOrEqual(from);
+        expect(b).toBeLessThanOrEqual(until);
+      }
+    }
+  });
+
+  it("are written as a span, or one year alone", () => {
+    expect(yearSpan([2026, 2030])).toBe("2026–2030");
+    expect(yearSpan([2026, 2026])).toBe("2026");
   });
 });
 

@@ -3,7 +3,7 @@ import { QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-q
 import { Stack, ThemeProvider } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
-import { useEffect, type ReactNode } from "react";
+import { useCallback, useEffect, type ReactNode } from "react";
 import { View } from "react-native";
 import { useTranslations } from "use-intl";
 import { fetchMe } from "../api/cellar";
@@ -11,19 +11,23 @@ import { meKey } from "../api/keys";
 import { dropOtherHouseholds, queryClient } from "../api/query-cache";
 import { friendsOn } from "../features/friends/switch";
 import { useIntro } from "../features/intro/use-intro";
+import { PinOfferSheet } from "../features/security/pin-offer-sheet";
 import { I18nProvider } from "../i18n/provider";
 import { getRuntime, type Runtime } from "../runtime";
+import { Boot, useCover } from "../ui/boot";
+import { SPLASH_AT_MOST } from "../ui/boot-model";
 import { AppErrorBoundary } from "../ui/error-boundary";
+import { FlightLayer } from "../ui/flight";
 import { useAppFonts } from "../ui/fonts";
 import { useStackHeader } from "../ui/header";
-import { Loading } from "../ui/loading";
 import { navigationTheme, useTheme } from "../ui/theme";
 import { useSession } from "../ui/use-session";
 
 /** A screen that crashed shows the web's "something went wrong" with a way to try again (ui/error-boundary.tsx). */
 export const ErrorBoundary = AppErrorBoundary;
 
-// The splash screen stays until the fonts are in, so the first screen is drawn in CELLR's type.
+// The system's splash screen stays until the fonts are in and the launch scene has drawn the same glass (ui/boot.tsx):
+// the one goes over in the other, and the first screen is drawn in CELLR's type.
 void SplashScreen.preventAutoHideAsync();
 
 /**
@@ -43,16 +47,19 @@ void SplashScreen.preventAutoHideAsync();
  */
 export default function RootLayout() {
   const fontsReady = useAppFonts();
+  const goLive = useCallback(() => void SplashScreen.hideAsync(), []);
   useEffect(() => {
-    if (fontsReady) void SplashScreen.hideAsync();
-  }, [fontsReady]);
+    if (!fontsReady) return;
+    const late = setTimeout(goLive, SPLASH_AT_MOST);
+    return () => clearTimeout(late);
+  }, [fontsReady, goLive]);
   if (!fontsReady) return null;
 
   const result = getRuntime();
   return (
     <QueryClientProvider client={queryClient}>
       <Signed runtime={result.ok ? result.runtime : null}>
-        {(guards) => <Navigation {...guards} />}
+        {(guards) => <Navigation {...guards} onDrawn={goLive} />}
       </Signed>
     </QueryClientProvider>
   );
@@ -64,7 +71,9 @@ interface Guards {
   intro: boolean;
   /** Signed in and `GET /me` says there is no active household. */
   needsHousehold: boolean;
-  /** Signed in and the first `GET /me` has not answered yet. */
+  /** Signed in and `GET /me` said which household is active: not so while it has only failed. */
+  inHousehold: boolean;
+  /** Not known yet who is signed in, or signed in and the first `GET /me` has not answered yet. */
   opening: boolean;
 }
 
@@ -105,17 +114,30 @@ function Signed({
     intro,
     // Only a definite answer leads to onboarding: when `GET /me` failed (offline), the tabs show the error instead.
     needsHousehold: signedIn && me.data !== undefined && me.data.activeHouseholdId === null,
-    opening: signedIn && me.isPending,
+    inHousehold: householdId !== null,
+    opening: (runtime !== null && status === "restoring") || (signedIn && me.isPending),
   };
   return <I18nProvider userId={signedIn ? userId : null}>{children(guards)}</I18nProvider>;
 }
 
-function Navigation({ signedIn, intro, needsHousehold, opening }: Guards) {
+function Navigation({
+  signedIn,
+  intro,
+  needsHousehold,
+  inHousehold,
+  opening,
+  onDrawn,
+}: Guards & { onDrawn: () => void }) {
   const theme = useTheme();
   const { colors } = theme;
   const t = useTranslations("mobile");
   const web = useTranslations();
   const overTabs = useStackHeader();
+  const { covered, uncover } = useCover(opening);
+  // Which of the three first screens is right can change at the very moment the cover starts to dissolve (the session
+  // turned out to have ended; a new account has no household yet). That change is a cut: moving, the wrong one would
+  // show through.
+  const first = { animation: covered ? "none" : "default" } as const;
   return (
     <ThemeProvider value={navigationTheme(theme)}>
       <StatusBar style={theme.scheme === "dark" ? "light" : "dark"} />
@@ -124,7 +146,7 @@ function Navigation({ signedIn, intro, needsHousehold, opening }: Guards) {
           screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.canvas } }}
         >
           <Stack.Protected guard={signedIn && !needsHousehold}>
-            <Stack.Screen name="(tabs)" />
+            <Stack.Screen name="(tabs)" options={first} />
             <Stack.Screen name="scan" options={{ presentation: "modal" }} />
             <Stack.Screen name="scan-batch" options={{ presentation: "modal" }} />
             <Stack.Screen name="add" options={{ ...overTabs, title: t("add.title") }} />
@@ -165,16 +187,27 @@ function Navigation({ signedIn, intro, needsHousehold, opening }: Guards) {
             </Stack.Protected>
           </Stack.Protected>
           <Stack.Protected guard={signedIn && needsHousehold}>
-            <Stack.Screen name="onboarding" />
+            <Stack.Screen name="onboarding" options={first} />
           </Stack.Protected>
           <Stack.Protected guard={intro}>
-            <Stack.Screen name="intro" options={{ animation: "fade" }} />
+            <Stack.Screen name="intro" options={{ animation: covered ? "none" : "fade" }} />
           </Stack.Protected>
           <Stack.Protected guard={!signedIn && !intro}>
-            <Stack.Screen name="sign-in" />
+            <Stack.Screen name="sign-in" options={first} />
           </Stack.Protected>
         </Stack>
-        {opening ? <Loading cover label={t("shell.opening")} /> : null}
+        <Boot
+          covered={covered}
+          label={t("shell.opening")}
+          onDrawn={onDrawn}
+          onGone={uncover}
+          waiting={opening}
+        />
+        {/* a picture flying from a card to its page and back, over every page (ui/flight.tsx); nothing flies under
+            the launch scene, which is gone before a card can be tapped */}
+        <FlightLayer />
+        {/* after the launch scene, never over it: by then the sign-in's keyboard has gone too, which would put it off */}
+        {inHousehold && !covered ? <PinOfferSheet /> : null}
       </View>
     </ThemeProvider>
   );

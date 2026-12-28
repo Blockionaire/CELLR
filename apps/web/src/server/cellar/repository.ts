@@ -45,7 +45,7 @@ type Tables = Database["public"]["Tables"];
 const WINE_COLUMNS =
   "id, name, wine_type, country_code, region, status, producers!inner(name), wine_aliases(alias)";
 const BOTTLE_COLUMNS =
-  "id, status, location_id, loc_row, loc_col, purchase_price_cents, currency, purchased_at, created_at, opened_at, cellar_locations(label)";
+  "id, status, location_id, loc_row, loc_col, purchase_price_cents, currency, purchased_at, created_at, opened_at, format_ml, cellar_locations(label)";
 const STORAGE_COLUMNS = "id, label, kind, grid_rows, grid_cols";
 
 // ---- Pure row mappers (unit-tested) ---------------------------------------------------------------
@@ -102,6 +102,7 @@ export const toBottle = (r: {
   purchased_at: string | null;
   created_at: string;
   opened_at: string | null;
+  format_ml: number;
   cellar_locations: { label: string } | null;
 }): BottleRow => ({
   id: r.id,
@@ -115,6 +116,7 @@ export const toBottle = (r: {
   purchasedAt: r.purchased_at,
   addedAt: r.created_at,
   openedAt: r.opened_at,
+  formatMl: r.format_ml,
 });
 
 export const IMAGE_REF_COLUMNS = "id, blur_color, width, height, texture_path, created_by";
@@ -135,7 +137,7 @@ export const toImageRef = (r: {
 });
 
 const TASTING_COLUMNS =
-  "id, vintage_id, bottle_id, user_id, score, descriptors, note, tasted_at, profiles(display_name)";
+  "id, vintage_id, bottle_id, user_id, score, descriptors, note, tasted_at, updated_at, profiles(display_name)";
 
 const toTasting = (r: {
   id: string;
@@ -146,6 +148,7 @@ const toTasting = (r: {
   descriptors: string[];
   note: string | null;
   tasted_at: string;
+  updated_at: string;
   profiles: { display_name: string | null } | null;
 }): TastingRow => ({
   id: r.id,
@@ -157,6 +160,7 @@ const toTasting = (r: {
   descriptors: r.descriptors as Descriptor[],
   note: r.note,
   tastedAt: r.tasted_at,
+  updatedAt: r.updated_at,
 });
 
 // Ratings arrive with database step 0008. Until it has been run, the app must not break: reading says
@@ -837,7 +841,9 @@ export function createCellarRepository(
       const { data, error } = await allRows((from, to) =>
         db
           .from("bottles")
-          .select("id, vintage_id, status, format_ml, created_at, opened_at, updated_at")
+          .select(
+            "id, vintage_id, status, format_ml, created_at, opened_at, updated_at, purchased_at, purchase_price_cents, currency",
+          )
           .eq("household_id", householdId)
           .order("id")
           .range(from, to),
@@ -848,6 +854,17 @@ export function createCellarRepository(
         from: b.created_at,
         until: b.status === "in_cellar" ? null : (b.opened_at ?? b.updated_at),
         formatMl: b.format_ml,
+        life:
+          b.status === "removed"
+            ? null
+            : {
+                purchasedAt: b.purchased_at,
+                priceCents: b.purchase_price_cents,
+                currency: b.currency,
+                formatMl: b.format_ml,
+                addedAt: b.created_at,
+                openedAt: b.status === "opened" ? b.opened_at : null,
+              },
       }));
     },
 
@@ -1224,13 +1241,11 @@ export function createCellarRepository(
       return data ? toTasting(data) : null;
     },
 
-    async deleteMyTasting(userId, bottleId) {
-      const { data, error } = await db
-        .from("tastings")
-        .delete()
-        .eq("user_id", userId)
-        .eq("bottle_id", bottleId)
-        .select("id");
+    async deleteMyTasting(userId, bottleId, only) {
+      let query = db.from("tastings").delete().eq("user_id", userId).eq("bottle_id", bottleId);
+      // only exactly this answer: not when it was changed (or taken back and given again) since
+      if (only) query = query.eq("id", only.id).eq("updated_at", only.updatedAt);
+      const { data, error } = await query.select("id");
       if (error && isMissingTable(error)) return false;
       if (error) throw mapDbError(error);
       return (data ?? []).length > 0;

@@ -16,9 +16,13 @@ const TINT = { light: "99", dark: "b3" } as const;
 export function GlassFill({
   radius,
   tone = "surface",
+  veil,
 }: {
   radius: number;
-  tone?: "surface" | "raised";
+  /** `canvas` for a bar that is part of the page itself. */
+  tone?: "surface" | "raised" | "canvas";
+  /** How much of the tone lies over the blur (two hex digits), for a place that needs more of it: the tab bar. */
+  veil?: string;
 }) {
   const styles = useStyles();
   const { colors, scheme } = useTheme();
@@ -35,7 +39,10 @@ export function GlassFill({
             tint={scheme === "dark" ? "systemThinMaterialDark" : "systemThinMaterialLight"}
           />
           <View
-            style={[StyleSheet.absoluteFill, { backgroundColor: `${colors[tone]}${TINT[scheme]}` }]}
+            style={[
+              StyleSheet.absoluteFill,
+              { backgroundColor: `${colors[tone]}${veil ?? TINT[scheme]}` },
+            ]}
           />
         </>
       )}

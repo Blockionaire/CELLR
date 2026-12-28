@@ -19,7 +19,13 @@ export const EXPORT_FOLDER = "DataExport";
 /** Where a chosen backup of the old app lies while it is read (device/backup-file.ts): swept with them too. */
 export const BACKUP_FOLDER = "BackupImport";
 
-const SWEPT_FOLDERS = [...MODULE_FOLDERS, EXPORT_FOLDER, BACKUP_FOLDER];
+/**
+ * Where the 3D cellar's label photo lies for the moment between its download and its upload to the GPU
+ * (features/places/rack3d/label-file.ts): swept with them too, after a kill in between.
+ */
+export const LABEL_FOLDER = "Labels3D";
+
+const SWEPT_FOLDERS = [...MODULE_FOLDERS, EXPORT_FOLDER, BACKUP_FOLDER, LABEL_FOLDER];
 
 /** A photo file's name, as the picker and the manipulator write them (JPEG, PNG, HEIC). */
 export const isLoosePhoto = (name: string): boolean => /\.(jpe?g|png|heic|heif)$/i.test(name);

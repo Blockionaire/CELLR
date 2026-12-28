@@ -21,6 +21,7 @@ import {
   createBatchStore,
   placeChangeable,
   planItemsOf,
+  nearOf,
   quickLookOf,
   sameWineAs,
   savable,
@@ -1578,6 +1579,91 @@ describe("confirming a photo, and a place for every bottle (the owner's test, 24
     expect(ctx.adds()).toEqual([expect.objectContaining({ wineId: WINE.id, year: 2019 })]);
   });
 
+  /** Two photos of a wine nobody has yet, the second spelled a little otherwise and read this surely. */
+  const twins = (confidence: "low" | "high") => {
+    const ctx = setup();
+    let n = 0;
+    ctx.handlers.scan = async () =>
+      ++n === 1
+        ? unknownWine()
+        : ({
+            ...unknownWine(),
+            facts: facts({
+              ...unknownWine().facts,
+              name: `${unknownWine().facts!.name}s`,
+              confidence: { producer: confidence, name: confidence, year: "high" },
+            }),
+          } as unknown as ScanResult);
+    let made = 0;
+    ctx.handlers.wine = async (body) => ({
+      ...WINE,
+      ...(body as object),
+      id: ++made === 1 ? "wine-new" : `wine-new-${made}`,
+    });
+    return ctx;
+  };
+
+  it("a new wine that nearly is one the household got after the photo was read: no one tap, the review shows it", async () => {
+    const ctx = twins("low");
+    await ctx.shoot(2);
+    expect(stateOf(ctx.batch(), ctx.item(2))).toBe("check");
+    expect(nearOf(ctx.batch(), ctx.item(2), [WINE])).toEqual([]); // nobody has it: one tap is right
+
+    await ctx.flow.save([rack()]); // the first is added, and its wine made
+    expect(ctx.item(1).saved).not.toBeNull();
+    // known at once, though the cellar was not read again
+    expect(nearOf(ctx.batch(), ctx.item(2), [WINE]).map((w) => w.id)).toEqual(["wine-new"]);
+
+    // in the review, theirs is chosen: then one tap is right again, and no second wine is made
+    ctx.flow.choose(key(2), { kind: "existing", wine: ctx.item(1).createdWine! });
+    expect(nearOf(ctx.batch(), ctx.item(2), [WINE])).toEqual([]);
+    ctx.flow.confirm(key(2), true);
+    await ctx.flow.save([rack()]);
+    expect(ctx.calls.filter((c) => c.path === "/wines")).toHaveLength(1);
+    expect(ctx.adds().map((a) => a.wineId)).toEqual(["wine-new", "wine-new"]);
+  });
+
+  it("adding them all: a photo read for sure stops for a look when its near twin was made just before it", async () => {
+    const ctx = twins("high");
+    await ctx.shoot(2);
+    expect([1, 2].map((i) => ready(ctx.batch(), ctx.item(i)))).toEqual([true, true]);
+    await ctx.flow.save([rack()]);
+    expect(ctx.adds()).toHaveLength(1);
+    expect(ctx.calls.filter((c) => c.path === "/wines")).toHaveLength(1);
+    expect(stateOf(ctx.batch(), ctx.item(2))).toBe("check");
+    // the person looks and says it is another wine: then it is
+    ctx.flow.confirm(key(2));
+    await ctx.flow.save([rack()]);
+    expect(ctx.calls.filter((c) => c.path === "/wines")).toHaveLength(2);
+    expect(ctx.adds()).toHaveLength(2);
+  });
+
+  it("several photos of exactly the same new wine are added in one go: the server keeps them one wine", async () => {
+    const ctx = setup();
+    ctx.handlers.scan = async () => unknownWine();
+    ctx.handlers.wine = async (body) => ({ ...WINE, ...(body as object), id: "wine-new" });
+    await ctx.shoot(3);
+    await ctx.flow.save([rack()]);
+    expect(ctx.adds().map((a) => a.wineId)).toEqual(["wine-new", "wine-new", "wine-new"]);
+  });
+
+  it("one that came into the cellar in another way counts too; the very same, or one offered already, does not", async () => {
+    const ctx = setup();
+    ctx.handlers.scan = async () => unknownWine();
+    await ctx.shoot(1);
+    const { producer, name, type } = ctx.item(1).fields;
+    const same = { ...WINE, id: "wine-same", producer, name, type: type! };
+    const theirs = { ...same, id: "wine-theirs", name: `${name}s` };
+    expect(nearOf(ctx.batch(), ctx.item(1), [WINE, same])).toEqual([]);
+    expect(nearOf(ctx.batch(), ctx.item(1), [WINE, theirs]).map((w) => w.id)).toEqual([theirs.id]);
+
+    const other = setup();
+    other.handlers.scan = async () =>
+      ({ ...unsure(), facts: facts({ region: "Elsewhere", countryCode: "IT" }) }) as never;
+    await other.shoot(1);
+    expect(nearOf(other.batch(), other.item(1), [WINE])).toEqual([]);
+  });
+
   it("a label without a year: the card offers no vintage or a year, and Confirm waits for one", async () => {
     const ctx = setup();
     ctx.handlers.scan = async () =>
@@ -1819,6 +1905,7 @@ describe("the wipe list", () => {
       limit: 20,
       stop: null,
       saving: false,
+      preparing: 0,
     });
     for (const clean of wipeCleaners({ ...wipe.parts, batches })) await clean();
     expect(batches.get()).toBeNull();
@@ -1833,9 +1920,14 @@ describe("photos from the viewfinder", () => {
     const ctx = setup();
     // as device/camera.ts takes it: the photo out of the viewfinder first, then its copies
     const copies = ctx.camera.take.getMockImplementation()!;
-    ctx.camera.take = vi.fn(async (source: PhotoSource | Viewfinder) =>
-      typeof source === "object" && !(await source.shoot()) ? null : copies(),
-    ) as never;
+    /** The copies of the next photos wait for this, when set. */
+    let making: Promise<unknown> | null = null;
+    ctx.camera.take = vi.fn(async (source: PhotoSource | Viewfinder, taken?: () => void) => {
+      if (typeof source === "object" && !(await source.shoot())) return null;
+      taken?.();
+      await making;
+      return copies();
+    }) as never;
     const finder = createFinder({
       camera: { allowed: async () => true, discard: async () => undefined },
       later: () => () => undefined,
@@ -1851,7 +1943,8 @@ describe("photos from the viewfinder", () => {
         .batch()
         .items.map((i) => ({ n: i.n, thumb: i.thumbUri!, dot: dotOf(stateOf(ctx.batch(), i)) }))
         .filter((p) => p.dot !== null);
-    return { ...ctx, finder, press, tray };
+    const copiesWaitFor = (work: Promise<unknown>) => (making = work);
+    return { ...ctx, finder, press, tray, copiesWaitFor };
   }
 
   it("a double tap adds one photo, and sends one", async () => {
@@ -1911,11 +2004,138 @@ describe("photos from the viewfinder", () => {
     expect(ctx.tray()).toHaveLength(1);
   });
 
-  it("a batch ended during a photo keeps none of its files, and sends nothing", async () => {
+  it("Review right after the shutter, then adding or ending at once: the last photo is not lost", async () => {
+    const ctx = await viewfinder();
+    await ctx.press(async () => SHOT);
+    await flush();
+    const copy = deferred<void>();
+    ctx.copiesWaitFor(copy.promise);
+    const pressed = ctx.press(async () => SHOT);
+    expect(ctx.batch().preparing).toBe(1);
+    await ctx.finder.settled(); // the list opens: the photo is out of the camera, and not in the batch yet
+    await flush();
+    expect(ctx.tray()).toHaveLength(1);
+    expect(await ctx.flow.end()).toBe(false);
+    await ctx.flow.save();
+    expect(ctx.adds()).toEqual([]);
+
+    copy.resolve();
+    expect(await pressed).toEqual({ status: "added" });
+    await flush();
+    expect(ctx.batch().preparing).toBe(0);
+    expect(ctx.tray()).toHaveLength(2);
+    await ctx.flow.save();
+    expect(ctx.adds()).not.toEqual([]);
+    expect(await ctx.flow.end()).toBe(true);
+    expect(ctx.store.get()).toBeNull();
+  });
+
+  it("no moment lies between on its way and in the batch", async () => {
+    const ctx = await viewfinder();
+    const seen: number[] = [];
+    ctx.store.subscribe(() => seen.push(ctx.batch().preparing + ctx.batch().items.length));
+    await ctx.press(async () => SHOT);
+    expect(Math.min(...seen)).toBeGreaterThanOrEqual(1);
+  });
+
+  it("a photo that fails, or is not taken, holds nothing up", async () => {
+    const ctx = await viewfinder();
+    await ctx.press(() => Promise.reject(new Error("no")));
+    expect(ctx.batch().preparing).toBe(0);
+    expect((await ctx.press(async () => SHOT)).status).toBe("cancelled"); // the camera starts again
+    expect(ctx.batch().preparing).toBe(0);
+    ctx.finder.ready(ctx.finder.get().attempt);
+    ctx.copiesWaitFor(Promise.reject(new Error("no space")));
+    expect((await ctx.press(async () => SHOT)).status).toBe("failed");
+    expect(ctx.batch().preparing).toBe(0);
+    expect(await ctx.flow.end()).toBe(true);
+  });
+
+  it("a photo given up leaves nothing behind: the others are added, and no reading is started for it", async () => {
+    const ctx = await viewfinder();
+    await ctx.press(async () => SHOT);
+    await flush();
+    const copy = deferred<void>();
+    ctx.copiesWaitFor(copy.promise);
+    const stuck = ctx.press(async () => SHOT);
+    await flush(); // out of the camera: the next one can be taken
+    const behind = ctx.press(async () => SHOT);
+    await flush();
+    expect(ctx.batch().preparing).toBe(2);
+    copy.reject(new Error("took too long")); // device/camera.ts
+    expect((await Promise.all([stuck, behind])).map((r) => r.status)).toEqual(["failed", "failed"]);
+    expect(ctx.batch().preparing).toBe(0);
+    await ctx.flow.save();
+    await flush();
+    expect(ctx.adds()).toHaveLength(1);
+    expect(ctx.scans()).toHaveLength(1);
+    expect(ctx.tray()).toHaveLength(1);
+  });
+
+  it("each batch counts its own photos: one of a batch dropped meanwhile changes nothing in the next", async () => {
+    const ctx = await viewfinder();
+    const [old, own] = [deferred<void>(), deferred<void>()];
+    ctx.copiesWaitFor(old.promise);
+    const before = ctx.press(async () => SHOT);
+    await flush();
+    ctx.switchTo("another-household");
+    await ctx.flow.scopeChanged("user-a", "another-household");
+    ctx.flow.begin("user-a");
+    ctx.copiesWaitFor(own.promise);
+    const after = ctx.press(async () => SHOT);
+    await flush();
+    expect(ctx.batch().preparing).toBe(1);
+    old.resolve();
+    expect((await before).status).toBe("cancelled");
+    expect(ctx.batch().preparing).toBe(1);
+    own.resolve();
+    expect((await after).status).toBe("added");
+    expect(ctx.batch().preparing).toBe(0);
+  });
+
+  it("is dropped with its batch when the person turns out to be someone else, on its way or not", async () => {
+    const ctx = await viewfinder();
+    const copy = deferred<void>();
+    ctx.copiesWaitFor(copy.promise);
+    const pressed = ctx.press(async () => SHOT);
+    await flush();
+    expect(await ctx.flow.end()).toBe(false);
+    expect(await ctx.flow.scopeChanged(null, undefined)).toBe(true); // as runtime.ts drops it
+    expect(ctx.store.get()).toBeNull();
+    copy.resolve();
+    expect((await pressed).status).toBe("cancelled");
+    expect([...ctx.disk.files]).toEqual([]);
+  });
+
+  it("one from the library holds it up once chosen, not while someone looks around", async () => {
+    const ctx = setup();
+    const chosen = deferred<void>();
+    const copy = deferred<void>();
+    const copies = ctx.camera.take.getMockImplementation()!;
+    ctx.camera.take = vi.fn(async (_source: PhotoSource | Viewfinder, taken?: () => void) => {
+      await chosen.promise;
+      taken?.();
+      await copy.promise;
+      return copies();
+    }) as never;
+    const adding = ctx.flow.add("library");
+    await flush();
+    expect(ctx.batch().preparing).toBe(0);
+    chosen.resolve();
+    await flush();
+    expect(ctx.batch().preparing).toBe(1);
+    expect(await ctx.flow.end()).toBe(false);
+    copy.resolve();
+    expect(await adding).toEqual({ status: "added" });
+    expect(ctx.batch().preparing).toBe(0);
+  });
+
+  it("another household during a photo: none of its files is kept, and nothing is sent", async () => {
     const ctx = await viewfinder();
     const shot = deferred<TakenFile>();
     const pressed = ctx.press(() => shot.promise);
-    await ctx.flow.end();
+    ctx.switchTo("another-household");
+    expect(await ctx.flow.scopeChanged("user-a", "another-household")).toBe(true);
     shot.resolve(SHOT);
     expect(await pressed).toEqual({ status: "cancelled" });
     await flush();

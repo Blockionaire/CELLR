@@ -718,6 +718,9 @@ moment.
 
 ## 2f–2h. Releases 0085, 0086 and 0087 go together: all three migrations first, then one merge
 
+**Done.** 0085, 0086 and 0087 were applied on staging and on production on 2026-12-24, and the release (#343) is merged
+and live. What follows is the order as it was run.
+
 The pull requests #319 (0085), #318 with the app's #314 and #329 (0086) and #321 (0087) are merged and released as one,
 from the branch `release/social-and-deletion`. **Where the sections below speak of a pull request or a merge of their own,
 or of which version is applied first, this section goes before them.** Everything else in them holds: what each migration
@@ -755,8 +758,8 @@ another. What 0086 keeps about a person follows their sign-in by foreign key: bl
 reports about them go; a report they made stays without their id. 0087 keeps no person at all. So 0085's last check
 (`account_deletion_ready`) does not have to know the tables of the other two.
 
-**0084** (the postponed Sommelier) is not in this release. Once 0087 is applied it needs a version above
-`20270106000087`.
+**0088 and 0084 are not in this release.** 0088 is a release of its own after it (§2i): if the dry run shows it, this is the
+wrong checkout. 0084 (the postponed Sommelier) comes after both and needs a version above `20270107000088`.
 
 ## 2f. Release 0085 (deleting an account takes the person's own content too): migration first, then the server
 
@@ -997,9 +1000,147 @@ minutes; then the next one takes it over. Nothing has to be cleaned by hand.
 With `canceling statement due to lock timeout` `households` or `wine_vintages` was busy: 0087's only locks on existing
 tables are on those two, for the foreign keys of the new table. Rerun at a quieter moment.
 
+## 2i. Release 0088 (reports about a deleted person that came in as feedback): a release of its own, after §2f–2h
+
+**Not part of the release of §2f–2h,** which is done: 0085, 0086 and 0087 were applied on staging and production on
+2026-12-24, and #343 is live. 0088 comes from its own pull request, from `release/feedback-reports-0088`. The order, each
+step with the owner's go for that step:
+
+1. **Before you start.** The pull request is approved, its checks are green and it has no conflict with `main`; a recent
+   production backup is checked (`BACKUP-RECOVERY.md`). On each database
+   `pnpm exec supabase migration list --linked` shows `20270106000087` as the last version applied remotely.
+   **Anything else: stop**, and compare with §5.
+2. **The daily job, on both databases, before 0088 is applied on either. If it is not right on one of them: STOP.** The
+   job queries of "The daily job" below: `content-reports-purge` is scheduled exactly once, active, and its newest
+   run succeeded, not more than about a day ago, with the expected command on that database (the gate). How to set it
+   right is there too.
+3. **Staging: apply 0088** and run its read-only checks (step A below).
+4. **Production: repeat the job queries of step 2 on production first;** if one is not right, STOP. Then apply
+   0088 there and run its read-only checks (step A below), minutes before the merge, not hours, with the pull request
+   ready to merge (checks green, no conflict).
+5. **Merge the pull request** into `main`, right after step 4 (step B below).
+
+**What it does.** `20270107000088_deleted_people_in_feedback_reports.sql` adds one index and two private functions, and replaces
+one function with the same name, arguments and kind of answer: `public.content_reports_purge` (last defined in
+`20270105000086`), which after its own work also deletes the reports that came in as feedback about people who have no
+account any more, and counts them too. It takes all of them in one run except a report that another request holds
+locked at that moment: that one is skipped, never waited for (`skip locked`), and goes in the next run. No function of
+0085 changes.
+
+**It deletes rows of `beta_feedback` when it is applied:** reports about people who are already gone, once. After that
+only the daily job `content-reports-purge` does. Only the exact form the two apps write counts, and only when no
+`auth.users` row exists for the person. Why the row goes and not only the id, and why not during the deletion: the head of
+the file and `SOCIAL-SAFETY.md` §2.
+
+**The server needs no change:** the one that is live keeps working on both sides of it. What does depend on it are the
+texts of the pull request (the privacy page and the deletion screens), which say that these reports go within about a
+day. So the migration goes first.
+
+**The daily job (step 2; on production again in step 4).** On each of the two databases, before 0088 is applied there:
+
+- **The daily job is really there and runs. If not: STOP.** Every one of these rows depends on it: without it nothing is
+  deleted after the first time, and the texts would promise what does not happen. Read-only:
+
+  ```sql
+  -- exactly one row: '23 3 * * *', active = true, command 'select public.content_reports_purge()'
+  select jobid, username, schedule, active, command from cron.job where jobname = 'content-reports-purge';
+  -- its last runs, newest first, each with the command and database it ran (a job whose command was corrected keeps its history)
+  select d.runid, d.status, d.start_time, d.command, d.database from cron.job_run_details d join cron.job j using (jobid)
+   where j.jobname = 'content-reports-purge' order by d.runid desc limit 3;
+  -- the gate, t or f: the newest run succeeded, not more than about a day ago, and ran this command on this database
+  select coalesce((
+    select d.status = 'succeeded' and d.start_time > now() - interval '26 hours'
+           and d.command = 'select public.content_reports_purge()' and d.database = current_database()
+      from cron.job_run_details d join cron.job j using (jobid)
+     where j.jobname = 'content-reports-purge' order by d.runid desc limit 1), false) as ready;
+  ```
+
+  Only `t` passes. A success matched by the job alone is not enough: a run from before the command was corrected, or
+  in another database, says nothing about the job as it is now. "Newest" is the highest `runid`, not the latest
+  `start_time`: a run without a start time sorts first under `start_time desc`, and the gate would then answer `f` for
+  ever.
+
+- How many reports there are at all, read-only (the most that can go):
+
+  ```sql
+  select count(*) from public.beta_feedback where location in ('report: photo', 'report: tasting');
+  ```
+
+**When the job is missing, there twice, inactive or failing.** Do not apply 0088 there and do not merge, until the job query
+and the gate above are right. With the owner's go for that database:
+
+- `relation "cron.job" does not exist`: pg_cron is off. Turn it on (Supabase dashboard, Database › Extensions, or
+  `create extension if not exists pg_cron;`), then schedule the job as below. Migration 0086 only warned about this;
+- no row, or another schedule or command: schedule it. Not active: switch it on. **Do both as the role that owns the
+  existing job** (`username` in the first query): a job's name is unique per role, so `cron.schedule` replaces the job of
+  that name only for its own role, and as another role it adds a second one. See who you are first, read-only; it must be
+  that `username`. With no row yet, use the role the migrations are applied with (`postgres`):
+
+  ```sql
+  select current_user;
+  ```
+
+  Then:
+
+  ```sql
+  select cron.schedule('content-reports-purge', '23 3 * * *', 'select public.content_reports_purge()');
+  select cron.alter_job(jobid, active := true) from cron.job where jobname = 'content-reports-purge';
+  ```
+
+- two rows: keep the one that is right and remove the other by its `jobid` from the first query, as the role that owns
+  that one. Never by name. Then the first query shows one row:
+
+  ```sql
+  select cron.unschedule(<jobid of the extra one>);
+  ```
+
+- no run yet (scheduled today): wait for the first one, at 03:23 UTC, and look again;
+- the newest run `failed`: read `return_message` in `cron.job_run_details`, and fix the cause first.
+
+**After any repair here** (the job scheduled, switched on, its schedule or command changed, a second one removed, the
+cause of a failure fixed): wait for a run of the job as it now is, at 03:23 UTC, and go on only when the gate answers
+`t` for that run, its `start_time` after the repair. An older success does not count.
+
+If pg_cron cannot be used on a database at all, 0088 is not released: another daily schedule comes first, in a pull
+request of its own.
+
+**Step A. Apply 0088, staging first, then production minutes before the merge,** with the pull request ready to merge
+(checks green, no conflict): from then on the database deletes these reports, and until the merge the live texts still
+describe the older, longer time. Nothing breaks in between. Both from a checkout of the pull request's head, as in §2:
+`migration list`, `db push --linked --dry-run --skip-vault` (exactly `20270107000088_deleted_people_in_feedback_reports.sql`),
+`db push --linked --skip-vault`, then `migration list` again and `pnpm db:types:check` (nothing changes there). Then,
+read-only:
+
+```sql
+-- 0: no report names someone without an account. If not 0, the next run of the job takes them; look again the day after
+select count(*) from public.beta_feedback f
+ where private.feedback_report_author(f) is not null
+   and not exists (select 1 from auth.users u where u.id = private.feedback_report_author(f));
+-- one row: t, f, f
+select has_function_privilege('service_role', p.oid, 'execute') as server,
+       has_function_privilege('authenticated', p.oid, 'execute') as signed_in,
+       has_function_privilege('anon', p.oid, 'execute') as visitor
+  from pg_proc p where p.oid = 'public.content_reports_purge()'::regprocedure;
+```
+
+The day after, the gate of the stop condition answers `t` for a run after 0088 was applied (or System › Health shows the
+newest run succeeded).
+
+**Step B. Merge the pull request** into `main` (Vercel deploys it), right after 0088 is on production. Then check with two test
+accounts of one household on staging: one reports the other's label photo on the page of a wine, and the other deletes
+their account. The report is gone from `/admin/feedback` after the next run of the job.
+
+**Rolling the app back** needs no step in the database; only the texts are then the older ones, which promise less than
+the database does. Rows that were deleted come back from a backup only.
+
+**If step A aborts.** `db push` applies the file with its history row in one transaction: nothing of 0088 is applied.
+With `canceling statement due to lock timeout` `beta_feedback` was busy, the only table it locks. Rerun later.
+
+**0084** (the postponed Sommelier) needs a version above `20270107000088`.
+
 ## 2l. Release 0091 (a Wijnkelder backup comes over once): after 0088–0090 and before 0092, migration first by preference
 
-Two pull requests that go out together (#357 and #364, below) and four steps, each with the owner's go for that step.
+One pull request (#404) and four steps, each with the owner's go for that step.
 `20270110000091_wijnkelder_import_once.sql` only adds: one private table (`private.wijnkelder_imports`, no client role, not even the service role), three private
 helpers, and two functions for a signed-in person on their own household (`import_wijnkelder_once`, which runs with that
 person's own rights and row-level security, and `wijnkelder_import_lookup`). No existing table, function, policy or right
@@ -1012,10 +1153,9 @@ SHA-256 of a fixed part of the file (its bottles, notes and history), eight coun
 itself. It goes with the household. When the person who imported deletes their account only "who" goes (it becomes null),
 so a household that stays still knows the file.
 
-**#357 and #364 go out together.** #357 is the import that comes over once; #364, built on it, brings the wishlist and the
-own values too. A file is known by the same hash with and without #364, so nothing breaks when they are apart. But whoever
-brings their cellar over in between leaves the wishlist and own values behind, and bringing the file over again for those
-adds every bottle a second time. Both stay drafts until the owner has agreed to 0091.
+**One pull request.** #404 holds all of it: the import that comes over once, the wishlist and the own values, and the wines
+looked up in groups. It replaces #357 and #364, which were its first two parts: neither is merged, and neither head is what
+goes out. It stays a draft until the owner has agreed to 0091.
 
 **It does not fail closed.** Without the functions the new server imports as the old one did, and the website and the
 iPhone app say and do what they did (risk R-IMP-1). So a merge before the migration breaks nothing; it only protects
@@ -1038,13 +1178,15 @@ of 0091. When one of 0088–0090 is dropped or must wait, it takes a version abo
 
 **Before you start: the exact commit, before any database gets anything.**
 
-1. The pull request is approved. `main` is merged into #364, after 0088–0090 were applied **and merged**, and #364 points
-   at `main`. That commit is the one that goes out: write its full SHA down.
+1. #404 is approved, and `main` is merged into it after 0088–0090 were applied **and merged**. Its head from then on
+   (`gh pr view 404 --json headRefOid`) is the one commit that goes out, in every step below: write its full SHA down.
+   `git cat-file -e <that SHA>:apps/web/src/server/cellar/catalogue-groups.ts` says nothing: it is there. An error means
+   that this is the head of #357 or #364, which lack part of the import: stop.
 2. Every check on **that** commit is green, both database jobs included, and so is a full CI run started by hand on it
    (`gh workflow run ci.yml --ref <branch>`; the browser tests do not run on pull requests).
 3. The migration is the file that was reviewed, byte for byte.
    `git rev-parse <that SHA>:supabase/migrations/20270110000091_wijnkelder_import_once.sql` gives
-   `26c5b0753497f4a7548ead01b49561fb88f694a5`. Anything else: stop, it needs a new review.
+   `5fe2afa9f04b74676515ebabbdf86c9c2bf0a1fe`. Anything else: stop, it needs a new review.
 4. A recent production backup is checked (`BACKUP-RECOVERY.md`).
 5. On each target `pnpm exec supabase migration list --linked` shows `20270109000090` (0090) as the last version applied
    remotely, and 0092 not applied. **Anything else: stop**, and compare with §5.
@@ -1093,7 +1235,7 @@ gateway are only seen here:
    holds the numbers below to them.
    - `node scripts/invented-wijnkelder-backup.mjs > invented-backup.json`
    - `node scripts/invented-wijnkelder-backup.mjs --largest > invented-largest.json`: as much as one file may hold.
-2. Open the Vercel Preview of #364 at the commit written down: a Preview runs on staging
+2. Open the Vercel Preview of #404 at the commit written down: a Preview runs on staging
    (`review-environment/PREVIEW-ISOLATION.md`). Sign in as a test account made for this, with a household of its own and
    nobody else in it.
 
@@ -1116,23 +1258,34 @@ gateway are only seen here:
 3. Profile → Bring your cellar over → `invented-backup.json`. The review says 4000 bottles in the cellar, 1000 opened, 500
    wines, 5 racks, 500 ratings, 100 wishes and 500 own values, and that 46 bottles shared a spot and 8 have none yet.
    Confirm. It must end in "Your cellar is here", within 60 seconds (the route's own limit). Write down how long it took.
-   An error: look whether the cellar is empty (it must be: all or nothing), keep the message, and **do not go on to
-   step 3** before it is understood.
+   **No answer, a lost connection or a time-out does not say that it failed:** the import may have been finished just
+   before the answer was lost. So first press the button again on the same page, without choosing the file again. That
+   sends the same key: when it was in, the page says so and nothing is added; when it was not, it comes in now. When the
+   page is gone, look before trying again, read-only in staging's SQL editor:
+
+   ```sql
+   select household_id, key, created_at, counts from private.wijnkelder_imports order by created_at desc limit 5;
+   ```
+
+   A line for this household with its counts: it is in, all of it. No line: nothing of it is in, and the file may be chosen
+   again. An error that the page does show: keep the message, press the button again once in the same way, and **do not go
+   on to step 3** before it is understood. A cellar with only a part of the file: stop, that must not be possible.
+
 4. The doubles check. Choose the same file again: the review says when it came over and asks for a tick. Do not tick. The
    cellar still holds 4000 bottles and 5 racks. If the file could be added without that question: stop, as for an error.
 5. `invented-largest.json`, in a second test account with a household of its own. The review says 4000 bottles in the
    cellar, 1000 opened, 2500 wines, 200 racks, 10,000 ratings, 2500 wishes and 4000 own values, and nothing about spots.
    Confirm, and write down how long it took. Its 2500 wines in 5000 vintages are found or made before the import itself, in groups of
    fifty (`server/cellar/catalogue-groups.ts`; CI prints how long that takes next to its own database), in the same 60
-   seconds. Should a try run out of time, it leaves wines without bottles and no bottle at all; try again with the same
-   page (six tries an hour): each try finds what the one before it made. Write down every try. Not
+   seconds. Should a try run out of time, press the button again on the same page, as in 3 (six tries an hour): it was in after
+   all, or it left wines without bottles and no bottle at all, and each try finds the wines the one before it made. Write
+   down every try. Not
    in after three tries: a real file is far smaller, so it does not stop the release by itself, but it is reported to the
    owner with the times before step 3.
    A year the catalogue does not list: in the first account, bring over a file with one bottle of a wine that is in
    staging's catalogue, of a year it does not have
    (`{"app":"wijnkelder","flessen":[{"id":"1","producent":"…","naam":"…","kleur":"rood","land":"…","jaargang":1999,"aantal":1}]}`).
-   It must come in, as a bottle of the catalogue's wine. The year it added to the catalogue stays when the account is
-   deleted; step 7 takes it away.
+   It must come in, as a bottle of the catalogue's wine. The year it added to the catalogue stays.
 6. How long the call itself took, read-only in staging's SQL editor, in milliseconds:
 
    ```sql
@@ -1145,14 +1298,15 @@ gateway are only seen here:
    ```
 
    Write it down, and whether it is over 8000. It must stay well under the function's own 45,000, and with the time
-   before it under the route's 60 seconds. On CI the check is 15 seconds; 3.5 to 5.5 is normal there, and 10 to 21 were
-   seen before the test ran `analyze` after filling the two wine tables. Over 15,000 here is reported to
+   before it under the route's 60 seconds. On CI the check is 15 seconds, with the largest import the app allows;
+   10 to 21 were seen before the test ran `analyze` after filling the two wine tables. CI also prints how long the whole
+   largest file takes there, as the route does it, next to those 60 seconds (`catalogue-groups.stack.test.ts`). Over 15,000 here is reported to
    the owner before step 3, with what the query of 2 says then. **Over 8000** and the import came in: the hosted database honours the
    function's 45 seconds, because the signed-in role's own limit is 8 (the second query: `statement_timeout=8s`).
    **Under 8000**: that is not shown on the hosted project, and the largest file does not need it. An import that stopped with "canceling statement due to statement timeout" at about 8
    seconds: the 45 seconds are not honoured there; stop, and do not go on to step 3.
 
-7. Remove it, both accounts first, then the year. Delete both test accounts in the app (Profile → Delete account). Each household goes with it, with the
+7. Remove it. Delete both test accounts in the app (Profile → Delete account). Each household goes with it, with the
    bottles, places, wines, wishes, own values and the record of the import. Then, read-only, both must be 0:
 
 ```sql
@@ -1160,19 +1314,11 @@ select (select count(*) from public.wines where name like 'Invented Cuvée %') a
        (select count(*) from public.producers where name like 'Invented Estate %') as producers;
 ```
 
-The catalogue year of the one-bottle file is not anybody's, so it is taken away by hand, in staging's SQL editor, with the
-wine's name and the year filled in. The first shows it, the second removes it and must say one row; the database
-refuses when a bottle still uses it. Leaving it does no harm either: it is a year of that wine without bottles.
+The catalogue year that the one-bottle file added stays, on purpose: **do not delete it, or any other wine or year of the
+shared catalogue, by hand.** It is a year of an existing wine and does no harm. Another household may have used it by then,
+and deleting a year takes their tastings, valuations and own values of it along without asking.
 
-```sql
-select v.id, p.name as producer, w.name, v.year, v.created_at
-from public.wine_vintages v join public.wines w on w.id = v.wine_id join public.producers p on p.id = w.producer_id
-where w.status = 'canonical' and w.name = '…' and v.year = 1999;
-
-delete from public.wine_vintages where id = '…';
-```
-
-Never on production. Only when all of this went as written: step 3.
+Nothing of step 2 is done on production. Only when all of it went as written: step 3.
 
 **Step 3. Apply 0091 to production.** First once more: the checkout is still the commit written down, its checks are green,
 and its blob is the one above. When `main` has moved on since, merge it, and go through "Before you start" again with the
@@ -1182,8 +1328,7 @@ over: it only reads. When it says that a table is empty (as in step 2.2) while i
 `analyze` only with their OK; without it an import still works, only slower. Once staging has the file it no longer changes: what step 2 finds wrong in it is
 put right by a new migration, reviewed, and step 2 is done again with it before either goes to production.
 
-**Step 4. Merge both at once.** #364 holds everything of #357: merge #364, at that same commit (Vercel deploys it once), and
-close #357 if GitHub does not do so itself. If #357 was merged first after all, #364 follows right after it.
+**Step 4. Merge #404,** at that same commit (Vercel deploys it once), and close #357 and #364 without merging them.
 
 **Rolling back: the app only.** The server from before ignores the functions and works against 0091 unchanged (and can add
 twice again), so the migration stays. Removing it is a later forward migration, after no deployment uses it.

@@ -165,7 +165,7 @@ a migration or a change to the privacy policy. Size: S is up to a day, M a few d
 8. **No budget per day for years added to the shared wine list**, **S**, before the day. A year the list does not have of a
    wine it has is added when somebody adds a bottle of it (no limit at all) or brings a Wijnkelder file over (at most 150 in
    one import and six imports an hour, so up to 900 an hour for one person). It is only a year from 1800 to next year,
-   of a wine that exists, and it can be deleted again; but a script could fill the list with years nobody has. Proposal: a
+   of a wine that exists; but taking one out again also takes the tastings and values anyone has of it, and a script could fill the list with years nobody has. Proposal: a
    count per person per day (say 300) in the database's own step (`catalog_vintage_as_user`), so that both ways share it.
    It takes a migration: the names of the budgets are fixed in the database (`private.app_rate_limits`).
 

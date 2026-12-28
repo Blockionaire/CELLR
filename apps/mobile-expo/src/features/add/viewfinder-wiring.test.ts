@@ -11,17 +11,46 @@ const read = (...path: string[]) => readFileSync(join(__dirname, ...path), "utf8
 const finder = read("viewfinder.tsx");
 const reading = read("reading.tsx");
 const screen = read("scanner-screen.tsx");
+const list = read("batch-screen.tsx");
 const live = read("..", "..", "device", "live-camera.tsx");
+const review = read("scan-review.tsx");
+const search = read("own-wine-search.tsx");
+
+describe("one's own wines in the review", () => {
+  it("can be searched from every review, single and in a batch, until the wine is locked", () => {
+    expect(review).toMatch(/\{!wineLocked \? \([\s\S]*label=\{t\("scan\.searchMine"\)\}/);
+    expect(review).toContain("{searching && !wineLocked ? (");
+    for (const at of [screen, list]) expect(at).toMatch(/<ScanReview[\s\S]*?scope=\{scope\}/);
+  });
+
+  it("is a sheet: nothing can be added under it, and no keyboard covers wines already found", () => {
+    expect(search).toContain("<Sheet onClose={onClose} open");
+    expect(search).toContain("autoFocus={!start}");
+  });
+
+  it("takes the place of a photo's one tap when its new wine nearly is one of theirs", () => {
+    expect(list).toContain("nearOf(batch, item, own).length");
+    expect(list).toContain("near={near}");
+    expect(list).toMatch(
+      /\{near > 0 \? \([\s\S]*?quick\.oneOfThese"\)\}\s+onPress=\{\(\) => onOpen\(null\)\}[\s\S]*?\) : wine \? \(/,
+    );
+    expect(list).toContain("made={made}"); // the review knows the same wines
+  });
+});
 
 describe("the live camera", () => {
   it("runs only in front of the person: on this screen, the app in the foreground, nothing over it", () => {
     expect(finder).toContain("inFront({ focused, active, paused, shooting: state.shooting })");
     // taken off the screen, never paused: expo-camera does not say when a paused camera runs again
-    expect(finder).toContain("{showsCamera(state, running) && height > 0 ? (");
+    expect(finder).toContain("const showing = showsCamera(state, running) && height > 0;");
+    expect(finder).toContain("{showing ? (");
+    expect(finder).toContain("if (showing) finder.shown(state.attempt);");
     expect(finder).toContain("key={state.attempt}");
     expect(live).not.toMatch(/\bactive=/);
     expect(finder).toContain('const live = running && state.phase === "live";');
     expect(finder).toContain("useEffect(() => finder.here(running), [finder, running]);");
+    // in iOS's own event: away and back in one go is never drawn
+    expect(finder).toContain("useAppActive(finder.interrupted)");
     expect(finder).toContain("return finder.close;");
     expect(finder).toContain("torch={state.light}");
     expect(screen).toContain("paused={away || about || looked !== null}");
@@ -38,12 +67,45 @@ describe("the live camera", () => {
     expect(live).toMatch(/\bmute\b/);
   });
 
-  it("is not taken away from a photo inside it: by leaving, by the list, or by a question of the batch", () => {
-    for (const way of ["done", "byHand", "review"])
-      expect(screen.split(`const ${way} = async`)[1]?.split("};")[0], way).toContain(
-        "await finder.settled();",
-      );
+  it("is not taken away from a photo inside it: by leaving, a swipe, the list, or a question of the batch", () => {
+    expect(screen).toContain('mode === "bulk" ? finder.settled : undefined');
+    expect(screen).toContain('ways.take("review", () => setList(true), finder.settled)');
+    expect(screen).toContain('const done = () =>\n    leave("close"');
+    expect(screen).toContain('const byHand = () => leave("byHand"');
     expect(screen).toContain("(list || (asks && !shooting))");
+    expect(screen).toContain("<Stack.Screen options={{ gestureEnabled: !shooting }} />");
+  });
+
+  it("shows which button waits for the photo, and leaves once", () => {
+    for (const way of ["close", "byHand"]) expect(screen).toContain(`busy={waiting === "${way}"}`);
+    expect(screen).toContain('reviewing: waiting === "review"');
+    expect(screen).toContain("inFront: () => mounted() && navigation.isFocused()");
+    expect(screen).toContain("if (focused) ways.back();");
+    // no way back that goes round it
+    const backs = screen.split("router.back()").length - 1;
+    expect(backs).toBe(2);
+    expect(screen).toContain('leave("close", () => router.back())');
+  });
+
+  it("offers no way back to it from the list while the list asks something", () => {
+    expect(list).toContain("disabled={full || batch.saving || asksFirst(batch)}");
+    expect(screen).toContain("const asks = asksFirst(batch);");
+  });
+
+  it("tells of a photo once there is one", () => {
+    expect(finder).toContain('if (file && !bulk && mounted()) say(t("mobile.add.camera.taken"));');
+    // the counter, the Review button and "full" go by the photos that are there
+    expect(finder.split("const landed = bulk.photos.length;")).toHaveLength(3);
+    expect(finder).toContain('t("scan.bulk.reviewCount", { count: landed })');
+    expect(finder).toContain('t("scan.bulk.counter", { count: landed, limit: bulk.limit })');
+    expect(screen).toMatch(/\{landedFull\s*\? t\("mobile\.batch\.full"/);
+    expect(list).toContain("useAnnounce(landedFull ?");
+  });
+
+  it("cuts off no word: Review becomes a symbol, and what stands in the frame makes room for itself", () => {
+    expect(finder).toContain("const fits = word > 0 && word + 2 * PILL <= room;");
+    expect(finder).toContain('<Icon name="checklist"');
+    expect(finder).toContain("Math.max(LEAST, heightFor(said, CLEAR, tray))");
   });
 
   it("takes one photo for a double tap", () => {

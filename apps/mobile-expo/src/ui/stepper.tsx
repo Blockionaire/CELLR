@@ -1,13 +1,16 @@
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 import { useTranslations } from "use-intl";
+import { tick } from "./feel";
 import { Icon } from "./icon";
+import { Press } from "./press";
 import { Text } from "./text";
 import { makeStyles } from "./theme";
 import { MIN_TOUCH, radii, space } from "./tokens";
 
 /**
  * A whole number from `min` to `max` with − and + (the web's Stepper): for VoiceOver one adjustable value, swiped up
- * or down, whose buttons are not separate stops. The buttons are 44 points.
+ * or down, whose buttons are not separate stops. The buttons are 44 points, give under the finger as the web's do
+ * (`active:scale-95`), and each step is felt as a small tick.
  */
 export function Stepper({
   label,
@@ -27,7 +30,10 @@ export function Stepper({
   const styles = useStyles();
   const t = useTranslations("common");
   const set = (next: number) => {
-    if (!disabled) onChange(Math.min(max, Math.max(min, next)));
+    const kept = Math.min(max, Math.max(min, next));
+    if (disabled) return;
+    if (kept !== value) tick();
+    onChange(kept);
   };
   return (
     <View
@@ -77,20 +83,17 @@ function StepButton({
 }) {
   const styles = useStyles();
   return (
-    <Pressable
+    <Press
       accessibilityLabel={label}
       accessibilityRole="button"
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [
-        styles.button,
-        disabled ? styles.buttonOff : null,
-        pressed ? styles.pressed : null,
-      ]}
+      scale={0.95}
+      style={[styles.button, disabled ? styles.buttonOff : null]}
     >
       <Icon name={name} size={18} weight="semibold" />
-    </Pressable>
+    </Press>
   );
 }
 
@@ -121,5 +124,4 @@ const useStyles = makeStyles(({ colors }) => ({
     backgroundColor: colors.surface,
   },
   buttonOff: { opacity: 0.4 },
-  pressed: { opacity: 0.7 },
 }));

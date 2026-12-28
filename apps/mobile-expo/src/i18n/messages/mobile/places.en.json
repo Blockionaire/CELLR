@@ -9,6 +9,18 @@
   "tryAgain": "Try again",
   "created": "“{name}” is ready.",
   "createUncertain": "We couldn't hear back from {app}, so the place may have been made. Trying again can't make a second one: if it was made, it opens.",
+  "floor": {
+    "label": "Floor plan of {unit}",
+    "lit": "{count, plural, =0 {Nothing highlighted} one {# bottle highlighted} other {# bottles highlighted}}",
+    "spotHint": "Opens the wine. Hold to move the bottle.",
+    "highlight": "Highlight",
+    "tilt": "Tilt",
+    "straight": "Straight from the front",
+    "open": "Open the place",
+    "pushHint": "Push a plan sideways to tilt it.",
+    "tapHint": "Tap a bottle for its wine; hold it to move it.",
+    "openPlanHint": "Tap the plan to open the place, spot by spot."
+  },
   "view": {
     "label": "Show the place as",
     "map": "Map",

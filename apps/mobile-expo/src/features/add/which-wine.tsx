@@ -130,14 +130,7 @@ function Choose({
   t: Translate;
 }) {
   const styles = useStyles();
-  const locale = useLocale();
   const typed = found.input.trim();
-  const sourceOf = (hit: SearchHit) =>
-    hit.kind === "record"
-      ? t("mobile.add.search.record", { provider: hit.hit.provider?.name ?? "" })
-      : hit.hit
-        ? t(`wineSearch.source.${hit.hit.source}`)
-        : null;
   return (
     <View style={styles.step}>
       <TextField
@@ -152,33 +145,7 @@ function Choose({
         value={found.input}
       />
       <SearchStatus found={found} onRetry={onRetry} t={t} />
-      {found.results.length > 0 ? (
-        <View accessibilityLabel={t("wineSearch.resultsTitle")} style={styles.results}>
-          {found.results.map((hit) => {
-            const wine = hit.kind === "wine" ? hit.wine : hit.hit;
-            const type = hit.kind === "wine" ? hit.wine.type : hit.hit.type;
-            const detail = [
-              sourceOf(hit),
-              type ? t(`wineTypes.${type}`) : null,
-              placeLine(wine.region, wine.countryCode, locale) || null,
-            ]
-              .filter(Boolean)
-              .join(" · ");
-            const bottles = hit.hit?.bottles ?? 0;
-            return (
-              <ListRow
-                key={
-                  hit.kind === "wine" ? `w:${hit.wine.id}` : `r:${hit.hit.recordId ?? hit.hit.name}`
-                }
-                onPress={() => onPick(hit)}
-                subtitle={detail}
-                title={`${wine.producer} ${wine.name}`}
-                {...(bottles > 0 ? { value: t("addBottle.inCellar", { count: bottles }) } : {})}
-              />
-            );
-          })}
-        </View>
-      ) : null}
+      <SearchResults onPick={onPick} results={found.results} t={t} />
       <Button
         icon="plus"
         kind="secondary"
@@ -198,7 +165,57 @@ function Choose({
   );
 }
 
-function SearchStatus({
+/** What was found, a row each: also for "Search my wines" of a scan (own-wine-search.tsx). */
+export function SearchResults<Hit extends SearchHit>({
+  results,
+  bottles: inCellar,
+  onPick,
+  t,
+}: {
+  results: readonly Hit[];
+  /** Bottles per wine in the cellar, for wines the search did not count. */
+  bottles?: ReadonlyMap<string, number>;
+  onPick: (hit: Hit) => void;
+  t: Translate;
+}) {
+  const styles = useStyles();
+  const locale = useLocale();
+  const sourceOf = (hit: SearchHit) =>
+    hit.kind === "record"
+      ? t("mobile.add.search.record", { provider: hit.hit.provider?.name ?? "" })
+      : hit.hit
+        ? t(`wineSearch.source.${hit.hit.source}`)
+        : null;
+  if (results.length === 0) return null;
+  return (
+    <View accessibilityLabel={t("wineSearch.resultsTitle")} style={styles.results}>
+      {results.map((hit) => {
+        const wine = hit.kind === "wine" ? hit.wine : hit.hit;
+        const detail = [
+          sourceOf(hit),
+          wine.type ? t(`wineTypes.${wine.type}`) : null,
+          placeLine(wine.region, wine.countryCode, locale) || null,
+        ]
+          .filter(Boolean)
+          .join(" · ");
+        const bottles =
+          hit.hit?.bottles ?? (hit.kind === "wine" ? inCellar?.get(hit.wine.id) : undefined) ?? 0;
+        return (
+          <ListRow
+            key={hit.kind === "wine" ? `w:${hit.wine.id}` : `r:${hit.hit.recordId ?? hit.hit.name}`}
+            onPress={() => onPick(hit)}
+            subtitle={detail}
+            title={`${wine.producer} ${wine.name}`}
+            {...(bottles > 0 ? { value: t("addBottle.inCellar", { count: bottles }) } : {})}
+          />
+        );
+      })}
+    </View>
+  );
+}
+
+/** Searching, how many were found, or why not, with "Try again". */
+export function SearchStatus({
   found,
   onRetry,
   t,

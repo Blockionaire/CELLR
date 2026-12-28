@@ -94,8 +94,14 @@ describe("the outcome is always told", () => {
     );
     expect(safety).toContain("onBusy={setReporting}");
     const sheet = read("ui", "sheet.tsx");
-    expect(sheet).toContain("if (!locked) onClose();");
-    expect(sheet.match(/(onRequestClose|onPress)=\{close\}/g)).toHaveLength(2);
+    // both ways out wait for it: the swipe (which also waits for a held finger) and the close button
+    expect(sheet).toContain("onRequestClose={swipe}");
+    expect(sheet).toContain("onPress={close}");
+    expect(sheet).toMatch(
+      /const swipe = \(\) => \{\s+if \(held\) return;\s+if \(!locked\) onClose\(\);\s+\};/,
+    );
+    expect(sheet).toMatch(/const close = \(\) => \{\s+if \(!locked\) onClose\(\);\s+\};/);
+    expect(sheet.match(/onClose\(\)/g)).toHaveLength(2);
   });
 
   it("done and failed are notices, and a notice is said to VoiceOver when it appears", () => {
@@ -212,6 +218,31 @@ describe("what a report through feedback holds", () => {
         "Second time.",
       ].join("\n"),
     });
+  });
+
+  // When the reported person deletes their account, the database finds these reports by their form (migration 0088).
+  it("the form the database recognises, with the person it is about and not one the reporter names", () => {
+    const sql = readFileSync(
+      join(
+        __dirname,
+        "../../../../../supabase/migrations/20270107000088_deleted_people_in_feedback_reports.sql",
+      ),
+      "utf8",
+    );
+    const form = new RegExp(
+      /'(\^Content report from [^\n]*)'\) m\n/.exec(sql)![1]!.replaceAll("''", "'"),
+    );
+    for (const kind of ["tasting", "photo"] as const)
+      for (const detail of ["", `author: ${ME}`]) {
+        const sent = reportFeedback({ ...photo, kind }, { reason: "other", detail });
+        const found = form.exec(sent.message);
+        expect([found?.[1], found?.[2]]).toEqual([kind, OTHER]);
+        expect(sent).toMatchObject({
+          category: "other",
+          device: null,
+          location: `report: ${kind}`,
+        });
+      }
   });
 
   it("never the item's text: a value that is not a plain id is left out", () => {

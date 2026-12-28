@@ -294,7 +294,7 @@
     "withdraw_bottle_photos",
     "withdraw_bottle_photos_as_user"
   ],
-  "migrations": { "count": 75, "latest": "20270110000091_wijnkelder_import_once.sql" },
+  "migrations": { "count": 76, "latest": "20270110000091_wijnkelder_import_once.sql" },
   "buckets": [
     "bottle-art",
     "bottle-images",

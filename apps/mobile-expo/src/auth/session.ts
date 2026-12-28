@@ -59,6 +59,9 @@ import { RenewalError, SessionEndedError, SignedOutError, type TokenSet } from "
  *    read) runs every cleaner again; while one still fails, no stored session is restored and rule 4 keeps the next
  *    person out, with the report and "Try again". A launch waits for that at most `wipeWaitMs`; work that is late
  *    goes on as a wipe that every sign-in waits for (rule 5).
+ * 9. A LAUNCH ENDS. A Keychain that neither answers nor fails counts, after `readWaitMs`, as one that cannot be read:
+ *    signed out, and nothing is deleted. What it answers later opens nothing: somebody else may be signing in by then.
+ *    That sign-in waits behind the late read (rule 1), within its own deadline (rule 5).
  *
  * What these rules do not cover: a marker delete that fails and the app killed before the queued Keychain delete (a
  * restart then opens the ended session; while the app runs, rule 7 applies); a power loss in the moment after a
@@ -118,6 +121,8 @@ export class WipeStillRunningError extends Error {
 
 /** How long a sign-in waits, all together, before it fails with WipeStillRunningError. */
 export const WIPE_WAIT_MS = 15_000;
+/** How long a launch waits for the Keychain (rule 9). It answers in milliseconds. */
+export const READ_WAIT_MS = 10_000;
 
 export interface SessionManager {
   getSnapshot(): SessionSnapshot;
@@ -194,6 +199,8 @@ export function createSessionManager(options: {
   now?: () => number;
   /** How long a sign-in waits, all together (default WIPE_WAIT_MS). */
   wipeWaitMs?: number;
+  /** How long a launch waits for the Keychain (default READ_WAIT_MS). */
+  readWaitMs?: number;
 }): SessionManager {
   const {
     store,
@@ -203,6 +210,7 @@ export function createSessionManager(options: {
     cleanedMarker,
     cleaners = [],
     wipeWaitMs = WIPE_WAIT_MS,
+    readWaitMs = READ_WAIT_MS,
   } = options;
   const now = options.now ?? (() => Math.floor(Date.now() / 1000));
 
@@ -640,9 +648,10 @@ export function createSessionManager(options: {
         const started = generation;
         let stored: TokenSet | null = null;
         const cleaned = await cleanAtLaunch(); // rule 8: before anything is read
+        let timer: ReturnType<typeof setTimeout> | undefined;
         try {
           // The fresh-install wipe goes through the same queue as every other Keychain access.
-          stored = await inOrder(async () => {
+          const read = inOrder(async () => {
             try {
               await beforeFirstRead?.();
             } catch (error) {
@@ -651,8 +660,14 @@ export function createSessionManager(options: {
             }
             return cleaned ? store.load() : null; // a cleaner still owed: no session is opened over it
           });
+          const late = new Promise<never>((_, reject) => {
+            timer = setTimeout(() => reject(new Error("The Keychain did not answer.")), readWaitMs);
+          });
+          stored = await Promise.race([read, late]); // rule 9
         } catch {
           stored = null; // unreadable now; nothing is deleted, the next launch tries again
+        } finally {
+          clearTimeout(timer);
         }
         if (started !== generation) return; // a sign-in or a wipe got there first
         tokens = stored;
