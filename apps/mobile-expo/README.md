@@ -715,11 +715,11 @@ rule is plain TypeScript in `src/scan/batch.ts`, tested in `batch.test.ts`. The 
   effort).
 - **Whose batch.** One person and one household: a switch of either, a sign-out, a session that ends or a refusal of
   the person drops it with its photo files (`scan/scope.ts`, the wipe list, `auth/person-recovery.ts`), also while a
-  reading or a save is on its way. Every request names the batch's household (`household`, R-NAT-7).
+  reading or a save is on its way. Leaving the household in the app warns first (`features/account/batch-warning.ts`). Every request names the batch's household (`household`, R-NAT-7).
 - **Closing the app** does not end it (`scan/batch-kept.ts`, [KEPT-BATCH.md](../../docs/mobile/KEPT-BATCH.md)): every
-  change goes to a sealed copy on the phone, and Bulk Scan asks at the next visit whether to go on with it. Opening it
-  sends no photo and adds no bottle. That no photo is read twice and no bottle added twice, wherever the app is closed,
-  is proved by `scan/batch-continues.test.ts`. When the phone cannot keep it (no room), the screen says so. A working
+  change goes to a sealed copy on the phone, and the app asks at the next start whether to go on with it
+  (`features/add/kept-question.tsx`), as Bulk Scan does. Opening it sends no photo and adds no bottle.
+  That no photo is read twice and no bottle added twice, wherever the app is closed, is proved by `scan/batch-continues.test.ts`. When the phone cannot keep it (no room), the screen says so. A working
   photo left on disk after the app was killed is deleted at the next start (`photoFiles.sweep()` in `runtime.ts`,
   before the first screen), or by a wipe before that.
 
@@ -2018,9 +2018,12 @@ year. Do it once in English and once in Dutch, and once with VoiceOver on.
    bottle once.
 7. **Offline.** In a new batch, airplane mode on, add a photo: "couldn't be reached", nothing lost. Airplane mode off,
    **Go on**: it is read.
-8. **Switch and close.** With photos in a batch, switch the household in Profile: the batch is gone. Start one again,
-   close the screen and open it from the scanner (**Go on with your batch**): it is there. Close the app from the app
-   switcher and open it: the batch is gone, the bottles added before stay.
+8. **Switch and close.** With photos in a batch, switch the household in Profile: a question names the bottles. **Cancel**:
+   nothing changed. Again, **Delete and go on**: the batch is gone, and nothing asks about it in the other household. Start
+   one again, close the screen and open it from the scanner (**Go on with your batch**): it is there. Close the app from the
+   app switcher and open it: "Continue your batch of 3 bottles?" over Home. **Not now**, close and open the app: asked again.
+   **Continue**: the list, as it was, and nothing is read before a tap. Then start one, switch the household on the web and
+   open the app: it says that there is a batch of another household, and does not open it.
 9. **Half-typed details.** In a batch, **Check and correct** a photo and type a price like `12,5,` or a date like
    `2026-1`: **Add all** is disabled and names that photo. Fix it (or close the editor: the last valid values stay):
    **Add all** works again. **End batch** with a photo not added asks first.
