@@ -148,9 +148,16 @@ function shadedBox(): THREE.BoxGeometry {
 const SHADED: ReadonlySet<BoardMaterial> = new Set(["frame", "shelf"]);
 
 function boardMaterial(scene: RackScene, material: BoardMaterial): THREE.Material {
-  const look = STORAGE_LOOK[scene.kind];
+  // a wine cooler (scene.shell) has a cooler's inside, in the colour chosen for its body
+  const look = STORAGE_LOOK[scene.shell ? "fridge" : scene.kind];
   switch (material) {
     case "frame":
+      if (scene.shell)
+        return new THREE.MeshStandardMaterial({
+          color: new THREE.Color(scene.shell.tone).multiplyScalar(0.85),
+          vertexColors: true,
+          ...SURFACE.steel,
+        });
       // a step deeper than the tone itself: under the warm lights a walnut otherwise reads orange, not dark wood
       return new THREE.MeshStandardMaterial({
         color: new THREE.Color(look.frame.tone).multiplyScalar(0.78),
@@ -169,7 +176,23 @@ function boardMaterial(scene: RackScene, material: BoardMaterial): THREE.Materia
     case "lip":
       return new THREE.MeshStandardMaterial({ color: "#9aa0a6", roughness: 0.35, metalness: 0.6 });
     case "glow":
-      return new THREE.MeshBasicMaterial({ color: "#ffd49a" });
+      return new THREE.MeshBasicMaterial({
+        color: scene.shell?.light === "cool" ? "#d4e6f5" : "#ffd49a",
+      });
+    case "glass":
+      // a closed pane: barely there, so the bottles behind it stay in plain sight
+      return new THREE.MeshStandardMaterial({
+        color: "#dfe8ef",
+        roughness: 0.08,
+        metalness: 0,
+        transparent: true,
+        opacity: 0.1,
+        depthWrite: false,
+      });
+    case "display":
+      return new THREE.MeshBasicMaterial({ color: "#0d0f11" });
+    case "stone":
+      return new THREE.MeshStandardMaterial({ color: "#8f8a83", roughness: 0.6, metalness: 0 });
   }
 }
 
