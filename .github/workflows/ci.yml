@@ -245,6 +245,11 @@ jobs:
       # two wines are merged: waited for, or the merge undone to be tried again; never a wish's note lost unseen.
       - name: Profile photo during an account deletion, and merging wines, under concurrency (0089)
         run: bash scripts/db-avatar-and-merge-concurrency.sh
+      # Unfinished accounts (0093): a friend request to the account at the moment of the purge, in either order, a code
+      # confirmed at that moment, and two runs at once: never a deleted account with something pointing at it, never a
+      # wait.
+      - name: Purging unfinished accounts under concurrency (0093)
+        run: bash scripts/db-unfinished-accounts-concurrency.sh
       - name: Upgrade rehearsal · existing places and bottles are not touched
         run: bash scripts/db-smart-cellar-upgrade.sh
       # The review cellars of the staging project (docs/review-environment/REVIEW-DATASET.md): the real seed against
