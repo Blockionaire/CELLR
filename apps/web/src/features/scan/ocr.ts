@@ -1,5 +1,6 @@
 "use client";
 
+import { LABEL_TEXT_LIMITS, labelLines, vintageFromLabel } from "@cellr/domain";
 import type { Bbox, Block, PSM, Rectangle, Worker as OcrWorker } from "tesseract.js";
 import tesseractPackage from "tesseract.js/package.json";
 
@@ -182,19 +183,52 @@ async function shrink(photo: Blob): Promise<HTMLCanvasElement | null> {
   }
 }
 
-/**
- * A line that may be a year printed alone, as the sparse read saw it: one short "word" with a digit in it ("2019", but
- * also the misreadings "2018", "20119", "20H").
- */
-export const loneDigits = (text: string) => /^\S{2,7}$/.test(text) && /\d/.test(text);
+/** One line of a read, as tesseract.js returns it with `blocks: true`: its text and where it is. */
+export interface ReadLine {
+  text: string;
+  bbox: Bbox;
+}
 
-/** The lines of a read that may be a year printed alone, with where they are. */
-export function loneDigitLines(blocks: readonly Block[] | null): { text: string; bbox: Bbox }[] {
+/** Every line of a read, in reading order, trimmed. */
+export function linesOf(blocks: readonly Block[] | null): ReadLine[] {
   return (blocks ?? []).flatMap((b) =>
-    b.paragraphs.flatMap((p) =>
-      p.lines.map((l) => ({ text: l.text.trim(), bbox: l.bbox })).filter((l) => loneDigits(l.text)),
-    ),
+    b.paragraphs.flatMap((p) => p.lines.map((l) => ({ text: l.text.trim(), bbox: l.bbox }))),
   );
+}
+
+/** The year of a line that is a year and nothing else ("2019"), read as the server reads it; otherwise null. */
+export function loneYear(text: string, now: Date): number | null {
+  const lines = labelLines(text);
+  if (lines.length !== 1 || lines[0]!.length !== 1) return null;
+  return vintageFromLabel(lines, null, now);
+}
+
+/** What the server would take as the vintage from this text (the same rule and the same limits). */
+const vintageOf = (text: string, now: Date) => vintageFromLabel(labelLines(text), null, now);
+
+/**
+ * Lines, joined, within what the server reads (`LABEL_TEXT_LIMITS`), cut only between lines: the server cuts the
+ * text at a number of characters and then keeps a number of non-empty lines, and a line it cut in two could lose the
+ * second of two years. So nothing the phone sends is cut by the server, and what the phone settled is what it reads.
+ */
+export function withinLimits(lines: readonly string[]): string {
+  return lines.slice(0, keptLines(lines)).join("\n");
+}
+
+/** How many of the lines, from the first, `withinLimits` keeps. */
+export function keptLines(lines: readonly string[]): number {
+  let chars = 0;
+  let counted = 0;
+  let kept = 0;
+  for (const line of lines) {
+    const next = chars + (kept > 0 ? 1 : 0) + line.length;
+    const counts = labelLines(line).length > 0;
+    if (next > LABEL_TEXT_LIMITS.chars || (counts && counted === LABEL_TEXT_LIMITS.lines)) break;
+    kept++;
+    chars = next;
+    if (counts) counted++;
+  }
+  return kept;
 }
 
 /**
@@ -214,45 +248,118 @@ export function aroundLine(bbox: Bbox, width: number, height: number): Rectangle
   };
 }
 
+const overlap = (a0: number, a1: number, b0: number, b1: number) =>
+  Math.max(0, Math.min(a1, b1) - Math.max(a0, b0));
+
 /**
- * The sparse text, with what the second look read on those lines added as lines of their own (never replacing
- * anything). The server takes a year only when exactly one distinct year is printed (`vintageFromLabel`), so: both
- * readings agree, one year; the second look fixes a garbled "20119", the year; they disagree ("2018" and "2019"), no
- * year at all rather than a wrong one.
+ * The line of the second read that is the same line as the first read's: the one that covers most of its height (at
+ * least half) and overlaps it sideways. The neighbours the second read also returns are never it. Tesseract gives a
+ * read restricted to a rectangle in the whole picture's coordinates, like the first read. None: no second reading.
  */
-export function withSecondLook(text: string, again: readonly string[]): string {
-  return again.length > 0 ? `${text}\n${again.join("\n")}` : text;
+export function sameLine(lines: readonly ReadLine[], target: Bbox): ReadLine | null {
+  const height = Math.max(1, target.y1 - target.y0);
+  let best: ReadLine | null = null;
+  let most = 0;
+  for (const line of lines) {
+    const tall = overlap(line.bbox.y0, line.bbox.y1, target.y0, target.y1);
+    const wide = overlap(line.bbox.x0, line.bbox.x1, target.x0, target.x1);
+    if (wide > 0 && tall >= height / 2 && tall > most) {
+      best = line;
+      most = tall;
+    }
+  }
+  return best;
 }
 
 /**
- * One read of a shrunk photo: sparse, then a second look at each lone year line, each only while the budget still
- * leaves room for it (at least as long again as the first read took; a look reads a part of the photo, so it is
- * quicker). Every step runs on the one queued reader. A look that is not taken only means no second reading: the
- * sparse text goes as it is, as it always did.
+ * What one line of the first read becomes after its second reading, in place. The second reading can only confirm
+ * or doubt that line's year, never bring one:
+ * - it reads the same year (also with words around it, "2019 France"): the line stays as it was;
+ * - it reads another year: both readings, on that line ("2018 2019"), so the label has no year (the server takes a
+ *   year only when exactly one distinct year is printed);
+ * - it reads the year as a founding year ("Depuis 1985") or as two years: that reading, which gives no year either;
+ * - no second reading, or nothing year-like in it: the line stays as it was (no doubt raised, as before).
+ */
+export function settleLine(first: string, again: string | null, now: Date): string {
+  const year = loneYear(first, now);
+  if (year === null || again === null) return first;
+  const read = vintageOf(again, now);
+  if (read === year) return first;
+  if (read !== null) return `${first} ${read}`;
+  const yearLike = labelLines(again)
+    .flat()
+    .some((t) => vintageFromLabel([[t]], null, now) !== null);
+  return yearLike ? again : first;
+}
+
+/**
+ * The text to send: the first read's lines, each lone year line settled by its second reading, within the server's
+ * limits. Checked as a whole: the second readings may leave the year as the first read gives it, or leave no year,
+ * nothing else. Anything else (it cannot happen by `settleLine`, but a rule that changes later must not slip
+ * through) sends the first read's text unchanged.
+ */
+export function settledText(
+  lines: readonly string[],
+  again: ReadonlyMap<number, string | null>,
+  now: Date,
+): string {
+  const first = withinLimits(lines);
+  const settled = withinLimits(lines.map((l, i) => settleLine(l, again.get(i) ?? null, now)));
+  const before = vintageOf(first, now);
+  const after = vintageOf(settled, now);
+  return after === null || after === before ? settled : first;
+}
+
+/** What a read has so far, kept outside it: the budget can end while a second look still runs. */
+interface Progress {
+  /** The text to send as it stands (null until the first read is done). */
+  text: string | null;
+  /** The budget ended: start nothing more. */
+  stopped: boolean;
+}
+
+/**
+ * One read of a shrunk photo: sparse, then a second look at each line that is a lone year (at most two), each only
+ * while the budget still leaves at least as long as the first read took (a look reads a part of the photo, so it is
+ * quicker). After the first read and after every look, `progress.text` holds the text to send: when the budget runs
+ * out during a look, the photo goes on with that text (that line not settled: no doubt raised, as before the second
+ * look existed), and the reader stays on. Every step runs on the one queued reader.
  */
 async function readOnce(
   worker: OcrWorker,
   image: HTMLCanvasElement,
   left: () => number,
+  progress: Progress,
 ): Promise<string | null> {
   if (!modes) return null;
   const started = now();
+  const today = new Date();
   await worker.setParameters({ tessedit_pageseg_mode: modes.sparse });
   const first = await worker.recognize(image, {}, { text: true, blocks: true });
-  const text = first.data.text.trim();
-  if (!text) return null;
+  if (!first.data.text.trim()) return null;
+  const read = linesOf(first.data.blocks);
+  // without the lines and where they are, the text as it came (cut between lines, like every text sent)
+  const lines = read.length > 0 ? read.map((l) => l.text) : first.data.text.trim().split(/\r?\n/);
+  const again = new Map<number, string | null>();
+  progress.text = settledText(lines, again, today);
+  // only lines the server reads: a year beyond its limits is not read, so it is not looked at either
+  const shown = keptLines(lines);
+  const years = read
+    .map((line, i) => ({ line, i }))
+    .filter(({ line, i }) => i < shown && loneYear(line.text, today) !== null)
+    .slice(0, OCR.secondLooks);
   const firstMs = now() - started;
-  const lines = loneDigitLines(first.data.blocks).slice(0, OCR.secondLooks);
-  if (lines.length === 0 || left() < firstMs) return text;
+  if (years.length === 0) return progress.text;
   await worker.setParameters({ tessedit_pageseg_mode: modes.block });
-  const again: string[] = [];
-  for (const line of lines) {
-    if (left() < firstMs) break;
+  for (const { line, i } of years) {
+    if (progress.stopped || left() < firstMs) break;
     const rectangle = aroundLine(line.bbox, image.width, image.height);
     const second = await worker.recognize(image, { rectangle }, { text: true, blocks: true });
-    again.push(...loneDigitLines(second.data.blocks).map((l) => l.text));
+    if (progress.stopped) break;
+    again.set(i, sameLine(linesOf(second.data.blocks), line.bbox)?.text ?? null);
+    progress.text = settledText(lines, again, today);
   }
-  return withSecondLook(text, again);
+  return progress.text;
 }
 
 /**
@@ -275,15 +382,17 @@ export async function readLabelText(
 
   // Everything from here (decoding the photo, waiting behind another photo, reading) runs inside the one budget. When
   // the budget ends first, the photo goes on without text and whatever is still running finishes unseen: a decode
-  // that completes late queues nothing, a read that never started never starts.
+  // that completes late queues nothing, a read that never started never starts. A budget that ends during a second
+  // look keeps the first read's text: the reading itself worked, only the extra check did not finish.
   const read = { dropped: false, begun: false };
+  const progress: Progress = { text: null, stopped: false };
   const work = (async (): Promise<string | null> => {
     const image = await shrink(photo);
     if (!image || read.dropped) return null;
     const job = queue.then(() => {
       if (read.dropped) return null;
       read.begun = true;
-      return readOnce(worker, image, left);
+      return readOnce(worker, image, left, progress);
     });
     queue = job.catch(() => {});
     return await job;
@@ -292,11 +401,14 @@ export async function readLabelText(
     const text = await within(work, left());
     if (text !== "timeout") return { text, ms: elapsed() };
     read.dropped = true;
+    progress.stopped = true;
+    if (progress.text !== null) return { text: progress.text, ms: elapsed() };
     // Reading itself was too slow: stop trying for this visit. Still decoding or queued: just go on without text.
     if (read.begun) giveUp(worker);
     return { text: null, ms: elapsed() };
   } catch {
     read.dropped = true;
+    progress.stopped = true;
     giveUp(worker);
     return { text: null, ms: elapsed() };
   }

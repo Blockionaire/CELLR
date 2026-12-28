@@ -211,15 +211,25 @@ on a 1280 px copy of the photo. No paid OCR API; only the text is sent, next to 
   The `/ocr/*` files carry their own worker CSP (`script-src 'self' 'wasm-unsafe-eval'`); the pages' nonce CSP is
   unchanged.
 - **A year printed alone on its line is read twice.** Read sparse (`PSM.SPARSE_TEXT`, line by line), a lone "2019"
-  is sometimes read as another year, depending on where the digits fall on the pixel grid. Each line that is one short
-  word with a digit in it (at most two per photo) is read again as a block together with its neighbours
-  (`PSM.SINGLE_BLOCK`, three line heights above and below, eight to either side), and what that reads is added as
-  extra lines. The server's rule (exactly one distinct year) then gives the year when both readings agree, fixes a
-  garbled first reading ("20119"), and gives no year when they disagree ("2018" and "2019"): never a wrong year from
-  that line. Each look is skipped when the budget left is shorter than the first read took, and the whole read stays
-  inside the photo's 2.5 s (below). Measured on rendered labels, not real photos, with a harness in pull request #126
-  that is not kept in the repository; it also measured the alternatives (`PSM.AUTO` loses text in corners and columns;
-  the line read again without its neighbours repeats the mistake).
+  is sometimes read as another year, depending on where the digits fall on the pixel grid. Each line that is a year and
+  nothing else (at most two per photo, only among the lines the server reads) is read again as a block together with
+  its neighbours (`PSM.SINGLE_BLOCK`, three line heights above and below, eight to either side). Of that second read
+  only the same line counts (the one covering most of its height); the neighbours it also returns are never taken.
+  The second reading can only confirm or doubt that line, in place, never bring a year:
+  - the same year (also with words beside it, "2019 France"): the line stays;
+  - another year: both go on that line ("2018 2019"), so the label has no year (exactly one distinct year is needed);
+  - a founding year ("Fondée en 1995") or two years: that reading replaces the line, which gives no year either;
+  - nothing year-like, or no second reading: the line stays, as before the second look existed.
+
+  The phone sends its text cut only between lines, within the server's limits (`LABEL_TEXT_LIMITS`: 2,000
+  characters, 60 lines), so the server never cuts a settled line in two. A final check on the whole text allows only
+  two outcomes: the year the first read gives, or no year; anything else sends the first read's text. Each look
+  starts only while the budget left is at least as long as the first read took; a look still running when the photo's
+  2.5 s end is dropped and the first read's text goes (that line not settled: no doubt raised), and the reader stays
+  on. Measured on rendered labels, not real photos, with a harness in pull request #126 that is not kept in the
+  repository; it also measured the alternatives (`PSM.AUTO` loses text in corners and columns; the line read again
+  without its neighbours repeats the mistake).
+
 - **First use vs warm** (measured in Chromium with iPhone 13 emulation on a fast CPU, localhost; not a phone):
   - transfer on first use ≈ 4.0 MB compressed: core `.wasm` 1.06 MB (2.86 MB if the host does not compress `.wasm`),
     model 2.95 MB, worker and glue ≈ 58 KB; the main-thread code is a separate ≈ 6 KB chunk. At 10 Mbit/s that is
@@ -272,8 +282,8 @@ Fuzzy scores, similar names and incomplete text never match. A household's own (
 text alone: it is not a verified identity.
 
 **Vintage.** Taken only when exactly one plausible year is printed (not a founding year such as "Depuis 1855", not
-part of the wine's name, not in the future; the phone's two readings of a year printed alone add both, so readings
-that disagree are two years). Otherwise it stays **unknown** (never "non-vintage"); the review says
+part of the wine's name, not in the future; when the phone's two readings of a year printed alone
+disagree, it sends both on that line, so they are two years). Otherwise it stays **unknown** (never "non-vintage"); the review says
 so and the person chooses it. A read year has `medium` confidence; the person confirms or changes it.
 
 **Review and 2D artwork.** The review shows the existing wine's canonical data ("Recognised from the printed label
