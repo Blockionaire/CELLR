@@ -1765,10 +1765,23 @@ rollback;
 - the use counts (6) did not drop since before step A, other than by people deleting their own account or leaving a
   household in the app.
 
-Any difference, a sign in 5 above 0, or an unexplained reason (the STOP list above): STOP; the purge stays off. When
-all agree, switch it on, one statement: it records the switch-on (the check counts its 2 hours from there) and schedules
-the purge every hour at minute 41, each run with a statement timeout of 10 minutes of its own (pg_cron runs a job in a
-session of its own, so the setting ends with the run; a run lasts seconds).
+Any difference, a sign in 5 above 0, or an unexplained reason (the STOP list above): STOP; the purge stays off.
+
+Before switching on, two read-only settings, because the run's own statement timeout of 10 minutes applies only when
+pg_cron runs its jobs over a connection of their own, on PostgreSQL 13 or later (there each statement of the job's
+command has its own timeout, and the session ends with the run). With background workers the run is held to the
+default timeout instead; when it hits that, it is undone whole and shows as failed. Anything else: STOP.
+
+```sql
+-- 13 or higher
+show server_version;
+-- off
+show cron.use_background_workers;
+```
+
+When all agree, switch it on, one statement: it records the switch-on (the check counts its 2 hours from there) and
+schedules the purge every hour at minute 41, each run with a statement timeout of 10 minutes of its own (a run lasts
+seconds).
 
 ```sql
 with go as (update private.unfinished_accounts_cursor set switched_on = now() where one returning 1)
@@ -1857,7 +1870,9 @@ holds that row, so the statement waits until the run has ended (seconds). Then u
 
 ```sql
 update private.unfinished_accounts_cursor set switched_on = null, after_created = null where one;
-select cron.unschedule('unfinished-accounts-purge');
+-- by its id, so that it answers no row instead of an error when the job is absent (an error in a block pasted as one
+-- would undo the update above)
+select cron.unschedule(jobid) from cron.job where jobname = 'unfinished-accounts-purge';
 -- t: one row, switched off, no place in the list
 select count(*) = 1 and bool_and(switched_on is null and after_created is null) as off
   from private.unfinished_accounts_cursor;
@@ -1866,7 +1881,7 @@ select count(*) from cron.job where jobname = 'unfinished-accounts-purge';
 ```
 
 The check job may stay: switched off, it fails only on failures of the last 24 hours. For a full rollback unschedule it
-too: `select cron.unschedule('unfinished-accounts-check');`. Once the privacy page says unfinished accounts go (step
+too: `select cron.unschedule(jobid) from cron.job where jobname = 'unfinished-accounts-check';`. Once the privacy page says unfinished accounts go (step
 D), it then promises what does not happen, so the text goes back in the same hour, through a pull request. Removing
 the functions and the two tables is a later forward migration. An account deleted by the job does not come back; only
 a backup has it, and it held nothing but the address. Whoever owned the address can ask for a code again, which makes a
