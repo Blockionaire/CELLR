@@ -228,6 +228,7 @@ describe("required-reason APIs", () => {
  * and a type that is not declared yet needs those two changed first.
  */
 const SENDS: Record<string, string[]> = {
+  "add-lookup": [], // the random keys of adds, to read which went in: it keeps nothing
   bottles: ["OtherUserContent", "PurchaseHistory"],
   catalog: ["OtherUserContent"],
   cellar: [],

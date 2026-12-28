@@ -40,6 +40,7 @@ import { checkDetails, EMPTY_DETAILS, type DetailsProblem, type DetailsText } fr
 import { AddedDone } from "./done";
 import { useAddScope, useMounted, type AddScope } from "./hooks";
 import { spotTaken } from "./manual";
+import { KeptBatchCard, NotKept, useKeptBatch } from "./kept-batch";
 import { ReadingPhoto } from "./reading";
 import { ScanConsent } from "./scan-consent";
 import { ScanReview } from "./scan-review";
@@ -117,6 +118,15 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
     queryFn: ({ signal }) => fetchScanAccess(scope.api, signal),
     enabled: householdId !== null && mode === "bulk",
   });
+
+  // A batch this iPhone still has from before the app was closed: asked about before a new one is begun.
+  const kept = useKeptBatch(scope, scope.me.data !== undefined, readOnly);
+  const found = open.length === 0 && kept.answer?.status !== "none" ? kept.answer : null;
+  const goOn = async () => {
+    if (!(await kept.open()) || !mounted()) return;
+    setMode("bulk");
+    setList(true);
+  };
 
   // The swipe that dismisses this modal presses no button: leaving is tied to the screen going away instead.
   useEffect(() => leaveWhenGone(runtime.scan), [runtime.scan]);
@@ -212,6 +222,18 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
   const asks = asksFirst(batch);
   const looked = looking ? (open.find((i) => i.key === looking) ?? null) : null;
 
+  const keptCard = found ? (
+    <KeptBatchCard
+      answer={found}
+      onDismiss={kept.dismiss}
+      onNotNow={() => setMode("single")}
+      onOpen={() => void goOn()}
+      onRemove={() => void kept.remove()}
+      opening={kept.opening}
+      t={t}
+    />
+  ) : null;
+
   /** What stands in the viewfinder's place, when something must. */
   const instead =
     householdId === null || scope.me.data === undefined ? (
@@ -220,7 +242,11 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
       ) : (
         <Loading label={t("common.loading")} />
       )
-    ) : !bulk ? null : access.isPending ? (
+    ) : !bulk || open.length > 0 ? null : kept.answer === null ? ( // (a batch says itself how many it holds)
+      <Loading label={t("common.loading")} />
+    ) : keptCard ? (
+      keptCard
+    ) : access.isPending ? (
       <Loading label={t("common.loading")} />
     ) : access.data === undefined ? (
       <View style={styles.section}>
@@ -247,7 +273,7 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
         busy={waiting === "close"}
         disabled={waiting !== null}
         kind="quiet"
-        // Closing the screen keeps the batch (it is the runtime's): "End batch" on its list ends it.
+        // Closing the screen, or the app, keeps the batch: "End batch" on its list ends it.
         label={bulk ? t("common.close") : leaveLabel(t, draft)}
         onPress={() => void done()}
       />
@@ -269,7 +295,14 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
         {runtime.faults ? <DebugSwitch faults={runtime.faults} t={t} /> : null}
         {!bulk && notice ? <StartNotice result={notice} t={t} /> : null}
         {bulk && added ? <AddNotice limit={limit} result={added} t={t} /> : null}
-        {listed && batch && access.data ? (
+        {/* said once, by whichever way the scanner was opened: the note of it is gone by now */}
+        {!bulk && found?.status === "gone" ? keptCard : null}
+        {bulk && kept.damaged > 0 ? (
+          <Text accessibilityLiveRegion="polite" tone="danger">
+            {t("mobile.batch.kept.damaged", { count: kept.damaged })}
+          </Text>
+        ) : null}
+        {listed && batch ? (
           <BatchList
             batch={batch}
             full={full}
@@ -319,6 +352,15 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
                   setMode("bulk");
                   setList(true);
                 }}
+              />
+            ) : null}
+            {!bulk && found?.status === "kept" ? (
+              <Button
+                busy={kept.opening}
+                disabled={waiting !== null}
+                kind="secondary"
+                label={t("mobile.batch.continue", { count: found.photos })}
+                onPress={() => void goOn()}
               />
             ) : null}
             {instead ?? (
@@ -380,6 +422,7 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
                     ? stopText(t, batch.stop, locale)
                     : t("scan.privacy")}
             </Text>
+            {bulk ? <NotKept batch={batch} t={t} /> : null}
             <ContributionNote by="scan" scope={scope} />
             <Button
               accessibilityHint={t("mobile.add.byHandHint")}

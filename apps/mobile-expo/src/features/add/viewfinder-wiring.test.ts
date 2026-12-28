@@ -11,6 +11,23 @@ const read = (...path: string[]) => readFileSync(join(__dirname, ...path), "utf8
 const finder = read("viewfinder.tsx");
 const reading = read("reading.tsx");
 const screen = read("scanner-screen.tsx");
+
+describe("a batch the phone keeps", () => {
+  it("that is gone is said in the single scanner too: asking for it took the note away", () => {
+    expect(screen).toContain('{!bulk && found?.status === "gone" ? keptCard : null}');
+    expect(screen).toContain("keptCard ? (\n      keptCard\n");
+  });
+
+  it("or cannot keep has a line of its own, on both screens, whatever else is said there", () => {
+    expect(screen).toContain("{bulk ? <NotKept batch={batch} t={t} /> : null}");
+    expect(read("batch-screen.tsx")).toContain("<NotKept batch={batch} t={t} />");
+    for (const file of ["scanner-screen.tsx", "batch-screen.tsx"])
+      expect(read(file)).not.toContain('t("mobile.batch.notKept")');
+    expect(read("kept-batch.tsx")).toMatch(
+      /batch\?\.kept === false[\s\S]*accessibilityLiveRegion="polite" tone="danger"/,
+    );
+  });
+});
 const list = read("batch-screen.tsx");
 const live = read("..", "..", "device", "live-camera.tsx");
 const review = read("scan-review.tsx");
