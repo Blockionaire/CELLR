@@ -269,9 +269,11 @@ export function createApiClient(options: {
   onHouseholdChanged?: () => void;
   /** Whether anything but a read may be sent now (offline/connection.ts). Left out: always. */
   mayWrite?: () => boolean;
+  /** Called for every answer in our server's own words, a refusal too: so there is a connection (offline/connection.ts). */
+  onAnswer?: () => void;
 }): ApiClient {
   const { baseUrl, session, onPersonChanged, expectedHousehold, onHouseholdChanged } = options;
-  const { mayWrite = () => true } = options;
+  const { mayWrite = () => true, onAnswer } = options;
   const doFetch: Fetch = options.fetch ?? ((input, init) => fetch(input, init));
   const timeoutMs = options.timeoutMs ?? REQUEST_TIMEOUT_MS;
 
@@ -385,6 +387,8 @@ export function createApiClient(options: {
       stillOurs();
     }
 
+    const own = answer.ok ? answer.readable : ownErrorOf(answer.status, answer.body) !== null;
+    if (own) onAnswer?.();
     if (answer.status === 204) return undefined as T;
     if (answer.ok) {
       // A success whose body cannot be read (cut off on the way) is not a success: a write may or may not have

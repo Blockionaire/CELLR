@@ -22,6 +22,7 @@ import { Notice } from "../../ui/states";
 import { Eyebrow, Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { radii, space } from "../../ui/tokens";
+import { useReadOnly } from "../../ui/use-connection";
 import { AskOutcome, SourceLinks, useInsightAsk } from "./ai-ask";
 import { useWrite, type CellarContext } from "./hooks";
 import { useErrorText } from "./parts";
@@ -113,6 +114,7 @@ export function WorthSection({
 /** The value, what it rests on, its pages, when it was looked up and how it went. Looks nothing up. */
 function WorthFacts({ view }: { view: VintageInsightView }) {
   const styles = useStyles();
+  const readOnly = useReadOnly();
   const t = useTranslations("insights");
   const locale = useLocale();
   // The value, its range and its history in the currency they were made in, never relabelled (money.ts).
@@ -152,7 +154,7 @@ function WorthFacts({ view }: { view: VintageInsightView }) {
               </Text>
               <SourceLinks sources={looked.sources} />
             </>
-          ) : (
+          ) : readOnly ? null : ( // a saved copy leaves the links out: that says nothing about whether there are any
             <Text tone="ink2" variant="caption">
               {t("valueNoSources")}
             </Text>

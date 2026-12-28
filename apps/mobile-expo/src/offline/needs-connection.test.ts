@@ -269,6 +269,7 @@ describe("one answer to whether there is a connection", () => {
     expect(read("ui", "states.tsx")).toContain("export const useOffline = useReadOnly;");
     expect(read("ui", "offline-banner.tsx")).toContain("useReadOnly()");
     expect(read("runtime.ts")).toContain("mayWrite: () => !connection.readOnly()");
+    expect(read("runtime.ts")).toContain("onAnswer: connection.answered");
     // a page over the tabs that is made from the saved list has the banner of its own
     expect(read("features", "dinner", "answer-screen.tsx")).toContain("<OfflineBanner />");
     // nothing else asks the iPhone for itself
@@ -281,6 +282,15 @@ describe("one answer to whether there is a connection", () => {
     expect(read("ui", "states.tsx")).toContain('tShell("savedPage", { when: savedWhen(');
     expect(read("features", "cellar", "wine-screen.tsx")).toContain(
       "savedAt={readOnly ? wine.dataUpdatedAt : undefined}",
+    );
+  });
+});
+
+describe("what a copy cannot say", () => {
+  it("is said: that the cellar is too large for one, and nothing about links it leaves out", () => {
+    expect(read("ui", "states.tsx")).toContain('useCopyTooLarge() ? tShell("copyTooLarge") : null');
+    expect(read("features", "cellar", "worth-section.tsx")).toMatch(
+      /\) : readOnly \? null : \([^)]*<Text tone="ink2" variant="caption">\s*\{t\("valueNoSources"\)\}/,
     );
   });
 });

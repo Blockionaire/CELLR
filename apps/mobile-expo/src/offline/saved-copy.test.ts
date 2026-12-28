@@ -24,6 +24,7 @@ import {
   createSavedCopies,
   SAME_FOR_MS,
   SAVE_AFTER_MS,
+  SETTLE_MS,
   TOP_UP_AFTER_MS,
 } from "./saved-copy";
 import { createCopyVault, savedCopyKey } from "./vault";
@@ -128,6 +129,8 @@ function launch(on: Phone, options: { offline?: boolean } = {}) {
 }
 
 const pass = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
+/** Until an answer that ends the copy counts. */
+const settled = () => pass(SETTLE_MS + 1);
 const noServer = (on: Phone) => (on.server.answers = {});
 
 /** A day at home: signed in, looked around, and the copy is written. */
@@ -190,7 +193,7 @@ describe("a cold start without internet", () => {
     await pass(200);
     expect(app.connection.get().copy).toBe("shown");
     answer(meOf(A, H, { displayName: "Ann again" }));
-    await pass();
+    await settled();
     expect(app.connection.get().copy).toBe("none");
     expect(app.connection.readOnly()).toBe(false);
     expect(app.me()?.displayName).toBe("Ann again");
@@ -282,7 +285,7 @@ describe("whose it is", () => {
     const app = launch(on);
     app.signIn();
     await pass();
-    expect([on.disk.bytes, on.storage.items.size, on.cleared.pictures]).toEqual([null, 0, 1]);
+    expect([on.disk.bytes, on.storage.items.size, on.cleared.pictures]).toEqual([null, 0, 2]);
     expect(app.client.getQueryData(cellarKey(A, H))).toBeUndefined();
   });
 
@@ -310,7 +313,7 @@ describe("whose it is", () => {
     const app = launch(on);
     app.signIn();
     await pass(ASK_FIRST_MS * 2);
-    expect(on.cleared.pictures).toBe(0);
+    expect(on.cleared.pictures).toBe(1); // at the very first sign-in, when nobody knew whose they were
     expect(await on.saved()).not.toBeNull();
   });
 });
@@ -328,7 +331,7 @@ describe("back online", () => {
     await pass();
     on.server.answers = { ...answers, "/cellar": cellarOf("v1", "v2", "v3") };
     app.connection.setPhoneOffline(false);
-    await pass();
+    await settled();
     expect(app.connection.readOnly()).toBe(false);
     expect(app.client.getQueryData(cellarKey(A, H))).toEqual(cellarOf("v1", "v2", "v3"));
     // what no page shows is not kept from the copy: it is fetched when it is opened
@@ -362,13 +365,13 @@ describe("the app is open and the connection goes", () => {
     app.signIn();
     await pass();
     expect(app.connection.get().copy).toBe("none");
-    on.server.answers = {};
+    noServer(on);
     app.openWine("v1");
     await pass();
     expect(app.connection.get().copy).toBe("shown");
     expect(app.client.getQueryData(wineKey(A, H, "v1"))).toEqual(pageOf("v1"));
-    on.server.answers = { "/me": meOf(A, H) };
-    await pass(ASK_AGAIN_MS + 10);
+    on.server.answers = { "/me": meOf(A, H), "/cellar/v1": pageOf("v1") };
+    await pass(ASK_AGAIN_MS + SETTLE_MS + 10);
     expect(app.connection.get().copy).toBe("none");
   });
 
@@ -386,7 +389,7 @@ describe("the app is open and the connection goes", () => {
     on.server.answers = answers;
     on.server.asked.length = 0;
     await app.client.refetchQueries({ queryKey: cellarKey(A, H) });
-    await pass();
+    await settled();
     expect(on.server.asked.slice(0, 2)).toEqual(["/cellar", "/me"]);
     expect(app.connection.get()).toMatchObject({ copy: "none", from: null });
   });
@@ -407,6 +410,185 @@ describe("the app is open and the connection goes", () => {
   });
 });
 
+describe("a weak signal: the small answer comes through, the large one does not", () => {
+  /** The copy of three weeks ago on screen: the list, and a wine's page. */
+  async function weak() {
+    const on = phone();
+    await visited(on);
+    await pass(21 * DAY);
+    const { answers } = on.server;
+    noServer(on);
+    const app = launch(on);
+    app.signIn();
+    await pass();
+    app.openCellar();
+    const closeWine = app.openWine("v1");
+    await pass();
+    expect(app.connection.readOnly()).toBe(true);
+    return { on, app, answers, closeWine, from: app.connection.get().from };
+  }
+  const shown = { copy: "shown", phoneOffline: false };
+
+  it("stays a copy, and read only, while what is on screen is on its way", async () => {
+    const { on, app, answers, from } = await weak();
+    let page!: (value: unknown) => void;
+    on.server.answers = { ...answers, "/cellar/v1": new Promise((resolve) => (page = resolve)) };
+    await pass(ASK_AGAIN_MS + 10);
+    await pass(60_000);
+    // `GET /me` and the list came, the wine's page has not
+    expect(app.client.getQueryState(cellarKey(A, H))!.dataUpdatedAt).toBeGreaterThan(from!);
+    expect(app.connection.get()).toMatchObject({ ...shown, from });
+    expect(app.connection.readOnly()).toBe(true);
+    page(pageOf("v1", ["v1-1"], [2500]));
+    await settled();
+    expect(app.connection.readOnly()).toBe(false);
+    expect(app.client.getQueryData(wineKey(A, H, "v1"))).toEqual(pageOf("v1", ["v1-1"], [2500]));
+  });
+
+  it("stays a copy when that fails, and asks for only that again every half minute", async () => {
+    const { on, app, answers, from } = await weak();
+    on.server.answers = { ...answers, "/cellar/v1": NOT_REACHED };
+    await pass(ASK_AGAIN_MS + 10);
+    await settled();
+    expect(app.connection.get()).toMatchObject({ ...shown, from });
+    expect(app.client.getQueryData(wineKey(A, H, "v1"))).toBeDefined();
+    on.server.asked.length = 0;
+    await pass(ASK_AGAIN_MS);
+    expect(on.server.asked).toEqual(["/me", "/cellar/v1"]);
+    expect(app.connection.readOnly()).toBe(true);
+    on.server.answers = answers;
+    await pass(ASK_AGAIN_MS + SETTLE_MS + 10);
+    expect(app.connection.readOnly()).toBe(false);
+  });
+
+  it("counts a page opened from the copy meanwhile, and no more the one that was closed", async () => {
+    const { on, app, answers, closeWine } = await weak();
+    on.server.answers = { ...answers, "/cellar/v1": NOT_REACHED };
+    await pass(ASK_AGAIN_MS + 10);
+    expect(app.connection.readOnly()).toBe(true);
+    app.openPlaces();
+    closeWine();
+    on.server.answers["/racks"] = NOT_REACHED;
+    await settled();
+    // the places came before they were made to fail; the page that could not be fetched is gone from the screen
+    expect(app.connection.readOnly()).toBe(false);
+    // and it is not kept as if it were an answer of the server's
+    expect(app.client.getQueryData(wineKey(A, H, "v1"))).toBeUndefined();
+  });
+
+  it("does not wait for ever for what the server says is gone", async () => {
+    const { on, app, answers } = await weak();
+    on.server.answers = { ...answers, "/cellar/v1": new ApiError("NOT_FOUND", "", false) };
+    await pass(ASK_AGAIN_MS + 10);
+    await settled();
+    expect(app.client.getQueryData(wineKey(A, H, "v1"))).toBeUndefined();
+    expect(app.connection.readOnly()).toBe(false);
+  });
+});
+
+describe("words that were taken back", () => {
+  const listed = (...notes: string[]) => {
+    const view = cellarOf("v1", "v2");
+    view.items[0]!.notes = notes;
+    return view;
+  };
+
+  it("go with the wine's page as soon as a newer list shows that the wine changed", async () => {
+    const on = phone();
+    on.server.answers["/cellar"] = listed("Ben: plums");
+    await visited(on);
+    on.server.answers["/cellar"] = listed();
+    await pass(DAY);
+    const app = launch(on);
+    app.signIn();
+    await pass();
+    app.openCellar();
+    await pass(SAVE_AFTER_MS + 10);
+    expect((await on.saved())?.wines).toEqual([]);
+    // read again it is kept again, though the list of before is still known
+    app.openWine("v1");
+    await pass(SAVE_AFTER_MS + 10);
+    expect((await on.saved())?.wines).toHaveLength(1);
+  });
+
+  it("go too when another change hides it from the list that is saved", async () => {
+    const on = phone();
+    on.server.answers["/cellar"] = listed("one");
+    const app = await visited(on);
+    for (const note of ["two", "one"]) {
+      await pass(100);
+      on.server.answers["/cellar"] = listed(note);
+      await app.client.refetchQueries({ queryKey: cellarKey(A, H) });
+    }
+    await pass(SAME_FOR_MS);
+    await app.client.refetchQueries({ queryKey: cellarKey(A, H) });
+    await pass(SAVE_AFTER_MS + 10);
+    expect((await on.saved())?.wines).toEqual([]);
+  });
+
+  it("a change made on this phone keeps the page that was read after it", async () => {
+    const on = phone();
+    const app = await visited(on);
+    await pass(100);
+    on.server.answers["/cellar"] = listed("mine");
+    await app.client.invalidateQueries({ queryKey: ["cellar", A], refetchType: "none" });
+    await app.client.refetchQueries({ queryKey: wineKey(A, H, "v1") });
+    await pass(100); // the list comes a little later than the page
+    await app.client.refetchQueries({ queryKey: cellarKey(A, H) });
+    await pass(SAVE_AFTER_MS + 10);
+    const saved = await on.saved();
+    expect(saved?.cellar.data.items[0]!.notes).toEqual(["mine"]);
+    expect(saved?.wines).toHaveLength(1);
+  });
+});
+
+describe("a cellar too large for a copy", () => {
+  it("is said when it cannot be reached, instead of nothing", async () => {
+    const on = phone();
+    await visited(on);
+    await on.vault().write({ userId: A, householdId: H }, null, () => true);
+    noServer(on);
+    const app = launch(on, { offline: true });
+    app.signIn();
+    await pass();
+    expect(app.connection.get()).toMatchObject({ copy: "none", tooLarge: true });
+    // its pictures are known to be this household's
+    on.server.answers = { "/me": meOf(A, H) };
+    app.connection.answered();
+    await pass();
+    expect(app.connection.get()).toMatchObject({ tooLarge: false, phoneOffline: false });
+    expect(on.cleared.pictures).toBe(1); // only at the very first sign-in
+  });
+});
+
+describe("whose pictures the phone has", () => {
+  it("nobody knows: they go when the server says which household is active, and whenever that changes", async () => {
+    const on = phone();
+    const app = launch(on);
+    app.signIn();
+    await pass();
+    expect(on.cleared.pictures).toBe(1);
+    // before anything was saved
+    app.client.setQueryData(meKey(A), meOf(A, H, { activeHouseholdId: "house-other" }));
+    await pass();
+    expect(on.cleared.pictures).toBe(2);
+  });
+
+  it("the server saying there is no household is an answer: no copy is looked for after it", async () => {
+    const on = phone();
+    await visited(on);
+    on.server.answers["/me"] = meOf(A, null);
+    const app = launch(on);
+    app.signIn();
+    await pass();
+    on.server.answers["/me"] = NOT_REACHED;
+    await app.client.refetchQueries({ queryKey: meKey(A) });
+    app.connection.setPhoneOffline(true);
+    await pass(ASK_FIRST_MS * 2);
+    expect(app.connection.get().copy).toBe("none");
+  });
+});
+
 describe("a copy that may not be used", () => {
   it.each([
     ["older than thirty days", async () => pass(31 * DAY)],
@@ -416,7 +598,11 @@ describe("a copy that may not be used", () => {
       async (on: Phone) =>
         on
           .vault()
-          .write({ userId: A, householdId: H }, '{"format":0,"userId":"user-a"}', () => true),
+          .write(
+            { userId: A, householdId: H },
+            new TextEncoder().encode('{"format":0,"userId":"user-a"}'),
+            () => true,
+          ),
     ],
   ])("is thrown away without a word when it is %s", async (_, spoil) => {
     const on = phone();

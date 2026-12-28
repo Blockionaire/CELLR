@@ -9,6 +9,7 @@
   "savedPage": "Deze pagina is bewaard op {when}.",
   "savedPartly": "Je hebt deze wijn de laatste tijd niet geopend op deze iPhone, dus alleen dit is ervan bewaard. De rest is er weer als er verbinding is.",
   "scanNeedsConnection": "Een etiket lezen kan alleen met verbinding.",
+  "copyTooLarge": "Je kelder is te groot voor een bewaarde kopie op deze iPhone en is dus alleen met verbinding te zien.",
   "toCellar": "Naar de bewaarde kelder",
   "testEnvironment": "Testomgeving",
   "signOut": "Uitloggen",

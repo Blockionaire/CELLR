@@ -570,7 +570,7 @@ describe("the copy for a phone without internet: one person's, in one household,
     expect(sent()).toEqual([]);
     app.network.mockImplementation((input, init) => at.server.fetch(input, init));
     await app.openCellar("user-a");
-    expect(app.connection.readOnly()).toBe(false);
+    await vi.waitFor(() => expect(app.connection.readOnly()).toBe(false)); // once nothing of the copy is on screen
     expect(sent()).toEqual([]); // back online, and nothing was waiting
     await createPlace(app.api, { label: "New", kind: "rack", rows: 1, cols: 1 });
     expect(sent()).toHaveLength(1);
@@ -645,6 +645,7 @@ describe("sign out from A, sign in as B: nothing of A's household is left (proto
 
   it("wipes the Keychain, the answers, the scan, the photo files and the image caches", async () => {
     const { app, keychain } = await aWithEverything();
+    const { cleared } = app.imageCache;
     await app.signOut();
 
     expect(keychain.items.size).toBe(0);
@@ -652,7 +653,7 @@ describe("sign out from A, sign in as B: nothing of A's household is left (proto
     expect(app.scans.get()).toBeNull();
     expect(app.disk.files.size).toBe(0);
     expect(app.photoFiles.pending()).toEqual([]);
-    expect(app.imageCache.cleared).toBe(1);
+    expect(app.imageCache.cleared).toBe(cleared + 1);
   });
 
   it("B then sees only B's household", async () => {
@@ -768,11 +769,12 @@ describe("sign out from A, sign in as B: nothing of A's household is left (proto
 
   it("reports an incomplete wipe when a photo file could not be deleted, and still clears everything else", async () => {
     const { app, keychain } = await aWithEverything();
+    const { cleared } = app.imageCache;
     app.disk.failing.delete = true;
     await expect(app.session.wipe()).rejects.toMatchObject({ name: "WipeIncompleteError" });
     expect(keychain.items.size).toBe(0);
     expect(app.scans.get()).toBeNull();
-    expect(app.imageCache.cleared).toBe(1);
+    expect(app.imageCache.cleared).toBe(cleared + 1);
     expect(app.queryClient.getQueryCache().getAll()).toEqual([]);
     expect(app.photoFiles.pending()).toHaveLength(2); // still known, so the next wipe tries again
 
@@ -1469,6 +1471,7 @@ describe("profile (WP8): another household, and deleting the account, leave noth
       send: (email) => deleteAccount(app.api, email),
       session: app.session,
     });
+    const { cleared } = app.imageCache;
     expect(await deletion.delete("Ann@Example.org")).toEqual({
       step: "deleted",
       wipeIncomplete: false,
@@ -1478,7 +1481,7 @@ describe("profile (WP8): another household, and deleting the account, leave noth
     expect(keychain.items.size).toBe(0);
     expect(app.queryClient.getQueryCache().getAll()).toEqual([]);
     expect(app.scans.get()).toBeNull();
-    expect(app.imageCache.cleared).toBe(1);
+    expect(app.imageCache.cleared).toBe(cleared + 1);
     expect(app.session.getSnapshot()).toEqual({ status: "signedOut", userId: null });
     // Nothing was sent after the deletion: not a sign-out, not a read with the deleted account's token.
     expect(server.requests.at(-1)).toMatchObject({ method: "DELETE", path: "/me" });

@@ -41,6 +41,20 @@ describe("what the iPhone says about its connection", () => {
     expect(connection.readOnly()).toBe(true);
   });
 
+  it("is wrong when CELLR answers: then things may be changed, until the iPhone says no again", async () => {
+    const { connection } = watched({ isConnected: false });
+    await settle();
+    expect(connection.readOnly()).toBe(true);
+    connection.answered();
+    expect(connection.readOnly()).toBe(false);
+    phone.network({ isConnected: false });
+    expect(connection.readOnly()).toBe(true);
+    // a copy on screen is another matter: one answer does not make it new
+    connection.showCopy(1);
+    connection.answered();
+    expect(connection.readOnly()).toBe(true);
+  });
+
   it("is asked at the start, and again before the server is when the app comes to the front", async () => {
     const { connection, copies } = watched({ isConnected: false });
     await settle();

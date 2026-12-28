@@ -9,6 +9,7 @@
   "savedPage": "This page was saved on {when}.",
   "savedPartly": "You have not opened this wine on this iPhone lately, so only this much of it is saved. The rest is here again when there is a connection.",
   "scanNeedsConnection": "Reading a label needs a connection.",
+  "copyTooLarge": "Your cellar is too large for a saved copy on this iPhone, so it can only be seen with a connection.",
   "toCellar": "To the saved cellar",
   "testEnvironment": "Test environment",
   "signOut": "Sign out",

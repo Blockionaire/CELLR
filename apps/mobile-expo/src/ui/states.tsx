@@ -9,7 +9,7 @@ import { Icon, type IconProps } from "./icon";
 import { Text } from "./text";
 import { makeStyles } from "./theme";
 import { radii, space } from "./tokens";
-import { useCopyFrom, useReadOnly } from "./use-connection";
+import { useCopyFrom, useCopyTooLarge, useReadOnly } from "./use-connection";
 
 /**
  * THE STATES every screen shares besides loading (ui/loading.tsx) and empty (ui/empty-state.tsx): a read that failed
@@ -49,10 +49,13 @@ export function LoadFailed({
 }) {
   const styles = useStyles();
   const t = useTranslations("offline");
+  const tShell = useTranslations("mobile.shell");
   const offline = notReached(useOffline(), error);
   const heading = offline ? t("title") : title;
-  const body = offline ? t("body") : message;
-  useAnnounce(message === null ? null : `${heading} ${body ?? ""}`);
+  // with a cellar that does not fit in a saved copy, why there is nothing to look at now
+  const tooLarge = useCopyTooLarge() ? tShell("copyTooLarge") : null;
+  const body = [offline ? t("body") : message, tooLarge].filter(Boolean).join(" ");
+  useAnnounce(message === null ? null : `${heading} ${body}`);
   if (message === null) return null;
   return (
     <Card>

@@ -1,4 +1,4 @@
-import { AI_CONSENT_VERSIONS, aiConsentViews } from "@cellr/domain";
+import { AI_CONSENT_VERSIONS, aiConsentViews, type VintageInsightView } from "@cellr/domain";
 import { wineConsentOf } from "../api/consent";
 import { describe, expect, it } from "vitest";
 import { cellarOf, meOf, pageOf, placed, racksOf } from "../test/fake-copy";
@@ -12,7 +12,8 @@ import {
   copyFrom,
   parseCopy,
   serializeCopy,
-  utf8Length,
+  changedWines,
+  COPY_PAGE_UNCONFIRMED_MS,
   withPlaces,
   type CopyParts,
   type SavedCopy,
@@ -35,12 +36,16 @@ const parts = (ids: string[], more: Partial<CopyParts> = {}): CopyParts => ({
 });
 const copyOf = (ids: string[], more: Partial<CopyParts> = {}): SavedCopy =>
   buildCopy(parts(ids, more), NOW)!;
+/** What lies in the file, as text. */
+const textOf = async (copy: SavedCopy) => new TextDecoder().decode((await serializeCopy(copy))!);
 const read = (copy: unknown, userId = A, now = NOW) => parseCopy(JSON.stringify(copy), userId, now);
 
 describe("what is in the copy", () => {
-  it("comes back as it was written, with every answer under the key its screen asks for", () => {
+  it("comes back as it was written, with every answer under the key its screen asks for", async () => {
     const copy = copyOf(["v1", "v2"]);
-    const back = parseCopy(serializeCopy(copy)!, A, NOW);
+    const text = await textOf(copy);
+    expect(text).toBe(JSON.stringify(copy));
+    const back = parseCopy(text, A, NOW);
     expect(back).toEqual(copy);
     expect(copyEntries(back!).map((e) => e.key)).toEqual([
       ["me", A],
@@ -51,7 +56,7 @@ describe("what is in the copy", () => {
     ]);
   });
 
-  it("holds no e-mail address, photo, AI choice or other household", () => {
+  it("holds no e-mail address, photo, AI choice or other household", async () => {
     const consent = aiConsentViews(
       [
         {
@@ -65,7 +70,7 @@ describe("what is in the copy", () => {
       "c0000000-0000-4000-8000-000000000001",
     );
     const me = { at: NOW, data: meOf(A, H, { aiConsent: consent }) };
-    const text = serializeCopy(copyOf(["v1"], { me }))!;
+    const text = await textOf(copyOf(["v1"], { me }));
     for (const never of ["example.test", "avatars", "aiConsent", "house-other", "Elsewhere"])
       expect(text).not.toContain(never);
     // so what the copy shows is never a consent to read labels in a production build
@@ -79,15 +84,75 @@ describe("what is in the copy", () => {
     expect(buildCopy(parts(["v1"], { me: { at: NOW, data: switched } }), NOW)).toBeNull();
   });
 
-  it("keeps the page only of wines still in the list, and none older than the limit", () => {
-    const all = parts(["v1", "v2"]);
-    const gone = { ...all, cellar: { at: NOW, data: cellarOf("v2") } };
-    expect(buildCopy(gone, NOW)!.wines.map((w) => w.page.data.vintageId)).toEqual(["v2"]);
-    const wines = new Map(all.wines);
-    wines.set("v1", { page: { at: NOW - COPY_MAX_AGE_MS - 1, data: pageOf("v1") } });
-    expect(buildCopy({ ...all, wines }, NOW)!.wines.map((w) => w.page.data.vintageId)).toEqual([
-      "v2",
+  it("holds what the household wrote, with first names, but no user id of who wrote it and no link", async () => {
+    const page = pageOf("v1");
+    page.tastings = [
+      {
+        id: "t1",
+        vintageId: "v1",
+        bottleId: null,
+        userId: "user-ben",
+        userName: "Ben",
+        score: 8,
+        descriptors: [],
+        note: "Plums",
+        tastedAt: "2026-12-01T20:00:00Z",
+        mine: false,
+      },
+    ];
+    const link = { name: "A shop", url: "https://shop.example/wine" };
+    const insight = {
+      ready: true,
+      insight: {
+        output: { summary: "Dark", sources: [link] },
+        model: "m",
+        generatedAt: "2026-12-01T20:00:00Z",
+      },
+      valuation: { lowCents: 1000, highCents: 2000, sources: [link] },
+    } as unknown as VintageInsightView;
+    const wines = new Map([
+      ["v1", { page: { at: NOW, data: page }, insight: { at: NOW, data: insight } }],
     ]);
+    const copy = copyOf(["v1"], { wines });
+    const text = await textOf(copy);
+    for (const kept of ["Ben", "Plums", "Dark", "highCents"]) expect(text).toContain(kept);
+    for (const never of ["user-ben", "shop.example", "A shop"]) expect(text).not.toContain(never);
+    // built again from itself it is the same: nothing new to write
+    const [again] = copyOf(["v1"], { wines: new Map([["v1", copy.wines[0]!]]) }).wines;
+    expect(again!.page).toBe(copy.wines[0]!.page);
+    expect(again!.insight).toBe(copy.wines[0]!.insight);
+  });
+
+  it("keeps the page only of wines still in the list", () => {
+    const gone = { ...parts(["v1", "v2"]), cellar: { at: NOW, data: cellarOf("v2") } };
+    expect(buildCopy(gone, NOW)!.wines.map((w) => w.page.data.vintageId)).toEqual(["v2"]);
+  });
+
+  it("written by a phone that is online, keeps no page or part of one unconfirmed for seven days", () => {
+    const old = NOW - COPY_PAGE_UNCONFIRMED_MS - 1;
+    const extras = { ready: true, items: [] };
+    const wines = new Map<string, SavedWine>([
+      ["v1", { page: { at: old, data: pageOf("v1") } }],
+      ["v2", { page: { at: NOW, data: pageOf("v2") }, extras: { at: old, data: extras } }],
+      ["v3", { page: { at: old + 1, data: pageOf("v3") }, extras: { at: NOW, data: extras } }],
+    ]);
+    const kept = copyOf(["v1", "v2", "v3"], { wines });
+    expect(kept.wines.map((w) => [w.page.data.vintageId, w.extras !== undefined])).toEqual([
+      ["v2", false],
+      ["v3", true],
+    ]);
+    // without a connection nothing is written, so there the copy's own thirty days are the limit
+    expect(read(kept, A, NOW + 20 * 86_400_000)!.wines).toHaveLength(2);
+  });
+
+  it("knows which wines a newer list says something else about, or has no more", async () => {
+    const before = cellarOf("v1", "v2", "v3", "v4");
+    before.items[1]!.notes = ["Ben: plums"];
+    const after = structuredClone(before);
+    after.items[1]!.notes = [];
+    after.items.splice(2, 1);
+    expect([...(await changedWines(before, after))]).toEqual(["v2", "v3"]);
+    expect((await changedWines(before, structuredClone(before))).size).toBe(0);
   });
 });
 
@@ -127,33 +192,62 @@ describe("a wine's page held against the places fetched later", () => {
 });
 
 describe("the bounds", () => {
-  it("counts bytes as UTF-8", () => {
-    for (const text of ["", "abc", "Été", "€", "🍷 wine"])
-      expect(utf8Length(text)).toBe(new TextEncoder().encode(text).length);
-  });
-
-  it("drops the pages fetched longest ago until it fits, and is no copy when the list alone is too big", () => {
+  it("drops the pages fetched longest ago until it fits, and is no copy when the list alone is too big", async () => {
     const copy = copyOf(["v1", "v2", "v3"]);
-    const whole = serializeCopy(copy)!;
-    const smaller = parseCopy(serializeCopy(copy, utf8Length(whole) - 1)!, A, NOW)!;
+    const whole = (await serializeCopy(copy))!;
+    expect(await serializeCopy(copy, whole.length)).toEqual(whole);
+    const less = (await serializeCopy(copy, whole.length - 1))!;
+    const smaller = parseCopy(new TextDecoder().decode(less), A, NOW)!;
     expect(smaller.wines.map((w) => w.page.data.vintageId)).toEqual(["v1", "v2"]);
     expect(smaller.cellar).toEqual(copy.cellar);
-    expect(serializeCopy(copy, 100)).toBeNull();
+    expect(await serializeCopy(copy, 100)).toBeNull();
   });
 
-  it("keeps at most so many pages, and stays within its size with a very large cellar", () => {
+  it("keeps at most so many pages", () => {
     const ids = Array.from({ length: COPY_MAX_WINES + 20 }, (_, i) => `v${i}`);
-    const copy = copyOf(ids);
-    expect(copy.wines).toHaveLength(COPY_MAX_WINES);
-    expect(utf8Length(serializeCopy(copy)!)).toBeLessThanOrEqual(COPY_MAX_BYTES);
+    expect(copyOf(ids).wines).toHaveLength(COPY_MAX_WINES);
+  });
+
+  it("is made in short stretches for a cellar of 2,000 bottles, so that a tap is never held up", async () => {
+    const ids = Array.from({ length: 2_000 }, (_, i) => `v${i}`);
+    const large = parts(ids);
+    for (const item of large.cellar.data.items) item.notes = ["Plums, tobacco. ".repeat(20)];
+    /** The longest time without a pause, of the best of three: another program may hold up one of them. */
+    const longest = async (work: (pause: () => Promise<void>) => Promise<unknown>) => {
+      const runs: number[] = [];
+      for (let run = 0; run < 3; run += 1) {
+        let since = performance.now();
+        let most = 0;
+        const lap = () => {
+          most = Math.max(most, performance.now() - since);
+        };
+        await work(async () => {
+          lap();
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          since = performance.now();
+        });
+        lap();
+        runs.push(most);
+      }
+      return Math.min(...runs);
+    };
+    const copy = buildCopy(large, NOW)!;
+    const again = structuredClone(large.cellar.data);
+    const build = await longest(async () => buildCopy(large, NOW));
+    const compare = await longest((pause) => changedWines(large.cellar.data, again, pause));
+    const write = await longest((pause) => serializeCopy(copy, COPY_MAX_BYTES, pause));
+    for (const ms of [build, compare, write]) expect(ms).toBeLessThan(50);
+    const size = (await serializeCopy(copy))!.length;
+    if (process.env.MEASURE) console.log({ build, compare, write, size });
+    expect(size).toBeLessThan(COPY_MAX_BYTES / 2);
   });
 });
 
 describe("a copy that may not be used is no copy, never a crash", () => {
   const copy = copyOf(["v1"]);
 
-  it("damaged, cut off, another format, or not a copy at all", () => {
-    const text = serializeCopy(copy)!;
+  it("damaged, cut off, another format, or not a copy at all", async () => {
+    const text = await textOf(copy);
     expect(parseCopy(text.slice(0, -20), A, NOW)).toBeNull();
     for (const bad of ["", "null", "[]", "7", '"x"', "{}"])
       expect(parseCopy(bad, A, NOW)).toBeNull();
@@ -186,6 +280,7 @@ describe("a copy that may not be used is no copy, never a crash", () => {
     expect(copyFrom(copyOf(["v1"], { racks: { at: NOW - 5, data: racksOf([]) } }))).toBe(NOW - 5);
     expect(read(copy, A, NOW + COPY_MAX_AGE_MS)).not.toBeNull();
     expect(read(copy, A, NOW + COPY_MAX_AGE_MS + 1)).toBeNull();
+    // the phone's clock was put back: then its age says nothing
     expect(read(copy, A, NOW - 2 * 86_400_000)).toBeNull();
     // one half too old is too old
     const half = { ...copy, racks: { at: NOW - COPY_MAX_AGE_MS - 1, data: copy.racks.data } };

@@ -15,9 +15,14 @@ import { cellarKey, meKey, racksKey, wineExtrasKey, wineInsightKey, wineKey } fr
  * answered it, with when each part was fetched. Plain data and its rules; where it lies is vault.ts, when it is
  * written, shown and thrown away is saved-copy.ts.
  *
+ * In it, because the household sees it anyway: what its members wrote about a wine, with their first names, and who gave
+ * a bottle. What someone takes back must not live on here, so a wine's page goes as soon as a newer list shows that
+ * the wine changed (`changedWines`), and after `COPY_PAGE_UNCONFIRMED_MS` on a phone that has been online since.
+ *
  * Not in it, on purpose: tokens, the e-mail address, the photo, the choices about the AI (a copy must never count as
- * consent), other households, and a wine's sources and community ratings (those can be withdrawn at any moment, and are
- * never shown from memory: the domain's SOURCES_FRESHNESS).
+ * consent), other households, who wrote something by their user id, the web pages a profile or a price was read from, and
+ * a wine's sources and community ratings (those can be withdrawn at any moment, and are never shown from memory: the
+ * domain's SOURCES_FRESHNESS).
  */
 
 /**
@@ -27,8 +32,10 @@ import { cellarKey, meKey, racksKey, wineExtrasKey, wineInsightKey, wineKey } fr
 export const COPY_FORMAT = 1;
 
 const DAY_MS = 86_400_000;
-/** Older than this it is not shown any more: a cellar changes. */
+/** Older than this it is not shown any more: a cellar changes. By the phone's own clock, the only one there is offline. */
 export const COPY_MAX_AGE_MS = 30 * DAY_MS;
+/** A wine's page (or a part of it) not fetched again for this long is not kept when a copy is written: then the phone is online. */
+export const COPY_PAGE_UNCONFIRMED_MS = 7 * DAY_MS;
 /** The whole copy, as text. The pages fetched longest ago go first. */
 export const COPY_MAX_BYTES = 8 * 1024 * 1024;
 /** How many wines keep their page. */
@@ -78,6 +85,52 @@ export function meForCopy(me: Me, householdId: string): Me | null {
   };
 }
 
+/** A page as the copy keeps it: without what no screen shows offline (`TastingView.userId` only serves a report). */
+const slimPage = (page: VintageDetail): VintageDetail =>
+  page.tastings.some((t) => t.userId !== "")
+    ? { ...page, tastings: page.tastings.map((t) => ({ ...t, userId: "" })) }
+    : page;
+
+/** The stored profile and value, without the links to the pages they were read from: opening one needs a connection. */
+function slimInsight(view: VintageInsightView): VintageInsightView {
+  const { insight, valuation } = view;
+  if (!insight?.output.sources.length && !valuation?.sources.length) return view;
+  return {
+    ...view,
+    insight: insight && { ...insight, output: { ...insight.output, sources: [] } },
+    valuation: valuation && { ...valuation, sources: [] },
+  };
+}
+
+const slim = <T>(saved: Saved<T>, of: (data: T) => T): Saved<T> => {
+  const data = of(saved.data);
+  return data === saved.data ? saved : { at: saved.at, data };
+};
+
+type Spots = Map<
+  string,
+  { id: string | null; label: string | null; row: number | null; col: number | null }
+>;
+
+/** Where every bottle is, by wine and then by bottle: made once for all pages. */
+export function spotsOf(racks: RackView): ReadonlyMap<string, Spots> {
+  const wines = new Map<string, Spots>();
+  const put = (
+    vintageId: string,
+    bottleId: string,
+    spot: NonNullable<ReturnType<Spots["get"]>>,
+  ) => {
+    const spots = wines.get(vintageId) ?? new Map();
+    wines.set(vintageId, spots.set(bottleId, spot));
+  };
+  for (const unit of racks.units)
+    for (const b of unit.bottles)
+      put(b.vintageId, b.bottleId, { id: unit.id, label: unit.label, row: b.row, col: b.col });
+  for (const b of racks.unplaced)
+    put(b.vintageId, b.bottleId, { id: null, label: null, row: null, col: null });
+  return wines;
+}
+
 /**
  * A wine's page held against the places as they were fetched later: a bottle that moved is shown where it is now, one
  * that left is not shown. Null when the places know a bottle this page does not (added since): then the page is not
@@ -86,20 +139,11 @@ export function meForCopy(me: Me, householdId: string): Me | null {
 export function withPlaces(
   page: Saved<VintageDetail>,
   racks: Saved<RackView>,
+  where: ReadonlyMap<string, Spots> = spotsOf(racks.data),
 ): VintageDetail | null {
   const detail = page.data;
   if (racks.at <= page.at) return detail;
-  const spots = new Map<
-    string,
-    { id: string | null; label: string | null; row: number | null; col: number | null }
-  >();
-  for (const unit of racks.data.units)
-    for (const b of unit.bottles)
-      if (b.vintageId === detail.vintageId)
-        spots.set(b.bottleId, { id: unit.id, label: unit.label, row: b.row, col: b.col });
-  for (const b of racks.data.unplaced)
-    if (b.vintageId === detail.vintageId)
-      spots.set(b.bottleId, { id: null, label: null, row: null, col: null });
+  const spots: Spots = where.get(detail.vintageId) ?? new Map();
   const known = new Set(detail.bottles.map((b) => b.id));
   for (const id of spots.keys()) if (!known.has(id)) return null;
   let changed = false;
@@ -149,22 +193,62 @@ export interface CopyParts {
   wines: ReadonlyMap<string, SavedWine>;
 }
 
+/** Gives the screen its turn (a tap, a frame) between two pieces of work. */
+export type Pause = () => Promise<void>;
+const nextTurn: Pause = () => new Promise((resolve) => setTimeout(resolve, 0));
+/** A large cellar is compared and written in pieces: no longer than this at a stretch, plus one piece. */
+const STRETCH_MS = 8;
+function stretches(pause: Pause) {
+  let since = performance.now();
+  return async () => {
+    if (performance.now() - since < STRETCH_MS) return;
+    await pause();
+    since = performance.now();
+  };
+}
+
+/** The wines that a newer list says something else about than an older one did, or does not have any more. */
+export async function changedWines(
+  before: CellarView,
+  after: CellarView,
+  pause: Pause = nextTurn,
+): Promise<Set<string>> {
+  const now = new Map(after.items.map((item) => [item.vintageId, item]));
+  const changed = new Set<string>();
+  const breathe = stretches(pause);
+  for (const item of before.items) {
+    const next = now.get(item.vintageId);
+    // an answer that did not change keeps its objects (query-core)
+    if (next !== item && JSON.stringify(next) !== JSON.stringify(item)) changed.add(item.vintageId);
+    await breathe();
+  }
+  return changed;
+}
+
 /**
- * The copy to write: only wines still in the list, no page older than the age limit, each held against the places, the
- * newest `COPY_MAX_WINES`. Null when it would not be this person's in this household.
+ * The copy to write: only wines still in the list, no page unconfirmed for longer than `COPY_PAGE_UNCONFIRMED_MS`, each
+ * held against the places, the newest `COPY_MAX_WINES`. Null when it would not be this person's in this household.
  */
 export function buildCopy(parts: CopyParts, now: number): SavedCopy | null {
   const me = meForCopy(parts.me.data, parts.householdId);
   if (!me) return null;
   const listed = new Set(parts.cellar.data.items.map((item) => item.vintageId));
+  const where = spotsOf(parts.racks.data);
+  const recent = (part: Saved<unknown>) => now - part.at <= COPY_PAGE_UNCONFIRMED_MS;
   const wines = [...parts.wines.values()]
-    .filter((w) => listed.has(w.page.data.vintageId) && now - w.page.at <= COPY_MAX_AGE_MS)
+    .filter((w) => listed.has(w.page.data.vintageId) && recent(w.page))
     .sort((a, b) => b.page.at - a.page.at)
-    .flatMap((wine) => {
-      const data = withPlaces(wine.page, parts.racks);
-      return data
-        ? [data === wine.page.data ? wine : { ...wine, page: { at: wine.page.at, data } }]
-        : [];
+    .flatMap((wine): SavedWine[] => {
+      const data = withPlaces(wine.page, parts.racks, where);
+      if (!data) return [];
+      const { page, insight, extras } = wine;
+      return [
+        {
+          page: slim(data === page.data ? page : { at: page.at, data }, slimPage),
+          ...(insight && recent(insight) && { insight: slim(insight, slimInsight) }),
+          ...(extras && recent(extras) && { extras }),
+        },
+      ];
     })
     .slice(0, COPY_MAX_WINES);
   return {
@@ -178,38 +262,81 @@ export function buildCopy(parts: CopyParts, now: number): SavedCopy | null {
   };
 }
 
-/** How many bytes a text takes as UTF-8, without making them. */
-export function utf8Length(text: string): number {
-  let bytes = 0;
-  for (let i = 0; i < text.length; i += 1) {
-    const unit = text.charCodeAt(i);
-    if (unit < 0x80) bytes += 1;
-    else if (unit < 0x800) bytes += 2;
-    else if (unit >= 0xd800 && unit < 0xdc00) {
-      bytes += 4; // the first half of a pair: the two together take four
-      i += 1;
-    } else bytes += 3;
+/** Arrays longer than this are written in pieces of so many entries. */
+const PIECE = 50;
+
+/** `JSON.stringify(value)`, in pieces that are each quick to make, also for a list of thousands. */
+function* jsonPieces(value: unknown, depth = 5): Generator<string> {
+  if (depth === 0 || typeof value !== "object" || value === null) {
+    yield JSON.stringify(value) ?? "null";
+  } else if (Array.isArray(value)) {
+    yield "[";
+    if (value.length > PIECE)
+      for (let i = 0; i < value.length; i += PIECE)
+        yield (i ? "," : "") + JSON.stringify(value.slice(i, i + PIECE)).slice(1, -1);
+    else
+      for (const [i, entry] of value.entries()) {
+        if (i) yield ",";
+        yield* jsonPieces(entry, depth - 1);
+      }
+    yield "]";
+  } else {
+    yield "{";
+    let first = true;
+    for (const [name, entry] of Object.entries(value)) {
+      if (entry === undefined) continue;
+      yield `${first ? "" : ","}${JSON.stringify(name)}:`;
+      yield* jsonPieces(entry, depth - 1);
+      first = false;
+    }
+    yield "}";
   }
-  return bytes;
 }
 
 /**
- * The copy as text, at most `maxBytes`: wine pages are left out, the oldest first, until it fits. Null when the list
- * and the places alone are too much: then there is no copy, rather than half a cellar that looks whole.
+ * The copy as JSON in UTF-8, at most `maxBytes`: wine pages are left out, the oldest first, until it fits. Null when the
+ * list and the places alone are too much: then there is no copy, rather than half a cellar that looks whole. Made in
+ * pieces with a `pause` between them, so that saving a cellar of thousands never holds up a tap.
  */
-export function serializeCopy(copy: SavedCopy, maxBytes = COPY_MAX_BYTES): string | null {
-  const head = JSON.stringify({ ...copy, wines: [] });
-  let size = utf8Length(head);
-  if (size > maxBytes) return null;
-  const pages: string[] = [];
-  for (const wine of copy.wines) {
-    const page = JSON.stringify(wine);
-    size += utf8Length(page) + 1;
-    if (size > maxBytes) break;
-    pages.push(page);
+export async function serializeCopy(
+  copy: SavedCopy,
+  maxBytes = COPY_MAX_BYTES,
+  pause: Pause = nextTurn,
+): Promise<Uint8Array | null> {
+  const encoder = new TextEncoder();
+  const breathe = stretches(pause);
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  const add = (part: Uint8Array) => {
+    parts.push(part);
+    size += part.length;
+  };
+  const { wines, ...head } = copy;
+  // the head without its last brace: `wines` is the last field
+  for (const piece of jsonPieces(head)) {
+    add(encoder.encode(piece));
+    if (size > maxBytes) return null;
+    await breathe();
   }
-  // `wines` is the last field of the head, and empty
-  return `${head.slice(0, -"[]}".length)}[${pages.join(",")}]}`;
+  const last = parts.pop()!;
+  size -= last.length;
+  add(encoder.encode(',"wines":['));
+  const end = encoder.encode("]}");
+  if (size + end.length > maxBytes) return null;
+  for (const [i, wine] of wines.entries()) {
+    const page = encoder.encode((i ? "," : "") + JSON.stringify(wine));
+    if (size + page.length + end.length > maxBytes) break;
+    add(page);
+    await breathe();
+  }
+  add(end);
+  const bytes = new Uint8Array(size);
+  let at = 0;
+  for (const part of parts) {
+    bytes.set(part, at);
+    at += part.length;
+  }
+  return bytes;
 }
 
 type Loose = Record<string, unknown>;

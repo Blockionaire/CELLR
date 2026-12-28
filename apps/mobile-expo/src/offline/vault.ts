@@ -13,6 +13,9 @@ export interface CopyOwner {
   householdId: string;
 }
 
+/** `tooLarge`: there is no copy because their cellar does not fit in one, which the app then says. */
+export type KnownOwner = CopyOwner & { tooLarge: boolean };
+
 /** The file. `write` replaces it whole or not at all. */
 export interface CopyFile {
   read(): Promise<Uint8Array | null>;
@@ -29,15 +32,18 @@ export interface Cipher {
 }
 
 export interface CopyVault {
-  /** Whose copy is on this phone; null when there is none. Rejects when the Keychain does not answer. */
-  owner(): Promise<CopyOwner | null>;
+  /** Whose copy (and so whose pictures) this phone has; null when not known. Rejects when the Keychain does not answer. */
+  owner(): Promise<KnownOwner | null>;
   /**
    * The copy's text, or null when there is none for this person. One that cannot be opened is deleted. Rejects when the
    * Keychain or the disk does not answer: then nothing is known, and nothing is deleted.
    */
   read(userId: string): Promise<{ householdId: string; text: string } | null>;
-  /** `stillOurs` is asked right before anything is written: false writes nothing. */
-  write(owner: CopyOwner, text: string, stillOurs: () => boolean): Promise<void>;
+  /**
+   * `copy`: its text in UTF-8, or null when their cellar is too large for one: an older copy then goes, and only that is
+   * kept. `stillOurs` is asked right before anything is written: false writes nothing.
+   */
+  write(owner: CopyOwner, copy: Uint8Array | null, stillOurs: () => boolean): Promise<void>;
   /** Rejects when anything of it may still be there. */
   delete(): Promise<void>;
 }
@@ -47,6 +53,7 @@ export const savedCopyKey = (environment: string): string => `cellr.saved-copy.$
 
 interface Item extends CopyOwner {
   key: string;
+  tooLarge?: true;
 }
 
 function itemOf(raw: string | null): Item | null {
@@ -54,7 +61,8 @@ function itemOf(raw: string | null): Item | null {
   try {
     const value = JSON.parse(raw) as Partial<Item> | null;
     if (!value?.key || !value.userId || !value.householdId) return null;
-    return { key: value.key, userId: value.userId, householdId: value.householdId };
+    const { key, userId, householdId, tooLarge } = value;
+    return { key, userId, householdId, ...(tooLarge === true && { tooLarge }) };
   } catch {
     return null;
   }
@@ -78,7 +86,13 @@ export function createCopyVault(deps: {
   return {
     async owner() {
       const item = itemOf(await storage.getItem(name));
-      return item && { userId: item.userId, householdId: item.householdId };
+      return (
+        item && {
+          userId: item.userId,
+          householdId: item.householdId,
+          tooLarge: item.tooLarge ?? false,
+        }
+      );
     },
     async read(userId) {
       const item = itemOf(await storage.getItem(name));
@@ -96,15 +110,19 @@ export function createCopyVault(deps: {
         return null;
       }
     },
-    async write(owner, text, stillOurs) {
+    async write(owner, copy, stillOurs) {
       let item = itemOf(await storage.getItem(name));
-      if (item?.userId !== owner.userId || item.householdId !== owner.householdId) {
-        const key = await cipher.newKey();
+      const theirs = item?.userId === owner.userId && item.householdId === owner.householdId;
+      const tooLarge = copy === null;
+      if (!item || !theirs || (item.tooLarge ?? false) !== tooLarge) {
+        const key = item && theirs ? item.key : await cipher.newKey();
         if (!stillOurs()) return;
-        item = { key, userId: owner.userId, householdId: owner.householdId };
+        const { userId, householdId } = owner;
+        item = { key, userId, householdId, ...(tooLarge && { tooLarge }) };
         await storage.setItem(name, JSON.stringify(item));
       }
-      const sealed = await cipher.seal(new TextEncoder().encode(text), item.key, context(owner));
+      if (copy === null) return file.delete();
+      const sealed = await cipher.seal(copy, item.key, context(owner));
       if (!stillOurs()) return;
       await file.write(sealed);
     },

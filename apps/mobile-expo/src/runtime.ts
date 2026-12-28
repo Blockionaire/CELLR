@@ -158,6 +158,7 @@ export function createRuntime(config: AppConfig): Runtime {
     onHouseholdChanged: () => void recoverPerson.household(),
     // Without a connection, or with a copy on screen that the server has not confirmed: nothing but reads.
     mayWrite: () => !connection.readOnly(),
+    onAnswer: connection.answered,
   });
   const endServerSession = createServerSignOut({ baseUrl: config.apiBaseUrl });
 

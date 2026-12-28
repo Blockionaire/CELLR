@@ -9,6 +9,7 @@ import type { SessionManager } from "../auth/session";
 import type { Connection } from "./connection";
 import {
   buildCopy,
+  changedWines,
   copyEntries,
   copyFrom,
   parseCopy,
@@ -28,16 +29,22 @@ import type { CopyVault } from "./vault";
  *    loaded and the copy has it. It is put in the cache of API answers, only where that holds nothing, with the time each
  *    part was fetched: the screens need not know where an answer came from.
  * 2. ONE PERSON, ONE HOUSEHOLD. It is opened only for the person whose session this is. The first real `GET /me` decides:
- *    when it names another household as the active one, or none, the copy goes at once, with the pictures.
- * 3. READ ONLY WHILE IT IS SHOWN (offline/connection.ts), until `GET /me` has answered; what was shown from it is then
- *    fetched again. A copy is never a permission: `aiConsent` is not in it.
+ *    when it names another household as the active one, or none, the copy goes at once, with the pictures. When nobody
+ *    knows whose pictures the phone has, they go too.
+ * 3. READ ONLY WHILE IT IS SHOWN (offline/connection.ts): until `GET /me` has answered AND everything on screen that came
+ *    from the copy has been fetched again. On a weak signal the small answer comes and the large one does not: then it is
+ *    still a copy, says so, and nothing can be written from it. A copy is never a permission: `aiConsent` is not in it.
  * 4. WRITTEN FROM ANSWERS THE APP GETS ANYWAY, `SAVE_AFTER_MS` after one came and when the app leaves the foreground, only
  *    when they say something new (`SAME_FOR_MS`), and only while the server has confirmed who this is. The list and the
- *    places are asked for once more when what is known of them is older than a day or than the last change.
+ *    places are asked for once more when what is known of them is older than a day or than the last change. A wine's page
+ *    that was fetched before a list which says something else about that wine is not kept: it may hold words that were
+ *    taken back.
  * 5. ONE QUEUE. Reading, writing and deleting never overlap, and work for a session that has ended writes nothing: a
  *    sign-out's `forget` (wipe.ts) is always the last word.
  */
 
+/** After the last page from the copy came from the server: this long until it counts, so that it is on screen by then. */
+export const SETTLE_MS = 50;
 /** How long the server gets before the copy is shown. */
 export const ASK_FIRST_MS = 4_000;
 /** How long the launch scene waits for the copy to be read from the phone. */
@@ -65,8 +72,11 @@ export interface SavedCopies {
 interface Visit {
   epoch: number;
   userId: string;
-  /** The household the server confirmed since the copy was last shown; null while it has not. */
-  household: string | null;
+  /**
+   * What the server said since the copy was last shown: the active household, or null for none. Undefined while it has
+   * not answered, which is something else.
+   */
+  household: string | null | undefined;
   /** The copy as last read or written; undefined while the file has not been read. */
   copy: SavedCopy | null | undefined;
   /** The keys filled from the copy and not fetched since. */
@@ -76,6 +86,10 @@ interface Visit {
   distrusted: boolean;
   /** When something in the cellar last changed (the answers were called out of date). */
   changedAt: number;
+  /** The last list from the server that was held against the one before it. */
+  list: Saved<CellarView> | null;
+  /** By wine: a page fetched before this moment is not kept (rule 4). */
+  notBefore: Map<string, number>;
 }
 
 const newest = <T>(a: Saved<T> | undefined, b: Saved<T> | undefined) =>
@@ -99,6 +113,9 @@ function saysMore(last: SavedCopy | null | undefined, next: SavedCopy): boolean 
   });
 }
 
+/** The server's own no: what is shown is not there any more, or not theirs. */
+const refused = (error: unknown) =>
+  error instanceof ApiError && (error.code === "NOT_FOUND" || error.code === "FORBIDDEN");
 const unreachable = (error: unknown) =>
   error instanceof ApiError && (error.code === "NETWORK" || error.code === "INTERNAL");
 
@@ -129,7 +146,7 @@ export function createSavedCopies(deps: {
   const alive = (mine: Visit) => visit === mine && session.epoch() === mine.epoch;
 
   type Timer = ReturnType<typeof setTimeout>;
-  const timers: { first?: Timer; save?: Timer; again?: Timer } = {};
+  const timers: { first?: Timer; save?: Timer; again?: Timer; settle?: Timer } = {};
   const stop = (name: keyof typeof timers) => {
     clearTimeout(timers[name]);
     delete timers[name];
@@ -163,13 +180,13 @@ export function createSavedCopies(deps: {
       mine.filled.set(hashKey(key), key);
     }
     filling = false;
-    mine.household = null;
+    mine.household = undefined;
     connection.showCopy(copyFrom(copy));
     waitAndAsk(mine);
   };
 
   const open = async (mine: Visit): Promise<void> => {
-    if (!alive(mine) || mine.household !== null || mine.opening || mine.distrusted) return;
+    if (!alive(mine) || mine.household !== undefined || mine.opening || mine.distrusted) return;
     if (connection.get().copy === "shown") return;
     mine.opening = true;
     stop("first");
@@ -177,12 +194,20 @@ export function createSavedCopies(deps: {
     const late = setTimeout(() => {
       if (alive(mine) && connection.get().copy === "looking") connection.setCopy("none");
     }, LOOK_AT_MOST_MS);
-    const copy = await inOrder(() => load(mine)).catch(() => null);
+    let tooLarge = false;
+    const copy = await inOrder(async () => {
+      const found = await load(mine);
+      const owner = found ? null : await vault.owner();
+      tooLarge = owner?.userId === mine.userId && owner.tooLarge;
+      return found;
+    }).catch(() => null);
     clearTimeout(late);
     mine.opening = false;
     if (!alive(mine)) return;
     // the server answered while the file was read: what it says counts
-    if (copy && mine.household === null && !mine.distrusted) show(mine, copy);
+    const waiting = mine.household === undefined && !mine.distrusted;
+    if (copy && waiting) show(mine, copy);
+    else if (tooLarge && waiting) connection.copyTooLarge();
     else if (connection.get().copy === "looking") connection.setCopy("none");
   };
 
@@ -205,40 +230,82 @@ export function createSavedCopies(deps: {
     }, ASK_AGAIN_MS);
   };
 
-  /** What was filled from the copy: fetched again where it is on screen, forgotten where it is not (or not theirs). */
-  const refetchFilled = (mine: Visit, theirs: boolean) => {
-    const filled = [...mine.filled.values()];
+  /** The answers from the copy that a page shows now: only these can be fetched again, and must be. */
+  const onScreen = (mine: Visit) =>
+    [...mine.filled.values()].filter((key) =>
+      cache.find({ queryKey: key, exact: true })?.isActive(),
+    );
+
+  /** Rule 3: what is on screen from the copy is asked for again; one that is on its way already is left alone. */
+  const refetchShown = (mine: Visit) => {
     const { changedAt } = mine;
-    mine.filled.clear();
-    for (const queryKey of filled) {
-      const query = cache.find({ queryKey, exact: true });
-      if (!query) continue;
-      if (!theirs || query.getObserversCount() === 0) cache.remove(query);
-      else void client.invalidateQueries({ queryKey, exact: true }).catch(() => undefined);
-    }
+    for (const queryKey of onScreen(mine))
+      void client
+        .invalidateQueries({ queryKey, exact: true }, { cancelRefetch: false })
+        .catch(() => undefined);
     mine.changedAt = changedAt; // asked again, not changed
+    settle(mine);
+  };
+
+  /** The copy leaves the screen, and what is left of it the cache: no page shows that, and it is fetched when one does. */
+  const putAway = (mine: Visit) => {
+    stop("again");
+    stop("settle");
+    for (const queryKey of mine.filled.values()) {
+      const query = cache.find({ queryKey, exact: true });
+      if (query) cache.remove(query);
+    }
+    mine.filled.clear();
+    connection.setCopy("none");
+  };
+
+  /** Rule 3: whether the copy is still needed, a moment after something was fetched or a page was closed. */
+  const settle = (mine: Visit) => {
+    stop("settle");
+    timers.settle = setTimeout(() => {
+      if (!alive(mine) || connection.get().copy !== "shown") return;
+      if (typeof mine.household !== "string" || onScreen(mine).length > 0) return;
+      putAway(mine);
+      saveSoon(mine);
+    }, SETTLE_MS);
   };
 
   /** Rule 2: `GET /me` answered. */
   const confirmed = (mine: Visit, me: Me) => {
     stop("first");
-    stop("again");
     const household = me.userId === mine.userId ? me.activeHouseholdId : null;
     mine.filled.delete(hashKey(meKey(mine.userId)));
-    if (connection.get().copy !== "none") connection.setCopy("none");
-    if (mine.household !== household || household === null) {
+    if (mine.household !== household) {
       mine.household = household;
       void inOrder(async () => {
-        const owner =
-          mine.copy === undefined || mine.copy === null ? await vault.owner() : mine.copy;
-        if (!owner || (owner.userId === mine.userId && owner.householdId === household)) return;
+        const owner = mine.copy ?? (await vault.owner());
+        if (owner?.userId === mine.userId && owner.householdId === household) return;
+        // Another household's, or nobody knows whose: the pictures on this phone may be of a household that is not theirs.
         mine.copy = null;
         await Promise.allSettled([vault.delete(), deps.clearPictures()]);
       }).catch(() => undefined);
     }
-    const shown = [...mine.filled.values()].find(([kind]) => kind === "cellar" || kind === "racks");
-    refetchFilled(mine, household !== null && (shown === undefined || shown[2] === household));
+    const copy = connection.get().copy;
+    if (copy === "shown") {
+      const of = [...mine.filled.values()].find(([kind]) => kind !== "me")?.[2];
+      if (household === null || (of !== undefined && of !== household)) putAway(mine);
+      else refetchShown(mine);
+    } else if (copy === "looking" || connection.get().tooLarge) connection.setCopy("none");
     if (household !== null) saveSoon(mine);
+  };
+
+  /**
+   * Rule 4: a newer list was fetched. Which wines does it say something else about than the one before? Their pages from
+   * before it are not kept, except one read again after a change made on this phone, which is that change.
+   */
+  const compare = async (mine: Visit, next: Saved<CellarView>) => {
+    const last = mine.list ?? mine.copy?.cellar;
+    if (last && next.at <= last.at) return;
+    mine.list = next;
+    if (!last || last.data === next.data) return;
+    const own = mine.changedAt > last.at ? mine.changedAt : Infinity;
+    for (const id of await changedWines(last.data, next.data))
+      mine.notBefore.set(id, Math.min(next.at, own));
   };
 
   /** Rule 4: the list and the places once more, when what is known of them is too old. */
@@ -288,6 +355,8 @@ export function createSavedCopies(deps: {
       );
       wines.set(id, { page, ...(insight && { insight }), ...(extras && { extras }) });
     }
+    const { notBefore } = mine;
+    for (const [id, { page }] of wines) if (page.at < (notBefore.get(id) ?? 0)) wines.delete(id);
     return buildCopy({ me, householdId: household, cellar, racks, wines }, now());
   };
 
@@ -295,20 +364,19 @@ export function createSavedCopies(deps: {
     stop("save");
     return inOrder(async () => {
       const { household } = mine;
-      const stillOurs = () => alive(mine) && mine.household === household && household !== null;
-      if (household === null || !stillOurs()) return;
+      if (typeof household !== "string") return;
+      const stillOurs = () => alive(mine) && mine.household === household;
+      if (!stillOurs()) return;
       await load(mine);
+      const list = savedOf<CellarView>(cellarKey(mine.userId, household));
+      if (list) await compare(mine, list);
       if (!stillOurs()) return;
       const next = collect(mine, household);
       if (!next || !saysMore(mine.copy, next)) return;
-      const text = serializeCopy(next);
-      if (text === null) {
-        mine.copy = null;
-        await vault.delete();
-        return;
-      }
-      await vault.write({ userId: mine.userId, householdId: household }, text, stillOurs);
-      if (stillOurs()) mine.copy = next;
+      const bytes = await serializeCopy(next);
+      if (!stillOurs()) return;
+      await vault.write({ userId: mine.userId, householdId: household }, bytes, stillOurs);
+      if (stillOurs()) mine.copy = bytes && next;
     }).catch(() => undefined); // the disk or the Keychain said no: the copy stays as it was, the next answer tries again
   };
   const saveSoon = (mine: Visit) => {
@@ -316,7 +384,7 @@ export function createSavedCopies(deps: {
     timers.save = setTimeout(() => {
       delete timers.save;
       const household = mine.household;
-      if (!alive(mine) || household === null) return;
+      if (!alive(mine) || typeof household !== "string") return;
       void inOrder(() => load(mine))
         .catch(() => null)
         .then(() => topUp(mine, household))
@@ -333,12 +401,14 @@ export function createSavedCopies(deps: {
       const mine: Visit = {
         epoch,
         userId,
-        household: null,
+        household: undefined,
         copy: undefined,
         filled: new Map(),
         opening: false,
         distrusted: false,
         changedAt: 0,
+        list: null,
+        notBefore: new Map(),
       };
       visit = mine;
       if (connection.get().phoneOffline) void open(mine);
@@ -350,6 +420,7 @@ export function createSavedCopies(deps: {
     stop("first");
     stop("save");
     stop("again");
+    stop("settle");
     connection.setCopy("none");
   };
 
@@ -357,7 +428,10 @@ export function createSavedCopies(deps: {
   const KEPT = new Set(["me", "cellar", "racks", "wine"]);
   cache.subscribe((event) => {
     const mine = visit;
-    if (event.type !== "updated" || !mine || !alive(mine)) return;
+    if (!mine || !alive(mine)) return;
+    // a page was closed: perhaps the last one that showed the copy
+    if (event.type === "observerRemoved" && mine.filled.has(event.query.queryHash)) settle(mine);
+    if (event.type !== "updated") return;
     const { queryKey, queryHash, state } = event.query;
     const [kind, userId] = queryKey;
     if (userId !== mine.userId || typeof kind !== "string" || !KEPT.has(kind)) return;
@@ -369,13 +443,25 @@ export function createSavedCopies(deps: {
       // may put in what it expects of the others (a heart): those count when they are fetched.
       if (kind === "me") return confirmed(mine, state.data as Me);
       if (action.manual) return;
-      mine.filled.delete(queryHash);
+      if (mine.filled.delete(queryHash)) settle(mine);
+      if (kind === "cellar") {
+        const list = { at: state.dataUpdatedAt, data: state.data as CellarView };
+        void inOrder(async () => {
+          await load(mine).catch(() => null); // not readable now: then there is only the list of this start
+          if (alive(mine) && queryKey[2] === mine.household) await compare(mine, list);
+        });
+      }
       // the server answers again while the copy is shown (a page pulled down): then it can say who this is, too
-      if (mine.household === null) return void (connection.get().copy === "shown" && ask(mine));
+      if (mine.household === undefined)
+        return void (connection.get().copy === "shown" && ask(mine));
       if (queryKey[2] === mine.household && !timers.save) saveSoon(mine);
+    } else if (action.type === "error" && refused(action.error) && mine.filled.delete(queryHash)) {
+      // gone, or not theirs: then the copy of it is not shown either
+      void client.resetQueries({ queryKey, exact: true }).catch(() => undefined);
+      settle(mine);
     } else if (action.type === "error" && unreachable(action.error)) {
       if (kind === "me") {
-        if (mine.household === null) void open(mine);
+        if (mine.household === undefined) void open(mine);
       } else if (state.data === undefined && event.query.getObserversCount() > 0)
         void fallBack(mine, queryHash);
     }
@@ -385,7 +471,7 @@ export function createSavedCopies(deps: {
     if (mine.distrusted) return;
     const copy = await inOrder(() => load(mine)).catch(() => null);
     if (!copy || !alive(mine) || mine.distrusted) return;
-    if (mine.household !== null && mine.household !== copy.householdId) return;
+    if (mine.household !== undefined && mine.household !== copy.householdId) return;
     if (copyEntries(copy).some(({ key }) => hashKey(key) === hash)) show(mine, copy);
   };
 
@@ -394,9 +480,9 @@ export function createSavedCopies(deps: {
     const { phoneOffline } = connection.get();
     if (phoneOffline === wasOffline) return;
     wasOffline = phoneOffline;
-    if (!visit || visit.household !== null) return;
+    if (!visit) return;
     if (phoneOffline) void open(visit);
-    else ask(visit);
+    else if (visit.household === undefined || connection.get().copy === "shown") ask(visit);
   });
   session.subscribe(begin);
   begin();
@@ -411,7 +497,7 @@ export function createSavedCopies(deps: {
       if (mine && timers.save) await save(mine);
     },
     askAgain() {
-      if (visit && visit.household === null) ask(visit);
+      if (visit && (visit.household === undefined || connection.get().copy === "shown")) ask(visit);
     },
     crashed() {
       const mine = visit;
