@@ -7,7 +7,6 @@
   "lookOnly": "Je kunt nu alleen kijken. Iets wijzigen kan alleen met verbinding.",
   "savedCopy": "Bewaarde kopie van {when}. Iets wijzigen kan alleen met verbinding.",
   "savedPage": "Bewaarde pagina van {when}. Iets wijzigen kan alleen met verbinding.",
-  "savedAhead": "Bewaarde pagina van {when}. Het laatste wordt nog bij CELLR opgevraagd.",
   "savedPartly": "De pagina van deze wijn is nog niet op deze iPhone bewaard. Dit is wat de bewaarde lijst ervan weet; de rest is er weer als er verbinding is.",
   "notSaved": "Deze wijn is nog niet op deze iPhone bewaard. Hij is er weer als er verbinding is.",
   "scanNeedsConnection": "Een etiket lezen kan alleen met verbinding.",

@@ -8,16 +8,6 @@
 /** The stage's height on the page, the web's h-[21rem]. */
 export const STAGE_HEIGHT = 336;
 
-/**
- * Where the page's content starts, from the top of the screen. The stage reaches up under the floating buttons (`bar`);
- * with an offline line under those (`line`: how far below them it reaches) it starts below that, `lift` being how far the
- * stage is pulled up over its start.
- */
-export const pageTop = (
-  { inset, gutter, bar, lift }: { inset: number; gutter: number; bar: number; lift: number },
-  line: number,
-): number => inset + (line > 0 ? bar + line + lift : gutter);
-
 /** How small the bottle gets by the time its stage has gone under the top. */
 export const STAGE_SHRUNK = 0.72;
 

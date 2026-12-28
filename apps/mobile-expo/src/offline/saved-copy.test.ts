@@ -40,6 +40,7 @@ import { INDEX, parseShelf, readWine } from "./pages";
 import { createProgress } from "./progress";
 import {
   AHEAD_AFTER_MS,
+  AHEAD_SAID_MS,
   ASK_AGAIN_MS,
   ASK_FIRST_MS,
   FIRST_SAVE_AFTER_MS,
@@ -54,6 +55,8 @@ import { createCopyVault, savedCopyKey } from "./vault";
 /** What happens between two lists having been compared and the save going on: a real phone pauses there. */
 const during = vi.hoisted(() => ({
   compare: undefined as (() => Promise<void>) | undefined,
+  /** While a save goes on, after the lists were compared. */
+  serialize: undefined as (() => Promise<void>) | undefined,
   serialized: 0,
 }));
 vi.mock("./copy-format", async (original) => {
@@ -65,9 +68,10 @@ vi.mock("./copy-format", async (original) => {
       await during.compare?.();
       return changed;
     },
-    serializeList: (...of: Parameters<typeof real.serializeList>) => {
+    serializeList: async (...of: Parameters<typeof real.serializeList>) => {
       during.serialized += 1;
-      return tooLarge.now ? Promise.resolve(null) : real.serializeList(...of);
+      await during.serialize?.();
+      return tooLarge.now ? null : real.serializeList(...of);
     },
   };
 });
@@ -236,6 +240,7 @@ beforeEach(() => void vi.useFakeTimers({ now: 1_800_000_000_000 }));
 afterEach(() => {
   vi.useRealTimers();
   during.compare = undefined;
+  during.serialize = undefined;
   tooLarge.now = false;
 });
 
@@ -555,7 +560,7 @@ describe("the app is open and the connection goes", () => {
     await pass();
     on.server.answers["/cellar/v1"] = new Promise(() => undefined);
     app.openWine("v1");
-    await pass(1000);
+    await pass(AHEAD_AFTER_MS - 50);
     expect(app.client.getQueryData(wineKey(A, H, "v1"))).toBeUndefined();
     app.connection.setPhoneOffline(true);
     await pass();
@@ -640,7 +645,40 @@ describe("the seconds before the iPhone says that the connection went", () => {
     expect(app.connection.readOnly()).toBe(false);
   });
 
-  it("the server's answer takes its place, and it stays marked until its profile was fetched again too", async () => {
+  it("says nothing of it for two seconds, and then that it is a saved one", async () => {
+    const { on, app } = await open();
+    on.server.answers["/cellar/v1"] = hangs();
+    app.openWine("v1");
+    await pass(AHEAD_AFTER_MS);
+    expect(app.connection.get()).toMatchObject({ ahead: ["v1"], said: [] });
+    await pass(AHEAD_SAID_MS - 1);
+    expect(app.connection.get().said).toEqual([]);
+    await pass(1);
+    expect(app.connection.get()).toMatchObject({ ahead: ["v1"], said: ["v1"], copy: "none" });
+    expect(app.connection.readOnly()).toBe(false);
+  });
+
+  it("an answer within that time is never announced, and a page opened again starts anew", async () => {
+    const { on, app } = await open();
+    const said: string[] = [];
+    app.connection.subscribe(() => said.push(...app.connection.get().said));
+    on.server.answers["/cellar/v1"] = hangs();
+    const close = app.openWine("v1");
+    await pass(AHEAD_AFTER_MS + AHEAD_SAID_MS - 100);
+    close();
+    await settled();
+    let answer: (value: unknown) => void = () => undefined;
+    on.server.answers["/cellar/v1"] = new Promise((resolve) => (answer = resolve));
+    app.openWine("v1");
+    await pass(AHEAD_AFTER_MS + AHEAD_SAID_MS - 100); // the first one's time is over by now
+    expect(app.connection.get().ahead).toEqual(["v1"]);
+    answer(pageOf("v1"));
+    await pass(AHEAD_SAID_MS * 2);
+    expect(app.connection.get().ahead).toEqual([]);
+    expect(said).toEqual([]);
+  });
+
+  it("the page's own answer ends it at once; its profile is asked for again and does not hold it up", async () => {
     const on = phone();
     await filled(on, ["v1"]);
     const app = launch(on);
@@ -652,7 +690,8 @@ describe("the seconds before the iPhone says that the connection went", () => {
     app.openWine("v1");
     await pass(AHEAD_AFTER_MS);
     const profile = [...wineKey(A, H, "v1"), "insight"];
-    expect(app.client.getQueryData(profile)).toBeDefined(); // from the copy as well
+    const saved = app.client.getQueryData(profile);
+    expect(saved).toBeDefined(); // from the copy as well
     let profiled: (value: unknown) => void = () => undefined;
     let asked = 0;
     new QueryObserver(app.client, {
@@ -663,17 +702,25 @@ describe("the seconds before the iPhone says that the connection went", () => {
       },
       staleTime: Infinity, // as when it was saved a moment ago
     }).subscribe(() => undefined);
-    answer(pageOf("v1", ["v1-1", "v1-2"]));
-    await settled();
-    expect(page(app)).toEqual(pageOf("v1", ["v1-1", "v1-2"]));
-    expect(app.connection.get().ahead).toEqual(["v1"]);
-    expect(asked).toBe(1);
-    profiled("fetched");
-    await settled();
+    const fresh = pageOf("v1", ["v1-1", "v1-2"]);
+    // a press that waited goes on when it ends: by then the page says what the server said (ui/held-press.ts)
+    const ended: unknown[] = [];
+    app.connection.subscribe(() => {
+      if (app.connection.get().ahead.length === 0) ended.push(page(app));
+    });
+    answer(fresh);
+    await pass();
     expect(app.connection.get()).toMatchObject({ ahead: [], copy: "none" });
-    expect(app.client.getQueryData(profile)).toBe("fetched");
+    expect(ended[0]).toEqual(fresh);
+    expect(asked).toBe(1);
+    expect(app.client.getQueryData(profile)).toEqual(saved); // an older answer, as any refresh leaves it
+    await settled();
     // the part no page shows is not left behind as if it was fetched
     expect(app.client.getQueryData([...wineKey(A, H, "v1"), "extras"])).toBeUndefined();
+    profiled("fetched");
+    await settled();
+    expect(app.client.getQueryData(profile)).toBe("fetched");
+    expect(app.connection.get()).toMatchObject({ ahead: [], copy: "none" });
   });
 
   it("nothing of it is seen when the server answers in time", async () => {
@@ -686,8 +733,8 @@ describe("the seconds before the iPhone says that the connection went", () => {
     expect(seen).toEqual([]);
   });
 
-  it("becomes the saved copy when the iPhone says so after all, or the request fails", async () => {
-    for (const how of ["iphone", "request", "refused for now"]) {
+  it("becomes the saved copy when the iPhone says so after all, or the server is not reached", async () => {
+    for (const how of ["iphone", "request"]) {
       const { on, app } = await open();
       let fail: (error: unknown) => void = () => undefined;
       on.server.answers["/cellar/v1"] = new Promise((_, reject) => (fail = reject));
@@ -696,13 +743,85 @@ describe("the seconds before the iPhone says that the connection went", () => {
       expect(app.connection.get().ahead, how).toEqual(["v1"]);
       noServer(on);
       if (how === "iphone") app.connection.setPhoneOffline(true);
-      else fail(how === "request" ? NOT_REACHED : new ApiError("RATE_LIMITED", "", true));
+      else fail(NOT_REACHED);
       await pass();
-      expect(app.connection.get(), how).toMatchObject({ copy: "shown", ahead: [] });
+      expect(app.connection.get(), how).toMatchObject({ copy: "shown", ahead: [], said: [] });
       expect(page(app), how).toEqual(pageOf("v1"));
       expect(app.connection.readOnly()).toBe(true);
     }
   });
+
+  it("a page the server refuses for now says so alone, and is asked for again; the app is not read only", async () => {
+    const { on, app } = await open();
+    let fail: (error: unknown) => void = () => undefined;
+    on.server.answers["/cellar/v1"] = new Promise((_, reject) => (fail = reject));
+    app.openWine("v1");
+    await pass(AHEAD_AFTER_MS);
+    // the server is there, and answers everything else
+    fail(new ApiError("RATE_LIMITED", "", true, 45));
+    await pass();
+    const alone = { copy: "none", ahead: ["v1"], said: ["v1"] };
+    expect(app.connection.get()).toMatchObject(alone);
+    expect(app.connection.readOnly()).toBe(false);
+    expect(page(app)).toEqual(pageOf("v1"));
+    const asked = () => on.server.asked.filter((path) => path === "/cellar/v1").length;
+    const before = asked();
+    on.server.answers["/cellar/v1"] = new ApiError("RATE_LIMITED", "", true);
+    await pass(44_000);
+    expect(asked()).toBe(before); // not sooner than the server said
+    await pass(1_100);
+    expect(asked()).toBe(before + 1);
+    expect(app.connection.get()).toMatchObject(alone);
+    on.server.answers["/cellar/v1"] = pageOf("v1", ["v1-1", "v1-2"]);
+    await pass(ASK_AGAIN_MS + 10);
+    expect(page(app)).toEqual(pageOf("v1", ["v1-1", "v1-2"]));
+    expect(app.connection.get()).toMatchObject({ copy: "none", ahead: [], said: [] });
+  });
+
+  it.each(["RATE_LIMITED", "INTERNAL", "NETWORK"] as const)(
+    "a profile alone that fails with %s changes nothing for the page or the app",
+    async (code) => {
+      const on = phone();
+      await filled(on, ["v1"]);
+      const app = launch(on);
+      app.signIn();
+      app.openCellar();
+      await pass(FIRST_SAVE_AFTER_MS + 10);
+      const profile = [...wineKey(A, H, "v1"), "insight"];
+      const failing = () =>
+        new QueryObserver(app.client, {
+          queryKey: profile,
+          queryFn: () => Promise.reject(new ApiError(code, "", true)),
+        }).subscribe(() => undefined);
+      let answer: (value: unknown) => void = () => undefined;
+      on.server.answers["/cellar/v1"] = new Promise((resolve) => (answer = resolve));
+      const close = app.openWine("v1");
+      await pass(AHEAD_AFTER_MS);
+      const closeProfile = failing();
+      await pass(10);
+      expect(app.connection.get()).toMatchObject({ copy: "none", ahead: ["v1"], said: [] });
+      answer(pageOf("v1"));
+      await settled();
+      expect(app.connection.get()).toMatchObject({ copy: "none", ahead: [] });
+      // nor for a page that came from the server at once
+      close();
+      closeProfile();
+      app.client.removeQueries({ queryKey: wineKey(A, H, "v1") });
+      on.server.answers["/cellar/v1"] = pageOf("v1");
+      app.openWine("v1");
+      await pass();
+      failing();
+      await settled();
+      expect(app.connection.get()).toMatchObject({ copy: "none", ahead: [] });
+      // until the iPhone says that there is no connection: then the saved profile is there
+      expect(app.client.getQueryData(profile)).toBeUndefined();
+      noServer(on);
+      app.connection.setPhoneOffline(true);
+      await pass();
+      expect(app.connection.get().copy).toBe("shown");
+      expect(app.client.getQueryData(profile)).toBeDefined();
+    },
+  );
 
   it("goes with the page: one that is closed leaves nothing that looks fetched", async () => {
     const { on, app } = await open();
@@ -763,43 +882,127 @@ describe("the seconds before the iPhone says that the connection went", () => {
     const list = cellarOf("v1", "v2");
     list.items[1]!.count = 4;
     let go: () => void = () => undefined;
-    during.compare = () => new Promise((resolve) => (go = resolve));
-    try {
-      on.server.answers["/cellar"] = list;
-      await app.client.refetchQueries({ queryKey: cellarKey(A, H) });
-      await pass(10); // the queue is busy now, and stays so
-      on.server.answers = { "/cellar/v1": hangs(), "/me": hangs() };
-      app.openWine("v1");
-      await pass(AHEAD_AFTER_MS);
-      expect(page(app)).toEqual(pageOf("v1"));
-      app.connection.setPhoneOffline(true);
-      await pass();
-      expect(app.connection.get().copy).toBe("shown");
-    } finally {
-      during.compare = undefined;
-      go();
-    }
+    during.serialize = () => new Promise((resolve) => (go = resolve));
+    on.server.answers["/cellar"] = list;
+    await app.client.refetchQueries({ queryKey: cellarKey(A, H) });
+    const before = during.serialized;
+    await pass(SAVE_AFTER_MS + 10); // the queue is busy now, and stays so
+    expect(during.serialized).toBe(before + 1);
+    on.server.answers = { "/cellar/v1": hangs(), "/me": hangs() };
+    app.openWine("v1");
+    await pass(AHEAD_AFTER_MS);
+    expect(page(app)).toEqual(pageOf("v1"));
+    app.connection.setPhoneOffline(true);
+    await pass();
+    expect(app.connection.get().copy).toBe("shown");
+    go();
   });
 
-  it("150 wines with full pages: on screen well within a second, measured, while nothing answers", async () => {
+  /** A newer list came in, and is being held against the one before until `go`. */
+  async function comparing(change: (list: ReturnType<typeof cellarOf>) => void) {
+    const { on, app } = await open();
+    const list = cellarOf("v1", "v2");
+    change(list);
+    let go: () => void = () => undefined;
+    during.compare = () => new Promise((resolve) => (go = resolve));
+    on.server.answers["/cellar"] = list;
+    await app.client.refetchQueries({ queryKey: cellarKey(A, H) });
+    await pass(10);
+    during.compare = undefined;
+    on.server.answers["/cellar/v1"] = hangs();
+    return { on, app, go: () => go() };
+  }
+
+  it("shows nothing while a newer list waits to be compared: words may have been taken back", async () => {
+    const { app, go } = await comparing((list) => (list.items[0]!.notes = ["taken back"]));
+    app.openWine("v1");
+    await pass(AHEAD_AFTER_MS + AHEAD_SAID_MS);
+    expect(page(app)).toBeUndefined();
+    expect(app.connection.get().ahead).toEqual([]);
+    go();
+    await pass(10);
+    expect(page(app)).toBeUndefined(); // they were
+  });
+
+  it("nor when the iPhone says in that time that there is no connection", async () => {
+    const { app, go } = await comparing((list) => (list.items[0]!.notes = ["taken back"]));
+    app.openWine("v1");
+    await pass(AHEAD_AFTER_MS);
+    app.connection.setPhoneOffline(true);
+    await pass(10);
+    expect(page(app)).toBeUndefined();
+    go();
+    await pass(10);
+    expect(page(app)).toBeUndefined();
+  });
+
+  it("shows a page the newer list says nothing new about as soon as that is known", async () => {
+    const { app, go } = await comparing((list) => (list.items[1]!.count = 4));
+    app.openWine("v1");
+    await pass(AHEAD_AFTER_MS + 200);
+    expect(page(app)).toBeUndefined();
+    go();
+    await pass();
+    expect(page(app)).toEqual(pageOf("v1"));
+    expect(app.connection.get()).toMatchObject({ ahead: ["v1"], said: [] });
+  });
+
+  it("a list that comes in while the page is read from the phone counts too", async () => {
+    const { on, app } = await open();
+    const list = cellarOf("v1", "v2");
+    list.items[0]!.notes = ["taken back"];
+    on.server.answers["/cellar"] = list;
+    on.server.answers["/cellar/v1"] = hangs();
+    const read = on.files.read;
+    let go: () => void = () => undefined;
+    on.files.read = async (name) => {
+      await new Promise<void>((resolve) => (go = resolve));
+      return read(name);
+    };
+    app.openWine("v1");
+    await pass(AHEAD_AFTER_MS + 10); // the file is being read
+    await app.client.refetchQueries({ queryKey: cellarKey(A, H) });
+    on.files.read = read;
+    go();
+    await pass(10);
+    expect(page(app)).toBeUndefined();
+  });
+
+  it("does not go ahead after a change made on this phone, until a newer list was compared", async () => {
+    const { on, app } = await open();
+    let listed: (value: unknown) => void = () => undefined;
+    on.server.answers["/cellar"] = new Promise((resolve) => (listed = resolve));
+    on.server.answers["/cellar/v1"] = hangs();
+    await pass(10);
+    // a bottle was opened: what was fetched is out of date (api/keys.ts)
+    void app.client.invalidateQueries({ queryKey: cellarKey(A, H) });
+    app.openWine("v1");
+    await pass(AHEAD_AFTER_MS + AHEAD_SAID_MS);
+    expect(page(app)).toBeUndefined();
+    const list = cellarOf("v1", "v2");
+    list.items[1]!.count = 4; // it was the other wine
+    listed(list);
+    await pass(10);
+    expect(page(app)).toEqual(pageOf("v1"));
+    expect(app.connection.get().ahead).toEqual(["v1"]);
+  });
+
+  it("150 wines with full pages: one file is read, on screen after 0.3 seconds, and at once when offline", async () => {
     const on = phone();
     const ids = Array.from({ length: 150 }, (_, i) => `w${i}`);
     const app = await filled(on, ids);
-    vi.useRealTimers();
-    const took = async (id: string) => {
-      const from = performance.now();
-      app.openWine(id);
-      while (!page(app, id)) await new Promise((resolve) => setTimeout(resolve, 1));
-      return performance.now() - from;
-    };
     on.server.answers = Object.fromEntries(ids.map((id) => [`/cellar/${id}`, hangs()]));
-    const before = await took("w77"); // the iPhone has not noticed yet
+    const read = vi.spyOn(on.files, "read");
+    app.openWine("w77"); // the iPhone has not noticed yet
+    await pass(AHEAD_AFTER_MS);
+    expect(page(app, "w77")).toBeDefined();
+    expect(read).toHaveBeenCalledTimes(1);
     expect(app.connection.get()).toMatchObject({ ahead: ["w77"], phoneOffline: false });
     app.connection.setPhoneOffline(true);
-    const after = await took("w149");
+    app.openWine("w149");
+    await pass();
+    expect(page(app, "w149")).toBeDefined();
     expect(app.connection.get().copy).toBe("shown");
-    expect(before).toBeLessThan(900);
-    expect(after).toBeLessThan(500);
   });
 });
 

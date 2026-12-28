@@ -1,12 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  pageTop,
-  STAGE_SHRUNK,
-  stageScroll,
-  TITLE_RISE,
-  titleRise,
-  type Range,
-} from "./wine-scroll";
+import { STAGE_SHRUNK, stageScroll, TITLE_RISE, titleRise, type Range } from "./wine-scroll";
 
 /** What an Animated interpolation gives for `y`, clamped, as React Native computes it. */
 function at(range: Range, y: number): number {
@@ -20,15 +13,6 @@ function at(range: Range, y: number): number {
     }
   return o[o.length - 1]!;
 }
-
-describe("where the page starts", () => {
-  const sizes = { inset: 59, gutter: 20, bar: 52, lift: 16 };
-  it("is under the buttons, or with an offline line right below that line", () => {
-    expect(pageTop(sizes, 0)).toBe(79);
-    // the stage is pulled up by `lift`: its top is where the line ends, however many lines of words it has
-    for (const line of [40, 78]) expect(pageTop(sizes, line) - sizes.lift).toBe(59 + 52 + line);
-  });
-});
 
 describe("the stage as the page scrolls", () => {
   const stage = stageScroll(336);

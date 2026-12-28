@@ -12,9 +12,9 @@ const NOT_YET = 1_000_000;
 /**
  * A wine page's scroll, on the native driver (wine-scroll.ts): `onScroll` for its scroll view, the stage's style (it
  * shrinks and slips under the top; under Reduce Motion it stays as it is and simply scrolls away), and how far the
- * name in the bar stands below its place. `line`: how far an offline line reaches below the bar. `hero` and `name` are the layouts that say where the name's line ends.
+ * name in the bar stands below its place. `hero` and `name` are the layouts that say where the name's line ends.
  */
-export function useWineScroll(line: number) {
+export function useWineScroll() {
   const reduced = useReducedMotion();
   const top = useSafeAreaInsets().top;
   const [y] = useState(() => new Animated.Value(0));
@@ -43,8 +43,8 @@ export function useWineScroll(line: number) {
   }, [reduced, y]);
   const nameBottom = name === null ? NOT_YET : hero + name;
   const rise = useMemo(
-    () => y.interpolate(titleRise(nameBottom, top + FLOATING_BAR + line, TITLE_SLOT, reduced)),
-    [y, nameBottom, top, line, reduced],
+    () => y.interpolate(titleRise(nameBottom, top + FLOATING_BAR, TITLE_SLOT, reduced)),
+    [y, nameBottom, top, reduced],
   );
   return {
     onScroll,

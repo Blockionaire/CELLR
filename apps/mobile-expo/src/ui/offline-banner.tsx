@@ -1,25 +1,27 @@
-import { useContext, useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { AccessibilityInfo, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLocale, useTranslations } from "use-intl";
 import { savedWhen } from "../offline/when";
 import { Icon } from "./icon";
+import { createLineVoice } from "./line-voice";
 import { over } from "./page-light-model";
 import { Text } from "./text";
 import { makeStyles } from "./theme";
 import { space, spacing } from "./tokens";
-import { PageAhead, useCopyFrom, usePhoneOffline, useReadOnly } from "./use-connection";
+import { useCopyFrom, useReadOnly } from "./use-connection";
 
-/** A saved page that waits for the server is mostly gone within this time: VoiceOver is told only when it is not. */
-const HEARD_AFTER_MS = 1_500;
+/** One voice for every line that is on screen (ui/line-voice.ts). */
+const voice = createLineVoice((words) => AccessibilityInfo.announceForAccessibility(words));
 
 /**
  * "You're offline": a line above the tab bar while nothing can be changed (offline/connection.ts). While the saved copy
  * of the cellar is on screen it says that it is one and from when, and that changing something needs a connection
  * (docs/mobile/SAVED-CELLAR.md); while the iPhone only lost its connection, the web's words (`offline`): what is on
- * screen stays. VoiceOver hears it once, when it comes, and again when it becomes the other.
+ * screen stays. VoiceOver hears it once, when it comes.
  *
  * `page`: on a wine's page, when that page was fetched. That can be another moment than the list's, and one view says
- * one time: this one. It lies over what scrolls under it, so its colour is solid.
+ * one time: this one. Its colour is solid, whatever is under it.
  */
 export function OfflineBanner({ page }: { page?: number | undefined }) {
   const styles = useStyles();
@@ -28,28 +30,16 @@ export function OfflineBanner({ page }: { page?: number | undefined }) {
   const locale = useLocale();
   const readOnly = useReadOnly();
   const from = useCopyFrom();
-  const offline = usePhoneOffline();
-  // shown while the server is still being asked for it
-  const ahead = useContext(PageAhead) && from === null && !offline;
   const words = !readOnly
     ? null
     : page !== undefined
-      ? tShell(ahead ? "savedAhead" : "savedPage", { when: savedWhen(page, locale) })
+      ? tShell("savedPage", { when: savedWhen(page, locale) })
       : from === null
         ? t("notice")
         : tShell("savedCopy", { when: savedWhen(from, locale) });
-  const said = useRef<string | null>(null);
-  useEffect(() => {
-    if (words === null) said.current = null;
-    if (words === null || said.current === words) return;
-    const say = () => {
-      said.current = words;
-      AccessibilityInfo.announceForAccessibility(words);
-    };
-    if (!ahead) return say();
-    const timer = setTimeout(say, HEARD_AFTER_MS);
-    return () => clearTimeout(timer);
-  }, [words, ahead]);
+  const [line] = useState(voice.join);
+  useEffect(() => voice.words(line, words), [line, words]);
+  useEffect(() => () => voice.words(line, null), [line]);
   if (!words) return null;
   return (
     <View accessibilityRole="summary" accessible style={styles.banner}>
@@ -59,6 +49,16 @@ export function OfflineBanner({ page }: { page?: number | undefined }) {
       </Text>
     </View>
   );
+}
+
+/** The line at the foot of a page over the tabs without a navigation bar, above the home indicator. */
+export function OfflineFoot() {
+  const insets = useSafeAreaInsets();
+  return useReadOnly() ? (
+    <View style={{ paddingBottom: insets.bottom }}>
+      <OfflineBanner />
+    </View>
+  ) : null;
 }
 
 /** A page over the tabs with a navigation bar of its own: the line stands right below that, and the page under it. */
