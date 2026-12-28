@@ -39,7 +39,7 @@ const PLACES: Record<string, Record<string, string>> = {
     Provence:
       "provence,cotes de provence,cotes de provence sainte victoire,coteaux d aix en provence,coteaux varois,coteaux varois en provence,bandol,cassis,bellet,palette,les baux de provence",
     Languedoc:
-      "languedoc,coteaux du languedoc,pays d oc,la clape,corbieres,corbieres boutenac,fitou,minervois,minervois la liviniere,faugeres,saint chinian,st chinian,pic saint loup,pic st loup,picpoul de pinet,terrasses du larzac,limoux,cremant de limoux,blanquette de limoux,cabardes,malepere,muscat de frontignan,muscat de mireval,muscat de lunel,muscat de saint jean de minervois,vin de pays d oc,d oc,oc",
+      "languedoc,coteaux du languedoc,pays d oc,la clape,corbieres,corbieres boutenac,fitou,minervois,minervois la liviniere,faugeres,saint chinian,st chinian,pic saint loup,pic st loup,picpoul de pinet,terrasses du larzac,limoux,cremant de limoux,blanquette de limoux,cabardes,malepere,muscat de frontignan,muscat de mireval,muscat de lunel,muscat de saint jean de minervois,vin de pays d oc,d oc",
     Roussillon:
       "roussillon,cotes du roussillon,cotes du roussillon villages,collioure,banyuls,banyuls grand cru,maury,rivesaltes,rivesaltes ambre,rivesaltes tuile,rivesaltes grenat,muscat de rivesaltes,cotes catalanes",
     "Sud-Ouest":
@@ -52,7 +52,7 @@ const PLACES: Record<string, Record<string, string>> = {
   },
   IT: {
     Piemonte:
-      "piemonte,piedmont,langhe,langhe nebbiolo,nebbiolo langhe,langhe arneis,barolo,barbaresco,nebbiolo d alba,barbera d alba,barbera d alba superiore,dolcetto d alba,dolcetto di dogliani,dogliani,dolcetto d ovada,dolcetto di diano d alba,diano d alba,roero,roero rosso,roero arneis,barbera d asti,barbera d asti superiore,nizza,monferrato,barbera del monferrato,asti,asti spumante,moscato d asti,brachetto d acqui,gavi,gavi di gavi,cortese di gavi,gattinara,ghemme,lessona,bramaterra,carema,boca,alta langa,erbaluce di caluso,colli tortonesi,piemont",
+      "piemonte,langhe,langhe nebbiolo,nebbiolo langhe,langhe arneis,barolo,barbaresco,nebbiolo d alba,barbera d alba,barbera d alba superiore,dolcetto d alba,dolcetto di dogliani,dogliani,dolcetto d ovada,dolcetto di diano d alba,diano d alba,roero,roero rosso,roero arneis,barbera d asti,barbera d asti superiore,nizza,monferrato,barbera del monferrato,asti,asti spumante,moscato d asti,brachetto d acqui,gavi,gavi di gavi,cortese di gavi,gattinara,ghemme,lessona,bramaterra,carema,boca,alta langa,erbaluce di caluso,colli tortonesi,piemont",
     Toscana:
       "toscana,tuscany,maremma,maremma toscana,chianti,chianti classico,chianti classico riserva,chianti classico gran selezione,chianti superiore,chianti rufina,chianti colli senesi,chianti colli fiorentini,brunello di montalcino,rosso di montalcino,montalcino,sant antimo,vino nobile di montepulciano,nobile di montepulciano,rosso di montepulciano,bolgheri,bolgheri rosso,bolgheri superiore,bolgheri sassicaia,morellino di scansano,montecucco,vernaccia di san gimignano,carmignano,cortona,suvereto,val di cornia,elba,vin santo del chianti,vin santo del chianti classico,toscane,toskana",
     Veneto:
@@ -170,7 +170,6 @@ const PLACES: Record<string, Record<string, string>> = {
 export const CROSS_BORDER: Readonly<Record<string, readonly string[]>> = {
   mosel: ["DE", "LU", "FR"],
   moezel: ["DE", "LU", "FR"],
-  moselle: ["LU", "FR", "DE"],
   tokaj: ["HU", "SK"],
   istria: ["HR", "SI"],
   istra: ["HR", "SI"],
@@ -203,6 +202,8 @@ export const CROSS_BORDER: Readonly<Record<string, readonly string[]>> = {
   "lake constance": ["DE", "CH", "AT"],
   geneva: ["CH", "US"],
   neuenburg: ["CH", "DE"],
+  // the English name: also the foothills of Virginia and North Carolina ("Piemonte" is Italy)
+  piedmont: ["IT", "US"],
   "la rioja": ["ES", "AR"],
   patagonia: ["AR", "CL"],
   patagonie: ["AR", "CL"],
@@ -237,6 +238,8 @@ export const ALSO_WORDS: Readonly<Record<string, readonly string[]>> = {
   graves: ["FR"],
   // Shiraz in Australia ("Grange Hermitage"), Cinsault in South Africa
   hermitage: ["FR"],
+  // also a sweet or simple white of Australia and the United States
+  moselle: ["LU", "FR", "DE"],
   // also made in Germany, Austria and Belgium
   cremant: ["FR", "LU"],
   port: ["PT"],
@@ -279,7 +282,6 @@ export const ALSO_IN: Readonly<Record<string, readonly string[]>> = {
   sauternes: ["AU", "US", "ZA"],
   chianti: ["US"],
   cava: ["GR", "AU"],
-  piedmont: ["US"],
   asti: ["US"],
   quincy: ["US"],
   lodi: ["IT"],
@@ -288,6 +290,10 @@ export const ALSO_IN: Readonly<Record<string, readonly string[]>> = {
   haspengouw: ["NL"],
   "san juan": ["US"],
   "valle central": ["AR"],
+  jerez: ["MX"],
+  faro: ["PT"],
+  nizza: ["FR"],
+  wellington: ["AU"],
 };
 
 /** Country names in a text beside the place ("Rioja, Argentina"): then the text itself says the country. */
@@ -378,7 +384,7 @@ function places(): Map<string, KnownPlace> {
           word: false,
         });
   for (const [name, countries] of Object.entries(CROSS_BORDER))
-    map.set(name, { countries, also: [], region: null, word: false });
+    map.set(name, { countries, also: ALSO_IN[name] ?? [], region: null, word: false });
   for (const [name, countries] of Object.entries(ALSO_WORDS))
     map.set(name, { countries, also: [], region: WORD_REGIONS[name] ?? null, word: true });
   return (index = map);
@@ -425,8 +431,10 @@ const squeeze = (text: string) => text.replace(/\s+/g, " ").trim();
 function lookUp(piece: string): { key: string; known: KnownPlace | null } {
   const said = normalizeText(piece);
   const table = places();
-  const plain = squeeze(said.replace(LEGAL, " "));
-  const legal = plain !== said && plain !== "";
+  const bare = squeeze(said.replace(LEGAL, " "));
+  const legal = bare !== said && bare !== "";
+  // "Vin de Pays d'Oc", "IGP Oc": only the legal words make this one a place
+  const plain = legal && bare === "oc" ? "pays d oc" : bare;
   const asPlace = (known: KnownPlace): KnownPlace =>
     known.word && legal && known.countries.length === 1 ? { ...known, word: false } : known;
   const direct = table.get(said);
@@ -521,6 +529,18 @@ export interface PlaceIssue {
   options: readonly string[];
   /** The name is also a style or a word: it may well not be the place at all. */
   word: boolean;
+}
+
+/**
+ * Which sentence says it (`addBottle.placeCheck` in the messages): the same choice on the website and in the app.
+ * `itself`: the name is the region's own ("Beaujolais"), so "it is in Beaujolais" would say nothing.
+ */
+export function placeSentence(
+  issue: PlaceIssue,
+): "region" | "itself" | "word" | "differs" | "open" {
+  if (issue.field === "region")
+    return lookUp(issue.because).key === normalizeText(issue.options[0]!) ? "itself" : "region";
+  return issue.word ? "word" : issue.kind;
 }
 
 const said = (text: string | null | undefined): string | null => {

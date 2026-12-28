@@ -49,6 +49,7 @@
       "open": "{count, plural, one {{name} is in {place}. Fill in the country?} other {{name} can be in {place}. Which country is it?}}",
       "word": "{name} is usually from {place}, but it can also be a style. Is this one from there?",
       "region": "{name} is in {place}. Please check the region.",
+      "itself": "{name} is a wine region of its own. Please check the region.",
       "use": "Choose {value}"
     },
     "continue": "Continue",

@@ -2,6 +2,7 @@ import {
   countryName,
   namesToChoose,
   placeIssue,
+  placeSentence,
   WINE_COUNTRIES,
   WINE_TYPES,
   type DraftFields,
@@ -218,10 +219,11 @@ export function YearField({
 /** What does not fit in a wine's country, region and appellation, in words (the web's sentences). */
 export function placeIssueText(issue: PlaceIssue, locale: string, t: Translate): string {
   const names = placeNames(issue, locale);
-  return t(
-    `addBottle.placeCheck.${issue.field === "region" ? "region" : issue.word ? "word" : issue.kind}`,
-    { name: issue.because, place: namesToChoose(names, locale), count: names.length },
-  );
+  return t(`addBottle.placeCheck.${placeSentence(issue)}`, {
+    name: issue.because,
+    place: namesToChoose(names, locale),
+    count: names.length,
+  });
 }
 
 const placeNames = (issue: PlaceIssue, locale: string) =>

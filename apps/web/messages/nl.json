@@ -1172,6 +1172,7 @@
       "open": "{count, plural, one {{name} ligt in {place}. Land invullen?} other {{name} kan in {place} liggen. Welk land is het?}}",
       "word": "{name} komt meestal uit {place}, maar het kan ook een stijl zijn. Komt deze daarvandaan?",
       "region": "{name} ligt in {place}. Controleer de regio.",
+      "itself": "{name} is zelf een wijnstreek. Controleer de regio.",
       "use": "Kies {value}"
     },
     "continue": "Verder",
