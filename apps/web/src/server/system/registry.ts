@@ -3566,7 +3566,7 @@ const edges: SystemEdge[] = [
     "pg-cron",
     "data-identity",
     "ops",
-    "deletes PIN budget counts a day old, the salts of past days and expired proofs (hourly); deletes accounts whose sign-in code was sent and never entered (address never confirmed, never signed in, an untouched profile, nothing of theirs anywhere; in doubt kept) 7 days after the last code, at most 50 a run and 500 looked at, carrying on where the last run stopped (hourly), and fails a check job when a run had a failure or the backlog does not shrink (hourly)",
+    "deletes PIN budget counts a day old, the salts of past days and expired proofs (hourly); deletes accounts whose sign-in code was sent and never entered (marked as our own sign-up by a trigger on auth.users when Auth made them with their code, no administrative state, address never confirmed, never signed in, an untouched profile, nothing of theirs anywhere; in doubt kept) 7 days after the last code, at most 50 a run and 500 looked at, carrying on where the last run stopped (hourly), and fails a check job when a run had a failure, no run was recorded, or accounts that may go wait more than a day behind runs that all stop at a limit (hourly)",
     ev(M + "20270102000083_pin_attempts.sql", "cron.schedule('pin-attempts-purge', '7 * * * *'"),
     ev(M + "20270102000083_pin_attempts.sql", "create or replace function public.pin_purge()"),
     ev(
@@ -3580,6 +3580,10 @@ const edges: SystemEdge[] = [
     ev(
       M + "20270112000093_unfinished_accounts_purge.sql",
       "delete from auth.users a where a.id = cand.id;",
+    ),
+    ev(
+      M + "20270112000093_unfinished_accounts_purge.sql",
+      "create trigger unfinished_accounts_mark after insert or update of confirmation_sent_at on auth.users",
     ),
   ),
   edge(
@@ -4242,7 +4246,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.73.1",
+  version: "1.73.2",
   reviewedOn: "2026-12-28",
   repository: "Blockionaire/CELLR",
   components,

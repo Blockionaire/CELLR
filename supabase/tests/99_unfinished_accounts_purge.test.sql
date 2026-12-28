@@ -6,14 +6,17 @@ begin;
 -- scripts/db-unfinished-accounts-concurrency.sh.
 
 -- An account as Supabase Auth makes it when someone asks for a sign-in code and never enters it: the auth.users row,
--- with the code's send recorded and 'email' as how it was made (our trigger adds its empty profile), and its 'email'
--- identity. p_age: how long ago it was made and the code sent; p_meta: what the sign-up brought (a display name).
-create function test.uf_user(n int, p_age interval, p_meta jsonb default '{}') returns uuid language plpgsql as $$
+-- with the code's send recorded at once, the ordinary role and audience, and 'email' as how it was made (our trigger
+-- adds its empty profile, and 0093's its mark of a sign-up), and its 'email' identity. p_age: how long ago it was made
+-- and the code sent; p_meta: user metadata; p_code false: made without a code (as an administrator can).
+create function test.uf_user(n int, p_age interval, p_meta jsonb default '{}', p_code boolean default true)
+  returns uuid language plpgsql as $$
 begin
   insert into auth.users (id, email, created_at, updated_at, confirmation_sent_at, raw_app_meta_data,
-                          raw_user_meta_data)
-  values (test.uid(n), 'uf' || n || '@unfinished.test', now() - p_age, now() - p_age, now() - p_age,
-          '{"provider": "email", "providers": ["email"]}', p_meta);
+                          raw_user_meta_data, role, aud)
+  values (test.uid(n), 'uf' || n || '@unfinished.test', now() - p_age, now() - p_age,
+          case when p_code then now() - p_age end, '{"provider": "email", "providers": ["email"]}', p_meta,
+          'authenticated', 'authenticated');
   insert into auth.identities (provider_id, user_id, identity_data, provider)
   values (test.uid(n)::text, test.uid(n), jsonb_build_object('sub', test.uid(n)::text), 'email');
   return test.uid(n);
@@ -39,13 +42,37 @@ begin
      where c.contype = 'f' and c.confrelid in ('auth.users'::regclass, 'public.profiles'::regclass)
        and fa.attname = 'id' and n.nspname <> 'auth'
        and c.conrelid not in ('public.profiles'::regclass, 'private.account_deletions'::regclass)
+       and c.conrelid is distinct from to_regclass('private.unfinished_accounts_signups')
   ), reasons as (
     select case
       when coalesce(btrim(u.email), '') = '' then 'no_email'
       when u.phone_confirmed_at is not null or u.confirmed_at is not null then 'confirmed'
       when u.invited_at is not null then 'invited'
       when coalesce(u.is_anonymous, false) or coalesce(u.is_sso_user, false) or u.deleted_at is not null then 'other_kind'
+      when u.banned_until is not null or u.role is distinct from 'authenticated' or u.aud is distinct from 'authenticated'
+           or coalesce(u.is_super_admin, false)
+           or case when jsonb_typeof(coalesce(u.raw_app_meta_data, '{}'::jsonb)) = 'object'
+                   then (coalesce(u.raw_app_meta_data, '{}'::jsonb) - 'provider' - 'providers') <> '{}'::jsonb
+                   else true end
+        then 'admin_state'
       when u.confirmation_sent_at is null then 'no_code_sent'
+      -- 0093's mark of a sign-up; before 0093 is applied, the rule its first run marks by
+      when not coalesce(case when to_regclass('private.unfinished_accounts_signups') is null
+                             then u.confirmation_sent_at between u.created_at - interval '1 minute'
+                                                             and u.created_at + interval '1 minute'
+                             else (xpath('/row/e/text()', query_to_xml(
+                                    format('select exists (select 1 from private.unfinished_accounts_signups s
+                                                            where s.user_id = %L) as e', u.id),
+                                    false, true, '')))[1]::text = 'true' end, false)
+        then 'not_signup'
+      when jsonb_typeof(coalesce(u.raw_user_meta_data, '{}'::jsonb)) <> 'object'
+           or exists (select 1 from jsonb_each(case when jsonb_typeof(u.raw_user_meta_data) = 'object'
+                                                    then u.raw_user_meta_data else '{}'::jsonb end) e
+                       where not coalesce((e.key = 'sub' and e.value = to_jsonb(u.id::text))
+                                          or (e.key = 'email' and lower(e.value #>> '{}') = lower(u.email))
+                                          or (e.key in ('email_verified', 'phone_verified') and e.value = 'false'::jsonb),
+                                          false))
+        then 'metadata'
       when coalesce(u.email_change, '') <> '' or u.email_change_sent_at is not null then 'email_change'
       when coalesce(u.phone, '') <> '' or coalesce(u.phone_change, '') <> '' then 'phone'
       when coalesce(greatest(u.created_at, u.updated_at, u.confirmation_sent_at, u.recovery_sent_at,
@@ -86,9 +113,9 @@ end $$;
 do $$
 declare
   h1 uuid; cp uuid; cw uuid; v uuid; r jsonb; q jsonb; ok boolean; fn regprocedure; n int;
-  go_now int[] := array[10, 30, 31, 32, 40];
-  stay_ids int[] := array[11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 33, 34,
-                      42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 56, 57];
+  go_now int[] := array[10, 30, 31, 32];
+  stay_ids int[] := array[11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 33, 34, 40,
+                      42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 56, 57, 70, 71, 72, 73, 74, 75, 76];
 begin
   perform test.mk_users(2);
   -- whatever else this database holds is not part of the test: no account but ours looks unfinished
@@ -107,10 +134,11 @@ begin
   -- ---- may go --------------------------------------------------------------------------------------------------
   perform test.uf_user(10, interval '8 days');
   perform test.uf_user(30, interval '9 days 3 hours');
-  perform test.uf_user(31, interval '9 days 2 hours');
+  -- what Auth itself writes in user metadata (the id, the address in any case, nothing verified) keeps nothing
+  perform test.uf_user(31, interval '9 days 2 hours',
+                       jsonb_build_object('sub', test.uid(31)::text, 'email', 'UF31@Unfinished.test',
+                                          'email_verified', false, 'phone_verified', false));
   perform test.uf_user(32, interval '9 days 1 hour');
-  -- the display name the sign-up brought, on the profile as the trigger put it: what was typed then keeps nothing
-  perform test.uf_user(40, interval '7 days 12 hours', '{"display_name": "Ann"}');
 
   -- ---- must stay -------------------------------------------------------------------------------------------------
   perform test.uf_user(11, interval '6 days');                                          -- younger than 7 days
@@ -177,8 +205,8 @@ begin
   delete from auth.identities where user_id = test.uid(47);
   perform test.uf_user(48, interval '30 days');                                         -- no profile
   delete from public.profiles where id = test.uid(48);
-  -- a profile that is not the trigger's, untouched one (the ruling: only the name typed at sign-up keeps nothing)
-  perform test.uf_user(49, interval '30 days', '{"display_name": "Bea"}');             -- a name other than that
+  -- a profile that is not the trigger's, untouched one
+  perform test.uf_user(49, interval '30 days');                                         -- a display name given
   update public.profiles set display_name = 'Someone Else' where id = test.uid(49);
   perform test.uf_user(50, interval '30 days');                                         -- an account name
   update public.profiles set handle = 'uf_fifty' where id = test.uid(50);
@@ -195,12 +223,78 @@ begin
   update public.profiles set uf_later_choice = 'dark' where id = test.uid(56);
   perform test.uf_user(57, interval '30 days');                                         -- a friend request to them
   insert into public.friendships (requester, addressee) values (test.uid(1), test.uid(57));
+  -- not from our own sign-up, or not known to be: kept
+  perform test.uf_user(70, interval '30 days', '{}', false);                            -- made by an administrator,
+  update auth.users set confirmation_sent_at = now() - interval '20 days', updated_at = now() - interval '20 days'
+   where id = test.uid(70);                                                             -- a code asked 10 days later
+  perform test.uf_user(40, interval '7 days 12 hours', '{"display_name": "Ann"}');     -- metadata our sign-up never
+                                                                                        -- writes (a display name)
+  perform test.uf_user(76, interval '30 days', '{"plan": "pro"}');                     -- any other key
+  -- an administrator's mark on it: kept
+  perform test.uf_user(71, interval '30 days');                                         -- banned for 30 days more
+  update auth.users set banned_until = now() + interval '30 days' where id = test.uid(71);
+  perform test.uf_user(72, interval '30 days');                                         -- a ban that ended
+  update auth.users set banned_until = now() - interval '20 days' where id = test.uid(72);
+  perform test.uf_user(73, interval '30 days');                                         -- another role
+  update auth.users set role = 'supabase_admin' where id = test.uid(73);
+  perform test.uf_user(74, interval '30 days');                                         -- app metadata Auth does not
+  update auth.users set raw_app_meta_data = '{"provider": "email", "providers": ["email"], "tier": "staff"}'
+   where id = test.uid(74);                                                             -- write
+  perform test.uf_user(75, interval '30 days');                                         -- super admin
+  update auth.users set is_super_admin = true where id = test.uid(75);
 
   -- ---- why each stays ----------------------------------------------------------------------------------------------
   perform test.rec('0093 reason: an unfinished account 8 days old may go',
                    private.unfinished_account_reason(test.uid(10)) is null);
-  perform test.rec('0093 reason: the display name typed at sign-up keeps nothing',
-                   private.unfinished_account_reason(test.uid(40)) is null);
+  perform test.rec('0093 reason: what Auth writes in user metadata keeps nothing',
+                   private.unfinished_account_reason(test.uid(31)) is null);
+  perform test.rec('0093 reason: a display name in user metadata, which our sign-up never writes',
+                   private.unfinished_account_reason(test.uid(40)) = 'metadata');
+  perform test.rec('0093 reason: any other key in user metadata',
+                   private.unfinished_account_reason(test.uid(76)) = 'metadata');
+  perform test.rec('0093 reason: made by an administrator, a code asked for its address later',
+                   private.unfinished_account_reason(test.uid(70)) = 'not_signup');
+  perform test.rec('0093 reason: banned for longer than 7 days', private.unfinished_account_reason(test.uid(71)) = 'admin_state');
+  perform test.rec('0093 reason: a ban that ended', private.unfinished_account_reason(test.uid(72)) = 'admin_state');
+  perform test.rec('0093 reason: a role other than the ordinary one',
+                   private.unfinished_account_reason(test.uid(73)) = 'admin_state');
+  perform test.rec('0093 reason: app metadata beyond how Auth made it',
+                   private.unfinished_account_reason(test.uid(74)) = 'admin_state');
+  perform test.rec('0093 reason: super admin', private.unfinished_account_reason(test.uid(75)) = 'admin_state');
+  -- account 10 changed for a moment, and put back
+  update auth.users set aud = 'other' where id = test.uid(10);
+  perform test.rec('0093 reason: an audience other than the ordinary one',
+                   private.unfinished_account_reason(test.uid(10)) = 'admin_state');
+  update auth.users set aud = 'authenticated', role = null where id = test.uid(10);
+  perform test.rec('0093 reason: no role at all', private.unfinished_account_reason(test.uid(10)) = 'admin_state');
+  update auth.users set role = 'authenticated', raw_app_meta_data = '"email"' where id = test.uid(10);
+  perform test.rec('0093 reason: app metadata that is no object (and nothing errs)',
+                   private.unfinished_account_reason(test.uid(10)) = 'admin_state');
+  update auth.users set raw_app_meta_data = '{"provider": "email", "providers": ["email"]}', raw_user_meta_data = '[1]'
+   where id = test.uid(10);
+  perform test.rec('0093 reason: user metadata that is no object (and nothing errs)',
+                   private.unfinished_account_reason(test.uid(10)) = 'metadata');
+  update auth.users set raw_user_meta_data = '{"email": null}' where id = test.uid(10);
+  perform test.rec('0093 reason: an address in user metadata that is none',
+                   private.unfinished_account_reason(test.uid(10)) = 'metadata');
+  update auth.users set raw_user_meta_data = '{}' where id = test.uid(10);
+  perform test.rec('0093 reason: account 10 is put back as it was', private.unfinished_account_reason(test.uid(10)) is null);
+  -- the mark of a sign-up (1b): set by Auth's own insert, kept through a later code, never for an account an
+  -- administrator made without a code
+  perform test.rec('0093 mark: a sign-up is marked when Auth makes it with its code',
+                   exists (select 1 from private.unfinished_accounts_signups where user_id = test.uid(10)));
+  perform test.rec('0093 mark: a code asked again keeps the mark, and moves nothing of it',
+                   exists (select 1 from private.unfinished_accounts_signups s join auth.users a on a.id = s.user_id
+                            where s.user_id = test.uid(12) and s.first_code_at = a.created_at));
+  perform test.rec('0093 mark: an account made without a code, with a code later, has none',
+                   not exists (select 1 from private.unfinished_accounts_signups where user_id = test.uid(70)));
+  perform test.uf_user(77, interval '0 days', '{}', false);
+  update auth.users set confirmation_sent_at = created_at + interval '30 seconds' where id = test.uid(77);
+  perform test.rec('0093 mark: Auth making the account and sending its code a moment later (an update) is a sign-up',
+                   exists (select 1 from private.unfinished_accounts_signups where user_id = test.uid(77)));
+  delete from auth.users where id = test.uid(77);
+  perform test.rec('0093 mark: it goes with the account',
+                   not exists (select 1 from private.unfinished_accounts_signups where user_id = test.uid(77)));
   perform test.rec('0093 reason: younger than 7 days', private.unfinished_account_reason(test.uid(11)) = 'recent');
   perform test.rec('0093 reason: a code asked again on day 6 starts the 7 days again',
                    private.unfinished_account_reason(test.uid(12)) = 'recent');
@@ -253,11 +347,12 @@ begin
 
   -- ---- the counts, before anything goes: by reason, no id or address -----------------------------------------------
   r := private.unfinished_accounts_report();
-  perform test.rec('0093 report: five would go', (r ->> 'would_go')::int = 5);
+  perform test.rec('0093 report: four would go', (r ->> 'would_go')::int = 4);
   perform test.rec('0093 report: the kept, by reason (only accounts never confirmed and never signed in)',
                    r -> 'kept' = '{"recent": 2, "confirmed": 1, "invited": 1, "provider": 3, "session": 1, "data": 6,
                                    "files": 2, "no_email": 1, "other_kind": 3, "no_code_sent": 1, "email_change": 2,
-                                   "phone": 1, "no_identity": 1, "no_profile": 1, "profile": 8}'::jsonb);
+                                   "phone": 1, "no_identity": 1, "no_profile": 1, "profile": 8, "admin_state": 5,
+                                   "not_signup": 1, "metadata": 2}'::jsonb);
   perform test.rec('0093 report: names nobody', r::text !~ '@' and r::text !~ test.uid(10)::text);
   q := test.uf_runbook();
   perform test.rec('0093 report: the runbook''s read-only query gives the same numbers as the function',
@@ -267,29 +362,40 @@ begin
   r := private.unfinished_accounts_purge(2);
   perform test.rec('0093 purge: at most the limit, and says so',
                    (r ->> 'deleted')::int = 2 and (r ->> 'busy')::int = 0 and (r ->> 'failed')::int = 0
-                   and (r ->> 'at_limit')::boolean);
+                   and (r ->> 'at_limit')::boolean and not (r ->> 'at_budget')::boolean);
+  perform test.rec('0093 purge: how long the oldest account that may go has waited (30: made 9 days 3 hours ago)',
+                   (r ->> 'oldest_may_go_hours')::int = 51
+                   and (select round(extract(epoch from now() - oldest_may_go) / 3600)::int
+                          from private.unfinished_accounts_runs order by id desc limit 1) = 51);
+  perform test.rec('0093 purge: a run that ends on an account it deleted keeps its time and never its id',
+                   (select after_created is not null and after_id is null from private.unfinished_accounts_cursor));
   perform test.rec('0093 purge: the oldest first',
                    not test.uf_exists(30) and not test.uf_exists(31) and test.uf_exists(32) and test.uf_exists(10));
   perform test.rec('0093 purge: every candidate looked at is counted',
                    (r ->> 'examined')::int = (r ->> 'deleted')::int + (r ->> 'kept')::int);
   r := private.unfinished_accounts_purge();
+  -- (40, kept for its metadata, comes after them)
   perform test.rec('0093 purge: the next run carries on after the last one looked at and takes the rest',
-                   (r ->> 'deleted')::int = 3 and (r ->> 'kept')::int = 0 and not (r ->> 'at_limit')::boolean
-                   and not test.uf_exists(32) and not test.uf_exists(10) and not test.uf_exists(40));
+                   (r ->> 'deleted')::int = 2 and (r ->> 'kept')::int = 1 and not (r ->> 'at_limit')::boolean
+                   and not test.uf_exists(32) and not test.uf_exists(10));
   perform test.rec('0093 purge: at the end of the list it starts at the oldest next time',
                    (select after_created is null and after_id is null from private.unfinished_accounts_cursor));
   r := private.unfinished_accounts_purge();
   perform test.rec('0093 purge: once nothing is left it deletes nothing',
-                   (r ->> 'deleted')::int = 0 and (r ->> 'failed')::int = 0 and (r ->> 'examined')::int > 0);
+                   (r ->> 'deleted')::int = 0 and (r ->> 'failed')::int = 0 and (r ->> 'examined')::int > 0
+                   and r -> 'oldest_may_go_hours' = 'null'::jsonb);
   perform test.rec('0093 purge: the report agrees', (private.unfinished_accounts_report() ->> 'would_go')::int = 0);
   perform test.rec('0093 purge: each run wrote its counts, and nothing else',
                    (select count(*) from private.unfinished_accounts_runs) = 3
-                   and (select sum(deleted) from private.unfinished_accounts_runs) = 5
+                   and (select sum(deleted) from private.unfinished_accounts_runs) = 4
                    and (select bool_and(examined = deleted + kept + busy + failed) from private.unfinished_accounts_runs));
 
   -- what went with them, through the same cascades as Auth's own delete
   perform test.rec('0093 purge: their profile went with them',
                    not exists (select 1 from public.profiles where id = any (select test.uid(k) from unnest(go_now) k)));
+  perform test.rec('0093 purge: their mark of a sign-up went with them',
+                   not exists (select 1 from private.unfinished_accounts_signups
+                                where user_id = any (select test.uid(k) from unnest(go_now) k)));
   perform test.rec('0093 purge: their identities went with them',
                    not exists (select 1 from auth.identities where user_id = any (select test.uid(k) from unnest(go_now) k)));
   perform test.rec('0093 purge: no lease of 0085 is left behind',
@@ -323,8 +429,12 @@ begin
     from generate_series(1, 500) g;
   perform test.uf_user(61, interval '10 days');
   r := private.unfinished_accounts_purge();
-  perform test.rec('0093 purge: a run looks at no more than 500 candidates',
-                   (r ->> 'examined')::int = 500 and (r ->> 'deleted')::int = 0 and test.uf_exists(61));
+  perform test.rec('0093 purge: a run looks at no more than 500 candidates, and says it stopped there',
+                   (r ->> 'examined')::int = 500 and (r ->> 'deleted')::int = 0 and test.uf_exists(61)
+                   and (r ->> 'at_budget')::boolean and not (r ->> 'at_limit')::boolean
+                   and (select at_budget from private.unfinished_accounts_runs order by id desc limit 1));
+  perform test.rec('0093 purge: a run that stops at the 500 on an account it kept keeps that account as its place',
+                   (select after_id is not null from private.unfinished_accounts_cursor));
   r := private.unfinished_accounts_purge();
   perform test.rec('0093 purge: the next run carries on behind them and finds the one that may go',
                    (r ->> 'deleted')::int = 1 and not test.uf_exists(61));
@@ -403,11 +513,25 @@ begin
   perform test.rec('0093 check: installed more than 2 hours ago and no run ever recorded: the check job fails',
                    test.error_of('select private.unfinished_accounts_check()') = 'P0001:unfinished_accounts_stale: no run recorded in the last 2 hours');
   update private.unfinished_accounts_cursor set since = now();
-  -- a backlog that does not shrink: the last 24 runs all stopped at their limit
-  insert into private.unfinished_accounts_runs (examined, deleted, kept, busy, failed, at_limit)
-  select 50, 50, 0, 0, 0, true from generate_series(1, 24);
-  perform test.rec('0093 check: 24 runs in a row at their limit: the check job fails',
-                   test.error_of('select private.unfinished_accounts_check()') = 'P0001:unfinished_accounts_backlog: the last 24 runs all stopped at their limit');
+  -- many accounts that stay: every run stops at the 500 it may look at, and nobody waits to go. That alone passes.
+  insert into private.unfinished_accounts_runs (examined, deleted, kept, busy, failed, at_limit, at_budget)
+  select 500, 0, 500, 0, 0, false, true from generate_series(1, 24);
+  r := private.unfinished_accounts_check();
+  perform test.rec('0093 check: 24 runs at the 500 with nobody waiting to go pass, and say so',
+                   (r ->> 'at_budget')::int = 24 and (r ->> 'at_limit')::int = 0 and r -> 'oldest_may_go_hours' = 'null'::jsonb);
+  -- ... and once an account that may go has waited more than a day behind them, the check job fails
+  update private.unfinished_accounts_runs set oldest_may_go = now() - interval '30 hours';
+  perform test.rec('0093 check: 24 runs at the 500 while an account that may go waits 30 hours: the check job fails',
+                   test.error_of('select private.unfinished_accounts_check()') = 'P0001:unfinished_accounts_backlog: the last 24 runs all stopped at a limit (0 at the accounts to delete, 24 at the 500 to look at), and the oldest account that may go did so 30 hours ago');
+  delete from private.unfinished_accounts_runs;
+  -- a backlog that does not shrink: the last 24 runs all stopped at the accounts they may delete
+  insert into private.unfinished_accounts_runs (examined, deleted, kept, busy, failed, at_limit, oldest_may_go)
+  select 50, 50, 0, 0, 0, true, now() - interval '10 hours' from generate_series(1, 24);
+  perform test.rec('0093 check: 24 runs at their limit, the oldest waiting 10 hours: it passes, and says how long',
+                   (private.unfinished_accounts_check() ->> 'oldest_may_go_hours')::int = 10);
+  update private.unfinished_accounts_runs set oldest_may_go = now() - interval '30 hours';
+  perform test.rec('0093 check: 24 runs in a row at their limit, the oldest waiting 30 hours: the check job fails',
+                   test.error_of('select private.unfinished_accounts_check()') = 'P0001:unfinished_accounts_backlog: the last 24 runs all stopped at a limit (24 at the accounts to delete, 0 at the 500 to look at), and the oldest account that may go did so 30 hours ago');
   insert into private.unfinished_accounts_runs (examined, deleted, kept, busy, failed, at_limit) values (10, 3, 7, 0, 0, false);
   perform test.rec('0093 check: one run that got through it all, and it passes again',
                    (private.unfinished_accounts_check() ->> 'at_limit')::int = 23);
@@ -430,7 +554,38 @@ begin
     perform test.rec('0093 privileges: ' || fn::text || ' is security definer with an empty search_path',
                      exists (select 1 from pg_proc p where p.oid = fn and p.prosecdef
                                and 'search_path=""' = any (p.proconfig)));
+    perform test.rec('0093 row security: ' || fn::text || ' errs rather than read what row security would hide',
+                     exists (select 1 from pg_proc p where p.oid = fn and 'row_security=off' = any (p.proconfig)));
   end loop;
+  perform test.rec('0093 privileges: the mark of a sign-up is set by a security definer trigger with an empty search_path',
+                   exists (select 1 from pg_proc p where p.oid = 'private.unfinished_accounts_mark()'::regprocedure
+                             and p.prosecdef and 'search_path=""' = any (p.proconfig))
+                   and exists (select 1 from pg_trigger g where g.tgrelid = 'auth.users'::regclass
+                                 and g.tgname = 'unfinished_accounts_mark' and not g.tgisinternal
+                                 and g.tgfoid = 'private.unfinished_accounts_mark()'::regprocedure));
+  perform test.rec('0093 privileges: no client role and not the server may run the mark''s function',
+                   not has_function_privilege('anon', 'private.unfinished_accounts_mark()', 'execute')
+                   and not has_function_privilege('authenticated', 'private.unfinished_accounts_mark()', 'execute')
+                   and not has_function_privilege('service_role', 'private.unfinished_accounts_mark()', 'execute'));
+  perform test.rec('0093 privileges: no client role and not the server may read, set or remove a mark',
+                   not exists (select 1 from unnest(array['anon', 'authenticated', 'service_role']) r(role)
+                                cross join unnest(array['select', 'insert', 'update', 'delete', 'truncate']) p(priv)
+                                where has_table_privilege(r.role, 'private.unfinished_accounts_signups', p.priv)));
+  -- the mechanism, where this role may make a role for it: a definer that does not bypass row security gets an error
+  -- from row_security = off, never a filtered answer
+  if (select rolsuper from pg_catalog.pg_roles where rolname = current_user) then
+    create role uf_no_bypass nologin nobypassrls;
+    create table test.uf_rls (n int);
+    insert into test.uf_rls values (1);
+    alter table test.uf_rls enable row level security;
+    grant usage on schema test to uf_no_bypass;
+    grant select on test.uf_rls to uf_no_bypass;
+    create function test.uf_rls_read() returns bigint language sql security definer set search_path = ''
+      set row_security = off as 'select count(*) from test.uf_rls';
+    alter function test.uf_rls_read() owner to uf_no_bypass;
+    perform test.rec('0093 row security: with row_security off, a read row security would filter is an error',
+                     test.error_of('select test.uf_rls_read()') like '42501:%');
+  end if;
   perform test.rec('0093 privileges: the job''s two tables are for no client role and not the server',
                    not has_table_privilege('service_role', 'private.unfinished_accounts_runs', 'select')
                    and not has_table_privilege('authenticated', 'private.unfinished_accounts_runs', 'select')

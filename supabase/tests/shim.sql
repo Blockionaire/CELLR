@@ -34,7 +34,12 @@ create table auth.users (
   email_change      text default '',
   phone             text unique,
   phone_change      text default '',
-  raw_app_meta_data jsonb
+  raw_app_meta_data jsonb,
+  -- an administrator's marks on an account, as GoTrue keeps them (0093 keeps every account with one)
+  banned_until      timestamptz,
+  role              varchar(255),
+  aud               varchar(255),
+  is_super_admin    boolean
 );
 -- GoTrue's identities: one per way of signing in ('email', 'apple', 'google', ...), only the columns migrations read.
 create table auth.identities (

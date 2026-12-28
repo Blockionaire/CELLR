@@ -35,12 +35,14 @@ start_temp_cluster 25495
 apply_schema "$ROOT" >/dev/null 2>&1 || fail "the schema did not apply"
 psql "$PGURL" -X -q -v ON_ERROR_STOP=1 -f "$ROOT/supabase/tests/_framework.sql" >/dev/null 2>&1
 su "select test.mk_users(1)" >/dev/null
-# An account as Supabase Auth makes it when someone asks for a code and never enters it, 8 days ago.
+# An account as Supabase Auth makes it when someone asks for a code and never enters it, 8 days ago: the code sent
+# as it was made (so 0093's trigger marks it a sign-up), the ordinary role and audience.
 su "create function test.uf_make(n int) returns void language plpgsql as \$\$
     begin
-      insert into auth.users (id, email, created_at, updated_at, confirmation_sent_at, raw_app_meta_data)
+      insert into auth.users (id, email, created_at, updated_at, confirmation_sent_at, raw_app_meta_data, role, aud)
       values (test.uid(n), 'uf' || n || '@unfinished.test', now() - interval '8 days', now() - interval '8 days',
-              now() - interval '8 days', '{\"provider\": \"email\", \"providers\": [\"email\"]}');
+              now() - interval '8 days', '{\"provider\": \"email\", \"providers\": [\"email\"]}',
+              'authenticated', 'authenticated');
       insert into auth.identities (provider_id, user_id, identity_data, provider)
       values (test.uid(n)::text, test.uid(n), '{}', 'email');
     end \$\$;
