@@ -101,6 +101,13 @@ describe("one field against the key", () => {
     expect(judge("producer", entry(null, null, unsure), "Someone")).toBe("unjudged");
     expect(judge("producer", entry("Voorbeeld", null, unsure), "Someone")).toBe("wrong");
     expect(judge("grapes", entry(null, ["Merlot"], unsure), ["Malbec"])).toBe("unjudged");
+    // agreed beforehand: only these very words, and only as agreed
+    const cutOff = entry("Huis Voorbeeld", "Huis Voorbeeld", {
+      unjudged: ["Huis Voorbeeld Zonen"],
+    });
+    expect(judge("producer", cutOff, "HUIS VOORBEELD ZONEN")).toBe("unjudged");
+    expect(judge("producer", cutOff, "Huis Voorbeeld")).toBe("right");
+    expect(judge("producer", cutOff, "Zonen")).toBe("wrong");
   });
 
   it("knows a place under its other names", () => {
