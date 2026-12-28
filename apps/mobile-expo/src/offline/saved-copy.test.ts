@@ -1420,6 +1420,104 @@ describe("the pages of every wine", () => {
     expect(app.progress.get()).toBeNull();
   });
 
+  it("ends as a whole at thirty days, also when who this is was fetched two days before the list", async () => {
+    const { on, all } = cellar(2);
+    const first = launch(on, { wifi: true });
+    first.signIn();
+    await pass(FIRST);
+    const named = first.client.getQueryState(meKey(A))!.dataUpdatedAt;
+    // for two days that one question does not come through, and the others do
+    delete on.server.answers["/me"];
+    await pass(2 * DAY);
+    first.openCellar();
+    first.openPlaces();
+    await pass(FIRST);
+    await first.copies.leaving();
+    const saved = (await on.saved())!;
+    expect(saved.me.at).toBe(named);
+    expect(Math.min(saved.cellar.at, saved.racks.at)).toBeGreaterThanOrEqual(named + 2 * DAY);
+    noServer(on);
+
+    const start = async () => {
+      const app = launch(on, { offline: true });
+      app.signIn();
+      app.openCellar();
+      app.openPlaces();
+      app.openWine(all[0]!);
+      await pass();
+      return app;
+    };
+    const shown = (app: ReturnType<typeof launch>) => [
+      app.connection.get().copy,
+      ...[meKey(A), cellarKey(A, H), racksKey(A, H)].map(
+        (key) => app.client.getQueryData(key) !== undefined,
+      ),
+    ];
+    await pass(named + 29 * DAY - Date.now());
+    const open = await start();
+    for (let day = 29; day <= 33; day += 0.5) {
+      await pass(Math.max(0, named + day * DAY - Date.now()));
+      await pass(ASK_AGAIN_MS + 10);
+      const whole = day < 30 ? ["shown", true, true, true] : ["none", false, false, false];
+      expect(shown(open), `left open, day ${day}`).toEqual(whole);
+      expect(shown(await start()), `started again, day ${day}`).toEqual(whole);
+      expect(on.disk.files.size > 0).toBe(day < 30);
+    }
+  });
+
+  it("an app that stays open for forty days, with only its tabs looked at, has a copy that can be shown", async () => {
+    const { on } = cellar(2);
+    const app = launch(on, { wifi: true });
+    app.signIn();
+    app.openCellar();
+    app.openPlaces();
+    await pass(FIRST);
+    on.server.asked.length = 0;
+    for (let day = 0; day < 40; day += 1) {
+      await pass(DAY);
+      for (const queryKey of [cellarKey(A, H), racksKey(A, H)])
+        await app.client.refetchQueries({ queryKey });
+      await pass(FIRST);
+    }
+    expect(on.server.asked.filter((path) => path === "/me")).toHaveLength(40);
+    noServer(on);
+    const offline = launch(on, { offline: true });
+    offline.signIn();
+    await pass();
+    expect(offline.connection.get().copy).toBe("shown");
+    expect(offline.me()?.userId).toBe(A);
+    expect(offline.progress.get()).toMatchObject({ wines: 2, saved: 2 });
+  });
+
+  it("a price that was looked up since: its page stays, and is fetched again soon, once", async () => {
+    const { on, all } = cellar(3);
+    const list = (cents: number | null) => {
+      const view = cellarOf(...all);
+      for (const item of view.items)
+        item.worth = { cents: 4000, counted: 1, unknown: 0, otherCurrency: 0 };
+      view.items[1]!.worth =
+        cents === null
+          ? { cents: null, counted: 0, unknown: 1, otherCurrency: 0 }
+          : { cents, counted: 1, unknown: 0, otherCurrency: 0 };
+      return view;
+    };
+    on.server.answers["/cellar"] = list(null);
+    const app = launch(on); // on mobile data
+    app.signIn();
+    app.openCellar();
+    await pass(FIRST);
+    expect(app.progress.get()?.saved).toBe(3);
+    on.server.pages.length = 0;
+    on.server.answers["/cellar"] = list(2500);
+    await app.client.refetchQueries({ queryKey: cellarKey(A, H) });
+    await pass(10);
+    expect(app.progress.get()).toMatchObject({ saved: 3, filling: false });
+    await pass(FIRST);
+    expect(askedFor(on)).toEqual([[all[1]]]);
+    await pass(DAY / 2);
+    expect(on.server.pages).toHaveLength(1);
+  });
+
   it("a server that does not say whose pages they are is asked once, and nothing of it is kept", async () => {
     const { on } = cellar(3);
     on.server.answerPages = async (asked) => {
@@ -1564,6 +1662,51 @@ describe("the pages of every wine", () => {
       next.signIn();
       await pass(FIRST + 60_000);
       expect(calls).toEqual([0, 1, 2, 3].map((i) => `renew photo-${i}`));
+    });
+
+    it("go with a copy that is too old, at a start and while it is on screen, and come again with the next one", async () => {
+      const { on, cache, calls, pictures } = labelled(2);
+      const { answers } = on.server;
+      const first = launch(on, { wifi: true, pictures });
+      first.signIn();
+      await pass(FIRST + 60_000);
+      expect(cache.size).toBe(2);
+      const { at } = (await on.saved())!.me;
+      await first.copies.leaving();
+      noServer(on);
+      on.cleared.pictures = 0;
+
+      await pass(at + 29 * DAY - Date.now());
+      const open = launch(on, { offline: true, wifi: true, pictures });
+      open.signIn();
+      await pass();
+      expect([open.connection.get().copy, on.cleared.pictures]).toEqual(["shown", 0]);
+      const { files } = on.disk;
+      const kept = new Map(files);
+      const key = new Map(on.storage.items);
+      await pass(DAY + ASK_AGAIN_MS);
+      expect([on.cleared.pictures, files.size]).toEqual([1, 0]);
+
+      // the same copy, found by a start
+      for (const [name, bytes] of kept) files.set(name, bytes);
+      for (const [name, value] of key) on.storage.items.set(name, value);
+      const again = launch(on, { offline: true, pictures });
+      again.signIn();
+      await pass();
+      expect([again.connection.get().copy, on.cleared.pictures, files.size]).toEqual([
+        "none",
+        2,
+        0,
+      ]);
+
+      // the app that stayed open is online again: it fetches them anew
+      cache.clear();
+      calls.length = 0;
+      on.server.answers = answers;
+      open.connection.setPhoneOffline(false);
+      await pass(FIRST + 60_000);
+      expect(open.progress.get()).toMatchObject({ saved: 2 });
+      expect(calls).toEqual(["get photo-0", "get photo-1"]);
     });
 
     it("stay below their limit", async () => {

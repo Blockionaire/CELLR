@@ -14,7 +14,9 @@ import type { Cipher, CopyFiles } from "../offline/vault";
  * copy is gone until the next time there is a connection. iOS's own file protection covers it from the first unlock on;
  * the encryption below, with a key the Keychain gives only while the phone is unlocked, covers the rest.
  *
- * Each is written next to the old one and then moved over it, so that a kill halfway leaves the old one whole. An app
+ * Each is written next to the old one and then moved over it, so a file is never half written. iOS deletes the old one for
+ * that move, so a kill right there loses that one file: the copy, or that wine's page, is then fetched again. (A file that
+ * is nowhere else needs more: scan/batch-disk.ts.) An app
  * from before the pages had files of their own wrote one `<environment>.bin`: `keepOnly` deletes that as well.
  */
 const FOLDER = "SavedCellar";

@@ -52,5 +52,11 @@ describe("the legal texts", () => {
       expect(all).not.toMatch(/[{}]/);
       expect(all).not.toMatch(/@|https?:\/\//);
     });
+    it(`${lang}: the shared wine list is turned off where Profile has it`, () => {
+      const { title, turnOff } = messages.profile.catalog;
+      const { body } = messages.legal.privacy.wineList;
+      expect(body).toContain(`“${title}”`);
+      expect(body).toContain(`“${turnOff}”`);
+    });
   }
 });

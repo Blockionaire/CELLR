@@ -1,31 +1,49 @@
 import { describe, expect, it } from "vitest";
-import { fitScale, MIN_PREVIEW, previewHeight } from "./preview-size";
+import { BAR_HEIGHT } from "../../ui/tab-bar-model";
+import {
+  fitScale,
+  MIN_PREVIEW,
+  NAV_BAR,
+  pageChrome,
+  previewHeight,
+  SHEET_OFFSET,
+  SHEET_OWN,
+  sheetChrome,
+} from "./preview-size";
 
-const SE = { height: 667, fontScale: 1 };
-const PRO = { height: 852, fontScale: 1 };
-const MAX = { height: 956, fontScale: 1 };
+// window height and the safe-area insets of three phones; the tab bar as the app lays it out over the home indicator
+const SE = { height: 667, fontScale: 1, top: 20, bottom: 0 };
+const PRO = { height: 852, fontScale: 1, top: 59, bottom: 34 };
+const MAX = { height: 956, fontScale: 1, top: 62, bottom: 34 };
+const tabBar = (phone: { bottom: number }) => BAR_HEIGHT + phone.bottom;
+const page = (phone: typeof SE) => previewHeight(phone, pageChrome(phone, tabBar(phone)));
+const sheet = (phone: typeof SE) => previewHeight(phone, sheetChrome(phone));
+
+describe("what the page and the sheet keep for themselves", () => {
+  it("is measured: the insets and the tab bar, plus the bars iOS and the sheet draw", () => {
+    expect(pageChrome({ top: 59 }, 98)).toBe(59 + NAV_BAR + 98);
+    expect(sheetChrome({ top: 59, bottom: 34 })).toBe(59 + SHEET_OFFSET + SHEET_OWN + 34);
+  });
+});
 
 describe("the new-place preview's height", () => {
   it("leaves most of the room to the controls, on every phone, page and sheet", () => {
     for (const phone of [SE, PRO, MAX])
-      for (const where of ["page", "sheet"] as const) {
-        const box = previewHeight(phone, where);
+      for (const box of [page(phone), sheet(phone)]) {
         expect(box).toBeGreaterThanOrEqual(MIN_PREVIEW);
-        expect(box / phone.height).toBeLessThanOrEqual(0.36);
+        expect(box / phone.height).toBeLessThanOrEqual(0.33);
       }
   });
   it("is smaller on a short phone, in a sheet, and with large text", () => {
-    expect(previewHeight(SE, "page")).toBeLessThan(previewHeight(PRO, "page"));
-    expect(previewHeight(SE, "sheet")).toBeLessThan(previewHeight(SE, "page"));
-    expect(previewHeight({ ...PRO, fontScale: 1.5 }, "page")).toBeLessThan(
-      previewHeight(PRO, "page"),
-    );
-    // an iPhone SE: about a quarter of the window on the page, a fifth in the sheet
-    expect(previewHeight(SE, "page")).toBe(178);
-    expect(previewHeight(SE, "sheet")).toBe(140);
+    expect(page(SE)).toBeLessThan(page(PRO));
+    expect(sheet(SE)).toBeLessThan(page(SE));
+    expect(page({ ...PRO, fontScale: 1.5 })).toBeLessThan(page(PRO));
+    // an iPhone SE: about a quarter of the window on the page and in the sheet
+    expect(page(SE)).toBe(172);
+    expect(sheet(SE)).toBe(153);
   });
   it("never goes below a picture that still shows the shelves", () => {
-    expect(previewHeight({ height: 568, fontScale: 3 }, "sheet")).toBe(MIN_PREVIEW);
+    expect(sheet({ height: 568, fontScale: 3, top: 20, bottom: 0 })).toBe(MIN_PREVIEW);
   });
 });
 

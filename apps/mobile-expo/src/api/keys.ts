@@ -25,6 +25,7 @@ export const USER_KINDS = [
   "recommendations",
   "blocks",
   "reported",
+  "contribution",
 ] as const;
 
 /** Kinds that belong to one household. */
@@ -89,6 +90,8 @@ export const recommendationsKey = (userId: string) => ["recommendations", userId
 export const blocksKey = (userId: string) => ["blocks", userId] as const;
 /** What I reported in this session (features/report/report.ts): kept here to go at sign-out, never fetched. */
 export const reportedKey = (userId: string) => ["reported", userId] as const;
+/** `GET /catalog-contribution`: whether my confirmed wines help CELLR's shared list (api/contribution.ts). */
+export const contributionKey = (userId: string) => ["contribution", userId] as const;
 
 // ---- the active household ----
 
