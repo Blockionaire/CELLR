@@ -322,6 +322,40 @@ describe("what a copy cannot say", () => {
   });
 });
 
+describe("a wine's page without a connection", () => {
+  const wine = read("features", "cellar", "wine-screen.tsx");
+  const basics = read("features", "cellar", "wine-basics.tsx");
+  it("is there or says it is not saved, a moment later, whether or not its request ever fails", () => {
+    // what it shows and says is `emptyPage` (features/cellar/basics.test.ts)
+    expect(wine).toMatch(
+      /emptyPage\(\{\s+failed: wine\.error !== null,\s+phoneOffline: usePhoneOffline\(\),\s+readOnly,\s+late: useLate\(readOnly && !wine\.data\),\s+known: known !== null,/,
+    );
+    expect(wine).toContain('if (!wine.data && known && shows === "basics")');
+    expect(wine).toMatch(
+      /\{shows === "failure" \? \([\s\S]*?notSaved=\{tShell\("notSaved"\)\}[\s\S]*?<Loading /,
+    );
+    // nor does a picture on its way hang over it
+    expect(wine).toContain('failed={shows !== "loading"}');
+    expect(basics).toMatch(/READ_WITHIN_MS = (\d{1,3});/);
+    expect(basics).toMatch(/<View style=\{styles\.page\}>\s+\{missing \? \(\s+<Notice/);
+    expect(read("runtime.ts")).toContain("offline: { now: () => connection.get().phoneOffline,");
+  });
+
+  it("is busy, and does not say it is not saved, while its request is still on its way", () => {
+    expect(wine).toContain("missing={missing}");
+    expect(basics).toContain("busy={retrying || !missing}");
+  });
+
+  it("does not say 'not saved yet' of a cellar that is too large to save", () => {
+    expect(read("ui", "states.tsx")).toMatch(
+      /offline \? \(!tooLarge && notSaved\) \|\| t\("body"\) : message/,
+    );
+    expect(basics).toContain(
+      't(tooLarge ? "mobile.shell.copyTooLarge" : "mobile.shell.savedPartly")',
+    );
+  });
+});
+
 describe("filling the copy", () => {
   it("gives way to the person and to the camera, and Profile says how far it is", () => {
     const runtime = read("runtime.ts");

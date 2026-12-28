@@ -196,6 +196,7 @@ export function createRuntime(config: AppConfig): Runtime {
     mayWrite: () => !connection.readOnly(),
     onAnswer: connection.answered,
     onWaiting: busy.waiting,
+    offline: { now: () => connection.get().phoneOffline, subscribe: connection.subscribe },
   });
   const endServerSession = createServerSignOut({ baseUrl: config.apiBaseUrl });
 

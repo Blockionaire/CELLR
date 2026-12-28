@@ -7,12 +7,15 @@ import {
 } from "@cellr/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
+import { useEffect, useState } from "react";
 import { View } from "react-native";
 import { useLocale, useTranslations } from "use-intl";
 import { cellarKey, racksKey } from "../../api/keys";
 import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";
 import { useOpenOnce } from "../../ui/open-once";
+import { Notice } from "../../ui/states";
+import { useCopyTooLarge } from "../../ui/use-connection";
 import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { space } from "../../ui/tokens";
@@ -26,7 +29,7 @@ import { WinePicture } from "./picture";
 /**
  * A WINE WHOSE PAGE IS NOT ON THIS PHONE, without a connection: not fetched yet (offline/filler.ts), so the saved copy only knows it from
  * the cellar's list and the places (offline/copy-format.ts). What those say is shown: its picture, who made it, how
- * many there are and where each lies, how ready it is; and that the rest was not saved. Nothing here changes anything.
+ * many there are and where each lies, how ready it is; and first of all that the rest is not saved on this phone. Nothing here changes anything.
  */
 export function useWineBasics(
   { userId, householdId }: Pick<CellarContext, "userId" | "householdId">,
@@ -42,16 +45,39 @@ export function useWineBasics(
   return item ? { item, spots } : null;
 }
 
+/** How long a page that is saved may take to be read from the phone: longer than that, and it is not there. */
+const READ_WITHIN_MS = 400;
+
+/**
+ * Whether what is known must be shown now: nothing can be changed (`readOnly`) and the page is still empty a moment later.
+ * Never waits for the request to fail: over a connection that just went it can hang. What it then says: `emptyPage`.
+ */
+export function useLate(empty: boolean): boolean {
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    if (!empty) return;
+    const timer = setTimeout(() => setLate(true), READ_WITHIN_MS);
+    return () => {
+      clearTimeout(timer);
+      setLate(false);
+    };
+  }, [empty]);
+  return empty && late;
+}
+
 export function WineBasics({
   known: { item, spots },
   base,
   accessToken,
+  missing,
   onRetry,
   retrying,
 }: {
   known: NonNullable<ReturnType<typeof useWineBasics>>;
   base: string;
   accessToken: PictureToken | null;
+  /** The page is not on this phone; false while it is still on its way: then it says nothing, and the button is busy. */
+  missing: boolean;
   onRetry: () => void;
   retrying: boolean;
 }) {
@@ -61,9 +87,17 @@ export function WineBasics({
   const tCellar = useTranslations("cellar");
   const router = useRouter();
   const openOnce = useOpenOnce();
+  // of a cellar that does not fit in a saved copy no page is saved later either
+  const tooLarge = useCopyTooLarge();
   const from = placeLine(item.region, item.countryCode, locale);
   return (
     <View style={styles.page}>
+      {missing ? (
+        <Notice
+          message={t(tooLarge ? "mobile.shell.copyTooLarge" : "mobile.shell.savedPartly")}
+          tone="info"
+        />
+      ) : null}
       <WinePicture
         accessToken={accessToken}
         base={base}
@@ -105,10 +139,12 @@ export function WineBasics({
           />
         ) : null}
       </Card>
-      <Text tone="ink2" variant="small">
-        {t("mobile.shell.savedPartly")}
-      </Text>
-      <Button busy={retrying} kind="secondary" label={t("offline.retry")} onPress={onRetry} />
+      <Button
+        busy={retrying || !missing}
+        kind="secondary"
+        label={t("offline.retry")}
+        onPress={onRetry}
+      />
     </View>
   );
 }
