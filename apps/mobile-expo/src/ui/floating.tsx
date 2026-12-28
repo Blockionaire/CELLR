@@ -17,6 +17,7 @@ import { Press } from "./press";
 import { springsOn } from "./spring-on";
 import { makeStyles, useTheme } from "./theme";
 import { MIN_TOUCH, shadows, space, spacing } from "./tokens";
+import { useOffReason } from "./use-connection";
 
 /**
  * A round button floating over the page, as the top of a page in Apple's own apps: 44 points, the symbol on frosted
@@ -33,7 +34,8 @@ export function RoundButton({
   onPress,
   role = "button",
   state,
-  disabled = false,
+  disabled: isDisabled = false,
+  needsConnection = false,
   on,
 }: {
   icon: SFSymbol;
@@ -42,9 +44,13 @@ export function RoundButton({
   role?: AccessibilityRole;
   state?: AccessibilityState;
   disabled?: boolean;
+  /** It changes something: off without a connection (ui/button.tsx). Its reason is read out; the page says it too. */
+  needsConnection?: boolean;
   on?: boolean;
 }) {
   const styles = useStyles();
+  const reason = useOffReason(needsConnection);
+  const disabled = isDisabled || reason !== null;
   const reduced = useReducedMotion();
   const size = useSpringOn(on, reduced);
   const press = () => {
@@ -54,7 +60,7 @@ export function RoundButton({
   };
   return (
     <Press
-      accessibilityLabel={label}
+      accessibilityLabel={reason ? `${label}, ${reason}` : label}
       accessibilityRole={role}
       accessibilityState={{ ...state, disabled }}
       disabled={disabled}
@@ -72,7 +78,7 @@ export function RoundButton({
               reduced && pressed && !disabled ? PRESSED_STILL : null,
             ]}
           >
-            <Icon color="ink" name={icon} size={20} />
+            <Icon color={reason ? "ink3" : "ink"} name={icon} size={20} />
           </Animated.View>
         </>
       )}

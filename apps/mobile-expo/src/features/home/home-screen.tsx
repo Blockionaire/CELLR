@@ -31,6 +31,7 @@ import { LoadFailed, StaleNote } from "../../ui/states";
 import { Eyebrow, Text } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
 import { MIN_TOUCH, radii, space, spacing } from "../../ui/tokens";
+import { useCopyState } from "../../ui/use-connection";
 import { useAccessToken } from "../cellar/hooks";
 import { Stars } from "../cellar/parts";
 import { WinePicture } from "../cellar/picture";
@@ -88,6 +89,8 @@ function Home({ scope }: { scope: HomeScope }) {
   const t = useText();
   const locale = useLocale();
   const now = useNow();
+  const router = useRouter();
+  const saved = useCopyState() === "shown";
   const { colors } = useTheme();
   const styles = useStyles();
   const home = useHome(scope);
@@ -130,6 +133,15 @@ function Home({ scope }: { scope: HomeScope }) {
             error={failure}
             message={errorText(t, failure)}
             onRetry={refresh}
+            // Home itself is not in the saved copy; the cellar is
+            other={
+              saved
+                ? {
+                    label: t("mobile.shell.toCellar"),
+                    onPress: () => router.navigate("/cellar"),
+                  }
+                : null
+            }
             retrying={home.isFetching || scope.me.isFetching}
             title={t("mobile.home.failed")}
           />
@@ -303,8 +315,13 @@ function HomeBody({
         <EmptyState
           action={
             <>
-              <Button icon="camera.viewfinder" label={t("home.emptyAction")} onPress={go.scan} />
-              <Button kind="quiet" label={t("home.addBottle")} onPress={go.add} />
+              <Button
+                needsConnection
+                icon="camera.viewfinder"
+                label={t("home.emptyAction")}
+                onPress={go.scan}
+              />
+              <Button needsConnection kind="quiet" label={t("home.addBottle")} onPress={go.add} />
             </>
           }
           body={t("home.emptyBody")}

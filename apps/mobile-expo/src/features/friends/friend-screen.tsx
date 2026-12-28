@@ -305,6 +305,7 @@ function Page({
         />
       ) : null}
       <Button
+        needsConnection
         busy={removal.busy}
         kind="danger"
         label={t("friends.unfriend")}

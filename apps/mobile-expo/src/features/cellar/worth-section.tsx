@@ -66,6 +66,7 @@ export function WorthSection({
       ) : null}
       {!view.valuationsReady ? null : view.nextValuationAt === null ? (
         <Button
+          needsConnection
           busy={ask.busy}
           icon="magnifyingglass"
           kind={looked ? "quiet" : "secondary"}
@@ -79,6 +80,7 @@ export function WorthSection({
       )}
       <AskOutcome ask={ask} context={context} />
       <Button
+        needsConnection
         kind="secondary"
         label={t(view.myValueCents === null ? "valueSet" : "valueChange")}
         onPress={() => setSheet("own")}
@@ -218,9 +220,10 @@ function OwnValueSheet({
     <Sheet
       footer={
         <>
-          <Button busy={busy} label={t("valueSave")} onPress={submit} />
+          <Button needsConnection busy={busy} label={t("valueSave")} onPress={submit} />
           {view.myValueCents !== null ? (
             <Button
+              needsConnection
               disabled={busy}
               kind="quiet"
               label={t("valueClear")}

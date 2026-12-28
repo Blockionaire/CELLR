@@ -65,6 +65,8 @@ import { useOpenOnce } from "../../ui/open-once";
 import { createOpenOnce } from "../../ui/open-once-model";
 import { useScreenReader } from "../../ui/screen-reader";
 import { LoadFailed, Notice, StaleNote } from "../../ui/states";
+import { useReadOnly } from "../../ui/use-connection";
+import { useWineBasics, WineBasics } from "./wine-basics";
 import { DrinkChart } from "./drink-chart";
 import { BottlePortrait } from "./portrait";
 import { TiltStage } from "./tilt-stage";
@@ -192,6 +194,32 @@ function Wine({
     }
   };
 
+  // without a connection a page never opened on this phone still says what the saved list and places know of the wine
+  const readOnly = useReadOnly();
+  const known = useWineBasics(context, vintageId);
+  if (!wine.data && wine.error && readOnly && known)
+    return (
+      <View style={[styles.screen, light]}>
+        <ScrollView
+          contentContainerStyle={{
+            padding: spacing.gutter,
+            paddingTop: insets.top + FLOATING_BAR + space.xl,
+            paddingBottom: insets.bottom + space.xl,
+          }}
+        >
+          <WineBasics
+            accessToken={accessToken}
+            base={runtime.config.apiBaseUrl}
+            known={known}
+            onRetry={() => void refresh()}
+            retrying={pulling}
+          />
+        </ScrollView>
+        <FlightTo as="place" failed id={vintageId} style={STAGE_BOTTLE} />
+        <FloatingBar lit />
+      </View>
+    );
+
   if (!wine.data) {
     return (
       <View style={[styles.screen, light]}>
@@ -242,6 +270,7 @@ function Wine({
           tintColor={colors.accentFg}
         />
       }
+      savedAt={readOnly ? wine.dataUpdatedAt : undefined}
       stale={wine.error}
       vintageId={vintageId}
       writes={writes}
@@ -266,6 +295,7 @@ function Loaded({
   corrected,
   accessToken,
   refreshControl,
+  savedAt,
   stale,
   writes,
   vintageId,
@@ -279,6 +309,8 @@ function Loaded({
   corrected: boolean;
   accessToken: PictureToken | null;
   refreshControl: React.ReactElement<React.ComponentProps<typeof RefreshControl>>;
+  /** While nothing can be changed: when this page was fetched, which it then says. */
+  savedAt: number | undefined;
   stale: unknown;
   writes: CellarContext["writes"];
   /** The page's address: what a card's picture flies to. */
@@ -796,12 +828,19 @@ function Loaded({
           </View>
         </View>
 
-        {stale ? <StaleNote message={errorMessage(stale)} stale={tCellar("stale")} /> : null}
+        {stale || savedAt !== undefined ? (
+          <StaleNote
+            message={stale ? errorMessage(stale) : null}
+            stale={tCellar("stale")}
+            {...(savedAt === undefined ? {} : { from: savedAt })}
+          />
+        ) : null}
         {favorite.state.status === "failed" ? (
           <Notice
             action={{
               label: tCommon("retry"),
               onPress: () => void toggleFavorite(wanted ?? !wine.favorite),
+              needsConnection: true,
             }}
             message={errorMessage(favorite.state.error)}
             note={favorite.state.uncertain ? tCellar("save.uncertain") : null}
@@ -890,6 +929,7 @@ function Loaded({
               <Text tone="ink2">{t("noneLeftBody")}</Text>
               {takeOutHeld ? (
                 <Button
+                  needsConnection
                   disabled={puttingBack}
                   kind="secondary"
                   label={tCellar("out.title")}
@@ -899,7 +939,13 @@ function Loaded({
             </View>
           )}
           {facts.count > 0 ? (
-            <Button icon="plus" kind="secondary" label={t("addMore")} onPress={addMore} />
+            <Button
+              needsConnection
+              icon="plus"
+              kind="secondary"
+              label={t("addMore")}
+              onPress={addMore}
+            />
           ) : null}
           <RecommendButton
             key={detail.vintageId}
@@ -953,7 +999,12 @@ function Loaded({
                 />
                 {more.state.status === "failed" ? (
                   <Notice
-                    action={{ label: tCommon("retry"), onPress: () => void addSame(), busy: false }}
+                    action={{
+                      label: tCommon("retry"),
+                      onPress: () => void addSame(),
+                      busy: false,
+                      needsConnection: true,
+                    }}
                     message={more.state.uncertain ? tAgain("maybe") : tAgain("failed")}
                     note={errorMessage(more.state.error)}
                     tone="danger"
@@ -996,6 +1047,7 @@ function Loaded({
                           </View>
                           {extras.data?.ready ? (
                             <Button
+                              needsConnection
                               accessibilityHint={tExtras("editLabel", {
                                 spot: bottle.locationLabel ?? tExtras("unplaced"),
                               })}
@@ -1027,6 +1079,7 @@ function Loaded({
                   </Text>
                 ) : null}
                 <Button
+                  needsConnection
                   accessibilityHint={tEdit("applyAll", { count: facts.count })}
                   icon="pencil"
                   kind="secondary"
@@ -1034,6 +1087,7 @@ function Loaded({
                   onPress={() => setSheet("purchase")}
                 />
                 <Button
+                  needsConnection
                   accessibilityHint={tEdit("yearOne")}
                   icon="pencil"
                   kind="secondary"
@@ -1104,6 +1158,7 @@ function Loaded({
                     </Text>
                     {mineFor(detail, bottle.id) === null ? (
                       <Button
+                        needsConnection
                         kind="quiet"
                         label={tTasting("howWasIt")}
                         onPress={() => setRating(bottle)}
@@ -1201,6 +1256,7 @@ function Loaded({
           }
         />
         <RoundButton
+          needsConnection
           icon={shownFavorite ? "heart.fill" : "heart"}
           label={tFavorite("label", { wine: name })}
           on={shownFavorite}
@@ -1212,13 +1268,20 @@ function Loaded({
       <WineBar onHeight={setBarHeight}>
         <BarMain>
           {facts.count > 0 ? (
-            <Button disabled={puttingBack} icon="wineglass" label={t("open")} onPress={showOpen} />
+            <Button
+              needsConnection
+              disabled={puttingBack}
+              icon="wineglass"
+              label={t("open")}
+              onPress={showOpen}
+            />
           ) : (
-            <Button icon="plus" label={t("addMore")} onPress={addMore} />
+            <Button needsConnection icon="plus" label={t("addMore")} onPress={addMore} />
           )}
         </BarMain>
         {toMove ? (
           <BarButton
+            needsConnection
             icon="arrow.up.and.down.and.arrow.left.and.right"
             label={t("move")}
             onPress={() =>
@@ -1230,13 +1293,19 @@ function Loaded({
         ) : null}
         {facts.rateTarget ? (
           <BarButton
+            needsConnection
             icon="star"
             label={tTasting("howWasIt")}
             onPress={() => setRating(facts.rateTarget)}
           />
         ) : null}
         {wine.catalog ? null : (
-          <BarButton icon="pencil" label={t("edit")} onPress={() => setSheet("edit")} />
+          <BarButton
+            needsConnection
+            icon="pencil"
+            label={t("edit")}
+            onPress={() => setSheet("edit")}
+          />
         )}
       </WineBar>
       <SavedBanner
@@ -1458,7 +1527,7 @@ function TastingItem({
         {tasting.note ? <Text>{tasting.note}</Text> : null}
       </View>
       {onEdit ? (
-        <Button kind="quiet" label={t("edit")} onPress={onEdit} />
+        <Button needsConnection kind="quiet" label={t("edit")} onPress={onEdit} />
       ) : (
         <ReportButton
           api={context.runtime.api}

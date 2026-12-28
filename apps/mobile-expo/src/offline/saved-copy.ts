@@ -10,6 +10,7 @@ import type { Connection } from "./connection";
 import {
   buildCopy,
   copyEntries,
+  copyFrom,
   parseCopy,
   serializeCopy,
   type Saved,
@@ -163,7 +164,7 @@ export function createSavedCopies(deps: {
     }
     filling = false;
     mine.household = null;
-    connection.setCopy("shown");
+    connection.showCopy(copyFrom(copy));
     waitAndAsk(mine);
   };
 
@@ -369,7 +370,9 @@ export function createSavedCopies(deps: {
       if (kind === "me") return confirmed(mine, state.data as Me);
       if (action.manual) return;
       mine.filled.delete(queryHash);
-      if (mine.household !== null && queryKey[2] === mine.household && !timers.save) saveSoon(mine);
+      // the server answers again while the copy is shown (a page pulled down): then it can say who this is, too
+      if (mine.household === null) return void (connection.get().copy === "shown" && ask(mine));
+      if (queryKey[2] === mine.household && !timers.save) saveSoon(mine);
     } else if (action.type === "error" && unreachable(action.error)) {
       if (kind === "me") {
         if (mine.household === null) void open(mine);

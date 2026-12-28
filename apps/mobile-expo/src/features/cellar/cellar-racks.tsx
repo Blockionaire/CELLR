@@ -130,7 +130,13 @@ function Page({
   else if (units.length === 0)
     body = (
       <EmptyState
-        action={<Button label={t("racks.newPlace")} onPress={() => router.push("/places/new")} />}
+        action={
+          <Button
+            needsConnection
+            label={t("racks.newPlace")}
+            onPress={() => router.push("/places/new")}
+          />
+        }
         body={t("racks.emptyBody")}
         illustration={false}
         title={t("racks.emptyTitle")}
@@ -225,6 +231,7 @@ function Page({
           />
         ))}
         <Button
+          needsConnection
           icon="plus"
           kind="secondary"
           label={t("racks.newPlace")}

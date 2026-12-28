@@ -17,6 +17,8 @@ export type CopyState =
 export interface ConnectionState {
   phoneOffline: boolean;
   copy: CopyState;
+  /** While the copy is on screen: from when it is, for the line that says so (ui/offline-banner.tsx). */
+  from: number | null;
 }
 
 export interface Connection {
@@ -25,14 +27,21 @@ export interface Connection {
   readOnly(): boolean;
   subscribe(listener: () => void): () => void;
   setPhoneOffline(offline: boolean): void;
-  setCopy(copy: CopyState): void;
+  setCopy(copy: "none" | "looking"): void;
+  /** The copy is on screen, and this is from when it is. */
+  showCopy(from: number): void;
 }
 
 export function createConnection(): Connection {
-  let state: ConnectionState = { phoneOffline: false, copy: "none" };
+  let state: ConnectionState = { phoneOffline: false, copy: "none", from: null };
   const listeners = new Set<() => void>();
   const set = (next: ConnectionState) => {
-    if (next.phoneOffline === state.phoneOffline && next.copy === state.copy) return;
+    if (
+      next.phoneOffline === state.phoneOffline &&
+      next.copy === state.copy &&
+      next.from === state.from
+    )
+      return;
     state = next;
     for (const listener of [...listeners]) listener();
   };
@@ -44,7 +53,8 @@ export function createConnection(): Connection {
       return () => void listeners.delete(listener);
     },
     setPhoneOffline: (phoneOffline) => set({ ...state, phoneOffline }),
-    setCopy: (copy) => set({ ...state, copy }),
+    setCopy: (copy) => set({ ...state, copy, from: null }),
+    showCopy: (from) => set({ ...state, copy: "shown", from }),
   };
 }
 

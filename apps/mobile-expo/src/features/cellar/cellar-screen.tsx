@@ -389,12 +389,19 @@ function CellarList({ context }: { context: CellarContext }) {
             action={
               <>
                 <Button
+                  needsConnection
                   icon="camera.viewfinder"
                   label={t("emptyScan")}
                   onPress={() => router.push("/scan")}
                 />
-                <Button kind="quiet" label={t("emptyAction")} onPress={() => router.push("/add")} />
                 <Button
+                  needsConnection
+                  kind="quiet"
+                  label={t("emptyAction")}
+                  onPress={() => router.push("/add")}
+                />
+                <Button
+                  needsConnection
                   accessibilityHint={tProfile("importBody")}
                   kind="quiet"
                   label={tCellar("importOld")}
@@ -497,7 +504,11 @@ function CellarList({ context }: { context: CellarContext }) {
   const failedNotice =
     failedHeart && wish ? (
       <Notice
-        action={{ label: tCommon("retry"), onPress: () => toggleFavorite(wish.wineId, wish.on) }}
+        action={{
+          label: tCommon("retry"),
+          onPress: () => toggleFavorite(wish.wineId, wish.on),
+          needsConnection: true,
+        }}
         message={failedHeart.message}
         note={failedHeart.note}
       />

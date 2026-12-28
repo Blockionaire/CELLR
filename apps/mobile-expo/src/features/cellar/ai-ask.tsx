@@ -97,7 +97,9 @@ export function AskOutcome({ ask, context }: { ask: Ask; context: CellarContext 
   return (
     <Notice
       action={
-        offersAgain(ask.kind, state) ? { label: tCommon("retry"), onPress: ask.ask } : undefined
+        offersAgain(ask.kind, state)
+          ? { label: tCommon("retry"), onPress: ask.ask, needsConnection: true }
+          : undefined
       }
       message={
         problem === "noPrice"
@@ -134,7 +136,7 @@ function AskConsent({ ask, context }: { ask: Ask; context: CellarContext }) {
   if (allowedNow)
     return (
       <Notice
-        action={{ label: t("common.retry"), onPress: ask.ask }}
+        action={{ label: t("common.retry"), onPress: ask.ask, needsConnection: true }}
         message={t("aiConsent.allowedNow")}
         tone="info"
       />

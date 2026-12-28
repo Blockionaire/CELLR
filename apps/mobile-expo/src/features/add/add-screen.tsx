@@ -384,6 +384,7 @@ function Where({
       />
       {racks.data !== undefined ? (
         <Button
+          needsConnection
           disabled={add.busy}
           icon="plus"
           kind={units.length === 0 ? "secondary" : "quiet"}
@@ -436,6 +437,7 @@ function Where({
         </View>
       ) : null}
       <Button
+        needsConnection
         busy={add.busy}
         disabled={place === undefined || !checked.ok}
         label={t("addBottle.submit", { count: quantity })}
