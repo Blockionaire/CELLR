@@ -40,7 +40,7 @@ About 25 minutes, on staging, with accounts A and B from the README's device tes
 5. **A photo from the library.** Scan › Choose a photo. iOS asks for no permission.
 6. **Mobile data.** Turn Wi-Fi off. Pull down in Cellar: it loads. Turn on airplane mode, close the app from the app
    switcher and open it: the saved cellar is there, says from when it is, and nothing can be changed. Turn everything
-   back on.
+   back on: the line goes once the page on screen is fresh, and only then can you change something.
 7. **Touch.** Give a tasting its stars by sliding (you feel ticks). In a rack, hold a bottle and drag it to another spot.
 8. **Dutch.** iOS Settings › the app › Language › Dutch. The app is Dutch, and still signed in. No Language row? It may only
    appear when the phone has two or more preferred languages (not verified): add Dutch under General › Language & Region

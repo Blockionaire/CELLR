@@ -139,10 +139,7 @@ const ONLY_LOOKS: Record<string, readonly string[]> = {
     't("addBottle.continue")',
     't("addBottle.back")',
   ],
-  "cellar/cellar-racks.tsx": [
-    'leaning ? t("mobile.places.floor.straight") : t("mobile.places.floor.tilt")',
-    't("mobile.places.floor.open")',
-  ],
+  "cellar/cellar-racks.tsx": ['t("mobile.places.floor.open")'],
   "cellar/cellar-screen.tsx": ['t("clearSearch")'],
   "cellar/filter-sheet.tsx": ['t("reset")', 't("show", { count: matches })'],
   "cellar/history-screen.tsx": ['tCellar("historyEmptyAction")'],
