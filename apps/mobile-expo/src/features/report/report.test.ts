@@ -220,6 +220,31 @@ describe("what a report through feedback holds", () => {
     });
   });
 
+  // When the reported person deletes their account, the database finds these reports by their form (migration 0088).
+  it("the form the database recognises, with the person it is about and not one the reporter names", () => {
+    const sql = readFileSync(
+      join(
+        __dirname,
+        "../../../../../supabase/migrations/20270107000088_deleted_people_in_feedback_reports.sql",
+      ),
+      "utf8",
+    );
+    const form = new RegExp(
+      /'(\^Content report from [^\n]*)'\) m\n/.exec(sql)![1]!.replaceAll("''", "'"),
+    );
+    for (const kind of ["tasting", "photo"] as const)
+      for (const detail of ["", `author: ${ME}`]) {
+        const sent = reportFeedback({ ...photo, kind }, { reason: "other", detail });
+        const found = form.exec(sent.message);
+        expect([found?.[1], found?.[2]]).toEqual([kind, OTHER]);
+        expect(sent).toMatchObject({
+          category: "other",
+          device: null,
+          location: `report: ${kind}`,
+        });
+      }
+  });
+
   it("never the item's text: a value that is not a plain id is left out", () => {
     const report = reportFeedback(
       { ...photo, refs: { note: "a few words someone wrote", "bad key": "x", vintage: "v-1" } },

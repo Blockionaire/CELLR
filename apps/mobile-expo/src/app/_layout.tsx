@@ -37,7 +37,7 @@ void SplashScreen.preventAutoHideAsync();
  *   very first start the introduction stands before it, once (features/intro/use-intro.ts);
  * - signed in without a household yet: only onboarding;
  * - signed in with a household: the tabs (Home, Cellar, Scan, Places, Profile), and over them the scanner (a modal),
- *   adding by hand, a wine, history, bringing the old Wijnkelder app's cellar over, the wishlist, my ratings, the taste profile, Insights and the label-reading consent;
+ *   adding by hand, a wine, history, bringing the old Wijnkelder app's cellar over, the wishlist, what to drink with dinner, my ratings, the taste profile, Insights and the label-reading consent;
  *   and, only in builds with the friends area (config/env.ts, EXPO_PUBLIC_CELLR_FRIENDS), Friends and a friend's page.
  *   They are over the tabs because they are reached from Home, from Profile and from a wine, and keep the web's addresses.
  * Signing out takes every signed-in screen away with what is on it.
@@ -165,6 +165,9 @@ function Navigation({
               name="wishlist/add"
               options={{ ...overTabs, title: web("wishlist.addTitle") }}
             />
+            <Stack.Screen name="dinner/index" options={{ ...overTabs, title: t("dinner.title") }} />
+            {/* the dish is the page's own title */}
+            <Stack.Screen name="dinner/[dish]" options={{ ...overTabs, title: "" }} />
             <Stack.Screen name="ratings" options={{ ...overTabs, title: web("ratings.title") }} />
             <Stack.Screen
               name="taste-profile"
