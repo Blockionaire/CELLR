@@ -102,7 +102,7 @@ The server is asked first, always. The copy is opened only for the person whose 
 **A page never goes on loading without a connection.** In the last case the copy is not kept waiting for the request to
 fail: over a connection that just went a request can hang, renewing a token keeps trying, and leaving the page stops both
 before they fail. An app that was opened with a connection and then lost it could so stay on a wine's loading picture
-(until register 1.90.0). Now a saved page is there at once; one that is not saved says
+(until register 1.93.0). Now a saved page is there at once; one that is not saved says
 so after 0.4 seconds (with a connection and the saved copy on screen it says nothing of the kind while its request is on its
 way: it shows what the list knows, with the button busy, and "not saved" only once the request failed); and while the iPhone says there is no connection any read ends after 5 seconds instead of 20, on every
 screen. It is still sent, because iOS can be wrong.
@@ -163,7 +163,7 @@ the person asks for something gets one second more and is then stopped. At rest 
 
 **How soon.** With a server that takes 4 seconds for an answer, a hundred wines are there 17 seconds after the app was opened on
 Wi-Fi and 35 on mobile data (a test holds it to that). The 3D view does not pause it: only requests to CELLR and the camera
-do. Looking up missing prices, which can go on for an hour, does not either (since register 1.90.0; before that nothing was
+do. Looking up missing prices, which can go on for an hour, does not either (since register 1.93.0; before that nothing was
 saved while it ran). On a real iPhone it has not been measured.
 
 **It steps back.** After a failure, a refusal for asking too much (429) or an error of the server it waits 1, then 5, then
