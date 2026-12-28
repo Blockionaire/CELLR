@@ -1,7 +1,21 @@
 import type { RackView } from "@cellr/domain";
 import { useRouter } from "expo-router";
-import { cloneElement, useRef, useState, type ReactElement, type ReactNode } from "react";
-import { ScrollView, View, type RefreshControlProps, type ScrollViewInstance } from "react-native";
+import {
+  cloneElement,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactElement,
+  type ReactNode,
+} from "react";
+import {
+  Animated,
+  ScrollView,
+  View,
+  type RefreshControlProps,
+  type ScrollViewInstance,
+} from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { Button } from "../../ui/button";
 import { Chip } from "../../ui/chip";
@@ -15,6 +29,7 @@ import { Rack3D } from "../places/rack3d/lazy-3d";
 import type { Pictures } from "../places/rack3d/rack-3d-view";
 import { cardScroll } from "../places/rack3d/view-layout";
 import { LoadFailed } from "../places/states";
+import { STRIP } from "./add-ways";
 
 /** How many bottles of one vintage the places hold, placed or not: the card's "In your cellar". */
 export function bottlesOfVintage(view: RackView, vintageId: string): number {
@@ -36,6 +51,8 @@ export function Cellar3DPage(props: {
   viewSwitch: ReactNode;
   header: ReactNode;
   refreshControl: ReactElement<RefreshControlProps>;
+  /** How far the page is scrolled, for the strip over it (add-wines.tsx). */
+  scrolled: Animated.Value;
   onFailed: () => void;
   /** Where the label photos come from, and the token they are fetched with. */
   pictures: Pictures;
@@ -50,6 +67,7 @@ function Page({
   viewSwitch,
   header,
   refreshControl,
+  scrolled,
   onFailed,
   pictures,
 }: {
@@ -57,6 +75,8 @@ function Page({
   viewSwitch: ReactNode;
   header: ReactNode;
   refreshControl: ReactElement<RefreshControlProps>;
+  /** How far the page is scrolled, for the strip over it (add-wines.tsx). */
+  scrolled: Animated.Value;
   onFailed: () => void;
   pictures: Pictures;
 }) {
@@ -79,11 +99,25 @@ function Page({
     },
     refreshing: refreshControl.props.refreshing || pulling,
   });
-  /** The card of the bottle just taken out comes into view (view-layout.ts, cardScroll). */
+  const onScroll = useMemo(
+    () =>
+      Animated.event([{ nativeEvent: { contentOffset: { y: scrolled } } }], {
+        useNativeDriver: true,
+      }),
+    [scrolled],
+  );
+  useEffect(() => {
+    const id = scrolled.addListener(({ value }) => {
+      where.current.offset = value;
+    });
+    return () => scrolled.removeListener(id);
+  }, [scrolled]);
+  /** The card of the bottle just taken out comes into view (view-layout.ts, cardScroll), clear of the strip on top. */
   const showCard = (card: { y: number; height: number }) => {
     const w = where.current;
-    const y = cardScroll(w.body + w.view + card.y, card.height, w.offset, w.viewport);
-    if (y !== null) page.current?.scrollTo({ y, animated: true });
+    const top = w.body + w.view + card.y;
+    const y = cardScroll(top, card.height, w.offset + STRIP, w.viewport - STRIP);
+    if (y !== null) page.current?.scrollTo({ y: Math.max(0, y - STRIP), animated: true });
   };
   const view = racks.data;
   const units = view?.units ?? [];
@@ -188,18 +222,16 @@ function Page({
 
   return (
     <GestureHandlerRootView style={styles.fill}>
-      <ScrollView
+      <Animated.ScrollView
         contentContainerStyle={styles.page}
         onLayout={(e) => {
           where.current.viewport = e.nativeEvent.layout.height;
         }}
-        onScroll={(e) => {
-          where.current.offset = e.nativeEvent.contentOffset.y;
-        }}
+        onScroll={onScroll}
         ref={page}
         refreshControl={refresh}
         scrollEnabled={!touching}
-        scrollEventThrottle={64}
+        scrollEventThrottle={16}
       >
         {header}
         <View
@@ -211,7 +243,7 @@ function Page({
           {viewSwitch}
           {body}
         </View>
-      </ScrollView>
+      </Animated.ScrollView>
     </GestureHandlerRootView>
   );
 }

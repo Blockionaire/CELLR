@@ -37,7 +37,7 @@ import { Eyebrow, Text } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
 import { MIN_TOUCH, radii, space, spacing } from "../../ui/tokens";
 import { ADD_ROOM, ADD_TOP } from "./add-ways";
-import { WithAdd } from "./add-wines";
+import { UnderPlus, WithAdd } from "./add-wines";
 import { Cellar3DPage } from "./cellar-3d";
 import { CellarRacksPage } from "./cellar-racks";
 import { FilterSheet } from "./filter-sheet";
@@ -105,10 +105,14 @@ const ARRIVED_MS = 1000;
 export function CellarScreen() {
   const context = useCellarContext();
   if (!context) return null; // the guard is about to take this screen away
-  return <CellarList context={context} key={context.scope} />;
+  return (
+    <WithAdd key={context.scope}>
+      {(openAdd) => <CellarList context={context} onAdd={openAdd} />}
+    </WithAdd>
+  );
 }
 
-function CellarList({ context }: { context: CellarContext }) {
+function CellarList({ context, onAdd }: { context: CellarContext; onAdd: () => void }) {
   const { runtime, userId, householdId, householdName, me, writes } = context;
   const styles = useStyles();
   const { colors } = useTheme();
@@ -152,8 +156,6 @@ function CellarList({ context }: { context: CellarContext }) {
   const choose = (next: CellarView | "3d" | "racks") => {
     setFailed3d(false);
     setChosenView(next);
-    // the page comes back from 3D at its top: the bar must not think it sticks still
-    if (next === "3d" || next === "racks") scrolled.setValue(0);
   };
   const { columns, cardWidth, pictureHeight } = gridLayout(screenWidth, fontScale);
   const counts = renderCounts(view, columns);
@@ -169,6 +171,8 @@ function CellarList({ context }: { context: CellarContext }) {
       }),
     [scrolled],
   );
+  /** The height of the page's title, in every view. */
+  const [titleHeight, setTitleHeight] = useState<number | null>(null);
   /** The height of what scrolls away above the search: where that sticks. */
   const [rest, setRest] = useState<number | null>(null);
   const [tall, setTall] = useState(0);
@@ -200,6 +204,11 @@ function CellarList({ context }: { context: CellarContext }) {
     [all, index, query, filters, sort],
   );
   const total = all?.length ?? 0;
+  // The list and the grid are one page; the racks, 3D and an empty cellar each another, which begins at its top: neither
+  // the strip under the plus nor the search may think it is scrolled still.
+  const page =
+    total === 0 ? "empty" : chosenView === "3d" || chosenView === "racks" ? chosenView : "list";
+  useLayoutEffect(() => scrolled.setValue(0), [page, scrolled]);
   const parts = useMemo(
     () => pageParts(items, total, view, columns),
     [items, total, view, columns],
@@ -372,7 +381,10 @@ function CellarList({ context }: { context: CellarContext }) {
   // An empty cellar has its own three buttons to add with, and no plus: the header needs no room for one.
   const plus = cellar.data?.items.length !== 0;
   const header = (
-    <View style={[styles.header, plus ? styles.besidePlus : null]}>
+    <View
+      onLayout={(e) => setTitleHeight(e.nativeEvent.layout.height)}
+      style={[styles.header, plus ? styles.besidePlus : null]}
+    >
       <View style={styles.headerText}>
         {householdName ? <Eyebrow numberOfLines={1}>{householdName}</Eyebrow> : null}
         <Text variant="display">{t("title")}</Text>
@@ -473,25 +485,28 @@ function CellarList({ context }: { context: CellarContext }) {
     />
   );
 
+  const under = { header: titleHeight, onAdd, scrolled, title: t("title") };
+
   if (chosenView === "racks")
     return (
       <SafeAreaView edges={["top"]} style={styles.screen}>
-        <WithAdd>
+        <UnderPlus {...under}>
           <CellarRacksPage
             header={header}
             phaseOf={phaseOf}
             phasesKnown={all !== undefined}
             refreshControl={refreshControl}
+            scrolled={scrolled}
             viewSwitch={viewSwitch}
           />
-        </WithAdd>
+        </UnderPlus>
       </SafeAreaView>
     );
 
   if (chosenView === "3d")
     return (
       <SafeAreaView edges={["top"]} style={styles.screen}>
-        <WithAdd>
+        <UnderPlus {...under}>
           <Cellar3DPage
             header={header}
             pictures={{ base: runtime.config.apiBaseUrl, token: accessToken, files: runtime.files }}
@@ -500,9 +515,10 @@ function CellarList({ context }: { context: CellarContext }) {
               setFailed3d(true);
             }}
             refreshControl={refreshControl}
+            scrolled={scrolled}
             viewSwitch={viewSwitch}
           />
-        </WithAdd>
+        </UnderPlus>
       </SafeAreaView>
     );
 
@@ -728,7 +744,7 @@ function CellarList({ context }: { context: CellarContext }) {
   return (
     <GestureHandlerRootView style={styles.screen}>
       <SafeAreaView edges={["top"]} style={styles.screen}>
-        <WithAdd>
+        <UnderPlus {...under} search={rest}>
           <Animated.FlatList
             contentContainerStyle={[
               styles.list,
@@ -753,7 +769,7 @@ function CellarList({ context }: { context: CellarContext }) {
             stickyHeaderIndices={STICKS}
             windowSize={7}
           />
-        </WithAdd>
+        </UnderPlus>
       </SafeAreaView>
 
       <FilterSheet

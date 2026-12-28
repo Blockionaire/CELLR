@@ -7,12 +7,10 @@ import { Text } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
 import { fonts, MIN_TOUCH, radii, space, spacing, typeScale } from "../../ui/tokens";
 
-import { ADD_ROOM, besideFrom } from "./add-ways";
+import { ADD_ROOM, AWAY, besideFrom } from "./add-ways";
 
 /** Over how many points of scrolling the line under the bar comes in. */
 const LINE_OVER = 24;
-/** Where the glass waits while there is nothing under the bar: off every screen. */
-const AWAY = 2000;
 
 /**
  * The search with the filter button in it, as on the web: it sticks to the top while the wines go under it. Clear

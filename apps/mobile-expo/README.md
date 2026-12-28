@@ -293,8 +293,8 @@ messages); what only the app says is in `mobile/places.*.json`.
   shared catalogue, which the API refuses (403): the page says so instead of offering it. The favourite is a
   heart to tap on every card, every row of the list and the wine's page.
 - **Adding is one plus, at the top right of every view** (`features/cellar/add-wines.tsx`): the grid, the list, the racks and
-  3D. It stands over the page while that scrolls, and the search makes room for it when it comes up beside it. It opens a
-  sheet with what the app has: scan a label, add by hand, several bottles in a row, bring a cellar over. The chosen page
+  3D. It stands over the page while that scrolls. What scrolls up goes under a strip with the page's title in small, so nothing
+  to tap lies under the plus; the search pushes that strip out and makes room beside the plus. It opens a sheet with what the app has: scan a label, add by hand, several bottles in a row, bring a cellar over. The chosen page
   opens when the sheet has gone, because iOS shows no scanner over a sheet that is still going down. An empty cellar has
   its own three buttons instead, and the 3D page no button of its own any more. Tapping an empty spot of a rack to fill
   it, as on the web, is not built.
@@ -1468,8 +1468,10 @@ with at least three wines, one with two bottles in a place, and one wine from th
     moment: the notice sits under the search, at the largest text at the top of the page. In a cellar of more than 60
     wines the order changes at once, and the bar stays while you scroll to the end and back.
 16. **The plus.** In the grid, the list, the racks and 3D: a round plus at the top right, beside **History**. Scroll far
-    down: it stays, and in the grid and the list the search and its filter button come up beside it, never under it. Tap
-    it: a light tap in the hand, and a sheet with **Scan a label**, **Add it by hand**, **Several bottles** and **Bring your
+    down: it stays. As the big title goes, a strip with **Cellar** in small comes in at the top; the switch, a notice and
+    the 3D view's chips go under it and cannot be tapped there. In the grid and the list the search then pushes the strip
+    out and comes up beside the plus with its filter button, never under it. In 3D, a bottle's card that comes into view
+    is not under the strip. Tap the plus: a light tap in the hand, and a sheet with **Scan a label**, **Add it by hand**, **Several bottles** and **Bring your
     cellar over**. Each opens its page after the sheet has gone, also when tapped twice; back again, the plus still works,
     and so it does after the sheet was swiped away. In 3D there is no other button to add with. In airplane mode the plus
     is grey and does nothing; VoiceOver reads "Add a bottle, Needs a connection". With the sheet open when the connection
