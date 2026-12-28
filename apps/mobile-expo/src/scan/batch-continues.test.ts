@@ -1,4 +1,10 @@
-import type { AddBottles, AddBottlesResult, ScanResult, WineSummary } from "@cellr/domain";
+import type {
+  AddBottles,
+  AddBottlesResult,
+  ScanResult,
+  ScanSessionSummary,
+  WineSummary,
+} from "@cellr/domain";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError, type ApiClient, type RequestOptions } from "../api/client";
 import { createBatchWarning, type LeavingBatch } from "../features/account/leaving-batch";
@@ -8,7 +14,7 @@ import { bytesOf, fakePhone } from "../test/fake-batch";
 import { nodeCipher } from "../test/fake-copy";
 import { createBatchFlow, createBatchStore, SETTLE_MS, stateOf } from "./batch";
 import { wholeFiles } from "./batch-disk";
-import { BATCH_LIMIT } from "./batch-item";
+import { BATCH_LIMIT, refusedHalfway } from "./batch-item";
 import {
   CLOCK_BACK_MS,
   createBatchKeep,
@@ -42,6 +48,7 @@ function fakeServer() {
   const wines = new Map<string, WineSummary>();
   let bottles = 0;
   const completed: string[] = [];
+  const summaries: ScanSessionSummary[] = [];
   /** Every other label is of a wine nobody has yet: two photos of one new wine among them. */
   const labels = ["Alpha", "Beta", "Alpha", "Gamma", "Delta", "Epsilon"];
   const wineOf = (name: string): WineSummary => {
@@ -64,6 +71,8 @@ function fakeServer() {
     adds,
     wines,
     completed,
+    /** What the app said of them. */
+    summaries,
     /** Bottles in the cellar by this batch. */
     get bottles() {
       return bottles;
@@ -76,6 +85,8 @@ function fakeServer() {
     /** How many photos may still be read before this person's AI is used up, and for how long it is then. */
     mayRead: Infinity,
     share: "day",
+    /** How many batches this household may still start: a policy that lets it try a few (migration 0060). */
+    mayStart: Infinity,
     /** The daily clean-up: the answers of batches that are over go. */
     clean() {
       for (const [id, answers] of sessions) if (id !== open) answers.clear();
@@ -84,6 +95,9 @@ function fakeServer() {
     start() {
       if (!server.batches) return { session: null };
       if (open === null || sessions.get(open)!.size > 0) {
+        // refused before the open one is ended
+        if (server.mayStart <= 0) throw new ApiError("FORBIDDEN", "", false, null, 403);
+        server.mayStart -= 1;
         open = `session-${sessions.size + 1}`;
         sessions.set(open, new Map());
       }
@@ -175,6 +189,8 @@ function world() {
     clock: T,
     photos: 0,
     offline: false,
+    /** The phone is locked while this photo is read: before the server has it, or before its answer is here. */
+    lock: null as { key: string; arrived: boolean; back?: boolean } | null,
     /** Requests wait for this. */
     held: undefined as Promise<void> | undefined,
   };
@@ -269,7 +285,10 @@ function launch(at: World, steps = Infinity, owner: { userId: string; householdI
         if (path === "/bottles") return server.add(body);
         if (path === "/bottles/lookup") return server.lookup((body as { keys: string[] }).keys);
         if (path === "/wines") return server.wine(body);
-        if (path.endsWith("/complete")) return { ended: server.completed.push(path) };
+        if (path.endsWith("/complete")) {
+          server.summaries.push(body);
+          return { ended: server.completed.push(path) };
+        }
         throw new Error(`unexpected POST ${path}`);
       }, options),
     postMultipart: (_: string, body: MultipartBody, options?: RequestOptions) =>
@@ -278,7 +297,14 @@ function launch(at: World, steps = Infinity, owner: { userId: string; householdI
         const field = (name: string) =>
           new RegExp(`name="${name}"\\r\\n\\r\\n([^\\r\\n]*)`).exec(words)?.[1];
         const key = field("sessionItem") ?? `key-${/picture (\d+)/.exec(words)![1]!}`;
-        return server.read(key, field("sessionId"));
+        if (at.lock?.key !== key) return server.read(key, field("sessionId"));
+        const { arrived, back } = at.lock;
+        at.lock = null;
+        flow.away();
+        if (arrived) server.read(key, field("sessionId"));
+        if (back) flow.back(); // before the app hears that the request was cut off
+        else at.offline = true; // and nothing else goes out either
+        throw new ApiError("NETWORK", "the app was suspended", true);
       }, options),
   } as unknown as ApiClient;
 
@@ -343,7 +369,9 @@ function launch(at: World, steps = Infinity, owner: { userId: string; householdI
     later,
   });
   const changed = vi.fn();
+  const waits = vi.fn();
   const flow = createBatchFlow({
+    waits,
     api,
     store,
     camera,
@@ -369,7 +397,7 @@ function launch(at: World, steps = Infinity, owner: { userId: string; householdI
     await Promise.race([death, work()]);
     await idle();
   };
-  return Object.assign(app, { store, flow, kept, keep, working, changed, run, idle });
+  return Object.assign(app, { store, flow, kept, keep, working, changed, waits, run, idle });
 }
 type App = ReturnType<typeof launch>;
 
@@ -496,8 +524,11 @@ describe("a batch, with the app closed at every step", () => {
     await alive.run(() => wholeBatch(alive));
     once(whole.server);
     expect([...whole.server.sessions.values()].map((s) => s.size)).toEqual([2, 2]);
-    // the server is told of the last one only: the one before it ended when that was started
+    // said to the last one, as the one before it ended when that was started; and it says what the whole batch came to
     expect(whole.server.completed).toEqual(["/scan-sessions/session-2/complete"]);
+    expect(whole.server.summaries).toEqual([
+      { winesAdded: 2, bottlesAdded: 8, skipped: 1, failed: 0, photosContributed: 0 },
+    ]);
     for (let step = 0; step < alive.taken; step += 1) {
       const at = small();
       const first = launch(at, step);
@@ -581,6 +612,44 @@ describe("150 bottles in one batch", () => {
     expect(at.server.bottles).toBe(150);
     await last.run(() => last.flow.end());
     expect(at.phone.empty).toBe(true);
+    expect(at.server.summaries).toMatchObject([{ bottlesAdded: 150, skipped: 0 }]);
+  });
+
+  it("when the server refuses the next of its batches halfway: what was read is added, and the rest goes on later", async () => {
+    const at = world();
+    at.server.mayStart = 2;
+    const app = launch(at);
+    await app.run(() => shoot(app, 45));
+    expect(app.store.get()!.stop).toEqual({ reason: "refused" });
+    expect(refusedHalfway(app.store.get()!)).toBe(true);
+    expect(reads(app)).toEqual({ read: 40, waiting: 5 });
+    await app.run(() => app.flow.save());
+    once(at.server);
+    expect(at.server.bottles).toBe(40);
+    // the others are still there, and a try that is refused again changes nothing
+    await app.run(async () => app.flow.resume());
+    expect(refusedHalfway(app.store.get()!)).toBe(true);
+    expect(reads(app)).toEqual({ read: 40, waiting: 5 });
+
+    // closed and opened again it can be tried just as well
+    const next = launch(at);
+    await next.run(() => next.flow.open());
+    await next.run(async () => next.flow.resume());
+    expect(refusedHalfway(next.store.get()!)).toBe(true);
+    at.server.mayStart = 1;
+    await next.run(async () => next.flow.resume());
+    await next.run(() => next.flow.save());
+    once(at.server);
+    expect([at.server.readings.size, at.server.bottles]).toEqual([45, 45]);
+  });
+
+  it("refused from the start is something else: there is nothing to add", async () => {
+    const at = world();
+    at.server.mayStart = 0;
+    const app = launch(at);
+    await app.run(() => shoot(app, 2));
+    expect(app.store.get()!.stop).toEqual({ reason: "refused" });
+    expect(refusedHalfway(app.store.get()!)).toBe(false);
   });
 
   it("when the day's AI is used up: what was read can be added, and the next day it goes on where it was", async () => {
@@ -648,6 +717,90 @@ describe("150 bottles in one batch", () => {
     expect(app.store.get()!.stop).toBeNull();
     once(at.server);
     expect(at.server.readings.size).toBe(3);
+  });
+});
+
+describe("the phone locked while photos are read", () => {
+  const five = async (at: World) => {
+    const app = launch(at);
+    await app.run(async () => {
+      app.flow.begin("user-a");
+      for (let i = 0; i < 5; i += 1) await app.flow.add("camera");
+    });
+    return app;
+  };
+  const reads = (app: App) => app.store.get()!.items.map((i) => i.read);
+  const READ = "read";
+
+  it("goes on by itself once the app is back, and the photo that was on its way is asked for, not read again", async () => {
+    const at = world();
+    at.lock = { key: "key-2", arrived: true };
+    const app = await five(at);
+    expect(app.store.get()!.stop).toEqual({ reason: "unreached" });
+    expect(reads(app)).toEqual([READ, "lost", "waiting", "waiting", "waiting"]);
+    at.offline = false;
+    await app.run(async () => app.flow.back());
+    expect(app.store.get()!.stop).toBeNull();
+    expect(reads(app)).toEqual([READ, READ, READ, READ, READ]);
+    once(at.server);
+    expect(at.server.readings.size).toBe(5);
+  });
+
+  it("does so too when the app is back before it hears that the request was cut off", async () => {
+    const at = world();
+    at.lock = { key: "key-2", arrived: true, back: true };
+    const app = await five(at);
+    expect(reads(app)).toEqual([READ, READ, READ, READ, READ]);
+    once(at.server);
+  });
+
+  it("reads the others when that photo never arrived, and leaves that one to a tap", async () => {
+    const at = world();
+    at.lock = { key: "key-2", arrived: false };
+    const app = await five(at);
+    at.offline = false;
+    await app.run(async () => app.flow.back());
+    expect(reads(app)).toEqual([READ, "failed", READ, READ, READ]);
+    expect(at.server.readings.size).toBe(4);
+    await app.run(async () => app.flow.readAgain("key-2"));
+    once(at.server);
+    expect(at.server.readings.size).toBe(5);
+  });
+
+  it("without a connection on return it stays stopped, and nothing is tried over and over", async () => {
+    const at = world();
+    at.lock = { key: "key-2", arrived: true };
+    const app = await five(at);
+    await app.run(async () => app.flow.back());
+    expect(app.store.get()!.stop).toEqual({ reason: "unreached" });
+    expect(reads(app)).toEqual([READ, "lost", "waiting", "waiting", "waiting"]);
+    at.offline = false;
+    await app.idle();
+    expect(at.server.readings.size).toBe(2);
+    await app.run(async () => app.flow.resume());
+    once(at.server);
+    expect(at.server.readings.size).toBe(5);
+  });
+
+  it("changes nothing for what stopped for another reason", async () => {
+    const at = world();
+    at.server.mayRead = 2;
+    const app = await five(at);
+    expect(app.store.get()!.stop).toMatchObject({ reason: "budget" });
+    at.server.mayRead = 10;
+    app.flow.away();
+    await app.run(async () => app.flow.back());
+    expect(at.server.readings.size).toBe(2);
+
+    // nor for a connection that was lost with the app in front
+    const other = world();
+    other.offline = true;
+    const there = await five(other);
+    other.offline = false;
+    there.flow.away();
+    await there.run(async () => there.flow.back());
+    expect(there.store.get()!.stop).toEqual({ reason: "unreached" });
+    expect(other.server.readings.size).toBe(0);
   });
 });
 
@@ -1087,16 +1240,47 @@ describe("whose it is", () => {
     expect(keysOn(at)).toHaveLength(2);
   });
 
-  it("two weeks after it began it goes off the phone, also while it is on screen: it goes on in memory", async () => {
+  it("too old, or the clock put back, while it is open: no waiting photo is lost, and the screen says it will not outlive the app", async () => {
+    for (const clock of [T + KEEP_AT_MOST_MS + 1, T - CLOCK_BACK_MS - 1]) {
+      const at = world();
+      const app = launch(at);
+      at.offline = true;
+      await app.run(async () => {
+        app.flow.begin("user-a");
+        for (let i = 0; i < 3; i += 1) await app.flow.add("camera");
+      });
+      expect(app.store.get()!.kept).toBe(true);
+      // their only copies are the sealed ones
+      expect([...app.working.keys()].filter((uri) => /^file:...\d+.jpg$/.test(uri))).toEqual([]);
+      at.clock = clock;
+      await app.run(() => app.flow.add("camera"));
+      expect(app.store.get()!.kept).toBe(false);
+      expect(keysOn(at)).toHaveLength(4);
+      at.offline = false;
+      await app.run(async () => app.flow.resume());
+      await app.run(() => app.flow.save());
+      once(at.server);
+      expect([at.server.readings.size, at.server.bottles]).toEqual([4, 4]);
+      await app.run(() => app.flow.end());
+      expect(at.phone.empty).toBe(true);
+    }
+  });
+
+  it("too old while it was open: gone at the next start, and said", async () => {
     const { at, app } = await twoRead();
     at.clock += KEEP_AT_MOST_MS + 1;
     await app.run(() => app.flow.add("camera"));
-    expect(app.store.get()!.kept).toBe(false);
-    expect(at.phone.empty).toBe(true);
-    await app.run(() => app.flow.save());
-    once(at.server);
-    expect(at.server.bottles).toBe(8);
-    expect(at.phone.empty).toBe(true);
+    expect(keysOn(at)).toHaveLength(3);
+    expect(await launch(at).flow.kept()).toEqual({ status: "gone", why: "old" });
+    expect(at.phone.files.size).toBe(0);
+  });
+
+  it("open when another household becomes active: it is dropped here, and the app is told there is something to say", async () => {
+    const { app } = await twoRead();
+    app.owner = { userId: "user-a", householdId: "house-b" };
+    await app.flow.scopeChanged("user-a", "house-b");
+    expect(app.store.get()).toBeNull();
+    expect(app.waits.mock.calls).toEqual([["user-a"]]);
   });
 
   it("is not opened when the household changes while it is", async () => {

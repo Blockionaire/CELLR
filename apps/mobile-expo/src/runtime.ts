@@ -29,6 +29,7 @@ import { createCamera, type DeviceCamera } from "./device/camera";
 import { imageCache, limitPictures } from "./device/image-cache";
 import { watchPhone } from "./device/network";
 import { createLabelPictures } from "./device/label-pictures";
+import { keepAwake } from "./device/awake";
 import { batchFiles, showSmall } from "./device/batch-files";
 import { copyCipher, savedCopyFiles } from "./device/saved-copy-file";
 import {
@@ -42,6 +43,7 @@ import { photoFileSystem } from "./device/photo-file-system";
 import { priceRoundsFile } from "./device/price-rounds-file";
 import { keychainStorage } from "./device/secure-storage";
 import { createBatchFlow, createBatchStore, type BatchFlow, type BatchStore } from "./scan/batch";
+import { awakeWhileReading } from "./scan/batch-awake";
 import { createBatchKeep, keptBatchKey } from "./scan/batch-keep";
 import { createKeptBatches } from "./scan/batch-kept";
 import { createBatchStart, type BatchStart } from "./scan/batch-start";
@@ -255,7 +257,9 @@ export function createRuntime(config: AppConfig): Runtime {
       return { userId, household: id === undefined ? "unknown" : { id }, unsure };
     },
   });
+  const batchStart = createBatchStart();
   const batch = createBatchFlow({
+    waits: batchStart.again,
     api,
     kept,
     store: batches,
@@ -295,7 +299,8 @@ export function createRuntime(config: AppConfig): Runtime {
     progress: copyProgress,
   });
   limitPictures();
-  watchPhone(connection, savedCopies, kept);
+  watchPhone(connection, savedCopies, kept, batch);
+  awakeWhileReading(batches, keepAwake);
   // Another person or household: the scan and the batch of the one before are dropped, also while a step of either
   // is on its way.
   for (const flow of [scan, batch])
@@ -327,7 +332,7 @@ export function createRuntime(config: AppConfig): Runtime {
     files: photoFiles,
     batches,
     batch,
-    batchStart: createBatchStart(),
+    batchStart,
     unsureWithdrawals,
     consentGate,
     insightAsks,

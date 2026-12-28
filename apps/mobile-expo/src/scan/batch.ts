@@ -330,19 +330,30 @@ export const madeIn = (batch: Batch): WineSummary[] =>
 export function nearOf(batch: Batch, item: BatchItem, own: readonly WineSummary[]): WineSummary[] {
   if (!item.result || quickLookOf(item).wine?.choice.kind !== "new") return [];
   const known = offeredBy(reviewOf(item.result));
-  // the whole cellar only once for these fields: the list asks again at every change of the batch
-  let theirs = nearTheirs.get(item.fields);
-  if (theirs?.own !== own) {
-    theirs = { own, near: own.length > 0 ? nearlyOwn(item.fields, own, known) : [] };
-    nearTheirs.set(item.fields, theirs);
-  }
+  // each wine only once for these fields: the list asks for every photo again at every change of the batch
+  let seen = compared.get(item.fields);
+  if (!seen) compared.set(item.fields, (seen = { own: new WeakMap(), made: new Map() }));
+  let theirs = own.length > 0 ? seen.own.get(own) : [];
+  if (!theirs) seen.own.set(own, (theirs = nearlyOwn(item.fields, own, known)));
   const made = madeIn(batch);
-  const near = [...theirs.near, ...(made.length > 0 ? nearlyOwn(item.fields, made, known) : [])]
+  const fresh = made.filter((wine) => !seen.made.has(wine));
+  if (fresh.length > 0) {
+    const found = nearlyOwn(item.fields, fresh, known);
+    for (const wine of fresh) seen.made.set(wine, found.find((n) => n.wine.id === wine.id) ?? null);
+  }
+  const near = [...theirs, ...made.flatMap((wine) => seen.made.get(wine) ?? [])]
     .filter(({ reasons }) => !reasons.includes("own_identity"))
     .map(({ wine }) => wine);
   return near.filter((wine, i) => near.findIndex((w) => w.id === wine.id) === i);
 }
-const nearTheirs = new WeakMap<DraftFields, { own: readonly WineSummary[]; near: NearWine[] }>();
+/**
+ * What was compared with a new wine's fields already: whole lists of the household's wines, and the wines of the batch one
+ * by one. Apart, as some ask with the household's and some without (`looked`): in one place they would undo each other.
+ */
+const compared = new WeakMap<
+  DraftFields,
+  { own: WeakMap<readonly WineSummary[], NearWine[]>; made: Map<WineSummary, NearWine | null> }
+>();
 
 /**
  * A photo the main button adds now: it can be added (`savable`) and nothing is left to check (`looked`). A photo
@@ -620,12 +631,6 @@ export function summaryOf(batch: Batch): BatchSummary {
   };
 }
 
-/** The part of a batch that the server's last batch is about: those before it ended when the next was started. */
-const lastSessionOf = (batch: Batch): Batch => ({
-  ...batch,
-  items: batch.items.filter((i) => i.sentIn === null || i.sentIn === batch.sessionId),
-});
-
 /** The counts the server keeps for a finished batch (ScanSessionSummarySchema: counts only). */
 export function sessionSummaryOf(batch: Batch): ScanSessionSummary {
   const s = summaryOf(batch);
@@ -762,6 +767,9 @@ export interface BatchFlow {
   open(): Promise<{ damaged: number } | null>;
   /** Deletes it, not opened: chosen by the person, or read by them that it is of another household. Rejects when anything of it may still be there. */
   discardKept(): Promise<void>;
+  /** The app left the foreground (the phone was locked, too), or is back: what that cut off goes on by itself. */
+  away(): void;
+  back(): void;
   /** As the single scan's (scan/flow.ts): a batch of anyone or any household else is dropped, files included. */
   scopeChanged(userId: string | null, householdId: string | null | undefined): Promise<boolean>;
 }
@@ -872,6 +880,8 @@ export function createBatchFlow(deps: {
   kept?: KeptBatches;
   /** Told when bottles were saved, within the session that saved them. */
   changed?: (userId: string) => void;
+  /** The batch in memory is one of another household now, and waits on the device until this person was told. */
+  waits?: (userId: string) => void;
   /** The clock (ms), for when the allowance lets the batch go on. */
   now?: () => number;
   /** Runs `run` in `ms` (the second look at a lost answer). */
@@ -910,7 +920,10 @@ export function createBatchFlow(deps: {
     if (current?.id !== batch.id) return;
     epoch += 1;
     // of another household now: what the device has of it waits there until the person was told
-    if (currentUser() === current.userId && foreign(current)) kept?.leave();
+    if (currentUser() === current.userId && foreign(current)) {
+      kept?.leave();
+      deps.waits?.(current.userId);
+    }
     store.set(null);
     for (const item of current.items) await files.forget(urisOf(item));
   }
@@ -1113,6 +1126,33 @@ export function createBatchFlow(deps: {
     }
   }
 
+  let front = true;
+  let absences = 0;
+  /** The batch whose reading stopped because the app was away: iOS cuts off what is on its way when the phone is locked. */
+  let cut: number | null = null;
+  /**
+   * Goes on after that, once the app is back. A photo that was on its way is a lost answer: the server is asked for it
+   * first, for free, and only when it answers do the others follow. So nothing is read twice, and without a connection it
+   * stops as always. What stopped for another reason waits for a tap.
+   */
+  async function goOnAfterAbsence(): Promise<void> {
+    const batch = store.get();
+    if (!front || cut === null) return;
+    const [id, before] = [cut, absences];
+    cut = null;
+    const stopped = () => store.get()?.id === id && store.get()?.stop?.reason === "unreached";
+    if (!batch || !stopped()) return;
+    const lost = batch.items.filter((i) => i.read === "lost" && !i.dropped);
+    if (lost.some((i) => !i.sentIn)) return; // cannot be asked: the person decides
+    const last = lost.sort((a, b) => (b.lostAt ?? 0) - (a.lostAt ?? 0))[0];
+    if (last && !(await check(last.key))) {
+      if (absences === before) return;
+      cut = id; // away again meanwhile
+      return goOnAfterAbsence();
+    }
+    if (stopped()) resume();
+  }
+
   /** Reads the waiting photos, one at a time, until none waits or the batch stops. */
   async function pump() {
     if (pumping) return;
@@ -1122,12 +1162,18 @@ export function createBatchFlow(deps: {
         const batch = store.get();
         if (!batch || batch.stop) return;
         if (foreign(batch)) return void (await dropBatch(batch));
+        const before = absences;
+        const noteCut = () => {
+          const away = !front || absences !== before;
+          if (away && store.get()?.stop?.reason === "unreached") cut = batch.id;
+        };
         const next = batch.items.find((i) => !i.dropped && i.read === "waiting");
         if (!next) return;
         if (unasked === batch.id) {
           // it may have been read, and its bottles added, after this batch was kept
           const why = await askAdds();
           if (unasked === batch.id) patchBatch(batch, { stop: { reason: why ?? "unreached" } });
+          noteCut();
           continue;
         }
         if (sessionFull(batch) && mayStillAnswer(batch)) {
@@ -1135,40 +1181,63 @@ export function createBatchFlow(deps: {
           return;
         }
         await readItem(batch, next.key);
+        noteCut();
       }
     } finally {
       pumping = false;
+      void goOnAfterAbsence();
     }
   }
 
-  async function check(key: string) {
+  function resume() {
+    const batch = store.get();
+    if (!batch) return;
+    store.update(batch.id, (b) => ({
+      ...b,
+      stop: null,
+      items: b.items.map((i) =>
+        i.read === "paused" || i.read === "consent" ? { ...i, read: "waiting" } : i,
+      ),
+    }));
+    for (const item of batch.items) if (item.read === "lost") void check(item.key);
+    void askAdds();
+    void pump();
+  }
+
+  /** Asks for a lost answer, for free. Answers whether the server was heard. */
+  async function check(key: string): Promise<boolean> {
     const batch = store.get();
     const item = batch?.items.find((i) => i.key === key);
     // asked in the batch it was sent in: a batch started since does not know it
-    if (!batch || !item || item.read !== "lost" || !item.sentIn) return;
+    if (!batch || !item || item.read !== "lost" || !item.sentIn) return true;
     try {
       const answer = await fetchSessionItems(api, item.sentIn, requestFor(batch));
       ensure(batch);
       const latest = itemOf(batch, key);
-      if (latest?.read !== "lost") return;
+      if (latest?.read !== "lost") return true;
       const known = answer.items.find((i) => i.item === key);
-      if (known?.result) return apply(batch, key, known.result);
+      if (known?.result) {
+        apply(batch, key, known.result);
+        return true;
+      }
       if (!known && answer.pending === 0) {
         // The server does not know the photo, and nothing is on its way. A look right after the loss may come before
         // the server noted it: only a look a while later counts, and one is made by itself.
         const waited = now() - (latest.lostAt ?? now());
-        if (waited < SETTLE_MS) return lookLater(key, SETTLE_MS - waited);
+        if (waited < SETTLE_MS) lookLater(key, SETTLE_MS - waited);
         // It was not read: it may be read again, by a tap (`readAgain`).
-        patch(batch, key, { read: "failed", readError: latest.readError ?? null });
-        return;
+        else patch(batch, key, { read: "failed", readError: latest.readError ?? null });
+        return true;
       }
       // Its answer may still come (the server has readings on their way): looked at again by itself, for free.
-      if (answer.pending > 0) return lookLater(key, SETTLE_MS);
+      if (answer.pending > 0) lookLater(key, SETTLE_MS);
       // Otherwise it was read and its answer not kept: it stays lost. So does a photo whose batch the server no longer
       // answers for (an error below): never read twice.
+      return true;
     } catch (error) {
-      if (error instanceof PersonChangedError) return dropBatch(batch);
+      if (error instanceof PersonChangedError) await dropBatch(batch);
       // Unreachable, or the batch is gone: the answer cannot be asked now; the item stays as it is.
+      return !readMayHaveReached(error);
     }
   }
 
@@ -1365,19 +1434,14 @@ export function createBatchFlow(deps: {
 
     check,
 
-    resume() {
-      const batch = store.get();
-      if (!batch) return;
-      store.update(batch.id, (b) => ({
-        ...b,
-        stop: null,
-        items: b.items.map((i) =>
-          i.read === "paused" || i.read === "consent" ? { ...i, read: "waiting" } : i,
-        ),
-      }));
-      for (const item of batch.items) if (item.read === "lost") void check(item.key);
-      void askAdds();
-      void pump();
+    resume,
+    away() {
+      front = false;
+      absences += 1;
+    },
+    back() {
+      front = true;
+      void goOnAfterAbsence();
     },
 
     choose(key, choice) {
@@ -1707,7 +1771,7 @@ export function createBatchFlow(deps: {
           await completeScanSession(
             api,
             batch.sessionId,
-            sessionSummaryOf(lastSessionOf(batch)),
+            sessionSummaryOf(batch),
             meantFor(batch),
           );
         } catch {

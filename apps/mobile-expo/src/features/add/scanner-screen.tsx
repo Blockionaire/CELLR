@@ -430,7 +430,7 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
                 : landedFull
                   ? t("mobile.batch.full", { limit })
                   : bulk && batch?.stop
-                    ? stopText(t, batch.stop, locale, now)
+                    ? stopText(t, batch, locale, now)
                     : t("scan.privacy")}
             </Text>
             {bulk ? <NotKept batch={batch} t={t} /> : null}

@@ -41,11 +41,10 @@ import {
   type AddResult,
   type Batch,
   type BatchItem,
-  type BatchStop,
   type ItemState,
   type QuickLook,
 } from "../../scan/batch";
-import { stopOver } from "../../scan/batch-item";
+import { refusedHalfway, stopOver } from "../../scan/batch-item";
 import {
   AUTO_PLACE,
   planPlaces,
@@ -375,8 +374,10 @@ export const asksFirst = (batch: Batch | null): boolean =>
   batch?.stop?.reason === "consent" || batch?.stop?.reason === "refused";
 
 /** Why the batch sends no more photos, in words; or, for a limit whose time has passed, that it can go on. */
-export function stopText(t: Translate, stop: BatchStop, locale: string, now: number): string {
+export function stopText(t: Translate, batch: Batch, locale: string, now: number): string {
+  const stop = batch.stop!;
   if (stopOver(stop, now)) return t("mobile.batch.stop.over");
+  if (refusedHalfway(batch)) return t("mobile.batch.stop.refusedHalfway");
   switch (stop.reason) {
     case "consent":
       return t("mobile.batch.state.consent");
@@ -415,7 +416,7 @@ function Stopped({ batch, scope, t }: { batch: Batch; scope: AddScope; t: Transl
   const flow = scope.runtime.batch;
   const stop = batch.stop!;
   const now = useNow().getTime();
-  const text = stopText(t, stop, locale, now);
+  const text = stopText(t, batch, locale, now);
   const meanwhile = meanwhileText(t, batch, now);
   const unread = batch.items.filter(
     (i) => !i.dropped && (i.read === "waiting" || i.read === "paused"),
@@ -443,7 +444,7 @@ function Stopped({ batch, scope, t }: { batch: Batch; scope: AddScope; t: Transl
           label={t("mobile.batch.actions.readRest", { count: unread })}
           onPress={flow.resume}
         />
-      ) : stop.reason !== "refused" ? (
+      ) : stop.reason !== "refused" || refusedHalfway(batch) ? (
         <Button
           disabled={batch.saving}
           kind="secondary"

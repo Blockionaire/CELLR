@@ -1,6 +1,14 @@
 import { headOf, type KeptHead } from "./batch-format";
 import { BATCH_LIMIT, stopOver, type Batch, type BatchItem, type BatchStop } from "./batch-item";
-import type { Asker, BatchKeep, Gone, KeptBatch, NewPicture, OpenedItem } from "./batch-keep";
+import {
+  overdue,
+  type Asker,
+  type BatchKeep,
+  type Gone,
+  type KeptBatch,
+  type NewPicture,
+  type OpenedItem,
+} from "./batch-keep";
 
 /**
  * THE BATCH IN MEMORY, KEPT ON THE DEVICE (docs/mobile/KEPT-BATCH.md): it listens to the batch (scan/batch.ts) and writes
@@ -279,7 +287,7 @@ export function createKeptBatches(deps: {
     if (!last) return;
     await writeHead(last, changed.length > 0);
     if (over) {
-      // too old by now, and off the device: it goes on in memory
+      // thrown away meanwhile: it goes on in memory
       at.handle = null;
       at.refused = true;
       at.on.clear();
@@ -287,7 +295,9 @@ export function createKeptBatches(deps: {
     }
     whole &&= at.failed.size === 0;
     if (!whole && !over) retryLater(at);
-    say(at, whole && !over);
+    // past its time, or with a clock put back, it stays while it is open and goes at the next start: that is said now
+    const lasts = at.startedAt !== null && overdue(at.startedAt, null, now()) === null;
+    say(at, whole && !over && lasts);
   };
 
   store.subscribe(() => {

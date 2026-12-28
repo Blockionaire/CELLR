@@ -188,6 +188,7 @@ const components = [
       "expo-web-browser",
       "expo-linear-gradient",
       "expo-haptics",
+      "expo-keep-awake",
       "expo-blur",
       "expo-gl",
       "react-native-svg",

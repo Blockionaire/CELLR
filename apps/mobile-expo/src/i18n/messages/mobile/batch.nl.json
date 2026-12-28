@@ -93,6 +93,7 @@
     "waits": "De andere wachten op deze iPhone, ook als je de app afsluit: tot 7 dagen nadat je deze reeks voor het laatst gebruikte, en hoogstens 14 dagen na het begin.",
     "waitsMonth": "Is dat eerder dan de 1e, voeg die flessen dan met de hand toe.",
     "refused": "Meerdere flessen scannen is nu niet beschikbaar voor dit huishouden. Laat de foto's weg en scan ze een voor een.",
+    "refusedHalfway": "Er kunnen nu geen foto's van deze reeks meer worden gelezen voor dit huishouden. De foto's die al zijn gelezen, kun je nog controleren en toevoegen. De andere blijven hier staan: probeer het later opnieuw, of laat ze weg en scan die flessen een voor een.",
     "unchecked": "{app} kon niet nagaan welke van deze flessen al in je kelder liggen. De wachtende foto's blijven hier staan tot dat lukt, zodat er niets twee keer wordt gelezen of toegevoegd. Probeer het zo nog eens.",
     "unreached": "{app} was niet bereikbaar. De wachtende foto's blijven hier staan.",
     "resumed": "{app} werd afgesloten voordat alle foto's waren gelezen. Er wordt niets verstuurd tot je op de knop tikt.",

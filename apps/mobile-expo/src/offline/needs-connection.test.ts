@@ -389,6 +389,6 @@ describe("the shell", () => {
   });
 
   it("hands on what the iPhone says of its connection and of the app being in front", () => {
-    expect(read("runtime.ts")).toContain("watchPhone(connection, savedCopies, kept)");
+    expect(read("runtime.ts")).toContain("watchPhone(connection, savedCopies, kept, batch)");
   });
 });

@@ -93,6 +93,7 @@
     "waits": "The others wait on this iPhone, also when you close the app: for 7 days after you last used this batch, and for 14 days after you started it at most.",
     "waitsMonth": "If that is before the 1st, add those bottles by hand.",
     "refused": "Scanning several bottles isn't available for this household right now. Leave the photos out, and scan them one at a time.",
+    "refusedHalfway": "No more photos of this batch can be read for this household right now. The photos that were read can still be checked and added. The others stay here: try again later, or leave them out and scan those bottles one at a time.",
     "unchecked": "{app} couldn't check which of these bottles are in your cellar already. The photos still waiting stay here until it can, so that none is read or added twice. Try again in a moment.",
     "unreached": "{app} couldn't be reached. The photos still waiting stay here.",
     "resumed": "{app} was closed before every photo was read. Nothing is sent until you tap the button.",

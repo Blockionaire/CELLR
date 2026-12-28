@@ -153,6 +153,13 @@ export function stopOver(stop: BatchStop, now: number): boolean {
 }
 
 /**
+ * Whether the server refused to go on with a batch it had begun: photos of it were sent already. The app starts one of the
+ * server's batches for every so many photos, and any of them can be refused. What was read stays, and can be added.
+ */
+export const refusedHalfway = ({ stop, items }: Pick<Batch, "stop" | "items">): boolean =>
+  stop?.reason === "refused" && items.some((i) => i.sentIn !== null || i.result !== null);
+
+/**
  * The most photos a batch holds here. The server's own batches hold `SCAN_BATCH_LIMIT`: the app fills one after another
  * (scan/batch.ts).
  */

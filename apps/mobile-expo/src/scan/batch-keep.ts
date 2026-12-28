@@ -115,7 +115,7 @@ export interface NewPicture {
 
 /**
  * The batch being worked on. A change rejects when the device could not make it (a full disk): what was there before still
- * is. It is `gone` when it was thrown away meanwhile, or is too old by now: that ends it here as well.
+ * is. It is `gone` when it was thrown away meanwhile. It does not get too old while it is open: only the next look does that.
  */
 export interface KeptBatch {
   /** The batch's own record. `touchedAt` in it is what keeps the batch: no other write moves that. */
@@ -181,7 +181,7 @@ function itemOf({ key, userId, householdId, startedAt }: Label): Item | null {
 }
 
 /** Why a batch from then must go, if it must. `touchedAt` null: when it was last touched is not known. */
-function overdue(startedAt: number, touchedAt: number | null, at: number): Gone | null {
+export function overdue(startedAt: number, touchedAt: number | null, at: number): Gone | null {
   if (Math.max(startedAt, touchedAt ?? startedAt) - at > CLOCK_BACK_MS) return "clock";
   if (at - startedAt > KEEP_AT_MOST_MS) return "old";
   return touchedAt !== null && at - touchedAt > KEEP_MS ? "old" : null;
@@ -348,10 +348,10 @@ export function createBatchKeep(deps: {
     const mine = {};
     current = mine;
     const alive = () => current === mine;
-    /** Runs a change of a batch that is still there and not too old. */
+    /** Runs a change of a batch that is still there. */
     const change = (work: () => Promise<Wrote>) =>
       inOrder(async () => {
-        if (alive() && overdue(item.startedAt, null, now())) await remove();
+        // however old it is, or whatever the clock says: photos of a batch that is open may lie nowhere else
         return alive() ? work() : "gone";
       });
     const write = async (file: string, plain: Uint8Array | string): Promise<Wrote> => {
