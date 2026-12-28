@@ -34,6 +34,7 @@
   "switch": {
     "title": "Je onafgemaakte reeks verwijderen?",
     "body": "In je reeks {count, plural, one {staat nog # fles} other {staan nog # flessen}} om toe te voegen. De reeks hoort alleen bij dit huishouden. Als je doorgaat, wordt hij daarom van deze iPhone verwijderd, met de foto's. Flessen die al zijn toegevoegd, blijven waar ze zijn.",
+    "deletedBody": "In je reeks {count, plural, one {staat nog # fles} other {staan nog # flessen}} om toe te voegen. Hij wordt samen met dit huishouden van deze iPhone verwijderd, met de foto's. Flessen uit de reeks die je al hebt toegevoegd, worden ook verwijderd, met al het andere in het huishouden.",
     "confirm": "Verwijderen en doorgaan"
   },
   "choose": "Foto kiezen",

@@ -62,28 +62,13 @@ export type ScanMode = "single" | "bulk";
  * cancelled uploads are the flow's. Only reachable while signed in with a household (the layout's guard), and keyed by
  * person and household.
  */
-export function ScannerScreen({
-  mode = "single",
-  goOn = false,
-}: {
-  mode?: ScanMode;
-  /** The person said so already (kept-question.tsx): the batch this iPhone has is opened without asking again. */
-  goOn?: boolean;
-}) {
+export function ScannerScreen({ mode = "single" }: { mode?: ScanMode }) {
   const scope = useAddScope();
   if (!scope) return null;
-  return <Scanner first={mode} goOnAtOnce={goOn} key={scope.key} scope={scope} />;
+  return <Scanner first={mode} key={scope.key} scope={scope} />;
 }
 
-function Scanner({
-  scope,
-  first,
-  goOnAtOnce,
-}: {
-  scope: AddScope;
-  first: ScanMode;
-  goOnAtOnce: boolean;
-}) {
+function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
   const t = useText();
   const styles = useStyles();
   const router = useRouter();
@@ -145,11 +130,13 @@ function Scanner({
     setMode("bulk");
     setList(true);
   };
-  const said = useRef(goOnAtOnce);
+  // They tapped "Continue" at the start (kept-question.tsx): not asked again here. Only that tap: this screen's address
+  // says nothing of it, so a link that opens it still asks.
+  const checked = useRef(false);
   useEffect(() => {
-    if (!said.current || kept.answer === null) return;
-    said.current = false;
-    if (kept.answer.status === "kept") queueMicrotask(() => void goOn());
+    if (checked.current || kept.answer === null) return;
+    checked.current = true;
+    if (runtime.batchStart.mayOpen(userId, kept.answer)) queueMicrotask(() => void goOn());
   });
 
   // The swipe that dismisses this modal presses no button: leaving is tied to the screen going away instead.

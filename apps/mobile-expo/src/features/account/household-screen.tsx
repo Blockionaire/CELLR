@@ -189,15 +189,17 @@ function Details({
     );
   const confirmLeave = (you: HouseholdMemberView) =>
     warn(detail.id, (batch) => void remove(you, batch), {
-      title: t("profile.leave"),
-      body: t("profile.leaveConfirm", { household: detail.name }),
-      confirm: t("profile.leave"),
+      own: {
+        title: t("profile.leave"),
+        body: t("profile.leaveConfirm", { household: detail.name }),
+        confirm: t("profile.leave"),
+      },
     });
 
   /** The name typed is the confirmation; only an unfinished batch is asked about apart. */
   const askDestroy = () => {
     if (anyBusy || !householdNameMatches(typed, detail)) return;
-    void warn(detail.id, (batch) => void destroy(batch));
+    void warn(detail.id, (batch) => void destroy(batch), { deletes: true });
   };
   async function destroy(batch: LeavingBatch) {
     if (anyBusy) return;

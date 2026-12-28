@@ -13,16 +13,15 @@ const reading = read("reading.tsx");
 const screen = read("scanner-screen.tsx");
 
 describe("a batch the phone keeps", () => {
-  it("is asked about at the start: over the tabs, once, and the scanner opens it without asking again", () => {
+  // (what is asked when, and what the scanner may open: scan/batch-start.test.ts)
+  it("is asked about at the start by a sheet over the tabs, and no address opens it", () => {
     const question = read("kept-question.tsx");
     expect(read("..", "..", "app", "_layout.tsx")).toContain("<KeptQuestion />");
     expect(question).toContain("aSheetIsOpen() || Keyboard.isVisible()");
     // the scanner is a sheet itself: only once this one has gone
-    expect(question).toMatch(/onGone=\{[^]*?router\.push\(\{ pathname: "\/scan-batch"/);
-    expect(read("..", "..", "app", "scan-batch.tsx")).toContain('goOn={goOn === "1"}');
-    expect(screen).toContain(
-      'if (kept.answer.status === "kept") queueMicrotask(() => void goOn());',
-    );
+    expect(question).toMatch(/onGone=\{[^]*?router\.push\("\/scan-batch"\)/);
+    expect(read("..", "..", "app", "scan-batch.tsx")).not.toContain("useLocalSearchParams");
+    expect(screen).toContain("if (runtime.batchStart.mayOpen(userId, kept.answer))");
   });
 
   it("that is gone is said until OK is tapped: a swipe or the cross is not reading it", () => {
