@@ -7,7 +7,15 @@ import {
   type WineSummary,
 } from "@cellr/domain";
 import { Image } from "expo-image";
-import { useEffect, useMemo, useRef, useState, type ComponentRef, type Ref } from "react";
+import {
+  Fragment,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentRef,
+  type Ref,
+} from "react";
 import {
   AccessibilityInfo,
   Alert,
@@ -42,8 +50,10 @@ import {
   type Batch,
   type BatchItem,
   type BatchStop,
+  type ItemState,
   type QuickLook,
 } from "../../scan/batch";
+import { stopOver } from "../../scan/batch-item";
 import {
   AUTO_PLACE,
   planPlaces,
@@ -58,17 +68,20 @@ import { say } from "../../ui/announce";
 import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";
 import { Choice, ChoiceGroup } from "../../ui/choice";
+import { ListRow } from "../../ui/list-row";
 import { Loading } from "../../ui/loading";
 import { useReducedMotion } from "../../ui/motion";
 import { Reveal } from "../../ui/reveal";
 import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { radii, space } from "../../ui/tokens";
+import { useNow } from "../home/hooks";
 import { whereLabel } from "../places/copy";
 import { useRacks } from "../places/hooks";
 import { findBottle } from "../places/model";
 import { PlacePicker } from "../places/place-picker";
 import { LoadFailed, useOffline } from "../places/states";
+import { PART, partOf, partsOf, type Part } from "./batch-parts";
 import {
   addErrorText,
   clockTime,
