@@ -201,7 +201,7 @@ const slip = (a: string, b: string) => {
  * "Syrah +". Normalising drops them, yet they often tell two bottlings apart, so names that differ in them are
  * never called the same.
  */
-const marks = (s: string) =>
+export const nameMarks = (s: string) =>
   s.slice(0, MAX_TEXT).replace(/[\p{L}\p{N}\p{M}\s'’`´.,\-–—()&/:;"“”«»!?]/gu, "");
 
 const estateWords = (ts: string[]) => ts.filter((t) => ESTATE_WORDS.has(t) && !ARTICLES.has(t));
@@ -279,7 +279,7 @@ export function identityRelation(a: IdentityFacts, b: IdentityFacts): IdentityCo
   const nb = normalizeText(b.name.slice(0, MAX_TEXT));
   // a name with no letters or digits at all identifies nothing
   if (na === "" || nb === "") return answer("uncertain");
-  const sameMarks = marks(a.name) === marks(b.name);
+  const sameMarks = nameMarks(a.name) === nameMarks(b.name);
   if (na === nb) return answer(!sameMarks ? "uncertain" : producer);
   if (discriminators.length > 0) return answer("different_cuvee");
   // two different statements about the estate ("Cru Bourgeois" / "Cru Artisan"): not for code to wave away
@@ -325,7 +325,7 @@ export function groupSameIdentity<T extends IdentityFacts>(records: readonly T[]
     const key = JSON.stringify([
       normalizeText(r.producer.slice(0, MAX_TEXT)),
       normalizeText(r.name.slice(0, MAX_TEXT)),
-      marks(r.name),
+      nameMarks(r.name),
       r.type ?? null,
       r.countryCode ?? null,
     ]);

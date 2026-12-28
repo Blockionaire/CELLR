@@ -362,6 +362,21 @@ Each is a signal to check, not a verdict.
 
 ### B. Shared wine knowledge base
 
+**Rules built, not used yet** (`packages/domain`, no table, no switch, nothing calls them):
+
+- `checked-identity.ts`: when two wines are exactly the same. Producer, full name, country, place, type, colour, vintage
+  or explicitly non-vintage, and millilitres must all be known and equal. The answer is same, different or unresolved,
+  and unresolved is never reused.
+- `shared-profile.ts`: what each field of a researched profile rests on, and whether the profile is shared, shared
+  without its doubtful fields, or kept private and why. A text that repeats a dropped fact goes as a whole; when that is
+  the summary, the profile stays private. `publicWineProfile` builds what is shared from a fixed list of fields.
+- `public-text.ts`: text that may not be shown to strangers (markup, links, contact details, instructions to an AI) and
+  claims a wine profile should not make (health, awards, money).
+
+One clearly read scan that the person confirmed is enough, and a wine needs no outside record. What still has to come from
+the server: its own reading of the label with its text, a colour for sparkling, sweet and fortified wine, and whether the
+bottle size was read or chosen.
+
 Develop a curated, reusable catalogue of confirmed wine identities, with trustworthy provenance:
 
 - producers;

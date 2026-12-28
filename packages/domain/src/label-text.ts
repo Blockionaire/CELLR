@@ -287,7 +287,7 @@ const STATEMENTS: Tokens[] = [
 ];
 
 /** Starting words of "since 1855", "fondé en 1902": a year that is not the vintage. */
-const FOUNDED = new Set([
+export const FOUNDED: ReadonlySet<string> = new Set([
   "since",
   "depuis",
   "fonde",
