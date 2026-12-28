@@ -51,7 +51,7 @@ touching one another's:
 | WP3     | `consent`                                             | `src/features/consent/**`                                                                             | `consent.*`                        |
 | WP4     | `(tabs)/cellar/**`, `wine/**`, `history`              | `src/features/cellar/**`, `src/api/{cellar,wines,tastings}.ts`                                        | `cellar.*`                         |
 | WP5     | `scan`, `add`                                         | `src/scan/**`, `src/features/add/**`, `src/api/{scan,bottles,catalog}.ts`                             | `add.*`                            |
-| WP6     | `(tabs)/places/**`                                    | `src/features/places/**` (`PlacePicker` is there), `src/api/places.ts`                                | `places.*`                         |
+| WP6     | `(tabs)/places/index`, `places/**`                    | `src/features/places/**` (`PlacePicker` is there), `src/api/places.ts`                                | `places.*`                         |
 | WP7     | `(tabs)/index`, `onboarding/**`                       | `src/features/{home,onboarding}/**`, `src/api/home.ts`                                                | `home.*`, `onboarding.*`           |
 | WP8     | `(tabs)/profile/**` (not `security`)                  | `src/features/account/**` (`useSignOut` is there), `src/api/{me,households,feedback}.ts`              | `profile.*`                        |
 | My wine | `wishlist/**`, `ratings`, `taste-profile`, `insights` | `src/features/{mine,wishlist,ratings,taste,insights}/**`, `src/api/{wishlist,journal,taste,stats}.ts` | `mine.*`                           |
@@ -226,7 +226,10 @@ server-only engines, anything from `apps/web` and `console` are refused.
 
 ### Places (WP6)
 
-The Places tab (`src/app/(tabs)/places/`: thin route files; the screens and their logic in `src/features/places/`).
+The Places tab (`src/app/(tabs)/places/`, the list) and the screens over it (`src/app/places/`: a place, a new one, managing one and
+moving a bottle; thin route files, the screens and their logic in `src/features/places/`). Those four lie over the tabs, as a wine's page
+does: a tab's own screen opened from a page over the tabs comes with a second set of tabs, and "back" then ends on Home.
+`src/test/navigation.test.ts` walks every way in through the router's own rules and refuses such a link.
 Everything is read from one answer, `GET /api/v1/racks` (key `racksKey`), so the list, a place's map and the picker
 never disagree. The behaviour and the words are the web's Places (`apps/web/src/features/cellar/racks-view.tsx`,
 `new-place-sheet.tsx`, `rack-sheets.tsx`; the `racks`, `newPlace`, `placement`, `moveBottle` and `errors`
@@ -1590,7 +1593,8 @@ with at least three wines, one with two bottles in a place, and one wine from th
     place the view opens close to it, with **Front view** to see it whole; take another bottle out and put it back, the
     rings stay. Go back and open another wine's **Where**: 3D again. Choose **Racks** in the Cellar: racks again. In
     airplane mode both open too, also for a wine whose page you never opened, and **Move** says "Needs a connection".
-18. **Move from the wine's page.** On a wine with one bottle **Move** opens the places at once; tap a free spot: the wine's
+18. **Move from the wine's page.** Do this with a wine opened from Home, from the cellar's list, from its racks and from **Where is it?**,
+    each time: you come back to the page you were on, never to Home. On a wine with one bottle **Move** opens the places at once; tap a free spot: the wine's
     page comes back and says where it went, with **Undo**, which puts it back. On the wine with five, **Move** asks which:
     tick three, **Move 3 bottles**, tap a free spot in the middle of a shelf: the first lies there and the others on the next
     free spots after it. **Undo** puts all three back on their own spots. Then a place with room for only two: it says so,
