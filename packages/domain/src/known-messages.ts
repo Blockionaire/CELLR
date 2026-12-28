@@ -103,6 +103,8 @@ export const KNOWN_MESSAGES = {
   "You're the last owner. Delete the household instead, or hand it over first.": "lastOwner",
   "No price with a trustworthy source was found.": "noPrice",
   "This is already being looked up. Look again in a minute.": "beingAsked",
+  "This month's price look-ups are used up. There are new ones next month.": "pricesMonthDone",
+  "The AI has no room left for now. Try again tomorrow.": "aiNoRoom",
   "The import came out uneven, so it was taken back.": "importUneven",
   "Not allowed.": "notAllowed",
   "Tick the box to let CELLR use your photo.": "consentRequired",

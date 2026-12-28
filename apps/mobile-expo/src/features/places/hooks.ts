@@ -1,14 +1,19 @@
-import type { HouseholdSummary, RackView, SmartStorageUnitView } from "@cellr/domain";
+import type {
+  HouseholdSummary,
+  RackView,
+  SmartCellarCapabilities,
+  SmartStorageUnitView,
+} from "@cellr/domain";
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { AccessibilityInfo } from "react-native";
 import { useTranslations } from "use-intl";
 import type { ApiClient } from "../../api/client";
 import { fetchMe } from "../../api/cellar";
-import { meKey, racksKey, smartPlacesKey } from "../../api/keys";
+import { meKey, racksKey, smartCellarKey, smartPlacesKey } from "../../api/keys";
 import { fetchRacks } from "../../api/places";
 import { refreshAfterChange } from "../../api/query-cache";
-import { fetchSmartPlaces } from "../../api/smart-places";
+import { fetchSmartCellarCapabilities, fetchSmartPlaces } from "../../api/smart-places";
 import { useReadOnly } from "../../ui/use-connection";
 import { holdForTemplates } from "./templates";
 import { getRuntime } from "../../runtime";
@@ -79,6 +84,22 @@ export function useSmartPlaces(scope: PlacesScope): UseQueryResult<SmartStorageU
   });
 }
 
+/**
+ * Whether this server saves a new place's design (`GET /smart-cellar`): asked when the new-place form opens, so that
+ * the form can say before saving that a place will be made plain (place-design.ts, designWrites).
+ */
+export function useSmartCellarCapabilities(
+  scope: PlacesScope,
+): UseQueryResult<SmartCellarCapabilities | null> {
+  return useQuery({
+    queryKey: smartCellarKey(scope.userId, scope.householdId ?? "none"),
+    queryFn: ({ signal }) => fetchSmartCellarCapabilities(scope.api, signal),
+    enabled: scope.householdId !== null,
+    staleTime: 60_000,
+    retry: 1,
+  });
+}
+
 /** The longest a screen waits for the website's answer before it draws its places without it. */
 export const TEMPLATES_WAIT_MS = 800;
 
@@ -134,15 +155,23 @@ export function usePlaceWrite(scope: PlacesScope) {
   const runnerRef = useRef<WriteRunner | null>(null);
   const [state, setState] = useState<WriteState>({ busy: false, error: null, uncertain: false });
 
-  async function run<R>(write: () => Promise<R>): Promise<WriteResult<R>> {
+  // a write that is the first of two (a new place, before its design): no refresh between them (`run`'s option)
+  const quiet = useRef(false);
+  async function run<R>(
+    write: () => Promise<R>,
+    { refresh = true }: { refresh?: boolean } = {},
+  ): Promise<WriteResult<R>> {
     runnerRef.current ??= createWriteRunner({
-      refresh: () => refreshAfterChange(client, userId),
+      refresh: () => (quiet.current ? Promise.resolve() : refreshAfterChange(client, userId)),
       current: () => mounted.current,
     });
     const runner = runnerRef.current;
     if (runner.busy()) return { status: "refused" };
     setState((s) => ({ ...s, busy: true, error: null }));
-    const result = await runner.run(write);
+    quiet.current = !refresh;
+    const result = await runner.run(write).finally(() => {
+      quiet.current = false;
+    });
     if (result.status === "dropped" || !mounted.current) return result;
     if (result.status === "failed")
       setState((s) => ({

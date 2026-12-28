@@ -108,6 +108,8 @@ export const forgetDeviceBatches = (): Promise<void> =>
     import("@/features/scan/session-store").then((store) => store.deleteAllSessions()),
     // …and which of a batch's wines still wait for their AI profile (ids and states only)
     import("@/features/scan/enrichment-store").then((store) => store.clearEnrichment()),
+    // …and which wines were waiting for a price
+    import("@/features/insights/price-rounds").then((store) => store.clearPriceRounds()),
   ])
     .then(() => undefined)
     .catch(() => undefined);

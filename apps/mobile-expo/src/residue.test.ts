@@ -92,6 +92,7 @@ import { createImportFlow, SETTLE_MS } from "./features/import/flow";
 import { Entrances } from "./features/home/tonight-motion";
 import { createHint } from "./features/cellar/once-hint";
 import { createImportMarks, importMarksKey } from "./features/import/marks";
+import { createPriceRounds } from "./features/insights/price-rounds";
 import { fingerprint } from "./features/import/overlap";
 import { importWijnkelder, lookInCellar } from "./api/import";
 import { createFriendWriter } from "./features/friends/writes";
@@ -119,6 +120,7 @@ import {
   fakeFiles,
   fakeHintMarker,
   fakeStorage,
+  fakeTextFile,
   jsonResponse,
   settle,
   tokens,
@@ -192,6 +194,7 @@ function launch(
   // As runtime.ts keeps them: in the Keychain, across a restart, wiped with everything else.
   const unsureWithdrawals = createUnsureWithdrawals({ storage: keychain, key: unsureKey("local") });
   const importMarks = createImportMarks({ storage: keychain, key: importMarksKey("local") });
+  const priceRounds = createPriceRounds(fakeTextFile());
   const production = options.production ?? false;
   const refresh = vi.fn<(...args: [string]) => Promise<TokenSet>>(async () => tokens(2));
   // As runtime.ts wires it: the copy for a phone without internet, in a file of the device and its Keychain.
@@ -222,6 +225,7 @@ function launch(
       savedCopy: { forget: () => savedCopies?.forget() ?? vault.delete() },
       swipeHint: createHint(fakeHintMarker()),
       turnHint: createHint(fakeHintMarker()),
+      priceRounds,
     }),
   });
   const network = vi.fn<Fetch>((input, init) => server.fetch(input, init));

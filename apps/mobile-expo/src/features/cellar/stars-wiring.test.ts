@@ -37,7 +37,8 @@ describe("sliding the stars inside a sheet", () => {
     expect(sheet).toMatch(/const close = \(\) => \{\s+if \(!locked\) onClose\(\);\s+\};/);
     expect(sheet).toContain("onPress={close}");
     // the header holds only the title and the close button; what the sheet is about scrolls with the body, so a long
-    // wine name at the largest text never leaves the body without room
+    // wine name at the largest text never leaves the body without room (a pinned picture, new-place-sheet.tsx, goes
+    // between the two)
     const header = sheet.slice(
       sheet.indexOf("<View style={styles.header}>"),
       sheet.indexOf("<ScrollView"),
@@ -45,7 +46,7 @@ describe("sliding the stars inside a sheet", () => {
     expect(header).not.toContain("subtitle");
     const body = sheet.slice(sheet.indexOf("<ScrollView"), sheet.indexOf("</ScrollView>"));
     expect(body).toMatch(
-      /\{subtitle \? \([\s\S]*\{subtitle\}[\s\S]*\) : null\}\s+<LoadingAs shape="lines">\{children\}<\/LoadingAs>/,
+      /\{subtitle \? \([\s\S]*\{subtitle\}[\s\S]*\) : null\}\s+\{pinned \? <View style=\{styles\.pinned\}>\{pinned\}<\/View> : null\}\s+<LoadingAs shape="lines">\{children\}<\/LoadingAs>/,
     );
     expect(sheet).not.toContain("allowSwipeDismissal");
     expect(sheet).toContain("<GestureHandlerRootView");
