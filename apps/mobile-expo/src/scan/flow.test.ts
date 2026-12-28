@@ -1367,6 +1367,27 @@ describe("the review after a scan: the web's rules", () => {
     expect(ctx.store.get()!.choice).toMatchObject({ kind: "new", wine: { type: "red" } });
   });
 
+  it("an external source's record used goes along with the new wine, until the person goes on without it", async () => {
+    const recordId = "11111111-1111-4111-8111-111111111111";
+    const ctx = setup((h) => {
+      h.wines = [];
+      h.scan = read({});
+    });
+    await ctx.flow.start("user-a", "camera");
+    const { fields } = ctx.store.get()!;
+    expect(ctx.store.get()!.recordId).toBeNull();
+    ctx.flow.editNew(fields, recordId);
+    // a field changed afterwards keeps it
+    ctx.flow.editNew({ ...fields, name: "Cuvée Corrigée" });
+    expect(ctx.store.get()!).toMatchObject({
+      recordId,
+      choice: { wine: { name: "Cuvée Corrigée", sourceRecordId: recordId } },
+    });
+    ctx.flow.editNew(fields, null);
+    expect(ctx.store.get()!.recordId).toBeNull();
+    expect(ctx.store.get()!.choice!.wine).not.toHaveProperty("sourceRecordId");
+  });
+
   it("a found wine the label contradicts is not chosen without asking", async () => {
     const ctx = setup((h) => {
       h.scan = read({ producer: "Another House" }, [{ wine: WINE, score: 0.9 }]);

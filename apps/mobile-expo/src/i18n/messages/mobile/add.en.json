@@ -23,6 +23,10 @@
     "keep": "Keep it",
     "discardConfirm": "Discard"
   },
+  "record": {
+    "differs": "{provider} says “{value}”. Check it.",
+    "without": "Go on without {provider}"
+  },
   "read": {
     "uncertain": "The photo may have reached {app} already. Reading it again can count as another scan and keep the photo twice.",
     "again": "Read it again",

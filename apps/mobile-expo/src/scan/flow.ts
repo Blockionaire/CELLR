@@ -201,9 +201,10 @@ export interface ScanFlow {
   choose(choice: WineChoice): void;
   /**
    * The new wine's fields were changed, or "a new wine" was picked: the choice becomes the wine these fields make
-   * (none while one is missing). The key stays, as with `choose`.
+   * (none while one is missing). The key stays, as with `choose`. `recordId`: the external source's record used from
+   * now on, or null for none any more; left out, it stays as it is.
    */
-  editNew(fields: DraftFields): void;
+  editNew(fields: DraftFields, recordId?: string | null): void;
   /** The vintage was changed (null: non-vintage). */
   setYear(year: number | null): void;
   /**
@@ -349,6 +350,7 @@ export function createScanFlow(deps: {
             result,
             choice: defaultChoice(result),
             fields: review.start,
+            recordId: null,
             editingNew: review.startsNew,
             year: yearOf(result.facts),
             readUncertain: false,
@@ -405,6 +407,7 @@ export function createScanFlow(deps: {
         consentNeeded: false,
         choice: null,
         fields: EMPTY_FIELDS,
+        recordId: null,
         editingNew: false,
         year: null,
         key: newKey(),
@@ -435,12 +438,14 @@ export function createScanFlow(deps: {
       });
     },
 
-    editNew(fields) {
+    editNew(fields, recordId) {
       const draft = store.get();
       if (!draft || draft.busy || draft.saved || !draft.result) return;
-      const wine = newWineOf(fields);
+      const record = recordId === undefined ? draft.recordId : recordId;
+      const wine = newWineOf(fields, record);
       store.update(draft.id, {
         fields,
+        recordId: record,
         editingNew: true,
         choice: wine ? { kind: "new", wine } : null,
         wineId: null,

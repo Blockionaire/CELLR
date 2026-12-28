@@ -1,4 +1,4 @@
-import type { ScanResult, WineSummary } from "@cellr/domain";
+import type { RecordSuggestion, ScanResult, WineSummary } from "@cellr/domain";
 import { describe, expect, it } from "vitest";
 import {
   conflictsOf,
@@ -9,9 +9,13 @@ import {
   nearlyOwn,
   newWineOf,
   newWineOrigins,
+  recordOf,
+  recordsOf,
   reviewOf,
   vintageSource,
   whyOf,
+  withoutRecord,
+  withRecord,
 } from "./review";
 
 const WINE: WineSummary = {
@@ -49,6 +53,84 @@ const result = (overrides: Partial<ScanResult> = {}): ScanResult => ({
   reason: null,
   labelCorners: null,
   ...overrides,
+});
+
+const SUGGESTION: RecordSuggestion = {
+  hit: {
+    kind: "record",
+    wineId: null,
+    recordId: "11111111-1111-4111-8111-111111111111",
+    producer: "Domaine Fictif",
+    name: "Cuvée Exemple",
+    matchedAlias: null,
+    type: "red",
+    countryCode: "FR",
+    region: "Bourgogne",
+    source: "provider",
+    verified: false,
+    match: "prefix",
+    bottles: 0,
+    provider: {
+      id: "src",
+      name: "A source",
+      license: "CC0-1.0",
+      licenseUrl: null,
+      attribution: "credit",
+      scope: "public",
+      modified: true,
+    },
+    vintages: [2017],
+  },
+  relation: "same",
+  reasons: ["same_name"],
+  vintageListed: false,
+};
+const RECORD = SUGGESTION.hit;
+const withRecords = (over: Partial<ScanResult> = {}, records = [SUGGESTION]) =>
+  result({ resolution: { reasons: {}, records } as unknown as ScanResult["resolution"], ...over });
+
+describe("an external source's records", () => {
+  it("are offered with a new wine, never with a wine that was found or a label that was not read", () => {
+    expect(recordsOf(withRecords())).toEqual([SUGGESTION]);
+    expect(recordsOf(withRecords({ outcome: "choose" }))).toEqual([SUGGESTION]);
+    expect(recordsOf(withRecords({ outcome: "found" }))).toEqual([]);
+    expect(recordsOf(withRecords({ outcome: "unread" }))).toEqual([]);
+  });
+
+  it("are not there from an older server, and never without a source to credit", () => {
+    expect(recordsOf(result())).toEqual([]);
+    expect(recordsOf(result({ resolution: { reasons: {} } as ScanResult["resolution"] }))).toEqual(
+      [],
+    );
+    const nobodys = { ...SUGGESTION, hit: { ...RECORD, provider: null } };
+    expect(recordsOf(withRecords({}, [nobodys]))).toEqual([]);
+    expect(recordOf(withRecords(), "another")).toBeNull();
+    expect(recordOf(withRecords(), null)).toBeNull();
+  });
+
+  it("change nothing until one is used: then only what the label left out, marked as the source's", () => {
+    const scan = withRecords({ facts: facts({ type: null, countryCode: null, region: null }) });
+    const review = reviewOf(scan);
+    expect(review.status).toBe("new");
+    expect(review.start).toMatchObject({ type: null, countryCode: "", region: "" });
+    const fields = withRecord(review, scan, review.start, RECORD);
+    expect(fields).toMatchObject({ type: "red", countryCode: "FR", region: "Bourgogne" });
+    const origins = newWineOrigins(review, fields, RECORD);
+    expect(origins).toMatchObject({
+      producer: { source: "label" },
+      name: { source: "label" },
+      type: { source: "record" },
+      countryCode: { source: "record" },
+      region: { source: "record" },
+    });
+    expect(newWineOf(fields, RECORD.recordId)).toMatchObject({ sourceRecordId: RECORD.recordId });
+    expect(newWineOf(fields)).not.toHaveProperty("sourceRecordId");
+    // and back: what was typed since stays
+    expect(withoutRecord(review, { ...fields, region: "Typed" }, RECORD)).toEqual({
+      ...review.start,
+      region: "Typed",
+    });
+  });
 });
 
 describe("what the review says first", () => {

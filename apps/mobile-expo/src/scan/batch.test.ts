@@ -1189,6 +1189,21 @@ describe("confirming a photo, and a place for every bottle (the owner's test, 24
     expect(stateOf(ctx.batch(), ctx.item(1))).toBe("found");
   });
 
+  it("a new wine with an external source's details says so on its card, and sends whose they are", async () => {
+    const recordId = "11111111-1111-4111-8111-111111111111";
+    const ctx = setup();
+    ctx.handlers.scan = async () => unknownWine() as unknown as ScanResult;
+    await ctx.shoot(1);
+    expect(quickLookOf(ctx.item(1)).wine?.source).toBe("reading");
+    ctx.flow.editNew(key(1), ctx.item(1).fields, recordId);
+    expect(quickLookOf(ctx.item(1)).wine).toMatchObject({
+      source: "record",
+      choice: { kind: "new", wine: { sourceRecordId: recordId } },
+    });
+    ctx.flow.editNew(key(1), ctx.item(1).fields, null);
+    expect(quickLookOf(ctx.item(1)).wine?.source).toBe("reading");
+  });
+
   it("names a country that was worked out, also on a card that needs no look, until the person changes it", async () => {
     const ctx = setup();
     const read = { producer: "Maison Neuve", name: "Rouge", region: "Alsace", countryCode: "FR" };

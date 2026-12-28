@@ -200,7 +200,7 @@ export type MissingField = "producer" | "name" | "type" | "other";
  * Without a year on the label the vintage is a choice of its own (`vintageMissing`): a year, or no vintage.
  */
 export interface QuickLook {
-  wine: { choice: WineChoice; source: "chosen" | "match" | "reading" | "typed" } | null;
+  wine: { choice: WineChoice; source: "chosen" | "match" | "reading" | "typed" | "record" } | null;
   /** The household's wines it might also be: to compare in the review (never accepted by the one tap). */
   others: number;
   vintageMissing: boolean;
@@ -240,12 +240,15 @@ export function quickLookOf(item: BatchItem): QuickLook {
   });
   const result = item.result;
   const review = result && result.outcome !== "unread" ? reviewOf(result) : null;
+  /** Of a new wine: as the label was read, with an external source's details, or as the person typed it. */
+  const written = (start: DraftFields) =>
+    item.recordId ? "record" : sameFields(item.fields, start) ? "reading" : "typed";
   // a new wine being written: as read, or as the person typed it; the household's wines like it as a second choice
   if (item.choice?.kind === "new" && item.editingNew && review)
     return {
       wine: {
         choice: item.choice,
-        source: sameFields(item.fields, review.start) ? "reading" : "typed",
+        source: written(review.start),
       },
       others: review.offered.length,
       vintageMissing,
@@ -259,12 +262,11 @@ export function quickLookOf(item: BatchItem): QuickLook {
       missing: null,
     };
   if (!result || !review) return none();
-  const asRead = newWineOf(item.fields);
+  const asRead = newWineOf(item.fields, item.recordId);
   if (item.editingNew) {
-    const typed = !sameFields(item.fields, review.start);
     return asRead
       ? {
-          wine: { choice: { kind: "new", wine: asRead }, source: typed ? "typed" : "reading" },
+          wine: { choice: { kind: "new", wine: asRead }, source: written(review.start) },
           others: review.offered.length,
           vintageMissing,
           missing: null,
@@ -686,7 +688,7 @@ export interface BatchFlow {
   /** Goes on after a stop (allowance, consent, connection): the photos kept are read again, lost answers asked. */
   resume(): void;
   choose(key: string, choice: WineChoice): void;
-  editNew(key: string, fields: DraftFields): void;
+  editNew(key: string, fields: DraftFields, recordId?: string | null): void;
   setYear(key: string, year: number | null): void;
   /** How many bottles of this photo, their price and purchase date (features/add/details.ts checks them first). */
   setDetails(
@@ -960,6 +962,7 @@ export function createBatchFlow(deps: {
       readError: null,
       choice: defaultChoice(result),
       fields: review.start,
+      recordId: null,
       editingNew: review.startsNew,
       year: yearOf(result.facts),
       vintageSet: yearOf(result.facts) !== null || result.facts?.nonVintage === true,
@@ -1348,11 +1351,17 @@ export function createBatchFlow(deps: {
       );
     },
 
-    editNew(key, fields) {
+    editNew(key, fields, recordId) {
       edit(key, (item) => {
         if (item.createdWine) return null;
-        const wine = newWineOf(fields);
-        return { fields, editingNew: true, choice: wine ? { kind: "new", wine } : null };
+        const record = recordId === undefined ? item.recordId : recordId;
+        const wine = newWineOf(fields, record);
+        return {
+          fields,
+          recordId: record,
+          editingNew: true,
+          choice: wine ? { kind: "new", wine } : null,
+        };
       });
     },
 

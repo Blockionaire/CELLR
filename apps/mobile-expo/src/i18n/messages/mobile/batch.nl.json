@@ -192,6 +192,7 @@
     "counted": "Klaar zodra foto {n} klaar is: wijn en jaar zijn die van die foto.",
     "labelReads": "Op het etiket staat: {reads}",
     "typed": "Nieuwe wijn, zoals je hem invulde: {wine}",
+    "record": "Nieuwe wijn, met gegevens uit een externe bron: {wine}",
     "oneOfThese": "Is het een van deze?",
     "oneOfTheseHint": "{count, plural, one {Vergelijk hem met # wijn die je al hebt} other {Vergelijk hem met # wijnen die je al hebt}}"
   },

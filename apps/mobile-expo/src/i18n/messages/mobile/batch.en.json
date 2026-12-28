@@ -192,6 +192,7 @@
     "counted": "Ready when photo {n} is: its wine and vintage are that photo's.",
     "labelReads": "The label reads: {reads}",
     "typed": "New wine, as you filled it in: {wine}",
+    "record": "New wine, with details from an external source: {wine}",
     "oneOfThese": "Is it one of these?",
     "oneOfTheseHint": "{count, plural, one {Compare it with # wine you already have} other {Compare it with # wines you already have}}"
   },

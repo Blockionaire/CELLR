@@ -68,6 +68,7 @@ const decided = photoItem("k", 3, {
     appellation: "Pauillac",
     grapes: "Merlot, Shiraz",
   },
+  recordId: "11111111-1111-4111-8111-111111111111",
   year: 2019,
   vintageSet: true,
   quantity: 6,

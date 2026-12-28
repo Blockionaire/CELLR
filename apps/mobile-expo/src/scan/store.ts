@@ -56,6 +56,8 @@ export interface ScanDraft {
    * grape suggests, scan/review.ts), kept while another wine is tried. Picking "a new wine" makes `choice` of them.
    */
   fields: DraftFields;
+  /** The external source's record the person used for the new wine (scan/review.ts, `recordOf`); null: none. */
+  recordId: string | null;
   /** The review is on the new wine's fields (rather than on a wine that exists). */
   editingNew: boolean;
   year: number | null;

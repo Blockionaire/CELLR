@@ -2,6 +2,8 @@ import {
   CreateWineSchema,
   draftOrigins,
   existingWineOrigins,
+  fieldsOfHit,
+  fillFromRecord,
   grapesInput,
   MATCH,
   RESOLVE_REASONS,
@@ -10,11 +12,13 @@ import {
   typeHint,
   vintageOrigin,
   WINE_FIELDS,
+  type CatalogSearchHit,
   type CreateWine,
   type DraftFields,
   type FieldOrigin,
   type FieldSource,
   type NewWineField,
+  type RecordSuggestion,
   type ResolveReason,
   type ScanResult,
   type TypeHint,
@@ -158,8 +162,11 @@ export function reviewOf(result: ScanResult): Review {
   };
 }
 
-/** The new wine these fields make, as the server takes it; null while something it needs is missing or wrong. */
-export function newWineOf(fields: DraftFields): CreateWine | null {
+/**
+ * The new wine these fields make, as the server takes it; null while something it needs is missing or wrong.
+ * `recordId`: the external source's record it was filled in from, which the server credits.
+ */
+export function newWineOf(fields: DraftFields, recordId?: string | null): CreateWine | null {
   if (fields.type === null) return null;
   const parsed = CreateWineSchema.safeParse({
     producer: fields.producer,
@@ -169,6 +176,7 @@ export function newWineOf(fields: DraftFields): CreateWine | null {
     ...(fields.region.trim() ? { region: fields.region.trim() } : {}),
     ...(fields.appellation?.trim() ? { appellation: fields.appellation.trim() } : {}),
     ...grapesInput(fields.grapes),
+    ...(recordId ? { sourceRecordId: recordId } : {}),
   });
   return parsed.success ? parsed.data : null;
 }
@@ -181,16 +189,61 @@ export function fieldsProblem(fields: DraftFields): "producer" | "name" | "type"
   return newWineOf(fields) ? null : "other";
 }
 
-/** Where each field of the new wine comes from now: as started, unless the person changed it since. */
+/**
+ * The records of an external source that may be the wine on the label (at most three, the server's choice), offered
+ * under a new wine: never when a wine was found, nor for a label that was not read. An older server sends none.
+ */
+export function recordsOf(result: ScanResult): RecordSuggestion[] {
+  if (result.outcome === "found" || result.outcome === "unread") return [];
+  return (result.resolution?.records ?? []).filter(
+    ({ hit }) => hit.kind === "record" && hit.provider !== null && hit.recordId !== null,
+  );
+}
+
+/** The record the person used, as the server gave it with this scan. */
+export const recordOf = (result: ScanResult, recordId: string | null): CatalogSearchHit | null =>
+  recordId === null
+    ? null
+    : (recordsOf(result).find(({ hit }) => hit.recordId === recordId)?.hit ?? null);
+
+/** The fields with this record used: only what the label did not say is filled in. */
+export const withRecord = (
+  review: Review,
+  result: ScanResult,
+  fields: DraftFields,
+  hit: CatalogSearchHit,
+): DraftFields => fillFromRecord(fields, review.start, result.facts, hit);
+
+/** The fields without the record again: what came from it goes back to what the label says. */
+export function withoutRecord(
+  review: Review,
+  fields: DraftFields,
+  hit: CatalogSearchHit,
+): DraftFields {
+  const origins = newWineOrigins(review, fields, hit);
+  const back = WINE_FIELDS.filter((f) => origins[f].source === "record");
+  return { ...fields, ...Object.fromEntries(back.map((f) => [f, review.start[f]])) };
+}
+
+/**
+ * Where each field of the new wine comes from now: as started, unless the person changed it since. With the `record`
+ * they used, a value that is the record's and not the label's is said to be the record's.
+ */
 export function newWineOrigins(
   review: Review,
   fields: DraftFields,
+  record: CatalogSearchHit | null = null,
 ): Record<NewWineField, FieldOrigin> {
   const suggested: NewWineField[] =
     review.startedFrom === "label"
       ? [...(review.hintedType ? (["type"] as const) : []), ...review.derived]
       : [];
-  return draftOrigins(fields, review.start, review.startedFrom, suggested);
+  const origins = draftOrigins(fields, review.start, review.startedFrom, suggested);
+  if (!record) return origins;
+  const theirs = fieldsOfHit(record);
+  for (const f of WINE_FIELDS)
+    if (origins[f].source === "typed" && fields[f] === theirs[f]) origins[f] = { source: "record" };
+  return origins;
 }
 
 /** Where each part of a wine that exists comes from, and what the label says that differs from it. */
