@@ -24,6 +24,7 @@ export interface PictureWine {
  * (image-source.ts): the library's finished bottle picture on its stage, else the household's label photo, fetched
  * with the bearer token in the request's header. Until it is there, or when there is none or it fails, CELLR's bottle
  * in the wine's colour, its mark and year on the label, on the tint of its kind with a pale disc of light behind it.
+ * Without internet a bottle picture that was never seen gives way to the label photo, which the saved cellar keeps.
  * Decorative unless `alt` is given (the wine's page, where the photo is content).
  *
  * `stage` is what stands behind a bottle picture: the neutral field (light on paper, dark on Noir), or the wine
@@ -54,11 +55,12 @@ export function WinePicture({
   const tint = useStage(wine.type);
   const reduced = useReducedMotion();
   const [failed, setFailed] = useState<string | null>(null);
+  const [noArt, setNoArt] = useState<string | null>(null);
   const [loaded, setLoaded] = useState<string | null>(null);
-  const source = pictureSource(wine, size, base, accessToken);
+  const source = pictureSource(wine, size, base, accessToken, noArt);
   const showing = source !== null && failed !== source.tried;
   // A bottle picture is a cut-out: once it is there the drawn bottle steps aside instead of showing through.
-  const art = showing && Boolean(wine.art);
+  const art = showing && source.cacheKey.startsWith("art:");
   const drawn = !(art && loaded === source?.cacheKey);
   const year = formatVintage(wine.year);
   return (
@@ -127,14 +129,17 @@ export function WinePicture({
       {showing ? (
         <Image
           cachePolicy="memory-disk"
-          contentFit={wine.art ? "contain" : "cover"}
-          onError={() => setFailed(source.tried)}
+          contentFit={art ? "contain" : "cover"}
+          onError={() => {
+            setFailed(source.tried);
+            if (art) setNoArt(source.tried);
+          }}
           onLoad={() => setLoaded(source.cacheKey)}
           recyclingKey={source.cacheKey}
           source={{ uri: source.uri, headers: source.headers, cacheKey: source.cacheKey }}
           style={[
-            wine.art ? styles.art : styles.image,
-            !wine.art && source.blurColor ? { backgroundColor: source.blurColor } : null,
+            art ? styles.art : styles.image,
+            !art && source.blurColor ? { backgroundColor: source.blurColor } : null,
           ]}
           transition={reduced ? 0 : 150}
         />

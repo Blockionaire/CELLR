@@ -29,6 +29,7 @@ import { useAccountScope, useText, type AccountScope } from "./hooks";
 import { legalUrl, versionLine, type LegalDoc } from "./model";
 import { Section } from "../../ui/section";
 import { LoadFailed } from "./parts";
+import { OfflineLine } from "./offline-line";
 import { DELETE_ACCOUNT_ROUTES } from "./routes";
 import { useSignOut } from "./use-sign-out";
 
@@ -36,7 +37,7 @@ import { useSignOut } from "./use-sign-out";
  * PROFILE (WP8), after the web's Profile: who I am (photo, name, e-mail), my household and the others, the ways into the
  * wishlist, my ratings, my taste profile and Insights (features/wishlist, ratings, taste, insights), the language, the
  * rows to sign-in and security (WP1) and label reading (WP3), helping the shared wine list, feedback, the privacy policy, terms and support, a copy
- * of my data (export.ts), the app's version, signing out, and deleting the account: findable without scrolling past
+ * of my data (export.ts), how much of the cellar opens without internet (offline-line.tsx), the app's version, signing out, and deleting the account: findable without scrolling past
  * anything hidden, and marked as what cannot be undone.
  *
  * The profile photo is shown, taken or chosen, replaced and taken off (avatar-editor.tsx).
@@ -284,6 +285,7 @@ function YourData({ scope }: { scope: AccountScope }) {
   };
   return (
     <Section variant="group" title={t("profile.dataSection")}>
+      <OfflineLine />
       <ListRow
         icon="square.and.arrow.down"
         onPress={() => router.push("/import")}

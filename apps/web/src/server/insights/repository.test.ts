@@ -21,6 +21,7 @@ function database(
   const from = (table: string) => {
     read.push(table);
     let rows = [...(tables[table] ?? [])];
+    const keys: Array<{ column: string; sign: number }> = [];
     const query = {
       select: () => query,
       eq: (column: string, value: unknown) => {
@@ -28,8 +29,15 @@ function database(
         return query;
       },
       order: (column: string, { ascending = true }: { ascending?: boolean } = {}) => {
-        const sign = ascending ? 1 : -1;
-        rows.sort((a, b) => sign * String(a[column]).localeCompare(String(b[column])));
+        // a second key only decides between rows the first one calls equal
+        keys.push({ column, sign: ascending ? 1 : -1 });
+        rows.sort((a, b) => {
+          for (const { column, sign } of keys) {
+            const order = sign * String(a[column]).localeCompare(String(b[column]));
+            if (order !== 0) return order;
+          }
+          return 0;
+        });
         return query;
       },
       not: (column: string, _: string, value: unknown) => {

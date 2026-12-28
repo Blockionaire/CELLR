@@ -65,4 +65,28 @@ describe("where a wine's picture comes from", () => {
     expect(a!.cacheKey).toBe(b!.cacheKey);
     expect(a!.cacheKey).not.toMatch(/access/);
   });
+
+  it("without internet, a library picture that is not on the phone gives way to the label photo", () => {
+    const image = { id: "p1", blurColor: null, width: 3, height: 4 };
+    const wine = { image, art: { id: "a1", width: 1, height: 3 } };
+    const saved = savedPictures("user-a");
+    const first = pictureSource(wine, "photo", "https://cellr.test", saved)!;
+    expect(first.cacheKey).toBe("art:a1");
+    const next = pictureSource(wine, "photo", "https://cellr.test", saved, first.tried)!;
+    expect(next.cacheKey).toBe("image:p1:thumb");
+    // that one failed too: no going back and forth
+    expect(pictureSource(wine, "photo", "https://cellr.test", saved, first.tried)).toEqual(next);
+    // with a connection nothing changes, nor for a wine without a photo
+    const token = { value: "t", person: "user-a" };
+    const online = pictureSource(wine, "thumb", "https://cellr.test", token, "art:a1")!;
+    expect(online.cacheKey).toBe("art:a1");
+    const bare = pictureSource(
+      { ...wine, image: null },
+      "thumb",
+      "https://cellr.test",
+      saved,
+      first.tried,
+    );
+    expect(bare!.cacheKey).toBe("art:a1");
+  });
 });
