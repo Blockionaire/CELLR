@@ -10,8 +10,9 @@ within half a second, and all of it when the app leaves the foreground (`scan/ba
 
 **At the next start the app asks**, in a sheet over the tabs: "Continue your batch of 87 bottles?", with continue, delete,
 or not now (`features/add/kept-question.tsx`). Once per start for each person, also when another household becomes active
-meanwhile, and not over another sheet or the keyboard. "Continue" lets the scanner open that one batch once
-(`scan/batch-start.ts`, in memory only); a link to the scanner opens nothing by itself, and is asked there. Bulk Scan asks the same before a new batch is begun; whoever opened the scanner first is asked only there. It
+meanwhile, and not over another sheet or the keyboard. It asks again when the batch that was open turns out to be of another
+household now. "Continue" lets the scanner open that one batch once, within a minute (`scan/batch-start.ts`, in memory
+only); a link to the scanner opens nothing by itself, and is asked there. Bulk Scan asks the same before a new batch is begun; whoever opened the scanner first is asked only there. It
 also works without a connection, when the saved copy names the same household. Opening the batch sends nothing by itself:
 
 - **No photo is read twice.** Right before a photo is sent, its record says so. When that cannot be written (the phone is
@@ -43,10 +44,33 @@ another: the photo after the twentieth starts the next. Nothing on the server ch
   clean-up. A photo whose answer was lost then stays lost: it is not read again, and its bottle is added by hand.
 - **A batch that is full by the server's own count** (photos left out before the app was closed count there too) is
   answered before anything is read, and is replaced once for that photo.
-- **The counts at the end** (`complete`) are those of the last of the server's batches: the ones before it are over.
+- **The counts at the end** (`complete`) are those of the whole batch. They are said once, to the last of the server's
+  batches: the ones before it are over by then.
+- **The list compares a new wine with the household's wines once**, and with each wine the batch makes once, not again at
+  every change (`nearOf`, measured in `scan/batch-near.test.ts`).
 - **Memory and pictures.** Up to 30 photos the list is in one piece. A longer one is in parts of twenty, one open and the
   others a line each that says what is in it (`features/add/batch-parts.ts`). The tray over the camera shows the last 30.
   One full photo at a time is in memory.
+
+### When the phone locks
+
+While photos are read the screen stays on (`scan/batch-awake.ts`, `expo-keep-awake`), and no longer than that. When the
+person locks the phone or leaves the app, iOS may cut off the photo on its way, and reading stops. Back in the app it
+goes on by itself (`away` and `back` in `scan/batch.ts`): the server is first asked for the answer that was cut off, for
+free, and only when it answers are the others read. A photo that never arrived waits for a tap. Without a connection, or
+when it stopped for another reason (a limit, consent), nothing goes on by itself.
+
+### When the server refuses the next of its batches
+
+The app then says that no more photos of this batch can be read now. What was read can be checked and added, the others
+stay, and "Go on" tries again.
+
+**`CELLR_BULK_SCAN=premium` may not be switched on before one batch of the app counts once.** Under that policy every
+start by a household without Premium takes one of its few free batches (`CELLR_BULK_SCAN_INTRO_BATCHES`, migration 0060),
+and a batch of 150 photos starts up to eight. Such a household would run out halfway through its first batch. The policy is
+`open` now, and nothing is counted. What the server needs first, in words: a start that says it goes on with a batch the
+household already began, which is checked (the same person and household, begun not long ago, no more than eight in all)
+and not counted again. An app that does not say it is counted as today. This is register risk `R-SCN-2`.
 
 ### When a limit stops it
 
@@ -118,7 +142,7 @@ phone.
 | Sign-out, a deleted account, the session is over, a fresh install     | On the one list of what a wipe clears (`wipe.ts`): the key first, then the files, also at a start with nobody |
 | Another person                                                        | Deleted when it is looked for; they are told nothing of it                                                    |
 | Another household of theirs, or none any more                         | See below                                                                                                     |
-| Not touched for 7 days, or started 14 days ago                        | Deleted when it is looked for, and said; after 14 days also while it is open                                  |
+| Not touched for 7 days, or started 14 days ago                        | Deleted when it is looked for, and said; not while it is open (below)                                         |
 | The phone's clock is more than a day before the last write (put back) | The same: its age cannot be known any more                                                                    |
 | Nothing of it can be read any more                                    | The same                                                                                                      |
 | Its files are there without their key: a back-up put on another phone | The same. Whose it was cannot be told, so nor is that said                                                    |
@@ -127,6 +151,10 @@ The 7 and 14 days are the web's. They are there because the server knows the key
 again later than that would add its bottles twice.
 
 It is looked for at every start of the app, so that it goes in time.
+
+**A batch that is open never goes by its age or the clock**: the sealed photos that wait are the only copies there are. Past
+its 14 days, or with the clock put back, it stays on the phone and can be finished, and the screen says that closing the
+app would lose it. The next start then deletes it, and says so.
 
 **A household is left in this app**: another one is made active, started or joined, or the batch's own is left or deleted.
 The app warns first, with how many bottles are still to be added (`features/account/leaving-batch.ts`); before a household is

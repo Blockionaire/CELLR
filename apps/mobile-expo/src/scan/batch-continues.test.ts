@@ -302,7 +302,8 @@ function launch(at: World, steps = Infinity, owner: { userId: string; householdI
         at.lock = null;
         flow.away();
         if (arrived) server.read(key, field("sessionId"));
-        if (back) flow.back(); // before the app hears that the request was cut off
+        if (back)
+          flow.back(); // before the app hears that the request was cut off
         else at.offline = true; // and nothing else goes out either
         throw new ApiError("NETWORK", "the app was suspended", true);
       }, options),

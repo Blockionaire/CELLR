@@ -1768,12 +1768,7 @@ export function createBatchFlow(deps: {
       await kept?.written(); // off the device too, before a slow connection is asked anything
       if (batch.sessionId && batch.items.length > 0) {
         try {
-          await completeScanSession(
-            api,
-            batch.sessionId,
-            sessionSummaryOf(batch),
-            meantFor(batch),
-          );
+          await completeScanSession(api, batch.sessionId, sessionSummaryOf(batch), meantFor(batch));
         } catch {
           // best effort: a batch that is not closed expires by itself; nothing of the person's depends on it
         }

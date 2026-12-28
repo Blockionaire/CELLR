@@ -766,6 +766,14 @@ const components = [
         detail:
           "The code answers for three things the repository cannot show: the value of CELLR_BULK_SCAN, a service-role key, and whether migration 0060 (functions, private tables, the daily scan-sessions-purge job) has been applied to the database a deployment uses. Where the functions are absent and the policy is open, a batch runs as before Scanner 2.0, bounded by the per-person rate limit and not by a session, and no answer is kept for recovery. The migration was changed in place during the hardening (scan_session_record takes 7 arguments; scan_session_items and bottle_adds_known are new), which is only right while it has been applied nowhere: that too is not visible here. Nothing sells Premium: a plan changes only through scan_plan_set.",
       },
+      {
+        id: "R-SCN-2",
+        severity: "medium",
+        title:
+          "One batch of the iPhone app counts as up to eight free batches under the premium policy",
+        detail:
+          "The app holds 150 photos and starts a session for every 20 of them. While CELLR_BULK_SCAN is open nothing is counted. Under premium, scan_session_start (migration 0060) counts every start by a household without Premium as one of its CELLR_BULK_SCAN_INTRO_BATCHES, so one batch of the app would use up to eight and stop halfway. Condition: premium may not be switched on before one batch of the app counts once; that needs a change of the server (docs/mobile/KEPT-BATCH.md). Refused halfway, the app says so, and everything read can still be added.",
+      },
     ],
   },
   {

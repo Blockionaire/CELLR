@@ -637,12 +637,14 @@ rule is plain TypeScript in `src/scan/batch.ts`, tested in `batch.test.ts`. The 
 
 - **Whether it is offered.** `GET /scan-sessions/access` first. Where the server does not allow a batch for this
   household, the screen says only that it is not available now and offers the single scan: no plan, premium or
-  upgrade wording (NATIVE-APP-PLAN, G 3.1.1). A refusal when the batch starts (403) stops it in the same words.
+  upgrade wording (NATIVE-APP-PLAN, G 3.1.1). A refusal when the batch starts (403) stops it in the same words. Refused
+  halfway (the next of the server's batches), it says that what was read can still be added, and **Go on** tries again.
 - **Reading, one photo at a time.** A photo is taken or picked, joins the list as "Waiting" and is read in turn while
   the next is taken; never two uploads at once, so an older iPhone holds one upload in memory. The full photo is
   deleted as soon as it cannot be read again; the 480 px copy stays for the list. The AI consent gate is asked before
   **every** photo, with the withdrawal stop of the single scan; no consent stops the batch with the consent panel, and
   the photos wait. States: waiting, reading, found, check it, not read, needs your consent, paused, answer not received.
+- **The phone.** The screen stays on while photos are read. Locked anyway, reading goes on by itself once the app is back.
 - **Paid readings only from a tap.** Taking the photo is the tap; a reading again is its own tap (**Read again**, only
   after a certain failure). An answer lost on the way is **never** read again: its answer is asked from the batch
   (`GET /scan-sessions/:id/items`, free), at once and on **Ask for the answer again**. Only when the server never took
@@ -1975,7 +1977,10 @@ Not run yet; only an iPhone can show these. Once in Expo Go, and again on the fi
    that waits until the photo is in the list.
 4. **Twenty in a row.** Bulk, twenty photos as fast as the shutter allows, on the oldest iPhone at hand: no crash, no
    photo lost, the readings follow one at a time. Then go on to forty: the tray scrolls as smoothly, **Review** shows them in
-   parts of twenty, and nothing on screen says that a new batch of the server's began.
+   parts of twenty, and nothing on screen says that a new batch of the server's began. With ten photos still to read, leave
+   the iPhone alone: the screen stays on until the last is read, and goes off after that. Then again, and lock the phone
+   for a minute while photos are read: back in the app it goes on by itself, and no photo is read twice (**Admin → AI**
+   counts the readings).
 5. **The camera taken away.** Start a video call in another app, leave it in picture-in-picture, open the scanner and
    press the shutter; then the same with the scanner opened first. Note what happens: a photo, words that it failed, or
    the app closing. Do it also on a phone that is hot from use, if one is at hand.

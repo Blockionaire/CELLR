@@ -48,7 +48,9 @@ export function createBatchStart(now: () => number = Date.now): BatchStart {
       const said = allowed;
       allowed = null;
       return (
-        answer.status === "kept" && said?.userId === userId && said.startedAt === answer.startedAt &&
+        answer.status === "kept" &&
+        said?.userId === userId &&
+        said.startedAt === answer.startedAt &&
         Math.abs(now() - said.at) <= GO_AHEAD_MS
       );
     },
