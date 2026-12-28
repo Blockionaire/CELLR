@@ -1,9 +1,12 @@
 import {
   MAX_BOTTLES_PER_ADD,
+  SCAN_OUTCOMES,
   VintageYearSchema,
   WINE_TYPES,
   type AddBottlesResult,
   type DraftFields,
+  type LabelFacts,
+  type LabelMatch,
   type ScanResult,
   type WineSummary,
 } from "@cellr/domain";
@@ -20,8 +23,16 @@ import type { WineChoice } from "./store";
  * - ONE VERSION for all of it. It goes up only for a change an older app would read wrongly. A record of a newer version
  *   is never guessed at (`NEWER`).
  * - WHAT THIS VERSION DOES NOT KNOW IS KEPT. A name in a record that is not one of ours comes back as `extra` and is
- *   written again with it; what the server answered, the wine chosen and the new wine's fields are kept whole. So a later
- *   app can add to a photo without a new version, and this one does not lose it.
+ *   written again with it; what the server answered, the wine chosen, the new wine's fields, the place, what was sent to
+ *   add it, where its bottles went and why the batch stopped keep theirs themselves. So a later app can add to a photo
+ *   without a new version, and this one does not lose it. (A new value of a name we do know, such as another kind of
+ *   place, is not kept: that is a new version.)
+ * - THE SERVER'S SHAPES (`ScanResult`, `WineSummary`, `AddBottlesResult`) CHANGE OVER TIME TOO, and a batch kept by an
+ *   older app has them as they were then. ADDING A FIELD TO ONE OF THEM IN THE DOMAIN: make it optional, and every screen
+ *   then copes with a batch that has none. A field that is not optional must be added to the checks below
+ *   (`Needed`: it does not compile without), and then a kept answer without it does not fit: a reading becomes `lost`
+ *   and is asked from the server again, for free, a wine is chosen again, an add is asked with its own key. If that is
+ *   not good enough, or an old value now means something else: `KEPT_VERSION` goes up, and the old version is read here.
  * - A VALUE THAT CANNOT BE RIGHT is replaced by the careful one: not chosen, not confirmed, perhaps added, perhaps read.
  */
 export const KEPT_VERSION = 1;
@@ -31,9 +42,8 @@ export const NEWER = "newer";
 
 type Raw = Record<string, unknown>;
 
-/** What is kept of the batch itself. Its photos are records of their own. */
+/** What is kept of the batch itself. Its photos are records of their own; when it began is said with its key. */
 export interface KeptHead {
-  startedAt: number;
   /** When anything of it was last written. */
   touchedAt: number;
   /** As `Batch.sessionId`. */
@@ -83,21 +93,54 @@ function recordOf(json: string): Raw | typeof NEWER | null {
 const has = (known: object, name: string) => Object.prototype.hasOwnProperty.call(known, name);
 const without = (raw: Raw, known: object): Raw =>
   Object.fromEntries(Object.entries(raw).filter(([name]) => !has(known, name)));
+/** As read, with every name of it this version does not know. */
+const withRest = <T extends object>(raw: Raw, known: T): T => ({
+  ...without(raw, known),
+  ...known,
+});
+
+type Check = (value: unknown) => boolean;
+/** A check for every field that is always there: one that is new and not optional does not compile until it is here. */
+type Needed<T> = { [K in keyof T as undefined extends T[K] ? never : K]-?: Check };
+const fits = <T>(value: unknown, needed: Needed<T>): boolean => {
+  const raw = objectOf(value);
+  return raw !== null && Object.entries<Check>(needed).every(([name, right]) => right(raw[name]));
+};
+const isText: Check = (value) => typeof value === "string";
+const isNumber: Check = (value) => typeof value === "number";
+const orNull =
+  (right: Check): Check =>
+  (value) =>
+    value === null || right(value);
+const listOf =
+  (right: Check): Check =>
+  (value) =>
+    Array.isArray(value) && value.every(right);
+const oneOf =
+  (values: readonly unknown[]): Check =>
+  (value) =>
+    values.includes(value);
 
 // ---- The batch ---------------------------------------------------------------------------------------------------
 
-/** What to keep of a batch now. */
-export function headOf(batch: Batch, startedAt: number, touchedAt: number): KeptHead {
-  const open = batch.items.filter((i) => !i.saved && !i.dropped);
+/** What is still to do of these photos. */
+export function leftOf(items: readonly BatchItem[]): Pick<KeptHead, "photos" | "bottles"> {
+  const open = items.filter((i) => !i.saved && !i.dropped);
   return {
-    startedAt,
+    photos: open.length,
+    bottles: open.reduce((sum, i) => sum + (i.mayHaveSaved && i.sent ? i.sent : i).quantity, 0),
+  };
+}
+
+/** What to keep of a batch now. */
+export function headOf(batch: Batch, touchedAt: number): KeptHead {
+  return {
     touchedAt,
     sessionId: batch.sessionId,
     counter: batch.counter,
     limit: batch.limit,
     stop: batch.stop,
-    photos: open.length,
-    bottles: open.reduce((sum, i) => sum + (i.mayHaveSaved && i.sent ? i.sent : i).quantity, 0),
+    ...leftOf(batch.items),
   };
 }
 
@@ -109,11 +152,11 @@ function stopOf(value: unknown): BatchStop | null {
   switch (raw?.reason) {
     case "limit":
     case "budget":
-      return { reason: raw.reason, until: whole(raw.until, 0) };
+      return withRest(raw, { reason: raw.reason, until: whole(raw.until, 0) });
     case "consent":
     case "refused":
     case "unreached":
-      return { reason: raw.reason };
+      return withRest(raw, { reason: raw.reason });
     default:
       return null;
   }
@@ -122,11 +165,9 @@ function stopOf(value: unknown): BatchStop | null {
 export function readHead(json: string): Read<KeptHead> | typeof NEWER | null {
   const raw = recordOf(json);
   if (raw === null || raw === NEWER) return raw;
-  const startedAt = whole(raw.startedAt, 0);
   const touchedAt = whole(raw.touchedAt, 0);
-  if (startedAt === null || touchedAt === null) return null;
+  if (touchedAt === null) return null;
   const value: KeptHead = {
-    startedAt,
     touchedAt,
     sessionId: raw.sessionId === null ? null : (text(raw.sessionId) ?? undefined),
     counter: whole(raw.counter, 0) ?? 0,
@@ -215,22 +256,47 @@ export function itemText(item: BatchItem, picture: KeptPicture | null, extra: Ra
   return JSON.stringify({ ...rest, v: KEPT_VERSION, ...record });
 }
 
-const OUTCOMES: readonly unknown[] = ["found", "choose", "new", "unread"];
-/** What the server answered, whole: only its outline is checked, as the server itself does with one it kept. */
-function resultOf(value: unknown): ScanResult | null {
-  const raw = objectOf(value);
-  if (!raw || typeof objectOf(raw.image)?.id !== "string" || !OUTCOMES.includes(raw.outcome))
-    return null;
-  if (!Array.isArray(raw.matches) || (raw.facts !== null && !objectOf(raw.facts))) return null;
-  return raw as unknown as ScanResult;
-}
-
-const wineOf = (value: unknown): WineSummary | null => {
-  const raw = objectOf(value);
-  return raw && [raw.id, raw.producer, raw.name].every((part) => typeof part === "string")
-    ? (raw as unknown as WineSummary)
-    : null;
+const WINE: Needed<WineSummary> = {
+  id: isText,
+  producer: isText,
+  name: isText,
+  type: oneOf(WINE_TYPES),
+  countryCode: orNull(isText),
+  region: orNull(isText),
 };
+const wineOf = (value: unknown): WineSummary | null =>
+  fits<WineSummary>(value, WINE) ? (value as WineSummary) : null;
+
+const FACTS: Needed<LabelFacts> = {
+  producer: orNull(isText),
+  name: orNull(isText),
+  year: orNull(isNumber),
+  nonVintage: (value) => typeof value === "boolean",
+  type: orNull(oneOf(WINE_TYPES)),
+  countryCode: orNull(isText),
+  region: orNull(isText),
+  appellation: orNull(isText),
+  grapes: listOf(isText),
+  abv: orNull(isNumber),
+  volumeMl: orNull(isNumber),
+  confidence: (value) =>
+    fits<LabelFacts["confidence"]>(value, { producer: isText, name: isText, year: isText }),
+};
+const RESULT: Needed<ScanResult> = {
+  image: (value) => typeof objectOf(value)?.id === "string",
+  outcome: oneOf(SCAN_OUTCOMES),
+  facts: orNull((value) => fits<LabelFacts>(value, FACTS)),
+  matches: listOf((value) =>
+    fits<LabelMatch>(value, { wine: (wine) => wineOf(wine) !== null, score: isNumber }),
+  ),
+  // another reason is one this app has no words for, and says it could not be read, as when the server gives it
+  reason: orNull(isText),
+  labelCorners: orNull(listOf(() => true)),
+};
+/** What the server answered, whole, when it is what this version works with. */
+const resultOf = (value: unknown): ScanResult | null =>
+  fits<ScanResult>(value, RESULT) ? (value as ScanResult) : null;
+
 function choiceOf(value: unknown): WineChoice | null {
   const raw = objectOf(value);
   const wine = objectOf(raw?.wine);
@@ -251,15 +317,16 @@ function fieldsOf(value: unknown): DraftFields {
 
 function placeOf(value: unknown): PlaceChoice {
   const raw = objectOf(value);
-  if (raw?.kind === "none") return { kind: "none" };
+  if (raw?.kind === "none") return withRest(raw, { kind: "none" });
+  if (raw?.kind === "auto") return withRest(raw, AUTO_PLACE);
   const locationId = text(raw?.locationId);
   const label = text(raw?.label);
   if (!raw || locationId === null || label === null) return AUTO_PLACE;
-  if (raw.kind === "unit") return { kind: "unit", locationId, label };
+  if (raw.kind === "unit") return withRest(raw, { kind: "unit", locationId, label });
   const row = whole(raw.row, 1);
   const col = whole(raw.col, 1);
   return raw.kind === "spot" && row !== null && col !== null
-    ? { kind: "spot", locationId, label, row, col }
+    ? withRest(raw, { kind: "spot", locationId, label, row, col })
     : AUTO_PLACE;
 }
 
@@ -272,10 +339,13 @@ function movesOf(value: unknown): Record<string, BottleMove> {
     const row = whole(to?.row, 1);
     const col = whole(to?.col, 1);
     const spot =
-      locationId !== null && row !== null && col !== null ? { locationId, row, col } : null;
-    if (to && !spot) continue;
-    if (raw?.status === "placed") moves[id] = { status: "placed", spot };
-    if (raw?.status === "failed") moves[id] = { status: "failed", spot, error: errorOf(raw.error) };
+      to && locationId !== null && row !== null && col !== null
+        ? withRest(to, { locationId, row, col })
+        : null;
+    if (!raw || (to && !spot)) continue;
+    if (raw.status === "placed") moves[id] = withRest(raw, { status: "placed", spot });
+    if (raw.status === "failed")
+      moves[id] = withRest(raw, { status: "failed", spot, error: errorOf(raw.error) });
   }
   return moves;
 }
@@ -285,27 +355,33 @@ function sentOf(value: unknown): SentAdd | null {
   const wineId = text(raw?.wineId);
   const quantity = whole(raw?.quantity, 1, MAX_BOTTLES_PER_ADD);
   if (!raw || wineId === null || quantity === null) return null;
-  const row = whole(objectOf(raw.slot)?.row, 1);
-  const col = whole(objectOf(raw.slot)?.col, 1);
-  return {
+  const slot = objectOf(raw.slot);
+  const row = whole(slot?.row, 1);
+  const col = whole(slot?.col, 1);
+  // an unknown name was sent too: the same key goes with the same body
+  return withRest(raw, {
     wineId,
     year: whole(raw.year, 1),
     quantity,
     priceCents: whole(raw.priceCents, 0),
     purchasedAt: text(raw.purchasedAt),
     locationId: text(raw.locationId),
-    slot: row !== null && col !== null ? { row, col } : null,
-  };
+    slot: slot && row !== null && col !== null ? withRest(slot, { row, col }) : null,
+  });
 }
 
-function savedOf(value: unknown): AddBottlesResult | null {
-  const raw = objectOf(value);
-  const ids = raw?.bottleIds;
-  if (!raw || !wineOf(raw.wine) || !Array.isArray(ids)) return null;
-  if (!ids.every((id) => typeof id === "string")) return null;
-  if (whole(raw.placed, 0) === null || whole(raw.unplaced, 0) === null) return null;
-  return raw as unknown as AddBottlesResult;
-}
+const isCount: Check = (value) => whole(value, 0) !== null;
+const SAVED: Needed<AddBottlesResult> = {
+  wine: (value) => wineOf(value) !== null,
+  vintageId: isText,
+  year: orNull(isNumber),
+  bottleIds: listOf(isText),
+  placed: isCount,
+  unplaced: isCount,
+  placeLabel: orNull(isText),
+};
+const savedOf = (value: unknown): AddBottlesResult | null =>
+  fits<AddBottlesResult>(value, SAVED) ? (value as AddBottlesResult) : null;
 
 const READS: readonly unknown[] = [
   "waiting",
@@ -348,7 +424,7 @@ export function readItem(json: string): Read<KeptItem> | typeof NEWER | null {
 
   const result = resultOf(raw.result);
   const sentIn = text(raw.sentIn);
-  // read, but its answer cannot be: asked again for free where it was sent, never simply read a second time
+  // read, but its answer cannot be, or does not fit any more: asked again for free where it was sent, never simply read a second time
   const known = READS.includes(raw.read) && (raw.read !== "read" || result !== null);
   const read = known ? (raw.read as ReadState) : result ? "read" : "lost";
   const year = VintageYearSchema.nullable().safeParse(raw.year);
@@ -404,7 +480,7 @@ export function readItem(json: string): Read<KeptItem> | typeof NEWER | null {
 }
 
 /** The files a photo's record names, also those of a side this version does not know. */
-export const filesOf = ({ value, extra }: Read<KeptItem>): string[] =>
+export const filesOf = ({ value, extra }: Read<Pick<KeptItem, "picture">>): string[] =>
   [value.picture, ...(Array.isArray(extra.photos) ? extra.photos : [])].flatMap((photo) => {
     const raw = objectOf(photo);
     return [raw?.file, raw?.small].filter((name): name is string => typeof name === "string");

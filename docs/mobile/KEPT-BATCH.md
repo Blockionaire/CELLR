@@ -16,9 +16,18 @@ wipe is wired up already.
 | `<key>.full`  | The label photo (1600 px), until it cannot be read again                                                                                                                                                                                                                        |
 | `<key>.small` | The small copy (480 px), for the list                                                                                                                                                                                                                                           |
 
-One batch at a time, of one person in one household. A change writes one small file, next to the old one and then moved
-over it: a kill halfway leaves the old one whole. A photo's record is written after its pictures and deleted before
-them. What a kill leaves without a record goes when the batch is opened. A damaged record costs that one photo.
+One batch at a time, of one person in one household. A change writes one small file. A photo's record is written after its
+pictures and deleted before them. What a kill leaves without a record goes when the batch is opened. A damaged record
+costs that one photo. A batch file that is damaged or gone is made again from the photos' records.
+
+**A kill never costs a file** (`scan/batch-disk.ts`). iOS, through `expo-file-system`, moves a file over another by
+deleting that one first. So a new one is written as `<name>.half`, called `<name>.next` once it is whole, and only then is
+the old one deleted and the new one given its name. A `.next` without its old one is put in place when it is found; a
+`.half` is deleted unread. The saved copy of the cellar does not do this: there a kill at that moment costs one file, which
+is fetched again.
+
+In the Keychain, per environment: the key, whose batch it is (person and household) and when it began. That is written
+once, and says the same in every version of the app.
 
 ## Where, and how it is protected
 
@@ -38,13 +47,21 @@ phone the back-up is put on: the key is not in it. Such files without their key 
 | When                                                                  | How                                                                                                           |
 | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
 | Sign-out, a deleted account, the session is over, a fresh install     | On the one list of what a wipe clears (`wipe.ts`): the key first, then the files, also at a start with nobody |
-| Another person, another household, or none any more                   | Deleted when it is looked for; they are told nothing of it                                                    |
-| Not touched for 7 days, or started 14 days ago                        | Deleted when it is looked for, and said                                                                       |
+| Another person                                                        | Deleted when it is looked for; they are told nothing of it                                                    |
+| Another household of theirs, or none any more                         | See below                                                                                                     |
+| Not touched for 7 days, or started 14 days ago                        | Deleted when it is looked for, and said; after 14 days also while it is open                                  |
 | The phone's clock is more than a day before the last write (put back) | The same: its age cannot be known any more                                                                    |
-| The batch's own file is damaged                                       | The same                                                                                                      |
+| Nothing of it can be read any more                                    | The same                                                                                                      |
 
 The 7 and 14 days are the web's. They are there because the server knows the key of an add for 30 days: an add that is sent
 again later than that would add its bottles twice.
+
+It is to be looked for at every start of the app, so that it goes in time.
+
+**Another household is active.** The batch is never opened or shown there. The app says that there is one, with how many
+photos and bottles are left in it, and deletes it once the person has read that; someone who switches household on this
+iPhone is warned beforehand. With nothing left to do in it, it goes without a word. While it is not known which household
+is active, nothing is said of it and nothing is done to it: "not known yet" and "none" are different answers in the code.
 
 When the Keychain or the disk does not answer, nothing is known, and nothing is deleted.
 
@@ -52,11 +69,17 @@ When the Keychain or the disk does not answer, nothing is known, and nothing is 
 
 There is one version number, in the Keychain item and in every record.
 
-- **A newer version's batch is neither opened, nor deleted, nor written over.** Only a wipe ends it, or another person or
-  household: whose it is stays readable in every version.
+- **A newer version's batch is neither opened, nor deleted, nor written over.** Only a wipe, another person, or 14 days
+  since it began ends it, or its person once they were told that it is of another household: whose it is and when it began
+  stay readable in every version.
 - **What this version does not know is kept.** A name in a record that is not one of ours is written again as it was, also
-  inside what the server read and the new wine's fields, and so is a picture of another side of the bottle. A later
-  version can add to a photo that way without a new version number.
+  inside what the server read, the new wine's fields, the place, what was sent to add it, where its bottles went and why
+  the batch stopped, and so is a picture of another side of the bottle. A later version can add to a photo that way without
+  a new version number. What was sent goes out again with those names too: the same key, the same body.
+- **A new field in what the server answers** (`ScanResult`, `WineSummary`, `AddBottlesResult` in `packages/domain`) is
+  optional, or the version number goes up. One that is not optional does not compile until `scan/batch-format.ts` checks it.
+  A kept reading without it then counts as a lost answer, which the server gives again for free; it is never read by the AI
+  a second time.
 - The number goes up only for a change an older app would read wrongly. A newer app that opens an older batch then writes
   the number in the Keychain item first, and its records after that.
 - A field added to a photo in the app (`scan/batch-item.ts`) does not compile until `scan/batch-format.ts` says how it is

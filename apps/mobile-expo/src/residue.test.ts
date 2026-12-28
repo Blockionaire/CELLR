@@ -680,11 +680,13 @@ describe("sign out from A, sign in as B: nothing of A's household is left (proto
   /** A batch scan kept on the device, as it is while someone works on it. */
   async function keepABatch(app: ReturnType<typeof launch>) {
     const now = Date.now();
-    const head = { startedAt: now, touchedAt: now, sessionId: "session-1", counter: 1, limit: 20 };
-    const batch = await app.keptBatch.begin(
-      { userId: "user-a", householdId: "household-a" },
-      { ...head, stop: null, photos: 1, bottles: 1 },
-    );
+    const head = { touchedAt: now, sessionId: "session-1", counter: 1, limit: 20 };
+    const batch = await app.keptBatch.begin({ userId: "user-a", householdId: "household-a" }, now, {
+      ...head,
+      stop: null,
+      photos: 1,
+      bottles: 1,
+    });
     const full = bytesOf("a photo of a label");
     await batch!.add(photoItem("a", 1), { full, width: 3, height: 4, small: full });
     return batch!;
@@ -698,7 +700,7 @@ describe("sign out from A, sign in as B: nothing of A's household is left (proto
     expect(keychain.items.size).toBe(0);
     expect(app.disk.batch.files.size).toBe(0);
     // what was still at work for it writes nothing any more
-    expect(await batch.writeItem(photoItem("a", 1))).toBe(false);
+    expect(await batch.writeItem(photoItem("a", 1))).toBe("gone");
     expect(app.disk.batch.files.size).toBe(0);
   });
 

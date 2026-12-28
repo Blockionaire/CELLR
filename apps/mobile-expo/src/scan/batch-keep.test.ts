@@ -8,16 +8,19 @@ import {
   KEEP_AT_MOST_MS,
   KEEP_MS,
   keptBatchKey,
+  type Asker,
   type BatchKeep,
   type NewPicture,
   type Opened,
 } from "./batch-keep";
 
 const KEY = keptBatchKey("staging");
-const A = { userId: "user-a", householdId: "house-a" };
+const OWNER = { userId: "user-a", householdId: "house-a" };
+/** That person, with this household active. */
+const inHouse = (id: string | null, userId = "user-a"): Asker => ({ userId, household: { id } });
+const A = inHouse("house-a");
 const T = 1_800_000_000_000;
 const HEAD: KeptHead = {
-  startedAt: T,
   touchedAt: T,
   sessionId: "session-1",
   counter: 0,
@@ -52,7 +55,7 @@ async function opened(keep: BatchKeep, owner = A): Promise<Opened> {
 async function withBatch() {
   const phone = fakePhone();
   const keep = launch(phone);
-  const batch = (await keep.begin(A, HEAD))!;
+  const batch = (await keep.begin(OWNER, T, HEAD))!;
   await batch.add(photoItem("a", 1, { quantity: 6 }), picture("a"));
   await batch.add(photoItem("b", 2), picture("b"));
   await batch.writeHead({ ...HEAD, counter: 2, photos: 2, bottles: 7 });
@@ -68,6 +71,7 @@ describe("a batch kept on the device", () => {
     const keep = launch(phone);
     expect(await keep.look(A)).toEqual({
       status: "kept",
+      startedAt: T,
       head: { ...HEAD, counter: 2, photos: 2, bottles: 7 },
     });
     const { items, damaged, batch: next } = await opened(keep);
@@ -100,11 +104,12 @@ describe("a batch kept on the device", () => {
 
   it("deletes a photo's full picture once it is read, and a photo that is left out whole", async () => {
     const { phone, batch } = await withBatch();
-    expect(await batch.dropFull(photoItem("a", 1, { read: "read" }))).toBe(true);
-    expect(await batch.remove("b")).toBe(true);
+    expect(await batch.writeItem(photoItem("a", 1, { read: "read", photo: null }))).toBe("done");
+    expect(await batch.remove("b")).toBe("done");
     expect([...phone.files.keys()].sort()).toEqual(["a.photo", "a.small", "batch"]);
     // removed is removed: a write that comes after it does not bring it back
-    expect(await batch.writeItem(photoItem("b", 2))).toBe(false);
+    expect(await batch.writeItem(photoItem("b", 2))).toBe("no-record");
+    expect(await batch.remove("b")).toBe("no-record");
     const { items } = await opened(launch(phone));
     expect(items).toHaveLength(1);
     expect(items[0]).toMatchObject({ full: null, small: true });
@@ -114,10 +119,10 @@ describe("a batch kept on the device", () => {
     const { phone } = await withBatch();
     const keep = launch(phone);
     const before = new Map(phone.files);
-    expect(await keep.begin(A, { ...HEAD, sessionId: "session-2" })).toBeNull();
+    expect(await keep.begin(OWNER, T, { ...HEAD, sessionId: "session-2" })).toBeNull();
     expect(phone.files).toEqual(before);
     await keep.clear();
-    expect(await keep.begin(A, HEAD)).not.toBeNull();
+    expect(await keep.begin(OWNER, T, HEAD)).not.toBeNull();
   });
 
   it("gets a key of its own, so what is left of an older one stays noise", async () => {
@@ -125,7 +130,7 @@ describe("a batch kept on the device", () => {
     const old = phone.files.get("a.photo")!;
     const key = phone.items.get(KEY);
     await keep.clear();
-    await keep.begin(A, HEAD);
+    await keep.begin(OWNER, T, HEAD);
     expect(phone.items.get(KEY)).not.toBe(key);
     phone.files.set("a.photo", old);
     expect(await opened(launch(phone))).toMatchObject({ items: [], damaged: 1 });
@@ -135,14 +140,50 @@ describe("a batch kept on the device", () => {
 
 describe("whose it is", () => {
   it.each([
-    ["another person", { userId: "user-b", householdId: "house-b" }],
-    ["another person of the same household", { userId: "user-b", householdId: "house-a" }],
-    ["another household of theirs", { userId: "user-a", householdId: "house-b" }],
-    ["no household any more", { userId: "user-a", householdId: null }],
-  ])("%s: it is gone, key and files, and they are told nothing of it", async (_, owner) => {
+    ["another person", inHouse("house-b", "user-b")],
+    ["another person of the same household", inHouse("house-a", "user-b")],
+    ["another person whose household is not known yet", { userId: "user-b", household: "unknown" }],
+  ] as [string, Asker][])(
+    "%s: it is gone, key and files, and they are told nothing of it",
+    async (_, owner) => {
+      const { phone } = await withBatch();
+      expect(await launch(phone).look(owner)).toEqual({ status: "none" });
+      expect(phone.empty).toBe(true);
+    },
+  );
+
+  it.each([
+    ["another household of theirs", "house-b"],
+    ["no household any more", null],
+  ])("%s: never opened there, and only gone once they were told", async (_, id) => {
     const { phone } = await withBatch();
-    expect(await launch(phone).look(owner)).toEqual({ status: "none" });
+    const keep = launch(phone);
+    const there = { status: "household", photos: 2, bottles: 7 };
+    expect(await keep.look(inHouse(id))).toEqual(there);
+    expect(await keep.open(inHouse(id))).toEqual(there);
+    if (id) expect(await keep.begin({ userId: "user-a", householdId: id }, T, HEAD)).toBeNull();
+    // back in its own household it is simply there
+    expect(await keep.look(A)).toMatchObject({ status: "kept" });
+    await keep.clear(); // told
     expect(phone.empty).toBe(true);
+  });
+
+  it("another household, with nothing left to do in it: gone, and there is nothing to say", async () => {
+    const { phone, batch } = await withBatch();
+    await batch.writeHead(HEAD);
+    expect(await launch(phone).look(inHouse("house-b"))).toEqual({ status: "none" });
+    expect(phone.empty).toBe(true);
+  });
+
+  it("which household is active is not known: there is one, and nothing is done with it", async () => {
+    const { phone } = await withBatch();
+    const keep = launch(phone);
+    const before = [new Map(phone.items), new Map(phone.files)];
+    const asker: Asker = { userId: "user-a", household: "unknown" };
+    expect(await keep.look(asker)).toEqual({ status: "unknown" });
+    expect(await keep.open(asker)).toEqual({ status: "unknown" });
+    expect([phone.items, phone.files]).toEqual(before);
+    expect(await launch(fakePhone()).look(asker)).toEqual({ status: "none" });
   });
 
   it("a wipe leaves nothing, also at a start without anyone, and also of a newer app", async () => {
@@ -163,8 +204,8 @@ describe("whose it is", () => {
     const wiped = keep.clear();
     const after = batch.writeItem(photoItem("b", 2));
     await wiped;
-    expect(await Promise.all(late)).toEqual([false, false, false]);
-    expect(await after).toBe(false);
+    expect(await Promise.all(late)).toEqual(["gone", "gone", "gone"]);
+    expect(await after).toBe("gone");
     expect(await batch.picture("a", "full")).toBeNull();
     expect(phone.empty).toBe(true);
   });
@@ -172,7 +213,7 @@ describe("whose it is", () => {
   it("a wipe while a batch is being begun or opened: there is none after it", async () => {
     const phone = fakePhone();
     const keep = launch(phone);
-    const [begun] = await Promise.all([keep.begin(A, HEAD), keep.clear()]);
+    const [begun] = await Promise.all([keep.begin(OWNER, T, HEAD), keep.clear()]);
     expect(begun).toBeNull();
     expect(phone.empty).toBe(true);
     const there = await withBatch();
@@ -199,13 +240,24 @@ describe("what is not opened", () => {
     const item = JSON.parse(phone.items.get(KEY)!) as Record<string, unknown>;
     phone.items.set(KEY, JSON.stringify({ ...item, v: 2, more: "of that version" }));
     const before = [new Map(phone.items), new Map(phone.files)];
-    const keep = launch(phone, T + 100 * KEEP_MS);
+    const keep = launch(phone, T + KEEP_AT_MOST_MS);
     expect(await keep.look(A)).toEqual({ status: "newer" });
     expect(await keep.open(A)).toEqual({ status: "newer" });
-    expect(await keep.begin(A, HEAD)).toBeNull();
+    expect(await keep.begin(OWNER, T, HEAD)).toBeNull();
+    expect(await keep.look(inHouse("house-b"))).toEqual({
+      status: "household",
+      photos: null,
+      bottles: null,
+    });
     expect([phone.items, phone.files]).toEqual(before);
-    // it does say whose it is, in every version
-    expect(await keep.look({ ...A, householdId: "house-b" })).toEqual({ status: "none" });
+    // how old it is, it says in every version; whose it is as well
+    expect(await launch(phone, T + KEEP_AT_MOST_MS + 1).look(A)).toEqual({
+      status: "gone",
+      why: "old",
+    });
+    expect(phone.empty).toBe(true);
+    phone.items.set(KEY, JSON.stringify({ ...item, v: 2 }));
+    expect(await launch(phone).look(inHouse("house-a", "user-b"))).toEqual({ status: "none" });
     expect(phone.empty).toBe(true);
   });
 
@@ -246,9 +298,16 @@ describe("what is not opened", () => {
   it("one that was begun two weeks ago, however lately it was touched", async () => {
     const { phone, batch } = await withBatch();
     const now = T + KEEP_AT_MOST_MS + 1;
-    await batch.writeHead({ ...HEAD, touchedAt: now });
+    await batch.writeHead({ ...HEAD, touchedAt: now, photos: 1 });
     expect(await launch(phone, now - 1).look(A)).toMatchObject({ status: "kept" });
     expect(await launch(phone, now).look(A)).toEqual({ status: "gone", why: "old" });
+  });
+
+  it("one with nothing left to do that is too old: gone, and there is nothing to say", async () => {
+    const { phone, batch } = await withBatch();
+    await batch.writeHead(HEAD);
+    expect(await launch(phone, T + KEEP_MS + 1).look(A)).toEqual({ status: "none" });
+    expect(phone.empty).toBe(true);
   });
 
   it("a damaged photo costs that photo; those counted with it stand on their own, to be looked at", async () => {
@@ -263,10 +322,76 @@ describe("what is not opened", () => {
     expect([...phone.files.keys()].sort()).toEqual(["b.full", "b.photo", "b.small", "batch"]);
   });
 
-  it("a damaged batch file: gone, and said", async () => {
+  it.each(["damaged", "gone"])(
+    "a batch file that is %s is made again from its photos",
+    async (how) => {
+      const { phone, batch } = await withBatch();
+      await batch.writeItem(photoItem("b", 2, { read: "reading", sentIn: "session-1" }));
+      if (how === "gone") phone.files.delete("batch");
+      else phone.files.get("batch")![20]! ^= 1;
+      const now = T + KEEP_MS;
+      const made = {
+        touchedAt: now,
+        sessionId: undefined,
+        counter: 2,
+        limit: 20,
+        stop: null,
+        photos: 2,
+        bottles: 7,
+      };
+      // also while the disk is full: then it is only not written
+      phone.failing.write = true;
+      expect(await launch(phone, now).look(A)).toEqual({
+        status: "kept",
+        startedAt: T,
+        head: made,
+      });
+      phone.failing.write = false;
+      expect(await launch(phone, now).look(A)).toEqual({
+        status: "kept",
+        startedAt: T,
+        head: made,
+      });
+      const { head, items, damaged } = await opened(launch(phone, now));
+      expect([head, items.length, damaged]).toEqual([made, 2, 0]);
+      // no older than its start allows, however often it was made again
+      expect(await launch(phone, T + KEEP_AT_MOST_MS + 1).look(A)).toEqual({
+        status: "gone",
+        why: "old",
+      });
+    },
+  );
+
+  it("a batch file made again does not say that a server keeps batches when nothing shows it", async () => {
     const { phone } = await withBatch();
-    phone.files.get("batch")![20]! ^= 1;
+    phone.files.delete("batch");
+    expect(await launch(phone).look(A)).toMatchObject({ head: { sessionId: null } });
+  });
+
+  it("nothing of it can be read: gone, and said", async () => {
+    const { phone } = await withBatch();
+    for (const file of ["batch", "a.photo", "b.photo"]) phone.files.get(file)![20]! ^= 1;
     expect(await launch(phone).look(A)).toEqual({ status: "gone", why: "damaged" });
+    expect(phone.empty).toBe(true);
+  });
+
+  it("one that is open for longer than two weeks ends there and then", async () => {
+    const phone = fakePhone();
+    let now = T;
+    const keep = createBatchKeep({
+      storage: phone.storage,
+      key: KEY,
+      files: phone.batchFiles,
+      cipher: nodeCipher,
+      now: () => now,
+    });
+    const batch = (await keep.begin(OWNER, T, HEAD))!;
+    now = T + KEEP_AT_MOST_MS;
+    expect(await batch.add(photoItem("a", 1), picture("a"))).toBe("done");
+    now += 1;
+    expect(await batch.writeItem(photoItem("a", 1))).toBe("gone");
+    expect(phone.empty).toBe(true);
+    expect(await batch.add(photoItem("b", 2), picture("b"))).toBe("gone");
     expect(phone.empty).toBe(true);
   });
 
@@ -277,7 +402,7 @@ describe("what is not opened", () => {
       phone.failing[what] = true;
       await expect(launch(phone).look(A)).rejects.toThrow();
       await expect(launch(phone).open(A)).rejects.toThrow();
-      await expect(launch(phone).begin(A, HEAD)).rejects.toThrow();
+      await expect(launch(phone).begin(OWNER, T, HEAD)).rejects.toThrow();
       phone.failing[what] = false;
     }
     expect([phone.items.size, phone.files.size]).toEqual([1, files]);
@@ -289,10 +414,13 @@ describe("what is not opened", () => {
     phone.failing.write = true;
     await expect(batch.add(photoItem("c", 3), picture("c"))).rejects.toThrow("disk full");
     await expect(batch.writeItem(photoItem("a", 1, { quantity: 12 }))).rejects.toThrow("disk full");
+    // and nothing of the new one stays to fill it further
+    expect([...phone.files.keys()].filter((name) => name.startsWith("c"))).toEqual([]);
     phone.failing.write = false;
+    expect(await batch.writeItem(photoItem("c", 3))).toBe("no-record");
     const { items } = await opened(launch(phone));
     expect(items.map(({ item }) => item.quantity)).toEqual([6, 1]);
-    expect(await batch.writeItem(photoItem("a", 1, { quantity: 12 }))).toBe(true);
+    expect(await batch.writeItem(photoItem("a", 1, { quantity: 12 }))).toBe("done");
   });
 });
 
@@ -300,7 +428,7 @@ describe("the app is killed at any moment", () => {
   /** Each step, and what a photo can be at the start after it: as before the step, or as after it. */
   async function work(phone: Phone, done: (step: string) => void) {
     const keep = launch(phone);
-    const batch = (await keep.begin(A, HEAD))!;
+    const batch = (await keep.begin(OWNER, T, HEAD))!;
     done("begun");
     await batch.add(photoItem("a", 1), picture("a"));
     done("a");
@@ -310,8 +438,9 @@ describe("the app is killed at any moment", () => {
     done("counted");
     await batch.writeItem(photoItem("a", 1, { read: "reading", sentIn: "session-1" }));
     done("reading");
-    await batch.dropFull(
+    await batch.writeItem(
       photoItem("a", 1, {
+        photo: null,
         read: "read",
         sentIn: "session-1",
         result: reading("image-a", "Réserve"),
@@ -344,8 +473,11 @@ describe("the app is killed at any moment", () => {
         seen.add("none");
         continue;
       }
-      const { items, damaged, batch } = found;
+      const { items, damaged, batch, head } = found;
       expect(damaged).toBe(0);
+      // the batch's own file was there, and did not have to be made again
+      expect(head).toMatchObject({ sessionId: "session-1", touchedAt: T });
+      if (done.has("counted")) expect(head.counter).toBe(2);
       const a = items.find(({ item }) => item.key === "a");
       const b = items.find(({ item }) => item.key === "b");
       if (done.has("a")) expect(a).toBeDefined();

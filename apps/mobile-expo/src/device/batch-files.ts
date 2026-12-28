@@ -1,4 +1,5 @@
 import { Directory, File, Paths } from "expo-file-system";
+import { wholeFiles, type Disk } from "../scan/batch-disk";
 import type { BatchFiles } from "../scan/batch-keep";
 
 /**
@@ -9,7 +10,7 @@ import type { BatchFiles } from "../scan/batch-keep";
  * back-up holds is sealed with a key that never leaves this phone's Keychain (scan/batch-keep.ts): it cannot be read
  * there, nor on a phone it is put back on.
  *
- * Each is written next to the old one and then moved over it, so that a kill halfway leaves the old one whole.
+ * How a file is replaced so that a kill never costs one: scan/batch-disk.ts.
  */
 const FOLDER = "BulkScan";
 
@@ -17,9 +18,7 @@ export function batchFiles(environment: string): BatchFiles {
   const folder = () => new Directory(Paths.document, FOLDER);
   const prefix = `${environment}.`;
   const fileOf = (name: string) => new File(folder(), `${prefix}${name}`);
-  /** Not a name `list` gives: what a kill left of it is written over by the next write. */
-  const half = () => new File(folder(), `half.${environment}`);
-  return {
+  const disk: Disk = {
     async list() {
       const dir = folder();
       if (!dir.exists) return [];
@@ -28,6 +27,7 @@ export function batchFiles(environment: string): BatchFiles {
         .filter((entry) => entry.name.startsWith(prefix))
         .map((entry) => entry.name.slice(prefix.length));
     },
+    has: async (name) => fileOf(name).exists,
     async read(name) {
       const file = fileOf(name);
       return file.exists ? await file.bytes() : null;
@@ -35,20 +35,21 @@ export function batchFiles(environment: string): BatchFiles {
     async write(name, bytes) {
       const dir = folder();
       if (!dir.exists) dir.create({ intermediates: true, idempotent: true });
-      const next = half();
-      if (next.exists) next.delete();
-      next.create();
-      next.write(bytes);
-      await next.move(fileOf(name), { overwrite: true });
+      const file = fileOf(name);
+      if (file.exists) file.delete();
+      file.create();
+      file.write(bytes);
     },
+    // without `overwrite`: that deletes first, and is two steps
+    move: async (from, to) => void (await fileOf(from).move(fileOf(to))),
     async delete(name) {
       const file = fileOf(name);
       if (file.exists) file.delete();
     },
     async clear() {
-      // the whole folder: also what a kill halfway left
       const dir = folder();
       if (dir.exists) dir.delete();
     },
   };
+  return wholeFiles(disk);
 }

@@ -1,3 +1,4 @@
+import { SCAN_BATCH_LIMIT } from "@cellr/domain";
 import type { SecureStorage } from "../auth/token-store";
 import { utf8Text } from "../features/import/read";
 import type { Cipher, CopyOwner } from "../offline/vault";
@@ -7,6 +8,7 @@ import {
   headText,
   itemText,
   KEPT_VERSION,
+  leftOf,
   NEWER,
   readHead,
   readItem,
@@ -18,18 +20,21 @@ import {
 
 /**
  * WHERE A BATCH SCAN IS KEPT ON THE DEVICE (docs/mobile/KEPT-BATCH.md), so that it outlives the app: sealed files in a
- * folder of its own (device/batch-files.ts), and in the Keychain their one key with whose batch it is. One batch, of one
- * person in one household.
+ * folder of its own (device/batch-files.ts), and in the Keychain their one key with whose batch it is and when it began.
+ * One batch, of one person in one household.
  *
  * - EVERY BATCH HAS ITS OWN KEY, and the key goes first: whatever stays of a batch that was thrown away is noise.
  * - ONE FILE FOR THE BATCH, ONE FOR EACH PHOTO'S RECORD, and its pictures. A change writes one small file, whole or not
- *   at all, and a damaged one costs one photo. A photo's record is written after its pictures and deleted before them,
- *   so a kill halfway leaves files no record names: they go when the batch is opened.
+ *   at all (scan/batch-disk.ts), and a damaged one costs one photo. A photo's record is written after its pictures and
+ *   deleted before them, so a kill halfway leaves files no record names: they go when the batch is opened. The batch's own
+ *   file can be made again from the photos'.
  * - ONE QUEUE. Nothing here overlaps, and a write for a batch that was thrown away meanwhile writes nothing: `clear` is
  *   always the last word.
  * - THE KEY STAYS IN MEMORY while the batch is open, so that it can still be written when the phone is locked.
- * - A BATCH OF A NEWER APP is neither opened, nor deleted, nor written over; only a wipe, or another person or household,
- *   ends it.
+ * - OF ANOTHER PERSON: deleted without a word. OF ANOTHER HOUSEHOLD OF THEIRS: never opened there, and not deleted before
+ *   they were told: `look` says what there is, and whoever tells them calls `clear`.
+ * - A BATCH OF A NEWER APP is neither opened, nor deleted, nor written over; only a wipe, another person or its age ends
+ *   it.
  * - The disk or the Keychain not answering says nothing about the batch: that rejects, and nothing is deleted.
  */
 
@@ -42,6 +47,7 @@ export const CLOCK_BACK_MS = 86_400_000;
 
 /** The files, by name. `write` replaces one whole or not at all. */
 export interface BatchFiles {
+  /** Ends what a kill cut off, and clears away what is left of it. */
   list(): Promise<string[]>;
   read(name: string): Promise<Uint8Array | null>;
   write(name: string, bytes: Uint8Array): Promise<void>;
@@ -57,9 +63,24 @@ export type NotThere =
   | { status: "none" }
   | { status: "gone"; why: Gone }
   /** Made by a newer version of the app. */
-  | { status: "newer" };
+  | { status: "newer" }
+  /** Theirs, and of another household than the active one. How much is left in it; null when a newer app made it. */
+  | { status: "household"; photos: number | null; bottles: number | null }
+  /** There is one of theirs, and which household is active is not known: nothing more is said of it, or done to it. */
+  | { status: "unknown" };
 
-export type Found = NotThere | { status: "kept"; head: KeptHead };
+/** The household active for someone, `id` null when they have none; or that it is not known (yet). */
+export type ActiveHousehold = { id: string | null } | "unknown";
+
+export interface Asker {
+  userId: string;
+  household: ActiveHousehold;
+}
+
+export type Found = NotThere | { status: "kept"; startedAt: number; head: KeptHead };
+
+/** What came of a change: it is on the device; the batch is gone from it; or that photo has no record on it. */
+export type Wrote = "done" | "gone" | "no-record";
 
 /** A photo of the batch that was opened, and which of its pictures are there. */
 export interface OpenedItem {
@@ -71,6 +92,7 @@ export interface OpenedItem {
 export interface Opened {
   status: "open";
   batch: KeptBatch;
+  startedAt: number;
   head: KeptHead;
   items: OpenedItem[];
   /** Photos whose record could not be read: they are gone. */
@@ -86,34 +108,35 @@ export interface NewPicture {
 }
 
 /**
- * The batch being worked on. Every write answers whether it was written: false when the batch was thrown away meanwhile.
- * It rejects when the device could not (a full disk): what was written before is still there.
+ * The batch being worked on. A change rejects when the device could not make it (a full disk): what was there before still
+ * is. It is `gone` when it was thrown away meanwhile, or is too old by now: that ends it here as well.
  */
 export interface KeptBatch {
-  writeHead(head: KeptHead): Promise<boolean>;
-  add(item: BatchItem, picture: NewPicture): Promise<boolean>;
-  writeItem(item: BatchItem): Promise<boolean>;
+  /** The batch's own record. `touchedAt` in it is what keeps the batch: no other write moves that. */
+  writeHead(head: KeptHead): Promise<Wrote>;
+  /** A photo with its pictures; null when they are not there any more. */
+  add(item: BatchItem, picture: NewPicture | null): Promise<Wrote>;
+  /** Its record again. Its full picture goes when the photo has none any more (`photo` is null). */
+  writeItem(item: BatchItem): Promise<Wrote>;
   /** A picture's bytes; null when it is not there (any more) or cannot be opened. */
   picture(key: string, size: "full" | "small"): Promise<Uint8Array | null>;
-  /** Deletes the full picture of a photo that cannot be read again. */
-  dropFull(item: BatchItem): Promise<boolean>;
   /** Deletes a photo, record and pictures. */
-  remove(key: string): Promise<boolean>;
+  remove(key: string): Promise<Wrote>;
 }
 
 export interface BatchKeep {
   /**
-   * What is kept for this person in the household the server says is active (null: none). Reads one small file. A batch
-   * of anyone else, or of another household, is deleted.
+   * What is kept for this person. Reads one small file. A batch of anyone else, and one that is too old, is deleted: so
+   * it is asked at every start of the app.
    */
-  look(owner: { userId: string; householdId: string | null }): Promise<Found>;
+  look(owner: Asker): Promise<Found>;
   /** The kept batch, to go on with. */
-  open(owner: CopyOwner): Promise<Opened | NotThere>;
+  open(owner: Asker): Promise<Opened | NotThere>;
   /**
-   * A new batch. Null, and nothing is kept, while there is one that `look` finds: it is opened or cleared first, never
-   * written over.
+   * A new batch, begun at `startedAt`. Null, and nothing is kept, while there is one that `look` finds: it is opened or
+   * cleared first, never written over.
    */
-  begin(owner: CopyOwner, head: KeptHead): Promise<KeptBatch | null>;
+  begin(owner: CopyOwner, startedAt: number, head: KeptHead): Promise<KeptBatch | null>;
   /** The key, then every file. Rejects when anything may still be there. */
   clear(): Promise<void>;
 }
@@ -127,29 +150,32 @@ const recordName = (key: string) => `${key}${RECORD}`;
 
 interface Item extends CopyOwner {
   key: string;
+  /** Written once. Here, so that a batch of a newer app, or one whose own file is lost, still goes in time. */
+  startedAt: number;
 }
-/** `userId` and `householdId` stay where they are in every version: whose it is can always be told. */
-function itemOf(raw: string | null): Item | typeof NEWER | null {
-  if (raw === null) return null;
+/** These stay where they are in every version: whose a batch is, and how old, can always be told. */
+type Label = { [K in "v" | keyof Item]?: unknown };
+function labelOf(raw: string | null): Label | null {
   try {
-    const value = JSON.parse(raw) as (Partial<Item> & { v?: unknown }) | null;
-    if (typeof value?.v === "number" && value.v > KEPT_VERSION) return NEWER;
-    if (!value?.key || !value.userId || !value.householdId) return null;
-    return { key: value.key, userId: value.userId, householdId: value.householdId };
+    const value: unknown = JSON.parse(raw ?? "null");
+    return typeof value === "object" ? value : null;
   } catch {
     return null;
   }
 }
-/** Whether it says that it is someone else's. */
-function foreign(raw: string | null, owner: { userId: string; householdId: string | null }) {
-  try {
-    const value = JSON.parse(raw ?? "null") as Partial<Item> | null;
-    const other = (known: unknown, asked: string | null) =>
-      typeof known === "string" && known !== asked;
-    return other(value?.userId, owner.userId) || other(value?.householdId, owner.householdId);
-  } catch {
-    return false;
-  }
+const isNewer = ({ v }: Label) => typeof v === "number" && v > KEPT_VERSION;
+function itemOf({ key, userId, householdId, startedAt }: Label): Item | null {
+  const texts = [key, userId, householdId].every((part) => typeof part === "string" && part !== "");
+  return texts && typeof startedAt === "number"
+    ? ({ key, userId, householdId, startedAt } as Item)
+    : null;
+}
+
+/** Why a batch from then must go, if it must. `touchedAt` null: when it was last touched is not known. */
+function overdue(startedAt: number, touchedAt: number | null, at: number): Gone | null {
+  if (Math.max(startedAt, touchedAt ?? startedAt) - at > CLOCK_BACK_MS) return "clock";
+  if (at - startedAt > KEEP_AT_MOST_MS) return "old";
+  return touchedAt !== null && at - touchedAt > KEEP_MS ? "old" : null;
 }
 
 export function createBatchKeep(deps: {
@@ -176,6 +202,12 @@ export function createBatchKeep(deps: {
   // the file's name too: a file is only what it is called
   const context = ({ userId, householdId }: CopyOwner, file: string) =>
     new TextEncoder().encode(`${name}:${userId}:${householdId}:${file}`);
+  const seal = (item: Item, file: string, plain: Uint8Array | string) =>
+    cipher.seal(
+      typeof plain === "string" ? new TextEncoder().encode(plain) : plain,
+      item.key,
+      context(item, file),
+    );
   const unseal = async (item: Item, file: string): Promise<Uint8Array | null> => {
     const sealed = await files.read(file);
     return sealed && cipher.open(sealed, item.key, context(item, file)).catch(() => null);
@@ -194,37 +226,92 @@ export function createBatchKeep(deps: {
     return { status: "gone", why };
   };
 
-  const find = async (owner: {
-    userId: string;
-    householdId: string | null;
-  }): Promise<
+  /** Every photo's record that can be read, and how many cannot. */
+  const recordsOf = async (item: Item, names: readonly string[]) => {
+    const records: Read<KeptItem>[] = [];
+    let damaged = 0;
+    for (const file of names) {
+      if (!file.endsWith(RECORD)) continue;
+      const plain = await unseal(item, file);
+      const record = plain && readItem(utf8Text(plain));
+      if (record === NEWER) return NEWER;
+      if (record && recordName(record.value.item.key) === file) records.push(record);
+      else damaged += 1;
+    }
+    return { records, damaged };
+  };
+  /** The batch's own record made again from its photos'. Null when there is none to make it from. */
+  const madeAgain = async (item: Item, names: readonly string[]) => {
+    const read = await recordsOf(item, names);
+    if (read === NEWER) return NEWER;
+    const items = read.records.map((record) => record.value.item);
+    if (items.length === 0) return null;
+    const head: KeptHead = {
+      // not known: from now on, and never longer than its start allows
+      touchedAt: now(),
+      // a new one is started when it is needed. Without a sign that this server keeps any, there is said to be none:
+      // then a photo that was being read is not taken for one that was never sent
+      sessionId: items.some((i) => i.sentIn !== null) ? undefined : null,
+      counter: Math.max(...items.map((i) => i.n)),
+      limit: SCAN_BATCH_LIMIT,
+      stop: null,
+      ...leftOf(items),
+    };
+    const sealed = await seal(item, HEAD, headText(head));
+    await files.write(HEAD, sealed).catch(() => undefined); // then it is made again the next time
+    return { value: head, extra: {} };
+  };
+
+  const find = async (
+    owner: Asker,
+  ): Promise<
     NotThere | { status: "kept"; item: Item; head: KeptHead; extra: Record<string, unknown> }
   > => {
     const raw = await storage.getItem(name);
-    if (foreign(raw, owner)) {
+    const label = labelOf(raw);
+    if (typeof label?.userId === "string" && label.userId !== owner.userId) {
       await remove();
       return { status: "none" };
     }
-    const item = itemOf(raw);
-    if (item === NEWER) return { status: "newer" };
-    if (item === null) {
+    const unknown = owner.household === "unknown";
+    const elsewhere = owner.household !== "unknown" && label?.householdId !== owner.household.id;
+    /** Made by a newer app: nothing in it is looked at, but its age is the same in every version. */
+    const newer = async (): Promise<NotThere> => {
+      const at = label?.startedAt;
+      const why = typeof at === "number" ? overdue(at, null, now()) : null;
+      if (why) return gone(why);
+      if (unknown) return { status: "unknown" };
+      return elsewhere ? { status: "household", photos: null, bottles: null } : { status: "newer" };
+    };
+    if (label && isNewer(label)) return newer();
+    const item = label && itemOf(label);
+    if (!item) {
       // no key: noise, also what a back-up put on another phone
       if (raw !== null || (await files.list()).length > 0) await remove();
       return { status: "none" };
     }
     const sealed = await unseal(item, HEAD);
-    const head = sealed && readHead(utf8Text(sealed));
-    if (head === NEWER) return { status: "newer" };
+    let head = sealed && readHead(utf8Text(sealed));
     if (!head) {
-      // killed between its key and its first file, there was no batch yet
-      const started = (await files.list()).length > 0;
-      const said = await gone("damaged");
-      return started ? said : { status: "none" };
+      const names = await files.list();
+      head = await madeAgain(item, names);
+      if (!head) {
+        // killed between its key and its first file, there was no batch yet
+        const said = await gone("damaged");
+        return names.length > 0 ? said : { status: "none" };
+      }
     }
-    const { startedAt, touchedAt } = head.value;
-    const at = now();
-    if (touchedAt - at > CLOCK_BACK_MS) return gone("clock");
-    if (at - touchedAt > KEEP_MS || at - startedAt > KEEP_AT_MOST_MS) return gone("old");
+    if (head === NEWER) return newer();
+    const { touchedAt, photos, bottles } = head.value;
+    const why = overdue(item.startedAt, touchedAt, now());
+    // nothing was left to do in it: nothing to say either
+    if (photos === 0 && (why || elsewhere)) {
+      await remove();
+      return { status: "none" };
+    }
+    if (why) return gone(why);
+    if (unknown) return { status: "unknown" };
+    if (elsewhere) return { status: "household", photos, bottles };
     return { status: "kept", item, head: head.value, extra: head.extra };
   };
 
@@ -237,35 +324,56 @@ export function createBatchKeep(deps: {
     const mine = {};
     current = mine;
     const alive = () => current === mine;
-    const write = async (file: string, bytes: Uint8Array): Promise<boolean> => {
-      if (!alive()) return false;
-      const sealed = await cipher.seal(bytes, item.key, context(item, file));
-      if (!alive()) return false;
+    /** Runs a change of a batch that is still there and not too old. */
+    const change = (work: () => Promise<Wrote>) =>
+      inOrder(async () => {
+        if (alive() && overdue(item.startedAt, null, now())) await remove();
+        return alive() ? work() : "gone";
+      });
+    const write = async (file: string, plain: Uint8Array | string): Promise<Wrote> => {
+      const sealed = await seal(item, file, plain);
+      if (!alive()) return "gone";
       await files.write(file, sealed);
-      return true;
+      return "done";
     };
-    const writeText = (file: string, words: string) => write(file, new TextEncoder().encode(words));
     const writeRecord = async (of: BatchItem, picture: KeptPicture | null) => {
       const extra = known.get(of.key)?.extra ?? {};
-      const written = await writeText(recordName(of.key), itemText(of, picture, extra));
-      if (written) known.set(of.key, { picture, extra });
-      return written;
+      const wrote = await write(recordName(of.key), itemText(of, picture, extra));
+      if (wrote === "done") known.set(of.key, { picture, extra });
+      return wrote;
     };
     return {
-      writeHead: (head) => inOrder(() => writeText(HEAD, headText(head, headExtra))),
-      add: (of, { full, width, height, small }) =>
-        inOrder(async () => {
+      writeHead: (head) => change(() => write(HEAD, headText(head, headExtra))),
+      add: (of, picture) =>
+        change(async () => {
           const file = `${of.key}.full`;
-          const smallFile = small && `${of.key}.small`;
-          if (!(await write(file, full))) return false;
-          if (small && smallFile && !(await write(smallFile, small))) return false;
-          return writeRecord(of, { file, width, height, small: smallFile });
+          const small = picture?.small ? `${of.key}.small` : null;
+          const { width, height } = picture ?? {};
+          try {
+            if (picture && (await write(file, picture.full)) === "gone") return "gone";
+            if (small && (await write(small, picture!.small!)) === "gone") return "gone";
+            return await writeRecord(
+              of,
+              picture && { file, width: width!, height: height!, small },
+            );
+          } catch (error) {
+            // a full disk: nothing of it stays to fill it further
+            if (!known.has(of.key))
+              for (const made of [recordName(of.key), file, `${of.key}.small`])
+                await files.delete(made).catch(() => undefined);
+            throw error;
+          }
         }),
-      // one that was removed meanwhile does not come back
       writeItem: (of) =>
-        inOrder(async () => {
+        change(async () => {
           const record = known.get(of.key);
-          return record ? writeRecord(of, record.picture) : false;
+          if (!record) return "no-record";
+          const file = record.picture?.file;
+          if (of.photo || !file) return writeRecord(of, record.picture);
+          // the record first: it never names a picture that is not there
+          const wrote = await writeRecord(of, { ...record.picture!, file: null });
+          if (wrote === "done") await files.delete(file);
+          return wrote;
         }),
       picture: (key, size) =>
         inOrder(async () => {
@@ -273,23 +381,15 @@ export function createBatchKeep(deps: {
           const file = size === "full" ? picture?.file : picture?.small;
           return alive() && file ? unseal(item, file) : null;
         }),
-      dropFull: (of) =>
-        inOrder(async () => {
-          const picture = known.get(of.key)?.picture;
-          if (!picture?.file) return alive() && known.has(of.key);
-          if (!(await writeRecord(of, { ...picture, file: null }))) return false;
-          await files.delete(picture.file);
-          return true;
-        }),
       remove: (key) =>
-        inOrder(async () => {
+        change(async () => {
           const record = known.get(key);
-          if (!alive() || !record) return false;
+          if (!record) return "no-record";
           await files.delete(recordName(key));
           known.delete(key);
           for (const file of filesOf({ value: { picture: record.picture }, extra: record.extra }))
             await files.delete(file);
-          return true;
+          return "done";
         }),
     };
   };
@@ -298,7 +398,8 @@ export function createBatchKeep(deps: {
     look: (owner) =>
       inOrder(async () => {
         const found = await find(owner);
-        return found.status === "kept" ? { status: "kept", head: found.head } : found;
+        if (found.status !== "kept") return found;
+        return { status: "kept", startedAt: found.item.startedAt, head: found.head };
       }),
 
     open(owner) {
@@ -308,16 +409,9 @@ export function createBatchKeep(deps: {
         if (found.status !== "kept") return found;
         const names = await files.list();
         const there = new Set(names);
-        const records: Read<KeptItem>[] = [];
-        let damaged = 0;
-        for (const file of names) {
-          if (!file.endsWith(RECORD)) continue;
-          const plain = await unseal(found.item, file);
-          const record = plain && readItem(utf8Text(plain));
-          if (record === NEWER) return { status: "newer" };
-          if (record && recordName(record.value.item.key) === file) records.push(record);
-          else damaged += 1;
-        }
+        const read = await recordsOf(found.item, names);
+        if (read === NEWER) return { status: "newer" };
+        const { records, damaged } = read;
         // Nothing of a newer app is in it: now what no record names can go.
         const named = new Set([HEAD, ...records.map((r) => recordName(r.value.item.key))]);
         for (const file of records.flatMap(filesOf)) named.add(file);
@@ -347,6 +441,7 @@ export function createBatchKeep(deps: {
         return {
           status: "open",
           batch: handle(found.item, found.extra, known),
+          startedAt: found.item.startedAt,
           head: { ...found.head, counter },
           items,
           damaged,
@@ -354,24 +449,16 @@ export function createBatchKeep(deps: {
       });
     },
 
-    begin(owner, head) {
+    begin({ userId, householdId }, startedAt, head) {
       const asked = clears;
       return inOrder(async () => {
-        const found = await find(owner);
-        if (found.status === "kept" || found.status === "newer") return null;
+        const found = await find({ userId, household: { id: householdId } });
+        if (found.status !== "none" && found.status !== "gone") return null;
         await files.clear();
-        const item: Item = {
-          key: await cipher.newKey(),
-          userId: owner.userId,
-          householdId: owner.householdId,
-        };
+        const item: Item = { key: await cipher.newKey(), userId, householdId, startedAt };
         if (clears !== asked) return null;
         await storage.setItem(name, JSON.stringify({ v: KEPT_VERSION, ...item }));
-        const sealed = await cipher.seal(
-          new TextEncoder().encode(headText(head)),
-          item.key,
-          context(item, HEAD),
-        );
+        const sealed = await seal(item, HEAD, headText(head));
         // thrown away meanwhile: the `clear` that waits its turn takes the key with it
         if (clears !== asked) return null;
         await files.write(HEAD, sealed);

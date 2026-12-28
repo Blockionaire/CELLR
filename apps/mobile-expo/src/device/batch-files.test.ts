@@ -56,9 +56,9 @@ vi.mock("expo-file-system", () => {
       if (!this.exists) throw new Error("not there");
       disk.files.delete(this.uri);
     }
-    async move(to: File, options?: { overwrite?: boolean }) {
+    async move(to: File) {
       if (!disk.moves) throw new Error("disk full");
-      if (to.exists && !options?.overwrite) throw new Error("already there");
+      if (to.exists) throw new Error("already there");
       disk.files.set(to.uri, disk.files.get(this.uri)!);
       disk.files.delete(this.uri);
     }

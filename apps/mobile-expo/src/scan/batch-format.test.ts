@@ -142,7 +142,7 @@ describe("a photo's record", () => {
     const back = { side: "back", file: "k.back", small: null, width: 10, height: 20 };
     const first = again(decided, (raw) => {
       raw.checks = checks;
-      raw.constructor = "also only a name";
+      Object.assign(raw, { constructor: "also only a name" });
       (raw.photos as unknown[]).push(back);
       (raw.fields as Record<string, unknown>).grapes = ["Merlot"];
       (raw.result as Record<string, unknown>).appellation = { name: "Médoc" };
@@ -161,6 +161,65 @@ describe("a photo's record", () => {
     // and once more, the same
     const second = readItem(text);
     expect(second).toMatchObject({ extra: first.extra });
+  });
+
+  it("keeps it also inside the place, what was sent, where its bottles went and why the batch stopped", () => {
+    const spot = { locationId: "rack-1", row: 1, col: 1, depth: 2 };
+    const later = {
+      place: { ...decided.place, shelfLight: true },
+      sent: { ...SENT, giftFrom: "Ann", slot: { ...SENT.slot, depth: 1 } },
+      moves: {
+        "bottle-1": { status: "placed", spot, by: "Ann" },
+        "bottle-2": { status: "failed", spot: null, error: null, tries: 3 },
+      },
+    };
+    const first = again(decided, (raw) => void Object.assign(raw, later));
+    // the same key is sent again with the same body, whatever this version knows of it
+    expect(first.item.sent).toEqual(later.sent);
+    const text = itemText({ ...first.item, quantity: 2 }, PICTURE, first.extra);
+    expect(JSON.parse(text)).toMatchObject({ ...later, quantity: 2 });
+    for (const place of [
+      { kind: "none" },
+      { kind: "auto" },
+      { kind: "unit", locationId: "r", label: "R" },
+    ])
+      expect(again(decided, (raw) => void (raw.place = { ...place, why: "x" })).item.place).toEqual(
+        {
+          ...place,
+          why: "x",
+        },
+      );
+    for (const reason of ["limit", "consent"]) {
+      const stop = { reason, until: null, plan: "free" };
+      const head = readHead(JSON.stringify({ v: 1, touchedAt: 1, stop }));
+      if (head === null || head === NEWER) throw new Error("not read");
+      expect(JSON.parse(headText(head.value, head.extra))).toMatchObject({ stop });
+    }
+  });
+
+  it("whose answer is not one this version works with is asked for again, and nothing else of it is lost", () => {
+    // as an older app kept it, before the server's answer always had this
+    const older = (change: (result: Record<string, unknown>) => void) =>
+      again(decided, (raw) => change(raw.result as Record<string, unknown>)).item;
+    const asked = { read: "lost", result: null, sentIn: "session-1", quantity: 6, sent: null };
+    for (const name of ["matches", "facts", "reason", "labelCorners", "outcome"])
+      expect(older((result) => void delete result[name])).toMatchObject(asked);
+    expect(
+      older((result) => void delete (result.facts as Record<string, unknown>).confidence),
+    ).toMatchObject(asked);
+    expect(
+      older((result) => void (result.matches = [{ wine: { id: "w" }, score: 1 }])),
+    ).toMatchObject(asked);
+    // what is new and optional is simply not there
+    expect(older((result) => void delete result.remembered)).toMatchObject({ read: "read" });
+    // a wine or an add that does not fit: chosen again, asked again with its own key
+    const { region: _, ...short } = WINE;
+    expect(
+      again(decided, (raw) => void (raw.choice = { kind: "existing", wine: short })).item,
+    ).toMatchObject({ choice: null, confirmed: false });
+    expect(
+      again({ ...decided, sent: SENT }, (raw) => void (raw.saved = { ...SAVED, wine: short })).item,
+    ).toMatchObject({ saved: null, mayHaveSaved: true, sent: SENT });
   });
 
   it("of a newer version is not read at all", () => {
@@ -226,8 +285,7 @@ describe("the batch's record", () => {
   };
 
   it("counts what is still to do: 6 bottles of one photo and 6 perhaps added", () => {
-    expect(headOf(batch, 10, 20)).toEqual({
-      startedAt: 10,
+    expect(headOf(batch, 20)).toEqual({
       touchedAt: 20,
       sessionId: "session-1",
       counter: 7,
@@ -240,17 +298,17 @@ describe("the batch's record", () => {
 
   it("comes back as it was, with whatever a later app added", () => {
     for (const sessionId of ["session-1", null, undefined]) {
-      const head = { ...headOf(batch, 10, 20), sessionId };
+      const head = { ...headOf(batch, 20), sessionId };
       expect(readHead(headText(head, { sessions: ["s-0"] }))).toEqual({
         value: head,
         extra: { sessions: ["s-0"] },
       });
     }
     for (const stop of [null, { reason: "consent" }, { reason: "unreached" }] as const)
-      expect(readHead(headText({ ...headOf(batch, 1, 2), stop }))).toMatchObject({
+      expect(readHead(headText({ ...headOf(batch, 2), stop }))).toMatchObject({
         value: { stop },
       });
-    // without its times nobody knows how old it is
-    expect(readHead('{"v":1,"startedAt":1}')).toBeNull();
+    // without its time nobody knows how old it is
+    expect(readHead('{"v":1,"counter":1}')).toBeNull();
   });
 });
