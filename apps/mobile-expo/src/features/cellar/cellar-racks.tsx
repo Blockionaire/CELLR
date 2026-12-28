@@ -8,7 +8,6 @@ import {
   View,
   type RefreshControlProps,
 } from "react-native";
-import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { Button } from "../../ui/button";
 import { Chip } from "../../ui/chip";
 import { EmptyState } from "../../ui/empty-state";
@@ -28,6 +27,7 @@ import {
   type PhaseOf,
 } from "../places/floor-model";
 import { FloorPlan } from "../places/floor-plan";
+import { WINE_TINT } from "../places/kinds";
 import {
   usePlacesScope,
   useRacks,
@@ -41,14 +41,11 @@ import { LoadFailed } from "../places/states";
 const CARD_PAD = space.lg;
 
 /**
- * THE CELLAR AS RACKS, the website's racks view with the old app's floor plan in it: every place as a card (what it
- * is, how full, its fill ring), open to show the place as a leaning floor plan (places/floor-plan.tsx), with a way to
- * the place itself. Above them the highlight chips ("All", "Ready now", one per kind of wine in the places) and
- * "Straight from the front" / "Tilt"; the bottles that have no place yet, each a tap from choosing one; and a new
- * place at the foot. Read from the same places as the Places tab; ripeness comes from the cellar's own list.
- *
- * A root of its own for the gesture handler, as the 3D page: a finger pushes a plan with a gesture-handler pan, and
- * the page holds still under it.
+ * THE CELLAR AS RACKS, the website's racks view with each place seen from the front: every place as a card (what it
+ * is, how full, its fill ring), open to show the place with its bottles lying in it (places/floor-plan.tsx), with a
+ * way to the place itself. Above them the highlight chips ("All", "Ready now", one per kind of wine in the places,
+ * each with its capsule's colour beside the word); the bottles that have no place yet, each a tap from choosing one;
+ * and a new place at the foot. Read from the same places as the Places tab; ripeness comes from the cellar's own list.
  */
 export function CellarRacksPage(props: {
   viewSwitch: ReactNode;
@@ -87,11 +84,7 @@ function Page({
   const screenReader = useScreenReader();
   const { width } = useWindowDimensions();
   const [chosen, setHighlight] = useState<Highlight>(null);
-  // Leaning unless the person chose otherwise; flat at first under Reduce Motion.
-  const [lean, setLean] = useState<boolean | null>(null);
-  const leaning = lean ?? !reduced;
   const [open, setOpen] = useState<Set<string> | null>(null);
-  const [touching, setTouching] = useState(false);
   const [pulling, setPulling] = useState(false);
   const refresh = cloneElement(refreshControl, {
     onRefresh: () => {
@@ -166,6 +159,7 @@ function Page({
             {chips.types.map(({ type, count }) => (
               <Chip
                 count={count}
+                dot={WINE_TINT[type]}
                 key={type}
                 label={t(`wineTypes.${type}`)}
                 onPress={() => pick({ kind: "type", type })}
@@ -175,17 +169,6 @@ function Page({
             ))}
           </ScrollView>
         ) : null}
-        <View style={styles.line}>
-          {/* what a tap does is said under each plan (floor-plan.tsx): a spot's wine, or the place */}
-          <Text style={styles.fill} tone="ink3" variant="caption">
-            {reduced || screenReader ? "" : t("mobile.places.floor.pushHint")}
-          </Text>
-          <Button
-            kind="quiet"
-            label={leaning ? t("mobile.places.floor.straight") : t("mobile.places.floor.tilt")}
-            onPress={() => setLean(!leaning)}
-          />
-        </View>
         {view.unplaced.length > 0 ? (
           <View style={styles.card}>
             <Text variant="title">
@@ -213,10 +196,8 @@ function Page({
             expanded={opened.has(unit.id)}
             highlight={highlight}
             key={unit.id}
-            leaning={leaning}
             onOpen={() => router.push({ pathname: "/places/[id]", params: { id: unit.id } })}
             onToggle={() => toggle(unit.id)}
-            onTouching={setTouching}
             phaseOf={phaseOf}
             planWidth={planWidth}
             reduced={reduced}
@@ -235,19 +216,13 @@ function Page({
   }
 
   return (
-    <GestureHandlerRootView style={styles.fill}>
-      <ScrollView
-        contentContainerStyle={styles.page}
-        refreshControl={refresh}
-        scrollEnabled={!touching}
-      >
-        {header}
-        <View style={styles.body}>
-          {viewSwitch}
-          {body}
-        </View>
-      </ScrollView>
-    </GestureHandlerRootView>
+    <ScrollView contentContainerStyle={styles.page} refreshControl={refresh}>
+      {header}
+      <View style={styles.body}>
+        {viewSwitch}
+        {body}
+      </View>
+    </ScrollView>
   );
 }
 
@@ -258,24 +233,20 @@ function Place({
   onToggle,
   onOpen,
   highlight,
-  leaning,
   phaseOf,
   planWidth,
   reduced,
   screenReader,
-  onTouching,
 }: {
   unit: RackUnit;
   expanded: boolean;
   onToggle: () => void;
   onOpen: () => void;
   highlight: Highlight;
-  leaning: boolean;
   phaseOf: PhaseOf;
   planWidth: number;
   reduced: boolean;
   screenReader: boolean;
-  onTouching: (touching: boolean) => void;
 }) {
   const t = useText();
   const styles = useStyles();
@@ -310,7 +281,6 @@ function Place({
         <>
           <FloorPlan
             highlight={highlight}
-            leaning={leaning}
             onBottle={(bottle) =>
               router.push({
                 pathname: "/wine/[vintageId]",
@@ -321,7 +291,6 @@ function Place({
               router.push({ pathname: "/places/move", params: { bottle: bottle.bottleId } })
             }
             onOpen={onOpen}
-            onTouching={onTouching}
             phaseOf={phaseOf}
             reduced={reduced}
             screenReader={screenReader}
@@ -344,7 +313,6 @@ const useStyles = makeStyles(({ colors }) => ({
   body: { paddingHorizontal: spacing.gutter, paddingTop: space.sm, gap: space.md },
   chipStrip: { flexGrow: 0, marginHorizontal: -spacing.gutter },
   chips: { gap: space.sm, paddingHorizontal: spacing.gutter },
-  line: { flexDirection: "row", alignItems: "center", gap: space.md },
   fill: { flex: 1 },
   wrap: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
   card: {
