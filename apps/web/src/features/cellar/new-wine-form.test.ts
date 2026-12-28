@@ -20,6 +20,7 @@ describe("the wine fields shared by the add flow and the scan review", () => {
       type: null,
       countryCode: "",
       region: "",
+      appellation: "",
     });
     // nothing read: an empty form (red preselected, as the manual add flow always did)
     expect(fieldsOfDraft(undefined, "Typed")).toEqual({
@@ -28,6 +29,7 @@ describe("the wine fields shared by the add flow and the scan review", () => {
       type: "red",
       countryCode: "",
       region: "",
+      appellation: "",
     });
   });
 
@@ -38,6 +40,7 @@ describe("the wine fields shared by the add flow and the scan review", () => {
       type: "red" as const,
       countryCode: "",
       region: "",
+      appellation: "",
     };
     expect(checkWineFields({ ...base, type: null }, null, t, te)).toEqual({
       ok: false,
@@ -49,7 +52,14 @@ describe("the wine fields shared by the add flow and the scan review", () => {
 
   it("send what was typed, a country only when chosen, and the record it came from (R-27)", () => {
     const ok = checkWineFields(
-      { producer: "Tempier", name: "Bandol", type: "red", countryCode: "", region: "Provence" },
+      {
+        producer: "Tempier",
+        name: "Bandol",
+        type: "red",
+        countryCode: "",
+        region: "Provence",
+        appellation: "Bandol",
+      },
       "7f1d1c64-2f5e-4c43-9a59-0f3f1d0b8a11",
       t,
       te,
@@ -61,6 +71,7 @@ describe("the wine fields shared by the add flow and the scan review", () => {
         name: "Bandol",
         type: "red",
         region: "Provence",
+        appellation: "Bandol",
         sourceRecordId: "7f1d1c64-2f5e-4c43-9a59-0f3f1d0b8a11",
       }),
     });

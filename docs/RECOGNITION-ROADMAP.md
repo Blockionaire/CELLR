@@ -102,8 +102,8 @@ A profile that does not qualify stays private, and the next household researches
 
 **Privacy**
 
-- **Public facts only.** A shareable wine is researched from public facts: what the household paid is no longer
-  in that prompt.
+- **Public facts only.** Every wine profile is researched from public facts: what the household paid is not in
+  the prompt, for its own wines either (since 2026-12-28).
 - **Nothing household-specific is stored.** The shared row has no household, person, price, photo, fingerprint,
   note, rating or valuation.
 - **Who can write.** Only the server (service role) writes, through `publish_shared_wine_profile`. People can
