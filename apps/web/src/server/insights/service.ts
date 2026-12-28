@@ -191,7 +191,7 @@ function stepOf(error: unknown, now: Date): PriceStep | null {
   if (error.message === NO_ROOM) return stop("budget");
   if (error.message === NOT_READY) return stop("off");
   if (error.message === BEING_ASKED) return { result: "busy" };
-  if (isNoPrice(error)) return { result: "none" };
+  if (error.message === NO_PRICE) return { result: "none" };
   switch (error.code) {
     case "RATE_LIMITED": {
       const seconds = error.limit?.retryAfterSeconds;

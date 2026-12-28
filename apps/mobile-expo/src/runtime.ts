@@ -1,8 +1,9 @@
 import { randomUUID } from "expo-crypto";
+import { AppState } from "react-native";
 import { createApiClient, type ApiClient, type Fetch } from "./api/client";
 import { createUnsureWithdrawals, unsureKey, type UnsureWithdrawals } from "./api/consent";
 import { withWriteFaults, type WriteFaults } from "./api/faults";
-import { queryClient, refreshAfterChange } from "./api/query-cache";
+import { queryClient, refreshAfterChange, refreshKinds } from "./api/query-cache";
 import { createPersonRecovery, type PersonRecovery } from "./auth/person-recovery";
 import { wipeKeychainOnFreshInstall } from "./auth/install-marker";
 import { createSessionManager, type SessionManager } from "./auth/session";
@@ -14,6 +15,7 @@ import { createInsightAsks, type InsightAsks } from "./features/cellar/insight-a
 import { createRecommendings, type Recommendings } from "./features/friends/recommend-store";
 import { entrances } from "./features/home/tonight-motion";
 import { createImportMarks, importMarksKey, type ImportMarks } from "./features/import/marks";
+import { createPriceRounds, type PriceRoundsStore } from "./features/insights/price-rounds";
 import { lastTaken } from "./features/places/rack3d/last-taken";
 import { createPinOffer, type PinOffer } from "./features/security/pin-offer";
 import { createCamera, type DeviceCamera } from "./device/camera";
@@ -24,6 +26,7 @@ import {
   pinOfferMarkerFile,
 } from "./device/install-marker-file";
 import { photoFileSystem } from "./device/photo-file-system";
+import { priceRoundsFile } from "./device/price-rounds-file";
 import { keychainStorage } from "./device/secure-storage";
 import { createBatchFlow, createBatchStore, type BatchFlow, type BatchStore } from "./scan/batch";
 import {
@@ -65,6 +68,8 @@ export interface Runtime {
   recommendings: Recommendings;
   /** Which backups of the old Wijnkelder app this phone brought over (features/import): never twice without asking. */
   importMarks: ImportMarks;
+  /** The look-ups of missing prices (features/insights): one round per person and household, outside the screens. */
+  priceRounds: PriceRoundsStore;
   /** The offer to set a PIN after signing in: once per install (features/security/pin-offer.ts). */
   pinOffer: PinOffer;
   /** A production build: there a GET /me without `aiConsent` is no consent (api/consent.ts). */
@@ -100,6 +105,7 @@ export function createRuntime(config: AppConfig): Runtime {
     storage: keychainStorage,
     key: importMarksKey(config.environment),
   });
+  const priceRounds = createPriceRounds(priceRoundsFile);
   const production = config.environment === "production";
   const photoFiles = createPhotoFileRegistry(photoFileSystem);
   const session = createSessionManager({
@@ -120,6 +126,7 @@ export function createRuntime(config: AppConfig): Runtime {
       importMarks,
       entrances,
       lastTaken,
+      priceRounds,
     }),
   });
   const platformFetch: Fetch = (input, init) => fetch(input, init);
@@ -153,6 +160,15 @@ export function createRuntime(config: AppConfig): Runtime {
     }),
     unsure: unsureWithdrawals,
     production,
+  });
+  priceRounds.connect({
+    api,
+    gate: consentGate,
+    scope: () => scopeOf(session.getSnapshot().userId, queryClient),
+    found: (userId) => void refreshKinds(queryClient, userId, ["home", "cellar", "wine", "stats"]),
+  });
+  AppState.addEventListener("change", (state) => {
+    if (state === "active") priceRounds.wake();
   });
   const camera = createCamera(photoFiles);
   const currentUser = () => session.getSnapshot().userId;
@@ -233,6 +249,7 @@ export function createRuntime(config: AppConfig): Runtime {
     insightAsks,
     recommendings,
     importMarks,
+    priceRounds,
     pinOffer: createPinOffer(pinOfferMarkerFile),
     production,
     faults: debug?.faults ?? null,

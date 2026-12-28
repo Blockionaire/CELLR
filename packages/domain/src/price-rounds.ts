@@ -139,10 +139,12 @@ export type PriceStep =
     };
 
 /**
- * What the client makes of it: `lost` when no answer came, `left` when the person or household is another one now, so
- * that nothing was sent or the server refused it. The round then waits for them to come back.
+ * What the client makes of it: `lost` when no answer came, `unsent` when it certainly never left the device, `left`
+ * when the person or household is another one now, so that nothing was sent or the server refused it. The round then
+ * waits for them to come back.
  */
-export type PriceAnswer = PriceStep | { result: "lost" } | { result: "left" };
+export type PriceAnswer =
+  PriceStep | { result: "lost" } | { result: "unsent" } | { result: "left" };
 
 /** Why a round is not going on. `person`: they stopped it. */
 export type PriceStop = PriceHalt | "away" | "offline" | "barren" | "person";
@@ -283,6 +285,8 @@ export class PriceRounds {
   private stopping = false;
   private elsewhere = false;
   private over = false;
+  /** `wake` was called since the last wine was asked for: an answer that got lost did so before it. */
+  private woken = false;
   /** Counts the reads of the list: only the newest one settles anything. */
   private reads = 0;
   private view: PriceRoundView = NOTHING;
@@ -331,12 +335,19 @@ export class PriceRounds {
 
   /** The connection is back, or the app is in front again: a round that stopped for it goes on. */
   wake(): Promise<void> {
+    this.woken = this.working;
     return this.kept.round?.stop === "offline" ? this.work("on") : Promise.resolve();
   }
 
-  /** No other wine is asked for. The one on its way cannot be called back, and its answer is kept. */
+  /**
+   * No other wine is asked for. The one on its way cannot be called back, and its answer is kept. Also the "not now" to
+   * the question for consent.
+   */
   stop(): void {
-    if (!this.working) return;
+    if (!this.working) {
+      if (this.kept.round?.stop === "consent") this.halt("person", null);
+      return;
+    }
     this.stopping = true;
     this.halt("person", null);
   }
@@ -500,6 +511,11 @@ export class PriceRounds {
       this.publish();
       if (!this.over && (this.kept.round?.found ?? 0) > before) this.deps.onFound?.();
     }
+    // A phone cuts a request off while the app is away, and only says so once it is in front again.
+    if (this.woken) {
+      this.woken = false;
+      await this.wake();
+    }
   }
 
   private async pass(): Promise<void> {
@@ -512,6 +528,7 @@ export class PriceRounds {
       if (!round || id === undefined) break;
       if (!first) await sleep(this.deps.pauseMs ?? PRICE_PAUSE_MS);
       if (this.stopping) return;
+      this.woken = false;
       round.asking = id;
       this.changed();
       const answer = await this.deps.ask(id);
@@ -523,6 +540,7 @@ export class PriceRounds {
       // It may have been given, and paid for: `look` settles it before anything else is asked.
       if (answer.result === "lost") return this.halt(this.stopping ? "person" : "offline", null);
       round.asking = null;
+      if (answer.result === "unsent") return this.halt(this.stopping ? "person" : "offline", null);
       if (answer.result === "stop") return this.halt(answer.why, answer.until);
       round.left = round.left.slice(1);
       failed = answer.result === "failed" ? failed + 1 : 0;

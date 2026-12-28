@@ -181,6 +181,48 @@ describe("a round", () => {
     expect(rounds.getView()).toMatchObject({ askable: 1, resting: 0 });
   });
 
+  it("does not leave a wine alone that was never sent", async () => {
+    const w = world(2, { w001: { result: "unsent" } });
+    const rounds = w.open();
+    await rounds.open();
+    await rounds.start();
+    expect(rounds.getView().round).toMatchObject({ stop: "offline", done: 0, open: 0 });
+    delete w.answers.w001;
+    await rounds.wake();
+    expect(rounds.getView()).toMatchObject({ resting: 0, round: { found: 2, stop: null } });
+  });
+
+  it("goes on when the app came back before it heard that the connection was cut", async () => {
+    const w = world(3);
+    const rounds = w.open();
+    w.answers.w001 = () => {
+      void rounds.wake();
+      return { result: "lost" };
+    };
+    await rounds.open();
+    await rounds.start();
+    expect(w.asked).toEqual(["w001", "w002", "w003"]);
+    expect(rounds.getView().round).toMatchObject({ found: 2, open: 1, stop: null });
+  });
+
+  it("does not try again by itself when nothing woke it", async () => {
+    const w = world(2, { w001: { result: "lost" } });
+    const rounds = w.open();
+    await rounds.open();
+    await rounds.start();
+    expect(w.asked).toEqual(["w001"]);
+  });
+
+  it("not now, when asked for consent, ends the round", async () => {
+    const w = world(2, { w001: { result: "stop", why: "consent", until: null } });
+    const rounds = w.open();
+    await rounds.open();
+    await rounds.start();
+    expect(priceCard(rounds.getView())).toMatchObject({ consent: true });
+    rounds.stop();
+    expect(priceCard(rounds.getView())).toMatchObject({ consent: false, action: "start" });
+  });
+
   it("counts a lost answer as found when the list says it was kept", async () => {
     const w = world(2);
     w.answers.w001 = () => {

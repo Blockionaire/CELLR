@@ -130,7 +130,7 @@ describe("which wines have no price", () => {
           lowCents: 1,
           highCents: 1,
           currency: "EUR",
-          basis: null,
+          basis: "",
           sources: [{ name: "Shop", url: page, sizeUnknown: true }],
           valuedAt: new Date(NOW.getTime() - days * DAY).toISOString(),
         },
@@ -144,7 +144,10 @@ describe("which wines have no price", () => {
   it.each([
     ["no bound for the month", { month: { kind: "unset" } as const }],
     ["no AI", { over: { llm: null } }],
-    ["nothing that knows the month", { over: { priceMonth: undefined } as Partial<InsightsDeps> }],
+    [
+      "nothing that knows the month",
+      { over: { priceMonth: undefined } as unknown as Partial<InsightsDeps> },
+    ],
   ])("nothing is offered with %s, and a request pays for nothing", async (_, options) => {
     const h = household(options);
     expect(await h.service.priceGaps()).toMatchObject({ offered: false, wines: [] });
