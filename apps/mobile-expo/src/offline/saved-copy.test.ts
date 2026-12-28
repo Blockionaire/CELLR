@@ -535,6 +535,56 @@ describe("a weak signal: the small answer comes through, the large one does not"
     expect(app.client.getQueryData(wineKey(A, H, "v1"))).toBeUndefined();
   });
 
+  it.each(["NOT_FOUND", "FORBIDDEN"] as const)(
+    "does not show a page from the copy again after %s, also when the next answer fails, and forgets it",
+    async (code) => {
+      const { on, app, answers, closeWine } = await weak();
+      on.server.answers = { ...answers, "/cellar/v1": new ApiError(code, "", false) };
+      await pass(ASK_AGAIN_MS + 10);
+      await settled();
+      const page = () => app.client.getQueryData(wineKey(A, H, "v1"));
+      expect(page()).toBeUndefined();
+      on.server.answers["/cellar/v1"] = new ApiError("INTERNAL", "", true);
+      await app.client.refetchQueries({ queryKey: wineKey(A, H, "v1") });
+      await pass();
+      expect(page()).toBeUndefined();
+      expect(app.connection.get().copy).toBe("none");
+      // opened again: the same
+      closeWine();
+      app.openWine("v1");
+      await pass();
+      expect(page()).toBeUndefined();
+      // nor when the whole copy is shown again for another page
+      on.server.answers["/racks"] = NOT_REACHED;
+      app.openPlaces();
+      await pass();
+      expect(app.connection.get().copy).toBe("shown");
+      expect(page()).toBeUndefined();
+      // and it is not there for the next start either
+      on.server.answers["/racks"] = answers["/racks"];
+      await pass(ASK_AGAIN_MS + SAVE_AFTER_MS + SETTLE_MS + 10);
+      expect((await on.saved())?.wines).toEqual([]);
+      // given again by the server, it is a page like any other
+      on.server.answers["/cellar/v1"] = pageOf("v1");
+      await app.client.refetchQueries({ queryKey: wineKey(A, H, "v1") });
+      await pass(SAVE_AFTER_MS + 10);
+      expect((await on.saved())?.wines).toHaveLength(1);
+    },
+  );
+
+  it("a page the app had from the server and that is then refused does not come from the copy either", async () => {
+    const on = phone();
+    const app = await visited(on);
+    on.server.answers["/cellar/v1"] = new ApiError("NOT_FOUND", "", false);
+    await app.client.refetchQueries({ queryKey: wineKey(A, H, "v1") });
+    on.server.answers["/cellar/v1"] = NOT_REACHED;
+    await app.client.resetQueries({ queryKey: wineKey(A, H, "v1") });
+    await pass();
+    expect(app.client.getQueryData(wineKey(A, H, "v1"))).toBeUndefined();
+    await pass(SAVE_AFTER_MS + 10);
+    expect((await on.saved())?.wines).toEqual([]);
+  });
+
   it("does not wait for ever for what the server says is gone", async () => {
     const { on, app, answers } = await weak();
     on.server.answers = { ...answers, "/cellar/v1": new ApiError("NOT_FOUND", "", false) };

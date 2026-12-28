@@ -164,6 +164,22 @@ describe("what is in the copy", () => {
     }
   });
 
+  it("holds nothing of what the AI wrote about what a value rests on: it can name a shop", async () => {
+    const basis = "Offered by A shop";
+    const data = {
+      ready: true,
+      myValueCents: null,
+      insight: { output: { summary: "Dark", sources: [], value: { lowCents: 900, basis } } },
+      valuation: { lowCents: 1000, highCents: 2000, basis, sources: [] },
+    } as unknown as VintageInsightView;
+    const insight = { at: NOW, data };
+    const wines = new Map([["v1", { page: { at: NOW, data: pageOf("v1") }, insight }]]);
+    const text = await textOf(copyOf(["v1"], { wines }));
+    expect(text).not.toContain("A shop");
+    for (const kept of ["Dark", '"lowCents":900', '"lowCents":1000']) expect(text).toContain(kept);
+    expect(data.valuation!.basis).toBe(basis);
+  });
+
   it("does not say who added a photo: in the list, the places and the pages", async () => {
     const image: ImageRef = {
       id: "photo-1",
@@ -232,6 +248,8 @@ describe("what is in the copy", () => {
       item.image = null;
     }
     expect([...(await changedWines(before, january))]).toEqual([]);
+    // the server leaves `worth` out when it could not read it: that empties nothing either
+    expect([...(await changedWines(january, before))]).toEqual([]);
   });
 
   it.each<[string, (item: ReturnType<typeof cellarOf>["items"][number]) => void]>([

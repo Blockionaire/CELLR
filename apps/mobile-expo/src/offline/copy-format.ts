@@ -142,14 +142,26 @@ function slimSources(sources: ValuationSource[]): ValuationSource[] {
   });
 }
 
-/** The stored profile and value, without the links to the pages they were read from: opening one needs a connection. */
+/**
+ * The stored profile and value, without the pages they were read from: opening one needs a connection. Nor what the AI
+ * wrote about what a value rests on (`basis`): free text, which can name a shop.
+ */
 function slimInsight(view: VintageInsightView): VintageInsightView {
   const { insight, valuation } = view;
-  if (!insight?.output.sources.length && !linksOf(valuation?.sources ?? []).length) return view;
+  const value = insight?.output.value;
+  const links = insight?.output.sources.length || linksOf(valuation?.sources ?? []).length;
+  if (!links && !value?.basis && !valuation?.basis) return view;
   return {
     ...view,
-    insight: insight && { ...insight, output: { ...insight.output, sources: [] } },
-    valuation: valuation && { ...valuation, sources: slimSources(valuation.sources) },
+    insight: insight && {
+      ...insight,
+      output: { ...insight.output, sources: [], ...(value && { value: { ...value, basis: "" } }) },
+    },
+    valuation: valuation && {
+      ...valuation,
+      basis: "",
+      sources: slimSources(valuation.sources),
+    },
   };
 }
 
@@ -265,7 +277,8 @@ function stretches(pause: Pause) {
  * What the household itself says about a wine in the list: what it wrote, scored, photographed, keeps for an occasion, and
  * how it named the wine or set its window. Not what changes by itself, or a new month would empty the copy: an estimated
  * window's phase and position, what is worked out (`worth`, which is also absent when it could not be read), and where
- * the bottles are (`withPlaces`). A field left out here lives at most `COPY_PAGE_UNCONFIRMED_MS`.
+ * the bottles are (`withPlaces`). A field left out here lives at most `COPY_PAGE_UNCONFIRMED_MS`. That goes for the
+ * household's own value too: the list has only the total, not whether it is their value or a looked-up one.
  */
 const householdSays = (item: CellarItem): string =>
   JSON.stringify([

@@ -91,6 +91,8 @@ interface Visit {
   list: Saved<CellarView> | null;
   /** By wine: a page fetched before this moment is not kept (rule 4). */
   notBefore: Map<string, number>;
+  /** What the server refused since it last gave it (gone, or not theirs): not shown from the copy. */
+  refused: Set<string>;
   /** How much the cellar held when it was too large for a copy (`bulkOf`): not tried again until that changes. */
   tooLarge: string | null;
 }
@@ -172,10 +174,18 @@ export function createSavedCopies(deps: {
     return mine.copy;
   };
 
+  /** What of the copy may be shown: nothing the server refused since, nor a page that would not be kept (rule 4). */
+  const usable = (mine: Visit, copy: SavedCopy) => {
+    const wines = copy.wines.filter(
+      ({ page }) => page.at >= (mine.notBefore.get(page.data.vintageId) ?? 0),
+    );
+    return copyEntries({ ...copy, wines }).filter(({ key }) => !mine.refused.has(hashKey(key)));
+  };
+
   /** Rule 1: what the cache does not have comes from the copy. */
   const show = (mine: Visit, copy: SavedCopy) => {
     filling = true;
-    for (const { key, at, data } of copyEntries(copy)) {
+    for (const { key, at, data } of usable(mine, copy)) {
       if (client.getQueryData(key) !== undefined) continue;
       // Kept for as long as the copy is on screen: nothing could fetch it again.
       cache.build(client, { queryKey: key, gcTime: Infinity });
@@ -423,6 +433,7 @@ export function createSavedCopies(deps: {
         changedAt: 0,
         list: null,
         notBefore: new Map(),
+        refused: new Set(),
         tooLarge: null,
       };
       visit = mine;
@@ -458,6 +469,7 @@ export function createSavedCopies(deps: {
       // may put in what it expects of the others (a heart): those count when they are fetched.
       if (kind === "me") return confirmed(mine, state.data as Me);
       if (action.manual) return;
+      mine.refused.delete(queryHash);
       if (mine.filled.delete(queryHash)) settle(mine);
       if (kind === "cellar") {
         const list = { at: state.dataUpdatedAt, data: state.data as CellarView };
@@ -470,8 +482,14 @@ export function createSavedCopies(deps: {
       if (mine.household === undefined)
         return void (connection.get().copy === "shown" && ask(mine));
       if (queryKey[2] === mine.household && !timers.save) saveSoon(mine);
-    } else if (action.type === "error" && refused(action.error) && mine.filled.delete(queryHash)) {
-      // gone, or not theirs: then the copy of it is not shown either
+    } else if (action.type === "error" && refused(action.error)) {
+      // Gone, or not theirs: then the copy of it is not shown either, not when the next answer fails, and is not kept.
+      if (kind !== "me") mine.refused.add(queryHash);
+      if (kind === "wine" && queryKey.length === 4) {
+        mine.notBefore.set(String(queryKey[3]), now());
+        if (!timers.save) saveSoon(mine);
+      }
+      if (!mine.filled.delete(queryHash)) return;
       void client.resetQueries({ queryKey, exact: true }).catch(() => undefined);
       settle(mine);
     } else if (action.type === "error" && unreachable(action.error)) {
@@ -487,7 +505,7 @@ export function createSavedCopies(deps: {
     const copy = await inOrder(() => load(mine)).catch(() => null);
     if (!copy || !alive(mine) || mine.distrusted) return;
     if (mine.household !== undefined && mine.household !== copy.householdId) return;
-    if (!copyEntries(copy).some(({ key }) => hashKey(key) === hash)) return;
+    if (!usable(mine, copy).some(({ key }) => hashKey(key) === hash)) return;
     show(mine, copy);
     // Perhaps only that page fails: once, at once, and after that at the usual pace. No answer leads back here.
     if (!connection.get().phoneOffline) ask(mine);

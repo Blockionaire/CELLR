@@ -31,6 +31,7 @@
     "bottlesWord": "{count, plural, one {bottle} other {bottles}}",
     "wineHint": "Opens the wine",
     "valueHint": "Swipe up or down to go through the months",
+    "valueUnknown": "No value known",
     "valueSlide": "Slide over the line to read a month.",
     "figures": {
       "volume": "Litres",

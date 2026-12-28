@@ -23,11 +23,12 @@ sees those anyway, so they are kept, and the privacy page says so.
 
 **Never stored:** tokens, the e-mail address, the profile photo, the choices about the AI, Home, history, the
 wishlist, my ratings, the taste profile, Insights, and anything of friends or other households. Left out of what is
-stored, because no screen needs it without a connection: the user id of who wrote a tasting or added a photo, the name and
-address of the web pages a profile or a price was read from, and what other sites and people outside the household say about a wine (its sources and community
-ratings, which can be withdrawn at any moment). Where links are missing the page does not say that there are none. Of a price's pages
-stays what the price says about itself (no bottle size given, an auction, converted, without tax) and from how many
-different sites it is, as a number: without those an unsure price would look sure.
+stored, because no screen needs it without a connection: the user id of who wrote a tasting or added a photo, the name
+and address of the web pages a profile or a price was read from, what the AI wrote about what a value rests on (free
+text, which can name a shop), and what other sites and people outside the household say about a wine (its sources and
+community ratings, which can be withdrawn at any moment). Where links are missing the page does not say that there are
+none. Of a price's pages stays what the price says about itself (no bottle size given, an auction, converted, without
+tax) and from how many different sites it is, as a number: without those an unsure price would look sure.
 
 ### What someone takes back
 
@@ -37,7 +38,11 @@ A note or a tasting that was changed or deleted must not live on in a copy. When
   wine goes: its notes, score, photo, occasion, name or own drinking window. It is kept again when it is opened again. After
   a change made on this phone, a page read after that change stays. What changes by itself does not count, or a new month
   would empty the copy: an estimated window's phase, a worked-out value, where the bottles are;
-- a page, profile or purchase that was not fetched again for 7 days goes. That covers what the list does not show.
+- as soon as CELLR says that a wine is gone or not theirs, its saved page goes, and it is not shown from the copy again when
+  the next answer fails;
+- a page, profile or purchase that was not fetched again for 7 days goes. That covers what the list does not show. One of
+  those is a value the household gave a wine itself: the list has only what the bottles are worth together, not whether
+  that is their own value or a looked-up one.
 
 The list that is saved has always been compared first, also when it came in while the copy was being made.
 

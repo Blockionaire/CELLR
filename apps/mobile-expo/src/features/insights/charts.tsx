@@ -17,7 +17,7 @@ import { Text } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
 import { MIN_TOUCH, space } from "../../ui/tokens";
 import { faded } from "../mine/mix";
-import { monthUnder, SLIDE_SLANT, SLIDE_START } from "./value-scrub";
+import { monthRead, monthUnder, SLIDE_SLANT, SLIDE_START } from "./value-scrub";
 
 /**
  * THE CHARTS OF INSIGHTS, as the web's (apps/web/src/features/stats/charts.tsx), drawn with react-native-svg and
@@ -408,7 +408,7 @@ const LINE_PAD = 12;
  * The value month by month: a calm area under a line, with the first and last month and the lowest and highest
  * amount written out. Above it stands the month that is read, the latest at first: a finger that slides over the chart
  * (or taps it) reads the month under it, with a light tick for each one, and the amount rolls along. A touch that goes
- * up or down is the page's scroll. For VoiceOver one adjustable element: swiping up or down walks through the months,
+ * up or down is the page's scroll. A month of which no value is known says so in words. For VoiceOver one adjustable element: swiping up or down walks through the months,
  * the dot going along.
  */
 export function ValueLine({
@@ -420,16 +420,18 @@ export function ValueLine({
 }: {
   label: string;
   hint: string;
-  points: readonly { month: string; cents: number; text: string }[];
+  /** Each month by its `key` ("2026-10"); `text` is its amount, or, when it is not `known`, that it is not. */
+  points: readonly { key: string; month: string; cents: number; text: string; known: boolean }[];
   low: string;
   high: string;
 }) {
   const styles = useStyles();
   const { colors } = useTheme();
   const [width, setWidth] = useState(0);
-  const [chosen, setChosen] = useState<number | null>(null);
+  // by its month, not by its place: the numbers may be read again when a new month has begun
+  const [chosen, setChosen] = useState<string | null>(null);
   const last = points.length - 1;
-  const index = Math.min(chosen ?? last, last);
+  const index = monthRead(points, chosen);
   const shape = valueLineShape(
     points.map((p) => p.cents),
     { width: Math.max(1, width), height: LINE_HEIGHT, pad: LINE_PAD },
@@ -447,7 +449,7 @@ export function ValueLine({
     if (month === null) return;
     read.current = month;
     tick();
-    setChosen(month);
+    setChosen(points[month]!.key);
   };
   const slide = usePanGesture({
     runOnJS: true,
@@ -472,15 +474,18 @@ export function ValueLine({
       accessibilityRole="adjustable"
       accessibilityValue={{ text: `${point.month}: ${point.text}` }}
       accessible
-      onAccessibilityAction={({ nativeEvent }) =>
-        setChosen(
-          Math.max(0, Math.min(last, index + (nativeEvent.actionName === "increment" ? 1 : -1))),
-        )
-      }
+      onAccessibilityAction={({ nativeEvent }) => {
+        const next = index + (nativeEvent.actionName === "increment" ? 1 : -1);
+        setChosen(points[Math.max(0, Math.min(last, next))]!.key);
+      }}
       style={styles.gap}
     >
       <View>
-        <RollingNumber text={point.text} variant="headline" />
+        {point.known ? (
+          <RollingNumber text={point.text} variant="headline" />
+        ) : (
+          <Text variant="headline">{point.text}</Text>
+        )}
         <Text tone="ink2" variant="caption">
           {point.month}
         </Text>
