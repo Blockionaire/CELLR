@@ -5,7 +5,8 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-const { createAvatarService, AVATAR_RESERVATION_MS } = await import("./avatar");
+const { createAvatarService, AVATAR_RESERVATION_MS, AvatarAssignmentUnknown } =
+  await import("./avatar");
 type Repo = Parameters<typeof createAvatarService>[0];
 
 /** A tiny but well-formed JPEG of the given size (header, tables, one scan): what the browser would send. */
@@ -36,6 +37,8 @@ function fake(me = "me", others: Record<string, string | null> = {}) {
     failSet: false,
     failRemove: false,
     failUpload: false,
+    /** The answer to the change of my profile's photo is lost: after the database committed it, or before. */
+    loseAnswer: null as null | "after-commit" | "before-commit",
     /** My account's deletion runs: a reservation is refused (0089), and so is a new photo on my profile. */
     deleting: false,
     /** The database has 0089: a change of photo lists the photo that is gone (its trigger), in `dbList`. */
@@ -53,6 +56,9 @@ function fake(me = "me", others: Record<string, string | null> = {}) {
       return state.paths.get(id) ?? null;
     },
     async setPath(id, path) {
+      const lost = () =>
+        new AvatarAssignmentUnknown(new DomainError("INTERNAL", undefined, { retryable: true }));
+      if (state.loseAnswer === "before-commit") throw lost();
       if (state.failSet) throw new Error("db down");
       if (state.deleting && path) throw new Error("account_deleting");
       if (id !== me) return false; // RLS: only my own profile
@@ -63,6 +69,7 @@ function fake(me = "me", others: Record<string, string | null> = {}) {
       // the reservation of the photo now on my profile is resolved in the same transaction
       if (state.db0089 && path && state.reserved.delete(path))
         state.dbList = state.dbList.filter((p) => p !== path);
+      if (state.loseAnswer === "after-commit") throw lost();
       return true;
     },
     async upload(path, bytes) {
@@ -150,7 +157,7 @@ describe("a profile photo", () => {
     expect(state.paths.get("me")).toBeNull();
   });
 
-  it("when the profile can't be pointed at the new photo, the uploaded file goes again", async () => {
+  it("when the database refuses to point the profile at the new photo, the uploaded file goes again", async () => {
     const { service, state } = fake();
     state.failSet = true;
     await expect(service.set(jpeg(512, 512))).rejects.toThrow();
@@ -310,6 +317,55 @@ describe("a profile photo, with migration 0089 (the database lists the photo tha
     await service.set(jpeg(300, 300));
     expect(state.files.has(path!)).toBe(false);
     expect(state.dbList).not.toContain(path);
+  });
+
+  it("the photo goes on my profile and the answer is lost: nothing is removed, and the photo is simply mine", async () => {
+    const { service, state } = fake();
+    state.db0089 = true;
+    await service.set(jpeg(512, 512));
+    const first = state.paths.get("me")!;
+    state.loseAnswer = "after-commit";
+    await expect(service.set(jpeg(400, 400))).rejects.toMatchObject({ code: "INTERNAL" });
+    const now = state.paths.get("me")!;
+    expect(now).not.toBe(first);
+    expect(state.files.has(now)).toBe(true); // the photo my profile names is there
+    expect(state.removed).not.toContain(now);
+    expect(state.reserved.has(now)).toBe(false); // resolved with the commit, in the same transaction
+    expect(state.dbList).toEqual([first]); // the photo it replaced is listed by the database, for the next change
+    state.loseAnswer = null;
+    await service.set(jpeg(300, 300));
+    expect(state.files.has(first)).toBe(false);
+    expect(state.files.has(now)).toBe(false); // replaced in turn, and only then removed
+  });
+
+  it("the answer is lost and nothing was written: nothing is removed here, the reservation stays, and the file goes after its 10 minutes", async () => {
+    const { service, state } = fake();
+    state.db0089 = true;
+    state.loseAnswer = "before-commit";
+    await expect(service.set(jpeg(512, 512))).rejects.toMatchObject({ code: "INTERNAL" });
+    const [path] = state.dbList;
+    expect(state.paths.get("me")).toBeNull();
+    expect(state.removed).toEqual([]); // not removed: the outcome was unknown
+    expect(state.files.has(path!)).toBe(true);
+    expect(state.reserved.has(path!)).toBe(true); // a deletion's last check waits for it
+    state.loseAnswer = null;
+    await service.set(jpeg(400, 400));
+    expect(state.files.has(path!)).toBe(true); // still reserved: a change of photo leaves it
+    state.reserved.delete(path!); // its 10 minutes are over
+    await service.set(jpeg(300, 300));
+    expect(state.files.has(path!)).toBe(false);
+    expect(state.dbList).not.toContain(path);
+  });
+
+  it("taking the photo off and the answer is lost: nothing is removed, and the person is told it failed", async () => {
+    const { service, state } = fake();
+    state.db0089 = true;
+    await service.set(jpeg(512, 512));
+    const first = state.paths.get("me")!;
+    state.loseAnswer = "after-commit";
+    await expect(service.remove()).rejects.toMatchObject({ code: "INTERNAL" });
+    expect(state.files.has(first)).toBe(true);
+    expect(state.dbList).toEqual([first]); // listed by the database: the next change removes it
   });
 
   it("reserves for as long as migration 0089 does", () => {

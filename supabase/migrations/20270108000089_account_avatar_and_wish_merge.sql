@@ -29,8 +29,11 @@
 --    with its note. Now the merge is refused (wish_notes_differ) when that note has words the wish that stays does
 --    not hold; empty notes and the same words merge as before. Both wines are locked, in the order of their ids, and
 --    read and checked again: a wish being added to either is waited for and seen, none can be added until the merge
---    ends, and a wine deleted or changed in the meantime is "not found" or "not yours". merge_wines is replaced with
---    0085's text and these checks; its signature, grants and settings stay.
+--    ends, and a wine deleted or changed in the meantime is "not found" or "not yours". The caller's membership is
+--    read again once the wines are held, and held to the end: a member removed while the merge waited is refused,
+--    one removed later waits for it. The household is held first, so that its deletion and the merge wait for each
+--    other in one order. A merge is the caller's write, refused once their account deletion runs. merge_wines is
+--    replaced with 0085's text and these checks; its signature, grants and settings stay.
 -- No function of 0085 to 0088 is replaced except merge_wines.
 set local lock_timeout = '5s';
 
@@ -162,7 +165,9 @@ begin
 end $$;
 
 -- ---- 2. Merging two wines never drops a wish's note unseen ------------------------------------------------------------
--- As 20270104000085, with these changes: the extra is locked; the wishes of both wines are locked, and the merge is
+-- As 20270104000085, with these changes: refused while the caller's account deletion runs; the household, then both
+-- wines, then the caller's membership are locked, and the membership is read again under them; the wishes of both
+-- wines are locked, and the merge is
 -- refused when a wish of the extra would go while its note holds words the other wine's wish for that year does not;
 -- and when a wish added to the other wine at that moment keeps one of the extra's wishes from being copied, the merge
 -- is undone (40001), to be tried again. Same signature and grants (create or replace keeps them).
@@ -184,6 +189,10 @@ begin
   if p_source is null or p_target is null or p_source = p_target then
     raise exception 'invalid_merge' using errcode = '22023';
   end if;
+  -- 0089: a merge is the caller's write. Their account deletion's last check waits for a merge under way, and a merge
+  -- once that deletion runs is refused, so the sign-in's deletion (which takes their membership and everything that
+  -- names them) never meets their own merge holding the wines, wishes and membership.
+  perform private.refuse_while_deleting(uid);
   mine := private.my_household_ids();
 
   -- Only wines the caller may see: the shared catalogue, or their own households'. Anything else is not there.
@@ -202,11 +211,28 @@ begin
   if tgt.status = 'provisional' and tgt.owner_household_id is distinct from hid then
     raise exception 'not_yours' using errcode = '42501';
   end if;
+  -- The household first (0089, key share: a rename or an account deletion's claim does not wait for it). Its deletion
+  -- takes it before its members and its wines, so it either waits for the merge here or is waited for before the merge
+  -- holds anything. Held to the end; the merge's own rows that point at the household need it anyway.
+  perform 1 from public.households x where x.id = hid for key share;
+  if not found then raise exception 'not_found' using errcode = '22023'; end if;
   -- Both wines are locked (0089), in the order of their ids, so that two merges of the same two wines, in either
   -- direction, wait for each other and never deadlock. A wish being added to either right now holds its wine and
   -- finishes first, so the wishes read below are all of them; one added later waits until the merge has ended. Then
   -- both are read and checked again: one deleted in the meantime is not found, and one that changed must still pass.
   perform 1 from public.wines w where w.id in (p_source, p_target) order by w.id for update;
+  -- The caller's membership, read again now that the wines are held, and held to the end (0089, key share: a change of
+  -- role does not wait for it). A member removed while the merge waited is refused here; one removed from now on waits
+  -- until the merge has ended. A removal under way right now is not waited for (skip locked): the merge is undone
+  -- (40001, nothing changed, to be tried again), so it never waits for a member's removal while it holds the wines.
+  perform 1 from public.household_members m where m.household_id = hid and m.user_id = uid
+     for key share skip locked;
+  if not found then
+    if exists (select 1 from public.household_members m where m.household_id = hid and m.user_id = uid) then
+      raise exception 'membership_changing' using errcode = '40001';
+    end if;
+    raise exception 'not_yours' using errcode = '42501';
+  end if;
   select * into src from public.wines
    where id = p_source and (status = 'canonical' or owner_household_id = any (mine));
   select * into tgt from public.wines

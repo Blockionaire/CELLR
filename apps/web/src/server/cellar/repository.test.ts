@@ -485,6 +485,18 @@ describe("the active household: the profile and its household in one round trip"
   });
 });
 
+describe("a merge undone because the household's members changed at that moment (0089)", () => {
+  it("says so, and that trying again is fine", async () => {
+    const { mergeWinesError } = await import("./repository");
+    const raced = mergeWinesError({ code: "40001", message: "membership_changing" });
+    expect(raced.code).toBe("CONFLICT");
+    expect(raced.retryable).toBe(true);
+    expect(raced.message).toBe(
+      "The members of this household changed at the same moment, so nothing was merged. Try again.",
+    );
+  });
+});
+
 describe("a merge undone because a wish was added at that moment (0089)", () => {
   it("says so, and that trying again is fine, only for merge_wishes_changed", async () => {
     const { mergeWinesError } = await import("./repository");

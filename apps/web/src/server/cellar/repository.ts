@@ -1389,6 +1389,13 @@ export function mergeWinesError(error: { code?: string; message?: string }): Dom
       "Someone changed the wishlist at the same moment, so nothing was merged. Try again.",
       { cause: error, retryable: true },
     );
+  // The person's membership of the household was being changed at that very moment (0089): the merge was undone.
+  if (error.code === "40001" && error.message === "membership_changing")
+    return new DomainError(
+      "CONFLICT",
+      "The members of this household changed at the same moment, so nothing was merged. Try again.",
+      { cause: error, retryable: true },
+    );
   return mapDbError(error);
 }
 

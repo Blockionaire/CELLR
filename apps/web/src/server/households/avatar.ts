@@ -18,10 +18,22 @@ export const AVATAR_BUCKET = "user-avatars";
  * (its maxDuration), so no upload lands after its reservation ran out. */
 export const AVATAR_RESERVATION_MS = 10 * 60_000;
 
+/**
+ * The answer to a change of my profile's photo was lost (no answer, a gateway's error, a connection dropped): the
+ * database may have committed it or not. `answer` is the error to give the person.
+ */
+export class AvatarAssignmentUnknown extends Error {
+  constructor(readonly answer: Error) {
+    super("avatar assignment outcome unknown");
+    this.name = "AvatarAssignmentUnknown";
+  }
+}
+
 export interface AvatarRepository {
   /** The photo's path on someone's profile (RLS: yourself and your household's members; others read as null). */
   getPath(userId: string): Promise<string | null>;
-  /** Points my profile at a photo (or none). False when the profile could not be written. */
+  /** Points my profile at a photo (or none). False when the profile could not be written. Throws the database's own
+   * refusal as it is (nothing was written), and AvatarAssignmentUnknown when the answer was lost. */
   setPath(userId: string, path: string | null): Promise<boolean>;
   upload(path: string, bytes: Uint8Array): Promise<void>;
   download(path: string): Promise<Uint8Array | null>;
@@ -100,12 +112,29 @@ export function createAvatarService(repo: AvatarRepository, userId: string) {
       const reserved = await repo.reserve(path);
       try {
         await repo.upload(path, clean.bytes);
-        if (!(await repo.setPath(userId, path))) throw new DomainError("NOT_FOUND");
       } catch (error) {
-        // not stored, refused (my account is being deleted) or failed: the new file goes, and its reservation with it
-        // only when storage names it deleted; otherwise it stays listed and goes later (see discard)
+        // not stored, or not known to be: the new file goes, and its reservation with it only when storage names it
+        // deleted; otherwise it stays listed and goes later (see discard)
         await discard(path, reserved);
         throw error;
+      }
+      let assigned: boolean;
+      try {
+        assigned = await repo.setPath(userId, path);
+      } catch (error) {
+        // The answer was lost: my profile may name this photo now. Nothing is removed here. When the change was
+        // committed it resolved the reservation in the same transaction and the photo is simply mine; when it was
+        // not, the photo stays reserved, a deletion waits for it, and after its 10 minutes the next change of photo
+        // or the deletion removes it. (Before 0089 nothing is reserved, and an unused file may stay behind: never a
+        // profile that names a file that is gone.)
+        if (error instanceof AvatarAssignmentUnknown) throw error.answer;
+        // refused by the database (my account is being deleted, for one): nothing was written, the new file goes
+        await discard(path, reserved);
+        throw error;
+      }
+      if (!assigned) {
+        await discard(path, reserved);
+        throw new DomainError("NOT_FOUND");
       }
       await clearReplaced(before);
     },
@@ -113,7 +142,11 @@ export function createAvatarService(repo: AvatarRepository, userId: string) {
     async remove(): Promise<void> {
       const before = await repo.getPath(userId);
       if (!before) return;
-      if (!(await repo.setPath(userId, null))) throw new DomainError("NOT_FOUND");
+      // a lost answer: the photo may be off the profile or not; nothing is removed, and the person is told it failed
+      const cleared = await repo.setPath(userId, null).catch((error: unknown) => {
+        throw error instanceof AvatarAssignmentUnknown ? error.answer : error;
+      });
+      if (!cleared) throw new DomainError("NOT_FOUND");
       await clearReplaced(before);
     },
 
@@ -156,13 +189,27 @@ export function createAvatarRepository(ctx: RequestContext): AvatarRepository {
     },
 
     async setPath(userId, path) {
-      const { data, error } = await db
+      const { data, error, status } = await db
         .from("profiles")
         .update({ avatar_path: path })
         .eq("id", userId)
         .select("id")
-        .maybeSingle();
-      if (error) throw mapDbError(error);
+        .maybeSingle()
+        .then(
+          (answer) => answer,
+          (thrown: unknown) => {
+            throw new AvatarAssignmentUnknown(
+              thrown instanceof Error ? thrown : new Error("profile update failed"),
+            );
+          },
+        );
+      if (error) {
+        // An answer of the database or of PostgREST carries a SQLSTATE or a PGRST code: the request's transaction was
+        // then not committed. Anything else (status 0: no answer; a gateway's 5xx; a dropped connection) is unknown.
+        if (status > 0 && /^([0-9A-Z]{5}|PGRST\d+)$/.test(error.code ?? ""))
+          throw mapDbError(error);
+        throw new AvatarAssignmentUnknown(mapDbError(error));
+      }
       return data !== null;
     },
 

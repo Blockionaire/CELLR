@@ -288,8 +288,16 @@ begin
   perform test.as_service();
   perform test.rec('...also when the wish that stays has no note',
     test.error_of(format('select public.merge_wines_as_user(%L, %L, %L)', test.uid(2), a, b)) = 'P0001:wish_notes_differ');
-  -- the same words (spaces around them aside): merged, the wish that stays keeps its note
+  -- a merge is the merger's own write: refused while their account deletion runs, nothing moved
   perform test.su();
+  insert into private.account_deletions (user_id) values (test.uid(2));
+  perform test.as_service();
+  perform test.rec('a person whose own account deletion runs cannot merge (0089)',
+    test.error_of(format('select public.merge_wines_as_user(%L, %L, %L)', test.uid(2), a, b)) = 'P0001:account_deleting');
+  perform test.su();
+  delete from private.account_deletions where user_id = test.uid(2);
+  perform test.rec('...nothing moved', exists (select 1 from public.wines where id = a));
+  -- the same words (spaces around them aside): merged, the wish that stays keeps its note
   update public.wishlist_items set note = '  one''s words ' where wine_id = b and year = 2018;
   perform test.as_service();
   n := public.merge_wines_as_user(test.uid(2), a, b);

@@ -21,6 +21,13 @@
 #      comparison: the merge waits for the wish and holds it until it ends, so the edit waits;
 #   i. two merges of the same two wines in opposite directions at once: one merges, the other is "not found"; no
 #      deadlock.
+# The merge and the household's membership (0089):
+#   j. a member removed while their merge waits for a wine: the removal does not wait; the merge is then refused;
+#   k. a removal under way when the merge reads the membership: not waited for; the merge is undone (40001);
+#   l. a merge that holds the membership: a removal waits until it has ended;
+#   m. the household deleted by its owner while a member's merge in it waits for a wine: the deletion waits; no deadlock;
+#   n. the only member leaves while their own merge waits (the household goes with them): the merge is undone; no
+#      deadlock.
 # Uses a throwaway Postgres like scripts/db-test.sh; never point it anywhere else.
 #   bash scripts/db-avatar-and-merge-concurrency.sh
 set -euo pipefail
@@ -316,3 +323,137 @@ grep -qi deadlock "$OUT/m1" "$OUT/m2" && { cat "$OUT/m1" "$OUT/m2"; fail "i: the
 [ "$(su "select count(*) from public.wines where id in ('$A_W', '$B_W')")" = 1 ] || fail "i: not exactly one of the two wines is left"
 [ "$(su "select count(*) from public.wine_vintages where wine_id in ('$A_W', '$B_W')")" = 2 ] || fail "i: a vintage was lost or doubled"
 ok "i: two merges of the same two wines in opposite directions: one merges, the other is told 'not found'; no deadlock"
+
+# ---- j to n: a merge and the household's membership, in separate sessions ----------------------------------------------
+# User 2 is a member of the household (user 1 its owner); user 3 has a household of their own, alone.
+su "insert into auth.users (id, email, created_at, email_confirmed_at)
+    values (test.uid(2), 'user2@example.test', now() - interval '30 days', now() - interval '30 days'),
+           (test.uid(3), 'user3@example.test', now() - interval '30 days', now() - interval '30 days')" >/dev/null
+member2() { su "insert into public.household_members (household_id, user_id, role) values ('$1', test.uid(2), 'member') on conflict do nothing" >/dev/null; }
+is_member2() { su "select count(*) from public.household_members where household_id = '$1' and user_id = test.uid(2)"; }
+household_of() { psql "$PGURL" -X -qtA -v ON_ERROR_STOP=1 -c "begin; select test.as_user($1); select public.create_household('$2'); commit;" | grep -E '^[0-9a-f-]{36}$'; }
+wine_in() {
+  su "with p as (insert into public.producers (name, country_code, owner_household_id) values ('Domaine $2', 'FR', '$1') returning id)
+      insert into public.wines (producer_id, name, wine_type, country_code, owner_household_id)
+      select id, '$2', 'red', 'FR', '$1' from p returning id"
+}
+merge_as() { psql "$PGURL" -X -qtA -v ON_ERROR_STOP=1 -c "begin; select test.as_service(); select public.merge_wines_as_user(test.uid($1), '$2', '$3'); commit;" 2>&1; }
+REMOVE2() { echo "delete from public.household_members where household_id = '$1' and user_id = test.uid(2)"; }
+wine_left() { su "select count(*) from public.wines where id = '$1'"; }
+su "delete from private.account_deletions; delete from private.storage_deletions" >/dev/null
+
+# j. removed while the merge waits for a wine: the removal does not wait, and the merge is then refused
+member2 "$H"
+A_W="$(wine_in "$H" "Extra J")"; B_W="$(wine_in "$H" "Right J")"
+gate_close
+SESSION_ACTOR=as_root held 0 "select 1 from public.wines where id = '$A_W' for update" "select 1" >"$OUT/hold" &
+A=$!
+parked "$A"
+( export PGAPPNAME=cellr_m1; merge_as 2 "$A_W" "$B_W" >"$OUT/m1" ) &
+M1=$!
+blocked_or_done "$M1" cellr_m1
+[ "$BLOCKED" = 1 ] || { cat "$OUT/m1"; fail "j: the merge did not wait for the wine"; }
+( export PGAPPNAME=cellr_rm
+  psql "$PGURL" -X -qtA -v ON_ERROR_STOP=1 -c "begin; select test.as_user(1); $(REMOVE2 "$H"); commit;" >"$OUT/rm" 2>&1 ) &
+R=$!
+blocked_or_done "$R" cellr_rm
+[ "$BLOCKED" = 0 ] || { gate_open; fail "j: the removal waited for a merge that holds no membership yet"; }
+wait "$R"
+grep -qi error "$OUT/rm" && { cat "$OUT/rm"; gate_open; fail "j: the removal failed"; }
+[ "$(is_member2 "$H")" = 0 ] || { gate_open; fail "j: user 2 is still a member"; }
+gate_open
+wait "$A"; wait "$M1" || true
+grep -q "not_yours" "$OUT/m1" || { cat "$OUT/m1"; fail "j: the merge of a member removed meanwhile was not refused"; }
+[ "$(wine_left "$A_W")" = 1 ] || fail "j: the removed member's merge went on"
+ok "j: a member removed while their merge waits for a wine: the removal does not wait, and the merge is then refused, nothing changed"
+
+# k. a removal under way when the merge reads the membership: not waited for, the merge is undone to be tried again
+member2 "$H"
+A_W="$(wine_in "$H" "Extra K")"; B_W="$(wine_in "$H" "Right K")"
+gate_close
+held 1 "$(REMOVE2 "$H")" "select 1" >"$OUT/rm" &
+R=$!
+parked "$R"
+( export PGAPPNAME=cellr_m1; merge_as 2 "$A_W" "$B_W" >"$OUT/m1" ) &
+M1=$!
+blocked_or_done "$M1" cellr_m1
+[ "$BLOCKED" = 0 ] || { gate_open; fail "k: the merge waited for a removal under way"; }
+wait "$M1" || true
+grep -q "membership_changing" "$OUT/m1" || { cat "$OUT/m1"; gate_open; fail "k: the merge was not undone for the removal under way"; }
+gate_open
+wait "$R"
+grep -qi error "$OUT/rm" && { cat "$OUT/rm"; fail "k: the removal failed"; }
+[ "$(is_member2 "$H")" = 0 ] || fail "k: user 2 is still a member"
+[ "$(wine_left "$A_W")" = 1 ] || fail "k: the merge changed something"
+ok "k: a removal under way when the merge reads the membership: not waited for, the merge is undone (40001), nothing changed"
+
+# l. the merge holds the membership: a removal waits until the merge has ended
+member2 "$H"
+A_W="$(wine_in "$H" "Extra L")"; B_W="$(wine_in "$H" "Right L")"
+gate2_close
+( export PGAPPNAME=cellr_merge
+  psql "$PGURL" -X -qtA -v ON_ERROR_STOP=1 -c "begin; select test.as_service(); select public.merge_wines_as_user(test.uid(2), '$A_W', '$B_W'); select pg_advisory_xact_lock_shared($GATE2_KEY); commit;" >"$OUT/merge" 2>&1 ) &
+M=$!
+at_gate2 "$M" cellr_merge
+( export PGAPPNAME=cellr_rm
+  psql "$PGURL" -X -qtA -v ON_ERROR_STOP=1 -c "begin; select test.as_user(1); $(REMOVE2 "$H"); commit;" >"$OUT/rm" 2>&1 ) &
+R=$!
+blocked_or_done "$R" cellr_rm
+[ "$BLOCKED" = 1 ] || { cat "$OUT/rm"; gate2_open; fail "l: the removal did not wait for the merge that holds the membership"; }
+gate2_open
+wait "$M"; wait "$R"
+grep -qi error "$OUT/merge" "$OUT/rm" && { cat "$OUT/merge" "$OUT/rm"; fail "l: the merge or the removal failed"; }
+[ "$(wine_left "$A_W")" = 0 ] || fail "l: the merge did not finish"
+[ "$(is_member2 "$H")" = 0 ] || fail "l: the removal did not finish"
+ok "l: a merge that holds the membership: the removal waits for it, then both are done"
+
+# m. the household deleted by its owner while a member's merge waits for a wine: the deletion waits; no deadlock
+HM="$(household_of 1 "Deleted M")"
+[ -n "$HM" ] || fail "m: no household"
+member2 "$HM"
+A_W="$(wine_in "$HM" "Extra M")"; B_W="$(wine_in "$HM" "Right M")"
+su "insert into public.wine_vintages (wine_id, year) values ('$A_W', 2017)" >/dev/null
+gate_close
+SESSION_ACTOR=as_root held 0 "select 1 from public.wines where id = '$A_W' for update" "select 1" >"$OUT/hold" &
+A=$!
+parked "$A"
+( export PGAPPNAME=cellr_m1; merge_as 2 "$A_W" "$B_W" >"$OUT/m1" ) &
+M1=$!
+blocked_or_done "$M1" cellr_m1
+[ "$BLOCKED" = 1 ] || { cat "$OUT/m1"; fail "m: the merge did not wait for the wine"; }
+( export PGAPPNAME=cellr_del
+  psql "$PGURL" -X -qtA -v ON_ERROR_STOP=1 -c "begin; select test.as_user(1); delete from public.households where id = '$HM'; commit;" >"$OUT/del" 2>&1 ) &
+D=$!
+blocked_or_done "$D" cellr_del
+[ "$BLOCKED" = 1 ] || { cat "$OUT/del"; gate_open; fail "m: the household's deletion did not wait for the merge in it"; }
+gate_open
+wait "$A"; wait "$M1" || true; wait "$D" || true
+grep -qi deadlock "$OUT/m1" "$OUT/del" && { cat "$OUT/m1" "$OUT/del"; fail "m: the merge and the household's deletion deadlocked"; }
+grep -qi error "$OUT/m1" "$OUT/del" && { cat "$OUT/m1" "$OUT/del"; fail "m: the merge or the deletion failed"; }
+[ "$(su "select count(*) from public.households where id = '$HM'")" = 0 ] || fail "m: the household is still there"
+ok "m: a household deleted while a member's merge in it waits for a wine: the deletion waits for the merge; no deadlock"
+
+# n. the only member leaves while their own merge waits for a wine (the household goes with them): no deadlock
+HN="$(household_of 3 "Alone N")"
+[ -n "$HN" ] || fail "n: no household"
+A_W="$(wine_in "$HN" "Extra N")"; B_W="$(wine_in "$HN" "Right N")"
+gate_close
+SESSION_ACTOR=as_root held 0 "select 1 from public.wines where id = '$A_W' for update" "select 1" >"$OUT/hold" &
+A=$!
+parked "$A"
+( export PGAPPNAME=cellr_m1; merge_as 3 "$A_W" "$B_W" >"$OUT/m1" ) &
+M1=$!
+blocked_or_done "$M1" cellr_m1
+[ "$BLOCKED" = 1 ] || { cat "$OUT/m1"; fail "n: the merge did not wait for the wine"; }
+( export PGAPPNAME=cellr_leave
+  psql "$PGURL" -X -qtA -v ON_ERROR_STOP=1 -c "begin; select test.as_user(3); delete from public.household_members where household_id = '$HN' and user_id = test.uid(3); commit;" >"$OUT/leave" 2>&1 ) &
+L=$!
+blocked_or_done "$L" cellr_leave
+[ "$BLOCKED" = 1 ] || { cat "$OUT/leave"; gate_open; fail "n: leaving did not wait for the merge that holds the household"; }
+gate_open
+wait "$A"; wait "$M1" || true; wait "$L" || true
+grep -qi deadlock "$OUT/m1" "$OUT/leave" && { cat "$OUT/m1" "$OUT/leave"; fail "n: the merge and leaving deadlocked"; }
+grep -q "membership_changing" "$OUT/m1" || { cat "$OUT/m1"; fail "n: the merge was not undone for the member leaving"; }
+grep -qi error "$OUT/leave" && { cat "$OUT/leave"; fail "n: leaving failed"; }
+[ "$(su "select count(*) from public.households where id = '$HN'")" = 0 ] || fail "n: the household is still there"
+ok "n: the only member leaves while their own merge waits: the merge is undone (40001), the household goes; no deadlock"

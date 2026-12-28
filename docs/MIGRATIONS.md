@@ -1175,13 +1175,20 @@ that step:
   not there without an error, and may still complete a write after the request was dropped (a 502, a lost
   connection), so "nothing removed" proves nothing and the reservation then stays. Until then the
   last check is not ready, and neither `account_avatar_take` nor `avatar_files_listed` hands the path out (another
-  device may be putting it on the profile at that moment). A reservation older than 10 minutes is taken to be an upload
-  that ended: the server's request ends within the upload route's `maxDuration` of 60 s (a unit test holds it far
-  below the 10 minutes, and another holds the server's 10 minutes equal to 0089's), and a write Storage completes after
-  a dropped request is assumed to complete long before 10 minutes. **That is an assumption about Storage, not something
-  the database or a test can see.** From then on the path is handed out and removed like any listed file, a file that
-  is not there counting as removed. So a deletion never waits for ever (at most 10 minutes for an upload that died),
-  and a file no list knows can only come from a write Storage completes more than 10 minutes after its request.
+  device may be putting it on the profile at that moment). **The 10 minutes bound when a reservation may be cleaned,
+  not when Storage is finished with the upload:** once they are over, the path is handed out and removed like any
+  listed file, a file that is not there counting as removed, whether or not Storage is done with it. They are chosen
+  so that the upload has ended by then: the server's request ends within the upload route's `maxDuration` of 60 s (a
+  unit test holds it far below the 10 minutes, and another holds the server's 10 minutes equal to 0089's), and a write
+  Storage completes after a dropped request is assumed to complete long before 10 minutes. **That is an assumption
+  about Storage, not something the database or a test can see.** So a deletion never waits for ever (at most 10
+  minutes for an upload that died), and a file no list knows can only come from a write Storage completes more than
+  10 minutes after its request.
+  When the answer to putting the photo on the profile is lost (no answer, a gateway's error, a dropped connection),
+  the server removes nothing: had the change been committed, it resolved the reservation in the same transaction and
+  the photo is the person's; had it not, the reservation stays and the photo goes once its 10 minutes are over, at the
+  person's next change of photo or by their deletion. Only an upload that failed, or a change the database answered
+  with a refusal, has its new file removed at once.
 - **A profile photo replaced or taken off.** The server cleared or replaced the photo first and removed the old file
   after; when it stopped in between, or two devices replaced the photo at the same moment, no list knew the old file,
   and it stayed after an account deletion. Now a second trigger on `profiles` lists the photo that is gone whenever
@@ -1195,7 +1202,15 @@ that step:
   (`wish_notes_differ`, a sentence of its own in English and Dutch that names no person and no note) when that note has
   words the wish that stays does not hold. Empty notes and the same words merge as before. A wish added or edited at
   the moment of the merge no longer slips past either: both wines are locked, in the order of their ids, and read and
-  checked again (a wine deleted in the meantime is "not found", one that no longer belongs is "not yours"). A wish
+  checked again (a wine deleted in the meantime is "not found", one that no longer belongs is "not yours"). The
+  person's membership of the household is read again once both wines are held, and held until the merge ends (key
+  share): someone removed from the household while their merge waited is refused ("not yours"), and a removal after
+  that waits for the merge. A removal under way at that very moment is not waited for: the merge is undone
+  (`membership_changing`, SQLSTATE 40001, nothing changed; the server answers it with a sentence of its own, "try
+  again"). The household's row is held first (key share), so a
+  household's deletion and a merge in it wait for each other in one order. A merge is the person's own write: it takes
+  0085's hold, so their account deletion's last check waits for a merge under way, and once their deletion runs a
+  merge is refused (`account_deleting`). A wish
   being added to either wine is waited for and seen; until the merge ends none can be added and no wish of either
   wine can change. Two merges of the same two wines in opposite directions wait for each other and never deadlock.
   The count of the extra's wishes without a counterpart stays, as a guard: should one still not be copied, the whole
@@ -1208,7 +1223,8 @@ that step:
   - a batch add (0060's `add_bottles_once`) with bottles of both wines: the add holds the higher wine while the merge
     holds the lower one, and each waits for the other. An aborted merge changed nothing and can be tried again; an
     aborted add is undone with its key, so a retry with the same key adds once;
-  - a household deletion that reaches both wines: likewise, one side is aborted whole, and trying again finishes it;
+  - (no longer: a household deletion. 0089 holds the household's row before the wines, as the deletion takes it
+    before its members and wines, so the two wait for each other, and a merge after the deletion is "not found".)
   - an import (0091, once it is released), which runs up to 45 s: a merge waits up to that long for it, or one side is
     aborted whole in the same way; the import is undone with its key, so a retry with the same key imports once.
 
@@ -1278,19 +1294,29 @@ On staging, still before the merge, with a test account that has a profile photo
 from before this release (a preview of `main` as it is). The trigger lists the old file and that server does not cross
 it off, so it stays listed; that is expected. Step 2 checks that the new server clears it.
 
-**Step 2. Merge the pull request** into `main` (Vercel deploys it), once 0089 is on production. Then check on staging
-with a test account that has a profile photo: delete the account; afterwards
-`select count(*) from private.storage_deletions where bucket = 'user-avatars';` is 0, and the account's folder in the
-`user-avatars` bucket is empty. With another test account, replace its profile photo, then take it off: afterwards
-no entry is listed for that account and its folder in the bucket is empty. With the test account whose photo the old
-server changed in step 1: change its photo again, now with the new server; afterwards
-`select count(*) from private.storage_deletions where bucket = 'user-avatars';` is 0. A minute after any upload of a
-test account, `select count(*) from private.storage_deletions where reserved_until is not null;` is 0 (each
-reservation of an upload that succeeded was resolved; one of an upload that failed stays until its 10 minutes are over; one older than 10 minutes is an upload that died and is removed at the account's next change
-of photo or its deletion). And with two test wines of one
-household that are both on its wishlist for the same year
-with different notes: merging them is refused with the new sentence, and nothing moves; with one of the notes cleared it
-merges.
+**Step 2. Merge the pull request** into `main` (Vercel deploys it), once 0089 is on production. Then check on
+staging, each time **only the test account's own entries**: the paths in its own folder (`<id>` below is its user id,
+from Authentication › Users). Never the whole list: other people's entries may be on it, among them failed uploads
+waiting for their 10 minutes, and they are no part of this check.
+
+```sql
+-- the test account's entries on the clean-up list: each path, and whether it is a reservation still running
+select path, reserved_until, reserved_until > now() as reserved_now from private.storage_deletions
+ where bucket = 'user-avatars' and path like '<id>/%' order by path;
+```
+
+- A test account that has a profile photo: delete the account. Afterwards the query answers no rows for it, and its
+  folder in the `user-avatars` bucket is empty.
+- Another test account: replace its profile photo, then take it off. Afterwards no rows, and its folder is empty.
+- The test account whose photo the old server changed in step 1: change its photo again, now with the new server.
+  Afterwards no rows: the entry the old server left is cleared.
+- **A successful upload apart from a failed one.** A minute after a test account's upload that succeeded (the photo is
+  shown), no row of that account has `reserved_until`: the reservation went with the photo onto the profile. A row
+  with `reserved_until` is an upload that failed or whose answer was lost (for one you broke off on purpose, for
+  example): expected, nothing to do. It stays until `reserved_until`, and after that the account's next change of photo
+  or its deletion removes it; check that with one more change of photo after `reserved_until`: no rows.
+- Two test wines of one household that are both on its wishlist for the same year with different notes: merging them
+  is refused with the new sentence, and nothing moves; with one of the notes cleared it merges.
 
 **Rolling the app back** needs no step in the database: the server from before works against 0089. One thing waits for
 the new server, though: someone whose deletion has a profile photo file listed cannot finish deleting their account
@@ -1347,10 +1373,6 @@ check) was busy. Rerun later.
   loop adds an entry each time; nothing bounds the entries per person. The files named need not exist. Each entry is
   that person's own, and their deletion answers them all, but the table can grow. A fix: a cap per person, or
   letting only the server set the path.
-- **A lost answer can remove the photo the profile now names.** In `server/households/avatar.ts`, when setting the new
-  path fails, the new file is removed (`discard`). If the update did land and only its answer was lost, the
-  profile names a file that is gone, and the person sees no photo until they set one again. A fix: read the profile
-  again before removing, and remove only when it does not name the new file.
 
 **0084** (the postponed Sommelier) needs a version above `20270108000089`.
 
