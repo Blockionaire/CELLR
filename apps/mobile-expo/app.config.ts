@@ -30,7 +30,7 @@ import {
  * - the privacy manifest: the required-reason APIs the dependencies declare, copied here because App Store Connect
  *   does not read every static pod's own manifest, and the data the app collects, as in the App Privacy answers
  *   (src/config/privacy-manifest.test.ts holds both to the installed packages and to src/api);
- * - no non-exempt encryption (HTTPS only), so App Store Connect does not ask on every upload;
+ * - no non-exempt encryption (only iOS's own), so App Store Connect does not ask on every upload;
  * - iPhone only, portrait (docs/mobile/NATIVE-APP-PLAN.md: iPad is not in v1).
  */
 const APP_NAME = appName.name; // src/config/app-name.ts
@@ -123,7 +123,8 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         dark: "./assets/icon-dark.png",
         tinted: "./assets/icon-tinted.png",
       },
-      // Sets ITSAppUsesNonExemptEncryption to NO: the app uses HTTPS and the system's keychain, nothing of its own.
+      // Sets ITSAppUsesNonExemptEncryption to NO: the app uses HTTPS, the system's keychain and
+      // CryptoKit's AES for the saved cellar (docs/mobile/SAVED-CELLAR.md): all iOS's own, nothing of its own.
       config: { usesNonExemptEncryption: false },
       infoPlist: {
         // Lets the system pick the Dutch strings (LOCALES) for a phone set to Dutch.
