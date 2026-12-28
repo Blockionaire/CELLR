@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { IMAGE_LIMITS, sanitizeJpeg } from "./image";
+import { IMAGE_LIMITS, sanitizeJpeg, textureRevision } from "./image";
 
 const bytes = (...parts: Array<number | number[] | string>) =>
   Uint8Array.from(
@@ -178,5 +178,16 @@ describe("cleaning a photo", () => {
     const big = new Uint8Array(IMAGE_LIMITS.thumbBytes + 1);
     big.set([0xff, 0xd8, 0xff]);
     expect(sanitizeJpeg(big, IMAGE_LIMITS.thumbBytes)).toEqual({ ok: false, reason: "too-big" });
+  });
+});
+
+describe("the revision of a straightened label", () => {
+  it("is the same for the same file, another for a new straightening, and never shows where it is kept", () => {
+    const a = "11111111-1111-4111-8111-111111111111/img/texture-aaaa.jpg";
+    const b = "11111111-1111-4111-8111-111111111111/img/texture-bbbb.jpg";
+    expect(textureRevision(a)).toBe(textureRevision(a));
+    expect(textureRevision(a)).not.toBe(textureRevision(b));
+    expect(textureRevision(a)).toMatch(/^[0-9a-f]{8}$/);
+    expect(textureRevision(a)).not.toContain("texture");
   });
 });
