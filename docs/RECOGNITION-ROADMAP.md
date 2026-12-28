@@ -212,23 +212,22 @@ on a 1280 px copy of the photo. No paid OCR API; only the text is sent, next to 
   unchanged.
 - **A year printed alone on its line is read twice.** Read sparse (`PSM.SPARSE_TEXT`, line by line), a lone "2019"
   is sometimes read as another year, depending on where the digits fall on the pixel grid. Each line that is a year and
-  nothing else (at most two per photo, only among the lines the server reads) is read again as a block together with
-  its neighbours (`PSM.SINGLE_BLOCK`, three line heights above and below, eight to either side). Of that second read
-  only the same line counts (the one covering most of its height); the neighbours it also returns are never taken.
-  The second reading can only confirm or doubt that line, in place, never bring a year:
-  - the same year (also with words beside it, "2019 France"): the line stays;
-  - another year: both go on that line ("2018 2019"), so the label has no year (exactly one distinct year is needed);
-  - a founding year ("Fondée en 1995") or two years: that reading replaces the line, which gives no year either;
-  - nothing year-like, or no second reading: the line stays, as before the second look existed.
+  nothing else (at most two per photo) is read again as a block together with its neighbours (`PSM.SINGLE_BLOCK`,
+  three line heights above and below, eight to either side). Of that second read only the same line counts: the one
+  line that covers most of the first line's height and width, with most of its own height on it; none, or two, is no
+  evidence. The second reading can only leave the year or doubt it, never bring one:
+  - the same year (also with words beside it, "2019 France"), nothing year-like, or no evidence: the year stays;
+  - another year, a founding year ("Fondée en 1995") or two years: the year's four digits become `0000` in the text.
 
-  The phone sends its text cut only between lines, within the server's limits (`LABEL_TEXT_LIMITS`: 2,000
-  characters, 60 lines), so the server never cuts a settled line in two. A final check on the whole text allows only
-  two outcomes: the year the first read gives, or no year; anything else sends the first read's text. Each look
-  starts only while the budget left is at least as long as the first read took; a look still running when the photo's
-  2.5 s end is dropped and the first read's text goes (that line not settled: no doubt raised), and the reader stays
-  on. Measured on rendered labels, not real photos, with a harness in pull request #126 that is not kept in the
-  repository; it also measured the alternatives (`PSM.AUTO` loses text in corners and columns; the line read again
-  without its neighbours repeats the mistake).
+  `0000` is a word to the server, but not a year (a year starts with 19 or 20), not a word that may stand beside a
+  wine's name, and no wine's name. The text keeps its length and its lines, so every limit of the server
+  (`LABEL_TEXT_LIMITS`) falls where it falls without the second look. Each look starts only while the budget left is
+  at least as long as the first read took. A look still running when the photo's 2.5 s end is dropped and the first
+  read's text goes (that line unsettled: no doubt raised); that reader is stopped, the photos waiting on it go on
+  without text and their pictures are let go, and the next photo loads a fresh reader. Measured on rendered labels, not
+  real photos, with a harness in pull request #126 that is not kept in the repository; it also measured the
+  alternatives (`PSM.AUTO` loses text in corners and columns; the line read again without its neighbours repeats the
+  mistake).
 
 - **First use vs warm** (measured in Chromium with iPhone 13 emulation on a fast CPU, localhost; not a phone):
   - transfer on first use ≈ 4.0 MB compressed: core `.wasm` 1.06 MB (2.86 MB if the host does not compress `.wasm`),
@@ -282,8 +281,8 @@ Fuzzy scores, similar names and incomplete text never match. A household's own (
 text alone: it is not a verified identity.
 
 **Vintage.** Taken only when exactly one plausible year is printed (not a founding year such as "Depuis 1855", not
-part of the wine's name, not in the future; when the phone's two readings of a year printed alone
-disagree, it sends both on that line, so they are two years). Otherwise it stays **unknown** (never "non-vintage"); the review says
+part of the wine's name, not in the future; when the phone's second reading of a year printed
+alone doubts it, the phone sends that year as `0000`). Otherwise it stays **unknown** (never "non-vintage"); the review says
 so and the person chooses it. A read year has `medium` confidence; the person confirms or changes it.
 
 **Review and 2D artwork.** The review shows the existing wine's canonical data ("Recognised from the printed label

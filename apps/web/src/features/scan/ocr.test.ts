@@ -169,6 +169,13 @@ const yearOf = (text: string | null | undefined) =>
 
 describe("a year printed alone on its line is read a second time", () => {
   const NOW = new Date("2026-06-01T00:00:00Z");
+  /** The text as the server gets it: a form field's line breaks travel as CR LF, then the server cuts it. */
+  const asServerReads = (text: string | null | undefined) =>
+    (text ?? "").replace(/\n/g, "\r\n").slice(0, LIMITS.chars);
+  let LIMITS: { chars: number; lines: number };
+  beforeEach(async () => {
+    LIMITS = (await import("@cellr/domain")).LABEL_TEXT_LIMITS;
+  });
 
   it("knows which lines are a year and nothing else, as the server reads a year", async () => {
     const { loneYear } = await import("./ocr");
@@ -204,21 +211,28 @@ describe("a year printed alone on its line is read a second time", () => {
     });
   });
 
-  it("takes from the second read only the same line, never a neighbour", async () => {
-    const { linesOf, sameLine } = await import("./ocr");
+  it("takes from the second read only the same line: a neighbour's box, or two candidates, are no evidence", async () => {
+    const { sameLine } = await import("./ocr");
     const target = { x0: 500, y0: 500, x1: 620, y1: 540 };
-    const lines = linesOf(
-      page([
-        { text: "Depuis 1985", at: 400 },
-        { text: "2019", at: 505 },
-        { text: "750", at: 600 },
-      ]).data.blocks,
-    );
-    expect(sameLine(lines, target)?.text).toBe("2019");
-    expect(sameLine(linesOf(page([{ text: "750", at: 600 }]).data.blocks), target)).toBeNull();
+    const at = (text: string, x0: number, y0: number, x1: number, y1: number) => ({
+      text,
+      bbox: { x0, y0, x1, y1 },
+    });
+    // the same line, a little off, and wider ("2019 France"): it
+    expect(sameLine([at("2019 France", 495, 503, 800, 543)], target)?.text).toBe("2019 France");
+    // a neighbour that touches it by a pixel or two, above or below: not it
+    expect(sameLine([at("Depuis 1985", 500, 459, 620, 501)], target)).toBeNull();
+    expect(sameLine([at("750", 500, 538, 620, 578)], target)).toBeNull();
+    // a box beside it, or one so tall it is mostly something else: not it
+    expect(sameLine([at("1985", 630, 500, 750, 540)], target)).toBeNull();
+    expect(sameLine([at("1985 2019", 500, 420, 620, 620)], target)).toBeNull();
+    // two that qualify: no evidence
+    expect(
+      sameLine([at("2019", 500, 500, 600, 540), at("2018", 510, 502, 620, 540)], target),
+    ).toBeNull();
   });
 
-  it("a misread year and its second reading disagree: both on that line, so no year rather than a wrong one", async () => {
+  it("a misread year and its second reading disagree: the year is blanked, nothing is added", async () => {
     const ocr = await loadReader();
     worker.recognize
       .mockResolvedValueOnce(
@@ -243,9 +257,28 @@ describe("a year printed alone on its line is read a second time", () => {
       { tessedit_pageseg_mode: "11" },
       { tessedit_pageseg_mode: "6" },
     ]);
-    // in place, not added at the end: nothing else of the text moves
-    expect(reading?.text).toBe("DOMAINE ALPHA\nCuvée Silex\n2018 2019\nPouilly-Fumé");
+    // the same length and the same lines as the first read
+    expect(reading?.text).toBe("DOMAINE ALPHA\nCuvée Silex\n0000\nPouilly-Fumé");
     expect(yearOf(reading?.text)).toBeNull();
+  });
+
+  it("a wine whose alias holds a year: the other reading's year never comes in", async () => {
+    const ocr = await loadReader();
+    const wine = {
+      id: "w",
+      producer: "Domaine Alpha",
+      name: "Cuvée Silex",
+      type: "white" as const,
+      countryCode: "FR",
+      region: null,
+      aliases: ["Silex 2018"],
+    };
+    worker.recognize
+      .mockResolvedValueOnce(page([...LABEL, { text: "2018", at: 500 }]))
+      .mockResolvedValueOnce(page([{ text: "2019", at: 500 }]));
+    const reading = await ocr.readLabelText(new Blob(["jpeg"]), 10_000);
+    // "2018 2019" would have made 2018 the alias's own word and proposed 2019
+    expect(vintageFromLabel(labelLines(reading!.text!), wine, NOW)).toBeNull();
   });
 
   it("the same year read again, alone or with words beside it ('2019 France'), stays", async () => {
@@ -260,7 +293,9 @@ describe("a year printed alone on its line is read a second time", () => {
     worker.recognize
       .mockResolvedValueOnce(page([...LABEL, { text: "2019", at: 500 }]))
       .mockResolvedValueOnce(page([{ text: "2018 France", at: 500 }]));
-    expect(yearOf((await ocr.readLabelText(new Blob(["two"]), 10_000))?.text)).toBeNull();
+    expect((await ocr.readLabelText(new Blob(["two"]), 10_000))?.text).toBe(
+      "DOMAINE ALPHA\nCuvée Silex\n0000",
+    );
   });
 
   it("a founding year and fine print never become the vintage: 'Depuis 1985' and '750'", async () => {
@@ -296,65 +331,80 @@ describe("a year printed alone on its line is read a second time", () => {
     expect(around?.text).toBe("DOMAINE ALPHA\nCuvée Silex\nDepuis 1985\n2019\n750");
     expect(yearOf(around?.text)).toBe(2019);
 
-    // the sparse read split "Depuis" from its year: read with its context, the year is a founding year, not a vintage
-    worker.recognize
-      .mockResolvedValueOnce(page([...LABEL, { text: "1995", at: 500 }]))
-      .mockResolvedValueOnce(page([{ text: "Fondée en 1995", at: 500 }]));
-    expect(yearOf((await ocr.readLabelText(new Blob(["three"]), 10_000))?.text)).toBeNull();
-    worker.recognize
-      .mockResolvedValueOnce(page([...LABEL, { text: "1995", at: 500 }]))
-      .mockResolvedValueOnce(page([{ text: "Since 1995", at: 500 }]));
-    expect(yearOf((await ocr.readLabelText(new Blob(["four"]), 10_000))?.text)).toBeNull();
+    // the sparse read split the word from its year: read with its context, it is a founding year, and it is blanked
+    for (const context of ["Fondée en 1995", "Since 1995", "Depuis 1995"]) {
+      worker.recognize
+        .mockResolvedValueOnce(page([...LABEL, { text: "1995", at: 500 }]))
+        .mockResolvedValueOnce(page([{ text: context, at: 500 }]));
+      const split = await ocr.readLabelText(new Blob([context]), 10_000);
+      expect(split?.text).toBe("DOMAINE ALPHA\nCuvée Silex\n0000");
+    }
   });
 
-  it("two years stay no year, whatever the second readings say", async () => {
+  it("two years: each line is confirmed or blanked on its own, and no year comes from elsewhere", async () => {
     const ocr = await loadReader();
     worker.recognize
       .mockResolvedValueOnce(page([...LABEL, { text: "2019", at: 500 }, { text: "2018", at: 600 }]))
       .mockResolvedValueOnce(page([{ text: "2019", at: 500 }]))
-      // the second reading of the other line, read as a founding year, would leave 2019 alone: refused
+      .mockResolvedValueOnce(page([{ text: "2018", at: 600 }]));
+    expect(yearOf((await ocr.readLabelText(new Blob(["one"]), 10_000))?.text)).toBeNull();
+    // the second line, read in its context, is a founding year: only 2019 is left, and it was printed
+    worker.recognize
+      .mockResolvedValueOnce(page([...LABEL, { text: "2019", at: 500 }, { text: "2018", at: 600 }]))
+      .mockResolvedValueOnce(page([{ text: "2019", at: 500 }]))
       .mockResolvedValueOnce(page([{ text: "Depuis 2018", at: 600 }]));
-    const reading = await ocr.readLabelText(new Blob(["jpeg"]), 10_000);
-    expect(worker.recognize).toHaveBeenCalledTimes(3);
-    expect(yearOf(reading?.text)).toBeNull();
+    const two = await ocr.readLabelText(new Blob(["two"]), 10_000);
+    expect(two?.text).toBe("DOMAINE ALPHA\nCuvée Silex\n2019\n0000");
+    // two lines that read the same are told apart by their order
+    worker.recognize
+      .mockResolvedValueOnce(page([...LABEL, { text: "2019", at: 500 }, { text: "2019", at: 600 }]))
+      .mockResolvedValueOnce(page([{ text: "2019", at: 500 }]))
+      .mockResolvedValueOnce(page([{ text: "2016", at: 600 }]));
+    expect((await ocr.readLabelText(new Blob(["three"]), 10_000))?.text).toBe(
+      "DOMAINE ALPHA\nCuvée Silex\n2019\n0000",
+    );
   });
 
-  it("past the server's limits: nothing is cut in the middle, and a year it would not read is not read again", async () => {
+  it("a long text keeps its length and its lines: every limit of the server falls where it falls without the look", async () => {
     const ocr = await loadReader();
-    const { LABEL_TEXT_LIMITS: LIMITS } = await import("@cellr/domain");
-    const filler = (n: number, width = 10) =>
+    const filler = (n: number, width = 10, from = 0) =>
       Array.from({ length: n }, (_, i) => ({
-        text: `Ligne ${String(i).padStart(width - 6, "x")}`,
-        at: 1000 + i * 50,
+        text: `Ligne ${String(from + i).padStart(width - 6, "x")}`,
+        at: 1000 + (from + i) * 50,
       }));
 
-    // the 60th line is the year: its two readings stay on that line, inside the limit
+    // 1,962 characters with their 41 line breaks, the year last: as a form field it is 2,003, and the server cuts it
+    // three characters short ("2018 2019" used to arrive as "2018 2")
+    const long = [
+      { text: `Ligne ${"z".repeat(71)}`, at: 900 },
+      ...filler(40, 46),
+      { text: "2018", at: 500 },
+    ];
+    const first = long.map((l) => l.text).join("\n");
+    expect(first).toHaveLength(1962);
     worker.recognize
-      .mockResolvedValueOnce(page([...filler(59), { text: "2018", at: 500 }, ...filler(5)]))
+      .mockResolvedValueOnce(page(long))
       .mockResolvedValueOnce(page([{ text: "2019", at: 500 }]));
-    const sixtieth = await ocr.readLabelText(new Blob(["one"]), 10_000);
-    expect(labelLines(sixtieth!.text!)).toHaveLength(LIMITS.lines);
-    expect(sixtieth!.text!.split("\n").at(-1)).toBe("2018 2019");
-    expect(yearOf(sixtieth?.text)).toBeNull();
+    const cut = await ocr.readLabelText(new Blob(["one"]), 10_000);
+    expect(cut!.text).toHaveLength(first.length);
+    expect(cut!.text!.split("\n")).toHaveLength(long.length);
+    expect(yearOf(asServerReads(cut?.text))).toBeNull();
+    expect(asServerReads(cut?.text)).not.toMatch(/2018|2019/);
 
-    // the 61st line: the server never reads it, so it is not read again either
-    worker.recognize.mockClear();
-    worker.recognize.mockResolvedValueOnce(page([...filler(60), { text: "2018", at: 500 }]));
-    const beyond = await ocr.readLabelText(new Blob(["two"]), 10_000);
-    expect(worker.recognize).toHaveBeenCalledTimes(1);
-    expect(yearOf(beyond?.text)).toBeNull();
-
-    // the year ends just inside 2,000 characters: both readings would not fit, so the line is left out, not cut
-    // 40 lines of 48 characters and one of 32: 1,992 with their line breaks; "\n2018" ends at 1,997, "\n2018 2019" at 2,002
-    const long = [...filler(40, 48), { text: `Ligne ${"y".repeat(26)}`, at: 3500 }];
-    expect(long.map((l) => l.text).join("\n")).toHaveLength(1992);
+    // the last line the server reads is "2019 France": it stays in, as it does without the second look
+    const lines = [
+      ...filler(10),
+      { text: "2018", at: 500 },
+      ...filler(48, 10, 10),
+      { text: "2019 France", at: 4000 },
+    ];
     worker.recognize
-      .mockResolvedValueOnce(page([...long, { text: "2018", at: 500 }]))
+      .mockResolvedValueOnce(page(lines))
       .mockResolvedValueOnce(page([{ text: "2019", at: 500 }]));
-    const edge = await ocr.readLabelText(new Blob(["three"]), 10_000);
-    expect(edge!.text!.length).toBeLessThanOrEqual(LIMITS.chars);
-    expect(yearOf(edge?.text)).toBeNull();
-    expect(yearOf(edge?.text?.slice(0, LIMITS.chars))).toBeNull();
+    const last = await ocr.readLabelText(new Blob(["two"]), 10_000);
+    expect(labelLines(asServerReads(last?.text))).toHaveLength(LIMITS.lines);
+    expect(labelLines(asServerReads(last?.text)).at(-1)).toEqual(["2019", "france"]);
+    expect(yearOf(asServerReads(last?.text))).toBe(2019);
   });
 
   it("a label without a lone year line is read once", async () => {
@@ -403,27 +453,49 @@ describe("a year printed alone on its line is read a second time", () => {
       });
     const reading = await ocr.readLabelText(new Blob(["jpeg"]), 600);
     expect(worker.recognize).toHaveBeenCalledTimes(2);
-    expect(reading?.text).toBe("DOMAINE ALPHA\nCuvée Silex\n2018 2019\n2017");
+    expect(reading?.text).toBe("DOMAINE ALPHA\nCuvée Silex\n0000\n2017");
     expect(worker.terminate).not.toHaveBeenCalled();
   });
 
-  it("a second look that runs past the budget keeps the first reading, and the reader stays on", async () => {
+  it("a second look that never ends: the first reading goes, that reader is stopped, and later photos read as usual", async () => {
+    const canvases: { width: number; height: number }[] = [];
+    vi.stubGlobal("document", {
+      documentElement: { dataset: {} },
+      createElement: () => {
+        const canvas = { width: 0, height: 0, getContext: () => ({ drawImage() {} }) };
+        canvases.push(canvas);
+        return canvas;
+      },
+    });
     const ocr = await loadReader();
-    const slow = later<ReturnType<typeof page>>();
     worker.recognize
       .mockResolvedValueOnce(page([...LABEL, { text: "2018", at: 500 }]))
-      .mockImplementationOnce(() => slow.promise);
-    const { value, ms } = await timed(ocr.readLabelText(new Blob(["jpeg"]), BUDGET));
+      .mockImplementationOnce(() => new Promise<never>(() => {}));
+    // a second photo of the same batch, already waiting on that reader
+    const [first, waiting] = await Promise.all([
+      timed(ocr.readLabelText(new Blob(["one"]), BUDGET)),
+      timed(ocr.readLabelText(new Blob(["two"]), 10_000)),
+    ]);
     // the first text, that line unsettled: no doubt raised, exactly what was sent before the second look existed
-    expect(value?.text).toBe("DOMAINE ALPHA\nCuvée Silex\n2018");
-    expect(ms).toBeLessThan(BUDGET + 100);
-    expect(worker.terminate).not.toHaveBeenCalled();
-    expect(ocr.ocrStatus()).toBe("ready");
-    // the look that comes back late changes nothing, and the next photo is read as usual
-    slow.resolve(page([{ text: "2019", at: 500 }]));
-    worker.recognize.mockResolvedValueOnce(page([...LABEL]));
-    expect((await ocr.readLabelText(new Blob(["next"]), 10_000))?.text).toBe(
+    expect(first.value?.text).toBe("DOMAINE ALPHA\nCuvée Silex\n2018");
+    expect(first.ms).toBeLessThan(BUDGET + 100);
+    expect(worker.terminate).toHaveBeenCalledTimes(1);
+    // the waiting photo stops waiting at once (it goes on without text), not at the end of its own budget
+    expect(waiting.value).toMatchObject({ text: null });
+    expect(waiting.ms).toBeLessThan(BUDGET + 100);
+    // every picture is let go
+    expect(canvases.length).toBeGreaterThan(0);
+    for (const canvas of canvases) expect(canvas).toMatchObject({ width: 0, height: 0 });
+    // photos three and four start a fresh reader and are read
+    worker.recognize
+      .mockResolvedValueOnce(page([...LABEL]))
+      .mockResolvedValueOnce(page([...LABEL]));
+    expect((await ocr.readLabelText(new Blob(["three"]), 10_000))?.text).toBe(
       "DOMAINE ALPHA\nCuvée Silex",
     );
+    expect((await ocr.readLabelText(new Blob(["four"]), 10_000))?.text).toBe(
+      "DOMAINE ALPHA\nCuvée Silex",
+    );
+    expect(ocr.ocrStatus()).toBe("ready");
   });
 });
