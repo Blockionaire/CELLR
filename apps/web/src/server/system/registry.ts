@@ -212,7 +212,7 @@ const components = [
         severity: "low",
         title: "An add interrupted by closing the app is not resumed with its key",
         detail:
-          "The idempotency key of a bottle add lives in memory with the scan in progress (scan/store.ts), so that a wipe removes it; it is not persisted. A save whose answer was lost and the app then closed is not retried with the same key after the restart: the cellar shows whether it went through, but a person who scans the same label again makes a new add with a new key, and so a second bottle. Keeping the key would need a queue on disk that every wipe clears. Since 1.50.0 the same holds for a batch scan (scan/batch.ts): it lives in memory only, and closing the app ends it with its keys; the batch screen says so, and the bottles already added stay.",
+          "The idempotency key of a bottle add lives in memory with the scan in progress (scan/store.ts), so that a wipe removes it; it is not persisted. A save whose answer was lost and the app then closed is not retried with the same key after the restart: the cellar shows whether it went through, but a person who scans the same label again makes a new add with a new key, and so a second bottle. Keeping the key would need a queue on disk that every wipe clears. Since 1.50.0 the same holds for a batch scan (scan/batch.ts): it lives in memory only, and closing the app ends it with its keys; the batch screen says so, and the bottles already added stay. Since 1.77.0 there is a sealed store for a batch on the device, with a cleaner in every wipe (scan/batch-keep.ts, docs/mobile/KEPT-BATCH.md); the scanner does not write to it yet, so this risk stands until it does.",
       },
       {
         id: "R-NAT-6",
@@ -4268,7 +4268,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.74.0",
+  version: "1.77.0",
   reviewedOn: "2026-12-28",
   repository: "Blockionaire/CELLR",
   components,

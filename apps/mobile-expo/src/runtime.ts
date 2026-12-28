@@ -26,6 +26,7 @@ import { createCamera, type DeviceCamera } from "./device/camera";
 import { imageCache, limitPictures } from "./device/image-cache";
 import { watchPhone } from "./device/network";
 import { createLabelPictures } from "./device/label-pictures";
+import { batchFiles } from "./device/batch-files";
 import { copyCipher, savedCopyFiles } from "./device/saved-copy-file";
 import {
   cleanedMarkerFile,
@@ -37,6 +38,7 @@ import {
 import { photoFileSystem } from "./device/photo-file-system";
 import { keychainStorage } from "./device/secure-storage";
 import { createBatchFlow, createBatchStore, type BatchFlow, type BatchStore } from "./scan/batch";
+import { createBatchKeep, keptBatchKey } from "./scan/batch-keep";
 import {
   createAiConsentGate,
   meReader,
@@ -127,6 +129,12 @@ export function createRuntime(config: AppConfig): Runtime {
     files: savedCopyFiles(config.environment),
     cipher: copyCipher,
   });
+  const keptBatch = createBatchKeep({
+    storage: keychainStorage,
+    key: keptBatchKey(config.environment),
+    files: batchFiles(config.environment),
+    cipher: copyCipher,
+  });
   const savedCopy = { forget: () => savedCopies?.forget() ?? vault.delete() };
   const swipeHint = createHint(swipeHintMarkerFile);
   const turnHint = createHint(turnHintMarkerFile);
@@ -151,6 +159,7 @@ export function createRuntime(config: AppConfig): Runtime {
       savedCopy,
       swipeHint,
       turnHint,
+      keptBatch,
     }),
   });
   const platformFetch: Fetch = (input, init) => fetch(input, init);

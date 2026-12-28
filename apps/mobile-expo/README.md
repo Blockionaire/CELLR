@@ -67,7 +67,8 @@ The interfaces a package plugs into:
   never written inline, so that `dropOtherHouseholds` and `refreshAfterChange` (`src/api/query-cache.ts`) know it.
   The query cache is in memory only and is already one of the session's cleaners. The cellar's list, places and opened
   wines are also kept in an encrypted file for a start without internet (`src/offline/`,
-  [SAVED-CELLAR.md](../../docs/mobile/SAVED-CELLAR.md)); it has its own cleaner. A package that keeps anything else
+  [SAVED-CELLAR.md](../../docs/mobile/SAVED-CELLAR.md)); it has its own cleaner. So has the store for a batch scan
+  (`src/scan/batch-keep.ts`, not used yet: [KEPT-BATCH.md](../../docs/mobile/KEPT-BATCH.md)). A package that keeps anything else
   (a file, a stored value, an image cache) registers it as a session cleaner (`src/auth/session.ts`), so sign-out
   wipes it.
 - **Without a connection nothing can be changed.** A button, row or bar button that changes something, or opens a page
