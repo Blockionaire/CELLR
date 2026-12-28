@@ -32,7 +32,7 @@ import { Reveal } from "../../ui/reveal";
 import { Eyebrow, Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { space } from "../../ui/tokens";
-import type { Translate } from "./copy";
+import { unreadText, type Translate } from "./copy";
 import { parseYear } from "./details";
 import { NewWineFields, WineOption, YearField } from "./fields";
 import { useOwnCellar, type AddScope } from "./hooks";
@@ -305,7 +305,7 @@ export function ScanReview({
 function statusText(t: Translate, review: Review, result: ScanResult) {
   switch (review.status) {
     case "unread":
-      return { title: t("scan.unreadTitle"), body: t(`scan.unread.${result.reason ?? "ai-down"}`) };
+      return { title: t("scan.unreadTitle"), body: unreadText(t, result) };
     case "found":
       return {
         title: t("scan.foundTitle"),

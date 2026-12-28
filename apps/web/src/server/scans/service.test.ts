@@ -3,6 +3,7 @@ import {
   DomainError,
   type BottleArtRef,
   type CatalogSearchHit,
+  type AiSharePeriod,
   type LabelTextCandidate,
   type RawExtraction,
   type WineSummary,
@@ -52,6 +53,8 @@ function setup(
   options: {
     answer?:
       RawExtraction | "invalid" | "unavailable" | "timeout" | "rate_limited" | "refused" | "budget";
+    /** With "budget": the person's own share is used up. */
+    share?: AiSharePeriod;
     wines?: WineSummary[];
     noAi?: boolean;
     spend?: () => Promise<void>;
@@ -119,6 +122,7 @@ function setup(
         return {
           ok: false as const,
           kind: answer === "invalid" ? ("invalid" as const) : answer,
+          ...(options.share ? { share: options.share } : {}),
           usage,
         };
       return { ok: true as const, value: request.parse(answer), usage };
@@ -327,6 +331,11 @@ describe("scanning a label", () => {
     const result = await service.scan({ photo });
     expect(result).toMatchObject({ outcome: "unread", reason: "budget", image: { id: "img1" } });
     expect(state.usage[0]!.status).toBe("budget_exhausted");
+    expect(result).not.toHaveProperty("share");
+    // the person's own share: the same, and for how long
+    expect(await setup({ answer: "budget", share: "month" }).service.scan({ photo })).toMatchObject(
+      { outcome: "unread", reason: "budget", share: "month" },
+    );
   });
 
   it("without an AI key it still keeps the photo, and does not pretend", async () => {

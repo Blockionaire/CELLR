@@ -18,6 +18,7 @@ import {
   REMINDER_AHEAD_DAYS,
   REMINDER_BEHIND_DAYS,
   type BottleExtras,
+  AI_SHARE_USED,
   type BottleExtrasView,
   type Reservation,
   type RemindersView,
@@ -31,7 +32,7 @@ import {
   type Valuation,
   type VintageInsightView,
 } from "@cellr/domain";
-import type { AiErrorKind, AiUsage, LlmProvider } from "@/server/ai";
+import type { AiErrorKind, AiResult, AiUsage, LlmProvider } from "@/server/ai";
 import { sentNothing } from "@/server/ai/consent";
 import {
   INSIGHT_SCHEMA,
@@ -170,6 +171,11 @@ const consentRequired = () => new DomainError("CONSENT_REQUIRED");
 const BEING_ASKED = "This is already being looked up. Look again in a minute.";
 const beingAsked = () => new DomainError("AI_UNAVAILABLE", BEING_ASKED, { retryable: true });
 const aiAway = () => new DomainError("AI_UNAVAILABLE", undefined, { retryable: true });
+/** The AI gave no answer. When this person's own share of it is used up, that is said, with when it works again. */
+const unansweredBy = (result: AiResult<unknown>) =>
+  !result.ok && result.share
+    ? new DomainError("AI_UNAVAILABLE", AI_SHARE_USED[result.share], { retryable: true })
+    : aiAway();
 /** A claim that cannot be asked: nothing is spent. What the claim itself says about it (not yours, not ready) stays. */
 const claimRefused = (error: unknown): never => {
   throw error instanceof DomainError ? error : aiAway();
@@ -196,6 +202,10 @@ class MonthDoneError extends DomainError {
 const NO_ROOM = "The AI has no room left for now. Try again tomorrow.";
 const noRoom = () => new DomainError("AI_UNAVAILABLE", NO_ROOM, { retryable: true });
 
+/** The first of the next month (UTC), when a month's share begins again. */
+const nextMonth = (now: Date) =>
+  new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toISOString();
+
 /** What an error means for a round of many wines; null for one that nobody expects. */
 function stepOf(error: unknown, now: Date): PriceStep | null {
   if (!(error instanceof DomainError)) return null;
@@ -206,6 +216,9 @@ function stepOf(error: unknown, now: Date): PriceStep | null {
   });
   if (error instanceof MonthDoneError) return stop("month", error.until);
   if (error.message === NO_ROOM) return stop("budget");
+  // this person's own share: nothing was sent, so the wine is not left alone for it, and the next one would get the same
+  if (error.message === AI_SHARE_USED.day) return stop("budget");
+  if (error.message === AI_SHARE_USED.month) return stop("month", nextMonth(now));
   if (error.message === NOT_READY) return stop("off");
   if (error.message === BEING_ASKED) return { result: "busy" };
   if (error.message === NO_PRICE) return { result: "none" };
@@ -651,14 +664,14 @@ export function createInsightsService(deps: InsightsDeps) {
         // a later explicit ask can still ground it. Out of budget or rate-limited means stop.
         const researched = result.ok && (result.usage.webSearchCalls ?? 0) > 0;
         if (!researched) {
-          if (stored) throw new DomainError("AI_UNAVAILABLE", undefined, { retryable: true });
+          if (stored) throw unansweredBy(result);
           if (!result.ok && result.kind !== "budget" && result.kind !== "rate_limited") {
             result = await ask(false);
             await record(result);
           }
         }
         if (!result.ok && result.kind === "consent") throw consentRequired();
-        if (!result.ok) throw new DomainError("AI_UNAVAILABLE", undefined, { retryable: true });
+        if (!result.ok) throw unansweredBy(result);
 
         const fresh = checkInsight(
           result.value,
@@ -828,8 +841,9 @@ export function createInsightsService(deps: InsightsDeps) {
             .savePriceMiss(id, vintageId, { question: NO_ANSWER, otherVintages: null })
             .catch((error: unknown) => logError("price_miss_unsaved", error));
         if (!result.ok && result.kind === "consent") throw consentRequired();
-        if (!result.ok && result.kind === "budget") throw noRoom();
-        if (!result.ok) throw new DomainError("AI_UNAVAILABLE", undefined, { retryable: true });
+        // the budget for everybody, when it is not the person's own share of it
+        if (!result.ok && result.kind === "budget" && !result.share) throw noRoom();
+        if (!result.ok) throw unansweredBy(result);
         // no wait: it says nothing about the price
         if (!pages) {
           count({ outcome: "failed", reason: "no_search", sources: 0 });

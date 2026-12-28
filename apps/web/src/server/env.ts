@@ -169,9 +169,14 @@ export function getAiEnv(): AiEnv {
 
 /**
  * The platform-wide AI budget, in micro-USD (from AI_BUDGET_DAILY_USD / AI_BUDGET_MONTHLY_USD, plain dollar
- * amounts like "5" or "2.50"). Unset, empty or nonsense = no limit of that kind, never a lockout. Server only.
+ * amounts like "5" or "2.50"), and what one person may use of it per UTC day and UTC month (AI_BUDGET_PERSON_DAILY_USD,
+ * AI_BUDGET_PERSON_MONTHLY_USD), after an amount to start with, once per person (AI_BUDGET_PERSON_START_USD). Unset, empty
+ * or nonsense = no limit of that kind (no start), never a lockout. Server only.
  */
 export interface AiBudgetEnv {
+  personDailyUsdMicro: number | null;
+  personMonthlyUsdMicro: number | null;
+  personStartUsdMicro: number | null;
   dailyUsdMicro: number | null;
   monthlyUsdMicro: number | null;
 }
@@ -185,6 +190,9 @@ function usdMicro(v: string | undefined): number | null {
 
 export function getAiBudgetEnv(): AiBudgetEnv {
   return {
+    personDailyUsdMicro: usdMicro(process.env.AI_BUDGET_PERSON_DAILY_USD),
+    personMonthlyUsdMicro: usdMicro(process.env.AI_BUDGET_PERSON_MONTHLY_USD),
+    personStartUsdMicro: usdMicro(process.env.AI_BUDGET_PERSON_START_USD),
     dailyUsdMicro: usdMicro(process.env.AI_BUDGET_DAILY_USD),
     monthlyUsdMicro: usdMicro(process.env.AI_BUDGET_MONTHLY_USD),
   };

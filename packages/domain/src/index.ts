@@ -3,6 +3,7 @@ export * from "./auth";
 export * from "./robot-check";
 export * from "./households";
 export * from "./ai-consent";
+export * from "./ai-share";
 export * from "./client-person";
 export * from "./client-household";
 export * from "./analytics";

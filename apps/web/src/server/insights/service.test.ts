@@ -743,6 +743,20 @@ describe("a wine profile", () => {
     await expect(broke.service.generate("v1")).rejects.toMatchObject({ code: "AI_UNAVAILABLE" });
     expect(broke.recorded).toEqual(["budget_exhausted"]);
 
+    // The person's own share used up: said so, with when it works again; no second try either.
+    for (const [share, words] of [
+      ["day", /today's AI limit for this.*tomorrow/],
+      ["month", /this month's AI limit for this.*1st of next month/],
+    ] as const) {
+      const used = setup({}, { ok: false, kind: "budget", usage, share });
+      for (const ask of [used.service.generate("v1"), used.service.valuate("v1")])
+        await expect(ask).rejects.toMatchObject({
+          code: "AI_UNAVAILABLE",
+          message: expect.stringMatching(words) as string,
+        });
+      expect(used.recorded).toEqual(["budget_exhausted", "budget_exhausted"]);
+    }
+
     const empty = setup({}, { ok: true, value: { ...raw, summary: " " }, usage });
     await expect(empty.service.generate("v1")).rejects.toMatchObject({ code: "AI_UNAVAILABLE" });
     expect(empty.saved).toHaveLength(0);

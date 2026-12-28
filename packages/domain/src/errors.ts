@@ -77,14 +77,15 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   VALIDATION: "Something in that doesn't look right. Please check it and try again.",
   CONFLICT: "That can't be done right now.",
   RATE_LIMITED: "That's a lot of tries in a short time. Give it a minute and try again.",
-  AI_UNAVAILABLE: "Our sommelier is taking a break. Please try again in a moment.",
+  AI_UNAVAILABLE:
+    "Our sommelier is taking a break. Please try again in a moment. If you've used the AI a lot today, it's back tomorrow.",
   UPLOAD_REJECTED: "We couldn't use that photo. Try another one.",
   INVITE_INVALID: "That invite code didn't work. Check it, or ask for a new one.",
   OTP_INVALID: "That code didn't work. Check it, or ask for a new one.",
   PIN_INVALID:
     "That PIN didn't work. After five wrong tries the PIN switches off and you sign in with an email code.",
   CHECK_FAILED:
-    "We couldn't check that you're not a robot, so no code was sent. Try again. If it keeps happening, turn off your ad blocker or try another network.",
+    "We couldn't check that you're not a robot, so no code was sent. Reload the page and try again. If it keeps happening, turn off your ad blocker or try another network.",
   REAUTH_REQUIRED: "First confirm it's you with a code we email you.",
   SIGNUP_CLOSED: "CELLR is invite-only for now, and this email isn't on the list yet.",
   CONSENT_REQUIRED:

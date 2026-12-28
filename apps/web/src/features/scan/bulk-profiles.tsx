@@ -34,6 +34,8 @@ export function BulkProfiles({
 
 const HALT = {
   limit: "limit",
+  "share-day": "shareDay",
+  "share-month": "shareMonth",
   unavailable: "unavailable",
   offline: "offline",
   "ai-off": "aiOff",

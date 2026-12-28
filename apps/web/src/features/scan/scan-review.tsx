@@ -16,6 +16,7 @@ import {
   typeHint,
   vintageOrigin,
   WINE_FIELDS,
+  shareWord,
   type FieldOrigin,
   type FieldSource,
   NEW_WINE_FIELDS,
@@ -346,7 +347,7 @@ export function ScanReview({
           body:
             result.reason === "limit" && result.limit
               ? `${limitMessage(result.limit, te, locale)} ${t("unreadLimitHint")}`
-              : t(`unread.${result.reason ?? "ai-down"}`),
+              : t(`unread.${result.reason ?? "ai-down"}`, { share: shareWord(result.share) }),
         }
       : outcome === "found" && match && reliable
         ? {
