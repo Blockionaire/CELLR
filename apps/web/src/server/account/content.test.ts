@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { AccountContentStore } from "@/server/privileged/account-content";
-import { FILE_BATCH, removeAccountContent, STEP_LIMIT } from "./content";
+import type { AccountAvatarStore, AccountContentStore } from "@/server/privileged/account-content";
+import { FILE_BATCH, removeAccountAvatar, removeAccountContent, STEP_LIMIT } from "./content";
 
 /** A database with `steps` steps of work left, each freeing `filesPerStep` files, and a clock each call moves on. */
 function fakeStore(steps: number, filesPerStep: number, msPerCall = 1) {
@@ -100,5 +100,59 @@ describe("taking a person's content out for their account deletion", () => {
       removeAccountContent(db.store, "me", { budgetMs: 1000, now: db.now }),
     ).rejects.toThrow("storage remove failed");
     expect(db.listed).toHaveLength(2);
+  });
+});
+
+/** The database's list of profile-photo files for this person (0089), or none at all (`null`: before 0089). */
+function fakeAvatars(listed: string[] | null) {
+  const log: string[] = [];
+  const store: AccountAvatarStore = {
+    async take() {
+      log.push("take");
+      return listed === null ? null : [...listed];
+    },
+    async remove(paths) {
+      log.push(`remove ${paths.length}`);
+    },
+    async done(_userId, paths) {
+      for (const p of paths) listed!.splice(listed!.indexOf(p), 1);
+      log.push(`done ${paths.length}`);
+    },
+  };
+  return { store, log, listed: () => listed };
+}
+
+describe("taking a person's profile photo out for their account deletion", () => {
+  it("removes every file the database listed, in storage calls of at most 100, and crosses each off", async () => {
+    const files = Array.from({ length: 150 }, (_, i) => `me/${i}.jpg`);
+    const db = fakeAvatars(files);
+    let before = 0;
+    await removeAccountAvatar(db.store, "me", async () => {
+      before++;
+    });
+    expect(db.log).toEqual(["take", "remove 100", "done 100", "remove 50", "done 50"]);
+    expect(db.listed()).toEqual([]);
+    expect(before).toBe(0);
+  });
+
+  it("before migration 0089, or without the service role, removes the file the profile names, as before", async () => {
+    let before = 0;
+    const purge = async () => {
+      before++;
+    };
+    await removeAccountAvatar(fakeAvatars(null).store, "me", purge);
+    await removeAccountAvatar(null, "me", purge);
+    expect(before).toBe(2);
+  });
+
+  it("keeps files listed when storage refuses them, and says so", async () => {
+    const db = fakeAvatars(["me/a.jpg"]);
+    db.store.remove = async () => {
+      throw new Error("storage remove failed");
+    };
+    await expect(removeAccountAvatar(db.store, "me", async () => {})).rejects.toThrow(
+      "storage remove failed",
+    );
+    expect(db.listed()).toEqual(["me/a.jpg"]);
   });
 });
