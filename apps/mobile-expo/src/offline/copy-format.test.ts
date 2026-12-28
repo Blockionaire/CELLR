@@ -1,4 +1,5 @@
 import { AI_CONSENT_VERSIONS, aiConsentViews } from "@cellr/domain";
+import { wineConsentOf } from "../api/consent";
 import { describe, expect, it } from "vitest";
 import { cellarOf, meOf, pageOf, placed, racksOf } from "../test/fake-copy";
 import {
@@ -67,6 +68,9 @@ describe("what is in the copy", () => {
     const text = serializeCopy(copyOf(["v1"], { me }))!;
     for (const never of ["example.test", "avatars", "aiConsent", "house-other", "Elsewhere"])
       expect(text).not.toContain(never);
+    // so what the copy shows is never a consent to read labels in a production build
+    const shown = parseCopy(text, A, NOW)!.me.data;
+    expect(wineConsentOf(shown, { production: true })).toEqual({ kind: "unreadable" });
   });
 
   it("is not made for a household that is not the active one, or not theirs", () => {

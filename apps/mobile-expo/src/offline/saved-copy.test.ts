@@ -372,6 +372,25 @@ describe("the app is open and the connection goes", () => {
     expect(app.connection.get().copy).toBe("none");
   });
 
+  it("asks who this is as soon as another page answers again: pulling the cellar down ends reading only", async () => {
+    const on = phone();
+    await visited(on);
+    const { answers } = on.server;
+    noServer(on);
+    const app = launch(on);
+    app.signIn();
+    await pass();
+    app.openCellar();
+    await pass();
+    expect(app.connection.get()).toMatchObject({ copy: "shown", from: expect.any(Number) });
+    on.server.answers = answers;
+    on.server.asked.length = 0;
+    await app.client.refetchQueries({ queryKey: cellarKey(A, H) });
+    await pass();
+    expect(on.server.asked.slice(0, 2)).toEqual(["/cellar", "/me"]);
+    expect(app.connection.get()).toMatchObject({ copy: "none", from: null });
+  });
+
   it("does not for a wine the copy does not have, nor for a refusal", async () => {
     const on = phone();
     await visited(on);
