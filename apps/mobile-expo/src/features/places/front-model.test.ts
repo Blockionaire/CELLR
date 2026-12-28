@@ -204,3 +204,94 @@ describe("the drawing", () => {
     expect(mix("#123456", "#123456", 0.3)).toBe("#123456");
   });
 });
+
+describe("a wine cooler built on the website", () => {
+  const dual = {
+    builtIn: false,
+    tone: "#2c2f34",
+    door: "glass" as const,
+    light: "warm" as const,
+    zones: [
+      { fromRow: 1, toRow: 3, targetTempC: 8 },
+      { fromRow: 4, toRow: 8, targetTempC: 12.5 },
+    ],
+  };
+
+  it("has a head with a display, an insulated bar between its zones and a foot, and still fits the width", () => {
+    const plain = frontLayout("fridge", 8, 6, 311);
+    const layout = frontLayout("fridge", 8, 6, 311, dual);
+    expect(layout.width).toBe(plain.width);
+    expect(layout.barsAfter).toEqual([3]);
+    expect(layout.height).toBe(plain.height + layout.top + layout.foot + layout.bar);
+    // every spot lies inside the inside: under the head, clear of the bar, over the foot
+    const bottom3 = spotCentre(layout, 3, 1).y + layout.size / 2;
+    const top4 = spotCentre(layout, 4, 1).y - layout.size / 2;
+    expect(top4 - bottom3).toBeGreaterThanOrEqual(layout.bar + layout.board);
+    expect(spotCentre(layout, 1, 1).y - layout.size / 2).toBeGreaterThan(layout.top);
+    expect(spotCentre(layout, 8, 1).y + layout.size / 2).toBeLessThan(layout.height - layout.foot);
+  });
+
+  it("shows on its displays what each zone is SET to, top zone on the head, and a glass door over it", () => {
+    const layout = frontLayout("fridge", 8, 6, 311, dual);
+    const drawing = frontDrawing(
+      "fridge",
+      layout,
+      fill(8, 6, () => ({ type: "red", lit: null })),
+      dual,
+    );
+    expect(drawing.displays.map((d) => [d.zone, d.tempC])).toEqual([
+      [2, 12.5],
+      [1, 8],
+    ]);
+    const head = drawing.displays.find((d) => d.zone === 1)!;
+    expect(head.y).toBeLessThan(layout.top);
+    expect(drawing.gradients.some((g) => g.id === "zoneglow")).toBe(true);
+    expect(drawing.shapes.filter((s) => s.fill === "url(#zoneglow)")).toHaveLength(2);
+    // the pane over the inside
+    expect(drawing.shapes.some((s) => s.fill === "#dfe8ef")).toBe(true);
+  });
+
+  it("without zones has no setting to show, unlit no light, built in a worktop, and a solid door is left open", () => {
+    const single = {
+      ...dual,
+      zones: [],
+      light: "none" as const,
+      door: "solid" as const,
+      builtIn: true,
+    };
+    const layout = frontLayout("fridge", 4, 6, 311, single);
+    expect(layout.barsAfter).toEqual([]);
+    const drawing = frontDrawing(
+      "fridge",
+      layout,
+      fill(4, 6, () => ({ type: null, lit: null })),
+      single,
+    );
+    expect(drawing.displays).toEqual([]);
+    expect(drawing.gradients.some((g) => g.id === "zoneglow")).toBe(false);
+    expect(drawing.shapes.some((s) => s.fill === "#dfe8ef")).toBe(false);
+    expect(drawing.shapes.some((s) => s.fill === "#8f8a83")).toBe(true);
+    // the open door's edge along the hinge side, outside every spot
+    const edge = drawing.shapes.find(
+      (s) => s.type === "rect" && s.x === 0 && s.w < layout.width / 4 && s.h > layout.size,
+    );
+    expect(edge).toBeDefined();
+    if (edge?.type === "rect")
+      expect(edge.x + edge.w).toBeLessThan(spotCentre(layout, 1, 1).x - layout.size / 2);
+  });
+
+  it("is drawn with a cooler's shelves whatever kind it was filed under", () => {
+    const layout = frontLayout("rack", 4, 6, 311, dual);
+    expect(layout.board).toBeGreaterThan(0);
+    const drawing = frontDrawing(
+      "rack",
+      layout,
+      fill(4, 6, () => ({ type: null, lit: null })),
+      {
+        ...dual,
+        zones: [],
+      },
+    );
+    expect(drawing.shapes.some((s) => s.fill === "url(#cradle)")).toBe(true);
+  });
+});

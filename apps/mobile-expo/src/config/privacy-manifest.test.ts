@@ -253,6 +253,7 @@ const SENDS: Record<string, string[]> = {
   safety: ["CustomerSupport"],
   scan: ["PhotosorVideos", "ProductInteraction"],
   "scan-sessions": ["OtherUserContent"],
+  "smart-places": [], // reads only: a GET without content
   stats: [],
   taste: ["OtherUserContent"],
   tastings: ["OtherUserContent"],

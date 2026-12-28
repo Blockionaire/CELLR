@@ -268,8 +268,10 @@ messages); what only the app says is in `mobile/places.*.json`.
 - **Accessibility**: every spot is its own VoiceOver element ("Shelf 2, spot 5: Producer · Wine 2019", "…: free"); the
   list reads free spots as runs ("Free: 1–4, 6–8"); targets are 44 points or more; text follows Dynamic Type (the
   spot numbers are capped so they stay inside their spot); nothing animates, so there is nothing to reduce.
-- **Not used**: Shared Racks, the Rack Builder and Smart Cellar 3D (`/smart-cellar/*`), gated server features. Only
-  the plain grid templates are offered.
+- **Not used**: Shared Racks, the Rack Builder and every Smart Cellar write (`/smart-cellar/*`), gated server features.
+  Only the plain grid templates are offered. Read only, where it is open: `GET /smart-cellar/storage`
+  (`src/api/smart-places.ts`), so that a wine cooler built on the website (single, dual-zone, undercounter) is drawn
+  as one in Racks and 3D, with its zones; a 404 or 403 there means "not known", and the place is drawn as its kind.
 - **`ApiClient.delete`** (`src/api/client.ts`) was added for `DELETE /storage/:id`: a request without a body, under
   the same rules as the others.
 

@@ -1,4 +1,5 @@
 import { rack3d, type PlacedBottle, type RackUnit, type WineType } from "@cellr/domain";
+import type { Cooler } from "../templates";
 
 /**
  * ONE PLACE AS A 3D SCENE, in plain numbers (no three.js here, so every rule is tested under Node). The geometry is the
@@ -10,13 +11,28 @@ import { rack3d, type PlacedBottle, type RackUnit, type WineType } from "@cellr/
 
 const { SLOT, FRAME, BOTTLE_LENGTH, RACK_DEPTH, SHAPES, STORAGE_LOOK, slotPosition } = rack3d;
 
-export type BoardMaterial = "frame" | "shelf" | "back" | "lip" | "glow";
+export type BoardMaterial =
+  | "frame"
+  | "shelf"
+  | "back"
+  | "lip"
+  | "glow"
+  // a wine cooler's (templates.ts): its glass door, its displays and the worktop it is built in under
+  | "glass"
+  | "display"
+  | "stone";
 
 /** A box of the furniture: its middle and its size along x, y and z. */
 export interface Board {
   material: BoardMaterial;
   at: readonly [number, number, number];
   size: readonly [number, number, number];
+  /**
+   * A cooler's door (its glass pane, or a solid one standing open): drawn, but never in the way of a tap. A door
+   * never stands where a bottle is taken out (as on the website: storage3d, "glass and solid doors are not part of
+   * what a tap can hit").
+   */
+  door?: true;
 }
 
 export interface SceneBottle {
@@ -50,6 +66,8 @@ export interface RackScene {
   /** The box around the furniture (the bottles lie inside it). */
   bounds: { min: [number, number, number]; max: [number, number, number] };
   detail: Detail;
+  /** A wine cooler built on the website: its body's colour and its light. Null: the place as its kind. */
+  shell: Pick<Cooler, "tone" | "light"> | null;
 }
 
 export const detailFor = (rows: number, cols: number): Detail =>
@@ -74,8 +92,14 @@ const onPlace = (
   b.col <= cols;
 
 /** The furniture of a place, as the web's legacy 3D view builds it (sides, top, bottom, back, shelves, dividers). */
-export function boardsOf(kind: RackUnit["kind"], rows: number, cols: number): Board[] {
-  const look = STORAGE_LOOK[kind];
+export function boardsOf(
+  kind: RackUnit["kind"],
+  rows: number,
+  cols: number,
+  cooler: Cooler | null = null,
+): Board[] {
+  // a cooler has a cooler's slide-out shelves with their metal edge, whatever kind it was filed under
+  const look = cooler ? STORAGE_LOOK.fridge : STORAGE_LOOK[kind];
   const t = FRAME * look.board;
   const innerW = cols * SLOT;
   const innerH = rows * SLOT;
@@ -91,8 +115,13 @@ export function boardsOf(kind: RackUnit["kind"], rows: number, cols: number): Bo
   ];
   // A shelf between two rows, thin enough to stay clear of the widest bottle (a champagne) above and below it.
   const shelfThickness = Math.min(t * 0.45, SHELF_ROOM);
+  const zoneEnds = new Set((cooler?.zones ?? []).slice(0, -1).map((zone) => zone.toRow));
   for (let r = 1; r < rows; r += 1) {
     const y = innerH / 2 - r * SLOT;
+    if (zoneEnds.has(r)) {
+      boards.push(...zoneBar(y, innerW, depth, cooler!));
+      continue;
+    }
     boards.push({ material: "shelf", at: [0, y, z], size: [innerW, shelfThickness, depth] });
     if (look.lip)
       boards.push({
@@ -110,6 +139,7 @@ export function boardsOf(kind: RackUnit["kind"], rows: number, cols: number): Bo
         size: [DIVIDER, innerH, depth * 0.9],
       });
     }
+  if (cooler) return [...boards, ...coolerShell(innerW, innerH, t, depth, cooler)];
   if (look.glow)
     boards.push({
       material: "glow",
@@ -120,6 +150,118 @@ export function boardsOf(kind: RackUnit["kind"], rows: number, cols: number): Bo
   return boards;
 }
 
+/**
+ * Between two zones of a cooler: an insulated bar as thick as the room between two bottles allows, the zone's display
+ * in its front and a light strip along its underside for the zone below.
+ */
+function zoneBar(y: number, innerW: number, depth: number, cooler: Cooler): Board[] {
+  const h = SHELF_ROOM * 0.95;
+  const out: Board[] = [
+    { material: "frame", at: [0, y, 0], size: [innerW, h, depth] },
+    {
+      material: "display",
+      at: [0, y, depth / 2 + 0.006],
+      size: [Math.min(innerW * 0.3, 0.6), h * 0.55, 0.012],
+    },
+  ];
+  if (cooler.light !== "none")
+    out.push({
+      material: "glow",
+      at: [0, y - h / 2 + 0.012, depth / 2 - 0.04],
+      size: [innerW * 0.9, 0.02, 0.03],
+    });
+  return out;
+}
+
+/**
+ * A cooler's body round the shelves, as the website's (storage3d/families.ts, shell "cooler"): a head with its
+ * display, a foot, the light under the top, a glass door with its handle (a solid door standing open), and built in,
+ * a stone worktop over it.
+ */
+function coolerShell(
+  innerW: number,
+  innerH: number,
+  t: number,
+  depth: number,
+  cooler: Cooler,
+): Board[] {
+  const outerW = innerW + 2 * t;
+  const headH = 0.32 * SLOT;
+  const footH = 0.18 * SLOT;
+  const topY = innerH / 2 + t;
+  const out: Board[] = [
+    { material: "frame", at: [0, topY + headH / 2, 0], size: [outerW, headH, depth] },
+    {
+      material: "display",
+      at: [0, topY + headH / 2, depth / 2 + 0.006],
+      size: [Math.min(outerW * 0.3, 0.6), headH * 0.4, 0.012],
+    },
+    {
+      material: "frame",
+      at: [0, -(innerH / 2 + t + footH / 2), -depth * 0.03],
+      size: [outerW * 0.96, footH, depth * 0.94],
+    },
+  ];
+  if (cooler.light !== "none")
+    out.push({
+      material: "glow",
+      at: [0, innerH / 2 - 0.02, depth / 2 - 0.12],
+      size: [innerW * 0.9, 0.03, 0.04],
+    });
+  if (cooler.door === "glass")
+    out.push(
+      {
+        material: "glass",
+        at: [0, 0, depth / 2 + 0.04],
+        size: [innerW + t, innerH + t, 0.02],
+        door: true,
+      },
+      cooler.builtIn
+        ? // a built-in cooler opens from a handle along the top of its door
+          {
+            material: "lip",
+            at: [0, innerH / 2 - 0.08, depth / 2 + 0.09],
+            size: [innerW * 0.4, 0.05, 0.05],
+            door: true,
+          }
+        : {
+            material: "lip",
+            at: [innerW / 2 + t / 2, 0, depth / 2 + 0.09],
+            size: [0.05, innerH * 0.4, 0.05],
+            door: true,
+          },
+    );
+  if (cooler.door === "solid") {
+    // A solid door would hide every bottle, so it stands open. Swung out to 90 degrees, as the website draws it, the
+    // leaf of a wide cooler reaches as far forward as the cooler is wide, into where the camera comes when it turns
+    // and comes close. So here it is folded right back against the hinge side: never in front of a bottle, never
+    // toward the camera (rack3d.test.ts walks the camera's whole range), its handle on its outer face.
+    const leaf = outerW;
+    const x = -(outerW / 2 + 0.06);
+    out.push(
+      {
+        material: "frame",
+        at: [x, 0, depth / 2 - leaf / 2],
+        size: [0.1, innerH + 2 * t, leaf],
+        door: true,
+      },
+      {
+        material: "lip",
+        at: [x - 0.08, 0, depth / 2 - leaf + 0.2],
+        size: [0.05, Math.min(innerH * 0.4, 2), 0.05],
+        door: true,
+      },
+    );
+  }
+  if (cooler.builtIn)
+    out.push({
+      material: "stone",
+      at: [0, topY + headH + 0.06 * SLOT, 0.06],
+      size: [outerW + 0.6, 0.12 * SLOT, depth + 0.25],
+    });
+  return out;
+}
+
 /** The widest bottle's radius: what is left between two neighbouring bottles is for shelves and dividers. */
 const WIDEST = Math.max(...Object.values(SHAPES).map((s) => s.radius));
 /** Room between two neighbouring bottles (both sides of a board together). */
@@ -127,10 +269,10 @@ const SHELF_ROOM = SLOT - 2 * WIDEST;
 /** A divider between two positions, a little thinner than that room. */
 const DIVIDER = SHELF_ROOM * 0.7;
 
-export function rackScene(unit: RackUnit): RackScene {
+export function rackScene(unit: RackUnit, cooler: Cooler | null = null): RackScene {
   const rows = Math.max(1, unit.rows);
   const cols = Math.max(1, unit.cols);
-  const boards = boardsOf(unit.kind, rows, cols);
+  const boards = boardsOf(unit.kind, rows, cols, cooler);
   const bottles: SceneBottle[] = [];
   const seen = new Set<string>();
   for (const b of unit.bottles) {
@@ -168,6 +310,7 @@ export function rackScene(unit: RackUnit): RackScene {
     bottles,
     bounds: { min, max },
     detail: detailFor(rows, cols),
+    shell: cooler ? { tone: cooler.tone, light: cooler.light } : null,
   };
 }
 
