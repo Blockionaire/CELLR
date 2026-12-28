@@ -8,6 +8,7 @@ import { createHint, type HintMarker } from "../features/cellar/once-hint";
 import { createRecommendings } from "../features/friends/recommend-store";
 import { Entrances } from "../features/home/tonight-motion";
 import { createImportMarks } from "../features/import/marks";
+import { createPriceRounds, type TextFile } from "../features/insights/price-rounds";
 import { createBatchStore } from "../scan/batch";
 import { createScanStore } from "../scan/store";
 import type { WipeParts } from "../wipe";
@@ -123,6 +124,17 @@ export function fakeFiles(initial: string[] = []) {
   return { files, failing, fs, copy: fakeCopyFile() };
 }
 
+/** A small text file of the app's own (device/price-rounds-file.ts), in memory. */
+export function fakeTextFile(initial: string | null = null): TextFile & { text: string | null } {
+  const file = {
+    text: initial,
+    read: () => file.text,
+    write: (text: string) => void (file.text = text),
+    remove: () => void (file.text = null),
+  };
+  return file;
+}
+
 /** Everything wipe.ts clears besides the query cache, with stand-ins for the device's files and image caches. */
 /** The empty file that says a hint was shown. */
 export function fakeHintMarker(): HintMarker & { there: boolean } {
@@ -156,6 +168,7 @@ export function fakeWipeParts(queryClient: QueryClient) {
     savedCopy,
     swipeHint: createHint(fakeHintMarker()),
     turnHint: createHint(fakeHintMarker()),
+    priceRounds: createPriceRounds(fakeTextFile()),
   };
   return { parts, disk, photoFiles, imageCache, unsureWithdrawals, savedCopy };
 }

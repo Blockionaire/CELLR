@@ -1,11 +1,14 @@
 import {
   countryName,
+  formatDay,
   moneyComparison,
   placeLine,
   type LeftOut,
+  type PriceLine,
   type StatsView,
   type Uncounted,
 } from "@cellr/domain";
+import { clockTime } from "../add/copy";
 import type { Translate } from "../places/copy";
 
 /** INSIGHTS' WORDS that are built from data, checked in both languages by copy.test.ts. */
@@ -23,6 +26,14 @@ export function uncountedLine(
   return uncounted
     .map((u) => t("common.uncountedPrices", { count: u.count, currency: u.currency }))
     .join(" ");
+}
+
+/** A line about the missing prices (the domain's `priceCard`), in the web's words. */
+export function priceLine(t: Translate, { key, values, until }: PriceLine, locale: string): string {
+  return t(`prices.${key}`, {
+    ...values,
+    ...(until ? { day: formatDay(until, locale), time: clockTime(Date.parse(until), locale) } : {}),
+  });
 }
 
 /** Whole units, as the web's page writes amounts ("€1,240"). */

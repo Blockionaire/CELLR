@@ -20,6 +20,8 @@ import {
   currentValueCents,
   daysUntil,
   reminderWhen,
+  yearsText,
+  type PriceMiss,
   type PriceMissReason,
   type RawInsight,
   type RawValuation,
@@ -27,6 +29,7 @@ import {
   type Valuation,
   type VintageInsightView,
 } from "./insights";
+import { formatRoughMoney } from "./format";
 
 const raw: RawInsight = {
   summary: "A  ripe\nBordeaux.",
@@ -549,8 +552,45 @@ describe("what a bottle is worth, with sources", () => {
   it("can be looked up again a month after the last time", () => {
     const now = new Date("2026-10-18T12:00:00Z");
     expect(nextValuationAt(null, now)).toBeNull();
-    expect(nextValuationAt("2026-10-01T12:00:00Z", now)).toBe("2026-10-31T12:00:00.000Z");
+    expect(nextValuationAt("2026-10-01T12:00:00Z", now)).toBe("2026-11-02T00:00:00.000Z");
     expect(nextValuationAt("2026-09-01T12:00:00Z", now)).toBeNull();
+  });
+  it("names the years of other vintages, and their price in whole units", () => {
+    expect(formatRoughMoney(1_849, "EUR", "en")).toBe("€18");
+    expect(formatRoughMoney(1_849, "?", "en")).toBe("18");
+    expect(yearsText({ fromYear: 2018, toYear: 2020 })).toBe("2018–2020");
+    expect(yearsText({ fromYear: 2019, toYear: 2019 })).toBe("2019");
+  });
+  it("two weeks after a lookup that found nothing; the later of the two waits counts", () => {
+    const now = new Date("2026-10-18T12:00:00Z");
+    expect(nextValuationAt(null, now, "2026-10-10T12:00:00Z")).toBe("2026-10-26T00:00:00.000Z");
+    expect(nextValuationAt(null, now, "2026-10-04T12:00:00Z")).toBeNull();
+    expect(nextValuationAt("2026-09-01T12:00:00Z", now, "2026-10-10T12:00:00Z")).toBe(
+      "2026-10-26T00:00:00.000Z",
+    );
+    expect(nextValuationAt("2026-10-01T12:00:00Z", now, "2026-08-01T12:00:00Z")).toBe(
+      "2026-11-02T00:00:00.000Z",
+    );
+  });
+  it("neither wait is a second shorter than it says, so nothing is paid for early", () => {
+    const value = (now: string) => nextValuationAt("2026-10-01T12:00:00Z", new Date(now));
+    expect(value("2026-10-31T11:59:59Z")).not.toBeNull();
+    expect(value("2026-10-31T12:00:00Z")).toBeNull();
+    const miss = (now: string) => nextValuationAt(null, new Date(now), "2026-10-10T12:00:00Z");
+    expect(miss("2026-10-24T11:59:59Z")).not.toBeNull();
+    expect(miss("2026-10-24T12:00:00Z")).toBeNull();
+  });
+  it("on the day it names everybody may: it begins nowhere before the wait is over", () => {
+    const hour = 3_600_000;
+    for (let h = 0; h < 48; h++) {
+      const at = Date.parse("2026-10-01T00:00:00Z") + h * hour;
+      const over = at + 30 * 24 * hour;
+      const day = nextValuationAt(new Date(at).toISOString(), new Date(over - 1))!;
+      // the first place where a day begins is 14 hours ahead of UTC
+      const dawn = Date.parse(day) - 14 * hour;
+      expect(dawn).toBeGreaterThanOrEqual(over);
+      expect(dawn).toBeLessThan(over + 24 * hour);
+    }
   });
 });
 
@@ -603,6 +643,16 @@ describe("current value", () => {
     })),
     ...over,
   });
+  const miss: PriceMiss = {
+    lookedUpAt: "2026-10-01",
+    otherVintages: {
+      cents: 1800,
+      currency: "EUR",
+      fromYear: 2018,
+      toYear: 2020,
+      sources: [{ name: "S", url: "https://one.example/p" }],
+    },
+  };
   it("says what the value rests on, in the same order of trust, and words it", () => {
     const market = from(["one.example", "two.example"]);
     const shop = from(["one.example"]);
@@ -628,7 +678,10 @@ describe("current value", () => {
       ],
       [page(view), "ai", { key: "valueRange", lowCents: 4000, highCents: 6000 }],
       [page({}), null, null],
+      // what other vintages cost is never this one's value
+      [page({ priceMiss: miss }), null, null],
     ];
+    expect(currentValueCents(page({ priceMiss: miss }))).toBeNull();
     for (const [shown, basis, words] of cases) {
       expect(valueBasisOf(shown)).toBe(basis);
       expect(valueWordsOf(shown)).toEqual(words);
