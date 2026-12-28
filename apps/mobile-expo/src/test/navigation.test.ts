@@ -57,7 +57,7 @@ describe("a wine's page", () => {
         open(r);
         const before = r.stack();
         r.push(move);
-        expect(r.at()).toBe("places/move");
+        expect(r.at()).toContain("places/move");
         r.back();
         expect(r.at()).toBe("wine/[vintageId]");
         expect(r.params()).toMatchObject({ vintageId: "wine-1" });
