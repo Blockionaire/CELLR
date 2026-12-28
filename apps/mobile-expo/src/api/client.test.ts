@@ -1,5 +1,5 @@
 import { CLIENT_PERSON_HEADER, OTHER_PERSON_MESSAGE } from "@cellr/domain";
-import { describe, expect, it, vi, type Mock } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { ENVIRONMENTS } from "../config/env";
 import { createSessionManager } from "../auth/session";
 import { createTokenStore } from "../auth/token-store";
@@ -10,6 +10,7 @@ import {
   createApiClient,
   MAX_UPLOAD_BYTES,
   NotSentError,
+  OFFLINE_WAIT_MS,
   PersonChangedError,
   REQUEST_TIMEOUT_MS,
   retrySeconds,
@@ -99,6 +100,66 @@ describe("a call to /api/v1", () => {
         .catch(() => undefined);
       expect(onAnswer).toHaveBeenCalledTimes(times);
     }
+  });
+
+  describe("while the iPhone says there is no connection", () => {
+    /** What offline/connection.ts says, and a request (or a renewal) that never ends by itself. */
+    const phone = (says: boolean) => {
+      const listeners = new Set<() => void>();
+      return {
+        now: () => says,
+        subscribe: (l: () => void) => (listeners.add(l), () => void listeners.delete(l)),
+        become(next: boolean) {
+          says = next;
+          for (const l of listeners) l();
+        },
+        listeners,
+      };
+    };
+    const hangs = () => new Promise<never>(() => undefined);
+    beforeEach(() => void vi.useFakeTimers());
+    afterEach(() => void vi.useRealTimers());
+    const outcome = (work: Promise<unknown>) => {
+      const is = { now: "waiting" };
+      work.then(
+        () => (is.now = "answered"),
+        (e: unknown) => (is.now = e instanceof ApiError ? e.code : "other"),
+      );
+      return is;
+    };
+
+    it("a read waits five seconds, for the server and for a token, not twenty", async () => {
+      for (const part of ["fetch", "token"]) {
+        const offline = phone(true);
+        const session = fakeSession();
+        if (part === "token") session.accessToken.mockImplementation(hangs);
+        const fetch: Fetch = part === "fetch" ? hangs : async () => jsonResponse(200, {});
+        const is = outcome(createApiClient({ baseUrl: BASE, session, fetch, offline }).get("/me"));
+        await vi.advanceTimersByTimeAsync(OFFLINE_WAIT_MS - 100);
+        expect(is.now).toBe("waiting");
+        await vi.advanceTimersByTimeAsync(200);
+        expect(is.now).toBe("NETWORK");
+        expect([vi.getTimerCount(), offline.listeners.size]).toEqual([0, 0]);
+      }
+    });
+
+    it("one that is under way when the connection goes as well, unless it comes back; a write keeps its time", async () => {
+      const offline = phone(false);
+      const api = createApiClient({ baseUrl: BASE, session: fakeSession(), fetch: hangs, offline });
+      const read = outcome(api.get("/me"));
+      const write = outcome(api.post("/bottles", {}));
+      await vi.advanceTimersByTimeAsync(1_000);
+      offline.become(true);
+      await vi.advanceTimersByTimeAsync(OFFLINE_WAIT_MS - 100);
+      offline.become(false);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(read.now).toBe("waiting"); // a moment without: from Wi-Fi to mobile data
+      offline.become(true);
+      await vi.advanceTimersByTimeAsync(OFFLINE_WAIT_MS + 10);
+      expect([read.now, write.now]).toEqual(["NETWORK", "waiting"]);
+      await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
+      expect(write.now).toBe("NETWORK");
+    });
   });
 
   it("says how many requests someone may be waiting for, without the quiet ones", async () => {

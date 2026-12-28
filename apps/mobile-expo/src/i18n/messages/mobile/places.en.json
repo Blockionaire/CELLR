@@ -29,7 +29,8 @@
     "front": "Front view",
     "nonVintage": "Non-vintage",
     "failed": "The 3D view couldn't start on this iPhone, so the list is shown.",
-    "noPlaces": "Add a fridge, rack or cabinet under Places and put some bottles in it, then come back to see it in 3D."
+    "noPlaces": "Add a fridge, rack or cabinet under Places and put some bottles in it, then come back to see it in 3D.",
+    "ghostHint": "The see-through bottles are empty spots: tap one to put a bottle there."
   },
   "list": {
     "shelf": "Shelf {row}",
@@ -106,5 +107,18 @@
     "sizeReading": "Looking up the size…",
     "sizeUnknown": "Size not known",
     "count": "{count, plural, one {# bottle} other {# bottles}}"
+  },
+  "moveMany": {
+    "pickSpot": "Tap a free spot for the first one. {count, plural, one {The other one goes} other {The other # go}} on the next free {count, plural, one {spot} other {spots}} after it.",
+    "sizes": "In this order: {sizes}.",
+    "ofSize": "{count, plural, one {one} other {#}} of {cl, number} cl",
+    "unknownSize": "{count, plural, one {one} other {#}} of a size that is not known",
+    "takeOff": "Take them out of their places",
+    "moving": "Moving {n} of {count}…",
+    "some": "{moved} of {count} moved to {place}.",
+    "offSome": "{moved} of {count} taken out of their places.",
+    "noRoom": "No room here for {count, plural, one {# bottle} other {# bottles}}.",
+    "open": "We couldn't hear back from {app}, so one more may have moved already. Moving a bottle twice is harmless.",
+    "goOn": "{count, plural, one {# bottle is} other {# bottles are}} still to move: tap a free spot to go on."
   }
 }

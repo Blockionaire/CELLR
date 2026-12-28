@@ -14,6 +14,9 @@ export const queryClient = new QueryClient({
       // The API client has renewed and retried a 401 itself; a second layer of retries only hides the outcome.
       retry: false,
       staleTime: 30_000,
+      // Whether there is a connection is offline/connection.ts's to say. A question that waits for one would never fail,
+      // and a page that never fails neither shows its saved copy nor says that it has none.
+      networkMode: "always",
     },
   },
 });

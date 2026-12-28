@@ -41,6 +41,7 @@ import { UnderPlus, WithAdd } from "./add-wines";
 import { Cellar3DPage } from "./cellar-3d";
 import { CellarRacksPage } from "./cellar-racks";
 import { FilterSheet } from "./filter-sheet";
+import { looked } from "./last-look";
 import { useAccessToken, useCellarContext, type CellarContext } from "./hooks";
 import {
   activeChoices,
@@ -155,6 +156,8 @@ function CellarList({ context, onAdd }: { context: CellarContext; onAdd: () => v
   const view: CellarView = chosenView === "3d" || chosenView === "racks" ? "grid" : chosenView;
   const choose = (next: CellarView | "3d" | "racks") => {
     setFailed3d(false);
+    // "Where is it?" on a wine's page opens the way the places were last looked at (last-look.ts)
+    if (next === "racks" || next === "3d") looked(next);
     setChosenView(next);
   };
   const { columns, cardWidth, pictureHeight } = gridLayout(screenWidth, fontScale);
@@ -511,6 +514,7 @@ function CellarList({ context, onAdd }: { context: CellarContext; onAdd: () => v
             header={header}
             pictures={{ base: runtime.config.apiBaseUrl, token: accessToken, files: runtime.files }}
             onFailed={() => {
+              looked("racks");
               setChosenView("list");
               setFailed3d(true);
             }}
