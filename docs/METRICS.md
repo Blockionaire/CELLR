@@ -102,6 +102,34 @@ per search field used and one per Koopcheck. Deleting an account deletes its eve
   provider's invoice is the truth.
 - **New prices or models:** add a new `PRICING_VERSION` and entry; recorded rows are never repriced.
 
+## Price lookups: how they end
+
+`private.price_lookup_counts` (migration 0090) counts the paid price lookups per UTC day: how they ended (`outcome`), the
+first reason there was no value (`reason`), whether the wine has a vintage, and the web calls and pages added up. It names
+no wine, page, price, person or household, and nobody but the database's owner reads it. In the SQL Editor (it only reads):
+
+```sql
+select outcome, reason, vintage_given, sum(lookups) as lookups,
+       round(100.0 * sum(lookups) / sum(sum(lookups)) over (), 1) as percent,
+       round(1.0 * sum(searches) / sum(lookups), 1) as web_calls, round(1.0 * sum(sources) / sum(lookups), 1) as pages
+from private.price_lookup_counts
+where day > (now() at time zone 'utc')::date - 30
+group by 1, 2, 3 order by lookups desc;
+```
+
+| `outcome`        | Meaning                                                                                                                                                                       |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `value`          | A price for this wine and vintage (`reason` is `-`)                                                                                                                           |
+| `other_vintages` | None for this vintage, but one for others: shown as an indication, never as a value                                                                                           |
+| `none`           | No price that counts                                                                                                                                                          |
+| `failed`         | No answer (`reason` is how: `timeout`, `rate_limited`, …) or none that rests on a search (`no_search`: no search completed and reported a page). The person may try again now |
+
+The reason is the check the best page of the answer failed: `no_source` (no page named), `not_opened` (the search
+does not report it; an address the model only says it opened is not enough), `other_wine`, `no_price` (none for one bottle
+with tax: in bond and per case do not count), `other_size`, `other_vintage`, `vintage_not_stated`, or `price_spread` (the
+prices were too far apart). `failed` with `invalid` is an answer that was cut off or came without a completed search. Counting is done after the answer went out and never delays or fails a lookup, so a count can
+be missing: these are shares to compare, not the bill.
+
 ## Platform AI budget
 
 Optional server environment variables, plain dollars: `AI_BUDGET_DAILY_USD` and `AI_BUDGET_MONTHLY_USD` for everybody
@@ -147,7 +175,42 @@ are counted in UTC.
   `server/ai/budget.ts`; a new task is refused instead). While the check is broken none of the limits here holds, only the
   number of calls per person per hour. **So OpenAI's own limit stays necessary.**
 
-**Limitations.**
+### A household's price look-ups
+
+`AI_PRICES_HOUSEHOLD_MONTHLY_USD` (plain dollars, optional) bounds what price look-ups may cost per calendar month
+(UTC), for a household whoever of it asked, and for a person in whichever household they asked. Unset, empty, 0 or
+invalid: looking up the prices of many wines at once is not offered (`GET /cellar/prices` says `offered: false`), and a
+look-up on a wine's own page is bounded as before. Not offered either while migration 0090 is not applied, which keeps for
+the household what was just looked up without a price.
+
+- Before a look-up, the month's recorded `wine_valuation` rows of `ai_usage` are added up (a row without a known cost
+  counts with its hold) with the high estimate of one more look-up (`server/privileged/price-month.ts`).
+- When that cannot be read, a round stops and a look-up on a wine's own page goes ahead.
+- It counts recorded look-ups, so requests at the same moment do not see each other. The clients ask one at a time;
+  the hourly allowance per person and the platform budget above hold in every case.
+- The amount is never sent to a client: a screen only says that the month's look-ups are used up, and until when.
+- **With the amounts per person of 0092 both hold**, each on its own: first the household's month, before anything is held;
+  then the look-up takes its room in the name of the person who asks, in their share and in the total, and settles that
+  same hold. When a person's own day or month is used up a round stops and says until when. Nothing was sent then, so the wine
+  is not left alone for it.
+- A look-up that was paid for and has no usage row (it could not be written, or its hold was not there) is counted for the
+  household's month by the server process that made it, for as long as that lives. A deleted account takes its rows along, so
+  that household's month is lower by them; the platform's total is not.
+
+**Planned, not built: one bound instead of two.** Migration 0092 gives every person a daily, a monthly and a
+one-time starting amount for all AI calls. Once it has been live for a while, that can take the place of this bound:
+
+- `AI_PRICES_HOUSEHOLD_MONTHLY_USD` and `server/privileged/price-month.ts` go. The button is offered where a daily or a
+  monthly amount per person is set.
+- Every look-up already takes its room in the platform budget first. 0092 checks the person's amounts in that same step,
+  under a lock, so requests at the same moment do see each other (R-INS-1 in the register is then solved).
+- The starting amount is for a whole cellar added at once: until it is used up, the day and the month do not count.
+- A round does not go ahead when the amounts cannot be read. A look-up on a wine's own page still does.
+- To decide then: whether the starting amount leaves room for the prices after the labels and the profiles; the hourly
+  allowance, which spreads a large cellar over several hours; people who used more than the starting amount before it
+  existed; and that the bound is then per person, no longer per household.
+
+**Limitations of the platform budget.**
 
 - This is an application-level guard, not a provider spending cap. Set a hard limit in the OpenAI
   dashboard as well.

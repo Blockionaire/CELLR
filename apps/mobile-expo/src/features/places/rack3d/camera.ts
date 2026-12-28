@@ -282,7 +282,7 @@ const boardBox = (b: { at: readonly number[]; size: readonly number[] }) => ({
 /**
  * What a tap at (x, y) lands on first: the nearest bottle the ray from the eye goes through, unless a board of the
  * furniture is in front of it (a tap on the frame takes nothing out from behind it); with how far along the ray.
- * The light strip is no obstacle. Null beside them all.
+ * The light strip is no obstacle, nor a cooler's door (scene-model.ts, Board.door). Null beside them all.
  */
 export function hitAt(
   scene: RackScene,
@@ -304,7 +304,7 @@ export function hitAt(
   }
   if (!best) return null;
   for (const board of scene.boards) {
-    if (board.material === "glow") continue;
+    if (board.material === "glow" || board.door) continue;
     const t = hitBox(origin, dir, boardBox(board));
     if (t !== null && t < nearest) return null;
   }

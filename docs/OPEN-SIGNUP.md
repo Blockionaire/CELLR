@@ -131,7 +131,7 @@ Read from the code on 2026-12-24. Hosted settings are not visible from the repos
 | Export, import, feedback         | 10, 6 and 10 per hour                                                                                                                                                                      | `server/ratelimit/service.ts`                  |
 | Finding people, friend requests  | 60 and 30 per hour                                                                                                                                                                         | migration 0086                                 |
 | Other people's data              | row-level security: a person sees their own households only                                                                                                                                | the permission suite in `supabase/tests`       |
-| The shared wine list             | nothing is published without the owner's approval                                                                                                                                          | `docs/CATALOG.md`                              |
+| The shared wine list             | nothing is published without the owner's approval; only a missing year of a listed wine is added by use (gap 7)                                                                            | `docs/CATALOG.md`                              |
 | 18 or older                      | asked once of a new person, on the web and in the app. A question, not a check; nothing is kept                                                                                            | onboarding                                     |
 
 **Why these numbers for codes.** Somebody who mistypes needs two or three tries, and a new code perhaps twice: 10 tries and
@@ -230,6 +230,12 @@ applied), and the age question on the web. Size: S is up to a day, M a few days.
 
 6. **Nobody is told when the page is not open.** The warnings are on `/admin` only. A message by e-mail or push is **S to M**,
    and asks which channel the owner wants.
+7. **No budget per day for years added to the shared wine list**, **S**, before the day. A year the list does not have of a
+   wine it has is added when somebody adds a bottle of it (no limit at all) or brings a Wijnkelder file over (at most 150 in
+   one import and six imports an hour, so up to 900 an hour for one person). It is only a year from 1800 to next year,
+   of a wine that exists; but taking one out again also takes the tastings and values anyone has of it, and a script could fill the list with years nobody has. Proposal: a
+   count per person per day (say 300) in the database's own step (`catalog_vintage_as_user`), so that both ways share it.
+   It takes a migration: the names of the budgets are fixed in the database (`private.app_rate_limits`).
 
 ## 6. The robot check (Cloudflare Turnstile)
 

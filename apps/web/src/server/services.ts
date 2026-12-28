@@ -1,13 +1,17 @@
 import "server-only";
+import { after } from "next/server";
 import { createFeedbackRepository } from "@/server/feedback/repository";
 import { createFeedbackService } from "@/server/feedback/service";
 import { getLlmProvider } from "@/server/ai";
 import { createAnalyticsRepository } from "@/server/analytics/repository";
 import { createAnalyticsService } from "@/server/analytics/service";
-import { removeAccountContent } from "@/server/account/content";
+import { removeAccountAvatar, removeAccountContent } from "@/server/account/content";
 import { createAccountService } from "@/server/account/service";
 import { canDeleteAccounts, deleteAuthUser } from "@/server/privileged/account";
-import { createAccountContentStore } from "@/server/privileged/account-content";
+import {
+  createAccountAvatarStore,
+  createAccountContentStore,
+} from "@/server/privileged/account-content";
 import { pinStatus, removePin, setPin } from "@/server/privileged/pin";
 import { createAuthGateway } from "@/server/auth/gateway";
 import { createAuthService } from "@/server/auth/service";
@@ -20,10 +24,12 @@ import {
 import { createAddLookup, createKnownAddKeys } from "@/server/cellar/add-lookup";
 import { createFoundBy } from "@/server/cellar/found-by";
 import { createBottleAddOnce, createCellarRepository } from "@/server/cellar/repository";
+import { createImportOnce } from "@/server/cellar/import-once";
 import { createCellarService } from "@/server/cellar/service";
 import type { RequestContext } from "@/server/context";
 import { aiConsentCheck, createHouseholdRepository } from "@/server/households/repository";
 import { recordAiUsage } from "@/server/privileged/ai-usage";
+import { countPriceLookup } from "@/server/privileged/price-lookups";
 import { createImageRepository } from "@/server/images/repository";
 import { createImageService } from "@/server/images/service";
 import { createExportRepository } from "@/server/export/repository";
@@ -71,6 +77,7 @@ import { createPurchaseCheckService } from "@/server/purchase-check/service";
 import { createStatsService } from "@/server/stats/service";
 import { createInsightsRepository } from "@/server/insights/repository";
 import { createInsightsService } from "@/server/insights/service";
+import { readPriceMonth } from "@/server/privileged/price-month";
 import {
   getFeatures,
   getScanBeta,
@@ -150,6 +157,8 @@ export function servicesFor(ctx: RequestContext) {
     userId: ctx.userId,
     // an "add" that carries a key is done once (Scanner 2.0); without the database step: as before
     addOnce: createBottleAddOnce(ctx.db),
+    // a Wijnkelder backup comes over once (0091); without the database step: as before
+    importOnce: createImportOnce(ctx.db),
     bottleArt: (wineIds) => library.art(wineIds),
     // `insights` is built further down; it is only asked when a suggestion is made, never here.
     reservations: () => insights.reservations(),
@@ -185,9 +194,14 @@ export function servicesFor(ctx: RequestContext) {
     llm,
     spend: () => limiter.enforce(LIMITS.insights),
     spendValuation: () => limiter.enforce(LIMITS.valuations),
+    // what this household, and this person, may still look up this month (AI_PRICES_HOUSEHOLD_MONTHLY_USD)
+    priceMonth: (householdId) => readPriceMonth({ householdId, userId: ctx.userId }),
+    stock: (householdId) => cellars.listInventory(householdId),
     publishShared: publishSharedProfile,
     // one paid call at a time per household, vintage and kind (0087): without this claim nothing is spent
     spendClaims: aiSpendClaims(ctx.userId),
+    // after the answer went out: counting never holds a lookup up
+    countPriceLookup: (count) => after(() => countPriceLookup(count)),
     claimShared: claimSharedProfileResearch,
     releaseShared: releaseSharedProfileResearch,
     recordUsage: ({ householdId, task, status, usage }) =>
@@ -376,7 +390,10 @@ export function servicesFor(ctx: RequestContext) {
       },
       contentLeft: async () =>
         (await createAccountContentStore()?.ready(ctx.userId)) ?? { ready: false, stuck: [] },
-      purgeAvatar: () => avatars.purge(),
+      // the photo off my profile and its file listed, waiting for one being put on it meanwhile (0089); before that
+      // migration, the file my profile names
+      purgeAvatar: () =>
+        removeAccountAvatar(createAccountAvatarStore(), ctx.userId, () => avatars.purge()),
       purgeBottlePhotos: async () => {
         await purgeBottlePhotos(ctx.userId);
         // the 2D pictures of households that went with the account

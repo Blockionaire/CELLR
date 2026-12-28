@@ -34,6 +34,25 @@ describe("a back label before the attach-if-empty step has been run", () => {
   });
 });
 
+describe("a year asked of the shared catalogue", () => {
+  const ask = async (code: string) => {
+    const { createCellarRepository } = await import("./repository");
+    const repo = createCellarRepository(
+      {} as Parameters<typeof createCellarRepository>[0],
+      {
+        catalogVintage: async () => ({ data: null, error: { code, message: "no such function" } }),
+      } as never,
+    );
+    return repo.catalogVintage("w1", 1999);
+  };
+  it("before the step has been run there is none", async () => {
+    expect(await ask("PGRST202")).toBeNull();
+  });
+  it("a step that is there but misses something inside is an error, never 'not run yet'", async () => {
+    await expect(ask("42883")).rejects.toMatchObject({ code: "INTERNAL" });
+  });
+});
+
 describe("a swap before the swap step has been run", () => {
   it("is never done as two moves: the missing function is an error, and no bottle is written", async () => {
     const { createCellarRepository } = await import("./repository");
@@ -482,6 +501,41 @@ describe("the active household: the profile and its household in one round trip"
       profiles: { data: null, error: { code: "PGRST200", message: "no relationship" } },
     });
     await expect((await repoFor(db)).getActiveHousehold("u1")).rejects.toBeTruthy();
+  });
+});
+
+describe("a merge undone because the household's members changed at that moment (0089)", () => {
+  it("says so, and that trying again is fine", async () => {
+    const { mergeWinesError } = await import("./repository");
+    const raced = mergeWinesError({ code: "40001", message: "membership_changing" });
+    expect(raced.code).toBe("CONFLICT");
+    expect(raced.retryable).toBe(true);
+    expect(raced.message).toBe(
+      "The members of this household changed at the same moment, so nothing was merged. Try again.",
+    );
+  });
+});
+
+describe("a merge undone because a wish was added at that moment (0089)", () => {
+  it("says so, and that trying again is fine, only for merge_wishes_changed", async () => {
+    const { mergeWinesError } = await import("./repository");
+    const raced = mergeWinesError({ code: "40001", message: "merge_wishes_changed" });
+    expect(raced.code).toBe("CONFLICT");
+    expect(raced.retryable).toBe(true);
+    expect(raced.message).toBe(
+      "Someone changed the wishlist at the same moment, so nothing was merged. Try again.",
+    );
+  });
+  it("does not take another 40001, or that message under another code, for it", async () => {
+    const { mergeWinesError } = await import("./repository");
+    for (const error of [
+      { code: "40001", message: "could not serialize access due to concurrent update" },
+      { code: "P0001", message: "merge_wishes_changed" },
+    ]) {
+      expect(mergeWinesError(error).message).not.toBe(
+        "Someone changed the wishlist at the same moment, so nothing was merged. Try again.",
+      );
+    }
   });
 });
 

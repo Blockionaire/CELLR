@@ -140,6 +140,15 @@ export const scanAccessKey = (userId: string, householdId: string) =>
 export const storageKey = (userId: string, householdId: string) =>
   ["storage", userId, householdId] as const;
 /**
+ * `GET /smart-cellar/storage`: each place's template, zones and look, where the Smart Cellar API is open
+ * (api/smart-places.ts). Of the `storage` kind, so that whatever makes the places out of date makes this so too.
+ */
+export const smartPlacesKey = (userId: string, householdId: string) =>
+  ["storage", userId, householdId, "templates"] as const;
+/** `GET /smart-cellar`: whether this server saves a new place's design (api/smart-places.ts). Of the `storage` kind too. */
+export const smartCellarKey = (userId: string, householdId: string) =>
+  ["storage", userId, householdId, "smart-cellar"] as const;
+/**
  * `GET /households/:id`: one of my households with its members (WP8, api/households.ts). Any household of mine, so
  * the household is the one asked for, not always the active one; `dropOtherHouseholds` drops it when another becomes
  * active.

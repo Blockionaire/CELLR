@@ -16,6 +16,8 @@ vi.mock("@/server/log", () => ({
   logError: (...a: unknown[]) => logError(...a),
   logWarn: (...a: unknown[]) => logWarn(...a),
 }));
+const unrecorded = vi.fn();
+vi.mock("./price-month", () => ({ countUnrecordedLookUp: unrecorded }));
 
 const { recordAiUsage } = await import("./ai-usage");
 
@@ -37,6 +39,7 @@ const entry = {
 beforeEach(() => {
   insert.mockReset();
   release.mockClear();
+  unrecorded.mockClear();
   logError.mockClear();
   logWarn.mockClear();
   rpc.mockReset();
@@ -99,6 +102,36 @@ describe("a call that held room is settled in one step (0092)", () => {
     expect(logError).toHaveBeenCalledExactlyOnceWith("ai_usage_not_recorded", inner);
   });
 
+  it("a price look-up without a row is counted for its household's month, once; with a row it is not", async () => {
+    const lookUp = { ...entry, householdId: "h1", task: "wine_valuation" };
+    for (const data of ["recorded", "repeated"]) {
+      rpc.mockResolvedValue({ data, error: null });
+      await recordAiUsage(lookUp);
+    }
+    // the first answer got lost, the second says that it had arrived
+    rpc.mockReset();
+    rpc
+      .mockResolvedValueOnce({ error: { code: "57014" } })
+      .mockResolvedValueOnce({ data: "repeated", error: null });
+    await recordAiUsage(lookUp);
+    expect(unrecorded).not.toHaveBeenCalled();
+
+    let counted = 0;
+    for (const answer of [
+      { data: "no-hold", error: null },
+      { data: "account-gone", error: null },
+      { error: { code: "57014" } },
+    ]) {
+      rpc.mockReset();
+      rpc.mockResolvedValue(answer);
+      await recordAiUsage(entry);
+      expect(unrecorded).toHaveBeenCalledTimes(counted);
+      await recordAiUsage(lookUp);
+      expect(unrecorded).toHaveBeenCalledTimes(++counted);
+      expect(unrecorded).toHaveBeenLastCalledWith(lookUp, lookUp.usage);
+    }
+  });
+
   it("its hold was not there: said in the log, and not written a second time", async () => {
     rpc.mockResolvedValue({ data: "no-hold", error: null });
     await recordAiUsage(entry);
@@ -143,6 +176,18 @@ describe("before 0092: a budget hold is released only once the spending is durab
     db = null;
     await recordAiUsage(entry);
     expect(release).not.toHaveBeenCalled();
+  });
+
+  it("a price look-up whose row cannot be written is counted for its household's month, and no other task is", async () => {
+    const lookUp = { ...entry, householdId: "h1", task: "wine_valuation" };
+    insert.mockResolvedValue({ error: { code: "57014" } });
+    await recordAiUsage(entry);
+    expect(unrecorded).not.toHaveBeenCalled();
+    await recordAiUsage(lookUp);
+    expect(unrecorded).toHaveBeenCalledExactlyOnceWith(lookUp, lookUp.usage);
+    insert.mockResolvedValue({ error: null });
+    await recordAiUsage(lookUp);
+    expect(unrecorded).toHaveBeenCalledTimes(1);
   });
 
   it("an unknown cost is written as NULL with its hold, never as 0", async () => {

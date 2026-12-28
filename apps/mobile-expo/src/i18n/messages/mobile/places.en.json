@@ -53,7 +53,19 @@
     "goneBody": "It may have been deleted, here or on the web."
   },
   "new": {
-    "title": "New place"
+    "title": "New place",
+    "preview": "Preview of “{name}”: {type}, {rows, plural, one {# shelf} other {# shelves}} of {cols, plural, one {# spot} other {# spots}}",
+    "checking": "Checking whether this design can be saved…",
+    "closed": "This design can't be saved yet, so it will be made as a plain {kind} with these shelves and spots.",
+    "closedZones": "Its temperature zones won't be saved for now.",
+    "plainKind": "Made as a plain place with these shelves and spots, as before.",
+    "twoSteps": "If its design can't be saved straight away, the place is kept and you can try again: nothing is made twice.",
+    "tempLabel": "Set temperature, zone {n}",
+    "undone": "Undone.",
+    "designSaved": "“{name}” is ready, with its design.",
+    "intro": "Choose what it is and how many shelves and spots it has; for a wine cooler, its temperature zones too. The picture shows it as it will be.",
+    "unchecked": "We couldn't check whether this design can be saved. For now it would be made as a plain {kind}; check again to keep the design.",
+    "checkAgain": "Check again"
   },
   "edit": {
     "uncertain": "We couldn't hear back from {app}. The change may be saved already; saving it again is harmless.",

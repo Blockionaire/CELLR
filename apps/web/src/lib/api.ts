@@ -95,12 +95,20 @@ export function bindClientHousehold(
   };
 }
 
+/** The household the screens show now, for a screen whose later write must go into this one or nowhere. */
+export const householdShown = (): string | null => householdOfScreens();
+
 /**
  * The household header for a request: on every write that depends on the active household (the domain's rule, the
- * same as the app's), the household the screens show. A new route is covered without doing anything.
+ * same as the app's), the household the screens show, or the one the write was put together for (`meant`). A new route
+ * is covered without doing anything.
  */
-function householdHeaders(method: string, path: string): Record<string, string> {
-  const household = householdOfScreens();
+function householdHeaders(
+  method: string,
+  path: string,
+  meant: string | null = null,
+): Record<string, string> {
+  const household = meant ?? householdOfScreens();
   return household && sendsHousehold(method, path) ? { [CLIENT_HOUSEHOLD_HEADER]: household } : {};
 }
 
@@ -130,6 +138,7 @@ async function request<T>(
   body?: unknown,
   signal?: AbortSignal,
   headers?: Record<string, string>,
+  household?: string | null,
 ): Promise<T> {
   let response: Response;
   // this client asks for consent itself (the server may answer `reason: "consent"` and a 403 CONSENT_REQUIRED) and
@@ -139,7 +148,7 @@ async function request<T>(
   const sent: Record<string, string> = {
     ...headers,
     ...clientHeaders(),
-    ...householdHeaders(method, path),
+    ...householdHeaders(method, path, household),
   };
   try {
     const init: RequestInit = { method, credentials: "same-origin", headers: sent };
@@ -173,7 +182,12 @@ export const api = {
   /** `signal` lets the caller cancel a request that a newer one has replaced (search as you type). */
   get: <T>(path: string, options?: { signal?: AbortSignal }) =>
     request<T>("GET", path, undefined, options?.signal),
-  post: <T>(path: string, body?: unknown) => request<T>("POST", path, body ?? {}),
+  /**
+   * `household`: the one a write was put together for, when the screens may show another by the time it is sent (a
+   * second try after a switch in another tab). Left out or null: the one they show.
+   */
+  post: <T>(path: string, body?: unknown, options?: { household?: string | null }) =>
+    request<T>("POST", path, body ?? {}, undefined, undefined, options?.household),
   /** Sends files (a photo); everything else goes as JSON. */
   upload: <T>(path: string, form: FormData, method: "POST" | "PUT" = "POST") =>
     request<T>(method, path, form),

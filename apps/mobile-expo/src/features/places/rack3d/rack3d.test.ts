@@ -8,6 +8,8 @@ import {
   hitBox,
   limitsFor,
   MAX_AZIMUTH,
+  MAX_ELEVATION,
+  MIN_ELEVATION,
   MIN_SPOT,
   moveBy,
   pickBottle,
@@ -47,6 +49,7 @@ import {
 import { createTouches } from "./touches";
 import { advance, easeOut, orbitAt, tween } from "./tween";
 import { cardScroll, CARD_MARGIN, glBox, MAX_PIXEL_RATIO, msaaFor } from "./view-layout";
+import { frontLayout, spotCentre } from "../front-model";
 
 const bottle = (
   id: string,
@@ -717,5 +720,171 @@ describe("the 3D view on the page", () => {
     expect(cardScroll(600, 1000, 0, 800)).toBe(600 - CARD_MARGIN);
     // scrolled past it: back up to it
     expect(cardScroll(100, 200, 400, 800)).toBe(100 - CARD_MARGIN);
+  });
+});
+
+describe("a wine cooler built on the website, in 3D", () => {
+  const cooler = {
+    template: "cooler_dual" as const,
+    builtIn: false,
+    tone: "#a4a8ad",
+    door: "glass" as const,
+    light: "cool" as const,
+    zones: [
+      { number: 1, fromRow: 1, toRow: 2, purpose: "serving" as const, targetTempC: 8 },
+      { number: 2, fromRow: 3, toRow: 5, purpose: "storage" as const, targetTempC: 12 },
+    ],
+  };
+  const place = unit({
+    kind: "fridge",
+    rows: 5,
+    cols: 4,
+    bottles: [bottle("a", 2, 1), bottle("b", 3, 4)],
+  });
+
+  it("has its body, head and foot, a glass door with a handle, displays and a light per zone", () => {
+    const scene = rackScene(place, cooler);
+    const count = (m: Board["material"]) => scene.boards.filter((b) => b.material === m).length;
+    expect(count("glass")).toBe(1);
+    // the head's display and the bar's
+    expect(count("display")).toBe(2);
+    // under the top and under the bar between the two zones
+    expect(count("glow")).toBe(2);
+    expect(scene.shell).toEqual({ tone: "#a4a8ad", light: "cool" });
+    // the bottles lie where they always lie: the bar replaces a shelf, it moves no spot
+    const plain = rackScene(place);
+    expect(scene.bottles.map((b) => b.at)).toEqual(plain.bottles.map((b) => b.at));
+    // the head and the foot make it taller than the plain fridge
+    expect(scene.bounds.max[1]).toBeGreaterThan(plain.bounds.max[1]);
+    expect(scene.bounds.min[1]).toBeLessThan(plain.bounds.min[1]);
+    // the pane is in front of every bottle's neck
+    const door = scene.boards.find((b) => b.material === "glass")!;
+    expect(door.at[2] - door.size[2] / 2).toBeGreaterThan(rack3d.BOTTLE_LENGTH / 2);
+  });
+
+  it("built in, stands under a stone worktop; unlit and with a solid door, it has neither light nor pane, and the door stands open", () => {
+    const scene = rackScene(place, {
+      ...cooler,
+      builtIn: true,
+      light: "none",
+      door: "solid",
+      zones: [],
+    });
+    const count = (m: Board["material"]) => scene.boards.filter((b) => b.material === m).length;
+    expect(count("stone")).toBe(1);
+    expect(count("glow")).toBe(0);
+    expect(count("glass")).toBe(0);
+    expect(count("display")).toBe(1);
+    // the solid door folded back against its hinge side: beside every bottle, never in front of the place
+    const leaf = scene.boards.find((b) => b.door && b.material === "frame")!;
+    expect(leaf.at[0] + leaf.size[0] / 2).toBeLessThan(
+      Math.min(...scene.bottles.map((b) => b.at[0])),
+    );
+    expect(leaf.at[2] + leaf.size[2] / 2).toBeLessThanOrEqual(rack3d.RACK_DEPTH / 2);
+  });
+
+  it("an open solid door never comes near the camera, however wide the cooler and wherever the camera goes", () => {
+    // how far a point is from a box (0 inside it)
+    const away = (p: readonly number[], b: Board) =>
+      Math.hypot(...[0, 1, 2].map((i) => Math.max(0, Math.abs(p[i]! - b.at[i]!) - b.size[i]! / 2)));
+    // how much nearer the camera the leaf ever is than the cooler's own body: only its thickness beside the wall
+    let worst = -Infinity;
+    for (const [rows, cols] of [
+      [5, 4],
+      [8, 12],
+      [20, 12],
+      [2, 1],
+    ] as const) {
+      const scene = rackScene(unit({ kind: "fridge", rows, cols }), {
+        ...cooler,
+        door: "solid",
+        builtIn: false,
+      });
+      const leaves = scene.boards.filter((b) => b.door);
+      const body = scene.boards.filter((b) => !b.door);
+      for (const aspect of [0.5, 0.75, 1.4]) {
+        const limits = limitsFor(scene, aspect);
+        for (let a = -1; a <= 1; a += 0.1)
+          for (let e = 0; e <= 1; e += 0.1)
+            for (const distance of [limits.near, (limits.near + limits.fit) / 2, limits.far])
+              for (const tx of [-limits.reach.x, 0, limits.reach.x])
+                for (const ty of [-limits.reach.y, 0, limits.reach.y]) {
+                  const eye = eyeOf({
+                    azimuth: a * MAX_AZIMUTH,
+                    elevation: MIN_ELEVATION + e * (MAX_ELEVATION - MIN_ELEVATION),
+                    distance,
+                    target: [tx, ty, 0],
+                  });
+                  const toLeaf = Math.min(...leaves.map((b) => away(eye, b)));
+                  const toBody = Math.min(...body.map((b) => away(eye, b)));
+                  // the leaf lies 0.06 beside the side wall and is 0.1 thick: never nearer than that
+                  worst = Math.max(worst, toBody - toLeaf);
+                }
+      }
+    }
+    // at every turn, height, distance and pan the camera allows, the open door is never in its way more than the
+    // cooler itself (swung out to 90 degrees instead, as before, it came up to 12 units nearer than the cooler)
+    expect(worst).toBeLessThanOrEqual(0.17);
+  });
+
+  it("a bottle lies on the same spot with and without a cooler, and a tap through its door finds it", () => {
+    const full = unit({
+      kind: "fridge",
+      rows: 5,
+      cols: 4,
+      bottles: [bottle("a", 1, 1), bottle("b", 2, 3), bottle("c", 3, 4), bottle("d", 5, 2)],
+    });
+    const plain = rackScene(full);
+    const at = (scene: ReturnType<typeof rackScene>) =>
+      scene.bottles.map((b) => [b.bottleId, b.row, b.col, b.at]);
+    for (const door of ["glass", "solid", "none"] as const)
+      for (const builtIn of [false, true]) {
+        const shape = { ...cooler, door, builtIn };
+        const scene = rackScene(full, shape);
+        // the same spot, at exactly the same point, as without a cooler
+        expect(at(scene)).toEqual(at(plain));
+        const limits = limitsFor(scene, 0.75);
+        const start = startOrbit(limits.fit);
+        for (const b of scene.bottles) {
+          const neck = project(start, [b.at[0], b.at[1], rack3d.BOTTLE_LENGTH / 2], 300, 400)!;
+          expect(pickBottle(scene, start, neck.x, neck.y, 300, 400)?.bottleId).toBe(b.bottleId);
+        }
+      }
+  });
+
+  it("in Racks, each bottle's press area is its own spot, clear of the head, the zone bar and the foot", () => {
+    const shapes = [null, cooler, { ...cooler, zones: [] }, { ...cooler, builtIn: true }];
+    for (const shape of shapes) {
+      const layout = frontLayout("fridge", 5, 4, 311, shape);
+      const area = (row: number, col: number) => {
+        const c = spotCentre(layout, row, col);
+        // the press area: the spot, and half the gap round it (floor-plan.tsx, hitSlop)
+        const r = layout.size / 2 + layout.gap / 2;
+        return { x0: c.x - r, x1: c.x + r, y0: c.y - r, y1: c.y + r, c };
+      };
+      const all = [];
+      for (let row = 1; row <= 5; row += 1)
+        for (let col = 1; col <= 4; col += 1) all.push({ row, col, ...area(row, col) });
+      for (const a of all) {
+        // every other spot's area leaves this spot's middle to it
+        const owners = all.filter(
+          (o) => a.c.x > o.x0 && a.c.x < o.x1 && a.c.y > o.y0 && a.c.y < o.y1,
+        );
+        expect(owners.map((o) => [o.row, o.col])).toEqual([[a.row, a.col]]);
+        expect(a.c.y - layout.size / 2).toBeGreaterThan(layout.top);
+        expect(a.c.y + layout.size / 2).toBeLessThan(layout.height - layout.foot);
+      }
+      // the shelves on either side of a zone bar keep the whole bar between their spots
+      for (const after of layout.barsAfter) {
+        const over = spotCentre(layout, after, 1).y + layout.size / 2;
+        const under = spotCentre(layout, after + 1, 1).y - layout.size / 2;
+        expect(under - over).toBeGreaterThanOrEqual(layout.bar + layout.board);
+      }
+    }
+  });
+
+  it("is the place as its kind without a cooler", () => {
+    expect(rackScene(place).shell).toBeNull();
+    expect(boardsOf("fridge", 5, 4).some((b) => b.material === "glass")).toBe(false);
   });
 });

@@ -5,6 +5,7 @@ import { logError, logWarn } from "@/server/log";
 import { releaseAiBudget } from "./ai-budget";
 import { createServiceClient } from "./client";
 import { isMissingStep } from "./db-errors";
+import { countUnrecordedLookUp } from "./price-month";
 
 export type AiUsageStatus =
   "ok" | "error" | "timeout" | "invalid_output" | "rate_limited" | "budget_exhausted";
@@ -30,7 +31,8 @@ export interface AiUsageEntry {
  * counting as spent for its day and month: spending that was not accounted for is never forgotten, at worst the budget is
  * a little too careful. Until that migration is applied: the row first, and then the hold, as before. That older way is
  * taken only when the FIRST answer is that there is no such function, so nothing was done yet. After an answer that is
- * unknown it could write the same call twice.
+ * unknown it could write the same call twice. A household's month of price look-ups is added up from the
+ * rows, so a look-up that has none is counted there apart.
  */
 export async function recordAiUsage(entry: AiUsageEntry): Promise<void> {
   const { usage } = entry;
@@ -66,6 +68,8 @@ export async function recordAiUsage(entry: AiUsageEntry): Promise<void> {
         if (error) logError("ai_usage_not_recorded", error);
         // paid for, but its hold was not there: kept apart in the database and shown on /admin, counted for no day
         else if (data === "no-hold") logWarn("ai_usage_without_hold", { task: entry.task });
+        const written = !error && (data === "recorded" || data === "repeated");
+        if (!written && entry.task === "wine_valuation") countUnrecordedLookUp(entry, usage);
         return;
       }
     }
@@ -75,6 +79,7 @@ export async function recordAiUsage(entry: AiUsageEntry): Promise<void> {
       ({ error } = await db.from("ai_usage").insert(row));
     if (error) {
       logError("ai_usage_not_recorded", error);
+      if (entry.task === "wine_valuation") countUnrecordedLookUp(entry, usage);
       return;
     }
   }

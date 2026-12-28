@@ -56,6 +56,9 @@ export const KNOWN_MESSAGES = {
   "Only the household's owner can do that.": "ownerOnly",
   "Open the bottle first, then tell us how it was.": "openFirst",
   "Pick a different wine to merge with.": "mergeSame",
+  "This file was brought over into this cellar before. Look at that first, then choose.":
+    "importedBefore",
+  "This import was started for another file. Choose your file again.": "importOtherFile",
   "That already exists.": "exists",
   "You already sent photos of this wine. Thank you!": "alreadyContributed",
   "That bottle can't be put back.": "cantPutBack",
@@ -89,6 +92,12 @@ export const KNOWN_MESSAGES = {
   "Your account is being deleted, so nothing can be added to it right now. Finish deleting it, or try again in 15 minutes.":
     "accountDeleting",
   "That household is being deleted, so it can't be joined.": "householdClosing",
+  "Both wines are on your wishlist for the same year, and their notes are not the same. Give both wishes the same note, or clear the note on this wine's wish, then merge again.":
+    "wishNotesDiffer",
+  "Someone changed the wishlist at the same moment, so nothing was merged. Try again.":
+    "mergeRaced",
+  "The members of this household changed at the same moment, so nothing was merged. Try again.":
+    "mergeMembersChanged",
   "We couldn't save that.": "saveFailed",
   "You already have a place with that name.": "placeExists",
   "You already have a wine with that name from this producer.": "wineExists",
@@ -100,7 +109,11 @@ export const KNOWN_MESSAGES = {
   "You've reached today's AI limit for this. It works again tomorrow morning.": "aiShareDay",
   "You've reached this month's AI limit for this. It works again on the 1st of next month.":
     "aiShareMonth",
+  "This month's price look-ups are used up. There are new ones next month.": "pricesMonthDone",
+  "The AI has no room left for now. Try again tomorrow.": "aiNoRoom",
   "The import came out uneven, so it was taken back.": "importUneven",
+  "A lot has been brought into this cellar today. You can bring over more tomorrow.":
+    "importsToday",
   "Not allowed.": "notAllowed",
   "Tick the box to let CELLR use your photo.": "consentRequired",
   "Sending photos isn't available right now.": "photosUnavailable",

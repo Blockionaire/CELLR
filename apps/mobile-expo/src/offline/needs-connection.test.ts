@@ -190,6 +190,8 @@ const ONLY_LOOKS: Record<string, readonly string[]> = {
   "photo/photo-steps.tsx": ["words.discard", 'tCommon("cancel")'],
   "places/edit-screen.tsx": ['t("mobile.places.backToPlaces")', "wineLine(bottle)"],
   "places/move-screen.tsx": ['t("mobile.places.backToPlaces")'],
+  // taking back a change to the form, and keeping a place already made as it is: on the phone only
+  "places/new-place-form.tsx": ['t("builder.undo")', 't("builder.keepBasic")'],
   "places/place-picker.tsx": ['notPlaced.label ?? t("mobile.places.picker.notPlaced")'],
   "places/place-screen.tsx": ['t("mobile.places.backToPlaces")'],
   "places/rack3d/rack-3d-view.tsx": ['t("smart3d.wineDetails")', 't("showcase.putBack")'],
@@ -235,7 +237,7 @@ describe("the buttons", () => {
 });
 
 describe("what is not a plain button", () => {
-  it("is off as well: hearts, drags, plus and minus, a new place, a spot, the language, the one-photo scan", () => {
+  it("is off as well: hearts, drags, plus and minus, a new place, a spot, the language, the one-photo scan, an import's scale", () => {
     const of = (file: string) => read("features", file);
     expect(of("cellar/cellar-screen.tsx")).toContain("const offline = useOffline();");
     expect(of("cellar/count-row.tsx")).toContain("const off = disabled || reason !== null;");
@@ -245,6 +247,17 @@ describe("what is not a plain button", () => {
     expect(of("places/place-screen.tsx")).toMatch(/if \(offline\) \{[^}]*kind: "offline"/);
     expect(of("account/language-screen.tsx")).toContain("disabled={write.busy || offline}");
     expect(of("add/scanner-screen.tsx")).toContain("(!bulk && readOnly)");
+    // another scale is worked out by the server again
+    expect(of("import/import-screen.tsx")).toContain("disabled={busy !== null || offline}");
+  });
+
+  it("an import: choosing the file, bringing it over and looking whether it came in need a connection", () => {
+    const marked = buttons.filter((b) => b.file === "import/import-screen.tsx" && b.marked);
+    expect(marked.map((b) => b.label)).toEqual([
+      'reading ? t("import.reading") : t("import.choose")',
+      'nothing ? t("import.nothingToBring") : t("import.confirm")',
+      'busy ? t("mobile.import.unsure.checking") : t("mobile.import.unsure.check")',
+    ]);
   });
 
   it("sends a change again only with a connection", () => {

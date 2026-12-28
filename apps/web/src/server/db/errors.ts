@@ -10,13 +10,20 @@ interface DbError {
  * Translates Postgres / PostgREST errors into domain errors (and therefore human copy).
  * Codes we raise ourselves: 54000 rate_limited · P0001 last_owner, not_found · 23514 slot_out_of_bounds / location_in_use,
  * and since migrations 0043-0045 (Smart Cellar 3D): 23514 slot_index_ambiguous / layout_semantics_change /
- * zones_not_a_split / depth_not_enabled, and 55P03 zone_place_busy; since 0085 P0001 account_deleting / household_closing.
+ * zones_not_a_split / depth_not_enabled, and 55P03 zone_place_busy; since 0085 P0001 account_deleting / household_closing;
+ * since 0089 P0001 wish_notes_differ (and 40001 merge_wishes_changed, answered in server/cellar/repository.ts).
  */
 export function mapDbError(error: DbError): DomainError {
   const code = error.code ?? "";
   const message = error.message ?? "";
 
   if (code === "42501") return new DomainError("FORBIDDEN", undefined, { cause: error });
+  // The 21st Wijnkelder backup into one household in 24 hours (0091): trying again in a minute does not help.
+  if (message === "too_many_imports")
+    return new DomainError(
+      "RATE_LIMITED",
+      "A lot has been brought into this cellar today. You can bring over more tomorrow.",
+    );
   if (code === "54000" || message === "rate_limited")
     return new DomainError("RATE_LIMITED", undefined, { retryable: true });
   if (message === "last_owner") {
@@ -37,6 +44,13 @@ export function mapDbError(error: DbError): DomainError {
   // unknown code, so this is the backstop for any other way in.
   if (message === "household_closing")
     return new DomainError("CONFLICT", "That household is being deleted, so it can't be joined.");
+  // Merging two wines both wished for the same year, the extra's wish with words of its own in its note (0089): that
+  // wish would go with the extra, so the merge is refused. Names no person and no note.
+  if (message === "wish_notes_differ")
+    return new DomainError(
+      "CONFLICT",
+      "Both wines are on your wishlist for the same year, and their notes are not the same. Give both wishes the same note, or clear the note on this wine's wish, then merge again.",
+    );
   if (message === "already_contributed")
     return new DomainError("CONFLICT", "You already sent photos of this wine. Thank you!");
   // The filter for names and notes others see (0086).

@@ -48,6 +48,14 @@ describe("knowing the same file again", () => {
     expect(of(photo)).toBe(of(oldBackup()));
   });
 
+  it("is this one for this file, for good: the phone still knows it after an update", () => {
+    expect(fingerprint(oldBackup())).toBe("wr177ex3fm-io");
+    const newer = oldBackup({
+      flessen: oldBackup().flessen.map((f) => ({ ...f, huidigeWaarde: 30, druiven: ["Merlot"] })),
+    });
+    expect(fingerprint(newer)).toBe(fingerprint(oldBackup()));
+  });
+
   it("is another one as soon as a bottle differs", () => {
     expect(of(oldBackup({ flessen: [oldBottle({ aantal: 4 })] }))).not.toBe(
       of(oldBackup({ flessen: [oldBottle({ aantal: 3 })] })),

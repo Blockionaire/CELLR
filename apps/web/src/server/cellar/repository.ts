@@ -22,6 +22,14 @@ import type { Database } from "@/server/db/database.types";
 import { isMissingTable, mapDbError, missingColumn } from "@/server/db/errors";
 import { allRows } from "@/server/db/paging";
 import type { ServerCalls } from "@/server/privileged/server-calls";
+import {
+  createCatalogueGroups,
+  newProducerRow,
+  newWineRow,
+  pickProducer,
+  SAME_NAME,
+  visibleTo,
+} from "./catalogue-groups";
 import type {
   ActiveHousehold,
   BottleRow,
@@ -40,9 +48,6 @@ const WINE_COLUMNS =
 const BOTTLE_COLUMNS =
   "id, status, location_id, loc_row, loc_col, purchase_price_cents, currency, purchased_at, created_at, opened_at, format_ml, cellar_locations(label)";
 const STORAGE_COLUMNS = "id, label, kind, grid_rows, grid_cols";
-/** A household sees its own private rows plus the shared catalogue (owner = null). */
-const visibleTo = (householdId: string) =>
-  `owner_household_id.eq.${householdId},owner_household_id.is.null`;
 
 // ---- Pure row mappers (unit-tested) ---------------------------------------------------------------
 export const toWine = (r: {
@@ -287,7 +292,23 @@ export function createCellarRepository(
     return data?.id ?? null;
   }
 
-  return {
+  const groups = createCatalogueGroups(db, {
+    producer: (household, name, country) =>
+      repository.findOrCreateProducer(household, name, country),
+    wine: async (household, producer, input, own) => {
+      const wine = await repository.findOrCreateWine(household, producer, input, own);
+      return { id: wine.id, catalog: wine.catalog === true };
+    },
+    vintage: (wine, year) => repository.findOrCreateVintage(wine, year),
+    listed: findVintage,
+  });
+
+  const repository: CellarRepository = {
+    findOrCreateProducers: groups.producers,
+    findOrCreateWines: groups.wines,
+    findOrCreateVintages: groups.vintages,
+    findVintages: groups.listed,
+
     async getActiveHousehold(userId): Promise<ActiveHousehold | null> {
       // The profile and its active household in one round trip (every signed-in route asks this first). RLS only
       // shows households the caller belongs to, so a stale profile pointer embeds nothing and falls through below.
@@ -351,9 +372,6 @@ export function createCellarRepository(
 
     async findOrCreateProducer(householdId, name, countryCode, exactCountry = false) {
       const normalized = normalizeText(name);
-      // Which producer of this name, explicitly (not whatever the database returns first): the household's own,
-      // in the same country first; then the catalogue's, in the same country (or the only one, when no country
-      // is given). A catalogue producer in another country is another producer: a private one is made.
       const find = async (): Promise<string | null> => {
         const { data, error } = await db
           .from("producers")
@@ -361,34 +379,15 @@ export function createCellarRepository(
           .eq("normalized_name", normalized)
           .or(visibleTo(householdId))
           .order("id")
-          .limit(20);
+          .limit(SAME_NAME);
         if (error) throw mapDbError(error);
-        const rows = data ?? [];
-        const own = rows.filter((r) => r.owner_household_id === householdId);
-        const catalog = rows.filter((r) => r.owner_household_id === null);
-        const ownPick = countryCode
-          ? (own.find((r) => r.country_code === countryCode) ??
-            (exactCountry ? undefined : own.find((r) => r.country_code === null)))
-          : own[0];
-        if (ownPick) return ownPick.id;
-        const catalogPick = countryCode
-          ? catalog.find((r) => r.country_code === countryCode)
-          : catalog.length === 1
-            ? catalog[0]
-            : undefined;
-        return catalogPick?.id ?? null;
+        return pickProducer(data ?? [], householdId, countryCode, exactCountry)?.id ?? null;
       };
       const existing = await find();
       if (existing) return existing;
       const { data, error } = await db
         .from("producers")
-        .insert({
-          name,
-          country_code: countryCode,
-          status: "provisional",
-          owner_household_id: householdId,
-          origin: "user_entered",
-        } as Tables["producers"]["Insert"])
+        .insert(newProducerRow(householdId, name, countryCode))
         .select("id")
         .single();
       if (error) {
@@ -401,7 +400,7 @@ export function createCellarRepository(
       return data.id;
     },
 
-    async findOrCreateWine(householdId, producerId, input: NewWine) {
+    async findOrCreateWine(householdId, producerId, input: NewWine, own = false) {
       const find = async (): Promise<WineSummary | null> => {
         const { data, error } = await db
           .from("wines")
@@ -409,7 +408,9 @@ export function createCellarRepository(
           .eq("producer_id", producerId)
           .eq("normalized_name", normalizeText(input.name))
           .eq("wine_type", input.type)
-          .or(visibleTo(householdId))
+          .or(own ? `owner_household_id.eq.${householdId}` : visibleTo(householdId))
+          // the household's own before the catalogue's, as for producers
+          .order("owner_household_id", { nullsFirst: false })
           .limit(1)
           .maybeSingle();
         if (error) throw mapDbError(error);
@@ -419,17 +420,7 @@ export function createCellarRepository(
       if (existing) return { ...existing, created: false };
       const { data, error } = await db
         .from("wines")
-        .insert({
-          producer_id: producerId,
-          name: input.name,
-          wine_type: input.type,
-          country_code: input.countryCode ?? null,
-          region: input.region ?? null,
-          appellation: input.appellation ?? null,
-          status: "provisional",
-          owner_household_id: householdId,
-          origin: "user_entered",
-        } as Tables["wines"]["Insert"])
+        .insert(newWineRow(householdId, producerId, input))
         .select(WINE_COLUMNS)
         .single();
       if (error) {
@@ -459,8 +450,9 @@ export function createCellarRepository(
         p_wine_id: wineId,
         p_year: year as number,
       });
-      // Before 20261227000077 the function does not exist.
-      if (error && (error.code === "PGRST202" || error.code === "42883")) return null;
+      // Before 20261227000077 the function does not exist: PostgREST says so (PGRST202). Postgres's own 42883 comes from
+      // inside a function that is there: something is broken, and going on without it would quietly change the outcome.
+      if (error?.code === "PGRST202") return null;
       if (error) throw mapDbError(error);
       return data;
     },
@@ -813,15 +805,7 @@ export function createCellarRepository(
         p_source: sourceWineId,
         p_target: targetWineId,
       });
-      if (error) {
-        // PGRST202: the function isn't there, because the database step hasn't been taken.
-        if (error.code === "PGRST202" || error.code === "42883")
-          throw new DomainError(
-            "INTERNAL",
-            "Merging wines needs one more database step before it works. Everything else is fine. See docs/SETUP.md, “Updating the database”.",
-          );
-        throw mapDbError(error);
-      }
+      if (error) throw mergeWinesError(error);
       return Number(data ?? 0);
     },
 
@@ -1338,6 +1322,7 @@ export function createCellarRepository(
       }
     },
   };
+  return repository;
 }
 
 // ---- Adding bottles exactly once (Scanner 2.0, migration 20261210000060) ------------------------------------
@@ -1379,6 +1364,32 @@ export interface BottleAddOnce {
     rows: NewBottle[],
     placement: Omit<BottleAddAnswer, "bottleIds">,
   ): Promise<BottleAddOutcome | null>;
+}
+
+/** What a failed merge_wines says, for the person merging. */
+export function mergeWinesError(error: { code?: string; message?: string }): DomainError {
+  // PGRST202: the function isn't there, because the database step hasn't been taken.
+  if (error.code === "PGRST202" || error.code === "42883")
+    return new DomainError(
+      "INTERNAL",
+      "Merging wines needs one more database step before it works. Everything else is fine. See docs/SETUP.md, “Updating the database”.",
+    );
+  // A wish added to one of the two wines at that very moment (0089): the whole merge was undone, and trying again
+  // gives the right answer. Only that one: any other 40001 is not a wishlist changed under the merge.
+  if (error.code === "40001" && error.message === "merge_wishes_changed")
+    return new DomainError(
+      "CONFLICT",
+      "Someone changed the wishlist at the same moment, so nothing was merged. Try again.",
+      { cause: error, retryable: true },
+    );
+  // The person's membership of the household was being changed at that very moment (0089): the merge was undone.
+  if (error.code === "40001" && error.message === "membership_changing")
+    return new DomainError(
+      "CONFLICT",
+      "The members of this household changed at the same moment, so nothing was merged. Try again.",
+      { cause: error, retryable: true },
+    );
+  return mapDbError(error);
 }
 
 const missingFunction = (error: { code?: string }) =>
