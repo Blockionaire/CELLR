@@ -66,7 +66,14 @@ describe("a batch of 150 photos", () => {
     expect(list).toMatch(
       /stop\.reason === "resumed" \|\| stopOver\(stop, now\) \? \(\s*<Button\s+needsConnection/,
     );
-    expect(screen).toContain("stopText(t, batch.stop, locale, now)");
+    expect(screen).toContain("stopText(t, batch, locale, now)");
+  });
+
+  it("refused halfway, the list says that what was read can be added, and offers to go on", () => {
+    expect(list).toContain(
+      'if (refusedHalfway(batch)) return t("mobile.batch.stop.refusedHalfway");',
+    );
+    expect(list).toContain('stop.reason !== "refused" || refusedHalfway(batch) ? (');
   });
 });
 
