@@ -18,7 +18,7 @@ describe("the 3D cellar's page", () => {
     const end = page.indexOf("</GestureHandlerRootView>");
     expect(root).toBeGreaterThan(-1);
     const inside = page.slice(root, end);
-    expect(inside).toContain("<ScrollView");
+    expect(inside).toContain("<Animated.ScrollView");
     // the 3D view is in the page's body, which the root holds
     expect(inside).toContain("{body}");
     expect(page.indexOf("<Rack3D")).toBeGreaterThan(-1);
