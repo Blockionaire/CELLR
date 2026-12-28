@@ -77,10 +77,13 @@ function fake(me = "me", others: Record<string, string | null> = {}) {
     },
     async remove(paths) {
       if (state.failRemove) throw new Error("storage down");
+      // as storage: a file that is not there is no error, and only the files deleted are named
+      const gone: string[] = [];
       for (const p of paths) {
         state.removed.push(p);
-        state.files.delete(p);
+        if (state.files.delete(p)) gone.push(p);
       }
+      return gone;
     },
     async reserve(path) {
       if (!state.db0089) return false;
@@ -280,13 +283,49 @@ describe("a profile photo, with migration 0089 (the database lists the photo tha
     expect(state.files.size).toBe(0);
   });
 
-  it("an upload that fails is removed and its reservation crossed off", async () => {
+  it("an upload that fails with nothing stored: nothing is named removed, so the reservation stays its 10 minutes", async () => {
     const { service, state } = fake();
     state.db0089 = true;
     state.failUpload = true;
     await expect(service.set(jpeg(512, 512))).rejects.toThrow("storage down");
-    expect(state.dbList).toEqual([]);
-    expect(state.reserved.size).toBe(0);
+    const [path] = state.dbList;
+    expect(state.removed).toEqual([path]); // the removal was tried
+    expect(state.reserved.has(path!)).toBe(true); // but proves nothing: a deletion waits, a change of photo leaves it
+  });
+
+  it("storage answers 502 and still writes the file after the removal found nothing: the reservation stays, and the file goes later", async () => {
+    const { service, state } = fake();
+    state.db0089 = true;
+    state.failUpload = true; // the answer is lost: a 502 after the body arrived
+    await expect(service.set(jpeg(512, 512))).rejects.toThrow("storage down");
+    const [path] = state.dbList;
+    state.files.set(path!, new Uint8Array([1])); // storage completes the write after the removal
+    // still reserved: the last check of a deletion is not ready, and a change of photo meanwhile leaves it
+    expect(state.reserved.has(path!)).toBe(true);
+    state.failUpload = false;
+    await service.set(jpeg(400, 400));
+    expect(state.files.has(path!)).toBe(true);
+    // after its 10 minutes it is an ordinary listed file: the next change of photo removes what landed
+    state.reserved.delete(path!);
+    await service.set(jpeg(300, 300));
+    expect(state.files.has(path!)).toBe(false);
+    expect(state.dbList).not.toContain(path);
+  });
+
+  it("reserves for as long as migration 0089 does", () => {
+    const sql = readFileSync(
+      join(
+        import.meta.dirname,
+        "../../../../../supabase/migrations/20270108000089_account_avatar_and_wish_merge.sql",
+      ),
+      "utf8",
+    );
+    const minutes = Number(
+      /values \('user-avatars', p_path, p_user, clock_timestamp\(\) \+ interval '(\d+) minutes'\)/.exec(
+        sql,
+      )?.[1],
+    );
+    expect(minutes * 60_000).toBe(AVATAR_RESERVATION_MS);
   });
 
   it("a change of photo never removes another device's upload under way", async () => {

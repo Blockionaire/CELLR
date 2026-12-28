@@ -1141,11 +1141,12 @@ With `canceling statement due to lock timeout` `beta_feedback` was busy, the onl
 
 ## 2j. Release 0089 (a profile photo during an account deletion; a merge that would drop a wish's note): a release of its own, after 0088
 
-**After 0088 (§2i), a release of its own.** The pull request of 0089 (#347) has `release/feedback-reports-0088` (#390) as
-its base until that is merged, only to show its own difference. The order, each step with the owner's go for that step:
+**After 0088 (§2i), a release of its own.** #390 (0088) is merged into `main`, and `main` is merged into the pull
+request of 0089 (#347), whose base is `main`: its difference is 0089 alone. The order, each step with the owner's go for
+that step:
 
-1. 0088 is released as in §2i: applied on both databases, and #390 merged;
-2. #347 gets `main` as its base, and its checks are green again;
+1. 0088 is on both databases (§2i): `migration list` shows `20270107000088` applied on staging and on production;
+2. #347's checks are green on its newest head;
 3. 0089 is applied on staging, then on production minutes before the merge, not hours (step 1 below);
 4. #347 is merged into `main` (step 2 below).
 
@@ -1169,12 +1170,18 @@ its base until that is merged, only to show its own difference. The order, each 
   reservation takes 0085's shared hold and is refused while the deletion runs (`account_deleting`, so nothing is
   stored); the last check takes that hold exclusively, so it waits for a reservation being made and then counts it. It
   is resolved when the photo goes on the profile (a third trigger on `profiles`, `profiles_avatar_assigned`, in that
-  transaction) or when the server has removed the file and crosses it off (`account_avatar_done`). Until then the
+  transaction) or when the server has removed the file and crosses it off (`account_avatar_done`). The server crosses a
+  reservation off only when Storage's answer names that file as deleted: Storage answers the removal of a file that is
+  not there without an error, and may still complete a write after the request was dropped (a 502, a lost
+  connection), so "nothing removed" proves nothing and the reservation then stays. Until then the
   last check is not ready, and neither `account_avatar_take` nor `avatar_files_listed` hands the path out (another
-  device may be putting it on the profile at that moment). A reservation older than 10 minutes is an upload that died
-  (the upload route's `maxDuration` is 60 s, a unit test holds the two together, so no upload of it can still land):
-  it is handed out and removed like any listed file, a file that is not there counting as removed. So never a file no
-  list knows, and never a deletion that waits for ever: at most 10 minutes for an upload that died.
+  device may be putting it on the profile at that moment). A reservation older than 10 minutes is taken to be an upload
+  that ended: the server's request ends within the upload route's `maxDuration` of 60 s (a unit test holds it far
+  below the 10 minutes, and another holds the server's 10 minutes equal to 0089's), and a write Storage completes after
+  a dropped request is assumed to complete long before 10 minutes. **That is an assumption about Storage, not something
+  the database or a test can see.** From then on the path is handed out and removed like any listed file, a file that
+  is not there counting as removed. So a deletion never waits for ever (at most 10 minutes for an upload that died),
+  and a file no list knows can only come from a write Storage completes more than 10 minutes after its request.
 - **A profile photo replaced or taken off.** The server cleared or replaced the photo first and removed the old file
   after; when it stopped in between, or two devices replaced the photo at the same moment, no list knew the old file,
   and it stayed after an account deletion. Now a second trigger on `profiles` lists the photo that is gone whenever
@@ -1279,7 +1286,7 @@ no entry is listed for that account and its folder in the bucket is empty. With 
 server changed in step 1: change its photo again, now with the new server; afterwards
 `select count(*) from private.storage_deletions where bucket = 'user-avatars';` is 0. A minute after any upload of a
 test account, `select count(*) from private.storage_deletions where reserved_until is not null;` is 0 (each
-reservation was resolved; one older than 10 minutes is an upload that died and is removed at the account's next change
+reservation of an upload that succeeded was resolved; one of an upload that failed stays until its 10 minutes are over; one older than 10 minutes is an upload that died and is removed at the account's next change
 of photo or its deletion). And with two test wines of one
 household that are both on its wishlist for the same year
 with different notes: merging them is refused with the new sentence, and nothing moves; with one of the notes cleared it
@@ -1309,7 +1316,10 @@ check) was busy. Rerun later.
   minutes the person's account deletion cannot finish (it answers "try again"), then the file is removed by the
   deletion or by the person's next change of photo. Before this release such a file stayed unlisted.
 - A deletion that begins while an upload of the person's is reserved waits up to 10 minutes for that upload: its
-  server resolves it within seconds as a rule, and only an upload that died makes it wait the full 10 minutes.
+  server resolves it within seconds as a rule. An upload that died, or one that failed without Storage naming its file
+  removed, makes it wait the full 10 minutes (the person is asked to try again).
+- A write that Storage completes more than 10 minutes after its request was dropped lands after its reservation was
+  handed out and removed: that file is known to no list. Storage is assumed never to do this; nothing here can see it.
 - During a deployment, while servers from before and after this release both run: an old server's upload is not
   reserved, so for that moment the window described under "An upload under way" stays open for it. A reservation of
   the new server is counted by the last check, and only the new server takes it: a deletion handled by an old server

@@ -25,7 +25,9 @@ export interface AvatarRepository {
   setPath(userId: string, path: string | null): Promise<boolean>;
   upload(path: string, bytes: Uint8Array): Promise<void>;
   download(path: string): Promise<Uint8Array | null>;
-  remove(paths: string[]): Promise<void>;
+  /** Removes files; answers the ones storage says it deleted. A file that is not there is no error and is not named:
+   * storage answers 200 with only the rows it deleted. */
+  remove(paths: string[]): Promise<string[]>;
   /**
    * Reserves a fresh photo of mine before it is stored (0089): listed for me until it is on my profile or removed and
    * crossed off, 10 minutes at most, so that my account's deletion waits for it. Throws CONFLICT while my deletion runs.
@@ -57,16 +59,19 @@ const refused = (reason: string) =>
  * `/api/v1/avatars/{userId}`, as the viewer, so the storage policies decide who sees it.
  */
 export function createAvatarService(repo: AvatarRepository, userId: string) {
-  /** A fresh file of mine that did not go on my profile: removed, and once that is certain its reservation is crossed
-   * off. When the removal fails it stays listed (it was listed before it was stored), so it goes with my account at the
-   * latest. Never throws. */
+  /** A fresh file of mine that did not go on my profile: removed, and its reservation crossed off only when storage
+   * names that file as deleted. Storage answers a file that is not there without an error, and may still complete a
+   * write after the request was dropped (a 502, a lost connection), so "nothing removed" proves nothing: the
+   * reservation then stays, the last check of a deletion waits for it, and after its 10 minutes the next change of
+   * photo or the deletion removes whatever landed. When the removal fails it stays listed too. Never throws. */
   const discard = async (path: string, reserved: boolean) => {
+    let gone: string[];
     try {
-      await repo.remove([path]);
+      gone = await repo.remove([path]);
     } catch {
       return;
     }
-    if (reserved) await repo.crossOff([path]).catch(() => {});
+    if (reserved && gone.includes(path)) await repo.crossOff([path]).catch(() => {});
   };
 
   /** After a change of photo: the photo that is gone, removed. Since 0089 it is listed by the database in the same
@@ -98,7 +103,7 @@ export function createAvatarService(repo: AvatarRepository, userId: string) {
         if (!(await repo.setPath(userId, path))) throw new DomainError("NOT_FOUND");
       } catch (error) {
         // not stored, refused (my account is being deleted) or failed: the new file goes, and its reservation with it
-        // once that is certain; when the removal fails it stays listed, so it goes with my account at the latest
+        // only when storage names it deleted; otherwise it stays listed and goes later (see discard)
         await discard(path, reserved);
         throw error;
       }
@@ -170,9 +175,11 @@ export function createAvatarRepository(ctx: RequestContext): AvatarRepository {
     },
 
     async remove(paths) {
-      if (paths.length === 0) return;
-      const { error } = await files.remove(paths);
+      if (paths.length === 0) return [];
+      const { data, error } = await files.remove(paths);
       if (error) throw new Error(`storage remove failed: ${error.message}`);
+      // the objects storage deleted, by their full name in the bucket
+      return (data ?? []).map((o) => o.name);
     },
 
     reserve: (path) => reserveAvatarFile(ctx.userId, path),
