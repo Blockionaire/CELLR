@@ -76,6 +76,8 @@ export interface TastingRow {
   descriptors: Descriptor[];
   note: string | null;
   tastedAt: string;
+  /** When it was last changed: what a take-back of exactly this answer names (TastingView.updatedAt). */
+  updatedAt?: string;
 }
 
 export interface NewTasting {
@@ -337,7 +339,12 @@ export interface CellarRepository {
   /** CONFLICT when this person already has a tasting for the bottle. */
   insertTasting(input: NewTasting): Promise<TastingRow>;
   updateTasting(id: string, patch: TastingPatch): Promise<TastingRow | null>;
-  deleteMyTasting(userId: string, bottleId: string): Promise<boolean>;
+  /** With `only`: just that answer, as it was then (its id and `updated_at`); false when it is no longer so. */
+  deleteMyTasting(
+    userId: string,
+    bottleId: string,
+    only?: { id: string; updatedAt: string },
+  ): Promise<boolean>;
   /** This person's tastings of the given bottles (score may be null when only words were left). */
   listMyTastingScores(
     userId: string,

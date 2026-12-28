@@ -137,6 +137,36 @@ leaves a bottle behind; each ends within the flight's own limits):
   light's colour in the middle of the screen. At the sides, where the light is dimmer, the fade is a shade lighter than
   the page. A fade in the light's own shape needs a mask, which React Native's views do not offer.
 
+**Opening a bottle as the old Wijnkelder app did, and its fuller tasting note: a proposal, after the queue 0088 to 0092.**
+The open sheet now asks how many and how it was (stars and a note), and the wine page has minus and plus by the count
+with "same again". What the old app also had needs this, and nothing of it is built yet:
+
+- **The day it was opened: no migration.** `bottles.opened_at` may be written by a member and backdated already (the
+  trigger in 0004 only fills it when empty), and `tastings.tasted_at` exists. Only the API: `open` takes an optional
+  `openedOn` (a local date, not in the future), the cellar service writes `opened_at` from it and the tasting saved
+  with it takes the same day. Restoring clears `opened_at` already.
+- **The occasion it was opened for.** One per bottle, not per person: `bottles.opened_occasion text`, at most 120
+  characters as `bottle_extras.occasion_title` (which is what a bottle is _kept_ for, not what it was opened for),
+  granted for update, cleared by restore. When the bottle was kept for an occasion, the sheet offers that one.
+- **Smell and taste apart, and "buy again".** Per person, on `tastings`: `nose text` and `palate text` (each at most
+  2000 characters, as `note`, which stays as the overall note) and `buy_again boolean` (null: not said). The
+  `tastings_has_content` check is dropped and added again to count them, the insert and update grants name them,
+  `SaveTastingSchema` and `TastingView` carry them, and the web's rate sheet shows them as the app's does.
+
+One migration, `tasting_details`, numbered after the last of the queue, with `pnpm db:types:check` and the register in
+the same pull request. Old tastings keep their note as it is: nothing is split or guessed.
+
+**Minus, plus and opening several: for later** (from the review of #406):
+
+- Undo of a plus takes the bottle out as "removed", because the server has no delete for a bottle: it stays in
+  History with a way back, and counts in neither spending nor pace.
+- Undo of several bottles where one fails: each that fails gets its own Notice in the page, but nothing says how
+  many did go back; when the page is left meanwhile, a failure is not seen there (History has the way back).
+- The app killed halfway through opening several: the bottles opened so far stay opened, with no message and no
+  rating saved.
+- The open sheet with its stepper, stars and note at the largest text size, and the Dutch lines' lengths, need the
+  phone.
+
 **Migrations 0085, 0086 and 0087** (deleting an account completely, reports and blocking, one payment per question to the
 AI) are applied on staging and production since 2026-12-24.
 
