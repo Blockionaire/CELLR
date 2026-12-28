@@ -60,6 +60,17 @@ describe("the platform AI budget", () => {
     });
   });
 
+  it("only this person's share used up: no request either, and the answer says which", async () => {
+    const inner = provider();
+    for (const share of ["day", "month"] as const)
+      expect(
+        await withBudget(inner, model, async () => ({ share })).generateObject(request),
+      ).toMatchObject({ ok: false, kind: "budget", share, usage: { notSent: true } });
+    expect(inner.calls).toBe(0);
+    const total = await withBudget(inner, model, async () => null).generateObject(request);
+    expect(total).not.toHaveProperty("share");
+  });
+
   it("no budget configured (no hold needed) or a budget that cannot be checked: the call goes ahead", async () => {
     for (const hold of [async () => "", async () => Promise.reject(new Error("db down"))]) {
       const inner = provider();

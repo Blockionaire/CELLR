@@ -1,13 +1,22 @@
 import "server-only";
+import type { AiSharePeriod } from "@cellr/domain";
 import { logWarn } from "@/server/log";
 import { estimateCost } from "./pricing";
 import type { AiResult, AiTask, GenerateObjectRequest, LlmProvider } from "./types";
 
+/** This person's own share is used up, not the budget for everybody. */
+export interface ShareUsed {
+  share: AiSharePeriod;
+}
+
 /**
- * Takes room in the platform budget for one call: a hold id, null when the budget is used up, or "" when no
- * budget is configured (nothing to hold). Throws when the budget cannot be checked.
+ * Takes room in the platform budget for one call: a hold id, null when the budget is used up, which share when only
+ * this person's is, or "" when no budget is configured (nothing to hold). Throws when the budget cannot be checked.
  */
-export type BudgetHolder = (task: string, estimateUsdMicro: number) => Promise<string | null>;
+export type BudgetHolder = (
+  task: string,
+  estimateUsdMicro: number,
+) => Promise<string | ShareUsed | null>;
 
 /**
  * What a task does when the platform budget CANNOT BE CHECKED (the database is down, the hold function is missing)
@@ -41,7 +50,8 @@ export const BUDGET_FAIL_OPEN: ReadonlySet<string> = new Set(
  * The platform-wide AI budget around any provider. Before a call, its deliberately high estimate is held
  * against the daily and monthly limits (atomically, in the database); a call that would cross a limit is not
  * made and answers `budget`, so each feature takes its plain, no-AI path. The hold rides on the usage and is
- * released when the usage is recorded (with its real cost, or, when that is unknown, the hold's amount).
+ * settled when the usage is recorded (with its real cost, or, when that is unknown, the hold's amount), for the day and
+ * month in which it was taken.
  *
  * If the budget cannot be checked (no database, a missing migration) a call of one of the EXISTING tasks goes
  * ahead: a broken guard must not switch AI off for everyone. That is the documented trade-off of an
@@ -66,8 +76,11 @@ export function withBudget(
       });
       const strict = budgetModeOf(request.task) === "closed";
       let holdId: string | null | undefined;
+      let used: ShareUsed | null = null;
       try {
-        holdId = await hold(request.task, estimate);
+        const answer = await hold(request.task, estimate);
+        if (answer !== null && typeof answer === "object") used = answer;
+        holdId = used ? null : (answer as string | null);
       } catch {
         // could not check: an existing task goes ahead without a hold; a new one is not made
         holdId = strict ? null : undefined;
@@ -80,6 +93,7 @@ export function withBudget(
         return {
           ok: false,
           kind: "budget",
+          ...(used ? { share: used.share } : {}),
           usage: { model, tokensIn: 0, tokensOut: 0, latencyMs: 0, notSent: true, reported: true },
         };
       const result = await provider.generateObject(request);

@@ -69,6 +69,7 @@ const item = (over: Partial<CellarItem>): CellarItem => ({
 function setup(
   options: {
     answer?: RawExtraction | "unavailable" | "timeout" | "budget";
+    share?: "day" | "month";
     noAi?: boolean;
     limited?: boolean;
     rejectPhoto?: boolean;
@@ -104,7 +105,13 @@ function setup(
       state.requests.push(request as GenerateObjectRequest<unknown>);
       const usage = { model: "vision-model", tokensIn: 900, tokensOut: 70, latencyMs: 1200 };
       const answer = options.answer ?? raw();
-      if (typeof answer === "string") return { ok: false as const, kind: answer, usage };
+      if (typeof answer === "string")
+        return {
+          ok: false as const,
+          kind: answer,
+          usage,
+          ...(options.share ? { share: options.share } : {}),
+        };
       return { ok: true as const, value: request.parse(answer), usage };
     },
   };
@@ -253,6 +260,11 @@ describe("Koopcheck: recognising the bottle in the shop", () => {
     expect(budget.state.usage).toEqual([
       { task: "purchase_check", status: "budget_exhausted", householdId: "h1" },
     ]);
+    const mine = setup({ answer: "budget", share: "day" });
+    expect(await mine.service.recognize({ photo })).toMatchObject({
+      reason: "budget",
+      share: "day",
+    });
     const down = setup({ answer: "timeout" });
     expect(await down.service.recognize({ photo })).toMatchObject({ reason: "ai-down" });
     expect(down.state.usage[0]!.status).toBe("timeout");

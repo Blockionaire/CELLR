@@ -10,6 +10,7 @@ import {
   AdminCatalogSchema,
   AdminRateLimitUsageSchema,
   type AdminRateLimitUsage,
+  AdminSignUpWatchSchema,
   AdminUserRowSchema,
   AdminUserSummarySchema,
   type AdminActivityDay,
@@ -22,6 +23,7 @@ import {
   type AdminFeedbackPage,
   type FeedbackCategory,
   type AdminRange,
+  type AdminSignUpWatch,
   type AdminUserRow,
   type AdminUserSummary,
 } from "@cellr/domain";
@@ -52,7 +54,8 @@ async function call<T>(
     | "admin_recognition_paths"
     | "admin_shared_profiles"
     | "admin_catalog"
-    | "admin_rate_limit_usage",
+    | "admin_rate_limit_usage"
+    | "admin_sign_up_watch",
   args: Record<string, unknown>,
   parse: (data: unknown) => T,
 ): Read<T> {
@@ -106,6 +109,13 @@ export function readAiCosts(session: AdminSession, from: Date, to: Date): Read<A
 export function readBudgetStatus(session: AdminSession, now: Date): Read<AdminBudgetStatus> {
   return call(session, "admin_budget_status", { p_now: now.toISOString() }, (d) =>
     AdminBudgetStatusSchema.parse(d),
+  );
+}
+
+/** Sign-ups, codes and the busiest person's AI use, in numbers; "missing" until 20270111000092 is applied. */
+export function readSignUpWatch(session: AdminSession, now: Date): Read<AdminSignUpWatch> {
+  return call(session, "admin_sign_up_watch", { p_now: now.toISOString() }, (d) =>
+    AdminSignUpWatchSchema.parse(d),
   );
 }
 

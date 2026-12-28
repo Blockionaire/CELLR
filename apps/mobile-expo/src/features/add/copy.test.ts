@@ -1,4 +1,4 @@
-import type { AddBottlesResult } from "@cellr/domain";
+import { shareWord, type AddBottlesResult } from "@cellr/domain";
 import { createTranslator, type IntlError } from "use-intl/core";
 import { describe, expect, it } from "vitest";
 import { ApiError } from "../../api/client";
@@ -105,8 +105,26 @@ describe("what the scanner says before and after", () => {
   });
 
   it("an unreadable label says why, as the web does, also without a reason", () => {
-    expect(unreadText(en, "not-a-label")).toBe(en("scan.unread.not-a-label"));
-    expect(unreadText(nl, null)).toBe(nl("scan.unread.ai-down"));
+    expect(unreadText(en, { reason: "not-a-label" })).toBe(en("scan.unread.not-a-label"));
+    expect(unreadText(nl, { reason: null })).toBe(nl("scan.unread.ai-down"));
+  });
+
+  it("the AI used up: when it works again, for this person's day or month, in both languages", () => {
+    const budget = (share?: "day" | "month") => ({
+      reason: "budget" as const,
+      ...(share ? { share } : {}),
+    });
+    expect(unreadText(en, budget("day"))).toMatch(/your AI for today\. .*tomorrow morning\.$/);
+    expect(unreadText(en, budget("month"))).toMatch(/for this month\. .*1st of next month\.$/);
+    expect(unreadText(nl, budget("day"))).toMatch(/voor vandaag is op\. Morgenochtend/);
+    expect(unreadText(nl, budget("month"))).toMatch(/1e van de volgende maand/);
+    // everybody's, or a server that does not say whose
+    expect(unreadText(en, budget())).toContain("If you've used the AI a lot today");
+    const stop = (share: "day" | "month" | null) =>
+      nl("mobile.batch.stop.budget", { share: shareWord(share) });
+    expect(stop("day")).toContain("Morgenochtend werkt het weer.");
+    expect(stop("month")).toContain("1e van de volgende maand");
+    expect(stop(null)).toContain("dan kan het morgen weer");
   });
 
   it("the way out is named for what it does", () => {

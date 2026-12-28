@@ -1,9 +1,11 @@
 import {
+  AI_SHARE_USED,
   MAX_BOTTLES_PER_ADD,
   SCAN_OUTCOMES,
   VintageYearSchema,
   WINE_TYPES,
   type AddBottlesResult,
+  type AiSharePeriod,
   type DraftFields,
   type LabelFacts,
   type LabelMatch,
@@ -121,6 +123,10 @@ const oneOf =
   (value) =>
     values.includes(value);
 
+/** Whose AI limit it was: the person's own, for the day or the month. Null for anything else: everybody's. */
+const shareOf = (value: unknown): AiSharePeriod | null =>
+  typeof value === "string" && has(AI_SHARE_USED, value) ? (value as AiSharePeriod) : null;
+
 // ---- The batch ---------------------------------------------------------------------------------------------------
 
 /** What is still to do of these photos. */
@@ -151,8 +157,9 @@ function stopOf(value: unknown): BatchStop | null {
   const raw = objectOf(value);
   switch (raw?.reason) {
     case "limit":
-    case "budget":
       return withRest(raw, { reason: raw.reason, until: whole(raw.until, 0) });
+    case "budget":
+      return withRest(raw, { reason: raw.reason, share: shareOf(raw.share) });
     case "consent":
     case "refused":
     case "unreached":
@@ -293,9 +300,13 @@ const RESULT: Needed<ScanResult> = {
   reason: orNull(isText),
   labelCorners: orNull(listOf(() => true)),
 };
-/** What the server answered, whole, when it is what this version works with. */
-const resultOf = (value: unknown): ScanResult | null =>
-  fits<ScanResult>(value, RESULT) ? (value as ScanResult) : null;
+/** What the server answered, whole, when it is what this version works with. A share we have no words for is left out. */
+function resultOf(value: unknown): ScanResult | null {
+  if (!fits<ScanResult>(value, RESULT)) return null;
+  const { share, ...result } = value as ScanResult;
+  const known = shareOf(share);
+  return known ? { ...result, share: known } : result;
+}
 
 function choiceOf(value: unknown): WineChoice | null {
   const raw = objectOf(value);

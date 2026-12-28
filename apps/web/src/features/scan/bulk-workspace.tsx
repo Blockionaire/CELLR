@@ -3,7 +3,7 @@
 import { motion } from "motion/react";
 import { useLocale, useTranslations } from "next-intl";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { formatVintage, MAX_BOTTLES_PER_ADD, type StorageUnitView } from "@cellr/domain";
+import { formatVintage, MAX_BOTTLES_PER_ADD, shareWord, type StorageUnitView } from "@cellr/domain";
 import { WineConsentCard } from "@/features/ai-consent/wine";
 import { LabelImage } from "@/features/cellar/label-image";
 import { resumeClock } from "@/lib/limit-message";
@@ -160,6 +160,8 @@ export function BulkWorkspace({
   const locale = useLocale();
   const o = overview(items);
   const unsent = o.paused;
+  // whose AI it was that ran out, as the photo that was refused says
+  const share = items.findLast((i) => i.result?.reason === "budget")?.result?.share;
   const [menu, setMenu] = useState<string | null>(null);
   const [merging, setMerging] = useState<{ id: string; intoId: string } | null>(null);
   const menuItem = items.find((i) => i.id === menu) ?? null;
@@ -283,7 +285,7 @@ export function BulkWorkspace({
         >
           <p className="text-small text-ink">
             {resumeAt === null
-              ? t("series.paused", { count: unsent })
+              ? t("series.paused", { count: unsent, share: shareWord(share) })
               : t("series.pausedLimit", { count: unsent, time: resumeClock(resumeAt, locale) })}
           </p>
           <Button

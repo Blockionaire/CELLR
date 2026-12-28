@@ -33,8 +33,9 @@ Each step needs the owner's go. Once 0070 is applied, `db push` refuses any vers
 | 0087      | `20270106000087_ai_spend_claim.sql`                                               | #321              | Applied 2026-12-24; #343 live; `../MIGRATIONS.md` §2h                           |
 | 0088      | `20270107000088_deleted_people_in_feedback_reports.sql`                           | #390              | Applied on staging and production; #390 merged; `../MIGRATIONS.md` §2i          |
 | 0089      | `20270108000089_account_avatar_and_wish_merge.sql`                                | #347              | Applied on staging and production; #347 merged; `../MIGRATIONS.md` §2j          |
-| 0090      | `20270109000090_price_lookup_outcomes.sql`                                        | #353              | Open; next to be applied, needs the owner's go; `../MIGRATIONS.md` §2k          |
-| 0091      | `20270110000091_wijnkelder_import_once.sql`                                       | #404              | Draft PR, not applied; after 0090, needs the owner's go; `../MIGRATIONS.md` §2l |
+| 0090      | `20270109000090_price_lookup_outcomes.sql`                                        | #353              | Applied on staging and production, and in `main`; `../MIGRATIONS.md` §2k        |
+| 0091      | `20270110000091_wijnkelder_import_once.sql`                                       | #404              | Applied on staging and production; #404 merged; `../MIGRATIONS.md` §2l          |
+| 0092      | `20270111000092_open_signup_guards.sql`                                           | #361              | Next: the owner agreed to it on 2026-12-28; not applied; `../MIGRATIONS.md` §2m |
 
 SEC-2 (`../MIGRATIONS.md` §2b, 2026-12-20) takes 0076–0078 next. Once any of them is applied, 0064 and 0066–0069 must
 take versions above the newest one applied.

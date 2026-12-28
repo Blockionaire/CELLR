@@ -2,7 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useId, useState, type FormEvent } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   CreateHouseholdSchema,
   ERROR_MESSAGES,
@@ -17,14 +18,20 @@ import { Field } from "@/ui/field";
 import { Segmented } from "@/ui/segmented";
 import { AuthHeading, AuthShell, PILL_INPUT } from "@/features/auth/auth-shell";
 import { DeleteAccountSheet } from "./delete-account-sheet";
-import { useCreateHousehold, useJoinHousehold, useMe, useUpdateProfile } from "./hooks";
+import { useCreateHousehold, useJoinHousehold, useMe, useSignOut, useUpdateProfile } from "./hooks";
 
 type Mode = "create" | "join";
 
 /**
- * Two short steps, then straight to value: a household, then your name. No ten-question form. Deleting the account
- * is offered here too: the rest of the app (Profile included) opens only once onboarding is done, and every signed-in
- * person must be able to delete their account (App Store guideline 5.1.1(v)).
+ * Three short steps, then straight to value: "I am 18 or older", a household, then your name. No ten-question form.
+ *
+ * The age question is the iPhone app's, word for word (its onboarding-screen.tsx), and like there the answer is kept in
+ * this screen's memory only: nothing on the server records it, and no date of birth is asked. It is for new people:
+ * whoever has a name has been through onboarding before (somebody who left their household comes back here) and is not
+ * asked. It is a question, not a lock: the API does not check it.
+ *
+ * Signing out and deleting the account are offered here too: the rest of the app (Profile included) opens only once
+ * onboarding is done, and every signed-in person must be able to delete their account (App Store guideline 5.1.1(v)).
  */
 export function OnboardingFlow({ initialMe }: { initialMe: Me }) {
   const t = useTranslations("onboarding");
@@ -33,7 +40,10 @@ export function OnboardingFlow({ initialMe }: { initialMe: Me }) {
   const router = useRouter();
   const locale = useLocale();
   const { data: me = initialMe } = useMe(initialMe);
-  const step = nextOnboardingStep(me);
+  const [asksAge] = useState(me.displayName === null);
+  const [adult, setAdult] = useState(false);
+  const next = nextOnboardingStep(me);
+  const step = asksAge && !adult && next !== "done" ? "age" : next;
 
   const [mode, setMode] = useState<Mode>("create");
   const [householdName, setHouseholdName] = useState("");
@@ -84,9 +94,27 @@ export function OnboardingFlow({ initialMe }: { initialMe: Me }) {
     }
   }
 
+  const signOut = useSignOut();
+  const queryClient = useQueryClient();
+  async function handleSignOut() {
+    try {
+      await signOut.mutateAsync();
+    } finally {
+      queryClient.clear();
+      // A full reload, as in Profile: no cached protected page may survive on a shared device.
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+      window.location.assign("/sign-in");
+    }
+  }
+
   // Count only the steps this person actually has: someone who already has a household only gives a name.
-  const [total] = useState(step === "household" ? 2 : 1);
-  const current = step === "household" ? 1 : total;
+  const [steps] = useState(() => [
+    ...(asksAge ? ["age"] : []),
+    ...(next === "household" ? ["household"] : []),
+    "name",
+  ]);
+  const total = steps.length;
+  const current = step === "done" ? total : steps.indexOf(step) + 1;
 
   return (
     <AuthShell>
@@ -96,7 +124,9 @@ export function OnboardingFlow({ initialMe }: { initialMe: Me }) {
         </p>
       ) : null}
 
-      {step === "name" ? (
+      {step === "age" ? (
+        <AgeStep onDone={() => setAdult(true)} />
+      ) : step === "name" ? (
         <form onSubmit={submitName} noValidate className="flex flex-col gap-6">
           <AuthHeading title={t("nameTitle")} subtitle={t("nameSubtitle")} />
           <Field
@@ -165,18 +195,68 @@ export function OnboardingFlow({ initialMe }: { initialMe: Me }) {
         </form>
       )}
 
-      {me.email && (
-        <div className="mt-8 flex justify-center">
+      <div className="mt-8 flex flex-wrap justify-center gap-2">
+        <Button variant="ghost" size="sm" onClick={handleSignOut} loading={signOut.isPending}>
+          {tp("signOut")}
+        </Button>
+        {me.email && (
           <Button variant="ghost" size="sm" onClick={() => setDeletingAccount(true)}>
             {tp("deleteAccount")}
           </Button>
-          <DeleteAccountSheet
-            open={deletingAccount}
-            onClose={() => setDeletingAccount(false)}
-            email={me.email}
-          />
-        </div>
+        )}
+      </div>
+      {me.email && (
+        <DeleteAccountSheet
+          open={deletingAccount}
+          onClose={() => setDeletingAccount(false)}
+          email={me.email}
+        />
       )}
     </AuthShell>
+  );
+}
+
+/** "I am 18 or older": required to go on. */
+function AgeStep({ onDone }: { onDone: () => void }) {
+  const t = useTranslations("onboarding.age");
+  const errorId = useId();
+  const [checked, setChecked] = useState(false);
+  const [tried, setTried] = useState(false);
+  const missing = tried && !checked;
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    setTried(true);
+    if (checked) onDone();
+  }
+
+  return (
+    <form onSubmit={submit} noValidate className="flex flex-col gap-6">
+      <AuthHeading title={t("title")} subtitle={t("body")} />
+      <div className="flex flex-col gap-1.5">
+        <label className="flex min-h-14 items-center gap-3 rounded-[16px] bg-raised px-4 py-3 text-body text-ink">
+          <input
+            type="checkbox"
+            checked={checked}
+            onChange={(e) => setChecked(e.target.checked)}
+            aria-invalid={missing || undefined}
+            aria-describedby={missing ? errorId : undefined}
+            className="size-5 shrink-0 accent-[var(--color-accent-fg)]"
+          />
+          {t("confirm")}
+        </label>
+        {missing && (
+          <p id={errorId} role="alert" className="text-small text-danger">
+            {t("required")}
+          </p>
+        )}
+      </div>
+      <Button type="submit" size="lg" block>
+        {t("continue")}
+      </Button>
+      <p className="text-center text-small text-ink-2">
+        {t("notKept")} {t("under")}
+      </p>
+    </form>
   );
 }
