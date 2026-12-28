@@ -89,7 +89,7 @@ function Friends({ scope }: { scope: FriendScope }) {
               title={t("mobile.friends.loadFailed")}
             />
           ) : (
-            <Loading label={t("mobile.friends.loading")} shape="list" />
+            <Loading label={t("mobile.friends.loading")} />
           )
         ) : !view.ready ? (
           <EmptyState body={t("friends.notReadyBody")} title={t("friends.notReadyTitle")} />

@@ -36,6 +36,8 @@ export interface SwipeView {
   home(): void;
   /** The same under Reduce Motion: everything is at its place at once. */
   still(): void;
+  /** No finger at all: the row opens as far as letting go would count, waits a moment and springs home. */
+  peek(): void;
 }
 
 /** The row as it is now: it may change while the finger is on it (the cellar is read again, the phone goes offline). */
@@ -72,6 +74,21 @@ export class Swipe {
     this.now = now;
   };
 
+  /**
+   * Whether the row could show by itself now that it can be swiped: no finger is on it, a swipe would do something (no
+   * heart is being sent, the phone is online), and not under Reduce Motion. Asked before the one hint is used up.
+   */
+  canPeek(): boolean {
+    return this.down === null && this.now.onSwipe !== null && !this.now.reduced;
+  }
+
+  /** The row shows by itself that it can be swiped (swipe-hint.ts). Nothing is sent. */
+  peek() {
+    if (!this.canPeek()) return;
+    this.view.take(!this.now.favorite);
+    this.view.peek();
+  }
+
   begin(event: { absoluteX: number }) {
     this.down = event.absoluteX;
   }
@@ -94,6 +111,11 @@ export class Swipe {
     else this.view.arm(armed);
   }
 
+  /** The finger is off the row, whatever came of its touch: a swipe, a scroll or a tap. */
+  lift() {
+    this.down = null;
+  }
+
   /** `canceled`: the phone or the list took the touch away, or swiping was switched off under it. */
   end(event: { translationX: number; canceled: boolean }) {
     const { wanted } = this;
@@ -102,7 +124,6 @@ export class Swipe {
     if (!event.canceled) this.move(event);
     const meant = !event.canceled && this.armed;
     this.wanted = null;
-    this.down = null;
     this.armed = false;
     const { favorite, onSwipe, reduced } = this.now;
     if (reduced) this.view.still();

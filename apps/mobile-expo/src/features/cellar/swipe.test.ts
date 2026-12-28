@@ -37,6 +37,7 @@ function row(start: Partial<SwipeNow> = {}) {
       mark: (armed) => seen.push(armed ? "marked" : "not marked"),
       home: () => seen.push("home"),
       still: () => seen.push("still"),
+      peek: () => seen.push("peek"),
     },
     now,
   );
@@ -47,6 +48,9 @@ function row(start: Partial<SwipeNow> = {}) {
     sent,
     seen,
     x,
+    peek: () => swipe.peek(),
+    canPeek: () => swipe.canPeek(),
+    lift: () => swipe.lift(),
     change(next: Partial<SwipeNow>) {
       now = { ...now, ...next };
       swipe.update(now);
@@ -201,6 +205,55 @@ describe("a swipe under Reduce Motion", () => {
   });
 });
 
+/** The hint of swipe-hint.ts: the row shows itself, and nothing is sent. */
+describe("a row that opens by itself", () => {
+  it("shows the heart a swipe would give, and sends nothing", () => {
+    const on = row();
+    on.peek();
+    expect(on.seen).toEqual(["stars", "peek"]);
+    expect(on.sent).toEqual([]);
+    const starred = row({ favorite: true });
+    starred.peek();
+    expect(starred.seen).toEqual(["unstars", "peek"]);
+  });
+
+  it("does not under a finger, not where a swipe does nothing, and not under Reduce Motion", () => {
+    const held = row();
+    drag(held, 40);
+    held.peek();
+    expect(held.seen).toEqual(["stars"]);
+    for (const now of [{ onSwipe: null }, { reduced: true }]) {
+      const still = row(now);
+      still.peek();
+      expect(still.seen).toEqual([]);
+    }
+  });
+
+  it("says beforehand whether it can, so that the one hint is not used up on a row that stays shut", () => {
+    const on = row();
+    expect(on.canPeek()).toBe(true);
+    on.down(); // a finger that only rests on it, or scrolls
+    expect(on.canPeek()).toBe(false);
+    on.lift();
+    expect(on.canPeek()).toBe(true);
+    drag(on, 100);
+    on.up(100);
+    on.lift();
+    expect(on.canPeek()).toBe(true);
+    on.change({ onSwipe: null }); // its heart is being sent
+    expect(on.canPeek()).toBe(false);
+    expect(row({ reduced: true }).canPeek()).toBe(false);
+  });
+
+  it("gives way to a finger, and can still be swiped", () => {
+    const on = row();
+    on.peek();
+    drag(on, 100);
+    on.up(100);
+    expect(on.sent).toEqual([true]);
+  });
+});
+
 /** The gesture and the page around it, read from the source: neither can run under Node. */
 describe("the cellar's list on screen", () => {
   const read = (...path: string[]) => readFileSync(join(__dirname, ...path), "utf8");
@@ -218,9 +271,20 @@ describe("the cellar's list on screen", () => {
 
   it("a swipe a phone took away stars nothing, and nothing is swiped without a way to star", () => {
     expect(swipe).toContain("onDeactivate: (event) => swipe.end(event),");
+    expect(swipe).toContain("onFinalize: () => swipe.lift(),");
+    expect(swipe).toContain("if (aSheetIsOpen() || !swipe.canPeek()) return;");
     expect(swipe).toContain("const enabled = onSwipe !== null;");
     expect(swipe).toMatch(/runOnJS: true,\s+enabled,/);
     expect(swipe).toContain("accessibilityElementsHidden");
+  });
+
+  it("a finger stops a row that opens by itself, so that it does not spring home from under it", () => {
+    expect(swipe).toMatch(/this\.take = \(on\) => \{[\s\S]{0,120}this\.opening\?\.stop\(\);/);
+    expect(swipe).toMatch(
+      /opening\.start\(\(\{ finished \}\) => \{\s+if \(finished\) this\.home\(\);/,
+    );
+    // someone who swiped by themselves is shown nothing any more
+    expect(screen).toContain("void takeHint();");
   });
 
   it("typing sends no row's gesture to the native side again: its config stays the same object", () => {

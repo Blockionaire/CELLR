@@ -119,7 +119,9 @@ describe("the pictures", () => {
   const icon = config.ios?.icon as { light: string; dark: string; tinted: string };
   const splash = plugin("expo-splash-screen") as { image: string; dark: { image: string } };
   const icons = [icon.light, icon.dark, icon.tinted];
-  const all = [...icons, splash.image, splash.dark.image];
+  /** The wine that fills the splash glass (ui/filling-glass.tsx): the app's own picture, not a setting of the build. */
+  const wine = "./assets/splash-wine.png";
+  const all = [...icons, splash.image, splash.dark.image, wine];
 
   it("the icon has its three states: 1024 square, without transparency", () => {
     for (const file of icons)
@@ -131,12 +133,19 @@ describe("the pictures", () => {
     for (const file of [splash.image, splash.dark.image]) expect(png(file).alpha, file).toBe(true);
   });
 
-  it("are five different files of our own, none of them Expo's default, and no other is in assets/", () => {
+  it("the wine is see-through and as large as the glass it fills, so the two lie on one another", () => {
+    const { width, height } = png(splash.image);
+    expect(png(splash.dark.image)).toMatchObject({ width, height });
+    expect(png(wine)).toMatchObject({ width, height, alpha: true });
+  });
+
+  it("are six different files of our own, none of them Expo's default, and no other is in assets/", () => {
     const shas = all.map((file) => png(file).sha);
-    expect(new Set(shas).size).toBe(5);
+    expect(new Set(shas).size).toBe(6);
     for (const sha of shas) expect(EXPO_DEFAULTS).not.toContain(sha);
-    // the five, and the brand folder with the CELLR mark the Racks view presses into a capsule (below)
-    expect(readdirSync(new URL("assets", root)).filter((f) => f !== "brand")).toHaveLength(5);
+    // these six, and the brand folder with the CELLR mark the Racks view presses into a capsule (below)
+    const there = readdirSync(new URL("assets", root)).filter((f) => f !== "brand");
+    expect(there.map((f) => `./assets/${f}`).toSorted()).toEqual(all.toSorted());
     // `pnpm icons` draws them from this.
     expect(existsSync(new URL("../../brand/cellr-logo.png", root))).toBe(true);
   });

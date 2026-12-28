@@ -17,12 +17,12 @@ here was built with EAS, and no Expo project, account or credential belongs to i
 Routes are files in `src/app` (Expo Router). The root layout (`src/app/_layout.tsx`) loads the fonts, restores the
 session, reads `GET /api/v1/me` and chooses one of three guarded groups (`Stack.Protected`):
 
-| Guard                                   | Shows                                                                                                                                                                                                              |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Signed out                              | `sign-in`                                                                                                                                                                                                          |
-| Signed in, no household yet             | `onboarding` (WP7: the 18+ confirmation, a name and a household; "Home and onboarding" below)                                                                                                                      |
-| Signed in, with a household             | The tabs, and above them `scan`, `scan-batch` and `consent` (modal), `add`, `wine/[vintageId]`, `history`, `wishlist`, `wishlist/add`, `ratings`, `taste-profile`, `insights`, `dinner` and `dinner/[dish]`        |
-| Session being restored, `me` being read | The launch scene (`src/ui/boot.tsx`), over the page that is built underneath, so nobody waits for it; a guard that flips as it dissolves (session ended, no household yet) is a cut, never a slide showing through |
+| Guard                                   | Shows                                                                                                                                                                                                                                                            |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Signed out                              | `sign-in`                                                                                                                                                                                                                                                        |
+| Signed in, no household yet             | `onboarding` (WP7: the 18+ confirmation, a name and a household; "Home and onboarding" below)                                                                                                                                                                    |
+| Signed in, with a household             | The tabs, and above them `scan`, `scan-batch` and `consent` (modal), `add`, `wine/[vintageId]`, `history`, `wishlist`, `wishlist/add`, `ratings`, `taste-profile`, `insights`, `dinner` and `dinner/[dish]`                                                      |
+| Session being restored, `me` being read | The launch scene (`src/ui/boot.tsx`: the splash screen's glass, filling with wine), over the page that is built underneath, so nobody waits for it; a guard that flips as it dissolves (session ended, no household yet) is a cut, never a slide showing through |
 
 Builds with the friends area ("Friends", below) also have `friends/**` above the tabs.
 
@@ -33,8 +33,14 @@ list of its own asks `useTabBarSpace` (`src/ui/tab-bar-space.ts`) or stands in `
 `usePageLight` (`src/ui/page-light.tsx`) is the web's light at the top of the page: `Screen` has it, another page adds
 it to the style that carries its colour.
 
-`Loading` draws what is coming in soft blocks (`src/ui/skeleton.tsx`): give it the `shape` of the page or part, or wrap
-the route in `LoadingAs`. `shape="working"` is a spinner with words, for something being done.
+**Waiting** has one picture: CELLR's glass filling with wine (`src/ui/filling-glass.tsx`), at launch and wherever a whole
+page waits: `<Loading />` without a `shape`. It is drunk and poured again for as long as the wait lasts, so it never looks
+like progress we would have measured; nobody waits for it to finish, and a page that comes within 0.3 seconds never shows
+it, and nothing is poured before the glass itself is on the screen. It stands where the launch left it, whatever comes or
+goes above the page, so one wait goes on into the next. Under Reduce Motion it is a still, full glass;
+VoiceOver hears that the page is loading. A part of a page, and a wine's page (its picture flies in from the card and
+lands there), keep the soft blocks of what is coming (`src/ui/skeleton.tsx`): give `Loading` the `shape`, or wrap the
+route in `LoadingAs`. `shape="working"` is a spinner with words, for something being done.
 
 Who builds what (`docs/mobile/NATIVE-APP-PLAN.md` §3), each in its own files, so packages can run in parallel without
 touching one another's:
@@ -278,8 +284,13 @@ messages); what only the app says is in `mobile/places.*.json`.
 - **Not built here**, on purpose or for later: moving bottles between
   places from the wine's page (WP6), the web's framing of a label for its 3D bottle, sharing a bottle photo with the library, writing,
   reading, publishing and reporting community reviews (the app shows the numbers only), and editing a wine from the
-  shared catalogue, which the API refuses (403): the page says so instead of offering it. The favourite is on the
-  wine's page; the list only marks it.
+  shared catalogue, which the API refuses (403): the page says so instead of offering it. The favourite is a
+  heart to tap on every card, every row of the list and the wine's page.
+- **The swipe shows itself once.** In the list a row swiped to the right becomes a favourite, which nobody can guess: the
+  first time someone sees the list with a wine in it, the first row slides open by itself, shows its heart and closes
+  (`features/cellar/swipe-hint.ts`, `Swipe.peek`). It gives way to a finger, and who swipes first never gets it. Under
+  Reduce Motion a line above the list says it; with VoiceOver neither comes, every row has its favourite button.
+  Remembered as an empty file that says nothing of whom, taken away at every wipe, so the next person gets it too.
 - **What the wine's page asks for.** Besides the wine and its stored value: the extras, the sources and the ratings,
   each its own `GET` and none an AI call. A 404 for sources or ratings means the server does not show them, and the
   section is left out; a section that fails says so with "Try again" and leaves the rest of the page alone. All four
@@ -1266,7 +1277,7 @@ R-NAT-4), resuming an add interrupted by closing the app (R-NAT-5) and linking t
 
 ### Before a public release
 
-- **Store readiness (WP9)**: the icon (light, dark, tinted) and the splash glass are generated by `pnpm icons`
+- **Store readiness (WP9)**: the icon (light, dark, tinted), the splash glass and the wine in it are generated by `pnpm icons`
   (`scripts/generate-icons.mjs`, into `assets/`; never edit them by hand). The camera text in English and Dutch, the
   privacy manifest and export compliance are in `app.config.ts`, held by `src/config/store-config.test.ts` and
   `src/config/privacy-manifest.test.ts` (a new native package, or a new file in `src/api`, fails there until it has been
@@ -1438,6 +1449,25 @@ with at least three wines, one with two bottles in a place, and one wine from th
     wines the order changes at once, and the bar stays while you scroll to the end and back.
 
 Write down per step: worked or not, and anything unexpected, as for Phase 0.
+
+### Device test: the glass that fills, and the swipe that shows itself
+
+Not run yet. The splash screen itself is only the app's own in a build; Expo Go shows its own first.
+
+1. **The launch.** Close the app and open it: the glass stands still in the same place, wine rises in it and its surface
+   moves gently, and the page comes the moment it is ready, wherever the wine has got to. On a slow connection the glass
+   is drunk and poured again. In dark mode the same, with a lighter red. Nowhere does the glass jump or change size.
+2. **A page that waits.** On a slow connection open Profile, Friends and a place for the first time: the same glass in
+   the same spot. On a quick one no glass passes by. A page seen before comes at once.
+3. **What keeps its blocks.** A wine opened from the list: its picture flies in, soft blocks for the rest. A sheet and a
+   part of a page: soft lines.
+4. **Reduce Motion:** a still, full glass. **VoiceOver:** "Loading", once.
+5. **The swipe shows itself.** Sign out and in, open **Cellar** and choose the list: after about a second and a half the
+   first wine slides open by itself, shows its heart and closes; nothing became a favourite. Close and open the app:
+   it does not come back. Again after a sign-out, now touching the row while it moves: it gives way to your finger. Swipe
+   a row yourself before it comes: it does not come.
+6. **With Reduce Motion on**, after a sign-out: a line above the list says it in words, with a cross to close it, once.
+   With VoiceOver neither comes; every row has its favourite button.
 
 ### Device test: the introduction
 

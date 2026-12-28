@@ -99,7 +99,6 @@ function Wishlist({ scope }: { scope: AccountScope }) {
       <ReadScreen
         failed={t("mobile.mine.wishlist.failed")}
         loading={t("mobile.mine.wishlist.loading")}
-        shape="list"
         pinned={pinned}
         read={read}
         scope={scope}
