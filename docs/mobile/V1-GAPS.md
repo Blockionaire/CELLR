@@ -129,7 +129,8 @@ its kind, rows and columns.
 
 The first of those is in: the wine coolers. Where `GET /smart-cellar/storage` answers, a place built on the website as
 a single, dual-zone or undercounter cooler is drawn as one in Racks (`app/features/places/front-model.ts`: a head and
-a display, an insulated bar between zones, the light in each zone, a glass door, a foot, built in under a worktop) and
+a display, an insulated bar between zones, the light in each zone, a glass door or a solid one standing open, a foot,
+built in under a worktop) and
 in 3D (`rack3d/scene-model.ts`), in the colour chosen on the website, with each zone's set temperature in words under
 the plan. Still to come, in this order: choosing a template with a preview when making a place (that needs the Smart
 Cellar layout write, `PUT /smart-cellar/storage/:id/layout`, open only where `CELLR_SMART_CELLAR=write`), then

@@ -66,7 +66,7 @@ import { createRackRenderer, type RackRenderer } from "./three-scene";
 import { createTouches } from "./touches";
 import { advance, orbitAt, SWING_SECONDS, tween, type Tween } from "./tween";
 import { glBox, msaaFor } from "./view-layout";
-import type { Cooler } from "../templates";
+import { zoneWords, type Cooler } from "../templates";
 
 /** Where the label photos come from (the API's address), and the token they are fetched with. */
 export interface Pictures {
@@ -605,7 +605,10 @@ export default function Rack3DView({
         <GestureDetector gesture={gesture}>
           <View
             accessibilityHint={t("mobile.places.rack3d.voiceOver")}
-            accessibilityLabel={t("cellar3d.canvasLabel", { unit: unit.label })}
+            accessibilityLabel={[
+              t("cellar3d.canvasLabel", { unit: unit.label }),
+              ...zoneWords(t, cooler, locale),
+            ].join(". ")}
             accessibilityRole="image"
             accessible
             collapsable={false}

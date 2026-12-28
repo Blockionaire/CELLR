@@ -271,6 +271,13 @@ describe("a wine cooler built on the website", () => {
     expect(drawing.gradients.some((g) => g.id === "zoneglow")).toBe(false);
     expect(drawing.shapes.some((s) => s.fill === "#dfe8ef")).toBe(false);
     expect(drawing.shapes.some((s) => s.fill === "#8f8a83")).toBe(true);
+    // the open door's edge along the hinge side, outside every spot
+    const edge = drawing.shapes.find(
+      (s) => s.type === "rect" && s.x === 0 && s.w < layout.width / 4 && s.h > layout.size,
+    );
+    expect(edge).toBeDefined();
+    if (edge?.type === "rect")
+      expect(edge.x + edge.w).toBeLessThan(spotCentre(layout, 1, 1).x - layout.size / 2);
   });
 
   it("is drawn with a cooler's shelves whatever kind it was filed under", () => {

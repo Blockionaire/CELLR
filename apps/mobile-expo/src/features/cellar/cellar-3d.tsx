@@ -14,6 +14,7 @@ import {
   usePlacesScope,
   useRacks,
   useSmartPlaces,
+  useTemplatesWait,
   useText,
   type PlacesScope,
 } from "../places/hooks";
@@ -73,6 +74,8 @@ function Page({
   const racks = useRacks(scope);
   // what each place is built as on the website (a dual-zone cooler...); without it, each is drawn as its kind
   const smart = useSmartPlaces(scope);
+  // the first time, a short wait for it, so that a cooler is not drawn first as a plain fridge (hooks.ts)
+  const waiting = useTemplatesWait(smart);
   const [chosen, setChosen] = useState<string | null>(null);
   // a finger on the 3D view holds the page still
   const [touching, setTouching] = useState(false);
@@ -106,7 +109,7 @@ function Page({
   };
 
   let body: ReactNode;
-  if (!view)
+  if (!view || (waiting && !racks.error))
     body = racks.error ? (
       <LoadFailed
         error={racks.error}

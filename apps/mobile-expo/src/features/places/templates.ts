@@ -102,9 +102,43 @@ export const byPlace = (
 export const zoneOfShelf = (cooler: Cooler | null, row: number): Zone | null =>
   cooler?.zones.find((z) => row >= z.fromRow && row <= z.toRow) ?? null;
 
-/** A zone's set temperature as a cooler's display shows it: "12", "12.5" (or "12,5" in Dutch), "–" when not said. */
+/** A zone's set temperature as a cooler's small display shows it: "12", "12.5" (or "12,5" in Dutch), "–" when not said. */
 export function tempText(tempC: number | null, locale: string): string {
   if (tempC === null || !Number.isFinite(tempC)) return "–";
   const text = Number.isInteger(tempC) ? String(tempC) : tempC.toFixed(1);
   return locale.startsWith("nl") ? text.replace(".", ",") : text;
+}
+
+/**
+ * A zone's set temperature in words, as the website writes it (features/cellar/zone-legend.tsx: always one decimal,
+ * "12.0"), in the language's own notation ("12,0" in Dutch); null when it is not said.
+ */
+export function tempWords(tempC: number | null, locale: string): string | null {
+  if (tempC === null || !Number.isFinite(tempC)) return null;
+  const text = tempC.toFixed(1);
+  return locale.startsWith("nl") ? text.replace(".", ",") : text;
+}
+
+/**
+ * Each zone of a cooler in words, as under the plan and in VoiceOver's label of the plan and of 3D:
+ * "Zone 1, Serving, shelves 1–3, set to 8.0 °C" (the website's words, placement.zoneLine and placement.setTo).
+ */
+export function zoneWords(
+  t: (key: string, values?: Record<string, string | number>) => string,
+  cooler: Cooler | null,
+  locale: string,
+): string[] {
+  return (cooler?.zones ?? []).map((z) => {
+    const temp = tempWords(z.targetTempC, locale);
+    return [
+      t("placement.zoneLine", {
+        n: z.number,
+        purpose: t(`placement.zone.${z.purpose}`),
+        count: z.toRow - z.fromRow + 1,
+        from: z.fromRow,
+        to: z.toRow,
+      }),
+      temp === null ? t("placement.notSet") : t("placement.setTo", { temp }),
+    ].join(", ");
+  });
 }

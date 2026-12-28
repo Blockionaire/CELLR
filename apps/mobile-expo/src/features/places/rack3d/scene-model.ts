@@ -27,6 +27,12 @@ export interface Board {
   material: BoardMaterial;
   at: readonly [number, number, number];
   size: readonly [number, number, number];
+  /**
+   * A cooler's door (its glass pane, or a solid one standing open): drawn, but never in the way of a tap. A door
+   * never stands where a bottle is taken out (as on the website: storage3d, "glass and solid doors are not part of
+   * what a tap can hit").
+   */
+  door?: true;
 }
 
 export interface SceneBottle {
@@ -169,7 +175,8 @@ function zoneBar(y: number, innerW: number, depth: number, cooler: Cooler): Boar
 
 /**
  * A cooler's body round the shelves, as the website's (storage3d/families.ts, shell "cooler"): a head with its
- * display, a foot, the light under the top, a glass door with its handle, and built in, a stone worktop over it.
+ * display, a foot, the light under the top, a glass door with its handle (a solid door standing open), and built in,
+ * a stone worktop over it.
  */
 function coolerShell(
   innerW: number,
@@ -202,25 +209,48 @@ function coolerShell(
       size: [innerW * 0.9, 0.03, 0.04],
     });
   if (cooler.door === "glass")
-    out.push({
-      material: "glass",
-      at: [0, 0, depth / 2 + 0.04],
-      size: [innerW + t, innerH + t, 0.02],
-    });
-  out.push(
-    cooler.builtIn
-      ? // a built-in cooler opens from a handle along the top of its door
-        {
-          material: "lip",
-          at: [0, innerH / 2 - 0.08, depth / 2 + 0.09],
-          size: [innerW * 0.4, 0.05, 0.05],
-        }
-      : {
-          material: "lip",
-          at: [innerW / 2 + t / 2, 0, depth / 2 + 0.09],
-          size: [0.05, innerH * 0.4, 0.05],
-        },
-  );
+    out.push(
+      {
+        material: "glass",
+        at: [0, 0, depth / 2 + 0.04],
+        size: [innerW + t, innerH + t, 0.02],
+        door: true,
+      },
+      cooler.builtIn
+        ? // a built-in cooler opens from a handle along the top of its door
+          {
+            material: "lip",
+            at: [0, innerH / 2 - 0.08, depth / 2 + 0.09],
+            size: [innerW * 0.4, 0.05, 0.05],
+            door: true,
+          }
+        : {
+            material: "lip",
+            at: [innerW / 2 + t / 2, 0, depth / 2 + 0.09],
+            size: [0.05, innerH * 0.4, 0.05],
+            door: true,
+          },
+    );
+  if (cooler.door === "solid") {
+    // a solid door would hide every bottle: it stands open, swung out to 90 degrees on its hinge side, as the
+    // website draws it (storage3d/families.ts), with its handle on the inside of its far edge
+    const leaf = outerW;
+    const x = -(outerW / 2 + 0.05);
+    out.push(
+      {
+        material: "frame",
+        at: [x, 0, depth / 2 + leaf / 2],
+        size: [0.1, innerH + 2 * t, leaf],
+        door: true,
+      },
+      {
+        material: "lip",
+        at: [x + 0.08, 0, depth / 2 + leaf - 0.2],
+        size: [0.05, Math.min(innerH * 0.4, 2), 0.05],
+        door: true,
+      },
+    );
+  }
   if (cooler.builtIn)
     out.push({
       material: "stone",

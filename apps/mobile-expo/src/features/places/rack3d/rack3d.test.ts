@@ -47,6 +47,7 @@ import {
 import { createTouches } from "./touches";
 import { advance, easeOut, orbitAt, tween } from "./tween";
 import { cardScroll, CARD_MARGIN, glBox, MAX_PIXEL_RATIO, msaaFor } from "./view-layout";
+import { frontLayout, spotCentre } from "../front-model";
 
 const bottle = (
   id: string,
@@ -759,7 +760,7 @@ describe("a wine cooler built on the website, in 3D", () => {
     expect(door.at[2] - door.size[2] / 2).toBeGreaterThan(rack3d.BOTTLE_LENGTH / 2);
   });
 
-  it("built in, stands under a stone worktop; unlit and with a solid door, it has neither light nor pane", () => {
+  it("built in, stands under a stone worktop; unlit and with a solid door, it has neither light nor pane, and the door stands open", () => {
     const scene = rackScene(place, {
       ...cooler,
       builtIn: true,
@@ -772,6 +773,68 @@ describe("a wine cooler built on the website, in 3D", () => {
     expect(count("glow")).toBe(0);
     expect(count("glass")).toBe(0);
     expect(count("display")).toBe(1);
+    // the solid door swung out on its hinge side, in front of the place and beside every bottle
+    const leaf = scene.boards.find((b) => b.door && b.material === "frame")!;
+    expect(leaf.at[0] + leaf.size[0] / 2).toBeLessThan(
+      Math.min(...scene.bottles.map((b) => b.at[0])),
+    );
+    expect(leaf.at[2] - leaf.size[2] / 2).toBeGreaterThanOrEqual(rack3d.RACK_DEPTH / 2);
+  });
+
+  it("a bottle lies on the same spot with and without a cooler, and a tap through its door finds it", () => {
+    const full = unit({
+      kind: "fridge",
+      rows: 5,
+      cols: 4,
+      bottles: [bottle("a", 1, 1), bottle("b", 2, 3), bottle("c", 3, 4), bottle("d", 5, 2)],
+    });
+    const plain = rackScene(full);
+    const at = (scene: ReturnType<typeof rackScene>) =>
+      scene.bottles.map((b) => [b.bottleId, b.row, b.col, b.at]);
+    for (const door of ["glass", "solid", "none"] as const)
+      for (const builtIn of [false, true]) {
+        const shape = { ...cooler, door, builtIn };
+        const scene = rackScene(full, shape);
+        // the same spot, at exactly the same point, as without a cooler
+        expect(at(scene)).toEqual(at(plain));
+        const limits = limitsFor(scene, 0.75);
+        const start = startOrbit(limits.fit);
+        for (const b of scene.bottles) {
+          const neck = project(start, [b.at[0], b.at[1], rack3d.BOTTLE_LENGTH / 2], 300, 400)!;
+          expect(pickBottle(scene, start, neck.x, neck.y, 300, 400)?.bottleId).toBe(b.bottleId);
+        }
+      }
+  });
+
+  it("in Racks, each bottle's press area is its own spot, clear of the head, the zone bar and the foot", () => {
+    const shapes = [null, cooler, { ...cooler, zones: [] }, { ...cooler, builtIn: true }];
+    for (const shape of shapes) {
+      const layout = frontLayout("fridge", 5, 4, 311, shape);
+      const area = (row: number, col: number) => {
+        const c = spotCentre(layout, row, col);
+        // the press area: the spot, and half the gap round it (floor-plan.tsx, hitSlop)
+        const r = layout.size / 2 + layout.gap / 2;
+        return { x0: c.x - r, x1: c.x + r, y0: c.y - r, y1: c.y + r, c };
+      };
+      const all = [];
+      for (let row = 1; row <= 5; row += 1)
+        for (let col = 1; col <= 4; col += 1) all.push({ row, col, ...area(row, col) });
+      for (const a of all) {
+        // every other spot's area leaves this spot's middle to it
+        const owners = all.filter(
+          (o) => a.c.x > o.x0 && a.c.x < o.x1 && a.c.y > o.y0 && a.c.y < o.y1,
+        );
+        expect(owners.map((o) => [o.row, o.col])).toEqual([[a.row, a.col]]);
+        expect(a.c.y - layout.size / 2).toBeGreaterThan(layout.top);
+        expect(a.c.y + layout.size / 2).toBeLessThan(layout.height - layout.foot);
+      }
+      // the shelves on either side of a zone bar keep the whole bar between their spots
+      for (const after of layout.barsAfter) {
+        const over = spotCentre(layout, after, 1).y + layout.size / 2;
+        const under = spotCentre(layout, after + 1, 1).y - layout.size / 2;
+        expect(under - over).toBeGreaterThanOrEqual(layout.bar + layout.board);
+      }
+    }
   });
 
   it("is the place as its kind without a cooler", () => {

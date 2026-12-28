@@ -29,7 +29,7 @@ import {
   type SpotFill,
 } from "./front-model";
 import { shelvesOf, type Cell } from "./model";
-import { tempText, type Cooler } from "./templates";
+import { tempText, zoneWords, type Cooler } from "./templates";
 
 export interface FloorPlanProps {
   unit: RackUnit;
@@ -129,20 +129,7 @@ export function FloorPlan({
 
   const lit = litCount(unit, highlight, phaseOf);
   // a cooler's zones, in words: what its displays show, readable at any text size and by VoiceOver
-  const zones = (cooler?.zones ?? []).map((z) =>
-    [
-      t("placement.zoneLine", {
-        n: z.number,
-        purpose: t(`placement.zone.${z.purpose}`),
-        count: z.toRow - z.fromRow + 1,
-        from: z.fromRow,
-        to: z.toRow,
-      }),
-      z.targetTempC === null
-        ? t("placement.notSet")
-        : t("placement.setTo", { temp: tempText(z.targetTempC, locale) }),
-    ].join(", "),
-  );
+  const zones = zoneWords(t, cooler ?? null, locale);
   const label = [
     t("mobile.places.floor.label", { unit: unit.label }),
     t("racks.unitMeta", { used: unit.used, capacity: unit.capacity, free: unit.free }),

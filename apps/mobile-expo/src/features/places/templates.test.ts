@@ -1,6 +1,8 @@
-import type { SmartStorageUnitView } from "@cellr/domain";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { STORAGE_COLORS, type SmartStorageUnitView } from "@cellr/domain";
 import { describe, expect, it } from "vitest";
-import { byPlace, coolerOf, tempText, TONES, zoneOfShelf } from "./templates";
+import { byPlace, coolerOf, tempText, tempWords, TONES, zoneOfShelf, zoneWords } from "./templates";
 
 const view = (over: Partial<SmartStorageUnitView> = {}): SmartStorageUnitView =>
   ({
@@ -106,5 +108,41 @@ describe("a set temperature on a display", () => {
     expect(tempText(12.5, "en")).toBe("12.5");
     expect(tempText(12.5, "nl")).toBe("12,5");
     expect(tempText(null, "nl")).toBe("–");
+  });
+});
+
+describe("a set temperature in words", () => {
+  it("has one decimal, as the website writes it (zone-legend.tsx), in the language's own notation", () => {
+    expect(tempWords(12, "en")).toBe("12.0");
+    expect(tempWords(12.5, "en")).toBe("12.5");
+    expect(tempWords(8, "nl")).toBe("8,0");
+    expect(tempWords(12.5, "nl")).toBe("12,5");
+    expect(tempWords(null, "en")).toBeNull();
+  });
+
+  it("says each zone, its shelves and its setting, under the plan and to VoiceOver", () => {
+    const t = (key: string, values?: Record<string, string | number>) =>
+      values ? `${key}(${Object.values(values).join(",")})` : key;
+    const cooler = coolerOf(place, byPlace([view()]));
+    expect(zoneWords(t, cooler, "nl")).toEqual([
+      "placement.zoneLine(1,placement.zone.serving,3,1,3), placement.setTo(8,0)",
+      "placement.zoneLine(2,placement.zone.storage,5,4,8), placement.setTo(12,5)",
+    ]);
+    expect(zoneWords(t, null, "en")).toEqual([]);
+  });
+});
+
+describe("the colours of a cooler's body", () => {
+  it("are the website's palette, colour for colour (storage3d/palette.ts, TONES)", () => {
+    const file = readFileSync(
+      join(__dirname, "../../../../web/src/features/cellar/storage3d/palette.ts"),
+      "utf8",
+    );
+    const block = /export const TONES[^=]*=\s*\{([^}]*)\}/.exec(file)?.[1] ?? "";
+    const web = Object.fromEntries(
+      [...block.matchAll(/(\w+):\s*"(#[0-9a-f]{6})"/gi)].map(([, name, tone]) => [name, tone]),
+    );
+    expect(Object.keys(web).sort()).toEqual([...STORAGE_COLORS].sort());
+    expect(TONES).toEqual(web);
   });
 });

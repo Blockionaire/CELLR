@@ -77,8 +77,8 @@ export interface FrontLayout {
 /**
  * A wine cooler, as the website builds it from its template (features/places/templates.ts): the colour of its body,
  * its door and light, and the zones its shelves are split into. Drawn with a head that has its display, an insulated
- * bar with a display between two zones, a light at the top of every zone, a glass door and a foot; built in, under a
- * worktop.
+ * bar with a display between two zones, a light at the top of every zone, a glass door (a solid one stands open, so
+ * that the bottles show) and a foot; built in, under a worktop.
  */
 export interface CoolerShape {
   builtIn: boolean;
@@ -610,43 +610,71 @@ function coolerBody(
     });
   const over: Shape[] = [];
   if (cooler.door === "glass")
-    // a closed pane over the inside: a faint sheen and its frame
-    over.push({
-      type: "rect",
-      x: inset,
-      y: inside.y,
-      w: width - 2 * inset,
-      h: inside.h,
-      rx: 3,
-      fill: "#dfe8ef",
-      opacity: 0.08,
-      stroke: lighter(cooler.tone, 0.35),
-      strokeWidth: 1.5,
-    });
-  // the handle: along the side, or along the top of a built-in one
-  over.push(
-    cooler.builtIn
-      ? {
-          type: "rect",
-          x: width * 0.3,
-          y: inside.y + 2,
-          w: width * 0.4,
-          h: Math.max(2, pad * 0.22),
-          rx: 2,
-          fill: "#c9ccd1",
-          opacity: 0.9,
-        }
-      : {
-          type: "rect",
-          x: width - inset - Math.max(2, pad * 0.25),
-          y: inside.y + inside.h * 0.3,
-          w: Math.max(2, pad * 0.22),
-          h: inside.h * 0.4,
-          rx: 2,
-          fill: "#c9ccd1",
-          opacity: 0.9,
-        },
-  );
+    // a closed pane over the inside: a faint sheen and its frame; its handle along the side, or along the top of a
+    // built-in one
+    over.push(
+      {
+        type: "rect",
+        x: inset,
+        y: inside.y,
+        w: width - 2 * inset,
+        h: inside.h,
+        rx: 3,
+        fill: "#dfe8ef",
+        opacity: 0.08,
+        stroke: lighter(cooler.tone, 0.35),
+        strokeWidth: 1.5,
+      },
+      cooler.builtIn
+        ? {
+            type: "rect",
+            x: width * 0.3,
+            y: inside.y + 2,
+            w: width * 0.4,
+            h: Math.max(2, pad * 0.22),
+            rx: 2,
+            fill: "#c9ccd1",
+            opacity: 0.9,
+          }
+        : {
+            type: "rect",
+            x: width - inset - Math.max(2, pad * 0.25),
+            y: inside.y + inside.h * 0.3,
+            w: Math.max(2, pad * 0.22),
+            h: inside.h * 0.4,
+            rx: 2,
+            fill: "#c9ccd1",
+            opacity: 0.9,
+          },
+    );
+  if (cooler.door === "solid") {
+    // a solid door would hide every bottle: it stands open at 90 degrees on its hinge side, as the website draws it
+    // (storage3d/families.ts), so from the front only its edge shows, along the left, with the handle on it
+    const edge = Math.max(3, inset * 0.8);
+    over.push(
+      {
+        type: "rect",
+        x: 0,
+        y: inside.y - inset * 0.4,
+        w: edge,
+        h: inside.h + inset * 0.8,
+        rx: 1.5,
+        fill: lighter(cooler.tone, 0.18),
+        stroke: darker(cooler.tone, 0.45),
+        strokeWidth: 1,
+      },
+      {
+        type: "rect",
+        x: edge * 0.3,
+        y: inside.y + inside.h * 0.35,
+        w: edge * 0.4,
+        h: inside.h * 0.3,
+        rx: 1,
+        fill: "#c9ccd1",
+        opacity: 0.9,
+      },
+    );
+  }
   return { under, over, displays };
 }
 

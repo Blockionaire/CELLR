@@ -33,6 +33,7 @@ import {
   useRacks,
   useScreenReader,
   useSmartPlaces,
+  useTemplatesWait,
   useText,
   type PlacesScope,
 } from "../places/hooks";
@@ -84,6 +85,8 @@ function Page({
   const racks = useRacks(scope);
   // what each place is built as on the website (a dual-zone cooler...); without it, each is drawn as its kind
   const smart = useSmartPlaces(scope);
+  // the first time, a short wait for it, so that a cooler is not drawn first as a plain fridge (hooks.ts)
+  const waiting = useTemplatesWait(smart);
   const templates = useMemo(() => byPlace(smart.data), [smart.data]);
   const reduced = useReducedMotion();
   const screenReader = useScreenReader();
@@ -114,7 +117,7 @@ function Page({
   const planWidth = width - 2 * spacing.gutter - 2 * CARD_PAD;
 
   let body: ReactNode;
-  if (!view)
+  if (!view || (waiting && !racks.error))
     body = racks.error ? (
       <LoadFailed
         error={racks.error}

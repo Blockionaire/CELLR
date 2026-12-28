@@ -77,6 +77,26 @@ export function useSmartPlaces(scope: PlacesScope): UseQueryResult<SmartStorageU
   });
 }
 
+/** The longest a screen waits for the website's answer before it draws its places without it. */
+export const TEMPLATES_WAIT_MS = 800;
+
+/**
+ * Whether a screen should hold its places back for a moment: the website's answer is being asked for the first time
+ * and that started less than TEMPLATES_WAIT_MS ago. Without the wait a cooler is first drawn as a plain fridge and
+ * then again as a cooler (and 3D built twice). Never longer: after that, or once an answer (or a failure) is in, the
+ * places are drawn with what is known.
+ */
+export function useTemplatesWait(
+  smart: Pick<UseQueryResult<unknown>, "isPending" | "fetchStatus">,
+) {
+  const [patient, setPatient] = useState(true);
+  useEffect(() => {
+    const timer = setTimeout(() => setPatient(false), TEMPLATES_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  return patient && smart.isPending && smart.fetchStatus === "fetching";
+}
+
 /** What a screen shows of its write: on its way, or what went wrong and whether it may have gone through. */
 export interface WriteState {
   busy: boolean;
