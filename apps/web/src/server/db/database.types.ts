@@ -4236,6 +4236,7 @@ export type Database = {
         Args: { p_household_id: string; p_kind: string; p_token: string; p_vintage_id: string };
         Returns: boolean;
       };
+      release_app_rate_limit: { Args: { p_event: number; p_user: string }; Returns: boolean };
       release_shared_profile_research: {
         Args: { p_language: string; p_token: string; p_vintage_id: string };
         Returns: boolean;
@@ -4244,6 +4245,10 @@ export type Database = {
       report_community_review: {
         Args: { p_detail?: string; p_reason: string; p_review_id: string };
         Returns: string;
+      };
+      reserve_app_rate_limit: {
+        Args: { p_bucket: string; p_scan_limit?: number; p_user: string };
+        Returns: number;
       };
       respond_friend_request: { Args: { p_accept: boolean; p_id: string }; Returns: boolean };
       save_storage_layout: {

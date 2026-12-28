@@ -39,3 +39,39 @@ export async function appRateLimitRetryAfter(
   }
   return typeof data === "number" && Number.isInteger(data) && data >= 0 ? data : null;
 }
+
+/**
+ * Counts one scan now and answers its event id (migration 20270116000097), so it can be given back when the reading
+ * fails; null when the budget is spent. "unavailable" when the step is not taken yet (PGRST202 / 42883) or there is
+ * no service role: the caller then counts as before. Any other failure throws, as consumeAppRateLimit does.
+ */
+export async function reserveAppRateLimit(
+  userId: string,
+  bucket: string,
+  limit: number,
+): Promise<number | null | "unavailable"> {
+  const db = createServiceClient();
+  if (!db) return "unavailable";
+  const { data, error } = await db.rpc("reserve_app_rate_limit", {
+    p_user: userId,
+    p_bucket: bucket,
+    p_scan_limit: limit,
+  });
+  if (error) {
+    if (error.code === "PGRST202" || error.code === "42883") return "unavailable";
+    throw mapDbError(error);
+  }
+  return typeof data === "number" && Number.isSafeInteger(data) ? data : null;
+}
+
+/** Gives one reserved scan back (20270116000097): only this person's, only once, only a recent one. */
+export async function releaseAppRateLimit(userId: string, event: number): Promise<boolean> {
+  const db = createServiceClient();
+  if (!db) throw new DomainError("INTERNAL");
+  const { data, error } = await db.rpc("release_app_rate_limit", {
+    p_user: userId,
+    p_event: event,
+  });
+  if (error) throw mapDbError(error);
+  return data === true;
+}
