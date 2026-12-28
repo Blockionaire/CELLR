@@ -22,7 +22,8 @@ else
   : "${DATABASE_URL:?DATABASE_URL is required for DB_TEST_MODE=$MODE}"
   PSQL=(psql "$DATABASE_URL")
 fi
-PSQL+=(-X -v ON_ERROR_STOP=1 -q)
+# root: a test that reads a migration's own text needs to know where it is
+PSQL+=(-X -v ON_ERROR_STOP=1 -v root="$ROOT" -q)
 
 run_file() { "${PSQL[@]}" -f "$1" >>"$OUT" 2>&1 || { echo "ERROR running $1" >>"$OUT"; return 1; }; }
 

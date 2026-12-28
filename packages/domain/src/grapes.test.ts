@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { grapeNamed, MAX_GRAPES, readGrapes, RED_GRAPES, sameGrapes, splitGrapes } from "./grapes";
+import {
+  GRAPE_ALIASES,
+  grapeNamed,
+  MAX_GRAPES,
+  readGrapes,
+  RED_GRAPES,
+  sameGrapes,
+  splitGrapes,
+  WHITE_GRAPES,
+} from "./grapes";
 
 describe("grapeNamed", () => {
   it.each([
@@ -16,11 +25,17 @@ describe("grapeNamed", () => {
     ["Garnacha", "Garnacha"],
     ["Grenache", "Grenache"],
     ["Pinot Grigio", "Pinot Grigio"],
+    ["Marselan", "Marselan"],
+    ["Fernao Pires", "Fernão Pires"],
+    ["Petite Sirah", "Durif"],
+    ["Listan Prieto", "País"],
+    ["Muscat blanc a petits grains", "Muscat"],
+    ["OKUZGOZU", "Öküzgözü"],
   ])("%s is kept as %s", (written, name) => {
     expect(grapeNamed(written)).toBe(name);
   });
 
-  it.each(["Cabernet", "Malvasia Nera", "Saperavi", "Calabrese", "Merlott", "", "60%"])(
+  it.each(["Cabernet", "Malvasia Nera", "Zwartepracht", "Calabrese", "Merlott", "", "60%"])(
     "%s is not a grape it knows",
     (written) => {
       expect(grapeNamed(written)).toBeNull();
@@ -28,12 +43,21 @@ describe("grapeNamed", () => {
   );
 });
 
+it("reads every name of the list as itself, and no other name means two grapes", () => {
+  for (const name of [...RED_GRAPES, ...WHITE_GRAPES]) {
+    expect(splitGrapes(name)).toEqual([name]);
+    expect(grapeNamed(name)).toBe(name);
+  }
+  for (const [name, others] of Object.entries(GRAPE_ALIASES))
+    for (const other of others) expect([other, grapeNamed(other)]).toEqual([other, name]);
+});
+
 describe("readGrapes", () => {
   it("says what is saved, under which name, and what it does not know", () => {
-    expect(readGrapes("Shiraz 60%, Viognier & Saperavi")).toEqual({
+    expect(readGrapes("Shiraz 60%, Viognier & Zwartepracht")).toEqual({
       names: ["Syrah", "Viognier"],
       renamed: [{ written: "Shiraz", name: "Syrah" }],
-      unknown: ["Saperavi"],
+      unknown: ["Zwartepracht"],
     });
   });
 

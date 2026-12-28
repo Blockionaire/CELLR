@@ -214,6 +214,31 @@ tested end to end without any third-party data.
 
 ---
 
+## 3a. Names of grapes (migration 0094, 2026-12-28)
+
+**Used:** Kym Anderson (with the assistance of N.R. Aryal), _Which Winegrape Varieties are Grown Where? A Global
+Empirical Picture_, University of Adelaide Press, 2013, ISBN 978-1-922064-68-4, tables 5 and 13 to 17.
+
+- **Licence, printed in the book:** "This work is licenced under the Creative Commons Attribution 3.0 Unported License.
+  […] This licence allows for copying any part of the work for personal and commercial use, providing author attribution
+  is clearly stated." The university's library record says the same.
+- **What CELLR takes:** names of about 350 grapes, their other names, their colour, and which names are one grape. No
+  areas, shares or ranks.
+- **Attribution:** in the migration, the seed, `packages/domain/src/grapes.ts` and here, with the licence and what was
+  changed (a selection, accents, the name on labels first). A credit that people can see in the app and on the website is
+  still to be placed.
+
+**Not used:**
+
+- _The revised edition of 2020_ (Anderson and Nelgen): free to download, but no licence was found in it or on the
+  publisher's page. Nothing in the list rests on it.
+- _VIVC_, the Vitis International Variety Catalogue (Julius Kühn-Institut): its disclaimer names no licence for its data,
+  and it is a protected database. No row, name or number of it is in CELLR. During the work about 800 names were looked up
+  there, in small groups, before the terms were read; that was stopped. Its only effect is that some names are **left
+  out**, because it showed that they may mean another grape.
+
+---
+
 ## 4. Explicit public-enable decision list
 
 | Provider | In people's search?                                                              | Needs before YES                                                                                                                                                                                     | Who decides |
