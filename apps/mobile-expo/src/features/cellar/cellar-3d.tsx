@@ -6,11 +6,13 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactElement,
   type ReactNode,
 } from "react";
 import {
   Animated,
+  Pressable,
   ScrollView,
   View,
   type RefreshControlProps,
@@ -20,10 +22,12 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { Button } from "../../ui/button";
 import { Chip } from "../../ui/chip";
 import { EmptyState } from "../../ui/empty-state";
+import { Icon } from "../../ui/icon";
 import { Loading } from "../../ui/loading";
 import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
-import { space, spacing } from "../../ui/tokens";
+import { radii, space, spacing } from "../../ui/tokens";
+import type { PhaseOf } from "../places/floor-model";
 import {
   usePlacesScope,
   useRacks,
@@ -36,6 +40,8 @@ import { useFillSpot } from "../places/fill-spot-sheet";
 import { byPlace, coolerOf } from "../places/templates";
 import { Rack3D } from "../places/rack3d/lazy-3d";
 import type { Pictures } from "../places/rack3d/rack-3d-view";
+import { becameReady, glowingBottles, greetingOf, notYetReady } from "../places/rack3d/ready";
+import { createVisit, type Ripening } from "../places/rack3d/ripening";
 import { cardScroll } from "../places/rack3d/view-layout";
 import { LoadFailed } from "../places/states";
 import { STRIP } from "./add-ways";
@@ -65,6 +71,11 @@ export function Cellar3DPage(props: {
   onFailed: () => void;
   /** Where the label photos come from, and the token they are fetched with. */
   pictures: Pictures;
+  /** Each wine's ripeness, as the cellar's list reads it, and whether that list is there yet. */
+  phaseOf: PhaseOf;
+  phasesKnown: boolean;
+  /** Which wines were not yet ready at the last visit (ripening.ts). */
+  ripening: Ripening;
 }) {
   const scope = usePlacesScope();
   if (!scope) return null;
@@ -79,6 +90,9 @@ function Page({
   scrolled,
   onFailed,
   pictures,
+  phaseOf,
+  phasesKnown,
+  ripening,
 }: {
   scope: PlacesScope;
   viewSwitch: ReactNode;
@@ -88,13 +102,17 @@ function Page({
   scrolled: Animated.Value;
   onFailed: () => void;
   pictures: Pictures;
+  phaseOf: PhaseOf;
+  phasesKnown: boolean;
+  ripening: Ripening;
 }) {
   const t = useText();
   const styles = useStyles();
   const router = useRouter();
   const racks = useRacks(scope);
   // an empty spot's ghost bottle, tapped: the same sheet as in the Racks view (fill-spot-sheet.tsx); none offline
-  const { fill, sheet, asking } = useFillSpot(scope);
+  // quiet: the bottle that lands clicks as it settles in the 3D view (slide-model.ts), not the sheet as well
+  const { fill, sheet, asking } = useFillSpot(scope, { quiet: true });
   // what each place is built as on the website (a dual-zone cooler...); without it, each is drawn as its kind
   const smart = useSmartPlaces(scope);
   // the first time, a short wait for it, so that a cooler is not drawn first as a plain fridge (hooks.ts)
@@ -137,6 +155,31 @@ function Page({
   const view = racks.data;
   const units = view?.units ?? [];
   const unit = units.find((u) => u.id === chosen) ?? units[0] ?? null;
+  // One visit, once the places and every wine's ripeness are there (ready.ts): which wines became ready since the
+  // last one, greeted once and glowing for this visit, and which are not ready yet, kept for the next.
+  const [visit] = useState(createVisit);
+  const came = useSyncExternalStore(visit.subscribe, visit.current);
+  useEffect(() => {
+    if (view && phasesKnown)
+      visit.begin(() =>
+        becameReady(
+          view.units,
+          phaseOf,
+          ripening.visit(scope.key, notYetReady(view.units, phaseOf)),
+        ),
+      );
+  }, [visit, view, phasesKnown, phaseOf, ripening, scope.key]);
+  const [greeted, setGreeted] = useState(false);
+  const newly = useMemo(() => new Set(came ?? []), [came]);
+  const glow = useMemo(
+    () => (unit ? glowingBottles(unit, phaseOf, newly) : new Set<string>()),
+    [unit, phaseOf, newly],
+  );
+  const greeting = came && !greeted && view ? greetingOf(view.units, came) : null;
+  const openGreeted = (vintageId: string) => {
+    setGreeted(true);
+    router.push({ pathname: "/wine/[vintageId]", params: { vintageId } });
+  };
   // the same cooler for as long as the place and the website's answer stay the same: the 3D scene is built from it
   const templates = useMemo(() => byPlace(smart.data), [smart.data]);
   const cooler = useMemo(() => (unit ? coolerOf(unit, templates) : null), [unit, templates]);
@@ -192,6 +235,25 @@ function Page({
             />
           ))}
         </ScrollView>
+        {greeting ? (
+          <Pressable
+            accessibilityHint={t("mobile.places.rack3d.readyHint")}
+            accessibilityRole="button"
+            onPress={() => openGreeted(greeting.vintageId)}
+            style={({ pressed }) => [styles.greeting, pressed ? styles.pressed : null]}
+          >
+            <View style={styles.glowDot} />
+            <Text style={styles.greetingText} variant="small">
+              <Text variant="small" weight="semibold">
+                {t("cellarFilters.drinkOptions.ready")}:{" "}
+              </Text>
+              {greeting.more > 0
+                ? t("mobile.places.rack3d.readyMore", { wine: greeting.wine, count: greeting.more })
+                : greeting.wine}
+            </Text>
+            <Icon color="ink2" name="chevron.right" size={16} />
+          </Pressable>
+        ) : null}
         {/* adding a bottle is the plus over the page (add-wines.tsx) */}
         <Text tone="ink2" variant="small">
           {t(`storageKinds.${unit.kind}`)} ·{" "}
@@ -221,6 +283,7 @@ function Page({
             onPlace={unit.free > 0 ? placeHere : undefined}
             onFill={fill ? (spot) => fill(unit.id, { ...spot, bottle: null }) : undefined}
             asking={asking?.unitId === unit.id ? asking : null}
+            glow={glow}
             onTouching={setTouching}
             t={t}
             cooler={cooler}
@@ -270,7 +333,23 @@ function Page({
   );
 }
 
-const useStyles = makeStyles(() => ({
+const useStyles = makeStyles(({ colors }) => ({
+  greeting: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.sm,
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm,
+    borderRadius: radii.control,
+    borderCurve: "continuous",
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.hairline,
+  },
+  greetingText: { flex: 1 },
+  // the glow's own gold (rack3d/three-scene.ts, GLOW)
+  glowDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: "#e9b955" },
+  pressed: { opacity: 0.7 },
   page: { paddingBottom: space.xl },
   // the header has the screen's gutter of its own
   body: { paddingHorizontal: spacing.gutter, paddingTop: space.sm, gap: space.md },

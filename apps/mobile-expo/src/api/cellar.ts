@@ -7,6 +7,7 @@ import type {
   VintageDetail,
   VintageInsightView,
 } from "@cellr/domain";
+import { landed } from "./bottles";
 import type { ApiClient, RequestOptions } from "./client";
 
 /**
@@ -110,4 +111,4 @@ export const restoreBottle = (
   bottleId: string,
   to: Place = { locationId: null, row: null, col: null },
 ): Promise<BottleActionResult> =>
-  api.patch<BottleActionResult>(`/bottles/${at(bottleId)}`, { action: "restore", to });
+  api.patch<BottleActionResult>(`/bottles/${at(bottleId)}`, { action: "restore", to }).then(landed);

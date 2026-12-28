@@ -5,6 +5,7 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import type { Scheme } from "../../../ui/theme";
 import { labelPaper } from "../../../ui/tokens";
 import { WINE_TINT } from "../kinds";
+import { slidePose } from "../slide-model";
 import { eyeOf, type Orbit } from "./camera";
 import { evictionPlan, LABEL_BUDGET, textureBytes } from "./label-cache";
 import { labelFit, type LabelPhoto } from "./label-photo";
@@ -19,6 +20,14 @@ import {
 } from "./scene-model";
 import type { Pose } from "./showcase";
 
+/** One bottle on its way into its spot (slide-model.ts): `progress` below 0 while it waits for its turn, unseen. */
+export interface SlideDraw {
+  bottleId: string;
+  progress: number;
+  /** It starts in the gold of the ghost that was tapped for it. */
+  gold: boolean;
+}
+
 /**
  * THE 3D PLACE DRAWN WITH THREE.JS on expo-gl's WebGL context. All the numbers come from scene-model.ts and camera.ts;
  * this file only turns them into meshes. Built to stay light on a phone:
@@ -28,6 +37,8 @@ import type { Pose } from "./showcase";
  * - one InstancedMesh per kind of board (frame, shelf, back, lip, light strip);
  * - one InstancedMesh for every empty spot's ghost bottle, with one material (its tone an instance colour), and one
  *   small mesh for the ghost that is lit while its sheet is open: a 200-spot place is still a handful of draw calls;
+ * - one InstancedMesh for the soft gold glow round every bottle at its best, whatever their number;
+ * - a bottle sliding into its spot is its own instance moved and turned: nothing more is drawn for it;
  * - a coarser bottle for a big place (`detail: "light"`), which at that distance looks the same;
  * - no shadows, no post-processing, and one texture only: the label photo of the bottle on display; it draws only when
  *   the view asks (draw-loop.ts).
@@ -66,10 +77,14 @@ export interface RackRenderer {
   /** The ghost of this spot ("row:col") lit in gold, while its sheet is open; null: none. */
   setGhostLit: (spot: string | null) => void;
   /**
-   * A bottle just put in a ghost's spot, filling from the gold ghost into itself: `progress` 0 (the lit ghost's gold,
-   * a little larger) to 1 (itself). Null: none.
+   * The bottles sliding into their spots now (slide-model.ts): each drawn where it is on its way, the one put in a lit
+   * ghost's spot going from that gold into its own colours. A bottle no longer in the list is put home as itself.
    */
-  setArrival: (bottleId: string | null, progress: number) => void;
+  setSlides: (slides: readonly SlideDraw[]) => void;
+  /** The bottles that glow softly in gold, at their best. */
+  setGlow: (bottleIds: ReadonlySet<string>) => void;
+  /** How bright the glow is now: 1 its steady light, less while it breathes. */
+  setGlowLevel: (level: number) => void;
   /** The view changed size. */
   resize: () => void;
   render: () => void;
@@ -331,6 +346,10 @@ const GHOST_REST = "#efe7d6";
 const GHOST_GOLD = "#e9b955";
 /** How much larger the lit ghost is drawn (the website's GHOST_LIFT). */
 const GHOST_LIFT = 1.05;
+/** The glow of a bottle at its best: the app's gold, a soft shell a little larger than the bottle. */
+const GLOW = "#e9b955";
+const GLOW_OPACITY = 0.22;
+const GLOW_SIZE = 1.1;
 
 /** The capsule in the wine's colour, the map's colour. */
 const capsuleTint = (type: WineType) => WINE_TINT[type];
@@ -692,19 +711,38 @@ export function createRackRenderer(
     opacity: 0.62,
     depthWrite: false,
   });
-  /** What the lit ghost wears between two builds: nothing (the outline is the build's, and goes with it). */
-  const nothing = new THREE.BufferGeometry();
-  const lit = new THREE.Mesh(nothing, litMaterial);
+  // its own outline, so that it stays over its spot when the place is built again with that spot taken (a bottle of
+  // this phone's waiting there, unseen, for the sheet to close)
+  const litGeometry = bottleGeometry(thin(lathePoints(GHOST_SHAPE), 2), 14);
+  litGeometry.deleteAttribute("uv");
+  const lit = new THREE.Mesh(litGeometry, litMaterial);
   lit.visible = false;
   world.add(lit);
   const gm = new THREE.Matrix4();
   let ghostsOn = false;
   let litSpot: string | null = null;
+  /** The bottles sliding in, as last asked (setSlides). */
+  let sliding = new Map<string, SlideDraw>();
+  /** Where a bottle of this phone waits, unseen, for its sheet to close: its spot keeps the lit ghost meanwhile. */
+  const waitingAt = (spot: string) => {
+    for (const slide of sliding.values()) {
+      if (slide.progress >= 0) continue;
+      const b = built.bottles.get(slide.bottleId);
+      if (b && spotKey(b.row, b.col) === spot) return b.at;
+    }
+    return undefined;
+  };
   /** The ghosts as asked (on or off, which one lit), on the place as it is built now. */
   const applyGhosts = () => {
     const g = built.ghosts;
     const entry = ghostsOn && litSpot ? g?.index.get(litSpot) : undefined;
-    lit.visible = entry !== undefined;
+    // lit over an empty spot, or over this phone's bottle that waits there; never over somebody else's bottle
+    const at = entry?.at ?? (ghostsOn && litSpot ? waitingAt(litSpot) : undefined);
+    lit.visible = at !== undefined;
+    if (at) {
+      lit.position.set(at[0], at[1], at[2]);
+      lit.scale.setScalar(GHOST_LIFT);
+    }
     if (!g) return;
     g.mesh.visible = ghostsOn;
     // the lit one's own instance steps aside under it, so the two are not drawn over each other; the rest in place
@@ -714,25 +752,33 @@ export function createRackRenderer(
       g.mesh.setMatrixAt(spot.i, gm);
     }
     g.mesh.instanceMatrix.needsUpdate = true;
-    if (!entry) return;
-    lit.geometry = g.geometry;
-    lit.position.set(entry.at[0], entry.at[1], entry.at[2]);
-    lit.scale.setScalar(GHOST_LIFT);
   };
-  /** The bottle filling from a ghost now, so it is put back as itself when another comes or it is done. */
-  let arriving: string | null = null;
-  const arrivalColour = new THREE.Color();
+  const slideColour = new THREE.Color();
   const gold = new THREE.Color(GHOST_GOLD);
   const real = new THREE.Color();
-  const drawArrival = (bottleId: string, progress: number) => {
+  const roll = new THREE.Quaternion();
+  const ALONG = new THREE.Vector3(0, 0, 1);
+  const slidePosition = new THREE.Vector3();
+  const slideScale = new THREE.Vector3();
+  /**
+   * A bottle in its spot drawn as it is on its way in (`slide`), or at home as itself (null). A bottle on display
+   * stays out of the rack: only its colours are put right, for when it goes back.
+   */
+  const drawSlide = (bottleId: string, slide: SlideDraw | null) => {
     const entry = built.index.get(bottleId);
     const bottle = built.bottles.get(bottleId);
     if (!entry || !bottle) return;
-    const p = Math.min(1, Math.max(0, progress));
-    // ease out: most of the change at the start, settling into the bottle
-    const e = 1 - (1 - p) * (1 - p);
-    const size = GHOST_LIFT + (1 - GHOST_LIFT) * e;
-    gm.makeScale(size, size, size).setPosition(entry.at[0], entry.at[1], entry.at[2]);
+    const out = hero?.bottleId === bottleId;
+    const pose = slide && slide.progress >= 0 ? slidePose(slide.progress) : null;
+    if (out || (slide && !pose)) gm.makeScale(0, 0, 0);
+    else if (!pose) gm.makeTranslation(entry.at[0], entry.at[1], entry.at[2]);
+    else {
+      // in front of its spot, turned a little about its length, and a touch smaller: home as it settles
+      slidePosition.set(entry.at[0], entry.at[1], entry.at[2] + pose.out * BOTTLE_LENGTH);
+      roll.setFromAxisAngle(ALONG, pose.roll);
+      gm.compose(slidePosition, roll, slideScale.setScalar(pose.scale));
+    }
+    const mix = slide?.gold && pose ? pose.colour : slide?.gold ? 0 : 1;
     const [bodies, caps] = entry.meshes;
     for (const [mesh, tone] of [
       [bodies, GLASS[bottle.type]],
@@ -740,10 +786,51 @@ export function createRackRenderer(
     ] as const) {
       if (!mesh) continue;
       mesh.setMatrixAt(entry.i, gm);
-      mesh.setColorAt(entry.i, arrivalColour.copy(gold).lerp(real.set(tone), e));
+      mesh.setColorAt(entry.i, slideColour.copy(gold).lerp(real.set(tone), mix));
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     }
+  };
+
+  // The glow round the bottles at their best: one shell per bottle in one instanced mesh, added light, no depth of its
+  // own (it never hides what is behind it), built again only when the set or the place changes.
+  const glowMaterial = new THREE.MeshBasicMaterial({
+    color: GLOW,
+    transparent: true,
+    opacity: GLOW_OPACITY,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.BackSide,
+    toneMapped: false,
+  });
+  const glowGeometry = bottleGeometry(thin(lathePoints(GHOST_SHAPE), 2), 12);
+  glowGeometry.deleteAttribute("uv");
+  let glowIds: ReadonlySet<string> = new Set();
+  let halo: THREE.InstancedMesh | null = null;
+  /** The glow as asked, on the place as it is built now: none round a bottle on display or on its way in. */
+  const applyGlow = () => {
+    const ids = [...glowIds].filter((id) => built.bottles.has(id));
+    if (!halo || halo.count !== ids.length) {
+      if (halo) {
+        world.remove(halo);
+        halo.dispose();
+      }
+      halo =
+        ids.length > 0 ? new THREE.InstancedMesh(glowGeometry, glowMaterial, ids.length) : null;
+      if (halo) {
+        halo.renderOrder = 1; // over the glass, under the bottle on display
+        world.add(halo);
+      }
+    }
+    if (!halo) return;
+    ids.forEach((id, i) => {
+      const at = built.bottles.get(id)!.at;
+      const away = hero?.bottleId === id || sliding.has(id);
+      if (away) gm.makeScale(0, 0, 0);
+      else gm.makeScale(GLOW_SIZE, GLOW_SIZE, GLOW_SIZE).setPosition(at[0], at[1], at[2]);
+      halo!.setMatrixAt(i, gm);
+    });
+    halo.instanceMatrix.needsUpdate = true;
   };
   let hero: Hero | null = null;
   let pose: Pose | null = null;
@@ -882,8 +969,10 @@ export function createRackRenderer(
       if (hero && hero.bottleId !== bottleId) dropHero();
       const bottle = bottleId ? built.bottles.get(bottleId) : undefined;
       if (!bottleId || !next || !bottle) {
+        const was = hero !== null;
         dropHero();
         pose = null;
+        if (was) applyGlow();
         return;
       }
       if (!hero) {
@@ -891,6 +980,7 @@ export function createRackRenderer(
         world.add(hero.group);
         inRack(bottleId, false);
         backdropStale = true;
+        applyGlow();
       }
       pose = next;
     },
@@ -945,11 +1035,12 @@ export function createRackRenderer(
     hasLabel: (key) => labels.has(key),
     setScene: (scene) => {
       world.remove(built.group);
-      lit.geometry = nothing; // the old ghost outline goes with the old build
       built.dispose();
       built = build(scene);
       world.add(built.group);
-      arriving = null;
+      // a bottle still on its way in goes on from where it was, in the new build; one no longer here is forgotten
+      sliding = new Map([...sliding].filter(([id]) => built.bottles.has(id)));
+      for (const [id, slide] of sliding) drawSlide(id, slide);
       applyGhosts();
       lightInside(scene);
       backdropStale = true;
@@ -960,6 +1051,7 @@ export function createRackRenderer(
         hero = null;
         pose = null;
       } else if (hero) inRack(hero.bottleId, false);
+      applyGlow();
     },
     resize: () => {
       renderer.setSize(gl.drawingBufferWidth, gl.drawingBufferHeight, false);
@@ -979,11 +1071,31 @@ export function createRackRenderer(
       litSpot = spot;
       applyGhosts();
     },
-    setArrival: (bottleId, progress) => {
-      if (arriving && arriving !== bottleId) drawArrival(arriving, 1);
-      arriving = bottleId;
-      if (bottleId) drawArrival(bottleId, progress);
-      if (progress >= 1) arriving = null;
+    setSlides: (slides) => {
+      if (slides.length === 0 && sliding.size === 0) return;
+      const next = new Map(slides.map((slide) => [slide.bottleId, slide]));
+      const waiting = (m: ReadonlyMap<string, SlideDraw>) =>
+        [...m.values()]
+          .filter((slide) => slide.progress < 0)
+          .map((slide) => slide.bottleId)
+          .join(" ");
+      const changed = waiting(next) !== waiting(sliding) || next.size !== sliding.size;
+      // home as itself: a bottle that has settled, or whose movement ended (taken out on its way in)
+      for (const id of sliding.keys()) if (!next.has(id)) drawSlide(id, null);
+      sliding = next;
+      for (const [id, slide] of sliding) drawSlide(id, slide);
+      // the lit ghost and the glow follow only when who is waiting or sliding changed, not on every frame
+      if (changed) {
+        applyGhosts();
+        applyGlow();
+      }
+    },
+    setGlow: (bottleIds) => {
+      glowIds = bottleIds;
+      applyGlow();
+    },
+    setGlowLevel: (level) => {
+      glowMaterial.opacity = GLOW_OPACITY * level;
     },
     render: () => {
       placeHero();
@@ -1031,7 +1143,10 @@ export function createRackRenderer(
       ring.geometry.dispose();
       ringMaterial.dispose();
       litMaterial.dispose();
-      nothing.dispose();
+      litGeometry.dispose();
+      halo?.dispose();
+      glowGeometry.dispose();
+      glowMaterial.dispose();
       renderer.dispose();
     },
   };

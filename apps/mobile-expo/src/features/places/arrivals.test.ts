@@ -1,5 +1,6 @@
 import type { PlacedBottle, RackUnit } from "@cellr/domain";
 import { describe, expect, it } from "vitest";
+import { createLandings } from "../../api/landings";
 import { MOST_MOVING, NO_CHANGE, QUIET, rackChange, RackMotion } from "./arrivals";
 
 const bottle = (bottleId: string, row: number | null, col: number | null): PlacedBottle => ({
@@ -131,5 +132,39 @@ describe("the marks a map shows", () => {
     expect(motion.current()).toBe(QUIET);
     expect(told).toBe(4);
     stop();
+  });
+});
+
+describe("a bottle this phone just put in the place", () => {
+  const off = { shown: false, dropped: () => false };
+
+  it("settles in when the map is next shown, once, though the map was away when it came", () => {
+    const landed = createLandings(() => 0);
+    const motion = new RackMotion(unit([bottle("a", 1, 1)]));
+    const take = (ids: string[]) => landed.take(ids);
+    landed.note(["b"]);
+    // it came while another screen was on top: nothing moves there
+    expect(motion.read(unit([bottle("a", 1, 1), bottle("b", 2, 2)]), off)).toBe(QUIET);
+    // shown again: it settles in now
+    const shown = { shown: true, dropped: () => false, landed: take };
+    expect([
+      ...motion.read(unit([bottle("a", 1, 1), bottle("b", 2, 2)]), shown).what.arrived,
+    ]).toEqual(["2:2"]);
+    // and never again
+    expect(motion.read(unit([bottle("a", 1, 1), bottle("b", 2, 2)]), shown)).toBe(QUIET);
+  });
+
+  it("let go by a drag is the drag's to show, though the drag's own move noted it", () => {
+    const landed = createLandings(() => 0);
+    const motion = new RackMotion(unit([]));
+    landed.note(["d"]);
+    // asking the drag ends its claim (drag.tsx, landed): it is asked once per reading, not once per question
+    const claims = new Set(["d"]);
+    const read = motion.read(unit([bottle("d", 1, 1)]), {
+      shown: true,
+      dropped: (id) => claims.delete(id),
+      landed: (ids) => landed.take(ids),
+    });
+    expect(read).toBe(QUIET);
   });
 });

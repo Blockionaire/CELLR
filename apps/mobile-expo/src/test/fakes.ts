@@ -9,6 +9,8 @@ import { createRecommendings } from "../features/friends/recommend-store";
 import { Entrances } from "../features/home/tonight-motion";
 import { createImportMarks } from "../features/import/marks";
 import { createPriceRounds, type TextFile } from "../features/insights/price-rounds";
+import { createLandings } from "../api/landings";
+import { createRipening } from "../features/places/rack3d/ripening";
 import { createBatchStore } from "../scan/batch";
 import { fakePhone } from "./fake-batch";
 import { createScanStore } from "../scan/store";
@@ -171,6 +173,8 @@ export function fakeWipeParts(queryClient: QueryClient) {
     turnHint: createHint(fakeHintMarker()),
     priceRounds: createPriceRounds(fakeTextFile()),
     keptBatch: { clear: async () => undefined },
+    landings: createLandings(),
+    ripening: createRipening(fakeTextFile()),
   };
   return { parts, disk, photoFiles, imageCache, unsureWithdrawals, savedCopy };
 }

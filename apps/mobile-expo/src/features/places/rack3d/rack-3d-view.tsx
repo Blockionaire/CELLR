@@ -20,6 +20,7 @@ import {
   useSimultaneousGestures,
   useTapGesture,
 } from "react-native-gesture-handler";
+import { landings, landingSpot } from "../../../api/landings";
 import { Button } from "../../../ui/button";
 import { Icon } from "../../../ui/icon";
 import { useReducedMotion } from "../../../ui/motion";
@@ -29,6 +30,15 @@ import { radii, space } from "../../../ui/tokens";
 import { ONE_COLUMN_SCALE } from "../../cellar/grid";
 import type { PictureToken } from "../../cellar/image-source";
 import type { Translate } from "../copy";
+import { feel } from "../feel";
+import {
+  arriving,
+  slideProgress,
+  stepSlides,
+  stillWanted,
+  withoutSlide,
+  type Slide,
+} from "../slide-model";
 import {
   coast,
   frontOrbit,
@@ -50,6 +60,7 @@ import { createLabelLoader, type LabelLoader, type LabelLoaderDeps } from "./lab
 import { fetchLabel, labelFileExists } from "./label-file";
 import { labelKey, labelSource, wornLabels } from "./label-photo";
 import { lastTaken } from "./last-taken";
+import { BREATH_AFTER_TOUCH, BREATH_SECONDS, breathLevel } from "./ready";
 import { rackScene, spotKey, type RackScene } from "./scene-model";
 import {
   displayOf,
@@ -106,10 +117,16 @@ export interface Rack3DProps {
   onFill?: ((spot: { row: number; col: number }) => void) | undefined;
   /** The spot of this place whose sheet is open now: its ghost is lit in gold. Null: none. */
   asking?: { row: number; col: number } | null;
+  /** The bottles that glow softly in gold: at their best (ready.ts, glowingBottles). */
+  glow?: ReadonlySet<string>;
 }
 
-/** How long a bottle put in a ghost's spot takes to fill from the gold ghost into itself. */
-export const FILL_SECONDS = 0.55;
+const NO_GLOW: ReadonlySet<string> = new Set();
+/** A spot key ("row:col") as its row and column. */
+const rowCol = (key: string): [number, number] => {
+  const [row, col] = key.split(":").map(Number);
+  return [row ?? 0, col ?? 0];
+};
 
 /** The view's height: tall enough to turn a rack in and stand a bottle up, short enough to see the page around it. */
 const HEIGHT = 460;
@@ -126,12 +143,16 @@ interface Motion {
   spin: Spin;
   swing: Tween<Orbit> | null;
   showcase: Showcase | null;
-  /** The spot of the ghost last tapped ("row:col"): a bottle that comes to lie there fills in from it. */
+  /** The spot of the ghost last tapped ("row:col"): a bottle this phone puts there slides in from its gold. */
   wanted: string | null;
-  /** A bottle filling from its ghost: how far (0 to 1). */
-  arrival: { bottleId: string; progress: number } | null;
-  /** The sheet of a spot is open: a bottle that already lies there waits, in gold, until it closes. */
+  /** The bottles this phone just put in a spot, sliding in (slide-model.ts). */
+  slides: Slide[];
+  /** The sheet of a spot is open: a bottle that already lies there waits, unseen under its gold ghost, until it closes. */
   held: boolean;
+  /** The glow: whether a finger is on the view, how long it still breathes, and how far into its breath it is. */
+  touched: boolean;
+  breath: number;
+  breathT: number;
   /** Where a one-finger turn of the place, of the bottle on display, and a two-finger zoom began. */
   turnFrom: Orbit | null;
   bottleFrom: number | null;
@@ -180,6 +201,7 @@ export default function Rack3DView({
   onPlace,
   onFill,
   asking = null,
+  glow = NO_GLOW,
 }: Rack3DProps) {
   const locale = useLocale();
   const styles = useStyles();
@@ -212,8 +234,11 @@ export default function Rack3DView({
     swing: null,
     showcase: null,
     wanted: null,
-    arrival: null,
+    slides: [],
     held: false,
+    touched: false,
+    breath: 0,
+    breathT: 0,
     turnFrom: null,
     bottleFrom: null,
     zoomFrom: null,
@@ -231,6 +256,8 @@ export default function Rack3DView({
     unit,
     onFill,
     asking,
+    glow,
+    focused,
   });
   useEffect(() => {
     live.current = {
@@ -243,10 +270,13 @@ export default function Rack3DView({
       unit,
       onFill,
       asking,
+      glow,
+      focused,
     };
   });
   const ghosts = onFill !== undefined;
   const askingKey = asking ? spotKey(asking.row, asking.col) : null;
+  const glowKey = [...glow].sort().join(" ");
   const active = useRef(true);
   /** The view is gone: a GL surface that is only ready now is left alone. */
   const gone = useRef(false);
@@ -254,7 +284,13 @@ export default function Rack3DView({
   const [touches] = useState(createTouches);
   /** Tells the page when a finger came onto the view or the last one left (null: no change). */
   const say = (change: boolean | null) => {
-    if (change !== null) onTouching(change);
+    if (change === null) return;
+    onTouching(change);
+    // the glow breathes while a finger is on the view, and a little after
+    const m = motion.current;
+    m.touched = change;
+    if (!change) m.breath = Math.max(m.breath, BREATH_AFTER_TOUCH);
+    loop.current?.invalidate();
   };
   // the frame's size in points, for the GL view's own box (view-layout.ts)
   const [box, setBox] = useState<{ width: number; height: number } | null>(null);
@@ -332,9 +368,20 @@ export default function Rack3DView({
       m.showcase = next.showcase;
       moving ||= next.moving;
     }
-    if (m.arrival && !m.held) {
-      m.arrival = { ...m.arrival, progress: Math.min(1, m.arrival.progress + dt / FILL_SECONDS) };
-      moving ||= m.arrival.progress < 1;
+    if (m.slides.length > 0 && !m.held) {
+      const next = stepSlides(m.slides, dt);
+      m.slides = next.slides;
+      if (next.clicks > 0) feel("land");
+      moving ||= m.slides.length > 0;
+    }
+    // the glow breathes only for a while (never under Reduce Motion): the rest of the time it is still, and nothing is drawn
+    if (live.current.glow.size > 0 && !live.current.reduced && (m.touched || m.breath > 0)) {
+      m.breathT += dt;
+      m.breath = Math.max(0, m.breath - dt);
+      moving = true;
+    } else {
+      m.breath = 0;
+      m.breathT = 0;
     }
     return moving;
   };
@@ -352,11 +399,48 @@ export default function Rack3DView({
         ? poseOf(home.at, s, displayOf(m.orbit, m.size.width, m.size.height, m.size.height))
         : null,
     );
-    if (m.arrival) {
-      r.setArrival(m.arrival.bottleId, m.arrival.progress);
-      if (m.arrival.progress >= 1) m.arrival = null;
-    }
+    r.setSlides(
+      m.slides.map((slide) => ({
+        bottleId: slide.bottleId,
+        progress: slideProgress(slide),
+        gold: slide.gold,
+      })),
+    );
+    r.setGlowLevel(m.breath > 0 || m.touched ? breathLevel(m.breathT, m.breath, m.touched) : 1);
     r.render();
+  };
+
+  /**
+   * The bottles this phone just put in this place (api/landings.ts) slide in, once: on screen when they come, or when
+   * the place is next shown. A bottle somebody else put here is drawn as it is. Under Reduce Motion, or when a whole
+   * import arrives, they are simply there, with one click.
+   */
+  const arrive = () => {
+    const m = motion.current;
+    if (!live.current.focused) return;
+    const taken = landings.take(m.scene.bottles.map((b) => b.bottleId));
+    if (taken.size === 0) return;
+    const came = arriving(m.scene.bottles, taken, {
+      wanted: m.wanted,
+      onDisplay: m.showcase?.bottleId ?? null,
+      reduced: live.current.reduced,
+    });
+    // the asked-for spot has its bottle: it is not waited for again
+    if (came.wantedMet) m.wanted = null;
+    if (came.clickNow) feel("land");
+    if (came.slides.length === 0) return;
+    m.slides = [...m.slides.filter((slide) => !taken.has(slide.bottleId)), ...came.slides];
+    loop.current?.invalidate();
+  };
+  /** Whether the tapped spot is still waited for (slide-model.ts, stillWanted). */
+  const recheckWanted = (sheetOpen: boolean) => {
+    const m = motion.current;
+    m.wanted = stillWanted(m.wanted, {
+      bottles: m.scene.bottles,
+      slides: m.slides,
+      sheetOpen,
+      cameTo: (spot) => landings.cameTo(landingSpot(m.scene.unitId, ...rowCol(spot))),
+    });
   };
 
   const onContextCreate = (gl: ExpoWebGLRenderingContext) => {
@@ -378,6 +462,8 @@ export default function Rack3DView({
       const open = live.current.asking;
       renderer.current.setGhostLit(open ? spotKey(open.row, open.col) : null);
       m.held = open !== null;
+      renderer.current.setGlow(live.current.glow);
+      if (live.current.glow.size > 0) m.breath = BREATH_SECONDS;
       loop.current = createDrawLoop({
         requestFrame: (cb) => requestAnimationFrame(cb),
         cancelFrame: (h) => cancelAnimationFrame(h),
@@ -399,15 +485,10 @@ export default function Rack3DView({
     m.scene = scene;
     if (m.showcase && !scene.bottles.some((b) => b.bottleId === m.showcase?.bottleId))
       m.showcase = null;
-    // a bottle that has come to lie where a ghost was tapped fills in from it (at once under Reduce Motion)
-    const came = m.wanted
-      ? scene.bottles.find((b) => spotKey(b.row, b.col) === m.wanted)
-      : undefined;
-    if (came) {
-      m.wanted = null;
-      m.arrival = live.current.reduced ? null : { bottleId: came.bottleId, progress: 0 };
-    } else if (m.arrival && !scene.bottles.some((b) => b.bottleId === m.arrival?.bottleId))
-      m.arrival = null;
+    m.slides = m.slides.filter((slide) => scene.bottles.some((b) => b.bottleId === slide.bottleId));
+    arrive();
+    // the tapped spot taken by a bottle that is not this phone's (somebody else's, meanwhile): drawn as it is
+    recheckWanted(live.current.asking !== null);
     const r = renderer.current;
     if (!r) return;
     m.limits = limitsFor(scene, m.size.width / Math.max(1, m.size.height));
@@ -416,6 +497,14 @@ export default function Rack3DView({
     loop.current?.invalidate();
   }, [scene]);
 
+  // The bottles that glow: a new set breathes again for a moment.
+  useEffect(() => {
+    const m = motion.current;
+    renderer.current?.setGlow(live.current.glow);
+    m.breath = glowKey ? BREATH_SECONDS : 0;
+    loop.current?.invalidate();
+  }, [glowKey]);
+
   // The ghosts: drawn only where a bottle can be added; the one whose sheet is open, lit.
   useEffect(() => {
     renderer.current?.setGhosts(ghosts);
@@ -423,6 +512,9 @@ export default function Rack3DView({
   }, [ghosts]);
   useEffect(() => {
     motion.current.held = askingKey !== null;
+    // the sheet closed without this phone putting a bottle there: the spot is forgotten, so a bottle that comes to it
+    // later some other way is not taken for the one that was asked for
+    recheckWanted(askingKey !== null);
     renderer.current?.setGhostLit(askingKey);
     loop.current?.invalidate();
   }, [askingKey]);
@@ -443,6 +535,8 @@ export default function Rack3DView({
       else loop.current?.pause();
     };
     set(focused && AppState.currentState === "active");
+    // back on screen: the bottles this phone put here meanwhile slide in now
+    if (focused) arrive();
     const subscription = AppState.addEventListener("change", (state) =>
       set(focused && state === "active"),
     );
@@ -458,7 +552,8 @@ export default function Rack3DView({
     m.spin = STILL;
     if (m.showcase)
       m.showcase = m.showcase.heading === "out" ? { ...m.showcase, progress: 1, spin: 0 } : null;
-    if (m.arrival) m.arrival = { ...m.arrival, progress: 1 };
+    m.slides = [];
+    m.breath = 0;
     loop.current?.invalidate();
   }, [reduced]);
 
@@ -644,6 +739,8 @@ export default function Rack3DView({
       }
       m.wanted = null;
       const hit = tapped.take;
+      // a bottle still on its way in is taken out from where it is: its movement ends
+      m.slides = withoutSlide(m.slides, hit.bottleId);
       m.showcase = takeOut(hit.bottleId, live.current.reduced);
       lastTaken.set(m.scene.unitId, hit.bottleId);
       renderer.current?.setRing(hit.bottleId);
@@ -798,9 +895,15 @@ export default function Rack3DView({
               {t("cellar3d.hint")}
             </Text>
           )}
-          {ghosts && unit.free > 0 ? (
+          {/* only while the ghosts are drawn: with a connection and a free spot in the picture */}
+          {ghosts && scene.ghosts.length > 0 ? (
             <Text tone="ink3" variant="caption">
               {t("mobile.places.rack3d.ghostHint")}
+            </Text>
+          ) : null}
+          {glow.size > 0 ? (
+            <Text tone="ink3" variant="caption">
+              {t("mobile.places.rack3d.glowHint")}
             </Text>
           ) : null}
         </>

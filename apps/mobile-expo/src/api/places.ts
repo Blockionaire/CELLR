@@ -4,7 +4,7 @@ import type {
   StorageUnitView,
   UpdateStorage,
 } from "@cellr/domain";
-import type { Spot } from "./bottles";
+import { landed, type Spot } from "./bottles";
 import type { ApiClient, RequestOptions } from "./client";
 
 /**
@@ -69,11 +69,13 @@ export const moveBottleTo = (
   to: Spot | NoPlace,
   options?: RequestOptions,
 ): Promise<BottleActionResult> =>
-  api.patch<BottleActionResult>(
-    `/bottles/${encodeURIComponent(bottleId)}`,
-    { action: "move", to: { locationId: to.locationId, row: to.row, col: to.col } },
-    options,
-  );
+  api
+    .patch<BottleActionResult>(
+      `/bottles/${encodeURIComponent(bottleId)}`,
+      { action: "move", to: { locationId: to.locationId, row: to.row, col: to.col } },
+      options,
+    )
+    .then(landed);
 
 /**
  * The same move for a bottle that was seen without a place: when someone in the household gave it one meanwhile, it stays
@@ -85,15 +87,17 @@ export const placeUnplaced = (
   to: Spot,
   options?: RequestOptions,
 ): Promise<BottleActionResult> =>
-  api.patch<BottleActionResult>(
-    `/bottles/${encodeURIComponent(bottleId)}`,
-    {
-      action: "move",
-      to: { locationId: to.locationId, row: to.row, col: to.col },
-      from: "unplaced",
-    },
-    options,
-  );
+  api
+    .patch<BottleActionResult>(
+      `/bottles/${encodeURIComponent(bottleId)}`,
+      {
+        action: "move",
+        to: { locationId: to.locationId, row: to.row, col: to.col },
+        from: "unplaced",
+      },
+      options,
+    )
+    .then(landed);
 
 /**
  * `PATCH /api/v1/bottles/:id { action: "swap", with, expected }`: two placed bottles trade spots in one step on the

@@ -156,12 +156,26 @@ the phone and push notifications.
   every empty spot of the place shows the website's quick-add placeholder, a see-through Bordeaux outline lying where a
   bottle would, fainter the more of them there are, so the real bottles stay what the eye goes to. A tap on one opens the
   same sheet as an empty spot in the racks (fill-spot-sheet.tsx), with the same rules for a spot taken meanwhile, a lost
-  answer and no connection; its ghost is lit in gold while the sheet is open, and a bottle put there fills in from that
-  gold into itself once the sheet has gone (at once under Reduce Motion). Without a connection there are no ghosts.
+  answer and no connection; its ghost is lit in gold while the sheet is open, and the bottle put there slides in from
+  that gold once the sheet has gone (below). Without a connection there are no ghosts.
   A tap that lands on a real bottle always takes the bottle out: a ghost is only looked for where no bottle is hit
   (ghosts.test.ts walks the screen at four angles). One instanced mesh and one material for all of them, plus one small
   mesh for the lit one: a 200-spot place costs one more draw call. A spot too small on the screen brings that part closer
   first, as for a bottle. VoiceOver keeps the racks and the place's page as the way in.
+- **A bottle slides into its spot** (`features/places/slide-model.ts`, `api/landings.ts`): a bottle this phone adds to a
+  spot, moves there, places from the sheet or puts back with Undo glides in from in front of its spot, turns a little and
+  settles with a soft click in the hand; the one put in a tapped ghost's spot starts in that gold. Several at once go
+  one after another, all settled within 1.5 seconds (more than 24 are simply there, with one click). On screen when it
+  happens, or the first time the place is opened in 3D or the racks within two minutes of the write, once, never later;
+  a bottle somebody else put there is drawn as it is. The racks do it their flat way: the bottle drops in turned a little.
+  Under Reduce Motion nothing moves; the click stays. The writes note the bottles in memory only, wiped at sign-out.
+- **Ready glow** (`rack3d/ready.ts`): in the 3D cellar a wine at its best (the phase "peak", "At its best") has a soft
+  gold shell, one instanced mesh for all of them. Where more than a third of a place's bottles are at their best, only
+  the ones that became so since the last visit glow, so a ripe cellar stays calm. A wine that became ready since the last
+  visit is greeted once over the view ("Ready now: …"), a tap away from its page. The glow breathes for a few seconds
+  after opening and while a finger is on the view, otherwise it is still and nothing is drawn; never under Reduce
+  Motion. All that is kept for it: the ids of the wines not yet ready at the last visit, in `cellr-ripening.json` in the
+  app's caches, deleted by every wipe.
 
 The boundaries are lint errors, not guidelines (`eslint.config.js`): only one file may import Supabase, only one the
 Keychain, only one the camera modules, only one reads the build-time configuration; AsyncStorage, the domain's
@@ -1487,6 +1501,23 @@ in), once in light and once in dark mode.
     stay smooth (also on the oldest iPhone at hand), and a tap on a far ghost brings that part closer first. Airplane mode
     on: the ghosts go, a tap on an empty spot does nothing. Reduce Motion on: the bottle is there at once, without the
     fill. Light and dark, Dutch, largest text: the caption reads in full.
+25. **A bottle slides in.** **Cellar** → 3D, tap a ghost, pick a bottle: the sheet goes, the gold ghost becomes the
+    bottle gliding in from the front, turning a little, and settling with one soft click. Close a ghost's sheet without
+    choosing, then put a bottle in that spot from **Places**: back in 3D it slides in, but not in gold. Add 3 bottles by
+    hand to one place, then open it in 3D: they slide in one after another, each with a click, all done within about 1.5
+    seconds. Open the place again: nothing moves. Do the same in the racks: each drops in turned a little, one after
+    another. Add one, wait three minutes, then open the place: it is simply there. Tap a bottle while it is still
+    gliding in: it comes out on display and is not also lying in its spot. Reduce Motion on: the bottle is there at once,
+    with the click.
+26. **Somebody else meanwhile.** With a ghost's sheet open on the phone, put a bottle in that spot on the website: on
+    the phone the spot shows that bottle, plain, not in gold, and nothing slides; the sheet says the spot is taken.
+27. **Ready glow.** Use a place where one or two wines are "At its best" on their pages: in 3D those bottles have a soft
+    gold glow that breathes for a few seconds after opening and while a finger turns the place, then holds still. A place
+    where most bottles are at their best shows no glow (only a newly ready wine would). Greeting: on the website, set a wine's own
+    window so it is still "Opening up", open 3D, go back to the list; set the window so it is "At its best" now and open
+    3D again: "Ready now: …" shows above the place once; a tap opens the wine's page, and on the next visit it is not
+    shown again. Sign out and in: no greeting on the first visit. Reduce Motion: the glow is still, never breathes.
+    Dutch, dark mode, VoiceOver (the greeting is a button that says where it goes).
 
 Write down per step: worked or not, and anything unexpected.
 

@@ -71,7 +71,10 @@ describe("an empty place in 3D", () => {
   it("says it at the foot of the picture, as the website's 3D view, in place of the gesture hint", () => {
     expect(view).toContain("const empty = unit.bottles.length === 0;");
     expect(view).toContain('{t("smart3d.empty")}');
-    expect(view).toContain(") : empty ? null : (");
+    // the gesture hint is left out where the place is empty (and the card of a bottle on display takes its place)
+    expect(view).toMatch(
+      /\{empty \? null : \(\s*<Text tone="ink3" variant="caption">\s*\{t\("cellar3d\.hint"\)\}/,
+    );
     // the sentence and its button lie over the picture without taking its gestures away
     expect(view).toContain('<View pointerEvents="box-none" style={styles.empty}>');
     // the sentence itself neither: only the button takes a tap

@@ -56,7 +56,12 @@ describe("the rack's spots", () => {
     );
     expect(spots).toContain("arrived > 0 && !reduced ?");
     expect(spots).toContain("left && leftTurn > 0 && !reduced ?");
-    expect(spots).toContain('if (next.tick) feel("land");');
+    // what does not move clicks at once; a bottle that slides in clicks as it settles (slide-model.ts)
+    expect(spots).toContain(
+      'if (next.tick && (reduced || next.what === NO_CHANGE || next.what.arrived.size === 0))\n      feel("land");',
+    );
+    expect(spots).toContain("clicks(i, order.size)");
+    expect(spots).toContain("landed: (bottleIds) => landings.take(bottleIds),");
   });
 
   it("only on screen, and forgets every mark at the next reading or once the motion is over", () => {
