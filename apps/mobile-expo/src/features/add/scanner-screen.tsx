@@ -72,6 +72,7 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
   const mounted = useMounted();
   const locale = useLocale();
   const { runtime, userId, householdId } = scope;
+  const readOnly = useOffline();
   const [finder] = useState(() => createFinder({ camera: runtime.camera }));
   const shooting = useSyncExternalStore(finder.subscribe, () => finder.get().shooting);
   /** One single scan, or one visit to iOS's library or camera, at a time: a double tap starts one. */
@@ -216,10 +217,10 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
       scope.me.error ? (
         <LoadFailed error={scope.me.error} onRetry={() => void scope.me.refetch()} t={t} />
       ) : (
-        <Loading label={t("common.loading")} shape="page" />
+        <Loading label={t("common.loading")} />
       )
     ) : !bulk ? null : access.isPending ? (
-      <Loading label={t("common.loading")} shape="page" />
+      <Loading label={t("common.loading")} />
     ) : access.data === undefined ? (
       <View style={styles.section}>
         <Text tone="danger">{t("mobile.batch.accessFailed")}</Text>
@@ -351,7 +352,8 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
                       }
                     : null
                 }
-                disabled={full || batch?.saving === true || waiting !== null}
+                // one photo is read at once, which needs CELLR; a batch's wait on the phone until the person has them read
+                disabled={full || batch?.saving === true || waiting !== null || (!bulk && readOnly)}
                 finder={finder}
                 onLibrary={() => void take("library")}
                 onSettings={() => void Linking.openSettings()}
@@ -369,11 +371,13 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
               tone="ink2"
               variant="caption"
             >
-              {landedFull
-                ? t("mobile.batch.full", { limit })
-                : bulk && batch?.stop
-                  ? stopText(t, batch.stop, locale)
-                  : t("scan.privacy")}
+              {!bulk && readOnly
+                ? t("mobile.shell.scanNeedsConnection")
+                : landedFull
+                  ? t("mobile.batch.full", { limit })
+                  : bulk && batch?.stop
+                    ? stopText(t, batch.stop, locale)
+                    : t("scan.privacy")}
             </Text>
             <Button
               accessibilityHint={t("mobile.add.byHandHint")}
@@ -532,13 +536,14 @@ function Draft(props: {
                 {t("mobile.add.read.uncertain")}
               </Text>
               <Button
+                needsConnection
                 kind="secondary"
                 label={t("mobile.add.read.again")}
                 onPress={() => confirmReadAgain(scope, t)}
               />
             </>
           ) : (
-            <Button label={t("scan.tryAgain")} onPress={() => void flow.read()} />
+            <Button needsConnection label={t("scan.tryAgain")} onPress={() => void flow.read()} />
           )}
           <Button kind="quiet" label={t("scan.tryAnother")} onPress={props.onAnother} />
         </Card>
@@ -573,6 +578,7 @@ function Draft(props: {
                 t={t}
               />
               <Button
+                needsConnection
                 busy={draft.busy === "saving"}
                 disabled={
                   !draft.choice || !vintageReady || draft.busy !== null || place === undefined
@@ -674,6 +680,7 @@ function SpotChoice({
         <Card>
           <Text tone="ink2">{t("moveBottle.noPlaces")}</Text>
           <Button
+            needsConnection
             kind="secondary"
             label={t("moveBottle.createPlace")}
             onPress={() => router.push("/places/new")}

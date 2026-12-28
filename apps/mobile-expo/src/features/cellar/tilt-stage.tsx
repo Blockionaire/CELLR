@@ -1,14 +1,23 @@
 import { LinearGradient } from "expo-linear-gradient";
-import { useLayoutEffect, useState, type ReactNode } from "react";
-import { Animated, StyleSheet } from "react-native";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import {
+  Animated,
+  Easing,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+  type HostInstance,
+} from "react-native";
 import {
   GestureDetector,
   GestureHandlerRootView,
   usePanGesture,
 } from "react-native-gesture-handler";
 import { useReducedMotion } from "../../ui/motion";
+import { aSheetIsOpen } from "../../ui/open-sheets";
 import { makeStyles } from "../../ui/theme";
 import { Grip, sheenOf, SWING_BACK, TILT_MAX, TILT_SLANT, TILT_START, type Glass } from "./tilt";
+import { standsInSight, TURN_AFTER, TURN_BY, TURN_MS } from "./turn-hint";
 
 /** Depth for the turn: close enough that the near side grows a little, far enough that the label stays readable. */
 const PERSPECTIVE = 700;
@@ -20,9 +29,20 @@ const PERSPECTIVE = 700;
  * The turn runs on the native driver and is still at rest: nothing moves until a finger does. Under Reduce Motion the
  * bottle simply stands. Decoration: VoiceOver reads the wine's name beside it, so the turn adds nothing to read.
  *
+ * The first time someone sees it, it turns a little by itself, so that they know (turn-hint.ts): `take` is that one hint,
+ * `shows` whether the page is ready for it. A finger takes over from it, and a finger that came first uses it up.
+ *
  * `children` draws the bottle and is given the turn, for the light on its glass (Sheen).
  */
-export function TiltStage({ children }: { children: (turn: Animated.Value) => ReactNode }) {
+export function TiltStage({
+  take,
+  shows,
+  children,
+}: {
+  take: () => Promise<boolean>;
+  shows: boolean;
+  children: (turn: Animated.Value) => ReactNode;
+}) {
   const styles = useStyles();
   const reduced = useReducedMotion();
   const [turn] = useState(() => new Animated.Value(0));
@@ -35,6 +55,40 @@ export function TiltStage({ children }: { children: (turn: Animated.Value) => Re
     turn.setValue(0);
   }, [reduced, turn]);
 
+  const view = useRef<HostInstance>(null);
+  const touched = useRef(false);
+  const { height: screen } = useWindowDimensions();
+  useEffect(() => {
+    if (!shows) return;
+    let here = true;
+    let looking = true;
+    const look = setInterval(() => {
+      if (aSheetIsOpen()) return;
+      view.current?.measureInWindow((_x, y, _width, height) => {
+        if (!here || !looking || !standsInSight(y, height, screen)) return;
+        looking = false;
+        clearInterval(look);
+        void take().then((ours) => {
+          if (!ours || !here || touched.current) return;
+          Animated.timing(turn, {
+            toValue: TURN_BY,
+            duration: TURN_MS,
+            easing: Easing.inOut(Easing.cubic),
+            useNativeDriver: true,
+          }).start(({ finished }) => {
+            // not finished: a finger has it, or it was stood straight
+            if (!finished) return;
+            Animated.spring(turn, { toValue: 0, useNativeDriver: true, ...SWING_BACK }).start();
+          });
+        });
+      });
+    }, TURN_AFTER);
+    return () => {
+      here = false;
+      clearInterval(look);
+    };
+  }, [shows, take, screen, turn]);
+
   const pan = usePanGesture({
     runOnJS: true,
     enabled: !reduced,
@@ -42,6 +96,8 @@ export function TiltStage({ children }: { children: (turn: Animated.Value) => Re
     activeOffsetX: [-TILT_START, TILT_START],
     failOffsetY: [-TILT_SLANT, TILT_SLANT],
     onActivate: (event) => {
+      touched.current = true;
+      void take(); // found without it
       // a bottle still swinging is caught where it is: it stays there until the native side has said where that is,
       // and then follows the finger on from there
       grip.catch(event.translationX);
@@ -67,6 +123,7 @@ export function TiltStage({ children }: { children: (turn: Animated.Value) => Re
   });
   return (
     <GestureHandlerRootView style={styles.root}>
+      <View collapsable={false} pointerEvents="none" ref={view} style={StyleSheet.absoluteFill} />
       <GestureDetector gesture={pan}>
         <Animated.View
           collapsable={false}

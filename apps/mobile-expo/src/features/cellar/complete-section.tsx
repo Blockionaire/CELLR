@@ -52,7 +52,7 @@ export function CompleteSection({ onMerge, ...photos }: LabelPhotoProps & { onMe
           <Text tone="ink2" variant="small">
             {t("mergeBody")}
           </Text>
-          <Button kind="secondary" label={t("merge")} onPress={onMerge} />
+          <Button needsConnection kind="secondary" label={t("merge")} onPress={onMerge} />
         </View>
       ) : null}
     </Fold>

@@ -105,6 +105,7 @@ export function PreferencesSheet({
               onPress={() => setStep("scales")}
             />
             <Button
+              needsConnection
               busy={pending}
               kind="quiet"
               label={t("taste.onboarding.skipAll")}
@@ -113,9 +114,15 @@ export function PreferencesSheet({
           </>
         ) : (
           <>
-            <Button busy={pending} label={t("taste.save")} onPress={() => void submit(answers)} />
+            <Button
+              needsConnection
+              busy={pending}
+              label={t("taste.save")}
+              onPress={() => void submit(answers)}
+            />
             {onboarding ? (
               <Button
+                needsConnection
                 disabled={pending}
                 kind="quiet"
                 label={t("taste.onboarding.skipRest")}

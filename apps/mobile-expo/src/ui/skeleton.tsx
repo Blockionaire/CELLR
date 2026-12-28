@@ -8,31 +8,25 @@ import { makeStyles, useTheme } from "./theme";
 import { durations, radii, space, spacing } from "./tokens";
 
 /**
- * What is coming, drawn in soft blocks where it will stand, so the page does not jump when it arrives: the web's
- * skeletons (apps/web/src/ui/skeletons.tsx), one shape per kind of page.
+ * A part of a page that is coming, drawn in soft blocks where it will stand, so the page does not jump when it
+ * arrives: the web's skeletons (apps/web/src/ui/skeletons.tsx). A whole page has the glass (ui/filling-glass.tsx).
  *
- * - `home`      the figures, Tonight, a few rows
- * - `wines`     the cellar: the way into Insights, the switch, the search and the grid (keeps the page's own margins)
- * - `wine`      one wine: the bottle on its stage, the name, two facts (keeps the page's own margins)
- * - `list`      rows with a picture: the wishlist, the history, friends
- * - `figures`   figures and a chart: Insights, ratings, the taste profile
- * - `cards`     cards under each other: Profile, the places
+ * - `wine`      one wine's page, the only whole one: the bottle on its stage, where the card's picture lands
+ * - `list`      rows with a picture
  * - `rack`      a place: what is in it, and its spots
- * - `form`      fields and a button
  * - `page`      words and a card
  * - `lines`     a part of a page or a sheet: a few lines
  */
-export type SkeletonShape =
-  "home" | "wines" | "wine" | "list" | "figures" | "cards" | "rack" | "form" | "page" | "lines";
+export type SkeletonShape = "wine" | "list" | "rack" | "lines";
 
-const Coming = createContext<SkeletonShape>("lines");
+const Coming = createContext<SkeletonShape | null>(null);
 
-/** The shape of what is coming on this page, for a `Loading` in it that does not name one. A sheet starts afresh. */
+/** The shape of what is coming in here, for a `Loading` that does not name one: a sheet's lines, a wine's page. */
 export function LoadingAs({ shape, children }: { shape: SkeletonShape; children: ReactNode }) {
   return <Coming.Provider value={shape}>{children}</Coming.Provider>;
 }
 
-export const useComingShape = (): SkeletonShape => useContext(Coming);
+export const useComingShape = (): SkeletonShape | null => useContext(Coming);
 
 /** An answer that is there at once shows no blocks at all: they wait this long, then fade in. */
 const APPEARS_AFTER = 120;
@@ -113,15 +107,6 @@ const Row = ({ gap = space.md, children }: { gap?: number; children: ReactNode }
 
 const Fill = ({ children }: { children: ReactNode }) => <View style={{ flex: 1 }}>{children}</View>;
 
-const wineCard = () => (
-  <Fill>
-    <Block aspect={4 / 5} radius="card" />
-    <Block height={12} top={space.md} width="33%" />
-    <Block height={20} top={space.sm} width="80%" />
-    <Block height={16} top={space.sm} width="60%" />
-  </Fill>
-);
-
 const wineRow = () => (
   <Row>
     <Block height={56} radius="tile" width={56} />
@@ -165,14 +150,6 @@ function Wine() {
   );
 }
 
-const cards = (heights: readonly number[]) => (
-  <Group gap={space.lg}>
-    {heights.map((height, i) => (
-      <Block height={height} key={i} radius="card" />
-    ))}
-  </Group>
-);
-
 const lines = () => (
   <Group gap={space.sm + space.xxs}>
     <Block height={16} width="92%" />
@@ -182,62 +159,13 @@ const lines = () => (
 );
 
 const DRAWN: Record<SkeletonShape, () => ReactNode> = {
-  home: () => (
-    <Group gap={space.xl}>
-      <Block height={76} radius="card" />
-      <Block height={240} radius="card" />
-      <Group gap={space.md}>{times(2, wineRow)}</Group>
-    </Group>
-  ),
-  wines: () => (
-    <Group gap={space.lg} inset>
-      <Group gap={space.md}>
-        <Block height={64} radius="card" />
-        <Block height={44} radius="pill" />
-        <Block height={44} radius="pill" />
-      </Group>
-      {times(2, () => (
-        <Row gap={space.lg}>{times(2, wineCard)}</Row>
-      ))}
-    </Group>
-  ),
   wine: () => <Wine />,
   list: () => <Group gap={space.lg}>{times(6, wineRow)}</Group>,
-  figures: () => (
-    <Group gap={space.lg}>
-      <Row>
-        {times(2, () => (
-          <Fill>
-            <Block height={112} radius="card" />
-          </Fill>
-        ))}
-      </Row>
-      <Block height={224} radius="card" />
-    </Group>
-  ),
-  cards: () => cards([176, 80, 80, 80]),
   rack: () => (
     <Group gap={space.lg}>
       <Block height={20} width="50%" />
       <Block height={40} radius="pill" />
       <Block aspect={4 / 5} radius="card" />
-    </Group>
-  ),
-  form: () => (
-    <Group gap={space.xl}>
-      {times(3, () => (
-        <Group gap={space.sm}>
-          <Block height={12} width="30%" />
-          <Block height={48} radius="tile" />
-        </Group>
-      ))}
-      <Block height={48} radius="pill" />
-    </Group>
-  ),
-  page: () => (
-    <Group gap={space.xl}>
-      {lines()}
-      <Block height={192} radius="card" />
     </Group>
   ),
   lines,

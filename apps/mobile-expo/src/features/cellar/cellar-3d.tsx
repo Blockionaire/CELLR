@@ -109,7 +109,11 @@ function Page({
     body = (
       <EmptyState
         action={
-          <Button label={t("mobile.places.new.title")} onPress={() => router.push("/places/new")} />
+          <Button
+            needsConnection
+            label={t("mobile.places.new.title")}
+            onPress={() => router.push("/places/new")}
+          />
         }
         body={t("mobile.places.rack3d.noPlaces")}
         illustration={false}
@@ -142,6 +146,7 @@ function Page({
             {t("racks.unitMeta", { used: unit.used, capacity: unit.capacity, free: unit.free })}
           </Text>
           <Button
+            needsConnection
             icon="plus"
             kind="secondary"
             label={t("racks.addBottle")}
@@ -178,7 +183,12 @@ function Page({
         {/* an empty place says it in the picture, with this button there (rack-3d-view.tsx) */}
         {unit.free > 0 && unit.bottles.length > 0 ? (
           <View style={styles.place}>
-            <Button kind="quiet" label={t("placement.placeHere")} onPress={placeHere} />
+            <Button
+              needsConnection
+              kind="quiet"
+              label={t("placement.placeHere")}
+              onPress={placeHere}
+            />
           </View>
         ) : null}
       </>

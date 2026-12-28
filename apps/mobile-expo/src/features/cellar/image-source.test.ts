@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { pictureSource } from "./image-source";
+import { avatarSource } from "../account/avatar-source";
+import { labelSource } from "../places/rack3d/label-photo";
+import { pictureSource, savedPictures } from "./image-source";
 
 const BASE = "http://192.168.1.20:3000";
 const image = { id: "img/1", blurColor: "#402030", width: 600, height: 800 };
@@ -32,9 +34,24 @@ describe("where a wine's picture comes from", () => {
         "x-cellr-person": "user-a",
       },
       cacheKey: "image:img/1:thumb",
+      tried: "image:img/1:thumb",
       blurColor: "#402030",
       aspect: 0.75,
     });
+  });
+
+  it("without a connection: the small picture already seen, by the same cache key, with no token at all", () => {
+    const saved = savedPictures("user-a");
+    const label = pictureSource({ image }, "photo", BASE, saved)!;
+    expect(label.cacheKey).toBe(pictureSource({ image }, "thumb", BASE, A)!.cacheKey);
+    expect(label.uri).toContain("size=thumb");
+    expect(label.headers).toEqual({});
+    expect(pictureSource({ image, art }, "photo", BASE, saved)!.cacheKey).toBe("art:art-1");
+    // one that was not on the phone is asked for again when there is a connection
+    expect(label.tried).not.toBe(pictureSource({ image }, "thumb", BASE, A)!.tried);
+    // these are never kept on the phone: the cellar draws its own label, and a person their initials
+    expect(labelSource(image, BASE, saved)).toBeNull();
+    expect(avatarSource("/api/v1/avatars/a1", BASE, saved)).toBeNull();
   });
 
   it("nothing without a picture, or without a session", () => {

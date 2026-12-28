@@ -6,6 +6,7 @@ import { useLocaleChoice } from "../../i18n/provider";
 import { Button } from "../../ui/button";
 import { Screen } from "../../ui/screen";
 import { Text } from "../../ui/text";
+import { useReadOnly } from "../../ui/use-connection";
 import { useAccountScope, useAccountWrite, useText, type AccountScope } from "./hooks";
 import { Choice, ChoiceGroup } from "../../ui/choice";
 import { WriteFailed } from "./parts";
@@ -26,6 +27,8 @@ function Language({ scope }: { scope: AccountScope }) {
   const t = useText();
   const { locale, setLocale } = useLocaleChoice();
   const write = useAccountWrite(scope);
+  // the choice is kept with the account, for the website and the next phone too
+  const offline = useReadOnly();
 
   async function save(next: Locale) {
     const result = await write.run(async () => {
@@ -47,7 +50,7 @@ function Language({ scope }: { scope: AccountScope }) {
       <ChoiceGroup label={t("profile.languageLabel")}>
         {LOCALES.map((l) => (
           <Choice
-            disabled={write.busy}
+            disabled={write.busy || offline}
             key={l}
             label={l === "nl" ? t("profile.languageDutch") : t("profile.languageEnglish")}
             onPress={() => choose(l)}
@@ -56,12 +59,13 @@ function Language({ scope }: { scope: AccountScope }) {
         ))}
       </ChoiceGroup>
       <Text tone="ink2" variant="small">
-        {t("mobile.profile.language.note")}
+        {offline ? t("mobile.shell.lookOnly") : t("mobile.profile.language.note")}
       </Text>
       {write.error ? (
         <>
           <WriteFailed error={write.error} note={t("mobile.profile.language.notSaved")} t={t} />
           <Button
+            needsConnection
             busy={write.busy}
             kind="secondary"
             label={t("mobile.profile.tryAgain")}

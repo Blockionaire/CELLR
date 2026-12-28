@@ -31,6 +31,8 @@
     "bottlesWord": "{count, plural, one {fles} other {flessen}}",
     "wineHint": "Opent de wijn",
     "valueHint": "Veeg omhoog of omlaag om door de maanden te gaan",
+    "valueUnknown": "Geen waarde bekend",
+    "valueSlide": "Schuif over de lijn om een maand te lezen.",
     "figures": {
       "volume": "Liter",
       "otherSizesCounted": "{count, plural, one {# fles} other {# flessen}} van een andere maat, op eigen maat geteld",
