@@ -298,6 +298,7 @@ describe("the batch's record", () => {
     counter: 7,
     limit: 20,
     stop: { reason: "limit", until: 99 },
+    kept: true,
     saving: false,
     preparing: 0,
     items: [

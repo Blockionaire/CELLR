@@ -207,8 +207,8 @@ asked again in that start of the app.
 While the phone has no connection, or a copy is shown:
 
 - every button that writes is off and says "Needs a connection", bringing a Wijnkelder backup over included (choosing the
-  file too: it is read by the server); reading one label is off too, while photos for a batch can
-  still be taken: they wait in the app's memory, as always, until the person has them read;
+  file too: it is read by the server); reading one label is off too, while photos for a batch can still be taken: they
+  wait on the phone ([KEPT-BATCH.md](KEPT-BATCH.md)) until the person has them read;
 - the one API client refuses to send anything but a read, so nothing leaves by a door that was missed;
 - nothing is queued. Signing out always works.
 
