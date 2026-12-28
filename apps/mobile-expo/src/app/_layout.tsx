@@ -219,12 +219,8 @@ function Navigation({
             the launch scene, which is gone before a card can be tapped */}
         <FlightLayer />
         {/* after the launch scene, never over it: by then the sign-in's keyboard has gone too, which would put it off */}
-        {inHousehold && !covered ? (
-          <>
-            <KeptQuestion />
-            <PinOfferSheet />
-          </>
-        ) : null}
+        {inHousehold && !covered ? <KeptQuestion /> : null}
+        {inHousehold && !covered ? <PinOfferSheet /> : null}
       </View>
     </ThemeProvider>
   );
