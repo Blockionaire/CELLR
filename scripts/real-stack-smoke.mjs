@@ -580,7 +580,7 @@ const bringOver = (u, digit, plan, key = randomUUID()) =>
   });
 
 // 1. The largest import the app allows (IMPORT_LIMITS in packages/domain): 5000 bottles, 1000 of them opened, of 2500
-//    wines in two vintages each, 2000 tastings, 2500 wishes and 5000 own values, with long invented texts. The wines are
+//    wines in two vintages each, 200 racks, 10,000 tastings, 2500 wishes and 5000 own values, with long invented texts. The wines are
 //    there already, as they are in the app: it finds or makes them before it calls the function.
 sql(
   `insert into public.wines (producer_id, name, normalized_name, wine_type, country_code, owner_household_id) select '${producer?.id}', 'Invented Cuvee ' || n, '', 'red', 'FR', '${h1}' from generate_series(1, 2500) n`,
@@ -621,20 +621,20 @@ const largest = {
     max_price_cents: 4500,
   })),
   values: vintages.map((vintage_id, i) => ({ vintage_id, my_value_cents: 1000 + i })),
-  units: Array.from({ length: 5 }, (_, i) => ({
+  units: Array.from({ length: 200 }, (_, i) => ({
     label: `Big ${i + 1}`,
     kind: "rack",
-    rows: 30,
-    cols: 30,
+    rows: 4,
+    cols: 5,
   })),
   bottles: Array.from({ length: 5000 }, (_, i) => ({
     vintage_id: vintages[i],
     format_ml: 750,
     ...(i < 4000
       ? {
-          unit: Math.floor(i / 900),
-          loc_row: Math.floor((i % 900) / 30) + 1,
-          loc_col: (i % 30) + 1,
+          unit: Math.floor(i / 20),
+          loc_row: Math.floor((i % 20) / 5) + 1,
+          loc_col: (i % 5) + 1,
         }
       : { opened: true, opened_at: "2020-05-01T12:00:00Z" }),
     purchase_price_cents: 1250,
@@ -643,7 +643,7 @@ const largest = {
     purchased_from: "An invented shop",
     notes: `Bottle ${i}. ${"An invented note. ".repeat(15)}`,
   })),
-  tastings: Array.from({ length: 2000 }, (_, i) => ({
+  tastings: Array.from({ length: 10_000 }, (_, i) => ({
     vintage_id: vintages[(4000 + i) % 5000],
     bottle: i < 1000 ? 4000 + i : null,
     score: 8,
@@ -657,15 +657,16 @@ const big = await bringOver(one, "a", largest);
 const took = Date.now() - started;
 const megabytes = (JSON.stringify(largest).length / 1024 / 1024).toFixed(1);
 console.log(
-  `INFO  5000 bottles, 2500 wishes and 5000 values through the API (${megabytes} MB) took ${took} ms`,
+  `INFO  5000 bottles, 200 racks, 10,000 tastings, 2500 wishes and 5000 values through the API (${megabytes} MB) took ${took} ms`,
 );
 console.log(`INFO  the planner after it: ${known()}`);
 check(
-  "REST: the largest import the app allows (5000 bottles, 2500 wishes, 5000 values) comes in as the signed-in person",
+  "REST: the largest import the app allows (5000 bottles, 200 racks, 10,000 tastings, 2500 wishes, 5000 values) comes in as the signed-in person",
   big?.status === "added" &&
     big.import?.counts?.bottles === 4000 &&
     big.import.counts.opened === 1000 &&
-    big.import.counts.tastings === 2000 &&
+    big.import.counts.units === 200 &&
+    big.import.counts.tastings === 10_000 &&
     big.import.counts.wishes === 2500 &&
     big.import.counts.values === 5000,
   say(big),

@@ -2,6 +2,7 @@ import { execFileSync, execSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import {
+  ImportRequestSchema,
   parseWijnkelderBackup,
   planWijnkelderImport,
   slimWijnkelderBackup,
@@ -112,13 +113,12 @@ describe.skipIf(process.env.REAL_STACK !== "1")("in groups, on the real stack", 
       ...{ currency: "EUR", language: "en" },
     });
   };
-  const invented = (...options: string[]) =>
-    planOf(
-      execFileSync(process.execPath, [root("scripts/invented-wijnkelder-backup.mjs"), ...options], {
-        encoding: "utf8",
-        maxBuffer: 32 * 1024 * 1024,
-      }),
-    );
+  const inventedFile = (...options: string[]) =>
+    execFileSync(process.execPath, [root("scripts/invented-wijnkelder-backup.mjs"), ...options], {
+      encoding: "utf8",
+      maxBuffer: 32 * 1024 * 1024,
+    });
+  const invented = (...options: string[]) => planOf(inventedFile(...options));
   /** A plan of these wines: [producer, name, colour, country, year]. */
   type Line = [string, string, string, string, number | null];
   const fileOf = (lines: Line[]) =>
@@ -458,9 +458,12 @@ describe.skipIf(process.env.REAL_STACK !== "1")("in groups, on the real stack", 
         ...calls,
         catalogVintage: (async () => ({ data: null, error: { code } })) as never,
       });
-    await expect(findCatalogue(answering("57014"), hid, plan)).rejects.toMatchObject({
-      ...{ code: "INTERNAL", retryable: true },
-    });
+    // cut off, and a step that is there but misses something inside
+    for (const code of ["57014", "42883"])
+      await expect(findCatalogue(answering(code), hid, plan)).rejects.toMatchObject({
+        code: "INTERNAL",
+        retryable: true,
+      });
     expect((await has(one, hid)).wines).toEqual([]);
     const { wineIds, vintageIds } = await findCatalogue(answering("PGRST202"), hid, plan);
     expect([...wineIds.values()]).not.toContain(known);
@@ -567,4 +570,44 @@ describe.skipIf(process.env.REAL_STACK !== "1")("in groups, on the real stack", 
     expect(new Set(found[0]!.vintageIds.values()).size).toBe(5000);
     expect(found[1]).toEqual(found[0]);
   });
+
+  /** `maxDuration` of apps/web/src/app/api/v1/import/wijnkelder/route.ts. */
+  const ROUTE_LIMIT = 60_000;
+  it(
+    "the largest file, whole: read, reviewed and brought in",
+    { timeout: 5 * MINUTES },
+    async () => {
+      const parsed = parseWijnkelderBackup(inventedFile("--largest"));
+      if (!parsed.ok) throw new Error(parsed.error);
+      const body = (dryRun: boolean) =>
+        JSON.stringify({ backup: slimWijnkelderBackup(parsed.backup), language: "en", dryRun });
+      const one = await person();
+      const hid = await household(one);
+      const app = createCellarService(one.repo, {
+        userId: one.id,
+        importOnce: createImportOnce(one.db),
+      });
+      // Everything the route does after it knows who asks, from the body as it comes in.
+      const timed = async (dryRun: boolean) => {
+        const [text, from] = [body(dryRun), Date.now()];
+        const outcome = await app.importWijnkelder(ImportRequestSchema.parse(JSON.parse(text)));
+        return { outcome, ms: Date.now() - from };
+      };
+      const review = await timed(true);
+      const { outcome, ms } = await timed(false);
+      console.log(
+        `INFO  the largest file, whole: review ${review.ms} ms, import ${ms} ms of the route's ${ROUTE_LIMIT} ms`,
+      );
+      expect(outcome.written).toMatchObject({
+        ...{ units: 200, wines: 2500, bottles: 4000, opened: 1000, tastings: 10_000 },
+        ...{ wishes: 2500, values: 4000 },
+      });
+      const { count } = await one.db
+        .from("bottles")
+        .select("id", { count: "exact", head: true })
+        .eq("household_id", hid);
+      expect(count).toBe(5000);
+      expect(ms).toBeLessThan(ROUTE_LIMIT);
+    },
+  );
 });

@@ -7,6 +7,7 @@
 #   4. A session that dies in the middle of an import: nothing of it is left, the key is free, the next try adds.
 #   5. While an import is being written, a look says so and does not wait; after it, the look finds it.
 #   6. Different files at once, into two households: all of them in, no deadlock.
+#   7. A member who waits behind an import and is taken out of the household meanwhile: told nothing, claims nothing.
 # Uses a throwaway Postgres like scripts/db-test.sh; never point it anywhere else.
 #   bash scripts/db-wijnkelder-import-concurrency.sh
 set -euo pipefail
@@ -142,4 +143,37 @@ release_barrier 12; wait
 [ "$(su "select count(*) from pg_stat_database where datname = current_database() and deadlocks > 0")" = 0 ] || fail "a deadlock happened"
 sound "step 6"
 echo "• 12 different imports into two households at once: all in, no deadlock"
+# ---- 7. Taken out of the household while waiting -----------------------------------------------------------------------
+# Three calls of member 2 wait behind member 1's import: its own key, its file under another key, and a plan with nothing
+# in it, which writes no row that a policy would stop.
+K=$(uuid)
+EMPTY="jsonb_build_object('wines', 0, 'units', '[]'::jsonb, 'bottles', '[]'::jsonb, 'tastings', '[]'::jsonb,
+  'favorites', '[]'::jsonb, 'wishes', '[]'::jsonb, 'values', '[]'::jsonb)"
+gate_close
+held 1 "$(bring "$H2" "$K" five "" F)" >"$OUT/f-1" & h=$!
+parked "$h"
+waits() { export PGAPPNAME=cellr_second; as 2 "$1"; }   # always in the background, so the name stays there
+waits "$(bring "$H2" "$K" five "" F)" >"$OUT/g-key" & w1=$!
+waits "$(bring "$H2" "$(uuid)" five "" F)" >"$OUT/g-file" & w2=$!
+waits "select public.import_wijnkelder_once('$H2', '$(uuid)', '$(hash six)', null, $EMPTY)::text" >"$OUT/g-empty" & w3=$!
+waiting=0
+for i in $(seq 1 600); do
+  waiting=$(su "select count(*) from pg_stat_activity where application_name = 'cellr_second' and wait_event_type = 'Lock'")
+  [ "$waiting" = 3 ] && break
+  sleep 0.05
+done
+[ "$waiting" = 3 ] || fail "only $waiting of the three calls wait behind the import: $(cat "$OUT"/g-*)"
+su "delete from public.household_members where household_id = '$H2' and user_id = test.uid(2)" >/dev/null
+gate_open
+wait "$h" "$w1" "$w2" "$w3" || true
+grep -q '"status": "added"' "$OUT/f-1" || fail "the import they waited for: $(cat "$OUT/f-1")"
+for one in key file empty; do
+  grep -q not_a_member "$OUT/g-$one" || fail "taken out while waiting ($one) was not refused: $(cat "$OUT/g-$one")"
+  ! grep -q '"status"' "$OUT/g-$one" || fail "taken out while waiting ($one) was told of the import: $(cat "$OUT/g-$one")"
+done
+[ "$(there "$H2")" = 42/7/7/7/7 ] || fail "taken out while waiting left $(there "$H2")"
+[ "$(su "select count(*) from private.wijnkelder_imports where household_id = '$H2' and imported_by = test.uid(2) and file_hash = '$(hash six)'")" = 0 ] \
+  || fail "someone taken out while waiting used up one of the household's imports"
+sound "step 7"
+echo "• a member taken out of the household while waiting behind an import is refused, told nothing and claims nothing"
 echo "• a backup comes over once"

@@ -443,8 +443,9 @@ export function createCellarRepository(
         p_wine_id: wineId,
         p_year: year as number,
       });
-      // Before 20261227000077 the function does not exist.
-      if (error && (error.code === "PGRST202" || error.code === "42883")) return null;
+      // Before 20261227000077 the function does not exist: PostgREST says so (PGRST202). Postgres's own 42883 comes from
+      // inside a function that is there: something is broken, and going on without it would quietly change the outcome.
+      if (error?.code === "PGRST202") return null;
       if (error) throw mapDbError(error);
       return data;
     },

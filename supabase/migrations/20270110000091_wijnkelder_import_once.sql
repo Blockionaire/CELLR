@@ -57,6 +57,11 @@ begin
   end if;
   -- One import into a household at a time. Each statement after this one sees what the import before it committed.
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('cellr.wijnkelder_import:' || p_household::text, 0));
+  -- Asked again: whoever waited here behind a long import may have been taken out of the household meanwhile, and is then
+  -- told nothing of it and claims nothing. (Asked before the lock too, so that a stranger never takes or waits for it.)
+  if not private.is_household_member(p_household) then
+    raise exception 'not_a_member' using errcode = '42501';
+  end if;
   select * into r from private.wijnkelder_imports where household_id = p_household and key = p_key;
   if found then
     return pg_catalog.jsonb_build_object(
