@@ -148,10 +148,10 @@ a migration or a change to the privacy policy. Size: S is up to a day, M a few d
      Supabase's newer secret keys for the code itself too, and the setting switched on. Also only for CELLR's own server.
 
 2. **Accounts that never finish stay for ever** (R-AUTH-2), **S**. Asking for a code makes the account before the code is
-   typed, also for an address somebody else typed in. Nothing removes it. Proposal: a nightly job in the database that
-   deletes accounts that were never confirmed and never signed in after 7 days, and a line in the privacy policy. To
-   count them, read-only:
-   `select count(*) from auth.users where email_confirmed_at is null and last_sign_in_at is null and created_at < now() - interval '7 days';`
+   typed, also for an address somebody else typed in. **Built, not applied yet:** migration 0093 adds a daily job in the
+   database that deletes such an account 7 days after its last code, when it was never confirmed, never signed in and
+   holds nothing, and the privacy policy says so. Until 0093 is applied, nothing removes them. Its release, with a
+   read-only count by reason beforehand: `docs/MIGRATIONS.md`, "Release 0093".
 3. **No AI limit in money per person** (R-AUTH-2), **S to M**. The limits per person are per hour, and there is no limit
    per day. A few busy accounts can use up the day's budget, and then the AI stops for everybody until midnight UTC. The
    bill stays bounded. Proposal: a limit per person per day beside the total, in the same database function.

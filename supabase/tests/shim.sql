@@ -17,7 +17,28 @@ create table auth.users (
   last_sign_in_at   timestamptz,
   -- as GoTrue keeps them: when the account was made, and when its e-mail address was confirmed (null: not yet)
   created_at        timestamptz default now(),
-  email_confirmed_at timestamptz
+  email_confirmed_at timestamptz,
+  -- the rest of what 0093 reads to tell an unfinished account apart, as GoTrue keeps them (confirmed_at is generated)
+  phone_confirmed_at timestamptz,
+  confirmed_at      timestamptz generated always as (least(email_confirmed_at, phone_confirmed_at)) stored,
+  invited_at        timestamptz,
+  updated_at        timestamptz,
+  confirmation_sent_at timestamptz,
+  recovery_sent_at  timestamptz,
+  email_change_sent_at timestamptz,
+  reauthentication_sent_at timestamptz,
+  is_anonymous      boolean not null default false,
+  is_sso_user       boolean not null default false,
+  deleted_at        timestamptz
+);
+-- GoTrue's identities: one per way of signing in ('email', 'apple', 'google', ...), only the columns migrations read.
+create table auth.identities (
+  id            uuid primary key default gen_random_uuid(),
+  provider_id   text not null,
+  user_id       uuid not null references auth.users on delete cascade,
+  identity_data jsonb not null default '{}'::jsonb,
+  provider      text not null,
+  created_at    timestamptz default now()
 );
 -- GoTrue's sign-in sessions (the session_id of an access token), only the columns migrations read.
 create table auth.sessions (

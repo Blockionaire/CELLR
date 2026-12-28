@@ -561,7 +561,7 @@ const components = [
         title:
           "Open sign-up: accounts that never finish are kept, and one person can use up the AI budget",
         detail:
-          "Asking for a code creates the auth user and its profile before the code is typed (shouldCreateUser), and no job removes one that was never confirmed. AI is limited per person per hour in calls and for everybody together in money per day and month; there is no money limit per person, so a few accounts can spend the day's budget, after which everybody gets the no-AI path until the next UTC day. Both, with their size: docs/OPEN-SIGNUP.md.",
+          "Asking for a code creates the auth user and its profile before the code is typed (shouldCreateUser). Migration 0093 adds a daily job that deletes such an account 7 days after its last code when it was never confirmed, never signed in and holds nothing; until it is applied and seen running on a database (not visible here), nothing removes them. AI is limited per person per hour in calls and for everybody together in money per day and month; there is no money limit per person, so a few accounts can spend the day's budget, after which everybody gets the no-AI path until the next UTC day. Both, with their size: docs/OPEN-SIGNUP.md.",
       },
       {
         id: "R-NAT-9",
@@ -1692,7 +1692,7 @@ const components = [
     layer: "platform",
     status: "implemented",
     summary:
-      "Purges: scan reads, conversations, health history, scan sessions, PIN budgets, old reports",
+      "Purges: scan reads, conversations, health history, scan sessions, PIN budgets, old reports, unfinished accounts",
     responsibility: "Scheduled database jobs defined in migrations.",
     inputs: [],
     outputs: ["Deleted expired rows"],
@@ -1703,6 +1703,7 @@ const components = [
       M + "20261210000060_scan_sessions.sql",
       M + "20270102000083_pin_attempts.sql",
       M + "20270105000086_social_safety.sql",
+      M + "20270112000093_unfinished_accounts_purge.sql",
     ],
     cronJobs: [
       "catalog-scan-reads-purge",
@@ -1711,6 +1712,7 @@ const components = [
       "pin-attempts-purge",
       "scan-sessions-purge",
       "sommelier-conversations-purge",
+      "unfinished-accounts-purge",
     ],
     risks: [
       {
@@ -3554,14 +3556,23 @@ const edges: SystemEdge[] = [
     "purges old conversations hourly",
     ev(M + "20261123000046_sommelier_conversations.sql", "sommelier-conversations-purge"),
   ),
-  // Scheduled by the migration where pg_cron exists; whether a hosted database has run it is not visible here.
+  // Scheduled by the migrations where pg_cron exists; whether a hosted database has run them is not visible here.
+  // 0093 deletes the auth.users row itself, as Supabase Auth's admin delete does (the profile goes by its cascade).
   edge(
     "pg-cron",
     "data-identity",
     "ops",
-    "deletes PIN budget counts a day old, the salts of past days and expired proofs (hourly)",
+    "deletes PIN budget counts a day old, the salts of past days and expired proofs (hourly); deletes accounts whose sign-in code was never entered (address never confirmed, never signed in, nothing of theirs anywhere) 7 days after the last code, at most 50 a run (daily)",
     ev(M + "20270102000083_pin_attempts.sql", "cron.schedule('pin-attempts-purge', '7 * * * *'"),
     ev(M + "20270102000083_pin_attempts.sql", "create or replace function public.pin_purge()"),
+    ev(
+      M + "20270112000093_unfinished_accounts_purge.sql",
+      "cron.schedule('unfinished-accounts-purge', '41 4 * * *'",
+    ),
+    ev(
+      M + "20270112000093_unfinished_accounts_purge.sql",
+      "delete from auth.users a where a.id = v_user;",
+    ),
   ),
   edge(
     "pg-cron",
@@ -4205,8 +4216,8 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.70.1",
-  reviewedOn: "2026-12-25",
+  version: "1.71.0",
+  reviewedOn: "2026-12-28",
   repository: "Blockionaire/CELLR",
   components,
   edges,

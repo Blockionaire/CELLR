@@ -36,6 +36,10 @@ export const EXPECTED_CRON_JOBS = [
     purpose: "Expires old Bulk Scan sessions and deletes used add-request keys",
   },
   { name: "sommelier-conversations-purge", purpose: "Deletes expired sommelier conversations" },
+  {
+    name: "unfinished-accounts-purge",
+    purpose: "Deletes accounts whose sign-in code was never entered, 7 days after the last code",
+  },
 ] as const;
 
 /** Every AI task the code records in ai_usage, and the components whose features it serves. */
