@@ -55,6 +55,7 @@ import {
 import { starsNumber } from "../../i18n/stars";
 import { Pace, Prices, Spending, StandOut } from "./figures";
 import { vintageRows, volumeWords } from "./figures-copy";
+import { MissingPrices } from "./missing-prices";
 import { Part, Tile } from "./parts";
 import { valueKnown } from "./value-scrub";
 
@@ -83,16 +84,18 @@ function Insights({ scope }: { scope: AccountScope }) {
       scope={scope}
       t={t}
     >
-      {(stats) => <Numbers cellar={cellar.data ?? null} stats={stats} t={t} />}
+      {(stats) => <Numbers cellar={cellar.data ?? null} scope={scope} stats={stats} t={t} />}
     </ReadScreen>
   );
 }
 
 function Numbers({
+  scope,
   stats,
   cellar,
   t,
 }: {
+  scope: AccountScope;
   stats: StatsView;
   cellar: CellarView | null;
   t: Translate;
@@ -165,6 +168,8 @@ function Numbers({
           {uncountedLine(t, stats.money.uncounted)}
         </Text>
       ) : null}
+
+      {has ? <MissingPrices scope={scope} /> : null}
 
       {has ? (
         <Section title={p("drinkTitle")} variant="card">

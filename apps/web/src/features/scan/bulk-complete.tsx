@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { LabelImage } from "@/features/cellar/label-image";
+import { MissingPrices } from "@/features/insights/missing-prices";
 import { Button, buttonStyles } from "@/ui/button";
 import { cn } from "@/ui/cn";
 import { CheckIcon } from "@/ui/icons";
@@ -155,6 +156,9 @@ export function BulkComplete({
 
       {/* The wines' AI profiles: reused where one exists, written one by one where not, never in the way. */}
       <BulkProfiles scope={scope} items={items} />
+
+      {/* The prices these wines, and the ones that were here already, do not have yet: only after a tap. */}
+      {!nothing && <MissingPrices scope={scope} />}
     </section>
   );
 }

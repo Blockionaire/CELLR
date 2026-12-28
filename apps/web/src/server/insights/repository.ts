@@ -3,6 +3,7 @@ import {
   InsightOutputSchema,
   sizeUnsure,
   sourceMarks,
+  type OtherVintages,
   type ValuationSource,
   type AcquiredHow,
   type BottleExtras,
@@ -33,6 +34,27 @@ function readSources(value: unknown): ValuationSource[] {
       ? [{ name: o.name, url: o.url, ...sourceMarks(o) }]
       : [];
   });
+}
+
+/** What other vintages cost, as stored; anything that is not whole, or has no page, is left out. */
+function readOtherVintages(value: unknown): OtherVintages | null {
+  const o = value as Partial<Record<keyof OtherVintages, unknown>> | null;
+  const whole = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n > 0;
+  const sources = readSources(o?.sources);
+  return o &&
+    whole(o.cents) &&
+    whole(o.fromYear) &&
+    whole(o.toYear) &&
+    typeof o.currency === "string" &&
+    sources.length > 0
+    ? {
+        cents: o.cents,
+        currency: o.currency,
+        fromYear: o.fromYear,
+        toYear: o.toYear,
+        sources,
+      }
+    : null;
 }
 
 /**
@@ -95,6 +117,25 @@ export function createInsightsRepository(db: Db, writes?: ProfileWrites): Insigh
         unsure: sizeUnsure(readSources(r.sources)),
       }))
       .sort((x, y) => x.valuedAt.localeCompare(y.valuedAt));
+  }
+
+  /** Every last look-up without a price; null while its database step (0090) is not taken. */
+  async function misses(householdId: string) {
+    const { data, error } = await allRows((a, b) =>
+      db
+        .from("valuation_misses")
+        .select("vintage_id, looked_up_at, question")
+        .eq("household_id", householdId)
+        .order("vintage_id")
+        .range(a, b),
+    );
+    if (error && isMissingTable(error)) return null;
+    if (error) throw mapDbError(error);
+    return data.map((r) => ({
+      vintageId: r.vintage_id,
+      lookedUpAt: r.looked_up_at,
+      question: r.question,
+    }));
   }
 
   /** What is kept about every vintage: the AI's profile, checked again on the way out, and the household's own value. */
@@ -235,6 +276,28 @@ export function createInsightsRepository(db: Db, writes?: ProfileWrites): Insigh
     addValuation: (householdId, vintageId, v, model) =>
       server().addValuation(householdId, vintageId, v, model),
 
+    // A table of its own: what other vintages cost never comes near a value, a total or the history.
+    async getPriceMiss(householdId, vintageId) {
+      const { data, error } = await db
+        .from("valuation_misses")
+        .select("question, looked_up_at, other_vintages")
+        .eq("household_id", householdId)
+        .eq("vintage_id", vintageId)
+        .maybeSingle();
+      if (error && isMissingTable(error)) return null;
+      if (error) throw mapDbError(error);
+      return data
+        ? {
+            question: data.question,
+            lookedUpAt: data.looked_up_at,
+            otherVintages: readOtherVintages(data.other_vintages),
+          }
+        : null;
+    },
+
+    savePriceMiss: (householdId, vintageId, miss) =>
+      server().recordPriceMiss(householdId, vintageId, miss),
+
     async allValuations(householdId) {
       const values = await lookedUp(householdId);
       return values?.flatMap(({ unsure, ...value }) => (unsure ? [] : [value])) ?? null;
@@ -253,6 +316,24 @@ export function createInsightsRepository(db: Db, writes?: ProfileWrites): Insigh
       if (error && isMissingTable(error)) return null;
       if (error) throw mapDbError(error);
       return new Map(data.map((r) => [r.vintage_id, r.my_value_cents!]));
+    },
+
+    async listPriced(householdId) {
+      const [rows, history, missed] = await Promise.all([
+        profiles(householdId),
+        lookedUp(householdId),
+        misses(householdId),
+      ]);
+      // Without the household's rests (0090) another member would pay again for what was just looked up.
+      if (!rows || !history || !missed) return null;
+      return {
+        missed,
+        valued: valuesOf(rows, history).map((v) => v.vintageId),
+        // oldest first, so the last one of a vintage is the one that stays
+        unsure: [
+          ...new Map(history.filter((v) => v.unsure).map((v) => [v.vintageId, v.valuedAt])),
+        ].map(([vintageId, valuedAt]) => ({ vintageId, valuedAt })),
+      };
     },
 
     async listValues(householdId) {

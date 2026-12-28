@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { getLocale, getTranslations } from "next-intl/server";
 import {
   countryName,
@@ -48,9 +49,12 @@ const STAGE_TILE: Record<DrinkPhase, string> = {
 export async function InsightsScreen({
   stats,
   cellar = [],
+  prices,
 }: {
   stats: StatsView;
   cellar?: readonly CellarItem[];
+  /** The wines without a price, and the button to look them up (features/insights/missing-prices.tsx). */
+  prices?: ReactNode;
 }) {
   const t = await getTranslations("insightsPage");
   const tTypes = await getTranslations("wineTypes");
@@ -197,6 +201,9 @@ export async function InsightsScreen({
       )}
 
       <div className="mt-6 flex flex-col gap-4">
+        {/* Next to what the cellar is worth, which leaves these wines out. */}
+        {stats.bottleCount > 0 && prices}
+
         {stats.bottleCount > 0 && (
           <Card title={t("drinkTitle")}>
             <div
