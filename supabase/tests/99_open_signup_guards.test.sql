@@ -1,5 +1,5 @@
--- Migration 0092: sign-in codes counted per visitor and per address, the AI budget per person, the counts /admin watches
--- and the purge. One transaction: now() is the same moment throughout.
+-- Migration 0092: sign-in codes counted per visitor and per address, the AI budget (what deleted accounts used, and per
+-- person a day, a month and a start), the counts /admin watches and the purge. One transaction: now() is the same moment throughout.
 begin;
 do $$
 declare
@@ -8,13 +8,15 @@ declare
   hold jsonb;
   n int;
   v_used bigint;
+  day_start timestamptz := date_trunc('day', now(), 'UTC');
+  month_start timestamptz := date_trunc('month', now(), 'UTC');
 begin
   perform test.mk_users(3);
 
   -- ---- who may call ---------------------------------------------------------------------------------------------
   perform test.as_user(1);
   perform test.rec('a signed-in person cannot spend a sign-in budget', test.denied('select * from public.sign_in_budget(''code'', ''user1@example.test'', ''x'')'));
-  perform test.rec('...nor take an AI hold for someone', test.denied(format('select public.ai_budget_hold_for(''x'', 1, null, null, %L, null)', test.uid(2))));
+  perform test.rec('...nor take an AI hold for someone', test.denied(format('select public.ai_budget_hold_for(''x'', 1, null, null, %L, null, null, null)', test.uid(2))));
   perform test.rec('...nor read what /admin watches', test.denied('select public.admin_sign_up_watch()'));
   perform test.rec('...nor purge', test.denied('select public.sign_in_purge()'));
   perform test.rec('...nor read a count or a salt', test.denied('select 1 from private.sign_in_uses') and test.denied('select 1 from private.sign_in_salts'));
@@ -138,34 +140,158 @@ begin
   -- 700 of today: the total has room for exactly 100 of 800, and so has the person
   perform test.rec('a time-out counts for the person at what the total books for it, no more',
     public.ai_budget_hold('wine_insight', 101, 800, null) is null
-    and public.ai_budget_hold_for('wine_insight', 101, null, null, test.uid(1), 800) = '{"refused": "person"}'::jsonb
-    and (public.ai_budget_hold_for('wine_insight', 100, 800, null, test.uid(1), 800) ->> 'hold') is not null);
+    and public.ai_budget_hold_for('wine_insight', 101, null, null, test.uid(1), 800, null, null) = '{"refused": "person-day"}'::jsonb
+    and (public.ai_budget_hold_for('wine_insight', 100, 800, null, test.uid(1), 800, null, null) ->> 'hold') is not null);
   delete from public.ai_budget_holds;
-  hold := public.ai_budget_hold_for('wine_insight', 200, null, null, test.uid(1), 1000);
+  hold := public.ai_budget_hold_for('wine_insight', 200, null, null, test.uid(1), 1000, null, null);
   perform test.rec('room for one person: a hold, in their name', (hold ->> 'hold') is not null
     and (select user_id from public.ai_budget_holds where id = (hold ->> 'hold')::uuid) = test.uid(1));
   perform test.rec('used today, unknown costs and open holds count; yesterday does not',
-    public.ai_budget_hold_for('wine_insight', 101, null, null, test.uid(1), 1000) = '{"refused": "person"}'::jsonb
-    and (public.ai_budget_hold_for('wine_insight', 100, null, null, test.uid(1), 1000) ->> 'hold') is not null);
-  perform test.rec('...now it is full', public.ai_budget_hold_for('wine_insight', 1, null, null, test.uid(1), 1000) = '{"refused": "person"}'::jsonb);
-  perform test.rec('somebody else still has their own', (public.ai_budget_hold_for('wine_insight', 1000, null, null, test.uid(2), 1000) ->> 'hold') is not null);
-  perform test.rec('no limit per person: only the total', (public.ai_budget_hold_for('wine_insight', 1, null, null, test.uid(1), null) ->> 'hold') is not null);
+    public.ai_budget_hold_for('wine_insight', 101, null, null, test.uid(1), 1000, null, null) = '{"refused": "person-day"}'::jsonb
+    and (public.ai_budget_hold_for('wine_insight', 100, null, null, test.uid(1), 1000, null, null) ->> 'hold') is not null);
+  perform test.rec('...now it is full', public.ai_budget_hold_for('wine_insight', 1, null, null, test.uid(1), 1000, null, null) = '{"refused": "person-day"}'::jsonb);
+  perform test.rec('somebody else still has their own', (public.ai_budget_hold_for('wine_insight', 1000, null, null, test.uid(2), 1000, null, null) ->> 'hold') is not null);
+  perform test.rec('no limit per person: only the total', (public.ai_budget_hold_for('wine_insight', 1, null, null, test.uid(1), null, null, null) ->> 'hold') is not null);
   -- spent so far today: 700 recorded and 200 + 100 + 1000 + 1 held
   perform test.rec('the total still holds inside it',
-    public.ai_budget_hold_for('wine_insight', 100, 2100, null, test.uid(3), 1000) = '{"refused": "total"}'::jsonb
-    and (public.ai_budget_hold_for('wine_insight', 99, 2100, null, test.uid(3), 1000) ->> 'hold') is not null);
+    public.ai_budget_hold_for('wine_insight', 100, 2100, null, test.uid(3), 1000, null, null) = '{"refused": "total"}'::jsonb
+    and (public.ai_budget_hold_for('wine_insight', 99, 2100, null, test.uid(3), 1000, null, null) ->> 'hold') is not null);
   perform test.rec('...and for the function from before too', public.ai_budget_hold('wine_insight', 1, 2100, null) is null);
   n := (select count(*) from public.ai_budget_holds);
-  perform public.ai_budget_hold_for('wine_insight', 5000, null, null, test.uid(1), 1000);
+  perform public.ai_budget_hold_for('wine_insight', 5000, null, null, test.uid(1), 1000, null, null);
   perform test.rec('a refusal leaves no hold', (select count(*) from public.ai_budget_holds) = n);
-  perform test.rec('nobody, or no amount: refused', test.denied('select public.ai_budget_hold_for(''x'', 1, null, null, null, 1)')
-    and test.denied(format('select public.ai_budget_hold_for(''x'', 0, null, null, %L, 1)', test.uid(1)))
-    and test.denied(format('select public.ai_budget_hold_for(''x'', 1, null, null, %L, 0)', test.uid(1))));
+  perform test.rec('nobody, or no amount: refused', test.denied('select public.ai_budget_hold_for(''x'', 1, null, null, null, 1, null, null)')
+    and test.denied(format('select public.ai_budget_hold_for(''x'', 0, null, null, %L, 1, null, null)', test.uid(1)))
+    and test.denied(format('select public.ai_budget_hold_for(''x'', 1, null, null, %L, 0, null, null)', test.uid(1))));
+
+  -- ---- per person: the month ---------------------------------------------------------------------------------------------
+  -- Today 600; before today, outside this month, 5000. Whatever the day of the month, the month's use is then 600.
+  perform test.su();
+  delete from public.ai_budget_holds;
+  delete from public.ai_usage;
+  delete from private.ai_spend_deleted;
+  perform test.as_service();
+  insert into public.ai_usage (user_id, task, model, status, cost_usd_micro, at) values
+    (test.uid(1), 'wine_insight', 'm', 'ok', 600, now()),
+    (test.uid(1), 'wine_insight', 'm', 'ok', 5000, month_start - interval '1 second');
+  perform test.rec('the month of one person: this UTC month only, up to exactly the amount',
+    public.ai_budget_hold_for('x', 401, null, null, test.uid(1), null, 1000, null) = '{"refused": "person-month"}'::jsonb
+    and (public.ai_budget_hold_for('x', 400, null, null, test.uid(1), null, 1000, null) ->> 'hold') is not null);
+  delete from public.ai_budget_holds;
+  perform test.rec('day and month together: the day refuses first when only the day is full',
+    public.ai_budget_hold_for('x', 101, null, null, test.uid(1), 700, 1000, null) = '{"refused": "person-day"}'::jsonb);
+  perform test.rec('...and both full names the month, which takes longer',
+    public.ai_budget_hold_for('x', 401, null, null, test.uid(1), 700, 1000, null) = '{"refused": "person-month"}'::jsonb);
+  if day_start > month_start then
+    insert into public.ai_usage (user_id, task, model, status, cost_usd_micro, at)
+      values (test.uid(1), 'wine_insight', 'm', 'ok', 300, day_start - interval '1 second');
+    perform test.rec('yesterday counts for the month and not for the day',
+      public.ai_budget_hold_for('x', 101, null, null, test.uid(1), 1000, 1000, null) = '{"refused": "person-month"}'::jsonb
+      and (public.ai_budget_hold_for('x', 100, null, null, test.uid(1), 700, 1000, null) ->> 'hold') is not null);
+  else
+    perform test.rec('(the first of the month: yesterday is another month)', true);
+  end if;
+
+  -- ---- per person: the start -----------------------------------------------------------------------------------------------
+  perform test.su();
+  delete from public.ai_budget_holds;
+  delete from public.ai_usage;
+  delete from private.ai_spend_deleted;
+  perform test.as_service();
+  -- 300 before this month and 500 today: 800 ever
+  insert into public.ai_usage (user_id, task, model, status, cost_usd_micro, at) values
+    (test.uid(2), 'wine_insight', 'm', 'ok', 500, now()),
+    (test.uid(2), 'wine_insight', 'm', 'ok', 300, month_start - interval '1 second');
+  perform test.rec('while the start lasts neither the day nor the month holds',
+    (public.ai_budget_hold_for('x', 200, null, null, test.uid(2), 1, 1, 1000) ->> 'hold') is not null);
+  perform test.rec('...a hold uses it up as well, and then they do',
+    (public.ai_budget_hold_for('x', 1, null, null, test.uid(2), 1, null, 1000) ->> 'hold') is not null
+    and public.ai_budget_hold_for('x', 1, null, null, test.uid(2), 1, null, 1000) = '{"refused": "person-day"}'::jsonb);
+  delete from public.ai_budget_holds;
+  perform test.rec('a call that goes past the start counts for the part beyond, for the day and for the month',
+    public.ai_budget_hold_for('x', 251, null, null, test.uid(2), 50, null, 1000) = '{"refused": "person-day"}'::jsonb
+    and public.ai_budget_hold_for('x', 251, null, null, test.uid(2), null, 50, 1000) = '{"refused": "person-month"}'::jsonb
+    and (public.ai_budget_hold_for('x', 250, null, null, test.uid(2), 50, 50, 1000) ->> 'hold') is not null);
+  delete from public.ai_budget_holds;
+  -- a start of 600: 300 of it went last month, 300 today, so 200 of today is beyond it
+  perform test.rec('a start used up halfway today: only the rest of today counts',
+    public.ai_budget_hold_for('x', 101, null, null, test.uid(2), 300, null, 600) = '{"refused": "person-day"}'::jsonb
+    and public.ai_budget_hold_for('x', 101, null, null, test.uid(2), null, 300, 600) = '{"refused": "person-month"}'::jsonb
+    and (public.ai_budget_hold_for('x', 100, null, null, test.uid(2), 300, 300, 600) ->> 'hold') is not null);
+  delete from public.ai_budget_holds;
+  perform test.rec('a start used up before this month does not come back with the new one',
+    public.ai_budget_hold_for('x', 1, null, null, test.uid(2), 500, null, 300) = '{"refused": "person-day"}'::jsonb
+    and public.ai_budget_hold_for('x', 1, null, null, test.uid(2), null, 500, 300) = '{"refused": "person-month"}'::jsonb
+    and (public.ai_budget_hold_for('x', 1, null, null, test.uid(2), 501, 501, 300) ->> 'hold') is not null);
+  delete from public.ai_budget_holds;
+  perform test.rec('the total holds for a start too',
+    public.ai_budget_hold_for('x', 200, 600, null, test.uid(2), 1, 1, 1000) = '{"refused": "total"}'::jsonb);
+  perform test.rec('no amount below zero, and no month of zero',
+    test.denied(format('select public.ai_budget_hold_for(''x'', 1, null, null, %L, 1, 1, -1)', test.uid(2)))
+    and test.denied(format('select public.ai_budget_hold_for(''x'', 1, null, null, %L, 1, 0, null)', test.uid(2))));
+
+  -- ---- the total after an account is deleted, its calls settled ------------------------------------------------------------
+  perform test.su();
+  insert into auth.users (id, email) values (test.uid(21), 'gone21@example.test'), (test.uid(22), 'gone22@example.test');
+  delete from public.ai_budget_holds;
+  delete from public.ai_usage;
+  delete from private.ai_spend_deleted;
+  perform test.as_service();
+  -- a call from start to end: the hold, its usage, the hold given back
+  hold := public.ai_budget_hold_for('wine_insight', 900, null, null, test.uid(21), 5000, 5000, null);
+  insert into public.ai_usage (user_id, task, model, status, cost_usd_micro) values (test.uid(21), 'wine_insight', 'm', 'ok', 700);
+  delete from public.ai_budget_holds where id = (hold ->> 'hold')::uuid;
+  -- one whose cost is unknown, one that was not sent, one of another task, one of last month; and somebody who stays
+  insert into public.ai_usage (user_id, task, model, status, cost_hold_usd_micro) values (test.uid(21), 'wine_insight', 'm', 'timeout', 50);
+  insert into public.ai_usage (user_id, task, model, status, cost_usd_micro) values (test.uid(21), 'sommelier_chat', 'm', 'budget_exhausted', 0);
+  insert into public.ai_usage (user_id, task, model, status, cost_usd_micro) values (test.uid(21), 'label_extraction', 'm', 'ok', 5);
+  insert into public.ai_usage (user_id, task, model, status, cost_usd_micro, at)
+    values (test.uid(21), 'wine_insight', 'm', 'ok', 4000, month_start - interval '1 second');
+  insert into public.ai_usage (user_id, task, model, status, cost_usd_micro) values
+    (test.uid(22), 'wine_insight', 'm', 'ok', 45), (test.uid(1), 'wine_insight', 'm', 'ok', 200);
+  perform test.rec('a thousand used today, before anybody leaves',
+    public.ai_budget_hold('x', 1, 1000, null) is null and public.ai_budget_hold('x', 1, null, 1000) is null);
+  perform test.su();
+  w := public.admin_budget_status();
+  delete from auth.users where id = test.uid(21);
+  perform test.rec('the account and its usage are gone', not exists (select 1 from public.ai_usage where user_id = test.uid(21)));
+  perform test.as_service();
+  perform test.rec('...and the day and the month still count what it had used',
+    public.ai_budget_hold('x', 1, 1000, null) is null and public.ai_budget_hold('x', 1, null, 1000) is null);
+  perform test.rec('...exactly, no more: one more fits a limit of one more',
+    public.ai_budget_hold('x', 1, 1001, 1001) is not null);
+  delete from public.ai_budget_holds;
+  perform test.su();
+  perform test.rec('/admin shows the same total before and after', public.admin_budget_status() = w
+    and (w ->> 'recorded_day')::bigint = 1000 and (w ->> 'recorded_month')::bigint = 1000);
+  perform test.rec('kept is a day, a task and an amount, and nothing else',
+    (select array_agg(a.attname::text order by a.attnum) from pg_attribute a
+      where a.attrelid = 'private.ai_spend_deleted'::regclass and a.attnum > 0 and not a.attisdropped) = array['day', 'task', 'usd_micro']
+    and (select jsonb_object_agg(d.day || ' ' || d.task, d.usd_micro) from private.ai_spend_deleted d) = jsonb_build_object(
+      (day_start at time zone 'UTC')::date || ' wine_insight', 750,
+      (day_start at time zone 'UTC')::date || ' label_extraction', 5,
+      ((month_start - interval '1 second') at time zone 'UTC')::date || ' wine_insight', 4000));
+  delete from auth.users where id = test.uid(22);
+  perform test.rec('the next one is added to the same amount',
+    (select d.usd_micro from private.ai_spend_deleted d
+      where d.day = (day_start at time zone 'UTC')::date and d.task = 'wine_insight') = 795
+    and public.admin_budget_status() = w);
+  perform test.rec('/admin sees how much of the month went to accounts that are gone',
+    (public.admin_sign_up_watch() ->> 'ai_deleted_month')::bigint = 800);
+  perform test.as_service();
+  perform test.rec('nobody reads or changes that sum directly, the service role neither',
+    test.denied('select 1 from private.ai_spend_deleted') and test.denied('delete from private.ai_spend_deleted'));
+  perform test.as_user(1);
+  perform test.rec('...nor a signed-in person', test.denied('select 1 from private.ai_spend_deleted'));
+  perform test.as_service();
+  perform test.rec('somebody''s own share is not touched by who left: 200 of 500 used, 300 left',
+    public.ai_budget_hold_for('x', 301, null, null, test.uid(1), 500, null, null) = '{"refused": "person-day"}'::jsonb
+    and (public.ai_budget_hold_for('x', 300, null, null, test.uid(1), 500, null, null) ->> 'hold') is not null);
 
   -- ---- what /admin watches ----------------------------------------------------------------------------------------------
   perform test.su();
   v_used := (public.admin_sign_up_watch() ->> 'ai_person_day')::bigint;
-  perform test.rec('the most one person used today, recorded and held', v_used = 1001);
+  perform test.rec('the most one person used today, recorded and held', v_used = 500);
   w := public.admin_sign_up_watch();
   perform test.rec('codes and refusals of the last day', (w ->> 'codes_1h')::int = 0 and (w ->> 'refused_24h')::int = 2);
   perform test.as_service();
@@ -187,10 +313,13 @@ begin
   perform test.rec('...and nobody is named', public.admin_sign_up_watch()::text !~ '@|aaaaaaaa');
 
   -- ---- account deletion: the hold stays, without the person ------------------------------------------------------------
+  perform test.as_service();
+  hold := public.ai_budget_hold_for('wine_insight', 10, null, null, test.uid(3), 1000, null, null);
+  perform test.su();
   n := (select count(*) from public.ai_budget_holds);
   delete from auth.users where id = test.uid(3);
   perform test.rec('a deleted account leaves the hold, not the name', (select count(*) from public.ai_budget_holds) = n
-    and not exists (select 1 from public.ai_budget_holds where user_id = test.uid(3)));
+    and (select h.user_id is null and h.estimate_usd_micro = 10 from public.ai_budget_holds h where h.id = (hold ->> 'hold')::uuid));
 
   -- ---- the purge -----------------------------------------------------------------------------------------------------------
   delete from private.sign_in_uses;

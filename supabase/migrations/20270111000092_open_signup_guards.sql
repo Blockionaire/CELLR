@@ -1,6 +1,8 @@
--- Guards for an open sign-up (docs/OPEN-SIGNUP.md): EXPAND. Additive only: no existing function changes, so the server
--- that is live before this release keeps working unchanged, and the server of this release keeps working without it
--- (it then counts and warns about nothing, as before). Release: docs/MIGRATIONS.md, "Release 0092".
+-- Guards for an open sign-up (docs/OPEN-SIGNUP.md): EXPAND. Two existing functions are replaced with the same name,
+-- arguments, kind of answer and rights (ai_budget_hold of 0017 and admin_budget_status of 0018: they count more
+-- completely, section 2); everything else is new. So the server that is live before this release keeps working, and the
+-- server of this release keeps working without it (it then counts and warns about nothing, as before).
+-- Release: docs/MIGRATIONS.md, "Release 0092".
 --
 -- 1. Sign-in codes that pass CELLR's own server (asking for one, and trying one) are counted per visitor and per e-mail
 --    address, before anything about the address is looked up: the answer is the same whether it has an account or not.
@@ -11,8 +13,9 @@
 --    Codes the iPhone app asks for go to Supabase Auth directly and are not seen here.
 --    Neither the address nor the visitor is stored: only sha256(salt of the UTC day | value), as in 0083, under a salt
 --    of its own, so these counts cannot be tied to the PIN's.
--- 2. The AI budget per person: ai_budget_hold_for checks what one person used this UTC day before it asks the total
---    budget (ai_budget_hold, 0017) for room, under the same lock.
+-- 2. The AI budget. The total no longer forgets what a deleted account had used, and reads everything it counts in one
+--    statement. Per person: ai_budget_hold_for checks what one person used, this UTC day and this UTC month, after an
+--    amount to start with, before it asks the total (ai_budget_hold) for room, under the same lock.
 -- 3. admin_sign_up_watch: counts for the warnings on /admin. No name, address or id.
 -- 4. The clean-up, hourly by pg_cron (sign_in_purge).
 -- Every function here is for the server's service role only. Every statement can run again. Waiting for a table lock is
@@ -117,37 +120,156 @@ begin
                            else greatest(1, ceil(extract(epoch from v_ends - v_now))::int) end;
 end $$;
 
--- ---- 2. The AI budget per person ----------------------------------------------------------------------------------
+-- ---- 2. The AI budget ---------------------------------------------------------------------------------------------
+-- 2a. What deleted accounts had used. Deleting an account takes its ai_usage rows along (0006), but the provider has
+-- billed those calls: without this the day's and the month's total would drop, and give room that is not there. Kept is
+-- one amount per UTC day and task, added up over everybody who left: no person, household, call, model or time of day.
+-- An amount is what the budget counted for the row: its cost or, when that is unknown, what was held for it.
+create table if not exists private.ai_spend_deleted (
+  day       date   not null,
+  task      text   not null,
+  usd_micro bigint not null check (usd_micro >= 0),
+  primary key (day, task)
+);
+alter table private.ai_spend_deleted enable row level security;
+revoke all on private.ai_spend_deleted from public, anon, authenticated, service_role;
+
+-- In the transaction that deletes the rows, so a reader sees either the rows or their sum, never both and never neither.
+-- Any deletion of ai_usage counts, not only an account's: an amount once spent stays spent. In a fixed order, so two
+-- deletions at once cannot wait for each other in a circle.
+create or replace function private.ai_usage_deleted()
+  returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  insert into private.ai_spend_deleted as d (day, task, usd_micro)
+  select (g.at at time zone 'UTC')::date, g.task, sum(coalesce(g.cost_usd_micro, g.cost_hold_usd_micro, 0))
+    from gone g
+   group by 1, 2 having sum(coalesce(g.cost_usd_micro, g.cost_hold_usd_micro, 0)) > 0
+   order by 1, 2
+  on conflict (day, task) do update set usd_micro = d.usd_micro + excluded.usd_micro;
+  return null;
+end $$;
+revoke all on function private.ai_usage_deleted() from public, anon, authenticated, service_role;
+create or replace trigger ai_usage_deleted after delete on public.ai_usage
+  referencing old table as gone for each statement execute function private.ai_usage_deleted();
+
+-- 2b. The total (0017), with two changes: it also counts what deleted accounts had used, and it reads the usage, the
+-- holds and that sum in ONE statement. A call that ends writes its usage first and gives its hold back after that, without
+-- the lock. Read in two statements, usage and then holds, both could happen in between and the call was missed altogether;
+-- one statement sees one moment: the hold, the usage, or for an instant both. Never neither.
+create or replace function public.ai_budget_hold(p_task text, p_estimate bigint, p_daily bigint, p_monthly bigint)
+  returns uuid language plpgsql security definer set search_path = '' as $$
+declare
+  day_start   timestamptz := date_trunc('day', now(), 'UTC');
+  month_start timestamptz := date_trunc('month', now(), 'UTC');
+  used_day    bigint;
+  used_month  bigint;
+  hold_id     uuid;
+begin
+  if p_estimate is null or p_estimate <= 0 or p_task !~ '^[a-z0-9_]{1,40}$'
+     or p_daily <= 0 or p_monthly <= 0 then
+    raise exception 'invalid_arguments' using errcode = '22023';
+  end if;
+  perform pg_advisory_xact_lock(hashtext('cellr.ai_budget'));
+  delete from public.ai_budget_holds where at < month_start;
+  select coalesce(sum(x.usd_micro) filter (where x.at >= day_start), 0), coalesce(sum(x.usd_micro), 0)
+    into used_day, used_month
+    from (
+      select u.at, coalesce(u.cost_usd_micro, u.cost_hold_usd_micro, 0) as usd_micro
+        from public.ai_usage u where u.at >= month_start
+      union all
+      select h.at, h.estimate_usd_micro from public.ai_budget_holds h where h.at >= month_start
+      union all
+      select d.day::timestamp at time zone 'UTC', d.usd_micro
+        from private.ai_spend_deleted d where d.day >= (month_start at time zone 'UTC')::date
+    ) x;
+  if (p_daily is not null and used_day + p_estimate > p_daily)
+     or (p_monthly is not null and used_month + p_estimate > p_monthly) then
+    return null;
+  end if;
+  insert into public.ai_budget_holds (task, estimate_usd_micro) values (p_task, p_estimate)
+    returning id into hold_id;
+  return hold_id;
+end $$;
+
+-- The same total for /admin (0018): what deleted accounts had used is part of what is recorded.
+create or replace function public.admin_budget_status(p_now timestamptz default now())
+  returns jsonb language sql stable security definer set search_path = '' as $$
+  with bounds as (
+    select date_trunc('day', p_now, 'UTC') as day_start, date_trunc('month', p_now, 'UTC') as month_start
+  ),
+  recorded as (
+    select u.at, coalesce(u.cost_usd_micro, u.cost_hold_usd_micro, 0) as usd_micro
+      from public.ai_usage u, bounds b where u.at >= b.month_start and u.at <= p_now
+    union all
+    select d.day::timestamp at time zone 'UTC', d.usd_micro
+      from private.ai_spend_deleted d, bounds b
+     where d.day between (b.month_start at time zone 'UTC')::date and (p_now at time zone 'UTC')::date
+  )
+  select jsonb_build_object(
+    'recorded_day', (select coalesce(sum(r.usd_micro), 0) from recorded r, bounds b where r.at >= b.day_start),
+    'recorded_month', (select coalesce(sum(r.usd_micro), 0) from recorded r),
+    'holds_day', (select coalesce(sum(h.estimate_usd_micro), 0)
+                    from public.ai_budget_holds h, bounds b where h.at >= b.day_start),
+    'holds_month', (select coalesce(sum(h.estimate_usd_micro), 0)
+                      from public.ai_budget_holds h, bounds b where h.at >= b.month_start),
+    'holds_open', (select count(*) from public.ai_budget_holds h, bounds b where h.at >= b.month_start)
+  );
+$$;
+
+-- 2c. Per person.
 -- Whose call a hold is for, so two calls of one person at once cannot both take their last room. Holds go when their
 -- call's usage is recorded, or at the start of the next month; when an account is deleted the hold stays, without it.
 alter table public.ai_budget_holds
   add column if not exists user_id uuid references auth.users on delete set null;
 create index if not exists ai_budget_holds_user_idx on public.ai_budget_holds (user_id, at) where user_id is not null;
 
--- ai_budget_hold for one person: {"hold": id}, or {"refused": "person" | "total"}. p_person_daily null: no limit per
--- person. Spent by a person = as the total counts it (0017), for this person's calls of the UTC day: a call whose cost is
--- unknown (a time-out) at the amount the total books for it, no more.
+-- ai_budget_hold for one person: {"hold": id}, or {"refused": "person-day" | "person-month" | "total"}. The amounts come
+-- from the server with every call, so they can differ from person to person without a change here.
+--   p_person_daily, p_person_monthly   per UTC day and UTC month; null: no limit of that kind
+--   p_person_start                     once per person, used first: until this much was used, ever, neither counts; null: none
+-- Used by a person = as the total counts it, for this person's calls: one whose cost is unknown (a time-out) at the amount
+-- the total books for it, no more. The start is not kept anywhere: it is the first p_person_start of everything the person
+-- ever used, so it cannot be given twice, and a call that goes past it counts for the part beyond.
+-- Both limits reached: "person-month", the one that takes longer.
 create or replace function public.ai_budget_hold_for(
-    p_task text, p_estimate bigint, p_daily bigint, p_monthly bigint, p_user uuid, p_person_daily bigint)
+    p_task text, p_estimate bigint, p_daily bigint, p_monthly bigint, p_user uuid,
+    p_person_daily bigint, p_person_monthly bigint, p_person_start bigint)
   returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
-  day_start timestamptz := date_trunc('day', now(), 'UTC');
-  v_used    bigint;
-  v_hold    uuid;
+  day_start      timestamptz := date_trunc('day', now(), 'UTC');
+  month_start    timestamptz := date_trunc('month', now(), 'UTC');
+  v_start        bigint := coalesce(p_person_start, 0);
+  v_all          bigint;
+  v_before_day   bigint;
+  v_before_month bigint;
+  v_beyond       bigint;
+  v_hold         uuid;
 begin
-  if p_user is null or p_estimate is null or p_estimate <= 0 or p_person_daily <= 0 then
+  if p_user is null or p_estimate is null or p_estimate <= 0
+     or p_person_daily <= 0 or p_person_monthly <= 0 or p_person_start < 0 then
     raise exception 'invalid_arguments' using errcode = '22023';
   end if;
   -- the lock ai_budget_hold takes: one check at a time, the person's and the total together
   perform pg_advisory_xact_lock(hashtext('cellr.ai_budget'));
-  if p_person_daily is not null then
-    select coalesce((select sum(coalesce(u.cost_usd_micro, u.cost_hold_usd_micro, 0))
-                       from public.ai_usage u where u.user_id = p_user and u.at >= day_start), 0)
-         + coalesce((select sum(h.estimate_usd_micro)
-                       from public.ai_budget_holds h where h.user_id = p_user and h.at >= day_start), 0)
-      into v_used;
-    if v_used + p_estimate > p_person_daily then
-      return jsonb_build_object('refused', 'person');
+  if p_person_daily is not null or p_person_monthly is not null then
+    -- one statement, as in ai_budget_hold; everything the person ever used only when there is a start to use up
+    select coalesce(sum(x.usd_micro), 0),
+           coalesce(sum(x.usd_micro) filter (where x.at < day_start), 0),
+           coalesce(sum(x.usd_micro) filter (where x.at < month_start), 0)
+      into v_all, v_before_day, v_before_month
+      from (
+        select u.at, coalesce(u.cost_usd_micro, u.cost_hold_usd_micro, 0) as usd_micro
+          from public.ai_usage u where u.user_id = p_user and (v_start > 0 or u.at >= month_start)
+        union all
+        select h.at, h.estimate_usd_micro from public.ai_budget_holds h where h.user_id = p_user
+      ) x;
+    -- used beyond the start, this call included; less what was already beyond it before the month, or the day, began
+    v_beyond := greatest(v_all + p_estimate - v_start, 0);
+    if v_beyond - greatest(v_before_month - v_start, 0) > p_person_monthly then
+      return jsonb_build_object('refused', 'person-month');
+    end if;
+    if v_beyond - greatest(v_before_day - v_start, 0) > p_person_daily then
+      return jsonb_build_object('refused', 'person-day');
     end if;
   end if;
   v_hold := public.ai_budget_hold(p_task, p_estimate, p_daily, p_monthly);
@@ -160,7 +282,8 @@ end $$;
 -- Numbers only. New accounts are auth.users rows, so an address that asked for a code and never finished counts too, on
 -- the web and in the app. Codes and refusals: CELLR's own server only (1). Hours are whole UTC hours, the newest one
 -- included. code_address_hour: the most codes asked for in one hour of the last day for one address, without
--- saying which. ai_person_day: the most one person used this UTC day, without saying who.
+-- saying which. ai_person_day: the most one person used this UTC day, without saying who. ai_deleted_month: what accounts
+-- that are gone by now had used of the AI this UTC month (2a). Much of it: accounts may be made and deleted for a new start.
 create or replace function public.admin_sign_up_watch(p_now timestamptz default now())
   returns jsonb language sql stable security definer set search_path = '' as $$
   with counts as (
@@ -194,7 +317,10 @@ create or replace function public.admin_sign_up_watch(p_now timestamptz default 
     'codes_24h', c.codes_24h,
     'refused_24h', c.refused_24h,
     'code_address_hour', (select o.most from one_address o),
-    'ai_person_day', (select coalesce(max(s.cost), 0) from spent s)
+    'ai_person_day', (select coalesce(max(s.cost), 0) from spent s),
+    'ai_deleted_month', (select coalesce(sum(d.usd_micro), 0) from private.ai_spend_deleted d
+                          where d.day between (date_trunc('month', p_now, 'UTC') at time zone 'UTC')::date
+                                          and (p_now at time zone 'UTC')::date)
   ) from counts c;
 $$;
 
@@ -213,11 +339,11 @@ begin
 end $$;
 
 revoke all on function public.sign_in_budget(text, text, text),
-  public.ai_budget_hold_for(text, bigint, bigint, bigint, uuid, bigint),
+  public.ai_budget_hold_for(text, bigint, bigint, bigint, uuid, bigint, bigint, bigint),
   public.admin_sign_up_watch(timestamptz), public.sign_in_purge()
   from public, anon, authenticated;
 grant execute on function public.sign_in_budget(text, text, text),
-  public.ai_budget_hold_for(text, bigint, bigint, bigint, uuid, bigint),
+  public.ai_budget_hold_for(text, bigint, bigint, bigint, uuid, bigint, bigint, bigint),
   public.admin_sign_up_watch(timestamptz), public.sign_in_purge()
   to service_role;
 
