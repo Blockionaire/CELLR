@@ -64,8 +64,9 @@ describe("the launch", () => {
     expect(fonts).toContain("setTimeout(() => setLate(true), FONTS_AT_MOST)");
     expect(fonts).toContain("return loaded || error !== null || late;");
     expect(FONTS_AT_MOST).toBeLessThanOrEqual(3000);
-    expect(glass).toContain("onError={onDrawn}");
-    expect(glass).toContain("onLoad={onDrawn}");
+    expect(glass).toMatch(/const outline = \(\) => \{\s+setDrawn\(true\);\s+onDrawn\?\.\(\);/);
+    expect(glass).toContain("onError={outline}");
+    expect(glass).toContain("onLoad={outline}");
     expect(boot).toContain("if (!waiting) onDrawn();");
   });
 

@@ -6,16 +6,15 @@ import {
   DROP,
   dropAt,
   EMPTY,
-  FAR,
-  farAt,
   fullAt,
   GLASS_AFTER,
   glassTop,
-  NEAR,
-  nearAt,
+  OVAL,
   Pouring,
   STOPS,
   SURFACE,
+  TILT,
+  tiltAt,
   TURN_MS,
 } from "./filling-glass-model";
 
@@ -35,7 +34,7 @@ describe("the glass that fills", () => {
     expect(fullAt(1900)).toBe(1);
     expect(fullAt(3000)).toBe(1);
     expect(fullAt(TURN_MS)).toBe(0);
-    for (const values of [DROP, NEAR, FAR]) {
+    for (const values of [DROP, TILT]) {
       expect(values).toHaveLength(STOPS.length);
       expect(values.at(-1)).toBeCloseTo(values[0]!); // the turn starts over without a jump
     }
@@ -46,13 +45,29 @@ describe("the glass that fills", () => {
     for (let ms = 0; ms <= TURN_MS; ms += 20) {
       expect(dropAt(ms)).toBeGreaterThanOrEqual(0);
       expect(dropAt(ms)).toBeLessThanOrEqual(EMPTY);
-      expect(Math.abs(nearAt(ms))).toBeLessThan(7);
-      expect(Math.abs(farAt(ms))).toBeLessThan(7);
+      expect(Math.abs(tiltAt(ms))).toBeLessThan(7);
     }
     // the bowl's bottom is 372 of the drawing's 600 pixels down
-    expect(SURFACE + EMPTY).toBeGreaterThan((372 * GLASS) / 600);
-    expect(nearAt(0)).toBeCloseTo(0);
-    expect(farAt(0)).toBeCloseTo(0);
+    expect(SURFACE + EMPTY - OVAL.height / 2).toBeGreaterThan((372 * GLASS) / 600);
+    expect(tiltAt(0)).toBeCloseTo(0);
+  });
+
+  it("has a soft surface: one ellipse over the wine's straight edge, its ends outside the bowl", () => {
+    // the bowl is 276 of the drawing's 600 pixels wide at its widest
+    expect(OVAL.width).toBeGreaterThan((276 * GLASS) / 600);
+    expect(glass).toContain('borderRadius: "50%"');
+    const [body, oval] = [
+      glass.indexOf("window={styles.body}"),
+      glass.indexOf("window={styles.oval}"),
+    ];
+    expect(body).toBeGreaterThan(0);
+    expect(oval).toBeGreaterThan(body);
+  });
+
+  it("begins empty however slow the start: nothing is poured or shown before the outline is there", () => {
+    expect(glass).toContain("onLoad={outline}");
+    expect(glass).toContain("onError={outline}");
+    expect(glass).toMatch(/\{drawn \? \(\s+<>\s+<Wine /);
   });
 
   it("is the logo's own drawing: the wine is in the splash glass's frame, and only its colour is the app's", () => {
@@ -71,8 +86,8 @@ describe("the glass that fills", () => {
   });
 
   it("is still and full under Reduce Motion, and nothing moves on a page out of view", () => {
-    expect(glass).toContain("const pours = moving && !reduced;");
-    expect(glass).toContain("tilt={reduced ? null : near}");
+    expect(glass).toContain("const pours = drawn && moving && !reduced;");
+    expect(glass.match(/still=\{reduced\}/g)).toHaveLength(2);
     expect(loading).toContain("<FillingGlass moving={inView} />");
   });
 });
@@ -82,6 +97,11 @@ describe("a page that waits", () => {
     expect(GLASS_AFTER).toBe(300);
     expect(loading).toContain("setTimeout(() => setDue(true), GLASS_AFTER)");
     expect(loading).toContain("{there ? (");
+  });
+
+  it("keeps it there when something comes or goes above an ancestor, which no view is told", () => {
+    expect(loading).toContain("setInterval(look, GLASS_LOOKS)");
+    expect(loading).toContain("onLayout={look}");
   });
 
   it("has it in the middle of the screen, where the launch scene's is, or under what stands there", () => {

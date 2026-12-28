@@ -6,6 +6,7 @@ import {
   type PanGestureConfig,
 } from "react-native-gesture-handler";
 import { Icon } from "../../ui/icon";
+import { aSheetIsOpen } from "../../ui/open-sheets";
 import { makeStyles } from "../../ui/theme";
 import { feel } from "../places/feel";
 import { ROW_AT, Swipe, SWIPE_SLANT, SWIPE_START, type SwipeView } from "./swipe";
@@ -50,8 +51,10 @@ export function SwipeFavorite({
     if (!hint) return;
     let here = true;
     const look = setInterval(() => {
+      // not now: the hint is kept for when the row can really open, in sight
+      if (aSheetIsOpen() || !swipe.canPeek()) return;
       view.current?.measureInWindow((_x, y, _width, height) => {
-        if (!here || !inSight(y, height, screen)) return;
+        if (!here || !swipe.canPeek() || !inSight(y, height, screen)) return;
         here = false;
         clearInterval(look);
         void hint().then((ours) => {
@@ -78,6 +81,7 @@ export function SwipeFavorite({
       onActivate: (event) => swipe.activate(event),
       onUpdate: (event) => swipe.move(event),
       onDeactivate: (event) => swipe.end(event),
+      onFinalize: () => swipe.lift(),
     }),
     [enabled, swipe],
   );

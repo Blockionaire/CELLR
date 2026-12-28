@@ -20,20 +20,24 @@ const EMPTY_FROM = 4900;
 const UNIT = GLASS / 600;
 /** Where the full glass's surface is, from the glass's top: well under the rim, as wine is poured. */
 export const SURFACE = 200 * UNIT;
-/** How far under that the surface is when the glass is empty: below the lowest of the bowl, tilted or not. */
-export const EMPTY = 190 * UNIT;
+/** How far under that the surface is when the glass is empty: all of it below the lowest of the bowl. */
+export const EMPTY = 220 * UNIT;
+/**
+ * The surface as you see it, a little from above: an ellipse, wider than the bowl, so that its ends are never in the
+ * glass and the wine's edge is one soft curve from side to side.
+ */
+export const OVAL = { width: 52, height: 8 } as const;
 
 /** A wait shorter than this shows no glass at all; then it fades in this fast. */
 export const GLASS_AFTER = 300;
 export const GLASS_IN = 200;
+/** How often a page's glass looks where it is: something that comes above its page moves it without telling it. */
+export const GLASS_LOOKS = 200;
 
-/**
- * The wine: the surface nearest to you, and behind it a lighter one that sways against it, so that the surface has
- * some depth.
- */
-export const WINE: Record<Scheme, { near: string; far: string }> = {
-  light: { near: "#8a2036", far: "#b8606f" },
-  dark: { near: "#8c2a3f", far: "#b9576a" },
+/** The wine, and its surface, which catches the light. */
+export const WINE: Record<Scheme, { body: string; surface: string }> = {
+  light: { body: "#8a2036", surface: "#b8606f" },
+  dark: { body: "#8c2a3f", surface: "#b9576a" },
 };
 
 /** A slow start and a soft end, both from standstill. */
@@ -60,18 +64,15 @@ function swing(ms: number): number {
   return rise * calm * out;
 }
 
-/** The tilt of the two surfaces in degrees. */
-export const nearAt = (ms: number): number => swing(ms) * Math.sin((ms / 1300) * 2 * Math.PI);
-export const farAt = (ms: number): number =>
-  -0.8 * swing(ms) * Math.sin((ms / 1300) * 2 * Math.PI + 0.9);
+/** The surface's tilt in degrees. */
+export const tiltAt = (ms: number): number => swing(ms) * Math.sin((ms / 1300) * 2 * Math.PI);
 
 const POINTS = 80;
 export const STOPS = Array.from({ length: POINTS + 1 }, (_, i) => i / POINTS);
 const sampled = (at: (ms: number) => number) => STOPS.map((stop) => at(stop * TURN_MS));
 
 export const DROP = sampled(dropAt);
-export const NEAR = sampled(nearAt);
-export const FAR = sampled(farAt);
+export const TILT = sampled(tiltAt);
 
 /**
  * Where a page's glass stands, from the top of the room it has: in the middle of the screen, where the launch scene

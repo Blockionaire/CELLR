@@ -17,7 +17,7 @@ import { durations, radii, space, spacing } from "./tokens";
  * - `page`      words and a card
  * - `lines`     a part of a page or a sheet: a few lines
  */
-export type SkeletonShape = "wine" | "list" | "rack" | "page" | "lines";
+export type SkeletonShape = "wine" | "list" | "rack" | "lines";
 
 const Coming = createContext<SkeletonShape | null>(null);
 
@@ -166,12 +166,6 @@ const DRAWN: Record<SkeletonShape, () => ReactNode> = {
       <Block height={20} width="50%" />
       <Block height={40} radius="pill" />
       <Block aspect={4 / 5} radius="card" />
-    </Group>
-  ),
-  page: () => (
-    <Group gap={space.xl}>
-      {lines()}
-      <Block height={192} radius="card" />
     </Group>
   ),
   lines,

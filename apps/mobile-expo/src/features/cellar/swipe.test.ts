@@ -49,6 +49,8 @@ function row(start: Partial<SwipeNow> = {}) {
     seen,
     x,
     peek: () => swipe.peek(),
+    canPeek: () => swipe.canPeek(),
+    lift: () => swipe.lift(),
     change(next: Partial<SwipeNow>) {
       now = { ...now, ...next };
       swipe.update(now);
@@ -227,6 +229,22 @@ describe("a row that opens by itself", () => {
     }
   });
 
+  it("says beforehand whether it can, so that the one hint is not used up on a row that stays shut", () => {
+    const on = row();
+    expect(on.canPeek()).toBe(true);
+    on.down(); // a finger that only rests on it, or scrolls
+    expect(on.canPeek()).toBe(false);
+    on.lift();
+    expect(on.canPeek()).toBe(true);
+    drag(on, 100);
+    on.up(100);
+    on.lift();
+    expect(on.canPeek()).toBe(true);
+    on.change({ onSwipe: null }); // its heart is being sent
+    expect(on.canPeek()).toBe(false);
+    expect(row({ reduced: true }).canPeek()).toBe(false);
+  });
+
   it("gives way to a finger, and can still be swiped", () => {
     const on = row();
     on.peek();
@@ -253,6 +271,8 @@ describe("the cellar's list on screen", () => {
 
   it("a swipe a phone took away stars nothing, and nothing is swiped without a way to star", () => {
     expect(swipe).toContain("onDeactivate: (event) => swipe.end(event),");
+    expect(swipe).toContain("onFinalize: () => swipe.lift(),");
+    expect(swipe).toContain("if (aSheetIsOpen() || !swipe.canPeek()) return;");
     expect(swipe).toContain("const enabled = onSwipe !== null;");
     expect(swipe).toMatch(/runOnJS: true,\s+enabled,/);
     expect(swipe).toContain("accessibilityElementsHidden");

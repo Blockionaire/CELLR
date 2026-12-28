@@ -36,7 +36,8 @@ it to the style that carries its colour.
 **Waiting** has one picture: CELLR's glass filling with wine (`src/ui/filling-glass.tsx`), at launch and wherever a whole
 page waits: `<Loading />` without a `shape`. It is drunk and poured again for as long as the wait lasts, so it never looks
 like progress we would have measured; nobody waits for it to finish, and a page that comes within 0.3 seconds never shows
-it. It stands where the launch left it, so one wait goes on into the next. Under Reduce Motion it is a still, full glass;
+it, and nothing is poured before the glass itself is on the screen. It stands where the launch left it, whatever comes or
+goes above the page, so one wait goes on into the next. Under Reduce Motion it is a still, full glass;
 VoiceOver hears that the page is loading. A part of a page, and a wine's page (its picture flies in from the card and
 lands there), keep the soft blocks of what is coming (`src/ui/skeleton.tsx`): give `Loading` the `shape`, or wrap the
 route in `LoadingAs`. `shape="working"` is a spinner with words, for something being done.

@@ -239,30 +239,61 @@ async function wine(name) {
     .resize({ height })
     .raw()
     .toBuffer({ resolveWithObject: true });
+  /** The strokes a row crosses, each from its first pixel to its last. */
   const strokes = (y) => {
     const found = [];
     for (let x = 0, from = -1; x <= size.width; x++) {
       const on = x < size.width && glass[(y * size.width + x) * 4 + 3] > 100;
       if (on && from < 0) from = x;
       if (!on && from >= 0) {
-        found.push((from + x - 1) / 2);
+        found.push({ from, to: x - 1, middle: Math.round((from + x - 1) / 2) });
         from = -1;
       }
     }
     return found;
   };
-  const out = Buffer.alloc(size.width * height * 4);
   // from below the rim, where no wine comes, to the lowest row that still has the bowl's left half
   const rows = [];
   for (let y = Math.round(height * 0.22); ; y++) {
     const across = strokes(y);
-    if (across.length < 2 || across[0] > size.width / 2) break;
-    rows.push([y, Math.round(across[0]), across.at(-1)]);
+    if (across.length < 2 || across[0].middle > size.width / 2) break;
+    rows.push([y, across]);
   }
   const halfStroke = Math.round(height * 0.01);
-  for (const [y, left, right] of rows.slice(0, -halfStroke))
-    for (let x = left; x <= right; x++)
-      out.fill(255, (y * size.width + x) * 4, (y * size.width + x) * 4 + 4);
+  // Low in the bowl the wine runs into the opening between the leaf and the stem, where no line closes it. There it
+  // ends round, touching both: past the middle of this circle, down the opening, it fills nothing outside it.
+  const opening = ([, across]) => {
+    const [leaf, stem] = across.slice(-2);
+    return { middle: (leaf.to + stem.from) / 2, wide: stem.from - leaf.to };
+  };
+  const [y0] = rows.at(-1 - 5 * halfStroke);
+  const at = opening(rows.at(-1 - 5 * halfStroke));
+  const slant = opening(rows.at(-1 - 4 * halfStroke)).middle - at.middle;
+  const length = Math.hypot(slant, halfStroke);
+  const down = { x: slant / length, y: halfStroke / length };
+  const across = at.wide * down.y;
+  const radius = across * 1.5;
+  /** How much of this pixel is wine there, 0 to 1. */
+  const ending = (x, y) => {
+    const [dx, dy] = [x - at.middle + down.x * across, y - y0 + down.y * across];
+    if (dx * down.x + dy * down.y <= 0) return 1;
+    return Math.min(1, Math.max(0, radius + 0.5 - Math.hypot(dx, dy)));
+  };
+  const out = Buffer.alloc(size.width * height * 4);
+  // the bowl itself ends in the middle of its bottom stroke; the opening beside it ends by itself
+  const bottom = rows.at(-1 - halfStroke)[0];
+  for (const [y, across] of rows) {
+    const low = y > y0 - 2 * radius;
+    const [first] = across;
+    // where the bowl closes its two sides are one long stroke: from just inside its left end
+    const inside = first.to - first.from > 5 * halfStroke ? first.from + halfStroke : first.middle;
+    const start = y > bottom ? across.at(-2).to + 1 : inside;
+    for (let x = start; x <= across.at(-1).middle; x++) {
+      const to = (y * size.width + x) * 4;
+      out.fill(255, to, to + 3);
+      out[to + 3] = Math.round(255 * (low && x > across.at(-2).to ? ending(x, y) : 1));
+    }
+  }
   return sharp(out, { raw: { width: size.width, height, channels: 4 } })
     .png({ palette: true, compressionLevel: 9 })
     .toFile(path.join(appOut, name));

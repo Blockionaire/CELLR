@@ -1,5 +1,5 @@
 import { useIsFocused } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Animated,
@@ -10,7 +10,7 @@ import {
 import { useAnnounceLongWait } from "./announce";
 import { GLASS } from "./boot-model";
 import { FillingGlass } from "./filling-glass";
-import { GLASS_AFTER, GLASS_IN, glassTop } from "./filling-glass-model";
+import { GLASS_AFTER, GLASS_IN, GLASS_LOOKS, glassTop } from "./filling-glass-model";
 import { useReducedMotion } from "./motion";
 import { Skeleton, useComingShape, type SkeletonShape } from "./skeleton";
 import { Text } from "./text";
@@ -59,7 +59,7 @@ export function Loading({ label, shape }: { label: string; shape?: SkeletonShape
 }
 
 /**
- * The glass of a whole page, in the middle of the screen whatever stands above it. A page that is there sooner than
+ * The glass of a whole page, in the middle of the screen whatever stands above it, and whatever comes or goes there. A page that is there sooner than
  * `GLASS_AFTER` never shows it, and one that is there while it pours does not wait for it.
  */
 function PageGlass({ inView }: { inView: boolean }) {
@@ -74,6 +74,19 @@ function PageGlass({ inView }: { inView: boolean }) {
     const late = setTimeout(() => setDue(true), GLASS_AFTER);
     return () => clearTimeout(late);
   }, []);
+  const look = useCallback(
+    () =>
+      room.current?.measureInWindow((_x, y, width) => {
+        if (width > 0) setTop(glassTop(y, height, space.lg));
+      }),
+    [height],
+  );
+  // a banner over a page further up moves this one down, and only its own layout is told to a view
+  useEffect(() => {
+    if (!inView) return;
+    const looks = setInterval(look, GLASS_LOOKS);
+    return () => clearInterval(looks);
+  }, [inView, look]);
   const there = due && top !== null;
   useEffect(() => {
     if (!there) return;
@@ -86,14 +99,7 @@ function PageGlass({ inView }: { inView: boolean }) {
     return () => appear.stop();
   }, [there, reduced, shown]);
   return (
-    <View
-      collapsable={false}
-      onLayout={() =>
-        room.current?.measureInWindow((_x, y) => setTop(glassTop(y, height, space.lg)))
-      }
-      ref={room}
-      style={{ height: (top ?? 0) + GLASS }}
-    >
+    <View collapsable={false} onLayout={look} ref={room} style={{ height: (top ?? 0) + GLASS }}>
       {there ? (
         <Animated.View style={[styles.glass, { top, opacity: shown }]}>
           <FillingGlass moving={inView} />
