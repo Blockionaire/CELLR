@@ -6,10 +6,11 @@ import {
   frontDrawing,
   frontLayout,
   MARK_MIN,
+  BUSY,
+  RING,
   MAX_CELL,
   MIN_CELL,
   mix,
-  spotAt,
   spotCentre,
   TAP_CELL,
   type SpotFill,
@@ -44,18 +45,16 @@ describe("the size of a place seen from the front", () => {
     expect(frontLayout("rack", 0, 0, 311).size).toBe(MAX_CELL);
   });
 
-  it("finds the spot under a point, and none between them or on the frame", () => {
-    const layout = frontLayout("fridge", 6, 5, 311);
-    for (const [row, col] of [
-      [1, 1],
-      [3, 4],
-      [6, 5],
-    ] as const) {
-      const { x, y } = spotCentre(layout, row, col);
-      expect(spotAt(layout, x, y)).toEqual({ row, col });
+  it("fits a 375-point phone too, 30 and even 40 positions wide, by closing its gaps", () => {
+    // 375 less the gutters (20) and the card's padding (16)
+    for (const cols of [24, 30, 40]) {
+      const layout = frontLayout("rack", 30, cols, 303);
+      expect(layout.width, `${cols}`).toBeLessThanOrEqual(303);
+      expect(layout.size).toBeGreaterThanOrEqual(3);
+      const last = spotCentre(layout, 30, cols);
+      expect(last.x + layout.size / 2).toBeLessThanOrEqual(layout.width);
+      expect(last.y + layout.size / 2).toBeLessThanOrEqual(layout.height);
     }
-    expect(spotAt(layout, -1, -1)).toBeNull();
-    expect(spotAt(layout, layout.width + 5, 10)).toBeNull();
   });
 
   it("draws fewer details as spots get smaller", () => {
@@ -75,6 +74,20 @@ describe("the drawing", () => {
       expect(m.h).toBeLessThan(big.size);
       expect(m.opacity).toBe(1);
     }
+    // a tall place (more than BUSY spots) is drawn simpler and without the mark, so it stays light
+    const tall = frontLayout("rack", 30, 9, 311);
+    expect(9 * 30).toBeGreaterThan(BUSY);
+    expect(tall.size).toBeGreaterThanOrEqual(MARK_MIN);
+    expect(tall.marks).toBe(false);
+    expect(tall.detail).toBe("simple");
+    const tallDrawing = frontDrawing(
+      "rack",
+      tall,
+      fill(30, 9, () => ({ type: "red", lit: null })),
+    );
+    expect(tallDrawing.marks).toEqual([]);
+    expect(tallDrawing.shapes.length).toBeLessThanOrEqual(2 * 270 + 10);
+    expect(frontLayout("fridge", 12, 8, 311).marks).toBe(true);
     const small = frontLayout("rack", 4, 14, 311);
     expect(small.size).toBeLessThan(MARK_MIN);
     expect(
@@ -112,6 +125,37 @@ describe("the drawing", () => {
           .map((s) => (s.type === "circle" ? s.r : 0)),
       );
     expect(glass("dessert")).toBeLessThan(glass("red"));
+  });
+
+  it("lights a dot itself at the smallest size, rather than ringing it, and rims every dot with its glass", () => {
+    const layout = frontLayout("rack", 30, 30, 311);
+    expect(layout.detail).toBe("dot");
+    const spots = fill(30, 30, (row) => ({ type: "red", lit: row === 1 }));
+    const drawing = frontDrawing("rack", layout, spots);
+    expect(drawing.rings).toEqual([]);
+    const dots = drawing.shapes.filter((s) => s.fill === "url(#foil-red)");
+    expect(dots.filter((s) => s.stroke === RING)).toHaveLength(30);
+    expect(dots.every((s) => s.stroke && s.strokeWidth)).toBe(true);
+    // a sparkling wine keeps its pale cork, told apart from a white
+    const one = (type: WineType) =>
+      frontDrawing("rack", layout, [{ row: 1, col: 1, type, lit: null }]).shapes.length;
+    expect(one("sparkling")).toBe(one("white") + 1);
+  });
+
+  it("draws a storage kind or a wine type it does not know as a plain one, never throws", () => {
+    const kind = "cellar-door" as StorageKind;
+    const type = "kombucha" as WineType;
+    const layout = frontLayout(kind, 2, 2, 311);
+    const drawing = frontDrawing(
+      kind,
+      layout,
+      fill(2, 2, () => ({ type, lit: true })),
+    );
+    expect(drawing.shapes.some((s) => s.fill === "url(#foil-plain)")).toBe(true);
+    const ids = new Set(drawing.gradients.map((g) => g.id));
+    for (const s of drawing.shapes)
+      if (s.fill?.startsWith("url(#")) expect(ids).toContain(s.fill.slice(5, -1));
+    expect(drawing.marks.every((m) => /^#[0-9a-f]{6}$/.test(m.face))).toBe(true);
   });
 
   it("draws an empty spot as a place for a bottle: a hollow, a shelf's cradle, or a wall mount's pegs", () => {

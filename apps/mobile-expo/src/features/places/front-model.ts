@@ -11,8 +11,10 @@ import { WINE_TINT } from "./kinds";
  * drop of wax on a fortified one, and a smaller half bottle for a dessert wine. The CELLR mark is embossed on the
  * capsule where a spot is big enough to show it cleanly (MARK_MIN), and left out below that.
  *
- * Detail follows the size of a spot, so that a 30 by 30 place stays a few hundred shapes: "full" (glass, capsule,
- * light, pattern), "simple" (glass and capsule) and "dot" (the capsule's colour alone).
+ * Detail follows the size of a spot and the number of spots, so that a 30 by 30 place stays one shape a spot: "full"
+ * (shadow, glass, capsule, light, cage or wax), "simple" (glass, capsule, cage or wax) and "dot" (the capsule's colour
+ * in a rim of its glass). A place of more than BUSY spots is drawn "simple" at most and without the mark, so that a
+ * tall one stays light. A storage kind or a wine type this version does not know is drawn as a plain one.
  */
 
 export const MIN_CELL = 8;
@@ -21,12 +23,28 @@ export const MAX_CELL = 44;
 export const TAP_CELL = 24;
 /** A spot this big or bigger carries the CELLR mark on its capsule. */
 export const MARK_MIN = 28;
+/** A place with more spots than this is drawn simpler and without the mark (a 12 by 8 fridge still has it). */
+export const BUSY = 96;
+/** The gold ring of what a highlight lights: one fixed gold, as the materials under it are the same in both themes. */
+export const RING = "#f6c453";
+/** The dark edge round that ring, so it stands out on light wood and on dark glass alike. */
+export const RING_EDGE = "rgba(0,0,0,0.55)";
 
 export type Detail = "full" | "simple" | "dot";
 export const detailOf = (size: number): Detail =>
   size >= 20 ? "full" : size >= 12 ? "simple" : "dot";
 
 const { STORAGE_LOOK, GLASS } = rack3d;
+
+const own = (o: object, key: string) => Object.prototype.hasOwnProperty.call(o, key);
+/** A kind of storage this version does not know is drawn as "other". */
+const knownKind = (kind: StorageKind): StorageKind => (own(STORAGE_LOOK, kind) ? kind : "other");
+/** A wine type this version does not know: a plain bottle, clear glass and a bronze capsule. */
+const PLAIN = "plain";
+type Bottle = WineType | typeof PLAIN;
+const bottleOf = (type: WineType): Bottle => (own(GLASS, type) ? type : PLAIN);
+const glassOf = (b: Bottle) => (b === PLAIN ? "#6f7a72" : GLASS[b]);
+const tintOf = (b: Bottle) => (b === PLAIN ? "#a07a4a" : WINE_TINT[b]);
 
 /** Kinds whose bottles lie on boards (a shelf under each row); the others hold them in hollows or on rails. */
 const BOARDS: ReadonlySet<StorageKind> = new Set(["cabinet", "shelving", "fridge"]);
@@ -43,16 +61,22 @@ export interface FrontLayout {
   board: number;
   width: number;
   height: number;
+  /** How much of each bottle is drawn (detailOf, simpler for a busy place). */
+  detail: Detail;
+  /** Whether the capsules carry the CELLR mark. */
+  marks: boolean;
 }
 
 const gapOf = (size: number) => Math.max(2, Math.round(size * 0.14));
 const padOf = (size: number) => Math.max(6, Math.round(size * 0.42));
-const boardOf = (kind: StorageKind, size: number) =>
-  BOARDS.has(kind) ? Math.max(2, Math.round(size * 0.18)) : 0;
 const widthOf = (cols: number, size: number) =>
   2 * padOf(size) + cols * size + (cols - 1) * gapOf(size);
 
-/** The biggest spot that lets every position fit `width` (no sideways scroll), within MIN_CELL..MAX_CELL. */
+/**
+ * The biggest spot that lets every position fit `width` (no sideways scroll), within MIN_CELL..MAX_CELL. A place too
+ * wide even at MIN_CELL (30 positions on a 375-point phone) closes its gaps and frame, and goes below MIN_CELL if it
+ * must.
+ */
 export function frontLayout(
   kind: StorageKind,
   rows: number,
@@ -63,9 +87,16 @@ export function frontLayout(
   const c = Math.max(1, cols);
   let size = MAX_CELL;
   while (size > MIN_CELL && widthOf(c, size) > width) size -= 1;
-  const gap = gapOf(size);
-  const pad = padOf(size);
-  const board = boardOf(kind, size);
+  let gap = gapOf(size);
+  let pad = padOf(size);
+  if (2 * pad + c * size + (c - 1) * gap > width) {
+    gap = 1;
+    pad = 4;
+    size = Math.max(3, Math.min(MIN_CELL, Math.floor((width - 2 * pad - (c - 1) * gap) / c)));
+  }
+  const board = BOARDS.has(kind) ? Math.max(1, Math.round(size * 0.18)) : 0;
+  const busy = r * c > BUSY;
+  const detail = detailOf(size);
   return {
     rows: r,
     cols: c,
@@ -73,8 +104,10 @@ export function frontLayout(
     gap,
     pad,
     board,
-    width: widthOf(c, size),
+    width: 2 * pad + c * size + (c - 1) * gap,
     height: 2 * pad + r * size + (r - 1) * (gap + board),
+    detail: busy && detail === "full" ? "simple" : detail,
+    marks: size >= MARK_MIN && !busy,
   };
 }
 
@@ -89,18 +122,6 @@ export function spotCentre(
     x: pad + (col - 1) * (size + gap) + size / 2,
     y: pad + (row - 1) * (size + gap + board) + size / 2,
   };
-}
-
-/** Which spot a point of the drawing falls in, or null (between spots, on the frame). */
-export function spotAt(
-  layout: FrontLayout,
-  x: number,
-  y: number,
-): { row: number; col: number } | null {
-  const { pad, size, gap, board, rows, cols } = layout;
-  const col = Math.floor((x - pad + gap / 2) / (size + gap)) + 1;
-  const row = Math.floor((y - pad + (gap + board) / 2) / (size + gap + board)) + 1;
-  return row >= 1 && row <= rows && col >= 1 && col <= cols ? { row, col } : null;
 }
 
 // --- colour ---------------------------------------------------------------------------------------------------
@@ -273,9 +294,9 @@ function gradientsFor(kind: StorageKind): Gradient[] {
       ],
     },
   ];
-  for (const type of Object.keys(GLASS) as WineType[]) {
-    const glass = GLASS[type];
-    const tint = WINE_TINT[type];
+  for (const type of [...Object.keys(GLASS), PLAIN] as Bottle[]) {
+    const glass = glassOf(type);
+    const tint = tintOf(type);
     out.push(
       {
         id: `glass-${type}`,
@@ -410,16 +431,34 @@ function bodyOf(kind: StorageKind, layout: FrontLayout): { under: Shape[]; over:
 
 /** A bottle lying neck forward: its round end, in the spot's middle. */
 function bottleEnd(
-  type: WineType,
+  type: Bottle,
   x: number,
   y: number,
   size: number,
   detail: Detail,
-  opacity: number,
+  lit: boolean | null,
 ): Shape[] {
-  const s = size * (SCALE[type] ?? 1);
-  if (detail === "dot")
-    return [{ type: "circle", cx: x, cy: y, r: s * 0.46, fill: `url(#foil-${type})`, opacity }];
+  const opacity = lit === false ? DIMMED : 1;
+  const s = size * (type === PLAIN ? 1 : (SCALE[type] ?? 1));
+  if (detail === "dot") {
+    // the capsule in a thin rim of its glass, so a dark wine does not sink into dark wood; lit, the rim is gold
+    const dot: Shape[] = [
+      {
+        type: "circle",
+        cx: x,
+        cy: y,
+        r: s * 0.42,
+        fill: `url(#foil-${type})`,
+        stroke: lit === true ? RING : lighter(glassOf(type), 0.55),
+        strokeWidth: lit === true ? Math.max(1.2, s * 0.14) : Math.max(0.7, s * 0.09),
+        opacity,
+      },
+    ];
+    // a sparkling wine's pale cork in the middle, told apart from a white
+    if (type === "sparkling")
+      dot.push({ type: "circle", cx: x, cy: y, r: s * 0.13, fill: "#f3ecd6", opacity });
+    return dot;
+  }
   const glassR = s * 0.47;
   const capR = s * (type === "fortified" ? 0.32 : 0.29);
   const out: Shape[] = [];
@@ -440,8 +479,8 @@ function bottleEnd(
       r: glassR,
       fill: `url(#glass-${type})`,
       // the glass's edge catching the light
-      stroke: lighter(GLASS[type], 0.45),
-      strokeWidth: detail === "full" ? 0.8 : 0,
+      stroke: lighter(glassOf(type), 0.45),
+      strokeWidth: detail === "full" ? 0.8 : 0.6,
       opacity,
     },
     {
@@ -450,32 +489,32 @@ function bottleEnd(
       cy: y,
       r: capR,
       fill: `url(#foil-${type})`,
-      stroke: darker(WINE_TINT[type], 0.45),
+      stroke: darker(tintOf(type), 0.45),
       strokeWidth: detail === "full" ? 0.6 : 0,
       opacity,
     },
   );
-  if (detail !== "full") return out;
   if (type === "sparkling") {
-    // the wire cage round the cork: its ring, and the four twists that hold it, clear of the capsule's middle
+    // the wire cage round the cork: its ring, and (in full) the four twists that hold it, clear of the middle
     const wire = {
       stroke: "#e8e2cf",
       strokeWidth: Math.max(0.6, s * 0.03),
       opacity: 0.85 * opacity,
     };
     out.push({ type: "circle", cx: x, cy: y, r: capR * 1.08, fill: "none", ...wire });
-    for (const a of [0.25, 0.75, 1.25, 1.75]) {
-      const dx = Math.cos(a * Math.PI);
-      const dy = Math.sin(a * Math.PI);
-      out.push({
-        type: "line",
-        x1: x + dx * capR * 0.78,
-        y1: y + dy * capR * 0.78,
-        x2: x + dx * capR * 1.32,
-        y2: y + dy * capR * 1.32,
-        ...wire,
-      });
-    }
+    if (detail === "full")
+      for (const a of [0.25, 0.75, 1.25, 1.75]) {
+        const dx = Math.cos(a * Math.PI);
+        const dy = Math.sin(a * Math.PI);
+        out.push({
+          type: "line",
+          x1: x + dx * capR * 0.78,
+          y1: y + dy * capR * 0.78,
+          x2: x + dx * capR * 1.32,
+          y2: y + dy * capR * 1.32,
+          ...wire,
+        });
+      }
   }
   if (type === "fortified")
     // a drop of wax run over the capsule's edge
@@ -484,18 +523,19 @@ function bottleEnd(
       cx: x + capR * 0.35,
       cy: y + capR * 0.95,
       r: capR * 0.32,
-      fill: darker(WINE_TINT[type], 0.15),
+      fill: darker(tintOf(type), 0.15),
       opacity,
     });
-  // the light caught on the glass
-  out.push({
-    type: "circle",
-    cx: x - glassR * 0.48,
-    cy: y - glassR * 0.5,
-    r: Math.max(0.8, glassR * 0.16),
-    fill: "#ffffff",
-    opacity: 0.32 * opacity,
-  });
+  if (detail === "full")
+    // the light caught on the glass
+    out.push({
+      type: "circle",
+      cx: x - glassR * 0.48,
+      cy: y - glassR * 0.5,
+      r: Math.max(0.8, glassR * 0.16),
+      fill: "#ffffff",
+      opacity: 0.32 * opacity,
+    });
   return out;
 }
 
@@ -524,11 +564,12 @@ function emptySpot(kind: StorageKind, x: number, y: number, size: number, detail
 
 /** The whole place from the front, with what sits in each spot. */
 export function frontDrawing(
-  kind: StorageKind,
+  storage: StorageKind,
   layout: FrontLayout,
   spots: readonly SpotFill[],
 ): FrontDrawing {
-  const detail = detailOf(layout.size);
+  const kind = knownKind(storage);
+  const { detail } = layout;
   const body = bodyOf(kind, layout);
   const shapes: Shape[] = [...body.under];
   const marks: Mark[] = [];
@@ -539,11 +580,12 @@ export function frontDrawing(
       shapes.push(...emptySpot(kind, x, y, layout.size, detail));
       continue;
     }
+    const type = bottleOf(spot.type);
     const opacity = spot.lit === false ? DIMMED : 1;
-    shapes.push(...bottleEnd(spot.type, x, y, layout.size, detail, opacity));
-    const s = layout.size * (SCALE[spot.type] ?? 1);
-    if (layout.size >= MARK_MIN) {
-      const foil = WINE_TINT[spot.type];
+    shapes.push(...bottleEnd(type, x, y, layout.size, detail, spot.lit));
+    const s = layout.size * (type === PLAIN ? 1 : (SCALE[type] ?? 1));
+    if (layout.marks) {
+      const foil = tintOf(type);
       marks.push({
         x,
         y,
@@ -555,7 +597,8 @@ export function frontDrawing(
         opacity,
       });
     }
-    if (spot.lit === true) rings.push({ x, y, r: s * 0.5 + 2.5 });
+    // at dot size the dot itself is lit (bottleEnd): rings round neighbours would run into a mesh
+    if (spot.lit === true && detail !== "dot") rings.push({ x, y, r: s * 0.5 + 2.5 });
   }
   shapes.push(...body.over);
   return {

@@ -226,7 +226,7 @@ function Page({
   );
 }
 
-/** One place: its header (a button that opens and closes it) and, open, its floor plan and the way to the place. */
+/** One place: its header (a button that opens and closes it) and, open, the place seen from the front and the way in. */
 function Place({
   unit,
   expanded,

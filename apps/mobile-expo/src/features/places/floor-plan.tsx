@@ -1,14 +1,5 @@
 import type { PlacedBottle, RackUnit } from "@cellr/domain";
-import {
-  memo,
-  useCallback,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef } from "react";
 import { Animated, Image, Pressable, StyleSheet, View } from "react-native";
 import Svg, {
   Circle,
@@ -21,12 +12,13 @@ import Svg, {
 } from "react-native-svg";
 import mark from "../../../assets/brand/logo-mark.png";
 import { Text } from "../../ui/text";
-import { useTheme } from "../../ui/theme";
 import { spotLabel, type Translate } from "./copy";
 import { litCount, litOf, type Highlight, type PhaseOf } from "./floor-model";
 import {
   frontDrawing,
   frontLayout,
+  RING,
+  RING_EDGE,
   spotCentre,
   TAP_CELL,
   type FrontDrawing,
@@ -111,15 +103,14 @@ export function FloorPlan({
   const tapBottle = useCallback((b: PlacedBottle) => latest.current.onBottle(b), []);
   const holdBottle = useCallback((b: PlacedBottle) => latest.current.onHold(b), []);
 
-  // The gold rings of what a highlight lights glow up once, for each new highlight.
-  const [glow] = useState(() => new Animated.Value(1));
+  // The gold rings of what a highlight lights glow up once, for each new highlight: a new value for each, that starts
+  // unseen (so the new rings never flash at full strength for a frame before the glow begins), or at once under
+  // Reduce Motion.
   const key = highlight ? (highlight.kind === "ready" ? "ready" : highlight.type) : null;
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- a new value for each new highlight
+  const glow = useMemo(() => new Animated.Value(reduced ? 1 : 0), [key, reduced]);
   useEffect(() => {
-    if (key === null || reduced) {
-      glow.setValue(1);
-      return;
-    }
-    glow.setValue(0);
+    if (key === null || reduced) return;
     const once = Animated.sequence([
       Animated.timing(glow, { toValue: 1, duration: 260, useNativeDriver: true }),
       Animated.timing(glow, { toValue: 0.45, duration: 220, useNativeDriver: true }),
@@ -330,22 +321,30 @@ const Marks = memo(function Marks({ drawing }: { drawing: FrontDrawing }) {
   );
 });
 
-/** The gold rings round what a highlight lights. */
+/** The gold rings round what a highlight lights: one fixed gold with a dark edge, clear on light wood and dark glass. */
 const Rings = memo(function Rings({ drawing }: { drawing: FrontDrawing }) {
-  const ring = useTheme().colors.bronze;
   return (
     <Svg height={drawing.height} width={drawing.width}>
-      {drawing.rings.map((r) => (
+      {drawing.rings.map((r) => [
+        <Circle
+          cx={r.x}
+          cy={r.y}
+          fill="none"
+          key={`${r.x}:${r.y}:edge`}
+          r={r.r}
+          stroke={RING_EDGE}
+          strokeWidth={4}
+        />,
         <Circle
           cx={r.x}
           cy={r.y}
           fill="none"
           key={`${r.x}:${r.y}`}
           r={r.r}
-          stroke={ring}
+          stroke={RING}
           strokeWidth={2}
-        />
-      ))}
+        />,
+      ])}
     </Svg>
   );
 });

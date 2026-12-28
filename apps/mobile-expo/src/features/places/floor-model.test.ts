@@ -124,7 +124,9 @@ describe("how the racks view is wired", () => {
   });
 
   it("rings at once under Reduce Motion and is one button with VoiceOver", () => {
-    expect(plan).toContain("if (key === null || reduced) {");
+    // a new glow for each highlight, unseen at first (no flash of the new rings), whole at once under Reduce Motion
+    expect(plan).toContain("new Animated.Value(reduced ? 1 : 0), [key, reduced]");
+    expect(plan).toContain("if (key === null || reduced) return;");
     expect(plan).toContain("const whole = screenReader || layout.size < TAP_CELL;");
     expect(plan).toContain('accessibilityHint={t("mobile.places.openHint")}');
   });
