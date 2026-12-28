@@ -306,7 +306,7 @@
     "withdraw_bottle_photos",
     "withdraw_bottle_photos_as_user"
   ],
-  "migrations": { "count": 80, "latest": "20270112000093_unfinished_accounts_purge.sql" },
+  "migrations": { "count": 81, "latest": "20270113000094_more_grapes.sql" },
   "buckets": [
     "bottle-art",
     "bottle-images",
