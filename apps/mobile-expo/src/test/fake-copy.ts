@@ -222,7 +222,7 @@ export function fullPage(id: string, at: number): Required<SavedWine> {
     userId: "",
     userName: "Ben",
     score: 8.5,
-    descriptors: ["cedar", "plum", "tobacco"],
+    descriptors: ["fruity", "oaky", "complex"],
     note: text(160),
     tastedAt: "2026-12-01T20:00:00Z",
     mine: false,
