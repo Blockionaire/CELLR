@@ -61,7 +61,8 @@ const HISTORY = 50;
  * name, its shelves and positions, and for a cooler its temperature zones, with a preview that follows every change
  * (place-preview.tsx). It starts with the type's own defaults and a free name ("Wine fridge 2" when there is a "Wine
  * fridge"), as on the web. A wine fridge of the list (fridge-picker.tsx) fills in the same form, and everything it
- * filled in can be changed and undone. The state is the caller's, so a sheet that is closed and opened again goes on where it was.
+ * filled in can be changed and undone. The state is the caller's, so a sheet that is closed and opened again goes on
+ * where it was.
  *
  * Saving (new-place.ts, makeDesignedPlace): the place, then its design, through one write at a time (usePlaceWrite),
  * so an answer for another person or household is dropped. Where this server does not save designs, or it could not
