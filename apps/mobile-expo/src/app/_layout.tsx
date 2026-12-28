@@ -10,6 +10,7 @@ import { fetchMe } from "../api/cellar";
 import { meKey } from "../api/keys";
 import { dropOtherHouseholds, queryClient } from "../api/query-cache";
 import { friendsOn } from "../features/friends/switch";
+import { MomentLayer } from "../features/moments/moment-layer";
 import { useIntro } from "../features/intro/use-intro";
 import { PinOfferSheet } from "../features/security/pin-offer-sheet";
 import { I18nProvider } from "../i18n/provider";
@@ -217,6 +218,8 @@ function Navigation({
         {/* a picture flying from a card to its page and back, over every page (ui/flight.tsx); nothing flies under
             the launch scene, which is gone before a card can be tapped */}
         <FlightLayer />
+        {/* a moment over the page once something is saved (features/moments, docs/mobile/OPEN-MOMENT.md) */}
+        <MomentLayer />
         {/* after the launch scene, never over it: by then the sign-in's keyboard has gone too, which would put it off */}
         {inHousehold && !covered ? <PinOfferSheet /> : null}
       </View>

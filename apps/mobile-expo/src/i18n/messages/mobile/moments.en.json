@@ -1,0 +1,10 @@
+{
+  "open": {
+    "skip": "Skip",
+    "skipHint": "Goes straight on.",
+    "pull": "Pull the cork up, or tap the bottle",
+    "opened": "{name}: opened. Enjoy!",
+    "openedMany": "{count} bottles of {name}: opened. Enjoy!",
+    "bottles": "{count} bottles of {name}"
+  }
+}

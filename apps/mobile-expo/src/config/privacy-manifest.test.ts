@@ -50,6 +50,9 @@ const REVIEWED: Record<string, Reasons> = {
   "expo-network": NONE,
   "expo-router": NONE,
   "expo-secure-store": NONE,
+  // 58.0.5: no PrivacyInfo.xcprivacy; its Swift (CoreMotion: CMMotionManager, CMPedometer, CMAltimeter) uses no
+  // required-reason API, and the motion timestamps are not the boot-time API (read 2026-12-28)
+  "expo-sensors": NONE,
   "expo-splash-screen": NONE,
   "expo-status-bar": NONE,
   "expo-symbols": NONE,

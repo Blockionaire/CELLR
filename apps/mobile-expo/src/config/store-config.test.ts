@@ -53,6 +53,17 @@ describe("what a build may do", () => {
     expect(sources).not.toMatch(/recordAsync|useMicrophonePermissions|MicrophonePermissionsAsync/);
   });
 
+  it("reads the phone's tilt from the accelerometer alone, and asks for no motion permission", () => {
+    expect(plugin("expo-sensors").motionPermission).toBe(false);
+    const used = [
+      ...sources.matchAll(
+        /\b(Accelerometer|Gyroscope|DeviceMotion|Magnetometer|Barometer|Pedometer|LightSensor)\b/g,
+      ),
+    ];
+    expect(new Set(used.map(([name]) => name))).toEqual(new Set(["Accelerometer"]));
+    expect(config.ios?.infoPlist?.NSMotionUsageDescription).toBeUndefined();
+  });
+
   it("asks at run time for nothing else than that", () => {
     const asked = [...sources.matchAll(/request\w*Permissions?\w*/g)].map(([name]) => name);
     expect(new Set(asked)).toEqual(new Set(["requestCameraPermissionsAsync"]));

@@ -88,6 +88,9 @@ import { VintageSheet } from "./vintage-sheet";
 import { ValueSheet, WorthSection } from "./worth-section";
 import { DrinkSheet } from "./drink-sheet";
 import { ReportButton } from "../report/report-button";
+import { playOpenMoment } from "../moments/moment-store";
+import { labelSource } from "../places/rack3d/label-photo";
+import { stageBottle } from "./wine-flight";
 import { useStarsNumber } from "../../i18n/stars";
 
 /** How long the value sheet takes to go before the page scrolls (as the web's 320 ms, plus iOS's slide). */
@@ -601,6 +604,47 @@ function Loaded({
       .filter(Boolean)
       .join(" ");
     setSaid(success(text, { flourish: "uncork", action: undoOnPill(...fresh) }));
+    celebrate(fresh, said);
+  };
+  /**
+   * The moment of opening (docs/mobile/OPEN-MOMENT.md), once the bottles are saved as opened: it plays over the page,
+   * the pill above waits behind it, and the full glass flows into the rating of the first bottle, unless that was
+   * rated in the sheet already (or may have been).
+   */
+  const celebrate = (fresh: readonly Opened[], said: OpenedSaid) => {
+    const id = fresh[0]?.bottleId;
+    const first = [...detail.bottles, ...detail.opened].find((b) => b.id === id) ?? null;
+    const rate =
+      first !== null &&
+      !said.rated &&
+      !said.ratedBefore &&
+      !said.ratingUnsure &&
+      mineFor(detail, first.id) === null;
+    const base = context.runtime.config.apiBaseUrl;
+    playOpenMoment({
+      type: wine.type,
+      name: [wine.producer, wine.name, vintage].filter(Boolean).join(" "),
+      count: fresh.length,
+      label: labelSource(detail.image, base, accessToken),
+      files: context.runtime.files,
+      portrait: stageBottle(
+        {
+          type: wine.type,
+          producer: wine.producer,
+          wineName: wine.name,
+          year: detail.year,
+          image: detail.image,
+          art: detail.art ?? null,
+        },
+        base,
+        accessToken,
+      ),
+      rating: rate,
+      reduced,
+      onLeave: ({ rating: into }) => {
+        if (into && first && mounted.current && navigation.isFocused()) setRating(first);
+      },
+    });
   };
   /** Nothing is left of this vintage: its page has nothing more to show, and History has the bottle. */
   const leaveEmpty = () => {

@@ -1,0 +1,10 @@
+{
+  "open": {
+    "skip": "Overslaan",
+    "skipHint": "Gaat meteen verder.",
+    "pull": "Trek de kurk omhoog, of tik op de fles",
+    "opened": "{name} is open. Geniet ervan!",
+    "openedMany": "{count} flessen {name} zijn open. Geniet ervan!",
+    "bottles": "{count} flessen {name}"
+  }
+}

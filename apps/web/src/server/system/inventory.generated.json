@@ -642,6 +642,7 @@
     "expo-network",
     "expo-router",
     "expo-secure-store",
+    "expo-sensors",
     "expo-splash-screen",
     "expo-status-bar",
     "expo-symbols",

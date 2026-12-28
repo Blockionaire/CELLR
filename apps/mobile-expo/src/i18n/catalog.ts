@@ -18,6 +18,8 @@ import introEn from "./messages/mobile/intro.en.json";
 import introNl from "./messages/mobile/intro.nl.json";
 import mineEn from "./messages/mobile/mine.en.json";
 import mineNl from "./messages/mobile/mine.nl.json";
+import momentsEn from "./messages/mobile/moments.en.json";
+import momentsNl from "./messages/mobile/moments.nl.json";
 import onboardingEn from "./messages/mobile/onboarding.en.json";
 import onboardingNl from "./messages/mobile/onboarding.nl.json";
 import placesEn from "./messages/mobile/places.en.json";
@@ -52,6 +54,7 @@ import type { Locale } from "./locale";
  *   dinner      What to drink with dinner, from your own cellar
  *   import      Bringing the old Wijnkelder app's cellar over
  *   intro       The introduction before the first sign-in
+ *   moments     The big 3D moments: opening a bottle (docs/mobile/OPEN-MOMENT.md)
  *
  * Both languages of an area hold the same keys (catalog.test.ts). The app's own files write its name as "{app}",
  * which is APP_NAME here, before any message is read.
@@ -83,6 +86,7 @@ const en = {
     consent: consentEn,
     report: reportEn,
     mine: mineEn,
+    moments: momentsEn,
   }),
 };
 
@@ -107,6 +111,7 @@ const nl: Messages = {
     consent: consentNl,
     report: reportNl,
     mine: mineNl,
+    moments: momentsNl,
   }),
 };
 

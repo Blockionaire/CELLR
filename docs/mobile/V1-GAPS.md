@@ -204,6 +204,9 @@ the same pull request. Old tastings keep their note as it is: nothing is split o
   History with a way back, and counts in neither spending nor pace.
 - Undo of several bottles where one fails: each that fails gets its own Notice in the page, but nothing says how
   many did go back; when the page is left meanwhile, a failure is not seen there (History has the way back).
+- Undo deletes the rating first, then puts the bottle back. When the putting back then fails for good (the bottle
+  became unrestorable between the two requests), the bottle stays opened without its rating. Rare; a single server
+  call for both would close it.
 - The app killed halfway through opening several: the bottles opened so far stay opened, with no message and no
   rating saved.
 - The open sheet with its stepper, stars and note at the largest text size, and the Dutch lines' lengths, need the

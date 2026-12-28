@@ -179,6 +179,9 @@ export default ({ config }: ConfigContext): ExpoConfig => {
           barcodeScannerEnabled: false,
         },
       ],
+      // The tilt of the phone, for the wine in the opening moment's glass (src/features/moments): the accelerometer
+      // alone, which iOS gives without asking. false removes the motion text and the pod's motion permission code.
+      ["expo-sensors", { motionPermission: false }],
     ],
     extra: projectId ? { eas: { projectId } } : {},
   };
