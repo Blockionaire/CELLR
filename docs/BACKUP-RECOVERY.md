@@ -370,7 +370,12 @@ pnpm exec supabase db dump --db-url "$CELLR_DB_URL" -f data.sql --use-copy --dat
 A fourth file is needed for CELLR, because `supabase db dump` leaves out the Supabase-managed schemas and CELLR has
 objects inside them (found in the restore rehearsal, §6.6): the row-level security policies on `storage.objects`, the
 triggers on `auth.users` (profile creation, sign-up allowlist) and the pg_cron jobs (`catalog-scan-reads-purge`;
-since 0046 also `sommelier-conversations-purge`; the export takes every named job). Run
+since 0046 also `sommelier-conversations-purge`; the export takes every named job but one). The one it leaves out on
+purpose is `unfinished-accounts-purge` (0093), which deletes accounts and is switched on by hand only after its counts
+were compared. The export's last statement switches that purge off in the restored database
+(`private.unfinished_accounts_cursor`: switch and place in the list cleared), inside the restore's one transaction, so
+a restored database never deletes an account before anyone looked; switching it on again is step B of
+`MIGRATIONS.md`, "Release 0093". Run
 `scripts/db-backup/export-platform-objects.sql` — read-only, catalogue tables only — in the SQL Editor (or with psql in
 a read-only session) and save its `statement` column as `platform-objects.sql`:
 
@@ -404,17 +409,17 @@ with `tar` + `age` as in §4.5. **All six files together** are the backup:
 
 ### 6.5 Parts that need special attention when restoring a database
 
-| Part                                    | Why                                                                                                                              | What to do                                                                                                                           |
-| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Auth                                    | Users and hashed passwords are in `auth` and come back; sessions do not survive a move to a **new** project (different JWT keys) | People sign in again. Re-enter Auth settings (redirect URLs, SMTP, providers) in the new project                                     |
-| Roles                                   | `roles.sql` holds custom roles; platform roles exist already                                                                     | Errors on `supabase_admin` ownership or `cli_login_postgres` grants: follow the troubleshooting notes on the Supabase page above     |
-| `private` schema                        | Holds the sign-up allowlist and settings; not exposed through the API                                                            | Included in `schema.sql`/`data.sql`; verify with the fingerprint (`scripts/migration-audit`)                                         |
-| Storage metadata                        | Rows come back with the database, files do not                                                                                   | Restore the files afterwards (§7, `--fill-missing`)                                                                                  |
-| Migration history                       | In `supabase_migrations`, **not** in the three-file dump; production has 46 versions (0001–0046) since 2026-11-18                | `history_schema.sql` + `history_data.sql` (§6.4), run last; then `migration list` must equal the source. Never `db push` to catch up |
-| `pg_cron` jobs                          | `catalog-scan-reads-purge` and `sommelier-conversations-purge` (0046); **not** in the CLI dump                                   | Re-created by `platform-objects.sql`; check `select jobname, active from cron.job`: both, active                                     |
-| Storage policies, `auth.users` triggers | **Not** in the CLI dump (Supabase-managed schemas)                                                                               | `platform-objects.sql` (§6.4), run last                                                                                              |
-| Privileges                              | A new project's default privileges would widen them                                                                              | `pre-restore.sql` first, then the fingerprint comparison (§6.6)                                                                      |
-| Triggers during load                    | `data.sql` must load without firing triggers                                                                                     | The official restore sets `session_replication_role = replica` (below)                                                               |
+| Part                                    | Why                                                                                                                                | What to do                                                                                                                                                                              |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Auth                                    | Users and hashed passwords are in `auth` and come back; sessions do not survive a move to a **new** project (different JWT keys)   | People sign in again. Re-enter Auth settings (redirect URLs, SMTP, providers) in the new project                                                                                        |
+| Roles                                   | `roles.sql` holds custom roles; platform roles exist already                                                                       | Errors on `supabase_admin` ownership or `cli_login_postgres` grants: follow the troubleshooting notes on the Supabase page above                                                        |
+| `private` schema                        | Holds the sign-up allowlist and settings; not exposed through the API                                                              | Included in `schema.sql`/`data.sql`; verify with the fingerprint (`scripts/migration-audit`)                                                                                            |
+| Storage metadata                        | Rows come back with the database, files do not                                                                                     | Restore the files afterwards (§7, `--fill-missing`)                                                                                                                                     |
+| Migration history                       | In `supabase_migrations`, **not** in the three-file dump; production has 46 versions (0001–0046) since 2026-11-18                  | `history_schema.sql` + `history_data.sql` (§6.4), run last; then `migration list` must equal the source. Never `db push` to catch up                                                    |
+| `pg_cron` jobs                          | `catalog-scan-reads-purge` and `sommelier-conversations-purge` (0046), and others the migrations schedule; **not** in the CLI dump | Re-created by `platform-objects.sql`; check `select jobname, active from cron.job`: the source's jobs, active, but never `unfinished-accounts-purge` (left out, and switched off; §6.4) |
+| Storage policies, `auth.users` triggers | **Not** in the CLI dump (Supabase-managed schemas)                                                                                 | `platform-objects.sql` (§6.4), run last                                                                                                                                                 |
+| Privileges                              | A new project's default privileges would widen them                                                                                | `pre-restore.sql` first, then the fingerprint comparison (§6.6)                                                                                                                         |
+| Triggers during load                    | `data.sql` must load without firing triggers                                                                                       | The official restore sets `session_replication_role = replica` (below)                                                                                                                  |
 
 ### 6.6 Restoring a logical dump, and testing that it restores
 
@@ -474,7 +479,10 @@ Storage backup brings the bytes.
 3. **Database.** Restore into a **new** project (Supabase: _Restore to a new project_ / duplicate project) or a local
    stack, not in place, unless the owner decides that downtime and losing everything after the backup point is
    acceptable. From a logical dump: exactly §6.6, including the fingerprint comparison. Then `MIGRATIONS.md` §5 for the
-   migration history, and the checks in §6.5.
+   migration history, and the checks in §6.5. A restore that Supabase itself runs (a daily backup, PITR) brings pg_cron's
+   jobs back as they were, including the purge of unfinished accounts if it was switched on then: it may run at the
+   next minute 41 before anyone can stop it. What to do and compare then: `MIGRATIONS.md`, "Release 0093", "After any
+   restore from a backup".
 4. **Storage**, into that same new project:
 
    ```bash

@@ -13,6 +13,7 @@
 --      - it never signed in (last_sign_in_at null) and has no session;
 --      - its address may sign up now (private.is_signup_allowed, 0007): while sign-up is limited to a list and the
 --        address is not on it, its owner could not make a new account, so it is kept;
+--      - the time it was made is recorded (created_at): without it its age cannot be told, so it is kept;
 --      - it was never invited by Supabase Auth (invited_at null): an Auth invitation stays open until it is accepted;
 --      - it is no anonymous, single sign-on or soft-deleted account;
 --      - it has no administrative state: no ban (banned_until null; also no ban that ended), the ordinary role and
@@ -192,7 +193,7 @@ begin
   select a.email, a.email_confirmed_at, a.phone_confirmed_at, a.confirmed_at, a.last_sign_in_at, a.invited_at,
          a.is_anonymous, a.is_sso_user, a.deleted_at, a.confirmation_sent_at, a.email_change, a.email_change_sent_at,
          a.phone, a.phone_change, a.raw_app_meta_data, a.raw_user_meta_data, a.banned_until, a.role, a.aud,
-         a.is_super_admin,
+         a.is_super_admin, a.created_at,
          greatest(a.created_at, a.updated_at, a.confirmation_sent_at, a.recovery_sent_at, a.email_change_sent_at,
                   a.reauthentication_sent_at, a.invited_at) as last_seen
     into u from auth.users a where a.id = p_user;
@@ -206,7 +207,11 @@ begin
   if coalesce(u.is_anonymous, false) or coalesce(u.is_sso_user, false) or u.deleted_at is not null then
     return 'other_kind';
   end if;
-  -- its owner could not sign up again (sign-up limited to a list without the address): kept
+  -- no time it was made: its age cannot be told (greatest() would skip the null), so kept
+  if u.created_at is null then return 'no_created_at'; end if;
+  -- its owner could not sign up again (sign-up limited to a list without the address): kept. Sign-up closed to the
+  -- address between this look and the delete is accepted (a product ruling, no table lock): the account holds
+  -- nothing, and closing sign-up is about new people not coming in.
   if not coalesce(private.is_signup_allowed(u.email), false) then return 'signup_closed'; end if;
   -- an administrator's mark on it: a ban (also one that ended), a role or audience other than the ordinary one
   -- (or none), super admin

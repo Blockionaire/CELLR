@@ -1416,6 +1416,7 @@ The rule, read from Supabase Auth's own columns, keeps an account (the reason it
 - was invited through Supabase Auth (`invited`). Such an invitation stays open until it is accepted. CELLR's own
   household invitations are codes that a member makes; they are addressed to nobody and make no account;
 - is anonymous, single sign-on or soft-deleted by Auth (`other_kind`);
+- has no time it was made (`no_created_at`): its age cannot be told;
 - has an address that may not sign up now (`signup_closed`): sign-up is limited to a list (0007,
   `private.is_signup_allowed`) and the address is not on it, so its owner could not make a new account. It is looked at
   again in every run, and may go once its address may sign up again;
@@ -1611,6 +1612,7 @@ with fk as (
     when u.phone_confirmed_at is not null or u.confirmed_at is not null then 'confirmed'
     when u.invited_at is not null then 'invited'
     when coalesce(u.is_anonymous, false) or coalesce(u.is_sso_user, false) or u.deleted_at is not null then 'other_kind'
+    when u.created_at is null then 'no_created_at'
     when not coalesce(private.is_signup_allowed(u.email), false) then 'signup_closed'
     when u.banned_until is not null or u.role is distinct from 'authenticated' or u.aud is distinct from 'authenticated'
          or coalesce(u.is_super_admin, false)
@@ -1669,6 +1671,7 @@ not explained:**
 - `admin_state` (a ban, another role or audience, super admin) and `app_metadata` (other app metadata): expected 0, or
   the accounts you know an administrator changed, and the Apple and Google sign-ins that never finished;
 - `metadata` (user metadata our sign-up does not write): expected 0 or explained;
+- `no_created_at`: Auth always records when it made an account, so expected 0;
 - `signup_closed`: 0 while the sign-up list is empty (open sign-up); while it is in use, the unfinished accounts of
   addresses not on it;
 - `email_change` and `phone`: CELLR offers neither a change of address before sign-in nor a phone sign-in, so expected
@@ -1887,8 +1890,8 @@ the functions and the two tables is a later forward migration. An account delete
 a backup has it, and it held nothing but the address. Whoever owned the address can ask for a code again, which makes a
 new account. While the sign-up list is not empty, that address must be on it.
 
-**After any restore from a backup** (`BACKUP-RECOVERY.md`), on the restored database, before anything else: the switch,
-its place in the list and pg_cron's jobs come back as they were at the backup's moment. Read them and decide again:
+**After any restore from a backup** (`BACKUP-RECOVERY.md`), on the restored database, before anything else, read the
+switch and pg_cron's jobs:
 
 ```sql
 select count(*), bool_and(switched_on is null) as off, bool_and(after_created is null) as no_place
@@ -1896,13 +1899,24 @@ select count(*), bool_and(switched_on is null) as off, bool_and(after_created is
 select jobname, schedule, active, command from cron.job where jobname like 'unfinished-accounts-%';
 ```
 
-- **Restored to a moment before the switch-on:** `off` is t and there is no purge job. It stays off. If it was on before
-  the restore, switch it on again only after step B on the restored data: its counts are not the ones compared before.
-- **Restored to a moment after the switch-on:** `off` is f and the purge job is scheduled. It would run again at the
-  next minute 41, on restored data, with accounts that had been deleted since the backup back in it. Switch it off
-  first (above), then step B again before switching it on.
-- One without the other (a switch without a job, or a job while the switch is off): switch it off fully all the same,
-  then step B again.
+- **Our logical restore** (`BACKUP-RECOVERY.md` §6.6): `platform-objects.sql` leaves the purge's job out and switches
+  the purge off inside the restore's transaction, also for a backup taken while it was on (the backup round trip in CI
+  checks exactly that). So `off` and `no_place` are t and there is no purge job. It stays off; switch it on again only
+  after step B on the restored data, whose counts are not the ones compared before.
+- **A restore that Supabase runs** (a daily backup, PITR, a restore to a new project): we do not control it. The
+  database comes back as at the backup's moment, the switch and pg_cron's job included. If the purge was on at that
+  moment, **it may run at the next minute 41 before anyone can stop it.** Switch it off as soon as you can (above).
+  Then compare, and claim no more than this:
+  - the runs written since the restore, with pg_cron's history of them (step C's queries, from the restore's time on):
+    how many each deleted, kept and failed. Each account they deleted met the rule on the restored data, as in any run;
+    which accounts went is recorded nowhere;
+  - the use counts (the query of the checks before step A): the job cannot lower them, as an unfinished account has
+    none; compare them with numbers written down before the restore, if there are any.
+
+  Then step B again, before switching it on.
+
+- After either: a switch without a job, or a job while the switch is off: switch it off fully all the same, then step
+  B again.
 
 **If step A aborts.** `db push` applies the file with its history row in one transaction: nothing of 0093 is applied.
 `auth.users has no column(s) …` or `the role applying this … may not …`: Supabase Auth or its rights differ from what
@@ -1938,10 +1952,18 @@ timeout`: something held a table it needs, or the target was slow; rerun at a qu
   that run longer, never wrong. If it makes every run hit its 10 minutes, the sign is pg_cron's history showing the
   purge's runs failed with a statement timeout, and then the check failing as stale: switch it off (stop rule), count
   the group (`select created_at, count(*) from auth.users where email_confirmed_at is null and last_sign_in_at is null
-group by 1 having count(*) > 500;`), and tell the owner; a run by hand at a quiet moment with a longer
-  `statement_timeout` gets the job past it.
+group by 1 having count(*) > 500;`), and tell the owner. Getting past it needs the purge switched on for a while
+  **without its schedule**, which the owner approves separately, at a quiet moment, in one session:
+  `update private.unfinished_accounts_cursor set switched_on = now() where one;`, then
+  `set statement_timeout = '60min'; select private.unfinished_accounts_purge(200);`, again until a run answers
+  `"at_budget": false` and `"at_limit": false` or its cursor (`after_created`) is past the group's time, then switch it
+  off again (above) or, with the owner's go, on with its schedule (step B). A group of accounts that stay comes back
+  each time the list starts again at the oldest: then the fix is a new migration, not more runs.
 - An account whose address may not sign up now (`signup_closed`) stays as long as sign-up is limited to a list
   without it.
+- Sign-up closed to an address between the job's last look at an account and its delete: the account goes. Accepted
+  as a product ruling (no table lock for it): an unfinished account holds nothing, and closing sign-up is about new
+  people not coming in.
 - A file in Storage whose path names the person in a folder of another form, or whose owner is someone else, is not
   seen. Every upload of the apps lies in a folder named after the person or their household, and an unfinished
   account cannot upload anything: it never had a session. (The profile photo window of 0089, an upload during an

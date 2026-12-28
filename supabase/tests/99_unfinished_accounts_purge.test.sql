@@ -48,6 +48,7 @@ begin
       when u.phone_confirmed_at is not null or u.confirmed_at is not null then 'confirmed'
       when u.invited_at is not null then 'invited'
       when coalesce(u.is_anonymous, false) or coalesce(u.is_sso_user, false) or u.deleted_at is not null then 'other_kind'
+      when u.created_at is null then 'no_created_at'
       when not coalesce(private.is_signup_allowed(u.email), false) then 'signup_closed'
       when u.banned_until is not null or u.role is distinct from 'authenticated' or u.aud is distinct from 'authenticated'
            or coalesce(u.is_super_admin, false)
@@ -104,7 +105,7 @@ declare
   go_now int[] := array[10, 30, 31, 32, 70];
   stay_ids int[] := array[11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 33, 34, 40,
                       42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 56, 57, 71, 72, 73, 74, 75, 76, 78, 79, 80,
-                      81, 82];
+                      81, 82, 83];
 begin
   perform test.mk_users(2);
   -- whatever else this database holds is not part of the test: no account but ours looks unfinished
@@ -243,6 +244,8 @@ begin
   update auth.users set raw_app_meta_data = null where id = test.uid(80);
   perform test.uf_user(81, interval '30 days');                                         -- the provider missing
   update auth.users set raw_app_meta_data = '{"providers": ["email"]}' where id = test.uid(81);
+  perform test.uf_user(83, interval '30 days');                                         -- no time it was made
+  update auth.users set created_at = null where id = test.uid(83);
   -- a code asked while sign-up was open, sign-up limited to a list without the address afterwards, seven days on:
   -- its owner could not sign up again, so it is kept. (The list holds every other address of this test, which keeps
   -- them as they were, and lets the accounts made below in.)
@@ -278,6 +281,8 @@ begin
   perform test.rec('0093 reason: super admin', private.unfinished_account_reason(test.uid(75)) = 'admin_state');
   perform test.rec('0093 reason: a code asked while sign-up was open, sign-up closed to the address afterwards',
                    private.unfinished_account_reason(test.uid(82)) = 'signup_closed');
+  perform test.rec('0093 reason: no time it was made (its age cannot be told)',
+                   private.unfinished_account_reason(test.uid(83)) = 'no_created_at');
   -- account 10 changed for a moment, and put back
   update auth.users set aud = 'other' where id = test.uid(10);
   perform test.rec('0093 reason: an audience other than the ordinary one',
@@ -353,7 +358,8 @@ begin
                    r -> 'kept' = '{"recent": 2, "confirmed": 1, "invited": 1, "provider": 2, "session": 1, "data": 6,
                                    "files": 2, "no_email": 1, "other_kind": 3, "no_code_sent": 1, "email_change": 2,
                                    "phone": 1, "no_identity": 1, "no_profile": 1, "profile": 8, "admin_state": 4,
-                                   "app_metadata": 6, "metadata": 2, "signup_closed": 1}'::jsonb);
+                                   "app_metadata": 6, "metadata": 2, "signup_closed": 1,
+                                   "no_created_at": 1}'::jsonb);
   perform test.rec('0093 report: names nobody', r::text !~ '@' and r::text !~ test.uid(10)::text);
   q := test.uf_runbook();
   perform test.rec('0093 report: the runbook''s read-only query gives the same numbers as the function',

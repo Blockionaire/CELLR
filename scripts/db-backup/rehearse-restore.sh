@@ -3,6 +3,7 @@
 # of the repository's local stack, restored into a second, EMPTY local stack the way §6.6 says, then proven:
 #   - schema fingerprint equal to the source (scripts/migration-audit), except the deviations in restore-accepted.txt;
 #   - every table's row count equal (auth, public, private, storage, cron);
+#   - a backup taken while the purge of unfinished accounts (0093) is switched on restores with it off and unscheduled;
 #   - the Storage files restored on top with `storage-backup restore --fill-missing`, read back and verified.
 # Synthetic data only. Needs Docker and a running `supabase start` in the repository.
 #
@@ -12,7 +13,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SUPABASE="$ROOT/node_modules/.bin/supabase"
 work="$(mktemp -d)"
 target_dir="$work/target"
-stop_target() { [ -d "$target_dir/supabase" ] && (cd "$target_dir" && "$SUPABASE" stop --no-backup >/dev/null 2>&1) || true; rm -rf "$work"; }
+stop_target() { if [ -n "${UF_OFF:-}" ]; then psql "$SRC_DB" -X -q -c "$UF_OFF" >/dev/null 2>&1 || true; fi; [ -d "$target_dir/supabase" ] && (cd "$target_dir" && "$SUPABASE" stop --no-backup >/dev/null 2>&1) || true; rm -rf "$work"; }
 trap stop_target EXIT
 
 env_of() { (cd "$1" && "$SUPABASE" status -o env 2>/dev/null) | sed -n "s/^$2=\"\{0,1\}\([^\"]*\)\"\{0,1\}$/\1/p"; }
@@ -32,6 +33,12 @@ backup="$(ls -d "$work"/storage/20*Z | head -1)"
 check "$([ "$(cat "$backup/STATUS")" = VERIFIED ] && echo 0 || echo 1)" "storage backup of the source is VERIFIED"
 
 # ---- 2. The official logical dump, plus CELLR's objects in Supabase-managed schemas --------------------------------
+# The source as if the purge of unfinished accounts (0093) were switched on: the switch set, a place in the list, and
+# its job scheduled (for 29 February at 03:41, so that it does not run here). A restore must come back with it off and
+# without that job (docs/BACKUP-RECOVERY.md §6.4). Put back as it was right after the dump.
+UF_OFF="update private.unfinished_accounts_cursor set switched_on = null, after_created = null where one; select cron.unschedule(jobid) from cron.job where jobname = 'unfinished-accounts-purge'"
+psql "$SRC_DB" -X -q -v ON_ERROR_STOP=1 -c "update private.unfinished_accounts_cursor set switched_on = now(), after_created = now() - interval '30 days' where one" \
+  -c "select cron.schedule('unfinished-accounts-purge', '41 3 29 2 *', 'select private.unfinished_accounts_purge()')" >/dev/null
 dump="$work/dump"; mkdir -p "$dump"
 "$SUPABASE" db dump --db-url "$SRC_DB" -f "$dump/roles.sql" --role-only >/dev/null 2>&1
 "$SUPABASE" db dump --db-url "$SRC_DB" -f "$dump/schema.sql" >/dev/null 2>&1
@@ -42,6 +49,9 @@ dump="$work/dump"; mkdir -p "$dump"
 "$SUPABASE" db dump --db-url "$SRC_DB" -f "$dump/history_data.sql" --use-copy --data-only --schema supabase_migrations >/dev/null 2>&1
 PGOPTIONS="-c default_transaction_read_only=on" psql "$SRC_DB" -X -A -t -v ON_ERROR_STOP=1 \
   -f "$ROOT/scripts/db-backup/export-platform-objects.sql" > "$dump/platform-objects.sql"
+psql "$SRC_DB" -X -q -v ON_ERROR_STOP=1 -c "$UF_OFF" >/dev/null
+check "$(! grep -q "unfinished-accounts-purge" "$dump/platform-objects.sql" && grep -q "update private.unfinished_accounts_cursor set switched_on = null, after_created = null" "$dump/platform-objects.sql" && echo 0 || echo 1)" \
+  "platform objects leave out the purge of unfinished accounts and switch it off"
 check "$([ -s "$dump/data.sql" ] && [ -s "$dump/schema.sql" ] && [ -s "$dump/platform-objects.sql" ] && [ -s "$dump/history_data.sql" ] && echo 0 || echo 1)" \
   "dump written: roles, schema, data, platform objects ($(wc -l < "$dump/platform-objects.sql") statements), migration history"
 
@@ -61,6 +71,10 @@ psql --single-transaction --variable ON_ERROR_STOP=1 \
   --file "$dump/history_schema.sql" --file "$dump/history_data.sql" \
   --dbname "$DST_DB" > "$work/restore.log" 2>&1
 check $? "logical restore into the empty stack (one transaction, stop on the first error)"
+
+UF_STATE="select (select count(*) = 1 and bool_and(switched_on is null and after_created is null) from private.unfinished_accounts_cursor) and not exists (select 1 from cron.job where jobname = 'unfinished-accounts-purge') and exists (select 1 from cron.job where jobname = 'unfinished-accounts-check')"
+check "$([ "$(psql "$DST_DB" -X -A -t -c "$UF_STATE")" = t ] && echo 0 || echo 1)" \
+  "restored from a backup taken while it was on: the purge of unfinished accounts is off and not scheduled, its check is"
 
 # ---- 4. Same schema, same rows -----------------------------------------------------------------------------------
 for side in SRC DST; do
