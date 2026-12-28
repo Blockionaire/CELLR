@@ -458,6 +458,10 @@ export class BatchEnrichment {
       } else if (out.kind === "running") {
         // The free check pays for nothing, so it never answers this; if it did, the wine would simply wait.
         continue;
+      } else if (out.kind === "share-used") {
+        // Nor this, for the same reason; if it did, asking on would get the same answer for every wine.
+        this.halt = `share-${out.share}`;
+        return;
       } else if (out.reason === "offline") {
         this.halt = "offline";
         return;
