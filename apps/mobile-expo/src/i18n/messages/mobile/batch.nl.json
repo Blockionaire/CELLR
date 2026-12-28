@@ -23,12 +23,19 @@
     "elsewhereCount": "Op deze iPhone staat nog een reeks van {photos, plural, one {# foto} other {# foto's}} ({bottles, plural, one {# fles} other {# flessen}}).",
     "elsewhereBody": "Die is begonnen in een ander huishouden en kan hier niet worden toegevoegd. Ga terug naar dat huishouden om ermee verder te gaan, of verwijder hem. Tot die tijd kun je hier een nieuwe reeks beginnen, maar die wordt niet bewaard als je {app} afsluit.",
     "newer": "Op deze iPhone staat een reeks die met een nieuwere versie van {app} is gemaakt. Werk {app} bij om ermee verder te gaan. Tot die tijd wordt een nieuwe reeks niet bewaard als je {app} afsluit.",
+    "goneTitle": "Je onafgemaakte reeks",
     "gone": {
       "old": "Je reeks die nog niet af was, was te oud en is van deze iPhone verwijderd. Flessen die al waren toegevoegd staan in je kelder.",
       "clock": "De klok van deze iPhone is teruggezet, dus {app} wist niet hoe oud je reeks was die nog niet af was. Hij is verwijderd. Flessen die al waren toegevoegd staan in je kelder.",
       "damaged": "Je reeks die nog niet af was, was beschadigd en kon niet worden geopend. Hij is van deze iPhone verwijderd. Flessen die al waren toegevoegd staan in je kelder.",
       "restored": "Op deze iPhone stond een reeks die nog niet af was en hier niet geopend kan worden. Hij is daarom verwijderd. Een reeks is alleen te openen op de iPhone waarop hij is gemaakt: met een reservekopie komt hij niet mee naar een andere. Voor flessen die al waren toegevoegd verandert er niets."
     }
+  },
+  "switch": {
+    "title": "Je onafgemaakte reeks verwijderen?",
+    "body": "In je reeks {count, plural, one {staat nog # fles} other {staan nog # flessen}} om toe te voegen. De reeks hoort alleen bij dit huishouden. Als je doorgaat, wordt hij daarom van deze iPhone verwijderd, met de foto's. Flessen die al zijn toegevoegd, blijven waar ze zijn.",
+    "deletedBody": "In je reeks {count, plural, one {staat nog # fles} other {staan nog # flessen}} om toe te voegen. Hij wordt samen met dit huishouden van deze iPhone verwijderd, met de foto's. Flessen uit de reeks die je al hebt toegevoegd, worden ook verwijderd, met al het andere in het huishouden.",
+    "confirm": "Verwijderen en doorgaan"
   },
   "choose": "Foto kiezen",
   "counter": "{count} van {limit} foto's",
@@ -82,6 +89,7 @@
     "limitUntil": "De limiet per uur voor het lezen van etiketten van je huishouden is bereikt. De wachtende foto's blijven hier staan; je kunt na {time} verder.",
     "budget": "Etiketten lezen is even gepauzeerd. De wachtende foto's blijven hier staan; probeer het later opnieuw. {share, select, day {Je AI voor vandaag is op. Morgenochtend werkt het weer.} month {Je AI voor deze maand is op. Op de 1e van de volgende maand werkt het weer.} other {Heb je de AI vandaag veel gebruikt, dan kan het morgen weer.}}",
     "refused": "Meerdere flessen scannen is nu niet beschikbaar voor dit huishouden. Laat de foto's weg en scan ze een voor een.",
+    "unchecked": "{app} kon niet nagaan welke van deze flessen al in je kelder liggen. De wachtende foto's blijven hier staan tot dat lukt, zodat er niets twee keer wordt gelezen of toegevoegd. Probeer het zo nog eens.",
     "unreached": "{app} was niet bereikbaar. De wachtende foto's blijven hier staan.",
     "resumed": "{app} werd afgesloten voordat alle foto's waren gelezen. Er wordt niets verstuurd tot je op de knop tikt.",
     "storage": "De foto's van je huishouden hebben hun limiet van 1 GB bereikt, dus er kunnen geen etiketten meer worden gelezen. Wat al gelezen is blijft bewaard, en de wachtende foto's blijven hier staan. Je kunt wijnen nog wel zonder foto toevoegen. Meer ruimte nodig? Vraag het ons via Support.",

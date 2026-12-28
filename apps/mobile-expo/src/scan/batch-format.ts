@@ -165,6 +165,7 @@ function stopOf(value: unknown): BatchStop | null {
     case "refused":
     case "resumed":
     case "storage":
+    case "unchecked":
     case "unreached":
       return withRest(raw, { reason: raw.reason });
     default:

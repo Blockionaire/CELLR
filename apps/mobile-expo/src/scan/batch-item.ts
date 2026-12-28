@@ -135,7 +135,9 @@ export type BatchStop =
   /** The device could not note that a photo is being read (it is full), so it was not sent (scan/batch-kept.ts). */
   | { reason: "device" }
   /** The batch could not be started, or an answer was lost: the connection, probably. */
-  | { reason: "unreached" };
+  | { reason: "unreached" }
+  /** The server answered, but not which photos of a batch opened again have their bottles in: none is read before that. */
+  | { reason: "unchecked" };
 
 export interface Batch {
   id: number;
