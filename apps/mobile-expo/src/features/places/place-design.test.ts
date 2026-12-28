@@ -1,6 +1,8 @@
 import {
   checkZones,
   defaultStorageConfig,
+  FRIDGE_MODELS,
+  fridgeModel,
   STORAGE_TEMPLATES,
   StorageConfigSchema,
   type SmartCellarCapabilities,
@@ -10,10 +12,13 @@ import {
   DESIGNED,
   designConfig,
   designOf,
+  designOfFridge,
   designWrites,
+  differsFromFridge,
   dimensionRange,
   kindOf,
   maxZones,
+  narrowerShelves,
   PLACE_TYPES,
   PLAIN_KINDS,
   previewCooler,
@@ -175,5 +180,41 @@ describe("whether this server saves a design", () => {
     expect(previewCooler(designOf("cooler_undercounter"), true)?.builtIn).toBe(true);
     expect(previewCooler(dual, false)).toBeNull();
     expect(previewCooler(designOf("rack_classic"), true)).toBeNull();
+  });
+});
+
+describe("a wine fridge of the list", () => {
+  it("fills in a design the form can go on from and the server saves, for every model", () => {
+    for (const model of FRIDGE_MODELS) {
+      const design = designOfFridge(model);
+      expect(designConfig(design), model.id).not.toBeNull();
+      // the size can also be made plain, and both steppers stand within their limits
+      expect(design.rows).toBeLessThanOrEqual(MAX_SHELVES);
+      expect(design.cols).toBeLessThanOrEqual(MAX_POSITIONS);
+      for (const field of ["rows", "cols"] as const) {
+        const { min, max } = dimensionRange(design, field);
+        expect(design[field]).toBeGreaterThanOrEqual(min);
+        expect(design[field]).toBeLessThanOrEqual(max);
+      }
+      expect(differsFromFridge(design, model)).toBe(false);
+      const holds = narrowerShelves(model).reduce((n, s) => n + design.cols - s.bottles, 0);
+      expect(design.rows * design.cols - holds).toBe(model.bottles);
+    }
+  });
+
+  it("is told apart once its size or zones are changed, not when a zone is given a use or a temperature", () => {
+    const model = fridgeModel("liebherr-wtes-1672")!;
+    const design = designOfFridge(model);
+    expect(narrowerShelves(model)).toEqual([
+      { shelf: 1, bottles: 6 },
+      { shelf: 3, bottles: 6 },
+      { shelf: 5, bottles: 6 },
+    ]);
+    expect(differsFromFridge(setZoneTemp(design, 0, 8), model)).toBe(false);
+    expect(differsFromFridge(setZonePurpose(design, 0, "storage"), model)).toBe(false);
+    expect(differsFromFridge(setZoneSplit(design, 3), model)).toBe(true);
+    expect(differsFromFridge(setZoneCount(design, 1), model)).toBe(true);
+    expect(differsFromFridge(setDimension(design, "cols", 6).design, model)).toBe(true);
+    expect(differsFromFridge(designOf("cooler_single"), model)).toBe(true);
   });
 });

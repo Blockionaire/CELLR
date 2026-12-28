@@ -205,6 +205,10 @@ const ONLY_LOOKS: Record<string, readonly string[]> = {
   "places/move-many-screen.tsx": ['t("common.back")'],
   "places/move-screen.tsx": ['t("mobile.places.backToPlaces")'],
   // taking back a change to the form, and keeping a place already made as it is: on the phone only
+  "places/fridge-picker.tsx": [
+    't(fridge ? "mobile.places.fridge.another" : "mobile.places.fridge.choose")',
+    't("mobile.places.fridge.notListed")',
+  ],
   "places/new-place-form.tsx": ['t("builder.undo")', 't("builder.keepBasic")'],
   "places/place-picker.tsx": ['notPlaced.label ?? t("mobile.places.picker.notPlaced")'],
   "places/place-screen.tsx": ['t("mobile.places.backToPlaces")'],

@@ -2,9 +2,11 @@ import {
   checkZones,
   defaultStorageConfig,
   defaultZones,
+  fridgeLayout,
   STORAGE_TEMPLATES,
   StorageConfigSchema,
   ZONE_TEMP_C,
+  type FridgeModel,
   type SmartCellarCapabilities,
   type StorageConfig,
   type StorageKind,
@@ -70,6 +72,30 @@ export function designOf(type: PlaceType): PlaceDesign {
     cols: structure.cols,
     zones: structure.zones.map((z) => ({ ...z })),
   };
+}
+
+/** The place a wine fridge of the list makes (domain: fridge-models.ts), to go on from as from any other design. */
+export function designOfFridge(model: FridgeModel): PlaceDesign {
+  const { template, rows, cols, zones } = fridgeLayout(model);
+  return { type: template, rows, cols, zones };
+}
+
+/** Whether the shelves, spots or zones are no longer the model's. What a zone is for or set to is no change to it. */
+export function differsFromFridge(design: PlaceDesign, model: FridgeModel): boolean {
+  const own = designOfFridge(model);
+  return (
+    design.type !== own.type ||
+    design.rows !== own.rows ||
+    design.cols !== own.cols ||
+    design.zones.length !== own.zones.length ||
+    design.zones.some((zone, i) => zone.toRow !== own.zones[i]!.toRow)
+  );
+}
+
+/** The shelves of the design that hold fewer bottles in the real fridge than they have spots here. */
+export function narrowerShelves(model: FridgeModel): { shelf: number; bottles: number }[] {
+  const { rowBottles, cols } = fridgeLayout(model);
+  return rowBottles.flatMap((bottles, i) => (bottles < cols ? [{ shelf: i + 1, bottles }] : []));
 }
 
 /** The smallest and largest a dimension can be now: the template's limit, and its capacity with the other one. */

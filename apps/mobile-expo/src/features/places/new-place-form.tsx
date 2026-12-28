@@ -1,4 +1,4 @@
-import { ZONE_TEMP_C, type ZonePurpose } from "@cellr/domain";
+import { fridgeModel, fridgeName, ZONE_TEMP_C, type ZonePurpose } from "@cellr/domain";
 import { useRef, useState } from "react";
 import { AccessibilityInfo, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -16,6 +16,7 @@ import { makeStyles } from "../../ui/theme";
 import { space, spacing } from "../../ui/tokens";
 import { errorText, problemText } from "./copy";
 import { NameField } from "./form";
+import { FridgePicker } from "./fridge-picker";
 import {
   usePlaceWrite,
   useRacks,
@@ -29,6 +30,7 @@ import { designStateIn, makeDesignedPlace } from "./new-place";
 import {
   designConfig,
   designOf,
+  designOfFridge,
   designWrites,
   dimensionRange,
   isCoolerType,
@@ -58,7 +60,8 @@ const HISTORY = 50;
  * (new-place-sheet.tsx): what it is (the website builder's classic rack and wine coolers, or a kind made plain), its
  * name, its shelves and positions, and for a cooler its temperature zones, with a preview that follows every change
  * (place-preview.tsx). It starts with the type's own defaults and a free name ("Wine fridge 2" when there is a "Wine
- * fridge"), as on the web. The state is the caller's, so a sheet that is closed and opened again goes on where it was.
+ * fridge"), as on the web. A wine fridge of the list (fridge-picker.tsx) fills in the same form, and everything it
+ * filled in can be changed and undone. The state is the caller's, so a sheet that is closed and opened again goes on where it was.
  *
  * Saving (new-place.ts, makeDesignedPlace): the place, then its design, through one write at a time (usePlaceWrite),
  * so an answer for another person or household is dropped. Where this server does not save designs, or it could not
@@ -82,7 +85,9 @@ export function useNewPlace(
   const units = racks.data?.units ?? [];
 
   const [design, setDesign] = useState<PlaceDesign>(() => designOf("cooler_single"));
-  const [history, setHistory] = useState<PlaceDesign[]>([]);
+  /** The wine fridge of the list the design was filled in from (its id), whatever was changed since. */
+  const [fridge, setFridge] = useState<string | null>(null);
+  const [history, setHistory] = useState<{ design: PlaceDesign; fridge: string | null }[]>([]);
   const [name, setName] = useState<string | null>(null); // null: still the type's own free name
   const [problem, setProblem] = useState<string | null>(null);
   const [rezoned, setRezoned] = useState(false);
@@ -106,16 +111,18 @@ export function useNewPlace(
   /** The places read again; null when they could not be. */
   const reread = async () => (await racks.refetch()).data?.units ?? null;
 
-  const change = (next: PlaceDesign, zonesFollowed = false) => {
+  const change = (next: PlaceDesign, zonesFollowed = false, from = fridge) => {
     // a tap that changes nothing (a type already chosen, a value at its end) is no step for Undo
-    if (JSON.stringify(next) === JSON.stringify(design)) return;
-    setHistory((h) => [...h.slice(-(HISTORY - 1)), design]);
+    if (from === fridge && JSON.stringify(next) === JSON.stringify(design)) return;
+    setHistory((h) => [...h.slice(-(HISTORY - 1)), { design, fridge }]);
     setDesign(next);
+    setFridge(from);
     setRezoned(zonesFollowed);
   };
 
   function reset() {
     setDesign(designOf("cooler_single"));
+    setFridge(null);
     setHistory([]);
     setName(null);
     setPending(null);
@@ -213,6 +220,7 @@ export function useNewPlace(
 
   return {
     design,
+    fridge: fridge === null ? null : fridgeModel(fridge),
     kind,
     label,
     problem,
@@ -233,7 +241,16 @@ export function useNewPlace(
     reread,
     setName,
     pickType(type: PlaceType) {
-      if (type !== design.type) change(designOf(type));
+      if (type !== design.type) change(designOf(type), false, null);
+    },
+    /** The shelves, spots and zones of a wine fridge of the list. */
+    pickFridge(id: string) {
+      const model = fridgeModel(id);
+      if (!model) return;
+      change(designOfFridge(model), false, id);
+      AccessibilityInfo.announceForAccessibility(
+        t("mobile.places.fridge.filled", { fridge: fridgeName(model) }),
+      );
     },
     setDimension(field: "rows" | "cols", value: number) {
       const next = setDimension(design, field, value);
@@ -247,7 +264,8 @@ export function useNewPlace(
       const last = history[history.length - 1];
       if (!last || pending || write.uncertain) return;
       setHistory((h) => h.slice(0, -1));
-      setDesign(last);
+      setDesign(last.design);
+      setFridge(last.fridge);
       setRezoned(false);
       AccessibilityInfo.announceForAccessibility(t("mobile.places.new.undone"));
     },
@@ -360,6 +378,14 @@ export function NewPlaceFields({ form }: { form: NewPlaceForm }) {
           {t("mobile.places.new.plainKind")}
         </Text>
       )}
+      {cooler ? (
+        <FridgePicker
+          design={design}
+          fridge={form.fridge}
+          locked={locked}
+          onPick={form.pickFridge}
+        />
+      ) : null}
       <NameField
         disabled={locked}
         onChange={form.setName}
