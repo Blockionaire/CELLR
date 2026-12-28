@@ -2064,10 +2064,13 @@ the first one not yet applied, which it can still get: it is applied nowhere. Th
 
 1. the checks below, on staging and on production, all read-only;
 2. 0093 on staging, its checks, then on production, its checks (step A). Nothing is deleted;
-3. the counts compared, then the purge switched on, staging first (step B);
-4. on production, runs of the job measured: succeeded, no failure counted, the check job passing, and the first
+3. right after that, the pull request with 0093 and this runbook merged, so that `main` and production agree. It holds
+   no privacy text: the purge is installed switched off, and nothing changes for anyone yet;
+4. the counts compared, then the purge switched on, staging first (step B);
+5. on production, runs of the job measured: succeeded, no failure counted, the check job passing, and the first
    backlog gone (step C);
-5. the pull request merged: the privacy text goes live, and only then (step D).
+6. the switch-on text merged, a pull request of its own (the privacy line that says unfinished accounts are deleted):
+   only then does it go live (step D).
 
 **Before you start: STOP checks, read-only, on each target.** The pull request is approved, and a recent production
 backup has been checked (`BACKUP-RECOVERY.md`). `pnpm exec supabase migration list --linked` shows `20270111000092` as
@@ -2102,10 +2105,19 @@ select count(*) from pg_attribute
                    'email_change_sent_at', 'reauthentication_sent_at', 'phone', 'phone_change', 'raw_app_meta_data',
                    'raw_user_meta_data', 'is_anonymous', 'is_sso_user', 'deleted_at', 'banned_until', 'role', 'aud',
                    'is_super_admin');
--- no rows: every foreign key of Auth's own tables to auth.users deletes with it, so a delete takes what Auth's would
-select c.conrelid::regclass as auth_table, c.confdeltype from pg_constraint c
+-- no rows: every foreign key of Auth's own tables to auth.users deletes with it, so a delete takes what Auth's would.
+-- One known exception is left out, and only in exactly this form: Supabase's own SCIM table, auth.scim_users, whose
+-- key scim_users_user_id_fkey is FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE SET NULL (CELLR does not
+-- use SCIM; the count below must be 0). Any other key that does not cascade, also another form of this one: STOP
+select c.conrelid::regclass as auth_table, c.conname, c.confdeltype from pg_constraint c
   join pg_class t on t.oid = c.conrelid join pg_namespace n on n.oid = t.relnamespace
- where c.contype = 'f' and c.confrelid = 'auth.users'::regclass and n.nspname = 'auth' and c.confdeltype <> 'c';
+ where c.contype = 'f' and c.confrelid = 'auth.users'::regclass and n.nspname = 'auth' and c.confdeltype <> 'c'
+   and not (c.conrelid::regclass::text = 'auth.scim_users' and c.conname = 'scim_users_user_id_fkey'
+            and c.confdeltype = 'n'
+            and pg_get_constraintdef(c.oid) = 'FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE SET NULL');
+-- 0: no SCIM user at all, so the exception above never meets a row (run it where auth.scim_users exists; where it does
+-- not, the query above has nothing to leave out)
+select count(*) from auth.scim_users;
 -- write it down: the foreign keys to a person outside Auth's own tables, by what a delete does to them (c cascade,
 -- n set null, a no action, r restrict, d set default). Any row of one of these tables keeps the account anyway
 -- ('data'); a/r would only make a deletion fail, and be counted
@@ -2399,9 +2411,10 @@ anything:
 - count Auth's audit log again (`select count(*) from auth.audit_log_entries;`, written down before step A). 0 both
   times: Auth does not write it on this target. Above 0: Auth writes it; tell the owner, no need to switch off.
 
-**Step D. Merge the pull request** (Vercel deploys it), only when the gate of step C answers `t` on production: the
-privacy page's new line goes live and is true from then on. Its "last changed" date is the date of the text in
-`features/legal/body.ts`: set it to the day of the merge if that is later.
+**Step D. Merge the switch-on text** (its own pull request, stacked on the one with 0093; Vercel deploys it), only
+when the gate of step C answers `t` on production: the privacy page's new line goes live and is true from then on. Its
+"last changed" date is the date of the text in `features/legal/body.ts`: set it to the day of the merge if that is
+later. Until then the privacy page does not mention unfinished accounts, and none are deleted.
 
 **The day after.** On production, read-only:
 
