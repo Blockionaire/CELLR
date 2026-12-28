@@ -6,7 +6,7 @@ import { withWriteFaults } from "../../api/faults";
 import { fakeCellr, type FakeBottle } from "../../test/fake-cellr";
 import { createCellarWrites } from "./actions";
 import type { OutReason } from "./take-out";
-import { leftToTake, NONE_TAKEN, takeEach, type TakenMany } from "./take-many";
+import { heldTaking, leftToTake, NONE_TAKEN, takeEach, type TakenMany } from "./take-many";
 
 /** Several bottles taken out together, with the app's own client and writes against the stand-in server. */
 const WINE: WineSummary = {
@@ -55,8 +55,11 @@ function cellar() {
     these,
     status: () => house.bottles.map((b) => b.status ?? "in_cellar"),
     sent: () => server.requests.filter((r) => r.method === "PATCH").map((r) => r.path),
-    go: (run: TakenMany = NONE_TAKEN, reason: OutReason = "gifted") =>
-      takeEach(these, run, (b, uncertain) => writes.takeOut(b, reason, uncertain, true)),
+    go: (
+      run: TakenMany = NONE_TAKEN,
+      reason: OutReason = "gifted",
+      which: readonly FakeBottle[] = these,
+    ) => takeEach(which, run, (b, uncertain) => writes.takeOut(b, reason, uncertain, true)),
   };
 }
 
@@ -114,5 +117,26 @@ describe("taking several out", () => {
     const rest = await s.go(broken);
     expect(rest.out.map((b) => b.bottleId)).toEqual(["b1", "b2", "b3"]);
     expect(s.sent()).toEqual(["/bottles/b2", "/bottles/b3"]); // b1 is never sent again
+  });
+
+  it("keeps only the uncertain try when its sheet is closed, and settles it without taking it out twice", async () => {
+    const s = cellar();
+    s.faults.dropNextWriteResponse();
+    const first = await s.go(); // b1 is out, but that was not heard
+    const held = heldTaking(s.these, first)!;
+    expect(held.these.map((b) => b.id)).toEqual(["b1"]);
+    expect(held.run).toMatchObject({ out: [], elsewhere: [], stopped: { uncertain: true } });
+    const settled = await s.go(held.run, "gifted", held.these);
+    expect(settled).toMatchObject({ out: [{ bottleId: "b1" }], stopped: null });
+    expect(s.sent()).toEqual(["/bottles/b1"]); // looked up in History, not sent again
+    expect(s.status()).toEqual(["gifted", "in_cellar", "in_cellar"]); // the others were never asked for again
+    expect(heldTaking(held.these, settled)).toBeNull();
+  });
+
+  it("keeps nothing after a run that is certain: all out, or stopped before anything was sent", () => {
+    const these = [{ id: "b1" }, { id: "b2" }];
+    expect(heldTaking(these, NONE_TAKEN)).toBeNull();
+    const stopped = { bottleId: "b2", error: new Error("limit"), uncertain: false };
+    expect(heldTaking(these, { ...NONE_TAKEN, stopped })).toBeNull();
   });
 });

@@ -1,6 +1,6 @@
 import { formatVintage, type BottleView, type VintageDetail } from "@cellr/domain";
 import { useIsFocused, useRouter } from "expo-router";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { AccessibilityInfo, View } from "react-native";
 import { useTranslations } from "use-intl";
 import { fetchRacks } from "../../api/places";
@@ -17,14 +17,17 @@ import { Notice } from "../../ui/states";
 import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { MIN_TOUCH, space } from "../../ui/tokens";
+import { sizeName, type Translate } from "../places/copy";
+import { sizesToName } from "../places/fill-spot";
+import { useText } from "../places/hooks";
 import { moveEach, planBack, sendStep, type Step } from "../places/move-many";
-import { movedNotes, type MovedNote } from "../places/moved";
+import { countByPlace, movedNotes, type MovedNote } from "../places/moved";
 import { spotOf } from "./detail";
 import type { CellarContext } from "./hooks";
 import type { Opened } from "./open-many";
 import { useErrorText } from "./parts";
 import type { OutReason } from "./take-out";
-import { leftToTake, NONE_TAKEN, takeEach, type TakenMany } from "./take-many";
+import { heldTaking, leftToTake, NONE_TAKEN, takeEach, type TakenMany } from "./take-many";
 import { BarButton, BarMain } from "./wine-bar";
 
 /** Taking several out: which, why, and how far it came. Held by the page, so that it outlives the sheet. */
@@ -53,7 +56,9 @@ interface NotBack {
  *
  * Move is the Places' own move screen (features/places/move-many-screen.tsx), which leaves word of what it moved
  * (moved.ts); this page then says it. Its Undo reads the places first, and leaves alone a bottle someone moved since.
- * Taking out asks why, as for one bottle (take-out-sheet.tsx), in a sheet that stays until every one was dealt with.
+ * Taking out asks why, as for one bottle (take-out-sheet.tsx), in a sheet that stays until every one was dealt with. When
+ * it is closed after an answer that was lost, that one try stays (take-many.ts, `heldTaking`): the page says so, and
+ * nothing else is taken out together before it is settled.
  */
 export function useManyBottles({
   context,
@@ -83,15 +88,28 @@ export function useManyBottles({
   const errorMessage = useErrorText();
   const router = useRouter();
   const openOnce = useOpenOnce();
-  const { writes, runtime } = context;
+  const { writes, runtime, scope } = context;
   const [selecting, setSelecting] = useState(false);
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
   const [taking, setTaking] = useState<Taking | null>(null);
+  /** A try that may have gone through, whose sheet was closed. */
+  const [unsure, setUnsure] = useState<Taking | null>(null);
   const [notBack, setNotBack] = useState<NotBack | null>(null);
+  /** Moved bottles are on their way back: until they are there, none is moved again or taken out. */
+  const [movingBack, setMovingBack] = useState(false);
+  const goingBack = useRef(false);
+  const off = held || movingBack;
   const bottles = detail.bottles;
   // one that left or was merged away meanwhile is no longer ticked
   const chosen = bottles.filter((b) => ticked.has(b.id));
   const count = chosen.length;
+  const text = useText();
+  const sizes = sizesToName(bottles);
+  /** What to say of a bottle's size: only when they are not all ordinary ones. */
+  const sizeOf = ({ id }: BottleView): string | null => {
+    const ml = sizes.get(id);
+    return ml === undefined ? null : sizeName(text, ml);
+  };
 
   const start = () => {
     setTicked(new Set());
@@ -115,6 +133,9 @@ export function useManyBottles({
     );
 
   const moveBack = async (steps: readonly Step[]) => {
+    if (goingBack.current) return;
+    goingBack.current = true;
+    setMovingBack(true);
     setNotBack((now) => now && { ...now, busy: true });
     const { api } = runtime;
     const say = (left: readonly Step[], message: string, note: string) =>
@@ -154,6 +175,9 @@ export function useManyBottles({
       if (sessionGone(error)) return setNotBack(null);
       // the places could not be read: nothing was sent
       say(steps, errorMessage(error), tMany("goBack", { count: steps.length }));
+    } finally {
+      goingBack.current = false;
+      setMovingBack(false);
     }
   };
 
@@ -164,8 +188,8 @@ export function useManyBottles({
     const steps = notes.flatMap((n) => n.steps);
     setSelecting(false);
     setNotBack(null);
-    const texts = notes.map(({ steps: { length }, place }) =>
-      place === null ? tMany("off", { count: length }) : t("moved", { count: length, place }),
+    const texts = countByPlace(notes).map(({ place, count }) =>
+      place === null ? tMany("off", { count }) : t("moved", { count, place }),
     );
     setSaid(
       saved(texts.join(" "), {
@@ -174,12 +198,14 @@ export function useManyBottles({
     );
   });
   useEffect(() => {
-    if (focused) return movedNotes.hear(vintageId, (notes) => tellMoved(notes));
-  }, [focused, vintageId]);
+    if (focused) return movedNotes.hear(scope, vintageId, (notes) => tellMoved(notes));
+  }, [focused, scope, vintageId]);
 
   // ---- Taking out -----------------------------------------------------------------------------------------------
   const takeOut = () => {
-    if (held || count === 0) return;
+    if (off || count === 0) return;
+    // first the one that was not heard of: another try would leave it unknown
+    if (unsure) return setTaking(unsure);
     setTaking({ these: chosen, reason: "removed", run: NONE_TAKEN, busy: false, over: false });
   };
   const outOf = (run: TakenMany): Opened[] =>
@@ -200,6 +226,8 @@ export function useManyBottles({
 
   const close = (now: Taking) => {
     setTaking(null);
+    const still = heldTaking(now.these, now.run);
+    setUnsure(still && { ...now, ...still });
     const out = outOf(now.run);
     if (out.length === 0) return;
     setSelecting(false);
@@ -241,6 +269,7 @@ export function useManyBottles({
     setSelecting(false);
     // one that could not be put back is a Notice in the page, with its own way to try again
     setTaking(null);
+    setUnsure(null); // there is only an Undo once every one was dealt with
   };
 
   const sheet = taking ? (
@@ -260,23 +289,40 @@ export function useManyBottles({
     />
   ) : null;
 
-  const notice = notBack ? (
-    <Notice
-      action={
-        notBack.steps.length > 0
-          ? {
-              label: tCommon("retry"),
-              onPress: () => void moveBack(notBack.steps),
-              busy: notBack.busy,
-              needsConnection: true,
-            }
-          : { label: tCommon("close"), onPress: () => setNotBack(null) }
-      }
-      message={notBack.message}
-      note={notBack.note}
-      tone={notBack.steps.length > 0 ? "danger" : "info"}
-    />
-  ) : null;
+  const [waits] = unsure?.these ?? [];
+  const notice = (
+    <>
+      {notBack ? (
+        <Notice
+          action={
+            notBack.steps.length > 0
+              ? {
+                  label: tCommon("retry"),
+                  onPress: () => void moveBack(notBack.steps),
+                  busy: notBack.busy,
+                  needsConnection: true,
+                }
+              : { label: tCommon("close"), onPress: () => setNotBack(null) }
+          }
+          message={notBack.message}
+          note={notBack.note}
+          tone={notBack.steps.length > 0 ? "danger" : "info"}
+        />
+      ) : null}
+      {waits && !taking ? (
+        <Notice
+          action={{
+            label: tCommon("retry"),
+            onPress: () => !off && setTaking(unsure),
+            busy: off,
+            needsConnection: true,
+          }}
+          message={tMany("held", { where: whereText(text, waits) })}
+          tone="danger"
+        />
+      ) : null}
+    </>
+  );
 
   /** The bar at the foot while bottles are being chosen: what can be done with them, and out of it again. */
   const bar = (
@@ -284,7 +330,7 @@ export function useManyBottles({
       <BarMain>
         <Button
           needsConnection
-          disabled={count === 0 || held}
+          disabled={count === 0 || off}
           icon="arrow.up.and.down.and.arrow.left.and.right"
           label={count === 0 ? t("selected", { count }) : t("moveTitle", { count })}
           onPress={() => move(chosen)}
@@ -292,7 +338,7 @@ export function useManyBottles({
       </BarMain>
       <BarButton
         needsConnection
-        disabled={count === 0 || held}
+        disabled={count === 0 || off}
         icon="tray.and.arrow.up"
         label={tMany("takeOut")}
         onPress={takeOut}
@@ -310,6 +356,8 @@ export function useManyBottles({
   return {
     // with one bottle left there is nothing to choose between
     selecting: selecting && bottles.length > 0,
+    movingBack,
+    sizeOf,
     ticked,
     start,
     toggle,
@@ -321,10 +369,19 @@ export function useManyBottles({
   };
 }
 
-/** One bottle to tick: where it lies and what it cost, the whole row a checkbox. */
+/** Where a bottle lies: "Rack · shelf 2, spot 5", or that it has no place. */
+function whereText(t: Translate, bottle: BottleView): string {
+  const spot = spotOf(bottle);
+  return spot
+    ? `${spot.label} · ${t("vintage.spot", { row: spot.row, col: spot.col })}`
+    : t("vintage.notPlaced");
+}
+
+/** One bottle to tick: where it lies, how big it is when they differ, and what it cost; the whole row a checkbox. */
 export function TickRow({
   bottle,
   text,
+  size,
   price,
   ticked,
   onToggle,
@@ -332,6 +389,8 @@ export function TickRow({
   bottle: BottleView;
   /** Where it lies, as the row says it. */
   text: string;
+  /** Its size, when the wine's bottles are not all ordinary ones. */
+  size: string | null;
   price: string | null;
   ticked: boolean;
   onToggle: () => void;
@@ -341,7 +400,7 @@ export function TickRow({
   const spot = spotOf(bottle);
   return (
     <Press
-      accessibilityLabel={[spot ? t("pick", { spot: `${spot.label}, ${text}` }) : text, price]
+      accessibilityLabel={[spot ? t("pick", { spot: `${spot.label}, ${text}` }) : text, size, price]
         .filter(Boolean)
         .join(", ")}
       accessibilityRole="checkbox"
@@ -355,7 +414,14 @@ export function TickRow({
         size={22}
         weight="regular"
       />
-      <Text style={styles.fill}>{text}</Text>
+      <View style={styles.fill}>
+        <Text>{text}</Text>
+        {size ? (
+          <Text tone="ink2" variant="small">
+            {size}
+          </Text>
+        ) : null}
+      </View>
       {price ? (
         <Text tone="ink2" variant="small">
           {price}
@@ -388,7 +454,7 @@ function TakeManySheet({
   const tMany = useTranslations("mobile.cellar.many");
   const tOut = useTranslations("mobile.cellar.out");
   const tOpen = useTranslations("openBottle");
-  const tVintage = useTranslations("vintage");
+  const tAll = useText();
   const styles = useStyles();
   const { these, reason, run, busy, over } = taking;
   const gift = reason === "gifted";
@@ -396,14 +462,15 @@ function TakeManySheet({
   const left = leftToTake(these, run);
   // once some are out for one reason, the rest go for the same one
   const begun = busy || out > 0 || run.stopped !== null;
-  const where = (bottle: BottleView) => {
-    const spot = spotOf(bottle);
-    return spot
-      ? `${spot.label} · ${tVintage("spot", { row: spot.row, col: spot.col })}`
-      : tVintage("notPlaced");
-  };
+  const uncertain = run.stopped?.uncertain === true;
+  // the one that was not heard of is not said to be still there
+  const untried = left - (uncertain ? 1 : 0);
   const result =
-    out === these.length ? outText(reason, out) : tMany("some", { out, count: these.length });
+    out === these.length
+      ? outText(reason, out)
+      : uncertain && these.length === 1
+        ? tOut("uncertain")
+        : tMany("some", { out, count: these.length });
   return (
     <Sheet
       footer={
@@ -441,8 +508,8 @@ function TakeManySheet({
           note={[
             run.elsewhere.length > 0 ? tMany("elsewhere", { count: run.elsewhere.length }) : null,
             run.stopped ? errorMessage(run.stopped.error) : null,
-            run.stopped?.uncertain ? tMany("uncertain") : null,
-            left > 0 ? tMany("goOn", { count: left }) : null,
+            uncertain && these.length > 1 ? tMany("uncertain") : null,
+            untried > 0 ? tMany("goOn", { count: untried }) : null,
           ]
             .filter(Boolean)
             .join(" ")}
@@ -462,7 +529,7 @@ function TakeManySheet({
                     size={16}
                   />
                   <Text style={styles.fill} tone={gone ? "ink3" : "ink"}>
-                    {where(bottle)}
+                    {whereText(tAll, bottle)}
                   </Text>
                 </View>
               );

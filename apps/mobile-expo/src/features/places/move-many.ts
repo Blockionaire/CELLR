@@ -82,6 +82,13 @@ export interface MovedMany {
   stopped: { step: Step; error: unknown; open: boolean } | null;
 }
 
+/** The same outcome once the places say that the bottle it stopped at moved after all: one more moved, nothing open. */
+export const withLate = <M extends MovedMany>(run: M, step: Step): M => ({
+  ...run,
+  moved: [...run.moved, step],
+  stopped: run.stopped && { ...run.stopped, open: false },
+});
+
 /**
  * The request for one: the same a single bottle gets. One that was seen without a place says so, and the server leaves it
  * alone when someone gave it one meanwhile.

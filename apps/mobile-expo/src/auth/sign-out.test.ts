@@ -130,13 +130,16 @@ describe("sign-out", () => {
     entrances.arrive("wine-1", { turned: false, reduced: false });
     lastTaken.set("rack-1", "bottle-1");
     const spot = { locationId: null, row: null, col: null };
-    movedNotes.add("wine-1", { steps: [{ bottleId: "b", from: spot, to: spot }], place: "Rack" });
+    movedNotes.add("home", "wine-1", {
+      steps: [{ bottleId: "b", from: spot, to: spot }],
+      place: "Rack",
+    });
 
     await signOut({ session, endServerSession: ended });
 
     expect(entrances.seen("wine-1")).toBe(false);
     expect(lastTaken.size).toBe(0);
-    expect(movedNotes.of("wine-1")).toEqual([]);
+    expect(movedNotes.of("home", "wine-1")).toEqual([]);
     // runtime.ts hands the wipe these, and the screens keep none of their own
     const source = (...path: string[]) => readFileSync(join(__dirname, "..", ...path), "utf8");
     expect(source("runtime.ts")).toMatch(

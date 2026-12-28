@@ -24,6 +24,22 @@ export const leftToTake = (these: readonly { id: string }[], run: TakenMany): nu
   these.length - run.out.length - run.elsewhere.length;
 
 /**
+ * What stays of a run when its sheet is closed: the bottle whose answer was lost, for the same reason, as after a single
+ * try (`heldTakeOut`). Only trying that one again says whether it is out, with its Undo. The bottles that were not tried
+ * are simply still in the cellar; the ones that are out have their Undo on the page.
+ */
+export function heldTaking<B extends { id: string }>(
+  these: readonly B[],
+  { stopped }: TakenMany,
+): { these: readonly B[]; run: TakenMany } | null {
+  if (!stopped?.uncertain) return null;
+  return {
+    these: these.filter((b) => b.id === stopped.bottleId),
+    run: { ...NONE_TAKEN, stopped },
+  };
+}
+
+/**
  * Goes on with `run`: a bottle that is out, or had left, is not sent again. One the server says has left is noted and
  * the rest go on. Any other failure stops the run there. After an answer that was lost, trying again first looks in
  * History what became of that very bottle, before anything is sent (`uncertain`).

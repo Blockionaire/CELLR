@@ -19,6 +19,7 @@ import { Chip, ChipGroup } from "../../ui/chip";
 import { Segmented } from "../../ui/choice";
 import { Loading } from "../../ui/loading";
 import { useReducedMotion } from "../../ui/motion";
+import { useOpenOnce } from "../../ui/open-once";
 import { Press } from "../../ui/press";
 import { Screen } from "../../ui/screen";
 import { Notice } from "../../ui/states";
@@ -175,6 +176,21 @@ function Shown({
 }) {
   const t = useText();
   const styles = useStyles();
+  const router = useRouter();
+  // one for the whole screen: a second tap, also on another bottle, opens nothing over the first
+  const openOnce = useOpenOnce();
+  const to: Ways = {
+    move: (bottleId) =>
+      openOnce(() => router.push({ pathname: "/places/move", params: { bottle: bottleId } })),
+    place: (id) => openOnce(() => router.push({ pathname: "/places/[id]", params: { id } })),
+    wine: (other) =>
+      openOnce(() =>
+        // its own page is the one under this
+        other === vintageId
+          ? router.back()
+          : router.push({ pathname: "/wine/[vintageId]", params: { vintageId: other } }),
+      ),
+  };
   const screenReader = useScreenReader();
   // the one bottle that is lit, chosen on the wine's page or here; null: every bottle of this wine
   const [only, setOnly] = useState(asked);
@@ -251,6 +267,7 @@ function Shown({
             onTouching={setTouching}
             places={places}
             templates={templates}
+            to={to}
             view={view}
           />
         ) : (
@@ -262,7 +279,7 @@ function Shown({
               place={place}
               screenReader={screenReader}
               templates={templates}
-              vintageId={vintageId}
+              to={to}
             />
           ))
         )}
@@ -270,7 +287,7 @@ function Shown({
           <Card>
             <Text weight="medium">{t("vintage.whereUnplaced", { count: unplaced.length })}</Text>
             {unplaced.map((bottle) => (
-              <SpotRow bottle={bottle} key={bottle.bottleId} />
+              <SpotRow bottle={bottle} key={bottle.bottleId} onMove={to.move} />
             ))}
           </Card>
         ) : null}
@@ -279,7 +296,15 @@ function Shown({
   );
 }
 
+/** Where this screen leads: each opens once per visit, however fast it is tapped (ui/open-once.ts). */
+interface Ways {
+  move: (bottleId: string) => void;
+  place: (unitId: string) => void;
+  wine: (vintageId: string) => void;
+}
+
 interface PlaceProps {
+  to: Ways;
   lit: ReadonlySet<string>;
   light: (bottleId: string) => void;
   templates: ReturnType<typeof byPlace>;
@@ -291,11 +316,10 @@ function FromTheFront({
   lit,
   light,
   templates,
-  vintageId,
+  to,
   screenReader,
-}: PlaceProps & { place: WinePlace; vintageId: string; screenReader: boolean }) {
+}: PlaceProps & { place: WinePlace; screenReader: boolean }) {
   const t = useText();
-  const router = useRouter();
   const reduced = useReducedMotion();
   const { width } = useWindowDimensions();
   const { unit } = place;
@@ -307,19 +331,9 @@ function FromTheFront({
       <FloorPlan
         cooler={cooler}
         highlight={highlight}
-        onBottle={(bottle) =>
-          // its own page is the one under this
-          bottle.vintageId === vintageId
-            ? router.back()
-            : router.push({
-                pathname: "/wine/[vintageId]",
-                params: { vintageId: bottle.vintageId },
-              })
-        }
-        onHold={(bottle) =>
-          router.push({ pathname: "/places/move", params: { bottle: bottle.bottleId } })
-        }
-        onOpen={() => router.push({ pathname: "/places/[id]", params: { id: unit.id } })}
+        onBottle={(bottle) => to.wine(bottle.vintageId)}
+        onHold={(bottle) => to.move(bottle.bottleId)}
+        onOpen={() => to.place(unit.id)}
         phaseOf={noPhase}
         reduced={reduced}
         screenReader={screenReader}
@@ -327,7 +341,7 @@ function FromTheFront({
         unit={unit}
         width={width - 2 * spacing.gutter - 2 * spacing.cardSm}
       />
-      <Spots light={light} lit={lit} place={place} />
+      <Spots light={light} lit={lit} place={place} to={to} />
     </Card>
   );
 }
@@ -340,6 +354,7 @@ function In3D({
   lit,
   light,
   templates,
+  to,
   onCard,
   onFailed,
   onTouching,
@@ -353,7 +368,6 @@ function In3D({
   onTouching: (touching: boolean) => void;
 }) {
   const t = useText();
-  const router = useRouter();
   const { runtime, userId } = context;
   const token = useAccessToken(runtime.session, userId);
   const [chosen, setChosen] = useState<string | null>(null);
@@ -396,16 +410,9 @@ function In3D({
           loading={t("cellar3d.loading")}
           ofVintage={(vintageId) => bottlesOfVintage(view, vintageId)}
           onCard={(card) => onCard(top.current.part + top.current.view + card.y, card.height)}
-          onDetails={(bottle) =>
-            router.push({
-              pathname: "/wine/[vintageId]",
-              params: { vintageId: bottle.vintageId },
-            })
-          }
+          onDetails={(bottle) => to.wine(bottle.vintageId)}
           onFailed={onFailed}
-          onMove={(bottle) =>
-            router.push({ pathname: "/places/move", params: { bottle: bottle.bottleId } })
-          }
+          onMove={(bottle) => to.move(bottle.bottleId)}
           onTouching={onTouching}
           pictures={{ base: runtime.config.apiBaseUrl, token, files: runtime.files }}
           t={t}
@@ -413,7 +420,7 @@ function In3D({
         />
       </View>
       <Card>
-        <Spots light={light} lit={lit} place={place} />
+        <Spots light={light} lit={lit} place={place} to={to} />
       </Card>
     </View>
   );
@@ -436,10 +443,10 @@ function Spots({
   place: { unit, bottles },
   lit,
   light,
-}: Pick<PlaceProps, "lit" | "light"> & { place: WinePlace }) {
+  to,
+}: Pick<PlaceProps, "lit" | "light" | "to"> & { place: WinePlace }) {
   const t = useText();
   const styles = useStyles();
-  const router = useRouter();
   return (
     <>
       {bottles.map((bottle) => (
@@ -449,13 +456,14 @@ function Spots({
           lit={lit.has(bottle.bottleId)}
           // with one bottle in all there is nothing to choose between
           onLight={bottles.length > 1 || lit.size > 1 || !lit.has(bottle.bottleId) ? light : null}
+          onMove={to.move}
         />
       ))}
       <View style={styles.start}>
         <Button
           kind="secondary"
           label={t("mobile.places.floor.open")}
-          onPress={() => router.push({ pathname: "/places/[id]", params: { id: unit.id } })}
+          onPress={() => to.place(unit.id)}
         />
       </View>
     </>
@@ -466,14 +474,15 @@ function SpotRow({
   bottle,
   lit = false,
   onLight = null,
+  onMove,
 }: {
   bottle: PlacedBottle;
+  onMove: (bottleId: string) => void;
   lit?: boolean;
   onLight?: ((bottleId: string) => void) | null;
 }) {
   const t = useText();
   const styles = useStyles();
-  const router = useRouter();
   const placed = bottle.row !== null && bottle.col !== null;
   const text = placed
     ? t("vintage.spot", { row: bottle.row!, col: bottle.col! })
@@ -507,9 +516,7 @@ function SpotRow({
         accessibilityHint={text}
         kind="quiet"
         label={t("vintage.move")}
-        onPress={() =>
-          router.push({ pathname: "/places/move", params: { bottle: bottle.bottleId } })
-        }
+        onPress={() => onMove(bottle.bottleId)}
       />
     </View>
   );

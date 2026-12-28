@@ -1073,7 +1073,7 @@ function Loaded({
                     {facts.count > 1 ? (
                       <Button
                         needsConnection
-                        disabled={puttingBack}
+                        disabled={puttingBack || many.movingBack}
                         kind="quiet"
                         label={tBulk("select")}
                         onPress={many.start}
@@ -1114,6 +1114,7 @@ function Loaded({
                             key={bottle.id}
                             onToggle={() => many.toggle(bottle.id)}
                             price={price}
+                            size={many.sizeOf(bottle)}
                             text={text}
                             ticked={many.ticked.has(bottle.id)}
                           />
@@ -1400,7 +1401,7 @@ function Loaded({
             {facts.count > 0 ? (
               <BarButton
                 needsConnection
-                disabled={puttingBack}
+                disabled={puttingBack || many.movingBack}
                 icon="arrow.up.and.down.and.arrow.left.and.right"
                 label={t("move")}
                 onPress={moveSome}

@@ -17,7 +17,7 @@ import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { MIN_TOUCH, radii, space } from "../../ui/tokens";
 import { useOffReason } from "../../ui/use-connection";
-import { whereLabel, type Translate } from "./copy";
+import { sizeText, whereLabel, type Translate } from "./copy";
 import { feel } from "./feel";
 import {
   bottleToSend,
@@ -28,7 +28,6 @@ import {
   sizeOf,
   sizesToAsk,
   spotNow,
-  STANDARD_ML,
   type SizesKnown,
   type Target,
   type WineRow,
@@ -339,15 +338,6 @@ function Row({
     </Pressable>
   );
 }
-
-const sizeText = (t: Translate, size: WineRow["size"]): string | null =>
-  size === STANDARD_ML
-    ? null
-    : size === "reading"
-      ? t("mobile.places.fill.sizeReading")
-      : size === null
-        ? t("mobile.places.fill.sizeUnknown")
-        : t("mobile.places.fill.size", { cl: size / 10 });
 
 const useStyles = makeStyles(({ colors }) => ({
   rows: { gap: space.sm },

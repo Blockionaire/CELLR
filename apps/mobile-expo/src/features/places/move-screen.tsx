@@ -10,7 +10,7 @@ import { Screen } from "../../ui/screen";
 import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { space } from "../../ui/tokens";
-import { whereLabel } from "./copy";
+import { sizeText, whereLabel } from "./copy";
 import { usePlacesScope, usePlaceWrite, useRacks, useText, type PlacesScope } from "./hooks";
 import { findBottle, wineLine } from "./model";
 import { PlacePicker } from "./place-picker";
@@ -89,13 +89,17 @@ function Move({ scope, bottleId, tell }: { scope: PlacesScope; bottleId: string;
       ? whereLabel(t, { unit: where.unit.label, row: bottle.row!, col: bottle.col! })
       : t("vintage.notPlaced");
   const units = racks.data.units;
+  const size = sizeText(t, bottle.formatMl ?? null);
 
   async function move(to: Spot | NoPlace, unitLabel: string | null) {
     setNote(null);
     const result = await write.run(async () => {
       await moveBottleTo(scope.api, bottleId, to);
       if (tell)
-        movedNotes.add(bottle.vintageId, { steps: [{ bottleId, from, to }], place: unitLabel });
+        movedNotes.add(scope.key, bottle.vintageId, {
+          steps: [{ bottleId, from, to }],
+          place: unitLabel,
+        });
     });
     if (result.status === "done") {
       // the page that asked for it says it itself
@@ -129,6 +133,7 @@ function Move({ scope, bottleId, tell }: { scope: PlacesScope; bottleId: string;
     <Screen edges={[]}>
       <View accessible style={styles.bottle}>
         <Text variant="title">{wineLine(bottle)}</Text>
+        {size ? <Text>{size}</Text> : null}
         <Text tone="ink2">{t("placement.now", { where: now })}</Text>
       </View>
       {write.error ? <WriteFailed error={write.error} note={note} t={t} /> : null}

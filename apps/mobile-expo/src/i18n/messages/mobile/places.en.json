@@ -110,6 +110,9 @@
   },
   "moveMany": {
     "pickSpot": "Tap a free spot for the first one. {count, plural, one {The other one goes} other {The other # go}} on the next free {count, plural, one {spot} other {spots}} after it.",
+    "sizes": "In this order: {sizes}.",
+    "ofSize": "{count, plural, one {one} other {#}} of {cl, number} cl",
+    "unknownSize": "{count, plural, one {one} other {#}} of a size that is not known",
     "takeOff": "Take them out of their places",
     "moving": "Moving {n} of {count}…",
     "some": "{moved} of {count} moved to {place}.",

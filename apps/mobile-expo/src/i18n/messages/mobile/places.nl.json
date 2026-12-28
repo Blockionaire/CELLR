@@ -110,6 +110,9 @@
   },
   "moveMany": {
     "pickSpot": "Tik op een vrije plek voor de eerste. {count, plural, one {De andere gaat} other {De andere # gaan}} naar de volgende vrije {count, plural, one {plek} other {plekken}} daarna.",
+    "sizes": "In deze volgorde: {sizes}.",
+    "ofSize": "{count, plural, one {één} other {#}} van {cl, number} cl",
+    "unknownSize": "{count, plural, one {één} other {#}} waarvan de inhoud niet bekend is",
     "takeOff": "Haal ze uit hun plek",
     "moving": "{n} van {count} verplaatsen…",
     "some": "{moved} van {count} verplaatst naar {place}.",

@@ -822,7 +822,7 @@ export default function Rack3DView({
               {t("cellar3d.hint")}
             </Text>
           )}
-          {ghosts && unit.free > 0 ? (
+          {ghosts && scene.ghosts.length > 0 ? (
             <Text tone="ink3" variant="caption">
               {t("mobile.places.rack3d.ghostHint")}
             </Text>

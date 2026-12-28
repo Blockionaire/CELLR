@@ -1,6 +1,6 @@
 import type { RackUnit } from "@cellr/domain";
 import { useRouter } from "expo-router";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { View, type ScrollViewInstance } from "react-native";
 import type { Spot } from "../../api/bottles";
 import { fetchRacks } from "../../api/places";
@@ -12,12 +12,13 @@ import { Notice } from "../../ui/states";
 import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { space } from "../../ui/tokens";
-import { errorText, whereLabel } from "./copy";
+import { errorText, sizesLine, whereLabel } from "./copy";
 import { usePlaceWrite, useRacks, useText, type PlacesScope } from "./hooks";
 import { findBottle, wineLine } from "./model";
 import {
   arrived,
   moveEach,
+  withLate,
   planInto,
   planOut,
   sendStep,
@@ -34,6 +35,13 @@ interface Outcome extends MovedMany {
   left: number;
   asked: number;
   place: string | null;
+}
+
+/** A move whose answer was lost, and could not be looked up at once. */
+interface Late {
+  step: Step;
+  place: string | null;
+  vintageId: string;
 }
 
 /**
@@ -59,10 +67,25 @@ export function MoveMany({
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [at, setAt] = useState({ done: 0, count: 0 });
   const page = useRef<ScrollViewInstance>(null);
-  // the move whose answer was lost, until the places say what became of it
-  const open = useRef<{ step: Step; place: string | null } | null>(null);
+  // the move whose answer was lost, until the places say that it went through after all
+  const [open, setOpen] = useState<Late | null>(null);
+  const [late, setLate] = useState<Late | null>(null);
 
   const view = racks.data;
+  if (open && view && arrived(view, open.step)) {
+    // it is there: counted with the ones that moved, and not moved once more by the next tap
+    const { step } = open;
+    setOpen(null);
+    setLate(open);
+    setMoved((all) => new Set([...all, step.bottleId]));
+    setOutcome((now) => now && withLate(now, step));
+  }
+  const { key: scopeKey } = scope;
+  useEffect(() => {
+    // part of what the wine's page says and Undo takes back, also when the person goes back now
+    if (late) movedNotes.add(scopeKey, late.vintageId, { steps: [late.step], place: late.place });
+  }, [late, scopeKey]);
+
   if (view === undefined)
     return (
       <Screen edges={[]}>
@@ -81,6 +104,16 @@ export function MoveMany({
 
   const rest = bottleIds.filter((id) => !moved.has(id) && findBottle(view, id).kind !== "gone");
   const first = rest[0] ? findBottle(view, rest[0]) : null;
+  // in the order they go, so that a magnum among them is not placed unseen
+  const sizes = sizesLine(
+    t,
+    rest.flatMap((id) => {
+      const where = findBottle(view, id);
+      if (where.kind === "gone") return [];
+      const { formatMl } = where.bottle;
+      return [formatMl === undefined ? { id } : { id, formatMl }];
+    }),
+  );
   const placed = rest.some((id) => findBottle(view, id).kind === "placed");
   const spotOf = (bottleId: string) => {
     const where = findBottle(view, bottleId);
@@ -92,11 +125,7 @@ export function MoveMany({
   async function send(steps: readonly Step[], left: number, place: string | null) {
     if (steps.length === 0 || !view || !first || first.kind === "gone") return;
     const { vintageId } = first.bottle;
-    // the one that was not heard of may have moved after all: it is part of what Undo takes back
-    const late = open.current;
-    if (late && arrived(view, late.step))
-      movedNotes.add(vintageId, { steps: [late.step], place: late.place });
-    open.current = null;
+    setOpen(null);
     setOutcome(null);
     setAt({ done: 0, count: steps.length });
     const result = await write.run(async () => {
@@ -106,13 +135,13 @@ export function MoveMany({
         onStep: (done) => write.current() && setAt({ done, count: steps.length }),
       });
       // told here, so that it is also when the person went back while they were on their way
-      movedNotes.add(vintageId, { steps: run.moved, place });
+      movedNotes.add(scope.key, vintageId, { steps: run.moved, place });
       return run;
     });
     if (result.status !== "done") return;
     const run = result.value;
     if (run.moved.length === steps.length && left === 0) return router.back();
-    if (run.stopped?.open) open.current = { step: run.stopped.step, place };
+    if (run.stopped?.open) setOpen({ step: run.stopped.step, place, vintageId });
     setMoved((all) => new Set([...all, ...run.moved.map((s) => s.bottleId)]));
     setOutcome({ ...run, left, asked: steps.length + left, place });
     // the spot was tapped further down: what became of it is said on top (and read out by itself)
@@ -153,6 +182,7 @@ export function MoveMany({
           <Text variant="title">{wineLine(first.bottle)}</Text>
         ) : null}
         <Text tone="ink2">{t("bulk.moveTitle", { count: rest.length })}</Text>
+        {sizes ? <Text>{sizes}</Text> : null}
       </View>
       {told}
       {view.units.length === 0 ? (

@@ -5,8 +5,17 @@ import { withWriteFaults } from "../../api/faults";
 import { fetchRacks, NO_PLACE } from "../../api/places";
 import { knownOf } from "../cellar/errors";
 import { fakeCellr } from "../../test/fake-cellr";
-import { arrived, moveEach, planBack, planInto, planOut, sendStep, type Step } from "./move-many";
-import { MovedNotes } from "./moved";
+import {
+  arrived,
+  moveEach,
+  planBack,
+  planInto,
+  planOut,
+  sendStep,
+  withLate,
+  type Step,
+} from "./move-many";
+import { countByPlace, MovedNotes } from "./moved";
 
 /**
  * Several bottles moved together and back again, with the app's own client against the stand-in server: what is sent,
@@ -174,6 +183,27 @@ describe("moving several", () => {
     expect(s.where("c")).toEqual(["rack", 1, 3]);
   });
 
+  it("counts the one it could not hear of once the places say it moved: with the others, nothing left open", async () => {
+    const s = await cellar();
+    const steps = await into(s);
+    s.phone.dies = 2;
+    const run = await s.run(steps);
+    s.phone.reachable = true;
+    const { step } = run.stopped!;
+    expect(arrived(await s.view(), step)).toBe(false); // it never got there: still to move, and nothing changes
+    Object.assign(s.bottle("b"), { locationId: "fridge", row: 1, col: 3 }); // it did, only later
+    expect(arrived(await s.view(), step)).toBe(true);
+    const late = withLate(run, step);
+    expect(late.moved.map((x) => x.bottleId)).toEqual(["a", "b"]);
+    expect(late.stopped).toMatchObject({ open: false });
+    expect(run.moved).toHaveLength(1);
+    // Undo then takes back both, each to its own spot
+    expect(planBack(await s.view(), late.moved)).toMatchObject({
+      since: [],
+      steps: [{ bottleId: "a" }, { bottleId: "b", to: { locationId: "rack", row: 1, col: 2 } }],
+    });
+  });
+
   it("does not move a bottle that got a place from someone else while it was seen without one", async () => {
     const s = await cellar();
     Object.assign(s.bottle("a"), { locationId: null, row: null, col: null });
@@ -228,20 +258,48 @@ describe("what a wine's page is told", () => {
     const notes = new MovedNotes();
     const heard = vi.fn();
     const step: Step = { bottleId: "a", from: NO_PLACE, to: NO_PLACE };
-    notes.add("v1", { steps: [], place: "Fridge" }); // nothing moved: nothing to say
+    notes.add("home", "v1", { steps: [], place: "Fridge" }); // nothing moved: nothing to say
     const early = { steps: [step], place: "Fridge" };
-    notes.add("v1", early);
-    notes.add("v2", { steps: [step], place: "Rack" }); // another wine's
-    const leave = notes.hear("v1", heard);
+    notes.add("home", "v1", early);
+    notes.add("home", "v2", { steps: [step], place: "Rack" }); // another wine's
+    const leave = notes.hear("home", "v1", heard);
     expect(heard.mock.calls).toEqual([[[early]]]);
     const late = { steps: [step], place: null };
-    notes.add("v1", late); // the last ones, after the person went back
+    notes.add("home", "v1", late); // the last ones, after the person went back
     expect(heard.mock.calls).toEqual([[[early]], [[late]]]);
     leave();
-    notes.add("v1", early); // not on the screen: it waits
+    notes.add("home", "v1", early); // not on the screen: it waits
     expect(heard).toHaveBeenCalledTimes(2);
     notes.clear();
-    notes.hear("v1", heard);
+    notes.hear("home", "v1", heard);
     expect(heard).toHaveBeenCalledTimes(2);
+  });
+
+  it("is never told in another household, also not on the page of the same wine there", () => {
+    const notes = new MovedNotes();
+    const [home, cabin] = [vi.fn(), vi.fn()];
+    const step: Step = { bottleId: "a", from: NO_PLACE, to: NO_PLACE };
+    notes.hear("me:cabin", "v1", cabin);
+    // still on its way when the household was switched
+    notes.add("me:home", "v1", { steps: [step], place: "Fridge" });
+    expect(cabin).not.toHaveBeenCalled();
+    expect(notes.of("me:cabin", "v1")).toEqual([]);
+    notes.hear("me:home", "v1", home);
+    expect(home).toHaveBeenCalledTimes(1);
+    expect(cabin).not.toHaveBeenCalled();
+  });
+
+  it("counts what went to one place in several taps together", () => {
+    const step: Step = { bottleId: "a", from: NO_PLACE, to: NO_PLACE };
+    expect(
+      countByPlace([
+        { steps: [step], place: "Fridge" },
+        { steps: [step, step], place: null },
+        { steps: [step, step], place: "Fridge" },
+      ]),
+    ).toEqual([
+      { place: "Fridge", count: 3 },
+      { place: null, count: 2 },
+    ]);
   });
 });

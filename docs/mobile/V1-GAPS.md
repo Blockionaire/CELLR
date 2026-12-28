@@ -130,15 +130,17 @@ capsule, and a 30 by 30 place.
 - **Undo of a move is the app's own**: it reads the places and moves back only what still lies where the move put it.
   Someone who moves such a bottle in the second between that reading and the request is overruled, as with every ordinary
   move (below).
+- **A take-out that was not heard of** is kept on the wine's page, for as long as that page is open. Left before it was tried
+  again, History says what became of the bottle.
 - How the last look (racks or 3D) is remembered is as the Cellar's own view: until the app closes, then racks again.
 
-An empty spot that is tapped, in the racks view and on a place's own page, takes one of the bottles without a place, or a
+An empty spot that is tapped, in the racks view, in 3D (a see-through bottle) and on a place's own page, takes one of the bottles without a place, or a
 new one added by hand (`app/features/places/fill-spot-sheet.tsx`). Open in it, none blocking:
 
 - **A move of a bottle that has a place does not say where the phone last saw it** (the move screen, a drag), so one that
   someone else moved a moment before is taken from there. Placing a bottle without a place does say so
   (`from: "unplaced"`): someone else's place for it stays, with a 409. A server from before that reads past it.
-- The 3D view's empty spots do not open the sheet, and the scanner does not carry the spot along; the website has both.
+- The scanner does not carry the spot along; the website does.
 - With a server or a saved copy from before `GET /racks` named each bottle's size, it comes from the cellar's list and,
   for a vintage in several sizes, from that wine's page: ten pages at most, the rest says "Size not known". To be removed
   once no such answer is left.
