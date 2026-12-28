@@ -1,7 +1,9 @@
 import {
   countryName,
+  grapeNotes,
   namesToChoose,
   placeIssue,
+  placeSentence,
   WINE_COUNTRIES,
   WINE_TYPES,
   type DraftFields,
@@ -218,10 +220,11 @@ export function YearField({
 /** What does not fit in a wine's country, region and appellation, in words (the web's sentences). */
 export function placeIssueText(issue: PlaceIssue, locale: string, t: Translate): string {
   const names = placeNames(issue, locale);
-  return t(
-    `addBottle.placeCheck.${issue.field === "region" ? "region" : issue.word ? "word" : issue.kind}`,
-    { name: issue.because, place: namesToChoose(names, locale), count: names.length },
-  );
+  return t(`addBottle.placeCheck.${placeSentence(issue)}`, {
+    name: issue.because,
+    place: namesToChoose(names, locale),
+    count: names.length,
+  });
 }
 
 const placeNames = (issue: PlaceIssue, locale: string) =>
@@ -351,7 +354,65 @@ export function NewWineFields({
         value={fields.appellation ?? ""}
       />
       <PlaceCheck disabled={disabled} onChange={set} t={t} value={fields} />
+      <GrapesField
+        disabled={disabled}
+        onChange={(grapes) => set({ grapes })}
+        t={t}
+        tag={tag("grapes")}
+        value={fields.grapes ?? ""}
+      />
     </View>
+  );
+}
+
+/**
+ * The grapes, with commas between them, and under it what is saved under another name ("Shiraz is saved as Syrah")
+ * and what is not saved because CELLR does not know it. Unknown is never called wrong: the list is not complete.
+ */
+export function GrapesField({
+  value,
+  onChange,
+  t,
+  tag,
+  disabled = false,
+}: {
+  value: string;
+  onChange: (grapes: string) => void;
+  t: Translate;
+  tag?: ReactNode;
+  disabled?: boolean;
+}) {
+  const [typing, setTyping] = useState(false);
+  const { renamed, unknown } = grapeNotes(value, typing);
+  const notes = [
+    ...renamed.map(({ written, name }) => t("addBottle.grapesSavedAs", { written, name })),
+    ...(unknown.length > 0
+      ? [t("addBottle.grapesUnknown", { names: unknown.join(", "), count: unknown.length })]
+      : []),
+  ];
+  return (
+    <TextField
+      autoCapitalize="words"
+      autoCorrect={false}
+      disabled={disabled}
+      hint={t("addBottle.grapesHint")}
+      label={t("addBottle.grapesLabel")}
+      maxLength={400}
+      onBlur={() => setTyping(false)}
+      onChange={onChange}
+      onFocus={() => setTyping(true)}
+      tag={
+        <>
+          {tag}
+          {notes.map((note) => (
+            <Text key={note} tone="ink2" variant="small">
+              {note}
+            </Text>
+          ))}
+        </>
+      }
+      value={value}
+    />
   );
 }
 

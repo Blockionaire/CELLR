@@ -10,11 +10,13 @@ import { Screen } from "../../ui/screen";
 import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { space } from "../../ui/tokens";
-import { whereLabel } from "./copy";
+import { sizeText, whereLabel } from "./copy";
 import { usePlacesScope, usePlaceWrite, useRacks, useText, type PlacesScope } from "./hooks";
 import { findBottle, wineLine } from "./model";
 import { PlacePicker } from "./place-picker";
 import { Notice } from "../../ui/states";
+import { MoveMany } from "./move-many-screen";
+import { movedNotes } from "./moved";
 import { LoadFailed, useOffline, WriteFailed } from "./states";
 import { moveFailure, spotTakenMeanwhile } from "./writes";
 
@@ -22,15 +24,26 @@ import { moveFailure, spotTakenMeanwhile } from "./writes";
  * MOVE A BOTTLE to a free spot of any place, or take it off its spot: the real PlacePicker over `GET /racks`, and
  * `PATCH /bottles/:id { action: "move" }`. A spot taken meanwhile (409) reloads the places and says so; an answer
  * that never came leaves the choice to the person: the same spot again is harmless.
+ *
+ * `bottles`: several at once, chosen on a wine's page (move-many-screen.tsx). `tell`: that page is waiting to say what
+ * was moved, with Undo (moved.ts).
  */
 export function MoveBottleScreen() {
   const scope = usePlacesScope();
-  const { bottle } = useLocalSearchParams<{ bottle: string }>();
-  if (!scope || typeof bottle !== "string") return null;
-  return <Move bottleId={bottle} key={scope.key} scope={scope} />;
+  const { bottle, bottles, tell } = useLocalSearchParams<{
+    bottle?: string;
+    bottles?: string;
+    tell?: string;
+  }>();
+  if (!scope) return null;
+  const ids = typeof bottles === "string" ? bottles.split(",").filter(Boolean) : [];
+  if (ids.length > 1) return <MoveMany bottleIds={ids} key={scope.key} scope={scope} />;
+  const one = ids[0] ?? bottle;
+  if (typeof one !== "string") return null;
+  return <Move bottleId={one} key={scope.key} scope={scope} tell={tell === "1"} />;
 }
 
-function Move({ scope, bottleId }: { scope: PlacesScope; bottleId: string }) {
+function Move({ scope, bottleId, tell }: { scope: PlacesScope; bottleId: string; tell: boolean }) {
   const t = useText();
   const router = useRouter();
   const styles = useStyles();
@@ -67,16 +80,30 @@ function Move({ scope, bottleId }: { scope: PlacesScope; bottleId: string }) {
     );
 
   const { bottle } = where;
+  const from =
+    where.kind === "placed"
+      ? { locationId: where.unit.id, row: bottle.row!, col: bottle.col! }
+      : NO_PLACE;
   const now =
     where.kind === "placed"
       ? whereLabel(t, { unit: where.unit.label, row: bottle.row!, col: bottle.col! })
       : t("vintage.notPlaced");
   const units = racks.data.units;
+  const size = sizeText(t, bottle.formatMl ?? null);
 
   async function move(to: Spot | NoPlace, unitLabel: string | null) {
     setNote(null);
-    const result = await write.run(() => moveBottleTo(scope.api, bottleId, to));
+    const result = await write.run(async () => {
+      await moveBottleTo(scope.api, bottleId, to);
+      if (tell)
+        movedNotes.add(scope.key, bottle.vintageId, {
+          steps: [{ bottleId, from, to }],
+          place: unitLabel,
+        });
+    });
     if (result.status === "done") {
+      // the page that asked for it says it itself
+      if (tell) return router.back();
       AccessibilityInfo.announceForAccessibility(
         to.locationId === null
           ? t("moveBottle.movedOut")
@@ -106,6 +133,7 @@ function Move({ scope, bottleId }: { scope: PlacesScope; bottleId: string }) {
     <Screen edges={[]}>
       <View accessible style={styles.bottle}>
         <Text variant="title">{wineLine(bottle)}</Text>
+        {size ? <Text>{size}</Text> : null}
         <Text tone="ink2">{t("placement.now", { where: now })}</Text>
       </View>
       {write.error ? <WriteFailed error={write.error} note={note} t={t} /> : null}

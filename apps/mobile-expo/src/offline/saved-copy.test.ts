@@ -40,6 +40,7 @@ import { createProgress } from "./progress";
 import {
   ASK_AGAIN_MS,
   ASK_FIRST_MS,
+  FIRST_SAVE_AFTER_MS,
   createSavedCopies,
   SAME_FOR_MS,
   SAVE_AFTER_MS,
@@ -518,6 +519,47 @@ describe("the app is open and the connection goes", () => {
     expect(app.connection.get()).toMatchObject({ copy: "none", from: null });
   });
 
+  it("and the iPhone says so: a wine opened then comes from the copy at once, while its request hangs", async () => {
+    const on = phone();
+    await visited(on);
+    const app = launch(on);
+    app.signIn();
+    app.openCellar();
+    await pass(SAVE_AFTER_MS);
+    expect(app.connection.get().copy).toBe("none"); // the server has said who this is
+    // aeroplane mode: the request neither fails nor is answered for a while (a dead connection, a token to renew)
+    const hangs = new Promise(() => undefined);
+    on.server.answers = { "/me": hangs, "/cellar": hangs, "/racks": hangs, "/cellar/v1": hangs };
+    app.connection.setPhoneOffline(true);
+    await pass();
+    app.openWine("v1");
+    app.openPlaces();
+    await pass();
+    expect(app.client.getQueryData(wineKey(A, H, "v1"))).toEqual(pageOf("v1"));
+    expect(app.client.getQueryData(racksKey(A, H))).toBeDefined();
+    expect(app.connection.get().copy).toBe("shown");
+    // and back: what is on screen is fetched again
+    on.server.answers = {
+      ...{ "/me": meOf(A, H), "/cellar": cellarOf("v1", "v2"), "/cellar/v1": pageOf("v1") },
+      "/racks": racksOf([placed("v1", "v1-1", 1, 1), placed("v2", "v2-1", 1, 2)]),
+    };
+  });
+
+  it("a page that was already waiting when the iPhone lost its connection gets it at once too", async () => {
+    const on = phone();
+    await visited(on);
+    const app = launch(on);
+    app.signIn();
+    await pass();
+    on.server.answers["/cellar/v1"] = new Promise(() => undefined);
+    app.openWine("v1");
+    await pass(1000);
+    expect(app.client.getQueryData(wineKey(A, H, "v1"))).toBeUndefined();
+    app.connection.setPhoneOffline(true);
+    await pass();
+    expect(app.client.getQueryData(wineKey(A, H, "v1"))).toEqual(pageOf("v1"));
+  });
+
   it("does not for a wine the copy does not have, nor for a refusal", async () => {
     const on = phone();
     await visited(on);
@@ -783,6 +825,29 @@ describe("a cellar too large for a copy", () => {
     expect(app.connection.get()).toMatchObject({ tooLarge: false, phoneOffline: false });
     expect(on.cleared.pictures).toBe(1); // only at the very first sign-in
   });
+
+  it("is said too when the connection goes while the app is open, and no longer once it is back", async () => {
+    const on = phone();
+    tooLarge.now = true;
+    const app = launch(on);
+    app.signIn();
+    app.openCellar();
+    app.openPlaces();
+    await pass(SAVE_AFTER_MS + 10);
+    expect(app.connection.get()).toMatchObject({ copy: "none", tooLarge: false });
+    app.connection.setPhoneOffline(true);
+    await pass();
+    expect(app.connection.get()).toMatchObject({ copy: "none", tooLarge: true });
+    app.connection.setPhoneOffline(false);
+    await pass();
+    expect(app.connection.get()).toMatchObject({ copy: "none", tooLarge: false });
+    // one that does fit is never called too large
+    tooLarge.now = false;
+    const other = await visited(phone());
+    other.connection.setPhoneOffline(true);
+    await pass();
+    expect(other.connection.get().tooLarge).toBe(false);
+  });
 });
 
 describe("a cellar that is too large", () => {
@@ -1009,7 +1074,26 @@ describe("the pages of every wine", () => {
   }
   const askedFor = (on: Phone) => on.server.pages.map((path) => path.split("=")[1]!.split(","));
   /** From the start until the first question may go. */
-  const FIRST = SAVE_AFTER_MS + PAUSE_MS + 10;
+  const FIRST = FIRST_SAVE_AFTER_MS + PAUSE_MS + 10;
+
+  it("a hundred wines are there well within a minute after the app was opened", async () => {
+    const { on } = cellar(100);
+    const { answerPages } = on.server;
+    on.server.answerPages = async (asked) => {
+      await new Promise((resolve) => setTimeout(resolve, 4_000)); // a slow server
+      return answerPages(asked);
+    };
+    const wifi = launch(on, { wifi: true });
+    wifi.signIn();
+    await pass(17_000);
+    expect(wifi.progress.get()).toMatchObject({ saved: 100, filling: false });
+    const other = cellar(100).on;
+    other.server.answerPages = on.server.answerPages;
+    const mobile = launch(other);
+    mobile.signIn();
+    await pass(35_000);
+    expect(mobile.progress.get()).toMatchObject({ saved: 100, filling: false });
+  });
 
   it("come a few at a time, and then every wine opens without internet and the line says so", async () => {
     const { on, all } = cellar(120);
@@ -1477,7 +1561,7 @@ describe("the pages of every wine", () => {
       await pass(DAY);
       for (const queryKey of [cellarKey(A, H), racksKey(A, H)])
         await app.client.refetchQueries({ queryKey });
-      await pass(FIRST);
+      await pass(SAVE_AFTER_MS + PAUSE_MS + 10);
     }
     expect(on.server.asked.filter((path) => path === "/me")).toHaveLength(40);
     noServer(on);

@@ -1,7 +1,13 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
-import { countryName, namesToChoose, placeIssue, type PlaceFields } from "@cellr/domain";
+import {
+  countryName,
+  namesToChoose,
+  placeIssue,
+  placeSentence,
+  type PlaceFields,
+} from "@cellr/domain";
 import { Button } from "@/ui/button";
 
 /**
@@ -28,7 +34,7 @@ export function PlaceCheck({
       {issue && names && (
         <div className="flex flex-col gap-3 rounded-card bg-accent/10 px-4 py-3 ring-1 ring-accent-fg/30">
           <p className="text-small text-ink">
-            {t(issue.field === "region" ? "region" : issue.word ? "word" : issue.kind, {
+            {t(placeSentence(issue), {
               name: issue.because,
               place: namesToChoose(names, locale),
               count: names.length,

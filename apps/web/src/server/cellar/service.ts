@@ -734,6 +734,15 @@ export function createCellarService(
           await repo.recordWineOrigin(householdId, wine.id, recordId).catch(() => null);
         return wine;
       };
+      // The grapes go with the wine, never before it: a wine that has some keeps them, a shared one is not ours to
+      // fill in, and when it fails the wine is there all the same (its grapes can be added on its page).
+      const withGrapes = async (wine: WineSummary): Promise<WineSummary> => {
+        if (input.grapes?.length && !wine.catalog)
+          await repo
+            .setWineGrapes(wine.id, input.grapes, "fill")
+            .catch((error: unknown) => logError("wine_grapes_not_kept", error));
+        return wine;
+      };
       const { id } = await household();
       const same = await repo.findWinesByIdentity(id, input.producer, input.name, input.type);
       const existing = pickExistingWine(
@@ -743,7 +752,7 @@ export function createCellarService(
       );
       // a wine the household (or the catalogue) already had was not filled in from the record: no origin, so its
       // page never claims its details were taken from that source (review of 004C)
-      if (existing) return existing;
+      if (existing) return withGrapes(existing);
       // The household already has this name from another country: the new wine must not land under that wine's
       // producer (it would be found again), so only a producer of the given country is reused, else a new one.
       const elsewhere = same.some(
@@ -755,7 +764,13 @@ export function createCellarService(
         input.countryCode ?? null,
         elsewhere,
       );
-      return remember(id, await repo.findOrCreateWine(id, producerId, input), input.sourceRecordId);
+      return withGrapes(
+        await remember(
+          id,
+          await repo.findOrCreateWine(id, producerId, input),
+          input.sourceRecordId,
+        ),
+      );
     },
 
     async storage(): Promise<StorageUnitView[]> {
@@ -1271,13 +1286,21 @@ export function createCellarService(
     /** Corrects a wine the household added itself (the shared catalogue is read-only). */
     async updateWine(wineId: string, patch: UpdateWine): Promise<WineSummary> {
       await household();
-      if (!(await repo.getWine(wineId))) throw new DomainError("NOT_FOUND");
-      const updated = await repo.updateWine(wineId, patch);
+      const wine = await repo.getWine(wineId);
+      if (!wine) throw new DomainError("NOT_FOUND");
+      const { grapes, ...fields } = patch;
+      const changesFields = Object.values(fields).some((v) => v !== undefined);
+      const updated = wine.catalog
+        ? null
+        : changesFields
+          ? await repo.updateWine(wineId, fields)
+          : wine;
       if (!updated)
         throw new DomainError(
           "FORBIDDEN",
           "That wine comes from the shared catalogue, so it can't be edited.",
         );
+      if (grapes) await repo.setWineGrapes(wineId, grapes, "replace");
       return updated;
     },
 
