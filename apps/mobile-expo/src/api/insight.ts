@@ -1,10 +1,16 @@
-import { SaveMyValueSchema, type VintageInsightView } from "@cellr/domain";
+import {
+  SaveMyValueSchema,
+  type PriceGapsView,
+  type PriceStep,
+  type VintageInsightView,
+} from "@cellr/domain";
 import type { ApiClient, RequestOptions } from "./client";
 
 /**
  * WHAT THE AI CAN ADD TO A WINE, on the web's own /api/v1 routes. Reading what is stored is `fetchInsight`
- * (api/cellar.ts). The two `POST`s here can make a paid AI call: they are sent only for a tap, only after the consent
- * gate said yes, and only by features/cellar/insight-ask.ts. The server has the limits (a profile is written once, a
+ * (api/cellar.ts). The `POST`s here can make a paid AI call: they are sent only for a tap, only after the consent gate
+ * said yes, and only by features/cellar/insight-ask.ts (one wine) and features/insights/price-rounds.ts (the missing
+ * prices, one after the other). The server has the limits (a profile is written once, a
  * value is looked up at most once a month, an hourly allowance) and keeps every answer.
  */
 
@@ -37,6 +43,17 @@ export const askValue = (
   options?: RequestOptions,
 ): Promise<VintageInsightView> =>
   api.post<VintageInsightView>(`/cellar/${at(vintageId)}/value`, {}, paid(options));
+
+/** `GET /cellar/prices`: which wines in the cellar have no price, and whether they can be looked up here. No AI. */
+export const fetchPriceGaps = (api: ApiClient, options?: RequestOptions): Promise<PriceGapsView> =>
+  api.get<PriceGapsView>("/cellar/prices", options);
+
+/** `POST /cellar/prices`: the missing price of one wine, or why the server does not look it up. */
+export const askPrice = (
+  api: ApiClient,
+  vintageId: string,
+  options?: RequestOptions,
+): Promise<PriceStep> => api.post<PriceStep>("/cellar/prices", { vintageId }, paid(options));
 
 /** `PUT /cellar/:vintageId/insight { myValueCents }`: the household's own value per bottle; null clears it. No AI. */
 export const saveMyValue = async (

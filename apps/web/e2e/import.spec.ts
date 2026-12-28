@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { expect, test, type BrowserContextOptions } from "@playwright/test";
 import { api, apiClient, arrive, audit, sessionToken, sql } from "./helpers";
 
@@ -24,6 +25,10 @@ const BACKUP = {
       leverancier: "Wijnhandel Smit",
       favoriet: true,
       notitie: "Cadeau",
+      huidigeWaarde: 60,
+      druiven: ["Merlot"],
+      drinkVanaf: 2025,
+      drinkTot: 2032,
       locatie: { kelder: "Kelder", rek: "1", rij: 2, vak: 3 },
       // The old app kept label photos inside the backup; the browser must not send them.
       foto: `data:image/jpeg;base64,${"A".repeat(120_000)}`,
@@ -63,15 +68,31 @@ const BACKUP = {
   ],
   notities: [
     { flesId: "a", datum: "2026-03-01", score: 4.5, tekst: "Prachtig", geur: "cassis" },
-    { flesId: "gone", datum: "2025-12-24", score: 4, tekst: "" },
+    { flesId: "gone", datum: "2025-12-24", score: 4.2, tekst: "" },
     { flesId: "nobody", datum: "2025-01-01", score: 3, tekst: "?" },
   ],
+  wenslijst: [
+    {
+      naam: "Barolo Bedacht",
+      producent: "Cantina Finta",
+      kleur: "rood",
+      prijs: 45,
+      notitie: "Tip",
+    },
+  ],
+  instellingen: { valuta: "EUR" },
 };
 
-const upload = (page: import("@playwright/test").Page, content: string, name = "backup.json") =>
-  page
+const upload = async (
+  page: import("@playwright/test").Page,
+  content: string,
+  name = "backup.json",
+) => {
+  await page.waitForLoadState("networkidle"); // choosing a file before the page has hydrated does nothing
+  await page
     .locator('input[type="file"]')
     .setInputFiles({ name, mimeType: "application/json", buffer: Buffer.from(content) });
+};
 
 test.describe("bringing a cellar over from Wijnkelder", () => {
   test("choose the file, read what would come over, confirm: it is all there", async ({
@@ -106,6 +127,8 @@ test.describe("bringing a cellar over from Wijnkelder", () => {
     await expect(count("Racks")).toHaveText("2");
     await expect(count("Ratings and notes")).toHaveText("2");
     await expect(count("Favourites")).toHaveText("1");
+    await expect(count("Wishlist")).toHaveText("1");
+    await expect(count("Your own values")).toHaveText("1");
     // What could not be understood is said, not hidden.
     await expect(
       page.getByText(/1 wine has a country we didn’t recognise, like “Atlantis”/),
@@ -128,7 +151,30 @@ test.describe("bringing a cellar over from Wijnkelder", () => {
         /6 bottles now in your cellar, 3 more already opened, with 2 ratings and notes/,
       ),
     ).toBeVisible();
+    await expect(
+      page.getByText(/1 wine came onto your wishlist\. 1 value of your own/),
+    ).toBeVisible();
     await page.screenshot({ path: shot(`import-done-${project()}`) });
+
+    // The wishlist and the own value, and what has no field of its own as lines in the bottle's note.
+    expect(
+      await sql(
+        `select w.name, i.year, i.note, i.max_price_cents from public.wishlist_items i
+           join public.wines w on w.id = i.wine_id where i.household_id = $1`,
+        [householdId],
+      ),
+    ).toEqual([{ name: "Barolo Bedacht", year: null, note: "Tip", max_price_cents: 4500 }]);
+    expect(
+      await sql("select my_value_cents from public.vintage_insights where household_id = $1", [
+        householdId,
+      ]),
+    ).toEqual([{ my_value_cents: 6000 }]);
+    expect(
+      await sql(
+        "select distinct notes from public.bottles where household_id = $1 and purchase_price_cents = 4850 and status = 'in_cellar'",
+        [householdId],
+      ),
+    ).toEqual([{ notes: "Cadeau\nGrapes: Merlot\nMy drinking window: 2025–2032" }]);
 
     // Everything is where the old app had it.
     const { call } = await apiClient(request, email);
@@ -176,7 +222,7 @@ test.describe("bringing a cellar over from Wijnkelder", () => {
       [householdId],
     );
     expect(tastings).toEqual([
-      { score: 8, note: null, tasted: "2025-12-24", bottle: true },
+      { score: 8.4, note: null, tasted: "2025-12-24", bottle: true },
       { score: 9, note: "Prachtig\nNose: cassis", tasted: "2026-03-01", bottle: true },
     ]);
 
@@ -205,6 +251,57 @@ test.describe("bringing a cellar over from Wijnkelder", () => {
       ]);
       expect(rows, table).toHaveLength(0);
     }
+  });
+
+  test("the same file again asks first; the same request again adds nothing", async ({
+    page,
+    request,
+  }) => {
+    const { email, householdId } = await arrive(page, "imptwice");
+    const { call, token } = await apiClient(request, email);
+    const bottles = async () =>
+      (await sql("select 1 from public.bottles where household_id = $1", [householdId])).length;
+    const key = randomUUID();
+    const real = { backup: BACKUP, dryRun: false, idempotencyKey: key };
+    type Answer = { written: { bottles: number }; once?: { replayed: boolean } };
+
+    const first = (await call<Answer>("post", "/import/wijnkelder", real, 200)).body;
+    expect(first).toMatchObject({ written: { bottles: 6 }, once: { replayed: false } });
+    const again = (await call<Answer>("post", "/import/wijnkelder", real, 200)).body;
+    expect(again).toMatchObject({ written: { bottles: 6 }, once: { replayed: true } });
+    expect(await bottles()).toBe(9);
+    const { body: status } = await call<Record<string, unknown>>(
+      "get",
+      `/import/wijnkelder?key=${key}`,
+      undefined,
+      200,
+    );
+    expect(status).toMatchObject({ state: "done", import: { key, mine: true } });
+    const without = await api(request, token, "post", "/import/wijnkelder", {
+      backup: BACKUP,
+      dryRun: false,
+    });
+    expect(without.status()).toBe(409);
+
+    // On the page: it says when it came over, and nothing goes before the tick.
+    await page.goto("/profile/import");
+    await upload(page, JSON.stringify(BACKUP));
+    await expect(page.getByRole("heading", { name: "This file came over before" })).toBeVisible();
+    await expect(page.getByText(/You brought it over on .+: 9 bottles\./)).toBeVisible();
+    const confirm = page.getByRole("button", { name: "Bring it all over" });
+    await expect(confirm).toBeDisabled();
+    await page.getByRole("checkbox", { name: "Add everything once more" }).check();
+    await confirm.click();
+    await expect(page.getByRole("heading", { name: "Your cellar is here" })).toBeVisible();
+    expect(await bottles()).toBe(18);
+
+    // A cellar brought over before imports were kept: the server knows nothing of it, its bottles tell.
+    await sql("delete from private.wijnkelder_imports where household_id = $1", [householdId]);
+    await page.goto("/profile/import");
+    await upload(page, JSON.stringify(BACKUP));
+    await expect(page.getByRole("heading", { name: "This may be here already" })).toBeVisible();
+    await expect(page.getByText(/6 bottles out of the 6 bottles in this file are/)).toBeVisible();
+    await expect(confirm).toBeDisabled();
   });
 
   test("it is yours alone: another household sees none of it, and strangers are turned away", async ({

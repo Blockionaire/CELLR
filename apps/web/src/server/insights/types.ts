@@ -3,6 +3,8 @@ import type {
   BottleExtras,
   BottleExtrasView,
   InsightOutput,
+  OtherVintages,
+  PriceMiss,
   Reminder,
   Valuation,
 } from "@cellr/domain";
@@ -13,6 +15,9 @@ export interface InsightRow {
   generatedAt: string | null;
   myValueCents: number | null;
 }
+
+/** A lookup that found no price, with the fingerprint of what was asked (server/ai/prompts/valuation.ts). */
+export type StoredPriceMiss = PriceMiss & { question: string };
 
 /** Every method returns null when the database step for this feature has not been taken yet. */
 export interface InsightsRepository {
@@ -51,6 +56,17 @@ export interface InsightsRepository {
     model: string,
   ): Promise<boolean>;
   /**
+   * The latest lookup of a vintage that found no price, whatever was asked. Null: none, or the database step (0090) is
+   * not taken. Any other failure throws: without this answer nobody knows whether paying again is needed.
+   */
+  getPriceMiss(householdId: string, vintageId: string): Promise<StoredPriceMiss | null>;
+  /** Keeps that a lookup found no price just now (or, with NO_ANSWER, that it gave no answer), in place of an earlier one. False: the database step is not taken. */
+  savePriceMiss(
+    householdId: string,
+    vintageId: string,
+    miss: { question: string; otherVintages: OtherVintages | null },
+  ): Promise<boolean>;
+  /**
    * Every value looked up in the household, for the value of the cellar over time (null = not switched on), each in
    * the currency it was looked up in. Without those of an unsure bottle size (`sizeUnsure`).
    */
@@ -63,6 +79,18 @@ export interface InsightsRepository {
 
   /** The household's own values per vintage (null = not switched on). */
   listOwnValues(householdId: string): Promise<Map<string, number> | null>;
+
+  /**
+   * The vintages that need no look-up, for asking for many prices at once (null = not switched on): those with a value
+   * (`listValues`), and those whose last look-up found only a price of an unsure bottle size (`sizeUnsure`), with when;
+   * and every last look-up without a price, with when and what was asked, or NO_ANSWER (server/ai/prompts/valuation.ts).
+   * Null too while 0090 is not taken: many are asked for only where the household's rests are kept.
+   */
+  listPriced(householdId: string): Promise<{
+    valued: string[];
+    unsure: Array<{ vintageId: string; valuedAt: string }>;
+    missed: Array<{ vintageId: string; lookedUpAt: string; question: string }>;
+  } | null>;
 
   /**
    * What one bottle of each vintage is worth now, where the household or the AI said so (null = not switched on):

@@ -89,8 +89,9 @@ import { createImportFlow, SETTLE_MS } from "./features/import/flow";
 import { Entrances } from "./features/home/tonight-motion";
 import { createHint } from "./features/cellar/once-hint";
 import { createImportMarks, importMarksKey } from "./features/import/marks";
+import { createPriceRounds } from "./features/insights/price-rounds";
 import { fingerprint } from "./features/import/overlap";
-import { importWijnkelder, lookInCellar } from "./api/import";
+import { importStatus, importWijnkelder, lookInCellar } from "./api/import";
 import { createFriendWriter } from "./features/friends/writes";
 import { reportAndRemember, reportedIn } from "./features/report/report";
 import { createHouseholdChooser } from "./features/onboarding/household";
@@ -116,6 +117,7 @@ import {
   fakeFiles,
   fakeHintMarker,
   fakeStorage,
+  fakeTextFile,
   jsonResponse,
   settle,
   tokens,
@@ -189,6 +191,7 @@ function launch(
   // As runtime.ts keeps them: in the Keychain, across a restart, wiped with everything else.
   const unsureWithdrawals = createUnsureWithdrawals({ storage: keychain, key: unsureKey("local") });
   const importMarks = createImportMarks({ storage: keychain, key: importMarksKey("local") });
+  const priceRounds = createPriceRounds(fakeTextFile());
   const production = options.production ?? false;
   const refresh = vi.fn<(...args: [string]) => Promise<TokenSet>>(async () => tokens(2));
   // As runtime.ts wires it: the copy for a phone without internet, in a file of the device and its Keychain.
@@ -219,6 +222,7 @@ function launch(
       savedCopy: { forget: () => savedCopies?.forget() ?? vault.delete() },
       swipeHint: createHint(fakeHintMarker()),
       turnHint: createHint(fakeHintMarker()),
+      priceRounds,
     }),
   });
   const network = vi.fn<Fetch>((input, init) => server.fetch(input, init));
@@ -2421,8 +2425,9 @@ describe("friends: what friends share is the person's own, and goes with them", 
 
 describe("bringing the old Wijnkelder app's cellar over", () => {
   /** A signed in with the cellar open, and the import screen for household A with an invented backup chosen. */
-  async function aWithABackup(keychain = fakeStorage()) {
+  async function aWithABackup(keychain = fakeStorage(), once = false) {
     const w = world();
+    if (once) w.a.imports = [];
     const app = launch(w.server, keychain);
     await app.session.restore();
     await app.session.adopt(tokens(1));
@@ -2437,14 +2442,16 @@ describe("bringing the old Wijnkelder app's cellar over", () => {
         value: { name: "old.json", backup, file: fingerprint(backup) },
       }),
       plan: (b, scoreScale) =>
-        importWijnkelder(app.api, { backup: b, scoreScale, dryRun: true }, options),
-      write: (b, scoreScale, onSend) =>
+        importWijnkelder(app.api, { backup: b, scoreScale, language: "en", dryRun: true }, options),
+      write: (b, scoreScale, onSend, once) =>
         importWijnkelder(
           app.api,
-          { backup: b, scoreScale, dryRun: false },
+          { backup: b, scoreScale, language: "en", dryRun: false, once },
           { ...options, beforeSend: onSend },
         ),
       look: () => lookInCellar(app.api, w.a.id),
+      status: (key) => importStatus(app.api, w.a.id, key),
+      newKey: () => "00000000-0000-4000-8000-000000000001",
       marks: app.importMarks,
       owner: { userId: "user-a", householdId: w.a.id },
       refresh: () => refreshAfterChange(app.queryClient, "user-a"),
@@ -2475,6 +2482,18 @@ describe("bringing the old Wijnkelder app's cellar over", () => {
     expect(flow.state()).toEqual({ step: "done", outcome: null, bottles: 5 });
     expect(a.bottles).toHaveLength(6); // and the opened one
     expect(imports(server)).toHaveLength(2); // the dry run, and one import
+  });
+
+  it("a server that keeps imports: a lost answer is asked for, and the same file asks first after a sign-out too", async () => {
+    const { a, app, flow, keychain, server } = await aWithABackup(undefined, true);
+    app.faults.dropNextWriteResponse();
+    await flow.confirm();
+    await flow.check();
+    expect(flow.state()).toMatchObject({ step: "done", outcome: { written: { bottles: 5 } } });
+    expect(a.bottles).toHaveLength(6);
+    expect(imports(server).filter((r) => r.method === "POST")).toHaveLength(2);
+    expect(keychain.items.has(importMarksKey("local"))).toBe(false);
+    expect((await importStatus(app.api, a.id, "no-such-key")).state).toBe("unknown");
   });
 
   it("a sign-out forgets what was brought over, also in the Keychain", async () => {

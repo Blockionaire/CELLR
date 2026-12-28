@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
+import { MissingPrices } from "@/features/insights/missing-prices";
 import { InsightsScreen } from "@/features/stats/insights-screen";
+import { ClientMessages } from "@/i18n/client-messages-provider";
 import { getPageContext } from "@/server/context";
 import { getPageMe } from "@/server/me";
 import { servicesFor } from "@/server/services";
@@ -24,5 +26,18 @@ export default async function InsightsPage() {
       () => [],
     ),
   ]);
-  return <InsightsScreen stats={stats} cellar={cellar} />;
+  const scope = me.activeHouseholdId ? `${me.userId}:${me.activeHouseholdId}` : null;
+  return (
+    <InsightsScreen
+      stats={stats}
+      cellar={cellar}
+      prices={
+        scope ? (
+          <ClientMessages namespaces={["prices"]}>
+            <MissingPrices key={scope} scope={scope} />
+          </ClientMessages>
+        ) : null
+      }
+    />
+  );
 }
