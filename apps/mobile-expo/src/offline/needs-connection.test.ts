@@ -135,7 +135,7 @@ const ONLY_LOOKS: Record<string, readonly string[]> = {
   "add/scan-wish.tsx": ['t("scan.another")', 't("wishlist.seeWishlist")'],
   "add/scanner-screen.tsx": [
     't("mobile.batch.single")',
-    'bulk ? t("common.close") : draft && draft.id === wishedId ? t("mobile.add.leave.done") : leaveLabel(t, draft)',
+    'bulk ? t("common.close") : leaveLabel(t, draft, filledIn(draft))',
     't("mobile.batch.continue", { count: open.length })',
     't("mobile.batch.continue", { count: found.photos })',
     't("mobile.add.byHand")',
