@@ -1,6 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Alert, View } from "react-native";
+import type { Batch } from "../../scan/batch";
 import type { KeptAnswer } from "../../scan/batch-kept";
+import { useAnnounce } from "../../ui/announce";
 import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";
 import { Text } from "../../ui/text";
@@ -33,6 +35,7 @@ export function useKeptBatch(scope: AddScope, ready: boolean, offline: boolean):
   const [answer, setAnswer] = useState<KeptAnswer | null>(null);
   const [damaged, setDamaged] = useState(0);
   const [opening, setOpening] = useState(false);
+  const busy = useRef(false);
   useEffect(() => {
     if (!ready) return;
     let asked = true;
@@ -52,8 +55,11 @@ export function useKeptBatch(scope: AddScope, ready: boolean, offline: boolean):
     damaged,
     opening,
     async open() {
+      if (busy.current) return false; // the first tap opens it
+      busy.current = true;
       setOpening(true);
       const opened = await batch.open().catch(() => null);
+      busy.current = false;
       // not there after all, or it could not be read: what there is now is said
       const next: KeptAnswer = opened
         ? { status: "none" }
@@ -83,6 +89,17 @@ function confirmDelete(t: Translate, remove: () => void) {
     { text: t("mobile.batch.kept.keep"), style: "cancel" },
     { text: t("mobile.batch.kept.delete"), style: "destructive", onPress: remove },
   ]);
+}
+
+/** That closing the app would lose this batch: a line of its own, whatever else is said of the batch. */
+export function NotKept({ batch, t }: { batch: Batch | null; t: Translate }) {
+  const text = batch?.kept === false ? t("mobile.batch.notKept") : null;
+  useAnnounce(text);
+  return text ? (
+    <Text accessibilityLiveRegion="polite" tone="danger" variant="small">
+      {text}
+    </Text>
+  ) : null;
 }
 
 /** Stands where the viewfinder would, until it is answered. */
@@ -149,6 +166,8 @@ export function KeptBatchCard({
           {t("mobile.batch.kept.elsewhereBody")}
         </Text>
         <View style={styles.actions}>
+          {/* not kept, and that is said with it (NotKept): the one of the other household stays as it is */}
+          <Button kind="secondary" label={t("mobile.batch.kept.startNew")} onPress={onDismiss} />
           <Button
             kind="danger"
             label={t("mobile.batch.kept.delete")}

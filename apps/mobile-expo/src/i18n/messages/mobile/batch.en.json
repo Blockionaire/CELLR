@@ -13,20 +13,21 @@
     "open": "Continue",
     "delete": "Delete batch",
     "notNow": "Not now",
+    "startNew": "Start a new batch",
     "deleteTitle": "Delete this batch?",
     "deleteBody": "Its photos and what was read from them are deleted from this iPhone. Bottles already added stay in your cellar.",
     "keep": "Keep it",
     "read": "OK",
-    "damaged": "{count, plural, one {# photo of this batch was} other {# photos of this batch were}} damaged and could not be opened. Take {count, plural, one {it} other {them}} again.",
+    "damaged": "{count, plural, one {# photo of this batch was} other {# photos of this batch were}} damaged and could not be opened. Check your cellar first: {count, plural, one {it may already be in it. If not, take it again} other {they may already be in it. If not, take them again}}.",
     "elsewhereTitle": "A batch of another household",
     "elsewhereCount": "This iPhone still has a batch of {photos, plural, one {# photo} other {# photos}} ({bottles, plural, one {# bottle} other {# bottles}}).",
-    "elsewhereBody": "It was started in another household and can't be added here. Go back to that household to continue it, or delete it. Until then, a new batch is not kept when you close {app}.",
+    "elsewhereBody": "It was started in another household and can't be added here. Go back to that household to continue it, or delete it. Until then you can start a new batch here, but it is not kept when you close {app}.",
     "newer": "This iPhone has a batch made with a newer version of {app}. Update {app} to continue it. Until then, a new batch is not kept when you close {app}.",
     "gone": {
       "old": "Your unfinished batch was too old and has been deleted from this iPhone. Bottles already added are in your cellar.",
       "clock": "The clock of this iPhone was put back, so {app} could not tell how old your unfinished batch was. It has been deleted. Bottles already added are in your cellar.",
       "damaged": "Your unfinished batch was damaged and could not be opened. It has been deleted from this iPhone. Bottles already added are in your cellar.",
-      "restored": "This iPhone had an unfinished batch without the key that opens it. It has been deleted. That key never leaves the iPhone a batch was made on, so a back-up can't bring a batch to another one. Bottles already added are in your cellar."
+      "restored": "There was an unfinished batch on this iPhone that can't be opened here, so it has been deleted. A batch can only be opened on the iPhone it was made on: a back-up doesn't bring it to another one. Bottles that were already added are not affected."
     }
   },
   "choose": "Choose photo",

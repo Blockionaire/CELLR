@@ -33,6 +33,8 @@ import {
  * - THE KEY STAYS IN MEMORY while the batch is open, so that it can still be written when the phone is locked.
  * - OF ANOTHER PERSON: deleted without a word. OF ANOTHER HOUSEHOLD OF THEIRS: never opened there, and not deleted before
  *   they were told: `look` says what there is, and whoever tells them calls `clear`.
+ * - ONE THAT HAD TO GO LEAVES A NOTE, until its person was told (`told`): whose it was and why, and nothing of what was in
+ *   it. The note takes the place of the key in one step, so the batch never goes without it.
  * - A BATCH OF A NEWER APP is neither opened, nor deleted, nor written over; only a wipe, another person or its age ends
  *   it.
  * - The disk or the Keychain not answering says nothing about the batch: that rejects, and nothing is deleted.
@@ -60,10 +62,12 @@ export interface BatchFiles {
  * Why a batch that was there is not any more: to be said, never left out. `restored`: its files were there without the
  * key, as a back-up puts them on another phone. Whose they were cannot be told, so nor is that said.
  */
-export type Gone = "old" | "clock" | "damaged" | "restored";
+const GONE = ["old", "clock", "damaged", "restored"] as const;
+export type Gone = (typeof GONE)[number];
 
 export type NotThere =
   | { status: "none" }
+  /** Answered until they were told. */
   | { status: "gone"; why: Gone }
   /** Made by a newer version of the app. */
   | { status: "newer" }
@@ -140,7 +144,9 @@ export interface BatchKeep {
    * cleared first, never written over.
    */
   begin(owner: CopyOwner, startedAt: number, head: KeptHead): Promise<KeptBatch | null>;
-  /** The key, then every file. Rejects when anything may still be there. */
+  /** This person has been told that their batch is gone: the note of it goes. */
+  told(userId: string): Promise<void>;
+  /** The key, or the note, then every file. Rejects when anything may still be there. */
   clear(): Promise<void>;
 }
 
@@ -156,8 +162,8 @@ interface Item extends CopyOwner {
   /** Written once. Here, so that a batch of a newer app, or one whose own file is lost, still goes in time. */
   startedAt: number;
 }
-/** These stay where they are in every version: whose a batch is, and how old, can always be told. */
-type Label = { [K in "v" | keyof Item]?: unknown };
+/** These stay where they are in every version: whose a batch is, and how old, can always be told. `gone`: only a note. */
+type Label = { [K in "v" | "gone" | keyof Item]?: unknown };
 function labelOf(raw: string | null): Label | null {
   try {
     const value: unknown = JSON.parse(raw ?? "null");
@@ -166,6 +172,7 @@ function labelOf(raw: string | null): Label | null {
     return null;
   }
 }
+const whyGone = (label: Label | null): Gone | undefined => GONE.find((why) => why === label?.gone);
 const isNewer = ({ v }: Label) => typeof v === "number" && v > KEPT_VERSION;
 function itemOf({ key, userId, householdId, startedAt }: Label): Item | null {
   const texts = [key, userId, householdId].every((part) => typeof part === "string" && part !== "");
@@ -228,9 +235,11 @@ export function createBatchKeep(deps: {
       await part().catch((error: unknown) => failures.push(error));
     if (failures.length > 0) throw failures[0];
   };
-  /** Not to be kept any longer: thrown away, and said. */
-  const gone = async (why: Gone): Promise<NotThere> => {
-    await remove();
+  /** Not to be kept any longer: thrown away, with the note in the place of its key. */
+  const gone = async (why: Gone, { userId }: Asker): Promise<NotThere> => {
+    current = null;
+    await storage.setItem(name, JSON.stringify({ v: KEPT_VERSION, userId, gone: why }));
+    await files.clear();
     return { status: "gone", why };
   };
 
@@ -281,13 +290,18 @@ export function createBatchKeep(deps: {
       await remove();
       return { status: "none" };
     }
+    const noted = whyGone(label);
+    if (noted) {
+      if ((await files.list()).length > 0) await files.clear(); // a kill came in between
+      return { status: "gone", why: noted };
+    }
     const unknown = owner.household === "unknown";
     const elsewhere = owner.household !== "unknown" && label?.householdId !== owner.household.id;
     /** Made by a newer app: nothing in it is looked at, but its age is the same in every version. */
     const newer = async (): Promise<NotThere> => {
       const at = label?.startedAt;
       const why = typeof at === "number" ? overdue(at, null, now()) : null;
-      if (why) return gone(why);
+      if (why) return gone(why, owner);
       if (unknown) return { status: "unknown" };
       return elsewhere ? { status: "household", photos: null, bottles: null } : { status: "newer" };
     };
@@ -296,7 +310,7 @@ export function createBatchKeep(deps: {
     if (!item) {
       // no key: noise
       const names = await files.list();
-      if (raw === null && names.includes(HEAD)) return gone("restored");
+      if (raw === null && names.includes(HEAD)) return gone("restored", owner);
       if (raw !== null || names.length > 0) await remove();
       return { status: "none" };
     }
@@ -306,9 +320,10 @@ export function createBatchKeep(deps: {
       const names = await files.list();
       head = await madeAgain(item, names);
       if (!head) {
-        // killed between its key and its first file, there was no batch yet
-        const said = await gone("damaged");
-        return names.length > 0 ? said : { status: "none" };
+        if (names.length > 0) return gone("damaged", owner);
+        // killed between its key and its first file: there was no batch yet
+        await remove();
+        return { status: "none" };
       }
     }
     if (head === NEWER) return newer();
@@ -319,7 +334,7 @@ export function createBatchKeep(deps: {
       await remove();
       return { status: "none" };
     }
-    if (why) return gone(why);
+    if (why) return gone(why, owner);
     if (unknown) return { status: "unknown" };
     if (elsewhere) return { status: "household", photos, bottles };
     return { status: "kept", item, head: head.value, extra: head.extra };
@@ -475,6 +490,12 @@ export function createBatchKeep(deps: {
         return clears === asked ? handle(item, {}, new Map()) : null;
       });
     },
+
+    told: (userId) =>
+      inOrder(async () => {
+        const label = labelOf(await storage.getItem(name));
+        if (label?.userId === userId && whyGone(label)) await storage.deleteItem(name);
+      }),
 
     clear() {
       current = null;

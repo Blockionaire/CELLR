@@ -14,7 +14,7 @@ import {
   KEEP_MS,
   keptBatchKey,
 } from "./batch-keep";
-import { createKeptBatches, type Someone } from "./batch-kept";
+import { createKeptBatches, RETRY_MS, type Someone } from "./batch-kept";
 
 /**
  * A BATCH THAT OUTLIVES THE APP, on a phone and a server that both remember what was done: the app is closed at every
@@ -158,6 +158,10 @@ function launch(at: World, steps = Infinity, owner: { userId: string; householdI
       return taken;
     },
     unsure: false,
+    /** How often a whole photo was opened to be put on the phone. */
+    sealed: 0,
+    /** What waits for `RETRY_MS`: it comes when the test says so. */
+    retries: [] as (() => void)[],
     owner: owner as { userId: string; householdId: string | null },
   };
   const never = new Promise<never>(() => {});
@@ -268,16 +272,21 @@ function launch(at: World, steps = Infinity, owner: { userId: string; householdI
     },
   };
   /** Later comes at once here, and by then that time has passed. */
-  const later = (run: () => void, ms: number) =>
-    void setImmediate(() => {
+  const later = (run: () => void, ms: number) => {
+    if (ms === RETRY_MS) return void app.retries.push(run);
+    setImmediate(() => {
       if (app.dead) return;
       if (ms >= SETTLE_MS) at.clock += ms;
       run();
     });
+  };
   const kept = createKeptBatches({
     keep,
     store,
-    readFile: files.read,
+    readFile: (uri) => {
+      if (uri.endsWith(".jpg")) app.sealed += 1;
+      return files.read(uri);
+    },
     show: async (key, small) => {
       const uri = `file:///list/${key}.jpg`;
       working.set(uri, small);
@@ -521,6 +530,85 @@ describe("going on with a batch", () => {
     expect(at.server.bottles).toBe(7);
   });
 
+  it("on a phone put back from its own older back-up: what went in since is not read again", async () => {
+    const at = world();
+    at.offline = true;
+    const first = launch(at);
+    await first.run(async () => {
+      first.flow.begin("user-a");
+      await first.flow.add("camera");
+      await first.flow.add("camera");
+      await first.flow.add("camera");
+    });
+    at.offline = false;
+    const backup = { items: [...at.phone.items], files: [...at.phone.files] };
+    // the first two are read and added after it, and the second one's bottle is taken out again
+    const then = launch(at);
+    await then.run(() => then.flow.open());
+    await then.run(() => then.flow.drop("key-3"));
+    await then.run(async () => then.flow.resume());
+    await then.run(() => then.flow.save());
+    expect([...at.server.adds.keys()]).toEqual(["key-1", "key-2"]);
+    at.server.adds.get("key-2")!.result = null;
+    await then.run(() => then.flow.end());
+    for (const [key, value] of backup.items) at.phone.items.set(key, value);
+    for (const [name, bytes] of backup.files) at.phone.files.set(name, bytes);
+
+    // the server cannot be asked: nothing is read before it was
+    const next = launch(at);
+    at.offline = true;
+    await next.run(() => next.flow.open());
+    await next.run(async () => next.flow.resume());
+    expect(next.store.get()!.stop).toEqual({ reason: "unreached" });
+    at.offline = false;
+    await next.run(async () => next.flow.resume());
+    const states = () => next.store.get()!.items.map((i) => stateOf(next.store.get()!, i));
+    expect(states()).toEqual(["saved", "unclear", "found"]);
+    expect([...at.server.readings]).toEqual([
+      ["key-1", 1],
+      ["key-2", 1],
+      ["key-3", 1],
+    ]);
+    // their photos have nothing left to be read for, and it is all the same after another start
+    const again = launch(at);
+    await again.run(() => again.flow.open());
+    expect(again.store.get()!.items.map((i) => stateOf(again.store.get()!, i))).toEqual(states());
+    expect([...at.phone.files.keys()].filter((name) => name.endsWith(".full"))).toEqual([]);
+    expect(again.store.get()!.stop).toBeNull();
+  });
+
+  it("and with nothing left to read, there is no question about reading either", async () => {
+    const at = world();
+    at.offline = true;
+    const first = launch(at);
+    await first.run(async () => {
+      first.flow.begin("user-a");
+      await first.flow.add("camera");
+    });
+    at.offline = false;
+    at.server.wine({ name: "Alpha" });
+    at.server.add({ wineId: "wine-Alpha", quantity: 1, idempotencyKey: "key-1" } as AddBottles);
+    const next = launch(at);
+    await next.run(() => next.flow.open());
+    expect(next.store.get()!.stop).toBeNull();
+    expect(stateOf(next.store.get()!, next.store.get()!.items[0]!)).toBe("saved");
+    expect(at.server.readings.size).toBe(0);
+  });
+
+  it("is opened once by two taps", async () => {
+    const { at } = await twoRead();
+    const next = launch(at);
+    const [one, two] = await Promise.all([next.flow.open(), next.flow.open()]);
+    expect([one, two]).toEqual([{ damaged: 0 }, { damaged: 0 }]);
+    await next.run(() => next.flow.add("camera"));
+    // the batch on screen is the one the phone writes for
+    expect(next.store.get()!.kept).toBe(true);
+    expect(keysOn(at)).toHaveLength(3);
+    const third = launch(at);
+    const both = await Promise.all([third.kept.open(1), third.kept.open(2)]);
+    expect(both.map((opened) => opened !== null)).toEqual([true, false]);
+  });
+
   it("says so when bottles went in and were taken out of the cellar since: they are not added again", async () => {
     const { at } = await twoRead();
     at.server.adds.set("key-1", { body: { quantity: 0 } as AddBottles, result: null });
@@ -579,6 +667,62 @@ describe("what the phone cannot do", () => {
     await app.run(() => app.flow.add("camera"));
     expect(app.store.get()!.kept).toBe(true);
     expect(keysOn(at).sort()).toEqual(["key-1", "key-2"]);
+  });
+
+  it("full: what failed is tried again with a new photo or after a while, not at every change", async () => {
+    const at = world();
+    const app = launch(at);
+    at.phone.failing.write = true;
+    await app.run(async () => {
+      app.flow.begin("user-a");
+      await app.flow.add("camera");
+      await app.flow.add("camera");
+    });
+    const tried = app.sealed;
+    for (let quantity = 1; quantity <= 12; quantity += 1) {
+      app.flow.setDetails("key-1", { quantity, priceCents: null, purchasedAt: null });
+      await app.idle();
+    }
+    expect(app.sealed).toBe(tried);
+    expect(app.store.get()!.kept).toBe(false);
+    expect(app.retries).toHaveLength(1);
+    // still full after a while: once more, and then a while again
+    await app.run(async () => app.retries.shift()!());
+    expect(app.sealed - tried).toBeLessThanOrEqual(2);
+    expect(app.retries).toHaveLength(1);
+    at.phone.failing.write = false;
+    await app.run(async () => app.retries.shift()!());
+    expect(app.store.get()!.kept).toBe(true);
+    expect(keysOn(at).sort()).toEqual(["key-1", "key-2"]);
+    expect(app.retries).toEqual([]);
+    const next = launch(at);
+    await next.flow.open();
+    expect(next.store.get()!.items[0]!.quantity).toBe(12);
+  });
+
+  it("slow: however much changes meanwhile, one more round of writing follows", async () => {
+    const { at, app } = await twoRead();
+    let on = () => {};
+    const held = new Promise<void>((resolve) => (on = resolve));
+    const { write } = at.phone.disk;
+    let writes = 0;
+    at.phone.disk.write = async (name, bytes) => {
+      writes += 1;
+      await held;
+      return write(name, bytes);
+    };
+    for (let quantity = 1; quantity <= 12; quantity += 1) {
+      app.flow.setDetails("key-1", { quantity, priceCents: null, purchasedAt: null });
+      void app.kept.written();
+      await turn();
+    }
+    on();
+    await app.run(() => app.kept.written());
+    // (the photo's record and the batch's own, twice)
+    expect(writes).toBeLessThanOrEqual(4);
+    const next = launch(at);
+    await next.flow.open();
+    expect(next.store.get()!.items[0]!.quantity).toBe(12);
   });
 
   it("full once a photo is on it: that photo is taken off the phone before it is sent", async () => {
@@ -738,19 +882,38 @@ describe("a batch that is not there any more", () => {
       at.clock += passed;
       const next = launch(at);
       await next.flow.scopeChanged("user-a", "house-a"); // the app's start finds it, and nobody was told yet
+      expect(at.phone.files.size).toBe(0);
+      // that app is closed again before Bulk Scan was opened: what stays is for whom, and why
+      expect([...at.phone.items.values()]).toEqual([
+        JSON.stringify({ v: 1, userId: "user-a", gone: why }),
+      ]);
+      await launch(at).flow.scopeChanged("user-a", "house-a");
+      const third = launch(at);
+      expect(await third.flow.kept()).toEqual({ status: "gone", why });
+      expect(await third.flow.kept()).toEqual({ status: "none" });
       expect(at.phone.empty).toBe(true);
-      expect(await next.flow.kept()).toEqual({ status: "gone", why });
-      expect(await next.flow.kept()).toEqual({ status: "none" });
+      expect(await launch(at).flow.kept()).toEqual({ status: "none" });
     }
+  });
+
+  it("is not said to anyone else, and they leave nothing of it", async () => {
+    const { at } = await twoRead();
+    at.clock += KEEP_MS + 1;
+    await launch(at).flow.scopeChanged("user-a", "house-a");
+    const b = launch(at, Infinity, { userId: "user-b", householdId: "house-b" });
+    expect(await b.flow.kept()).toEqual({ status: "none" });
+    expect(at.phone.empty).toBe(true);
   });
 
   it("came with a back-up to another phone, without its key: gone, and said once", async () => {
     const { at } = await twoRead();
     at.phone.items.clear();
     const next = launch(at);
-    expect(await next.flow.kept()).toEqual({ status: "gone", why: "restored" });
+    await next.flow.scopeChanged("user-a", "house-a");
+    const later = launch(at);
+    expect(await later.flow.kept()).toEqual({ status: "gone", why: "restored" });
     expect(at.phone.empty).toBe(true);
-    expect(await next.flow.kept()).toEqual({ status: "none" });
+    expect(await later.flow.kept()).toEqual({ status: "none" });
   });
 
   it("of a newer app stays there: a new batch is not kept, and does not take it along when it ends", async () => {

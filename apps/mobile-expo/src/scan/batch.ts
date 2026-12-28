@@ -110,7 +110,8 @@ export type { Batch, BatchItem, BatchStop, BottleMove, ReadState, SentAdd } from
  * CLOSING THE APP does not end it (scan/batch-kept.ts keeps it on the device, sealed; docs/mobile/KEPT-BATCH.md)
  * - `kept` says what of this person's is there, `open` goes on with it. Opening sends no photo and adds no bottle: photos
  *   not read yet wait for a tap (`resume`), a photo that was being read is a lost answer (`check`, free), and the server
- *   is asked which photos have their bottles in already (`POST /bottles/lookup`).
+ *   is asked which photos have their bottles in already (`POST /bottles/lookup`): also those that wait, as a phone put
+ *   back from its own back-up has the batch of that day. None of them is read before that answer is there.
  * - Right before a photo is sent, the device says that it is: when it cannot, the photo is not sent (stop `device`).
  */
 
@@ -498,6 +499,10 @@ export function canReadAgain(item: BatchItem): boolean {
     item.read === "read" && item.result?.outcome === "unread" && item.result.reason === "ai-down"
   );
 }
+
+/** Not read yet, and waiting for that. */
+export const unread = (item: BatchItem): boolean =>
+  item.read === "waiting" || item.read === "paused" || item.read === "consent";
 
 /** The full photo is still needed: it has no answer yet, or its answer can be asked again. */
 const keepsPhoto = (item: BatchItem): boolean =>
@@ -1065,6 +1070,12 @@ export function createBatchFlow(deps: {
         if (foreign(batch)) return void (await dropBatch(batch));
         const next = batch.items.find((i) => !i.dropped && i.read === "waiting");
         if (!next) return;
+        if (unasked === batch.id) {
+          // it may have been read, and its bottles added, after this batch was kept
+          await askAdds();
+          if (unasked === batch.id) patchBatch(batch, { stop: { reason: "unreached" } });
+          continue;
+        }
         await readItem(batch, next.key);
       }
     } finally {
@@ -1103,20 +1114,30 @@ export function createBatchFlow(deps: {
     }
   }
 
-  /** The opened batch whose adds the server was not asked about yet. */
+  /** The opened batch whose adds the server did not tell of yet. */
   let unasked: number | null = null;
+  let asking: { id: number; done: Promise<void> } | null = null;
   /**
-   * Which photos of a batch opened again have their bottles in: an add that arrived right before the app was closed.
-   * Without an answer nothing is lost: adding such a photo answers what its key added.
+   * Which photos of a batch opened again have their bottles in: an add that arrived right before the app was closed, or
+   * all that was done since the back-up this phone was put back from. Until it is known no photo is read (`pump`); adding
+   * one goes on, as its key answers what it added.
    */
-  async function askAdds() {
+  function askAdds(): Promise<void> {
     const batch = store.get();
-    if (!batch || batch.id !== unasked) return;
-    const open = (i: BatchItem) =>
-      !i.saved && !i.saving && !i.dropped && (i.result !== null || i.mayHaveSaved);
+    if (!batch || batch.id !== unasked) return Promise.resolve();
+    if (asking?.id !== batch.id) {
+      const mine = { id: batch.id, done: Promise.resolve() };
+      asking = mine;
+      mine.done = askAddsOf(batch).finally(() => {
+        if (asking === mine) asking = null;
+      });
+    }
+    return asking!.done;
+  }
+  async function askAddsOf(batch: Batch) {
+    const open = (i: BatchItem) => !i.saved && !i.saving && !i.dropped;
     const keys = batch.items.filter(open).map((i) => i.key);
-    unasked = null;
-    if (keys.length === 0) return;
+    if (keys.length === 0) return void (unasked = null);
     const generation = api.generation();
     try {
       const adds = await lookupAdds(api, keys, requestFor(batch));
@@ -1124,16 +1145,49 @@ export function createBatchFlow(deps: {
       for (const { key, result } of adds) {
         const item = itemOf(batch, key);
         if (!item || !open(item)) continue;
-        if (result) patch(batch, key, { saved: result, mayHaveSaved: false, unclear: false });
+        // there is nothing left to read it for, whatever this phone still knows of it
+        const read = { read: "read", readError: null } as const;
+        if (result)
+          patch(batch, key, { ...read, saved: result, mayHaveSaved: false, unclear: false });
         // added, and removed from the cellar since: its key adds nothing any more
-        else patch(batch, key, { mayHaveSaved: true, unclear: true, saveError: addedAndGone() });
+        else
+          patch(batch, key, {
+            ...read,
+            mayHaveSaved: true,
+            unclear: true,
+            saveError: addedAndGone(),
+          });
+        await releasePhoto(batch, key);
       }
+      if (unasked === batch.id) unasked = null;
+      store.update(batch.id, (b) =>
+        b.stop?.reason === "resumed" && !b.items.some((i) => !i.dropped && unread(i))
+          ? { ...b, stop: null }
+          : b,
+      );
       if (adds.some((add) => add.result) && api.generation() === generation)
         deps.changed?.(batch.userId);
     } catch (error) {
       if (error instanceof PersonChangedError) return dropBatch(batch);
-      if (store.get()?.id === batch.id) unasked = batch.id;
+      // a server that does not know the question has no other answer to wait for
+      if (error instanceof ApiError && error.status === 404 && unasked === batch.id) unasked = null;
     }
+  }
+
+  let opening: Promise<{ damaged: number } | null> | null = null;
+  async function openKept() {
+    if (!kept || store.get()?.items.length) return null;
+    const id = nextId++;
+    const opened = await kept.open(id);
+    if (!opened) return null;
+    if (!opened.adopt()) {
+      for (const item of opened.batch.items) await files.forget(urisOf(item));
+      return null;
+    }
+    unasked = id;
+    void askAdds();
+    for (const item of opened.batch.items) if (item.read === "lost") void check(item.key);
+    return { damaged: opened.damaged };
   }
 
   /** Changes an item the person may change (`editable`). */
@@ -1597,20 +1651,8 @@ export function createBatchFlow(deps: {
       return kept.look();
     },
 
-    async open() {
-      if (!kept || store.get()?.items.length) return null;
-      const id = nextId++;
-      const opened = await kept.open(id);
-      if (!opened) return null;
-      if (!opened.adopt()) {
-        for (const item of opened.batch.items) await files.forget(urisOf(item));
-        return null;
-      }
-      unasked = id;
-      void askAdds();
-      for (const item of opened.batch.items) if (item.read === "lost") void check(item.key);
-      return { damaged: opened.damaged };
-    },
+    // one at a time: a second tap gets what the first one gets
+    open: () => (opening ??= openKept().finally(() => (opening = null))),
 
     discardKept: async () => kept?.discard(),
 

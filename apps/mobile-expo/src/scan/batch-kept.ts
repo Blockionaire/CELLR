@@ -19,11 +19,15 @@ import type { Asker, BatchKeep, Gone, KeptBatch, NewPicture, OpenedItem } from "
  *   was told (`look`) and it is thrown away (`discard`), or its household is active again. Only the server says which
  *   household is active: a saved copy that names another one is no reason to say anything.
  * - THE COUNT IS NEVER TOO LOW: it is written before a photo comes in, and after one is done.
- * - Never in the way: without room on the device the batch goes on in memory, and says so (`Batch.kept`).
+ * - Never in the way: without room on the device the batch goes on in memory, and says so (`Batch.kept`). What could not
+ *   be written is tried again with the next new photo or after a while (`RETRY_MS`), not at every change: each try opens
+ *   and seals a whole photo. However much changes meanwhile, one round of writing waits at most.
  */
 
 /** How long a change waits for the next one. */
 export const SOON_MS = 400;
+/** How long what the device had no room for waits for the next try. */
+export const RETRY_MS = 30_000;
 
 /** A picture that lies sealed in the kept batch, as a photo names it. */
 const KEPT = "kept:";
@@ -44,13 +48,13 @@ export interface Someone extends Asker {
 }
 
 export interface KeptBatches {
-  /** What is kept for who is signed in now. That a batch had to go is said once. */
+  /** What is kept for who is signed in now. That a batch had to go is said once: the note of it goes with the answer. */
   look(): Promise<KeptAnswer>;
   /** Throws away what is of anyone else, or too old: at every start, and when the person or household changes. */
   tidy(): Promise<void>;
   /** The batch in memory is about to go, and stays on the device: another household is active. */
   leave(): void;
-  /** The kept batch as one in memory, with `id`; it is put in the store by `adopt`. Null when there is none. */
+  /** The kept batch as one in memory, with `id`; `adopt` puts it in the store. Null when there is none, or it is being opened. */
   open(id: number): Promise<{ batch: Batch; damaged: number; adopt: () => boolean } | null>;
   /** Deletes the kept batch that is not the one in memory. */
   discard(): Promise<void>;
@@ -91,15 +95,17 @@ export function createKeptBatches(deps: {
     refused: boolean;
     /** Each photo as it was last written. */
     on: Map<string, BatchItem>;
+    /** Photos that could not be put on it: see `RETRY_MS`. */
+    failed: Set<string>;
+    retrying: boolean;
     /** The batch's own record as last written, but for the time. */
     head: string;
     /** The server's batch in it. */
     sessionId: Batch["sessionId"];
   }
   let mine: Mine | null = null;
-  /** That a batch of `userId` had to go, until it is said. */
-  let gone: { userId: string; why: Gone } | null = null;
   let planned = false;
+  let opening = false;
 
   let queue: Promise<void> = Promise.resolve();
   /** One after another: work asked for now sees everything as it is now, or newer. */
@@ -108,7 +114,28 @@ export function createKeptBatches(deps: {
     return queue;
   };
 
+  /** The round of writing that did not begin yet: it will see everything as it is by then. */
+  let waiting: Promise<void> | null = null;
+  const write = (): Promise<void> =>
+    (waiting ??= inOrder(async () => {
+      waiting = null;
+      await writeAll();
+    }));
+  const retryLater = (at: Mine) => {
+    if (at.retrying) return;
+    at.retrying = true;
+    later(() => {
+      at.retrying = false;
+      if (mine !== at || at.refused) return;
+      at.failed.clear();
+      void write();
+    }, RETRY_MS);
+  };
+
   const leftOut = (item: BatchItem) => item.dropped && !item.mayHaveSaved && !item.saved;
+  /** To be put on the device. */
+  const coming = (at: Mine, item: BatchItem) =>
+    !at.on.has(item.key) && !at.failed.has(item.key) && !leftOut(item);
   const say = (at: Mine, kept: boolean) => {
     if (store.get()?.id === at.id && store.get()?.kept !== kept)
       store.update(at.id, (batch) => ({ ...batch, kept }));
@@ -128,7 +155,11 @@ export function createKeptBatches(deps: {
       return at !== null && mine === at && batch?.id === at.id ? batch : null;
     };
     const batch = current();
-    if (!at || !batch || at.refused || (batch.items.length === 0 && !at.handle)) return;
+    if (!at || !batch || at.refused) return;
+    for (const item of batch.items) if (leftOut(item)) at.failed.delete(item.key);
+    // a new photo: those before it are tried again too
+    if (batch.items.some((item) => coming(at, item))) at.failed.clear();
+    else if (!at.handle) return;
     let whole = true;
     let over = false;
     const attempt = async (work: () => Promise<unknown>): Promise<boolean> => {
@@ -159,12 +190,17 @@ export function createKeptBatches(deps: {
           at.handle = await keep.begin(owner, now(), headOf(batch, now()));
           at.refused = at.handle === null && current() !== null;
         });
-      if (!at.handle) return say(at, false);
+      if (!at.handle) {
+        for (const item of batch.items) if (coming(at, item)) at.failed.add(item.key);
+        if (!at.refused) retryLater(at);
+        return say(at, false);
+      }
     }
     const handle = at.handle;
-    const changed = batch.items.filter((item) => at.on.get(item.key) !== item);
-    const coming = changed.some((item) => !at.on.has(item.key) && !leftOut(item));
-    const counted = !coming || (await writeHead(batch, false));
+    const changed = batch.items.filter((item) =>
+      at.on.has(item.key) ? at.on.get(item.key) !== item : coming(at, item),
+    );
+    const counted = !changed.some((item) => coming(at, item)) || (await writeHead(batch, false));
     for (const { key } of changed) {
       // as it is by now, not as it was when this began
       const item = current()?.items.find((i) => i.key === key);
@@ -175,12 +211,19 @@ export function createKeptBatches(deps: {
           at.on.delete(key);
           return;
         }
+        // until it is there
+        if (!at.on.has(key)) at.failed.add(key);
         if (!at.on.has(key) && !counted) return;
         const wrote = at.on.has(key)
           ? await handle.writeItem(item)
           : await handle.add(item, await pictureOf(item));
-        if (wrote === "done") at.on.set(key, item);
-        else at.on.delete(key);
+        if (wrote === "done") {
+          at.on.set(key, item);
+          at.failed.delete(key);
+        } else {
+          at.on.delete(key);
+          at.failed.add(key);
+        }
         if (wrote === "gone") over = true;
       });
     }
@@ -192,17 +235,21 @@ export function createKeptBatches(deps: {
       at.handle = null;
       at.refused = true;
       at.on.clear();
+      at.failed.clear();
     }
+    whole &&= at.failed.size === 0;
+    if (!whole && !over) retryLater(at);
     say(at, whole && !over);
   };
-  const write = () => inOrder(writeAll);
 
   store.subscribe(() => {
     const batch = store.get();
     if (mine && batch?.id !== mine.id) {
       const ended = mine;
       mine = null;
-      // a write that is under way ends first: then it is known whether anything of it is there
+      // a write that is under way ends first: then it is known whether anything of it is there. Whoever asks for one from
+      // now on waits for this too
+      waiting = null;
       void inOrder(async () => {
         if (ended.handle) await keep.clear();
       });
@@ -213,12 +260,14 @@ export function createKeptBatches(deps: {
       handle: null,
       refused: false,
       on: new Map(),
+      failed: new Set(),
+      retrying: false,
       head: "",
       sessionId: undefined,
     };
     const at = mine;
     if (at.refused || batch.items.length === 0) return;
-    if (batch.items.some((item) => !at.on.has(item.key) && !leftOut(item))) return void write();
+    if (batch.items.some((item) => coming(at, item))) return void write();
     if (planned) return;
     planned = true;
     later(() => {
@@ -262,8 +311,8 @@ export function createKeptBatches(deps: {
     const who = deps.who();
     if (!who || mine?.handle) return { status: "none" };
     const found = await keep.look(who);
-    if (found.status === "gone") gone = { userId: who.userId, why: found.why };
-    if (found.status === "newer") return found;
+    if (deps.who()?.userId !== who.userId) return { status: "none" };
+    if (found.status === "newer" || found.status === "gone") return found;
     if (found.status === "household" && !who.unsure) return found;
     if (found.status !== "kept") return { status: "none" };
     const { photos, bottles } = found.head;
@@ -273,67 +322,74 @@ export function createKeptBatches(deps: {
     return { status: "none" };
   };
 
+  const openNow = async (id: number, who: Someone, householdId: string | null) => {
+    const { userId } = who;
+    const found = await keep.open(who);
+    if (found.status !== "open") return null;
+    const { head } = found;
+    const items: BatchItem[] = [];
+    for (const opened of found.items) {
+      const { key } = opened.item;
+      const small = opened.small ? await found.batch.picture(key, "small") : null;
+      items.push(restored(opened, small && (await deps.show(key, small).catch(() => null)), head));
+    }
+    const batch: Batch = {
+      id,
+      userId,
+      householdId,
+      sessionId: head.sessionId ?? undefined,
+      items,
+      counter: head.counter,
+      limit: head.limit,
+      stop: stopOf(head, items),
+      kept: true,
+      saving: false,
+      preparing: 0,
+    };
+    return {
+      batch,
+      damaged: found.damaged,
+      adopt() {
+        const still = deps.who();
+        if (still?.userId !== userId || still.household === "unknown") return false;
+        if (still.household.id !== householdId) return false;
+        if (store.get()?.items.length) return false;
+        mine = {
+          id,
+          handle: found.batch,
+          refused: false,
+          // what was made of a photo here is written with its next change: on the device it still says more
+          on: new Map(items.map((item) => [item.key, item])),
+          failed: new Set(),
+          retrying: false,
+          head: "",
+          sessionId: head.sessionId,
+        };
+        store.set(batch);
+        return true;
+      },
+    };
+  };
+
   return {
     async look() {
       const found = await find();
-      const said = gone;
-      if (found.status !== "none" || !said) return found;
-      gone = null;
-      return said.userId === deps.who()?.userId ? { status: "gone", why: said.why } : found;
+      const userId = deps.who()?.userId;
+      // a note that would not go is said again the next time
+      if (found.status === "gone" && userId) await keep.told(userId).catch(() => undefined);
+      return found;
     },
     tidy: async () => void (await find().catch(() => undefined)),
     leave: () => void (mine = null),
     async open(id) {
       const who = deps.who();
-      if (!who || who.household === "unknown" || mine?.handle) return null;
-      const { userId } = who;
-      const householdId = who.household.id;
-      const found = await keep.open(who);
-      if (found.status === "gone") gone = { userId, why: found.why };
-      if (found.status !== "open") return null;
-      const { head } = found;
-      const items: BatchItem[] = [];
-      for (const opened of found.items) {
-        const { key } = opened.item;
-        const small = opened.small ? await found.batch.picture(key, "small") : null;
-        items.push(
-          restored(opened, small && (await deps.show(key, small).catch(() => null)), head),
-        );
+      if (!who || who.household === "unknown" || mine?.handle || opening) return null;
+      opening = true;
+      try {
+        return await openNow(id, who, who.household.id);
+      } finally {
+        opening = false;
       }
-      const batch: Batch = {
-        id,
-        userId,
-        householdId,
-        sessionId: head.sessionId ?? undefined,
-        items,
-        counter: head.counter,
-        limit: head.limit,
-        stop: stopOf(head, items),
-        kept: true,
-        saving: false,
-        preparing: 0,
-      };
-      return {
-        batch,
-        damaged: found.damaged,
-        adopt() {
-          const still = deps.who();
-          if (still?.userId !== userId || still.household === "unknown") return false;
-          if (still.household.id !== householdId) return false;
-          if (store.get()?.items.length) return false;
-          mine = {
-            id,
-            handle: found.batch,
-            refused: false,
-            // what was made of a photo here is written with its next change: on the device it still says more
-            on: new Map(items.map((item) => [item.key, item])),
-            head: "",
-            sessionId: head.sessionId,
-          };
-          store.set(batch);
-          return true;
-        },
-      };
     },
     async discard() {
       if (!mine?.handle) await keep.clear();
@@ -352,6 +408,8 @@ export function createKeptBatches(deps: {
       try {
         await at.handle.remove(key);
         at.on.delete(key);
+        at.failed.add(key); // back on it with the next try
+        retryLater(at);
         return true;
       } catch {
         return false;

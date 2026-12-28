@@ -16,7 +16,10 @@ opened it asks: continue, delete, or not now. Opening the batch sends nothing by
 - **No bottle is added twice.** Every photo has its key from the start, and the server adds once for a key. After opening,
   the server is asked which keys have their bottles in (`POST /bottles/lookup`), and those photos show as added. What an add
   sends is written before it goes, so that a try whose answer was lost goes out again as it was.
-- **When the phone cannot keep it**, the batch goes on in memory and the screen says that closing the app would lose it.
+- **The photos still waiting are asked about too, and none is read before the answer is there.** A phone put back from its
+  own older back-up has the batch as it was that day, and may have finished it since.
+- **When the phone cannot keep it**, the batch goes on in memory, and a line of its own says that closing the app would
+  lose it. A photo there was no room for is tried again with the next new photo or after half a minute.
 
 The full photos stay sealed: one is decrypted in memory when it is sent. The small copies are put in the app's temporary
 folder for the list, which every wipe and every start empties.
@@ -45,6 +48,11 @@ is fetched again.
 In the Keychain, per environment: the key, whose batch it is (person and household) and when it began. That is written
 once, and says the same in every version of the app.
 
+**The note.** When a batch of this person had to go (too old, the clock, damaged, no key), a note takes the place of that
+Keychain item: their id and the reason, nothing of the batch. It is one step, so a kill never deletes a batch without its
+reason. The scanner says it the next time it is opened, also after other starts, and then the note goes. It is never said to
+anyone else, and a wipe takes it as well.
+
 ## Where, and how it is protected
 
 In the app's own Documents, folder `BulkScan`. Not in `Library/Caches`, where the saved copy of the cellar lies: iOS
@@ -57,7 +65,8 @@ open its key is also in the app's memory, so that it can be written when the pho
 **Documents goes into iCloud and computer back-ups**, and `expo-file-system` cannot leave a file out of them. So a back-up
 can hold these files, also for a while after the batch was deleted from the phone. They cannot be read there, nor on a
 phone the back-up is put on: the key is not in it. **So a batch does not move to a new phone with a back-up: it is gone
-there.** Bulk Scan deletes such files when it finds them, and says so.
+there.** Such files are deleted when they are found, and Bulk Scan says so, in words that are true for whoever uses that
+phone.
 
 ## When it goes
 
@@ -77,10 +86,10 @@ again later than that would add its bottles twice.
 It is looked for at every start of the app, so that it goes in time.
 
 **Another household is active.** The batch is never opened or shown there. Bulk Scan says that there is one, with how many
-photos and bottles are left in it, and deletes it when the person says so; back in its own household it goes on. Until it
-is gone, a new batch cannot be kept, and says that. With nothing left to do in it, it goes without a word. While it is
-not known which household is active, nothing is said of it and nothing is done to it: "not known yet" and "none" are
-different answers in the code.
+photos and bottles are left in it, and deletes it when the person says so; back in its own household it goes on. The
+person can also start a new batch past it: until the other one is gone, the new one is not kept, and the screen says that.
+With nothing left to do in it, it goes without a word. While it is not known which household is active, nothing is said of
+it and nothing is done to it: "not known yet" and "none" are different answers in the code.
 
 When the Keychain or the disk does not answer, nothing is known, and nothing is deleted.
 

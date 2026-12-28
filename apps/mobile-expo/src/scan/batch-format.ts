@@ -426,11 +426,13 @@ export function readItem(json: string): Read<KeptItem> | typeof NEWER | null {
 
   const result = resultOf(raw.result);
   const sentIn = text(raw.sentIn);
-  // read, but its answer cannot be, or does not fit any more: asked again for free where it was sent, never simply read a second time
-  const known = READS.includes(raw.read) && (raw.read !== "read" || result !== null);
+  const saved = savedOf(raw.saved);
+  // read, but its answer cannot be, or does not fit any more: asked again for free where it was sent, never simply read a
+  // second time. One whose bottles are in needs none
+  const known =
+    READS.includes(raw.read) && (raw.read !== "read" || result !== null || saved !== null);
   const read = known ? (raw.read as ReadState) : result ? "read" : "lost";
   const year = VintageYearSchema.nullable().safeParse(raw.year);
-  const saved = savedOf(raw.saved);
   const sent = sentOf(raw.sent);
   const quantity = whole(raw.quantity, 1, MAX_BOTTLES_PER_ADD);
   const price = raw.priceCents === null ? null : (whole(raw.priceCents, 0) ?? undefined);

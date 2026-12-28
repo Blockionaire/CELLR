@@ -13,20 +13,21 @@
     "open": "Verdergaan",
     "delete": "Reeks verwijderen",
     "notNow": "Niet nu",
+    "startNew": "Nieuwe reeks beginnen",
     "deleteTitle": "Deze reeks verwijderen?",
     "deleteBody": "De foto's en wat eruit is gelezen worden van deze iPhone verwijderd. Flessen die al zijn toegevoegd blijven in je kelder.",
     "keep": "Bewaren",
     "read": "Oké",
-    "damaged": "{count, plural, one {# foto van deze reeks was} other {# foto's van deze reeks waren}} beschadigd en {count, plural, one {kon} other {konden}} niet worden geopend. Maak {count, plural, one {die} other {ze}} opnieuw.",
+    "damaged": "{count, plural, one {# foto van deze reeks was} other {# foto's van deze reeks waren}} beschadigd en {count, plural, one {kon} other {konden}} niet worden geopend. Kijk eerst in je kelder: {count, plural, one {de fles kan er al in staan. Zo niet, maak de foto dan opnieuw} other {de flessen kunnen er al in staan. Zo niet, maak de foto's dan opnieuw}}.",
     "elsewhereTitle": "Een reeks van een ander huishouden",
     "elsewhereCount": "Op deze iPhone staat nog een reeks van {photos, plural, one {# foto} other {# foto's}} ({bottles, plural, one {# fles} other {# flessen}}).",
-    "elsewhereBody": "Die is begonnen in een ander huishouden en kan hier niet worden toegevoegd. Ga terug naar dat huishouden om ermee verder te gaan, of verwijder hem. Tot die tijd wordt een nieuwe reeks niet bewaard als je {app} afsluit.",
+    "elsewhereBody": "Die is begonnen in een ander huishouden en kan hier niet worden toegevoegd. Ga terug naar dat huishouden om ermee verder te gaan, of verwijder hem. Tot die tijd kun je hier een nieuwe reeks beginnen, maar die wordt niet bewaard als je {app} afsluit.",
     "newer": "Op deze iPhone staat een reeks die met een nieuwere versie van {app} is gemaakt. Werk {app} bij om ermee verder te gaan. Tot die tijd wordt een nieuwe reeks niet bewaard als je {app} afsluit.",
     "gone": {
       "old": "Je reeks die nog niet af was, was te oud en is van deze iPhone verwijderd. Flessen die al waren toegevoegd staan in je kelder.",
       "clock": "De klok van deze iPhone is teruggezet, dus {app} wist niet hoe oud je reeks was die nog niet af was. Hij is verwijderd. Flessen die al waren toegevoegd staan in je kelder.",
       "damaged": "Je reeks die nog niet af was, was beschadigd en kon niet worden geopend. Hij is van deze iPhone verwijderd. Flessen die al waren toegevoegd staan in je kelder.",
-      "restored": "Op deze iPhone stond een reeks die nog niet af was, zonder de sleutel om hem te openen. Hij is verwijderd. Die sleutel verlaat nooit de iPhone waarop een reeks is gemaakt, dus een reservekopie kan een reeks niet naar een andere iPhone brengen. Flessen die al waren toegevoegd staan in je kelder."
+      "restored": "Op deze iPhone stond een reeks die nog niet af was en hier niet geopend kan worden. Hij is daarom verwijderd. Een reeks is alleen te openen op de iPhone waarop hij is gemaakt: met een reservekopie komt hij niet mee naar een andere. Voor flessen die al waren toegevoegd verandert er niets."
     }
   },
   "choose": "Foto kiezen",

@@ -51,6 +51,11 @@ async function opened(keep: BatchKeep, owner = A): Promise<Opened> {
   if (found.status !== "open") throw new Error(`not open: ${found.status}`);
   return found;
 }
+/** What is left on it: a note for this person of why their batch went, and nothing else. */
+const onlyNoted = (phone: Phone, why: string) => {
+  expect(phone.files.size).toBe(0);
+  expect([...phone.items]).toEqual([[KEY, JSON.stringify({ v: 1, userId: "user-a", gone: why })]]);
+};
 /** A phone with a batch of two photos on it. */
 async function withBatch() {
   const phone = fakePhone();
@@ -98,10 +103,9 @@ describe("a batch kept on the device", () => {
     // a back-up put on another phone: the files, and no key
     const other = fakePhone();
     for (const [name, bytes] of phone.files) other.files.set(name, bytes);
-    // it cannot be told whose it was: whoever looks is told that it is gone, once
+    // it cannot be told whose it was: whoever looks is told that it is gone
     expect(await launch(other).look(A)).toEqual({ status: "gone", why: "restored" });
-    expect(other.empty).toBe(true);
-    expect(await launch(other).look(A)).toEqual({ status: "none" });
+    onlyNoted(other, "restored");
   });
 
   it("deletes a photo's full picture once it is read, and a photo that is left out whole", async () => {
@@ -257,7 +261,7 @@ describe("what is not opened", () => {
       status: "gone",
       why: "old",
     });
-    expect(phone.empty).toBe(true);
+    onlyNoted(phone, "old");
     phone.items.set(KEY, JSON.stringify({ ...item, v: 2 }));
     expect(await launch(phone).look(inHouse("house-a", "user-b"))).toEqual({ status: "none" });
     expect(phone.empty).toBe(true);
@@ -292,9 +296,49 @@ describe("what is not opened", () => {
   ])("one %s: gone, and said why", async (_, still, kept, over, gone) => {
     const { phone } = await withBatch();
     expect(await launch(phone, T + still).look(A)).toMatchObject(kept);
-    expect(await launch(phone, T + over).look(A)).toEqual(gone);
+    const keep = launch(phone, T + over);
+    expect(await keep.look(A)).toEqual(gone);
+    onlyNoted(phone, gone.why!);
+    // at every start until they were told, whatever the clock says by then
+    expect(await launch(phone).look(A)).toEqual(gone);
+    expect(await launch(phone).open(A)).toEqual(gone);
+    await launch(phone).told("user-a");
     expect(phone.empty).toBe(true);
-    expect(await launch(phone, T + over).look(A)).toEqual({ status: "none" });
+    expect(await launch(phone).look(A)).toEqual({ status: "none" });
+  });
+
+  it("the note of a batch that went is for its person only, and a wipe takes it too", async () => {
+    const late = T + KEEP_MS + 1;
+    for (const end of ["look", "wipe", "begin"] as const) {
+      const { phone } = await withBatch();
+      await launch(phone, late).look(A);
+      const keep = launch(phone, late);
+      await keep.told("user-b"); // not theirs to be told
+      onlyNoted(phone, "old");
+      if (end === "look")
+        expect(await keep.look(inHouse(null, "user-b"))).toEqual({ status: "none" });
+      if (end === "wipe") await keep.clear();
+      if (end !== "begin") {
+        expect(phone.empty).toBe(true);
+        continue;
+      }
+      // a new batch does not wait for it, and being told of the old one does not touch it
+      const head = { ...HEAD, touchedAt: late, photos: 1 };
+      expect(await keep.begin(OWNER, late, head)).not.toBeNull();
+      await keep.told("user-a");
+      expect(await keep.look(A)).toMatchObject({ status: "kept" });
+    }
+  });
+
+  it("is not deleted while the note of it cannot be written", async () => {
+    const { phone } = await withBatch();
+    const files = phone.files.size;
+    const set = phone.storage.setItem;
+    phone.storage.setItem = () => Promise.reject(new Error("keychain write failed"));
+    await expect(launch(phone, T + KEEP_MS + 1).look(A)).rejects.toThrow();
+    expect([phone.items.size, phone.files.size]).toEqual([1, files]);
+    phone.storage.setItem = set;
+    expect(await launch(phone, T + KEEP_MS + 1).look(A)).toEqual({ status: "gone", why: "old" });
   });
 
   it("one that was begun two weeks ago, however lately it was touched", async () => {
@@ -374,7 +418,7 @@ describe("what is not opened", () => {
     const { phone } = await withBatch();
     for (const file of ["batch", "a.photo", "b.photo"]) phone.files.get(file)![20]! ^= 1;
     expect(await launch(phone).look(A)).toEqual({ status: "gone", why: "damaged" });
-    expect(phone.empty).toBe(true);
+    onlyNoted(phone, "damaged");
   });
 
   it("one that is open for longer than two weeks ends there and then", async () => {
@@ -473,6 +517,7 @@ describe("the app is killed at any moment", () => {
         // looks like a batch from a back-up
         expect(found).toEqual(keyless ? { status: "gone", why: "restored" } : { status: "none" });
         expect(keyless && !done.has("b left out")).toBe(false);
+        await keep.told("user-a");
         expect(!done.has("begun") || done.has("b left out")).toBe(true);
         expect(phone.empty).toBe(true);
         seen.add("none");
@@ -509,6 +554,22 @@ describe("the app is killed at any moment", () => {
     expect([...seen].sort()).toEqual(["a read", "a reading", "a waiting", "b waiting", "none"]);
   });
 
+  it("while one that is too old goes: the reason is never lost, and nothing else stays", async () => {
+    const late = T + KEEP_MS + 1;
+    const whole = await withBatch();
+    const from = whole.phone.changes;
+    await launch(whole.phone, late).look(A);
+    expect(whole.phone.changes - from).toBeGreaterThan(5);
+    for (let kill = 0; kill < whole.phone.changes - from; kill += 1) {
+      const { phone } = await withBatch();
+      phone.dieAfter(kill);
+      await expect(launch(phone, late).look(A)).rejects.toThrow();
+      phone.restart();
+      expect(await launch(phone, late).look(A)).toEqual({ status: "gone", why: "old" });
+      onlyNoted(phone, "old");
+    }
+  });
+
   it("while it is thrown away: the next start finishes it, for anyone", async () => {
     const whole = await withBatch();
     const from = whole.phone.changes;
@@ -528,6 +589,7 @@ describe("the app is killed at any moment", () => {
       if (kill > 0) expect(await next.look(A)).toEqual(like);
       else await next.clear();
       expect(kill > 1 && like.status === "gone").toBe(false);
+      await next.told("user-a");
       expect(phone.empty).toBe(true);
     }
   });

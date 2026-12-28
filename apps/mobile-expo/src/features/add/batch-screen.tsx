@@ -81,6 +81,7 @@ import { CountPriceDate } from "./count-price-date";
 import { checkDetails, type DetailsProblem, type DetailsText } from "./details";
 import { placeIssueText, SourceTag } from "./fields";
 import { useMounted, useOwnCellar, type AddScope } from "./hooks";
+import { NotKept } from "./kept-batch";
 import { ScanConsent } from "./scan-consent";
 import { ScanReview } from "./scan-review";
 
@@ -162,6 +163,15 @@ export function BatchList({
   const landedFull = active >= batch.limit;
   useAnnounce(landedFull ? t("mobile.batch.full", { limit: batch.limit }) : null);
 
+  const said =
+    batch.preparing > 0
+      ? t("mobile.batch.preparing")
+      : landedFull
+        ? t("mobile.batch.full", { limit: batch.limit })
+        : batch.kept === false
+          ? null // the line below says otherwise
+          : t("mobile.batch.closing");
+
   const summary = summaryOf(batch);
   const done = summary.saved > 0 || summary.unsure > 0 || summary.setAside > 0;
   return (
@@ -187,15 +197,12 @@ export function BatchList({
             onPress={onLibrary}
           />
         </View>
-        <Text tone="ink2" variant="small">
-          {batch.preparing > 0
-            ? t("mobile.batch.preparing")
-            : landedFull
-              ? t("mobile.batch.full", { limit: batch.limit })
-              : batch.kept === false
-                ? t("mobile.batch.notKept")
-                : t("mobile.batch.closing")}
-        </Text>
+        {said ? (
+          <Text tone="ink2" variant="small">
+            {said}
+          </Text>
+        ) : null}
+        <NotKept batch={batch} t={t} />
       </View>
 
       {items.length > 0 ? <Progress batch={batch} own={own} t={t} viewRef={progressRef} /> : null}

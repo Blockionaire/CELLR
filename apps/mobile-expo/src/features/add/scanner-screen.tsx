@@ -40,7 +40,7 @@ import { checkDetails, EMPTY_DETAILS, type DetailsProblem, type DetailsText } fr
 import { AddedDone } from "./done";
 import { useAddScope, useMounted, type AddScope } from "./hooks";
 import { spotTaken } from "./manual";
-import { KeptBatchCard, useKeptBatch } from "./kept-batch";
+import { KeptBatchCard, NotKept, useKeptBatch } from "./kept-batch";
 import { ReadingPhoto } from "./reading";
 import { ScanConsent } from "./scan-consent";
 import { ScanReview } from "./scan-review";
@@ -222,6 +222,18 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
   const asks = asksFirst(batch);
   const looked = looking ? (open.find((i) => i.key === looking) ?? null) : null;
 
+  const keptCard = found ? (
+    <KeptBatchCard
+      answer={found}
+      onDismiss={kept.dismiss}
+      onNotNow={() => setMode("single")}
+      onOpen={() => void goOn()}
+      onRemove={() => void kept.remove()}
+      opening={kept.opening}
+      t={t}
+    />
+  ) : null;
+
   /** What stands in the viewfinder's place, when something must. */
   const instead =
     householdId === null || scope.me.data === undefined ? (
@@ -232,16 +244,8 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
       )
     ) : !bulk || open.length > 0 ? null : kept.answer === null ? ( // (a batch says itself how many it holds)
       <Loading label={t("common.loading")} />
-    ) : found ? (
-      <KeptBatchCard
-        answer={found}
-        onDismiss={kept.dismiss}
-        onNotNow={() => setMode("single")}
-        onOpen={() => void goOn()}
-        onRemove={() => void kept.remove()}
-        opening={kept.opening}
-        t={t}
-      />
+    ) : keptCard ? (
+      keptCard
     ) : access.isPending ? (
       <Loading label={t("common.loading")} />
     ) : access.data === undefined ? (
@@ -291,6 +295,8 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
         {runtime.faults ? <DebugSwitch faults={runtime.faults} t={t} /> : null}
         {!bulk && notice ? <StartNotice result={notice} t={t} /> : null}
         {bulk && added ? <AddNotice limit={limit} result={added} t={t} /> : null}
+        {/* said once, by whichever way the scanner was opened: the note of it is gone by now */}
+        {!bulk && found?.status === "gone" ? keptCard : null}
         {bulk && kept.damaged > 0 ? (
           <Text accessibilityLiveRegion="polite" tone="danger">
             {t("mobile.batch.kept.damaged", { count: kept.damaged })}
@@ -414,10 +420,9 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
                   ? t("mobile.batch.full", { limit })
                   : bulk && batch?.stop
                     ? stopText(t, batch.stop, locale)
-                    : bulk && batch?.kept === false
-                      ? t("mobile.batch.notKept")
-                      : t("scan.privacy")}
+                    : t("scan.privacy")}
             </Text>
+            {bulk ? <NotKept batch={batch} t={t} /> : null}
             <ContributionNote by="scan" scope={scope} />
             <Button
               accessibilityHint={t("mobile.add.byHandHint")}
