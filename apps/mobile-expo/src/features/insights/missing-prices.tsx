@@ -54,6 +54,8 @@ function Card({ scope, householdId }: { scope: AccountScope; householdId: string
           ))}
           {action ? (
             <Button
+              // stopping and reading the list again work without one
+              needsConnection={action === "start" || action === "goOn"}
               kind="secondary"
               label={
                 action === "start" ? t("prices.start", { count: card.next }) : t(`prices.${action}`)

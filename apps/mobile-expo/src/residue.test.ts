@@ -1,6 +1,7 @@
 import {
   AI_CONSENT_VERSIONS,
   CLIENT_PERSON_HEADER,
+  NO_RATINGS,
   OTHER_PERSON_MESSAGE,
   type CellarView,
   type HomeView,
@@ -86,6 +87,7 @@ import { createRecommendings, recommendKey } from "./features/friends/recommend-
 import { oldBackup } from "./features/import/fixtures";
 import { createImportFlow, SETTLE_MS } from "./features/import/flow";
 import { Entrances } from "./features/home/tonight-motion";
+import { createHint } from "./features/cellar/once-hint";
 import { createImportMarks, importMarksKey } from "./features/import/marks";
 import { createPriceRounds } from "./features/insights/price-rounds";
 import { fingerprint } from "./features/import/overlap";
@@ -103,12 +105,17 @@ import { createScanFlow, type Camera } from "./scan/flow";
 import { bindScanToScope, scopeOf } from "./scan/scope";
 import { createPhotoFileRegistry } from "./scan/photo-files";
 import { createInsightAsks } from "./features/cellar/insight-asks";
+import { createConnection } from "./offline/connection";
+import { createSavedCopies, type SavedCopies } from "./offline/saved-copy";
+import { createCopyVault, savedCopyKey } from "./offline/vault";
+import { nodeCipher } from "./test/fake-copy";
 import { createBatchStore } from "./scan/batch";
 import { createScanStore } from "./scan/store";
 import { fakeCellr, type FakeCellr } from "./test/fake-cellr";
 import {
   deferred,
   fakeFiles,
+  fakeHintMarker,
   fakeStorage,
   fakeTextFile,
   jsonResponse,
@@ -187,6 +194,15 @@ function launch(
   const priceRounds = createPriceRounds(fakeTextFile());
   const production = options.production ?? false;
   const refresh = vi.fn<(...args: [string]) => Promise<TokenSet>>(async () => tokens(2));
+  // As runtime.ts wires it: the copy for a phone without internet, in a file of the device and its Keychain.
+  const connection = createConnection();
+  const vault = createCopyVault({
+    storage: keychain,
+    key: savedCopyKey("local"),
+    file: disk.copy.file,
+    cipher: nodeCipher,
+  });
+  let savedCopies: SavedCopies | null = null;
   const session = createSessionManager({
     store,
     refresh,
@@ -203,6 +219,9 @@ function launch(
       importMarks,
       entrances: new Entrances(),
       lastTaken: new Map(),
+      savedCopy: { forget: () => savedCopies?.forget() ?? vault.delete() },
+      swipeHint: createHint(fakeHintMarker()),
+      turnHint: createHint(fakeHintMarker()),
       priceRounds,
     }),
   });
@@ -220,6 +239,15 @@ function launch(
     onPersonChanged: (userId) => void recoverPerson(userId),
     expectedHousehold: () => scopeOf(session.getSnapshot().userId, queryClient).householdId,
     onHouseholdChanged: () => void recoverPerson.household(),
+    mayWrite: () => !connection.readOnly(),
+  });
+  savedCopies = createSavedCopies({
+    client: queryClient,
+    session,
+    api,
+    vault,
+    connection,
+    clearPictures: () => imageCache.clear(),
   });
 
   let shot = 0;
@@ -373,6 +401,8 @@ function launch(
     openCellar,
     openSecurity,
     pinSignIn,
+    connection,
+    savedCopies,
     signOut: () => signOut({ session, endServerSession }),
   };
 }
@@ -429,7 +459,7 @@ describe("after a restart (protocol T8)", () => {
   });
 
   it("keeps no token anywhere but the Keychain: not in the caches, the scan, the files or a request body", async () => {
-    const { server } = world();
+    const { server, a } = world();
     const keychain = fakeStorage();
     const app = launch(server, keychain);
     await app.session.restore();
@@ -442,13 +472,22 @@ describe("after a restart (protocol T8)", () => {
     const bodies = JSON.stringify(server.requests.map((r) => r.body));
     expect(bodies).not.toMatch(/access-1|refresh-1/);
     expect([...keychain.items.values()].join()).toMatch(/access-1/);
-    // the session's item, and the AI consent withdrawals' own item (user ids only, api/consent.ts)
+    // the session's item; the AI consent withdrawals' own (user ids only, api/consent.ts); and the saved copy's: its key
+    // and whose it is (offline/vault.ts)
+    await app.savedCopies.leaving();
+    const others = [unsureKey("local"), savedCopyKey("local")];
     expect(
-      [...keychain.calls].every(
-        (c) => c.endsWith("cellr.session.local") || c.endsWith(unsureKey("local")),
+      [...keychain.calls].every((c) =>
+        ["cellr.session.local", ...others].some((name) => c.endsWith(name)),
       ),
     ).toBe(true);
-    expect(keychain.items.get(unsureKey("local")) ?? "").not.toMatch(/access-1|refresh-1/);
+    expect(keychain.items.has(savedCopyKey("local"))).toBe(true);
+    for (const name of others)
+      expect(keychain.items.get(name) ?? "").not.toMatch(/access-1|refresh-1/);
+    const { key } = JSON.parse(keychain.items.get(savedCopyKey("local"))!) as { key: string };
+    const context = new TextEncoder().encode(`${savedCopyKey("local")}:user-a:${a.id}`);
+    const copy = await nodeCipher.open(app.disk.copy.disk.bytes!, key, context);
+    expect(new TextDecoder().decode(copy)).not.toMatch(/access-1|refresh-1/);
   });
 
   it("a renewal on the way is written to the Keychain, so the next launch starts from the new pair", async () => {
@@ -471,6 +510,130 @@ describe("after a restart (protocol T8)", () => {
   });
 });
 
+describe("the copy for a phone without internet: one person's, in one household, and gone with either", () => {
+  const COPY = savedCopyKey("local");
+
+  /** A signed in, with a bottle, its page opened, and the copy written as the app went to the background. */
+  async function aWithACopy() {
+    const w = world();
+    const spot = { locationId: "rack-a", row: 1, col: 1 };
+    w.a.bottles.push({ id: "bottle-a1", wineId: WINE_A.id, year: 2019, imageId: null, ...spot });
+    w.a.sources = { catalog: false, catalogSources: [], external: [] };
+    w.a.ratings = NO_RATINGS;
+    const keychain = fakeStorage();
+    const disk = fakeFiles();
+    const app = launch(w.server, keychain, disk);
+    await app.session.restore();
+    await app.session.adopt(tokens(1));
+    const { cellar } = await app.openCellar("user-a");
+    const wineId = cellar.items[0]!.vintageId;
+    await app.openWine("user-a", w.a.id, wineId);
+    await app.savedCopies.leaving();
+    expect(disk.copy.disk.bytes).not.toBeNull();
+    expect(keychain.items.has(COPY)).toBe(true);
+    return { ...w, keychain, disk, app, wineId };
+  }
+  /** The next launch, without any internet: neither CELLR nor the renewal of the token is reached. */
+  async function withoutInternet(at: Awaited<ReturnType<typeof aWithACopy>>) {
+    const app = launch(at.server, at.keychain, at.disk);
+    app.network.mockRejectedValue(new TypeError("Network request failed"));
+    app.refresh.mockRejectedValue(new RenewalError("unavailable"));
+    app.connection.setPhoneOffline(true);
+    await app.session.restore();
+    await vi.waitFor(() => expect(app.connection.get().copy).not.toBe("looking"));
+    return app;
+  }
+  const nothingLeft = (at: { keychain: FakeStorage; disk: ReturnType<typeof fakeFiles> }) => {
+    expect(at.keychain.items.has(COPY)).toBe(false);
+    expect(at.disk.copy.disk.bytes).toBeNull();
+  };
+
+  it("a cold start without internet shows it to A, also with a token that has expired and cannot be renewed", async () => {
+    const at = await aWithACopy();
+    // the token on this phone has expired since
+    const item = [...at.keychain.items].find(([, value]) => value.includes("access-1"))!;
+    at.keychain.items.set(item[0], item[1].replace("10000", "4000"));
+    const app = await withoutInternet(at);
+    expect(app.session.getSnapshot()).toEqual({ status: "signedIn", userId: "user-a" });
+    expect(app.connection.get().copy).toBe("shown");
+    expect(app.queryClient.getQueryData(cellarKey("user-a", at.a.id))).toMatchObject({
+      items: [{ wineName: "Cuvée Alpha" }],
+    });
+    expect(app.queryClient.getQueryData(wineKey("user-a", at.a.id, at.wineId))).toBeDefined();
+    expect(everything(app)).not.toMatch(/access-|refresh-|aiConsent/);
+    // and still there when nothing could be renewed or read
+    await expect(fetchMe(app.api)).rejects.toMatchObject({ code: "NETWORK" });
+    expect(at.disk.copy.disk.bytes).not.toBeNull();
+  });
+
+  it("nothing is changed or kept for later while it is shown: a write is refused before it is sent", async () => {
+    const at = await aWithACopy();
+    const app = await withoutInternet(at);
+    app.connection.setPhoneOffline(false); // the phone thinks it is online; CELLR has not answered yet
+    await settle();
+    app.network.mockClear();
+    const change = createPlace(app.api, { label: "New", kind: "rack", rows: 1, cols: 1 });
+    await expect(change).rejects.toMatchObject({ name: "NotSentError", code: "NETWORK" });
+    const sent = () => app.network.mock.calls.filter(([, init]) => init.method !== "GET");
+    expect(sent()).toEqual([]);
+    app.network.mockImplementation((input, init) => at.server.fetch(input, init));
+    await app.openCellar("user-a");
+    await vi.waitFor(() => expect(app.connection.readOnly()).toBe(false)); // once nothing of the copy is on screen
+    expect(sent()).toEqual([]); // back online, and nothing was waiting
+    await createPlace(app.api, { label: "New", kind: "rack", rows: 1, cols: 1 });
+    expect(sent()).toHaveLength(1);
+  });
+
+  it("A signs out: it is gone, also without internet, and B sees nothing of it", async () => {
+    const at = await aWithACopy();
+    const app = await withoutInternet(at);
+    await app.signOut();
+    nothingLeft(at);
+    app.network.mockImplementation((input, init) => at.server.fetch(input, init));
+    app.connection.setPhoneOffline(false);
+    await app.session.adopt(tokens(9, { accessToken: "access-b", userId: "user-b" }));
+    await app.openCellar("user-b");
+    expect(everything(app)).not.toMatch(/Cuvée Alpha|Household A|user-a/);
+    expect(app.connection.get().copy).toBe("none");
+  });
+
+  it("A deletes the account: it is gone", async () => {
+    const at = await aWithACopy();
+    at.server.email("user-a", "ann@example.org");
+    const deletion = createAccountDeletion({
+      send: (email) => deleteAccount(at.app.api, email),
+      session: at.app.session,
+    });
+    expect(await deletion.delete("ann@example.org")).toMatchObject({ step: "deleted" });
+    nothingLeft(at);
+  });
+
+  it("A chooses another household: it is gone at once, and the next one is of that household", async () => {
+    const at = await aWithACopy();
+    const second = at.server.household("Household A2", [WINE_B]);
+    at.server.belongTo("user-a", second);
+    afterSwitch(at.app.queryClient, "user-a", await setActiveHousehold(at.app.api, second.id));
+    await vi.waitFor(() => nothingLeft(at));
+    await at.app.openCellar("user-a");
+    await at.app.savedCopies.leaving();
+    const app = await withoutInternet(at);
+    expect(app.connection.get().copy).toBe("shown");
+    expect(everything(app)).toContain("Household A2");
+    expect(everything(app)).not.toMatch(/Cuvée Alpha|Rack A"/);
+  });
+
+  it("a file that could not be deleted keeps the next person out until it is", async () => {
+    const at = await aWithACopy();
+    at.disk.copy.disk.failing.delete = true;
+    await expect(at.app.signOut()).rejects.toThrow();
+    expect(at.keychain.items.has(COPY)).toBe(false); // the key is gone: what is left cannot be read
+    expect(at.app.session.wipeIncomplete()).toBe(true);
+    at.disk.copy.disk.failing.delete = false;
+    await at.app.session.finishWipe();
+    nothingLeft(at);
+  });
+});
+
 describe("sign out from A, sign in as B: nothing of A's household is left (protocol T10)", () => {
   async function aWithEverything() {
     const w = world();
@@ -490,6 +653,7 @@ describe("sign out from A, sign in as B: nothing of A's household is left (proto
 
   it("wipes the Keychain, the answers, the scan, the photo files and the image caches", async () => {
     const { app, keychain } = await aWithEverything();
+    const { cleared } = app.imageCache;
     await app.signOut();
 
     expect(keychain.items.size).toBe(0);
@@ -497,7 +661,7 @@ describe("sign out from A, sign in as B: nothing of A's household is left (proto
     expect(app.scans.get()).toBeNull();
     expect(app.disk.files.size).toBe(0);
     expect(app.photoFiles.pending()).toEqual([]);
-    expect(app.imageCache.cleared).toBe(1);
+    expect(app.imageCache.cleared).toBe(cleared + 1);
   });
 
   it("B then sees only B's household", async () => {
@@ -613,11 +777,12 @@ describe("sign out from A, sign in as B: nothing of A's household is left (proto
 
   it("reports an incomplete wipe when a photo file could not be deleted, and still clears everything else", async () => {
     const { app, keychain } = await aWithEverything();
+    const { cleared } = app.imageCache;
     app.disk.failing.delete = true;
     await expect(app.session.wipe()).rejects.toMatchObject({ name: "WipeIncompleteError" });
     expect(keychain.items.size).toBe(0);
     expect(app.scans.get()).toBeNull();
-    expect(app.imageCache.cleared).toBe(1);
+    expect(app.imageCache.cleared).toBe(cleared + 1);
     expect(app.queryClient.getQueryCache().getAll()).toEqual([]);
     expect(app.photoFiles.pending()).toHaveLength(2); // still known, so the next wipe tries again
 
@@ -1314,6 +1479,7 @@ describe("profile (WP8): another household, and deleting the account, leave noth
       send: (email) => deleteAccount(app.api, email),
       session: app.session,
     });
+    const { cleared } = app.imageCache;
     expect(await deletion.delete("Ann@Example.org")).toEqual({
       step: "deleted",
       wipeIncomplete: false,
@@ -1323,7 +1489,7 @@ describe("profile (WP8): another household, and deleting the account, leave noth
     expect(keychain.items.size).toBe(0);
     expect(app.queryClient.getQueryCache().getAll()).toEqual([]);
     expect(app.scans.get()).toBeNull();
-    expect(app.imageCache.cleared).toBe(1);
+    expect(app.imageCache.cleared).toBe(cleared + 1);
     expect(app.session.getSnapshot()).toEqual({ status: "signedOut", userId: null });
     // Nothing was sent after the deletion: not a sign-out, not a read with the deleted account's token.
     expect(server.requests.at(-1)).toMatchObject({ method: "DELETE", path: "/me" });

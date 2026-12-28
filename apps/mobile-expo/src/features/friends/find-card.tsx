@@ -153,6 +153,7 @@ function FoundRow({
           />
         ) : relation === "requested" ? null : (
           <Button
+            needsConnection
             busy={write.busy}
             icon="person.badge.plus"
             label={relation === "incoming" ? t("friends.accept") : t("friends.add")}

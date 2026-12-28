@@ -8,68 +8,10 @@ import {
 } from "@cellr/domain";
 
 /**
- * THE FLOOR PLAN'S RULES (floor-plan.tsx, features/cellar/cellar-racks.tsx), pure so the tests drive them: how far a
- * place leans, how far a finger pushes it, how big a spot is drawn, and what a highlight lights.
- *
- * The lean is the old app's (Wijnkelder's plan of the racks): seen from a little above and to the right, in a gentle
- * perspective. A finger pushes it further, up to MAX_TILT either way, and it springs back when let go.
+ * THE RACKS VIEW'S RULES (floor-plan.tsx, features/cellar/cellar-racks.tsx), pure so the tests drive them: what a
+ * highlight lights, which chips the places call for, and which places are open at first. How a place is drawn is
+ * front-model.ts.
  */
-
-/** Degrees round the horizontal axis (the top leans away) and the vertical one (the right side comes forward). */
-export interface Tilt {
-  x: number;
-  y: number;
-}
-
-/** The old app's lean: perspective 1100, 14° and −13°. */
-export const LEAN: Tilt = { x: 14, y: -13 };
-export const FLAT: Tilt = { x: 0, y: 0 };
-export const PERSPECTIVE = 1100;
-/** How far a finger may push the plan, either way, round either axis. */
-export const MAX_TILT = 18;
-/** Degrees the plan turns for a finger that crosses its whole width. */
-const PUSH_PER_WIDTH = 36;
-
-const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
-
-/** The lean while a finger pushes the plan `dx`, `dy` points from where it began, on a plan `width` points wide. */
-export function pushed(rest: Tilt, dx: number, dy: number, width: number): Tilt {
-  const w = Math.max(1, width);
-  return {
-    // a finger that goes up leans the top further away
-    x: clamp(rest.x - (dy / w) * PUSH_PER_WIDTH, -MAX_TILT, MAX_TILT),
-    y: clamp(rest.y + (dx / w) * PUSH_PER_WIDTH, -MAX_TILT, MAX_TILT),
-  };
-}
-
-/** The space between two spots, and the sizes a spot is drawn at. */
-export const CELL_GAP = 4;
-export const MIN_CELL = 8;
-export const MAX_CELL = 30;
-/** A spot this big or bigger is tapped for its bottle; smaller, the plan as a whole opens the place. */
-export const TAP_CELL = 24;
-
-/** How big a spot is drawn so that a place's positions fill `width` (no sideways scroll), within MIN_CELL..MAX_CELL. */
-export function cellSize(cols: number, width: number): number {
-  const n = Math.max(1, cols);
-  return clamp(Math.floor((width + CELL_GAP) / n) - CELL_GAP, MIN_CELL, MAX_CELL);
-}
-
-/**
- * How far a finger may stray, in points, from a spot it presses before the press lets go. React Native turns a
- * spot's press area with the plan but leaves out the perspective, so a spot far from the plan's middle is drawn up to
- * about a tenth of that distance away from where its press area is (some 37 points on the outer rows of a rack of 20
- * shelves); the retention covers that, and a little more for the finger.
- */
-export function retentionOf(rows: number, cols: number, size: number): number {
-  const pitch = size + CELL_GAP;
-  const half = (Math.max(rows, cols) * pitch - CELL_GAP) / 2;
-  return clamp(Math.ceil(half * RETAIN_SHARE) + RETAIN_FINGER, RETAIN_FINGER * 2, MAX_RETAIN);
-}
-/** The share of a spot's distance from the middle that the perspective moves it at most (MAX_TILT, PERSPECTIVE). */
-const RETAIN_SHARE = 0.12;
-const RETAIN_FINGER = 8;
-const MAX_RETAIN = 72;
 
 /** What the plan lights: the bottles ready now, or one kind of wine. Null: everything as it is. */
 export type Highlight = { kind: "ready" } | { kind: "type"; type: WineType } | null;

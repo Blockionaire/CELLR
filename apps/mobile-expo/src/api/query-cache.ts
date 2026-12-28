@@ -4,8 +4,9 @@ import type { Cleaner } from "../auth/session";
 import { AFTER_BOTTLE_CHANGE, isHouseholdKind, meKey, type HouseholdKind } from "./keys";
 
 /**
- * The one cache of API answers. It lives in memory only (nothing is persisted to disk), and nothing in it outlives
- * a wipe: the cleaner below is run by the session manager on sign-out and whenever a session ends by itself.
+ * The one cache of API answers. It lives in memory only, and nothing in it outlives a wipe: the cleaner below is run by
+ * the session manager on sign-out and whenever a session ends by itself. What of the cellar is kept on the phone for a
+ * start without internet is the saved copy's (offline/saved-copy.ts), which reads and fills this cache.
  */
 export const queryClient = new QueryClient({
   defaultOptions: {

@@ -6,6 +6,7 @@ import { Pressable, View } from "react-native";
 import { useTranslations } from "use-intl";
 import { wineInsightKey } from "../../api/keys";
 import { scopeOf } from "../../scan/scope";
+import { LoadingAs } from "../../ui/skeleton";
 import { Notice } from "../../ui/states";
 import { Text } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
@@ -105,7 +106,9 @@ export function AskOutcome({ ask, context }: { ask: Ask; context: CellarContext 
   return (
     <Notice
       action={
-        offersAgain(ask.kind, state) ? { label: tCommon("retry"), onPress: ask.ask } : undefined
+        offersAgain(ask.kind, state)
+          ? { label: tCommon("retry"), onPress: ask.ask, needsConnection: true }
+          : undefined
       }
       message={
         problem === "noPrice"
@@ -121,8 +124,9 @@ export function AskOutcome({ ask, context }: { ask: Ask; context: CellarContext 
 }
 
 /**
- * The person's consent, asked where they asked for the profile, the value or the missing prices, with the app's own consent panel: the
- * whole text, "Allow" and "Not now". "Allow" goes on with what was asked; "Not now" leaves the page as it was.
+ * The person's consent, asked where they asked for the profile, the value or the missing prices, with the app's own
+ * consent panel: the whole text, "Allow" and "Not now". "Allow" goes on with what was asked; "Not now" leaves the page as
+ * it was.
  */
 export function AskConsent({
   runtime,
@@ -152,13 +156,16 @@ export function AskConsent({
   if (allowedNow)
     return (
       <Notice
-        action={{ label: t("common.retry"), onPress: onAllowed }}
+        action={{ label: t("common.retry"), onPress: onAllowed, needsConnection: true }}
         message={t("aiConsent.allowedNow")}
         tone="info"
       />
     );
+  // a part of the page here, not a page of its own
   return (
-    <ConsentPanel control={{ ...control, allow }} mode="settings" onDecline={onDecline} t={t} />
+    <LoadingAs shape="lines">
+      <ConsentPanel control={{ ...control, allow }} mode="settings" onDecline={onDecline} t={t} />
+    </LoadingAs>
   );
 }
 

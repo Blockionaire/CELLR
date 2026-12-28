@@ -225,6 +225,20 @@ async function readUpload(
   return upload;
 }
 
+/** When to drink a wine nobody knows a window of. */
+const NO_WINDOW: VintageDetail["drink"] = {
+  phase: "unknown",
+  from: null,
+  until: null,
+  urgency: 0,
+  yearsUntilOpen: null,
+  yearsLeft: null,
+  position: null,
+  source: "estimate",
+  reliable: false,
+  uncertain: false,
+};
+
 export function fakeCellr() {
   const households = new Map<string, FakeHousehold>();
   /** access token → user id */
@@ -321,6 +335,7 @@ export function fakeCellr() {
           image: null,
           favorite: h.favorites.has(`${userId}:${wine.id}`),
           rating: null,
+          drink: { ...NO_WINDOW },
         } as unknown as Item);
       item.count += 1;
       if (b.locationId === null) item.unplaced += 1;
@@ -372,18 +387,7 @@ export function fakeCellr() {
     };
     return {
       vintageId,
-      drink: {
-        phase: "unknown",
-        from: null,
-        until: null,
-        urgency: 0,
-        yearsUntilOpen: null,
-        yearsLeft: null,
-        position: null,
-        source: "estimate",
-        reliable: false,
-        uncertain: false,
-      },
+      drink: { ...NO_WINDOW },
       wine: { ...wine, appellation: null, favorite: h.favorites.has(`${userId}:${wine.id}`) },
       year: first.year,
       image: photo("front"),

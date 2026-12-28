@@ -89,7 +89,7 @@ function Friends({ scope }: { scope: FriendScope }) {
               title={t("mobile.friends.loadFailed")}
             />
           ) : (
-            <Loading label={t("mobile.friends.loading")} shape="list" />
+            <Loading label={t("mobile.friends.loading")} />
           )
         ) : !view.ready ? (
           <EmptyState body={t("friends.notReadyBody")} title={t("friends.notReadyTitle")} />
@@ -169,6 +169,7 @@ function IncomingCard({
           return (
             <PersonRow detail={t("friends.wantsToBeFriends")} key={r.friendshipId} person={r} t={t}>
               <Button
+                needsConnection
                 accessibilityHint={nameOf(t, r)}
                 busy={mine("accept")}
                 disabled={write.busy && !mine("accept")}
@@ -176,6 +177,7 @@ function IncomingCard({
                 onPress={() => void respond(r, true)}
               />
               <Button
+                needsConnection
                 accessibilityHint={nameOf(t, r)}
                 busy={mine("decline")}
                 disabled={write.busy && !mine("decline")}
@@ -272,6 +274,7 @@ function OutgoingCard({
         {requests.map((r) => (
           <PersonRow detail={t("friends.waiting")} key={r.friendshipId} person={r} t={t}>
             <Button
+              needsConnection
               accessibilityHint={nameOf(t, r)}
               busy={write.busy && write.target === r.userId}
               disabled={write.busy && write.target !== r.userId}

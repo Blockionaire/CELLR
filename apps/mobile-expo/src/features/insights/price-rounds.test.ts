@@ -75,6 +75,8 @@ async function stack(options: { consent?: boolean; file?: ReturnType<typeof fake
     household: h.id,
     /** Set by a test: what the server says instead of "found"; throwing is no connection. */
     answer: (_id: string): PriceStep | Response | Promise<Response> => ({ result: "found" }),
+    /** Set by a test: false without a connection, or with a saved copy on screen (offline/connection.ts). */
+    mayWrite: true,
     /** Set by a test: runs before every other request. */
     before: (_path: string): void => undefined,
   };
@@ -109,6 +111,7 @@ async function stack(options: { consent?: boolean; file?: ReturnType<typeof fake
     session,
     fetch: network,
     expectedHousehold: () => scope().householdId,
+    mayWrite: () => line.mayWrite,
   });
   const unsure = createUnsureWithdrawals();
   const found = vi.fn();
@@ -190,6 +193,23 @@ describe("the app's round", () => {
       resting: 0,
       round: { stop: "offline", open: 0 },
     });
+  });
+
+  it("stops while a saved copy is shown, leaves no wine alone for it, and goes on in front again", async () => {
+    const app = await stack();
+    const rounds = app.prices.of(app.owner);
+    await rounds.open();
+    app.line.mayWrite = false;
+    await rounds.start();
+    expect(app.asked).toEqual([]);
+    expect(rounds.getView()).toMatchObject({
+      askable: 2,
+      resting: 0,
+      round: { stop: "offline", open: 0 },
+    });
+    app.line.mayWrite = true;
+    app.prices.wake();
+    await vi.waitFor(() => expect(app.asked).toHaveLength(2), { timeout: 3_000 });
   });
 
   it("leaves a wine alone for a day when its answer never came, and goes on once in front again", async () => {

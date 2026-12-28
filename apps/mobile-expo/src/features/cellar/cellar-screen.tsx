@@ -1,6 +1,6 @@
 import { countryName, NO_FILTERS, sortFor, type CellarItem, type DrinkPhase } from "@cellr/domain";
 import { useQuery } from "@tanstack/react-query";
-import { useRouter } from "expo-router";
+import { useIsFocused, useRouter } from "expo-router";
 import {
   memo,
   startTransition,
@@ -36,6 +36,8 @@ import { narrowSegmentMin } from "../../ui/segment-width";
 import { Eyebrow, Text } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
 import { MIN_TOUCH, radii, space, spacing } from "../../ui/tokens";
+import { ADD_ROOM, ADD_TOP } from "./add-ways";
+import { UnderPlus, WithAdd } from "./add-wines";
 import { Cellar3DPage } from "./cellar-3d";
 import { CellarRacksPage } from "./cellar-racks";
 import { FilterSheet } from "./filter-sheet";
@@ -59,6 +61,7 @@ import { Chip } from "../../ui/chip";
 import { EmptyState } from "../../ui/empty-state";
 import { useAnnounce, useAnnounceSettled } from "../../ui/announce";
 import { useReducedMotion } from "../../ui/motion";
+import { useScreenReader } from "../../ui/screen-reader";
 import { LoadFailed, Notice, StaleNote, useOffline } from "../../ui/states";
 import { heartOf, heartTaps, type HeartWish } from "./favorite";
 import { Arrive, Glide, Ground } from "./glide";
@@ -77,6 +80,7 @@ import {
 import { InsightsStrip } from "./insights-strip";
 import { SearchBar } from "./search-bar";
 import { SwipeFavorite } from "./swipe-favorite";
+import { hintFor, WORDS_AFTER } from "./swipe-hint";
 import { useWrite } from "./hooks";
 import { feel } from "../places/feel";
 import { useText } from "../places/hooks";
@@ -101,10 +105,14 @@ const ARRIVED_MS = 1000;
 export function CellarScreen() {
   const context = useCellarContext();
   if (!context) return null; // the guard is about to take this screen away
-  return <CellarList context={context} key={context.scope} />;
+  return (
+    <WithAdd key={context.scope}>
+      {(openAdd) => <CellarList context={context} onAdd={openAdd} />}
+    </WithAdd>
+  );
 }
 
-function CellarList({ context }: { context: CellarContext }) {
+function CellarList({ context, onAdd }: { context: CellarContext; onAdd: () => void }) {
   const { runtime, userId, householdId, householdName, me, writes } = context;
   const styles = useStyles();
   const { colors } = useTheme();
@@ -148,8 +156,6 @@ function CellarList({ context }: { context: CellarContext }) {
   const choose = (next: CellarView | "3d" | "racks") => {
     setFailed3d(false);
     setChosenView(next);
-    // the page comes back from 3D at its top: the bar must not think it sticks still
-    if (next === "3d" || next === "racks") scrolled.setValue(0);
   };
   const { columns, cardWidth, pictureHeight } = gridLayout(screenWidth, fontScale);
   const counts = renderCounts(view, columns);
@@ -165,6 +171,8 @@ function CellarList({ context }: { context: CellarContext }) {
       }),
     [scrolled],
   );
+  /** The height of the page's title, in every view. */
+  const [titleHeight, setTitleHeight] = useState<number | null>(null);
   /** The height of what scrolls away above the search: where that sticks. */
   const [rest, setRest] = useState<number | null>(null);
   const [tall, setTall] = useState(0);
@@ -196,6 +204,11 @@ function CellarList({ context }: { context: CellarContext }) {
     [all, index, query, filters, sort],
   );
   const total = all?.length ?? 0;
+  // The list and the grid are one page; the racks, 3D and an empty cellar each another, which begins at its top: neither
+  // the strip under the plus nor the search may think it is scrolled still.
+  const page =
+    total === 0 ? "empty" : chosenView === "3d" || chosenView === "racks" ? chosenView : "list";
+  useLayoutEffect(() => scrolled.setValue(0), [page, scrolled]);
   const parts = useMemo(
     () => pageParts(items, total, view, columns),
     [items, total, view, columns],
@@ -284,6 +297,29 @@ function CellarList({ context }: { context: CellarContext }) {
 
   // The same while only the search field changes: typing draws no card again.
   const status = favorite.state.status;
+
+  // How anyone knows that a row can be swiped, once for each person (swipe-hint.ts).
+  const { swipeHint } = runtime;
+  const inView = useIsFocused();
+  const screenReader = useScreenReader();
+  const [hinted, setHinted] = useState(false);
+  const [hintWords, setHintWords] = useState(false);
+  const how = hintFor({
+    list: chosenView === "list" && inView && !hinted,
+    stars: !offline && items.length > 0,
+    reduced,
+    screenReader,
+  });
+  const takeHint = useCallback(() => {
+    setHinted(true);
+    return swipeHint.take();
+  }, [swipeHint]);
+  useEffect(() => {
+    if (how !== "words") return;
+    const late = setTimeout(() => void takeHint().then(setHintWords), WORDS_AFTER);
+    return () => clearTimeout(late);
+  }, [how, takeHint]);
+  const hintOn = how === "row" ? items[0]!.vintageId : null;
   const base = runtime.config.apiBaseUrl;
   const cardOf = useCallback(
     (item: CellarItem): ReactElement => {
@@ -306,7 +342,15 @@ function CellarList({ context }: { context: CellarContext }) {
       return (
         <SwipeFavorite
           favorite={heart.on}
-          onSwipe={swipes ? (on) => onToggleFavorite(item.wineId, on) : null}
+          hint={item.vintageId === hintOn ? takeHint : null}
+          onSwipe={
+            swipes
+              ? (on) => {
+                  void takeHint(); // found without it
+                  onToggleFavorite(item.wineId, on);
+                }
+              : null
+          }
           reduced={reduced}
         >
           <WineRow {...shared} />
@@ -319,6 +363,7 @@ function CellarList({ context }: { context: CellarContext }) {
       byWorth,
       cardWidth,
       currency,
+      hintOn,
       locale,
       offline,
       onToggleFavorite,
@@ -327,13 +372,19 @@ function CellarList({ context }: { context: CellarContext }) {
       reduced,
       status,
       tAny,
+      takeHint,
       view,
       wish,
     ],
   );
 
+  // An empty cellar has its own three buttons to add with, and no plus: the header needs no room for one.
+  const plus = cellar.data?.items.length !== 0;
   const header = (
-    <View style={styles.header}>
+    <View
+      onLayout={(e) => setTitleHeight(e.nativeEvent.layout.height)}
+      style={[styles.header, plus ? styles.besidePlus : null]}
+    >
       <View style={styles.headerText}>
         {householdName ? <Eyebrow numberOfLines={1}>{householdName}</Eyebrow> : null}
         <Text variant="display">{t("title")}</Text>
@@ -389,12 +440,19 @@ function CellarList({ context }: { context: CellarContext }) {
             action={
               <>
                 <Button
+                  needsConnection
                   icon="camera.viewfinder"
                   label={t("emptyScan")}
                   onPress={() => router.push("/scan")}
                 />
-                <Button kind="quiet" label={t("emptyAction")} onPress={() => router.push("/add")} />
                 <Button
+                  needsConnection
+                  kind="quiet"
+                  label={t("emptyAction")}
+                  onPress={() => router.push("/add")}
+                />
+                <Button
+                  needsConnection
                   accessibilityHint={tProfile("importBody")}
                   kind="quiet"
                   label={tCellar("importOld")}
@@ -427,32 +485,40 @@ function CellarList({ context }: { context: CellarContext }) {
     />
   );
 
+  const under = { header: titleHeight, onAdd, scrolled, title: t("title") };
+
   if (chosenView === "racks")
     return (
       <SafeAreaView edges={["top"]} style={styles.screen}>
-        <CellarRacksPage
-          header={header}
-          phaseOf={phaseOf}
-          phasesKnown={all !== undefined}
-          refreshControl={refreshControl}
-          viewSwitch={viewSwitch}
-        />
+        <UnderPlus {...under}>
+          <CellarRacksPage
+            header={header}
+            phaseOf={phaseOf}
+            phasesKnown={all !== undefined}
+            refreshControl={refreshControl}
+            scrolled={scrolled}
+            viewSwitch={viewSwitch}
+          />
+        </UnderPlus>
       </SafeAreaView>
     );
 
   if (chosenView === "3d")
     return (
       <SafeAreaView edges={["top"]} style={styles.screen}>
-        <Cellar3DPage
-          header={header}
-          pictures={{ base: runtime.config.apiBaseUrl, token: accessToken, files: runtime.files }}
-          onFailed={() => {
-            setChosenView("list");
-            setFailed3d(true);
-          }}
-          refreshControl={refreshControl}
-          viewSwitch={viewSwitch}
-        />
+        <UnderPlus {...under}>
+          <Cellar3DPage
+            header={header}
+            pictures={{ base: runtime.config.apiBaseUrl, token: accessToken, files: runtime.files }}
+            onFailed={() => {
+              setChosenView("list");
+              setFailed3d(true);
+            }}
+            refreshControl={refreshControl}
+            scrolled={scrolled}
+            viewSwitch={viewSwitch}
+          />
+        </UnderPlus>
       </SafeAreaView>
     );
 
@@ -497,7 +563,11 @@ function CellarList({ context }: { context: CellarContext }) {
   const failedNotice =
     failedHeart && wish ? (
       <Notice
-        action={{ label: tCommon("retry"), onPress: () => toggleFavorite(wish.wineId, wish.on) }}
+        action={{
+          label: tCommon("retry"),
+          onPress: () => toggleFavorite(wish.wineId, wish.on),
+          needsConnection: true,
+        }}
         message={failedHeart.message}
         note={failedHeart.note}
       />
@@ -607,6 +677,16 @@ function CellarList({ context }: { context: CellarContext }) {
         </Text>
       ) : null}
 
+      {hintWords && view === "list" ? (
+        <View style={styles.gutter}>
+          <Notice
+            action={{ label: tCommon("close"), onPress: () => setHintWords(false) }}
+            message={tCellar("swipeHint")}
+            tone="info"
+          />
+        </View>
+      ) : null}
+
       {/* Without a known value the whole cellar's count is in the strip above already. */}
       {items.length > 0 && (shown.amount || narrowed) ? <ShownLine words={shown} /> : null}
     </View>
@@ -664,30 +744,32 @@ function CellarList({ context }: { context: CellarContext }) {
   return (
     <GestureHandlerRootView style={styles.screen}>
       <SafeAreaView edges={["top"]} style={styles.screen}>
-        <Animated.FlatList
-          contentContainerStyle={[
-            styles.list,
-            // a search that leaves two wines must not pull the bar down from under the finger that types in it, nor may
-            // clearing it before all the wines are back
-            held && rest !== null ? { minHeight: tall + rest } : null,
-          ]}
-          data={parts}
-          initialNumToRender={counts.initial + 2}
-          keyboardDismissMode="on-drag"
-          keyboardShouldPersistTaps="handled"
-          // One list for the whole page and both views (grid.ts, pageParts): the switch VoiceOver is on stays as it is
-          // when the view changes, and the search keeps its keyboard while the wines under it change.
-          keyExtractor={(part) => part.key}
-          ListHeaderComponent={top}
-          maxToRenderPerBatch={counts.batch}
-          onLayout={(e) => setTall(e.nativeEvent.layout.height)}
-          onScroll={onScroll}
-          refreshControl={refreshControl}
-          renderItem={({ item: part }) => partOf(part)}
-          scrollEventThrottle={16}
-          stickyHeaderIndices={STICKS}
-          windowSize={7}
-        />
+        <UnderPlus {...under} search={rest}>
+          <Animated.FlatList
+            contentContainerStyle={[
+              styles.list,
+              // a search that leaves two wines must not pull the bar down from under the finger that types in it, nor may
+              // clearing it before all the wines are back
+              held && rest !== null ? { minHeight: tall + rest } : null,
+            ]}
+            data={parts}
+            initialNumToRender={counts.initial + 2}
+            keyboardDismissMode="on-drag"
+            keyboardShouldPersistTaps="handled"
+            // One list for the whole page and both views (grid.ts, pageParts): the switch VoiceOver is on stays as it is
+            // when the view changes, and the search keeps its keyboard while the wines under it change.
+            keyExtractor={(part) => part.key}
+            ListHeaderComponent={top}
+            maxToRenderPerBatch={counts.batch}
+            onLayout={(e) => setTall(e.nativeEvent.layout.height)}
+            onScroll={onScroll}
+            refreshControl={refreshControl}
+            renderItem={({ item: part }) => partOf(part)}
+            scrollEventThrottle={16}
+            stickyHeaderIndices={STICKS}
+            windowSize={7}
+          />
+        </UnderPlus>
       </SafeAreaView>
 
       <FilterSheet
@@ -746,15 +828,19 @@ const useStyles = makeStyles(({ colors }) => ({
   screen: { flex: 1, backgroundColor: colors.canvas },
   header: {
     flexDirection: "row",
-    alignItems: "flex-end",
+    alignItems: "flex-start",
     justifyContent: "space-between",
     gap: space.lg,
     paddingHorizontal: spacing.gutter,
     paddingTop: space.lg,
     paddingBottom: space.md,
   },
+  // the plus stands over the page's corner (add-wines.tsx)
+  besidePlus: { paddingRight: spacing.gutter + ADD_ROOM },
   headerText: { flex: 1, gap: space.xxs },
+  // in line with the plus, above the title's own first line
   round: {
+    marginTop: ADD_TOP - space.lg,
     minWidth: MIN_TOUCH,
     minHeight: MIN_TOUCH,
     alignItems: "center",

@@ -18,6 +18,7 @@ import { Button } from "../../ui/button";
 import { EmptyState } from "../../ui/empty-state";
 import { ListRow } from "../../ui/list-row";
 import { RollingNumber } from "../../ui/rolling-number";
+import { useScreenReader } from "../../ui/screen-reader";
 import { Section } from "../../ui/section";
 import { Text } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
@@ -56,6 +57,7 @@ import { Pace, Prices, Spending, StandOut } from "./figures";
 import { vintageRows, volumeWords } from "./figures-copy";
 import { MissingPrices } from "./missing-prices";
 import { Part, Tile } from "./parts";
+import { valueKnown } from "./value-scrub";
 
 /**
  * INSIGHTS, the cellar in numbers, as the web's page (apps/web/src/features/stats/insights-screen.tsx): what is in
@@ -408,11 +410,14 @@ function StageTile({ phase, count, t }: { phase: DrinkPhase; count: number; t: T
 // ---- What it is worth ------------------------------------------------------------------------------
 
 function Value({ stats, money, t }: { stats: StatsView; money: MoneyWords; t: Translate }) {
+  const screenReader = useScreenReader();
   const styles = useStyles();
   const { colors } = useTheme();
   const locale = useLocale();
   const amount = (cents: number) => wholeMoney(cents, stats.currency, locale);
-  const values = stats.valueByMonth.map((m) => m.cents);
+  const months = stats.valueByMonth;
+  // the lowest and the highest that is known: a month without a known value is not a month worth nothing
+  const values = months.filter(valueKnown).map((m) => m.cents);
   const { spentCents, worthCents } = stats.money;
   return (
     <Section title={t("insightsPage.valueTitle")} variant="card">
@@ -442,19 +447,27 @@ function Value({ stats, money, t }: { stats: StatsView; money: MoneyWords; t: Tr
           </Text>
         ) : null}
       </View>
-      {values.length > 1 ? (
+      {months.length > 1 ? (
         <Part title={t("insightsPage.valueOverTime")}>
           <ValueLine
             high={amount(Math.max(...values))}
             hint={t("mobile.mine.insights.valueHint")}
             label={t("insightsPage.valueOverTime")}
             low={amount(Math.min(...values))}
-            points={stats.valueByMonth.map((m) => ({
+            points={months.map((m) => ({
+              key: m.month,
               month: monthAndYear(m.month, locale),
               cents: m.cents,
-              text: amount(m.cents),
+              known: valueKnown(m),
+              text: valueKnown(m) ? amount(m.cents) : t("mobile.mine.insights.valueUnknown"),
             }))}
           />
+          {/* with VoiceOver the chart says itself how it is read */}
+          {screenReader ? null : (
+            <Text tone="ink3" variant="caption">
+              {t("mobile.mine.insights.valueSlide")}
+            </Text>
+          )}
           <Text tone="ink2" variant="caption">
             {t("insightsPage.valueOverTimeNote")}
           </Text>

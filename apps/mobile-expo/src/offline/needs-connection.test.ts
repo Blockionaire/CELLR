@@ -1,0 +1,310 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join, relative } from "node:path";
+import { describe, expect, it } from "vitest";
+
+/**
+ * WITHOUT A CONNECTION NOTHING CAN BE CHANGED (docs/mobile/SAVED-CELLAR.md), read from the source: every button of the
+ * features either needs a connection or stands in the list below of those that only look, open a page, go back, or keep
+ * to the phone. A new button that is in neither fails here: then decide which it is. The API client refuses a change
+ * without a connection whatever a button does (api/client.test.ts).
+ */
+const SRC = join(__dirname, "..");
+const read = (...path: string[]) => readFileSync(join(SRC, ...path), "utf8").replace(/\r\n/g, "\n");
+const screens = (dir: string): string[] =>
+  readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
+    entry.isDirectory()
+      ? screens(join(dir, entry.name))
+      : entry.name.endsWith(".tsx")
+        ? [join(dir, entry.name)]
+        : [],
+  );
+
+/** Where the opening tag that starts at `from` ends: at a `>` outside braces that is not an arrow's. */
+function endOfTag(source: string, from: number): number {
+  let depth = 0;
+  for (let i = from; i < source.length; i++) {
+    if (source[i] === "{") depth++;
+    else if (source[i] === "}") depth--;
+    else if (source[i] === ">" && depth === 0 && source[i - 1] !== "=") return i;
+  }
+  return source.length;
+}
+
+/** What a button is called, as the source writes it. */
+function labelOf(tag: string): string {
+  const at = /\b(?:label|title)=/.exec(tag);
+  if (!at) return "?";
+  const start = at.index + at[0].length;
+  if (tag[start] === '"') return tag.slice(start + 1, tag.indexOf('"', start + 1));
+  let depth = 0;
+  let end = start;
+  for (; end < tag.length; end++) {
+    if (tag[end] === "{") depth++;
+    else if (tag[end] === "}" && --depth === 0) break;
+  }
+  return tag
+    .slice(start + 1, end)
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+const buttons = screens(join(SRC, "features")).flatMap((path) => {
+  const source = readFileSync(path, "utf8").replace(/\r\n/g, "\n");
+  return [...source.matchAll(/<(?:Button|RoundButton|BarButton|ListRow)[\s>]/g)]
+    .map((m) => source.slice(m.index, endOfTag(source, m.index + m[0].length - 1)))
+    .filter((tag) => tag.includes("onPress"))
+    .map((tag) => ({
+      file: relative(join(SRC, "features"), path).replaceAll("\\", "/"),
+      label: labelOf(tag),
+      marked: /\sneedsConnection\b/.test(tag),
+    }));
+});
+
+/** The buttons that work without a connection: they look, go somewhere, or keep to the phone. */
+const ONLY_LOOKS: Record<string, readonly string[]> = {
+  "account/delete-account-screen.tsx": [
+    't("mobile.profile.deleteAccount.signOutHere")',
+    't("mobile.profile.deleteAccount.sortOut", { household: h.name })',
+  ],
+  "account/feedback-screen.tsx": ['t("feedback.done")', 't("feedback.another")'],
+  "account/household-screen.tsx": ['t("common.retry")', 't("common.back")'],
+  "account/households-screen.tsx": ["h.name"],
+  "account/photo-placer.tsx": ['t("avatar.back")'],
+  "account/profile-screen.tsx": [
+    'data.displayName ?? t("profile.unnamed")',
+    "household.name",
+    't("profile.yourHouseholds")',
+    't("wishlist.title")',
+    't("ratings.title")',
+    't("taste.title")',
+    't("insightsPage.title")',
+    't("profile.languageLabel")',
+    't("mobile.profile.security")',
+    't("mobile.profile.labelReading")',
+    't("feedback.entryTitle")',
+    "t(`mobile.profile.legal.${doc}`)",
+    'signingOut ? t("mobile.shell.signingOut") : t("profile.signOut")',
+    't("mobile.profile.deleteAccount.row")',
+    't("profile.importLink")',
+  ],
+  "add/add-screen.tsx": [
+    't("common.back")',
+    't("addBottle.change")',
+    't("addBottle.continue")',
+    't("addBottle.back")',
+  ],
+  "add/batch-screen.tsx": [
+    't("scan.bulk.addMore")',
+    't("mobile.batch.choose")',
+    't("mobile.batch.end")',
+    't("mobile.add.camera.settings")',
+    't("mobile.batch.actions.goOn")',
+    'open ? t("mobile.batch.actions.closeEditor") : t("mobile.batch.actions.check")',
+    't("mobile.batch.actions.countWith", { n: same.n })',
+    't("mobile.batch.actions.separate")',
+    't("mobile.batch.look")',
+    't("mobile.batch.setAside.action")',
+    't("mobile.batch.actions.drop")',
+    't("mobile.batch.actions.confirm")',
+    't("mobile.batch.quick.noVintage")',
+    't("mobile.batch.quick.enterYear")',
+    't("mobile.batch.quick.oneOfThese")',
+    'open ? t("mobile.batch.place.close") : t("mobile.batch.place.change")',
+    't("mobile.batch.openCellar")',
+    'open ? t("mobile.batch.summary.cancel") : t("mobile.batch.summary.choosePlace")',
+  ],
+  "add/count-price-date.tsx": ['t("mobile.add.fields.today")', 't("addBottle.moreDetails")'],
+  "add/done.tsx": ["anotherLabel", 't("addBottle.seeCellar")', 't("mobile.add.leave.done")'],
+  "add/own-wine-search.tsx": ['t("scan.noneOfThese")', 't("scan.review.closeSearch")'],
+  "add/scan-review.tsx": [
+    't("scan.review.useMatch", { wine: `${review.match.producer} ${review.match.name}`, })',
+    'review.status === "choose" ? t("scan.noneOfThese") : t("scan.notThisOne")',
+    't("scan.searchMine")',
+  ],
+  "add/scanner-screen.tsx": [
+    't("mobile.batch.single")',
+    'bulk ? t("common.close") : leaveLabel(t, draft)',
+    't("mobile.batch.continue", { count: open.length })',
+    't("mobile.add.byHand")',
+    't("mobile.add.camera.settings")',
+    't("scan.tryAnother")',
+    't("mobile.add.scan.discard")',
+  ],
+  "add/tray-photo.tsx": ['t("scan.bulk.review")', 't("scan.bulk.removePhoto")'],
+  "add/which-wine.tsx": [
+    'typed ? t("addBottle.newWineFromQuery", { name: typed }) : t("addBottle.newWine")',
+    't("addBottle.scanTitle")',
+    "`${wine.producer} ${wine.name}`",
+    't("wineSearch.retry")',
+    't("addBottle.continue")',
+    't("addBottle.back")',
+  ],
+  "cellar/cellar-racks.tsx": ['t("mobile.places.floor.open")'],
+  "cellar/cellar-screen.tsx": ['t("clearSearch")'],
+  "cellar/filter-sheet.tsx": ['t("reset")', 't("show", { count: matches })'],
+  "cellar/history-screen.tsx": ['tCellar("historyEmptyAction")'],
+  "cellar/merge-sheet.tsx": ['tCellar("historyEmptyAction")', 'tCommon("back")'],
+  "cellar/parts.tsx": ['tCellar("noStars")'],
+  "cellar/ratings-section.tsx": ['t("howWeScore")', 't("citationLink")'],
+  "cellar/sources-section.tsx": ['t("creditMore")'],
+  "cellar/take-out-sheet.tsx": ['tBulk("done")', 'tCommon("back")'],
+  "cellar/wine-basics.tsx": ['t("offline.retry")'],
+  "cellar/wine-screen.tsx": ['tCellar("share", { wine: name })'],
+  "cellar/worth-section.tsx": [
+    'tCellar("ai.aboutValue")',
+    'worth === null ? tInsights("valueSet") : t("manage")',
+  ],
+  "consent/consent-panel.tsx": [
+    't("aiConsent.decline")',
+    't("mobile.add.byHand")',
+    't("scan.tryAgain")',
+    't("mobile.consent.readNow")',
+  ],
+  "dinner/answer-screen.tsx": ['t("cellar.emptyScan")', 't("mobile.dinner.another")'],
+  "friends/entry.tsx": ['t("friends.entryTitle")'],
+  "friends/find-card.tsx": ['t("friends.findButton")', 't("friends.view")'],
+  "friends/friend-screen.tsx": ['t("friends.back")'],
+  "friends/me-card.tsx": ['t("common.cancel")', 't("common.share")'],
+  "friends/recommend.tsx": ['t("mobile.friends.recommendStop")', 't("friends.manageFriends")'],
+  "friends/safety-sheet.tsx": ['t("feedback.done")'],
+  "friends/sharing-card.tsx": ['t("common.cancel")'],
+  "home/home-screen.tsx": [
+    "unplacedLine(t, unplaced)",
+    't("home.ratingsTitle")',
+    "spaceLine(t, model.space)",
+  ],
+  "import/import-screen.tsx": [
+    't("import.chooseOther")',
+    't("import.openCellar")',
+    't("mobile.import.openHistory")',
+  ],
+  "insights/figures.tsx": ["row.title"],
+  "insights/insights-screen.tsx": ['p("emptyAction")', 'p("toCellar")'],
+  "intro/intro-screen.tsx": ['t("skip")', 'page === LAST ? t("signIn") : t("next")'],
+  "onboarding/onboarding-screen.tsx": [
+    't("mobile.onboarding.checkAgain")',
+    'signingOut ? t("mobile.shell.signingOut") : t("mobile.shell.signOut")',
+    't("mobile.profile.deleteAccount.row")',
+    't("common.continue")',
+  ],
+  "photo/photo-steps.tsx": ["words.discard", 'tCommon("cancel")'],
+  "places/edit-screen.tsx": ['t("mobile.places.backToPlaces")', "wineLine(bottle)"],
+  "places/move-screen.tsx": ['t("mobile.places.backToPlaces")'],
+  "places/place-picker.tsx": ['notPlaced.label ?? t("mobile.places.picker.notPlaced")'],
+  "places/place-screen.tsx": ['t("mobile.places.backToPlaces")'],
+  "places/rack3d/rack-3d-view.tsx": ['t("smart3d.wineDetails")', 't("showcase.putBack")'],
+  "ratings/ratings-screen.tsx": [
+    't("ratings.emptyAction")',
+    't("ratings.toTaste")',
+    't("ratings.more", { count: Math.min(PAGE, list.length - shown) })',
+  ],
+  "report/report-button.tsx": ['t("feedback.done")'],
+  "security/pin-offer-sheet.tsx": ['t("pin.notNow")'],
+  "security/security-screen.tsx": ['t("common.retry")', 't("common.cancel")'],
+  "taste/preferences-sheet.tsx": ['t("taste.onboarding.skipQuestion")'],
+  "taste/taste-screen.tsx": ['t("taste.toRatings")'],
+  "wishlist/add-wish-screen.tsx": [
+    't("wishlist.back")',
+    't("wishlist.addAnother")',
+    't("wishlist.seeWishlist")',
+  ],
+};
+
+describe("the buttons", () => {
+  it("each need a connection, or are known to change nothing", () => {
+    expect(buttons.length).toBeGreaterThan(200);
+    const unknown = buttons.filter((b) => !b.marked && !ONLY_LOOKS[b.file]?.includes(b.label));
+    expect(unknown.map((b) => `${b.file}: ${b.label}`)).toEqual([]);
+  });
+
+  it("are not listed when they are gone or need a connection after all", () => {
+    const looks = new Set(buttons.filter((b) => !b.marked).map((b) => `${b.file}: ${b.label}`));
+    const listed = Object.entries(ONLY_LOOKS).flatMap(([f, labels]) =>
+      labels.map((l) => `${f}: ${l}`),
+    );
+    expect(listed.filter((entry) => !looks.has(entry))).toEqual([]);
+  });
+
+  it("are off with the reason in words, also for VoiceOver", () => {
+    const button = read("ui", "button.tsx");
+    expect(button).toContain("useOffReason(true)");
+    for (const file of ["ui/list-row.tsx", "ui/floating.tsx", "features/cellar/wine-bar.tsx"])
+      expect(read(file), file).toContain("useOffReason(needsConnection");
+    expect(read("ui", "use-connection.ts")).toContain('t("needsConnection")');
+  });
+});
+
+describe("what is not a plain button", () => {
+  it("is off as well: hearts, drags, plus and minus, a new place, a spot, the language, the one-photo scan", () => {
+    const of = (file: string) => read("features", file);
+    expect(of("cellar/cellar-screen.tsx")).toContain("const offline = useOffline();");
+    expect(of("cellar/count-row.tsx")).toContain("const off = disabled || reason !== null;");
+    expect(of("places/list-screen.tsx").match(/disabled=\{reason !== null\}/g)).toHaveLength(2);
+    expect(of("places/move-screen.tsx")).toContain("disabled={write.busy || offline}");
+    expect(of("places/place-screen.tsx")).toContain("heldBack({ offline, saving: write.busy })");
+    expect(of("places/place-screen.tsx")).toMatch(/if \(offline\) \{[^}]*kind: "offline"/);
+    expect(of("account/language-screen.tsx")).toContain("disabled={write.busy || offline}");
+    expect(of("add/scanner-screen.tsx")).toContain("(!bulk && readOnly)");
+  });
+
+  it("sends a change again only with a connection", () => {
+    for (const [file, again] of [
+      ["cellar/ai-ask.tsx", "ask.ask"],
+      ["cellar/cellar-screen.tsx", "toggleFavorite(wish.wineId, wish.on)"],
+      ["cellar/wine-screen.tsx", "addSame()"],
+      ["photo/photo-steps.tsx", "flow.retry()"],
+    ] as const) {
+      const source = read("features", file).replace(/\s+/g, " ");
+      const at = source.indexOf(`${again}, `, source.indexOf("label: "));
+      expect(source.slice(at, at + again.length + 50), file).toContain("needsConnection: true");
+    }
+  });
+});
+
+describe("one answer to whether there is a connection", () => {
+  it("for the buttons, the drags, the banner and the API client", () => {
+    expect(read("ui", "states.tsx")).toContain("export const useOffline = useReadOnly;");
+    expect(read("ui", "offline-banner.tsx")).toContain("useReadOnly()");
+    expect(read("runtime.ts")).toContain("mayWrite: () => !connection.readOnly()");
+    expect(read("runtime.ts")).toContain("onAnswer: connection.answered");
+    // a page over the tabs that is made from the saved list has the banner of its own
+    expect(read("features", "dinner", "answer-screen.tsx")).toContain("<OfflineBanner />");
+    // nothing else asks the iPhone for itself
+    for (const path of screens(SRC))
+      expect(readFileSync(path, "utf8"), path).not.toContain("useNetworkState");
+  });
+
+  it("says that it is a saved copy and from when, on the banner and on a wine's page", () => {
+    expect(read("ui", "offline-banner.tsx")).toContain('tShell("savedCopy", { when: savedWhen(');
+    expect(read("ui", "states.tsx")).toContain('tShell("savedPage", { when: savedWhen(');
+    expect(read("features", "cellar", "wine-screen.tsx")).toContain(
+      "savedAt={readOnly ? wine.dataUpdatedAt : undefined}",
+    );
+  });
+});
+
+describe("what a copy cannot say", () => {
+  it("is said: that the cellar is too large for one, and nothing about links it leaves out", () => {
+    expect(read("ui", "states.tsx")).toContain('useCopyTooLarge() ? tShell("copyTooLarge") : null');
+    expect(read("features", "cellar", "worth-section.tsx")).toMatch(
+      /\{links\.length > 0 \? \([\s\S]*\) : looked\.sources\.length > 0 \? null : \([^)]*<Text tone="ink2" variant="caption">\s*\{t\("valueNoSources"\)\}/,
+    );
+  });
+});
+
+describe("the shell", () => {
+  it("keeps the launch scene until the copy is read, and only then shows a screen", () => {
+    const layout = read("app", "_layout.tsx");
+    expect(layout).toContain('useCopyState() === "looking"');
+    expect(layout).toContain("me.isPending || (looking && me.data === undefined)");
+  });
+
+  it("throws the copy away when a screen crashed on it", () => {
+    expect(read("ui", "error-boundary.tsx")).toContain("savedCopies.crashed()");
+    expect(read("app", "_layout.tsx")).toContain("export const ErrorBoundary = AppErrorBoundary;");
+  });
+
+  it("hands on what the iPhone says of its connection and of the app being in front", () => {
+    expect(read("runtime.ts")).toContain("watchPhone(connection, savedCopies)");
+  });
+});

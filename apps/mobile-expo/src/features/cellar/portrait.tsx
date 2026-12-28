@@ -60,7 +60,7 @@ export function BottlePortrait({
   const source = wine.art
     ? pictureSource({ image: null, art: wine.art }, "thumb", base, accessToken)
     : null;
-  const showing = source !== null && failed !== source.cacheKey;
+  const showing = source !== null && failed !== source.tried;
   const aspect = source?.aspect ?? BOTTLE_ASPECT;
   const box = width ?? Math.max(height * aspect, height * BOTTLE_ASPECT);
   const print =
@@ -112,7 +112,7 @@ export function BottlePortrait({
         <Image
           cachePolicy="memory-disk"
           contentFit="contain"
-          onError={() => setFailed(source.cacheKey)}
+          onError={() => setFailed(source.tried)}
           onLoad={() => setLoaded(source.cacheKey)}
           recyclingKey={source.cacheKey}
           source={{ uri: source.uri, headers: source.headers, cacheKey: source.cacheKey }}
