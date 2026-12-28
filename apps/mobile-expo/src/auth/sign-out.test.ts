@@ -6,6 +6,7 @@ import { cellarKey, meKey } from "../api/keys";
 import { ENVIRONMENTS } from "../config/env";
 import { createHint } from "../features/cellar/once-hint";
 import { entrances } from "../features/home/tonight-motion";
+import { movedNotes } from "../features/places/moved";
 import { lastTaken } from "../features/places/rack3d/last-taken";
 import { createRipening } from "../features/places/rack3d/ripening";
 import { createLandings } from "../api/landings";
@@ -125,20 +126,28 @@ describe("sign-out", () => {
     expect(probeCleaner).toHaveBeenCalledTimes(1);
   });
 
-  it("forgets which bottles were looked at: Home's entrances and the ring in 3D, for the next person of the household", async () => {
-    // the app's own two memories, not doubles
-    const { session } = app(undefined, { entrances, lastTaken });
+  it("forgets which bottles were looked at: Home's entrances, the ring in 3D and what was just moved, for the next person of the household", async () => {
+    // the app's own memories, not doubles
+    const { session } = app(undefined, { entrances, lastTaken, movedNotes });
     await session.adopt(tokens(1));
     entrances.arrive("wine-1", { turned: false, reduced: false });
     lastTaken.set("rack-1", "bottle-1");
+    const spot = { locationId: null, row: null, col: null };
+    movedNotes.add("home", "wine-1", {
+      steps: [{ bottleId: "b", from: spot, to: spot }],
+      place: "Rack",
+    });
 
     await signOut({ session, endServerSession: ended });
 
     expect(entrances.seen("wine-1")).toBe(false);
     expect(lastTaken.size).toBe(0);
-    // runtime.ts hands the wipe these two, and the screens keep none of their own
+    expect(movedNotes.of("home", "wine-1")).toEqual([]);
+    // runtime.ts hands the wipe these, and the screens keep none of their own
     const source = (...path: string[]) => readFileSync(join(__dirname, "..", ...path), "utf8");
-    expect(source("runtime.ts")).toMatch(/wipeCleaners\(\{[^}]*\bentrances,\s+lastTaken,/);
+    expect(source("runtime.ts")).toMatch(
+      /wipeCleaners\(\{[^}]*\bentrances,\s+lastTaken,\s+movedNotes,/,
+    );
     expect(source("features", "home", "tonight.tsx")).not.toContain("new Entrances");
     expect(source("features", "places", "rack3d", "rack-3d-view.tsx")).not.toContain("new Map");
   });

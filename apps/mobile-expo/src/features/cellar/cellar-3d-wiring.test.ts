@@ -68,12 +68,19 @@ describe("the real label on the 3D view (label-cache.ts)", () => {
 });
 
 describe("an empty place in 3D", () => {
-  it("says it at the foot of the picture, as the website's 3D view, in place of the gesture hint", () => {
+  it("says it at the foot of the picture, as the website's 3D view, and never the gesture hint as well", () => {
     expect(view).toContain("const empty = unit.bottles.length === 0;");
     expect(view).toContain('{t("smart3d.empty")}');
-    // the gesture hint is left out where the place is empty (and the card of a bottle on display takes its place)
+    // the gesture hint ("tap a bottle") is there once, and only for a place with bottles in it
+    expect(view.match(/cellar3d\.hint/g)).toHaveLength(1);
     expect(view).toMatch(
-      /\{empty \? null : \(\s*<Text tone="ink3" variant="caption">\s*\{t\("cellar3d\.hint"\)\}/,
+      /\{empty \? null : \(\s*<Text tone="ink3" variant="caption">\s*\{t\("cellar3d\.hint"\)\}\s*<\/Text>\s*\)\}/,
+    );
+    // what the see-through bottles are is said exactly where they are drawn, in an empty place too
+    expect(view).toContain("const ghosts = onFill !== undefined;");
+    expect(view).toContain("renderer.current?.setGhosts(ghosts);");
+    expect(view).toMatch(
+      /\{ghosts && scene\.ghosts\.length > 0 \? \(\s*<Text tone="ink3" variant="caption">\s*\{t\("mobile\.places\.rack3d\.ghostHint"\)\}/,
     );
     // the sentence and its button lie over the picture without taking its gestures away
     expect(view).toContain('<View pointerEvents="box-none" style={styles.empty}>');

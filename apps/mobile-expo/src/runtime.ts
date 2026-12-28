@@ -23,6 +23,7 @@ import { createRecommendings, type Recommendings } from "./features/friends/reco
 import { entrances } from "./features/home/tonight-motion";
 import { createImportMarks, importMarksKey, type ImportMarks } from "./features/import/marks";
 import { createPriceRounds, type PriceRoundsStore } from "./features/insights/price-rounds";
+import { movedNotes } from "./features/places/moved";
 import { lastTaken } from "./features/places/rack3d/last-taken";
 import { createRipening, type Ripening } from "./features/places/rack3d/ripening";
 import { createPinOffer, type PinOffer } from "./features/security/pin-offer";
@@ -169,6 +170,7 @@ export function createRuntime(config: AppConfig): Runtime {
       importMarks,
       entrances,
       lastTaken,
+      movedNotes,
       savedCopy,
       swipeHint,
       turnHint,
@@ -202,6 +204,7 @@ export function createRuntime(config: AppConfig): Runtime {
     mayWrite: () => !connection.readOnly(),
     onAnswer: connection.answered,
     onWaiting: busy.waiting,
+    offline: { now: () => connection.get().phoneOffline, subscribe: connection.subscribe },
   });
   const endServerSession = createServerSignOut({ baseUrl: config.apiBaseUrl });
 

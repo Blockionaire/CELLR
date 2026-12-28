@@ -1,7 +1,7 @@
 import { placeLine, type PlacedBottle, type RackUnit } from "@cellr/domain";
 import { GLView, type ExpoWebGLRenderingContext } from "expo-gl";
 import { useIsFocused } from "expo-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocale } from "use-intl";
 import {
   AccessibilityInfo,
@@ -44,6 +44,7 @@ import {
   frontOrbit,
   limitsFor,
   moveBy,
+  orbitFor,
   spinOf,
   spinning,
   startOrbit,
@@ -111,6 +112,11 @@ export interface Rack3DProps {
    */
   onPlace?: (() => void) | undefined;
   /**
+   * The bottles that are looked for ("Where is it?"): gold rings round these, whatever is taken out meanwhile. When it is
+   * one, in a place too big to see its spot at a glance, the view opens close to it.
+   */
+  lit?: ReadonlySet<string>;
+  /**
    * An empty spot's ghost bottle was tapped: the sheet that puts a bottle there opens (fill-spot-sheet.tsx). Absent
    * where nothing can be added (no connection, the saved copy): then no ghosts are drawn at all.
    */
@@ -174,7 +180,7 @@ const NO_LIMITS = {
 /**
  * THE PLACE IN 3D, as the website's 3D cellar: the rack, cabinet or fridge as it stands in warm light, every bottle
  * lying neck forward in its own spot with its capsule in the wine's colour, and a gold ring round the last one taken
- * out. One finger turns it (up to looking from above), two fingers pinch to zoom and slide it. A tap on a bottle takes
+ * out (or round the ones that are looked for, `lit`). One finger turns it (up to looking from above), two fingers pinch to zoom and slide it. A tap on a bottle takes
  * it out: it slides out of its spot, stands up and comes forward while the place goes dark behind it, a finger turns
  * it, and the card under it ("Taken out of its place") says which wine it is, with Wine details, Move and Put back.
  * A tap beside it, or Put back, plays the same movement home.
@@ -199,6 +205,7 @@ export default function Rack3DView({
   pictures,
   onCard,
   onPlace,
+  lit,
   onFill,
   asking = null,
   glow = NO_GLOW,
@@ -254,6 +261,7 @@ export default function Rack3DView({
     onTouching,
     pictures,
     unit,
+    lit,
     onFill,
     asking,
     glow,
@@ -268,12 +276,24 @@ export default function Rack3DView({
       onTouching,
       pictures,
       unit,
+      lit,
       onFill,
       asking,
       glow,
       focused,
     };
   });
+  /** What has a gold ring: the bottles looked for, or the last one taken out of this place. */
+  const ring = useCallback((unitId: string) => {
+    const last = lastTaken.get(unitId);
+    renderer.current?.setRings(live.current.lit ? [...live.current.lit] : last ? [last] : []);
+  }, []);
+  // others are looked for now (one was moved away or taken out)
+  useEffect(() => {
+    if (!lit) return;
+    renderer.current?.setRings([...lit]);
+    loop.current?.invalidate();
+  }, [lit]);
   const ghosts = onFill !== undefined;
   const askingKey = asking ? spotKey(asking.row, asking.col) : null;
   const glowKey = [...glow].sort().join(" ");
@@ -449,7 +469,11 @@ export default function Rack3DView({
       const m = motion.current;
       const { scheme: look, canvas } = live.current;
       m.limits = limitsFor(m.scene, gl.drawingBufferWidth / Math.max(1, gl.drawingBufferHeight));
-      const rest = startOrbit(m.limits.fit);
+      const whole = startOrbit(m.limits.fit);
+      const [only, ...more] = m.scene.bottles.filter((b) => live.current.lit?.has(b.bottleId));
+      const rest =
+        only && more.length === 0 ? orbitFor(only, whole, m.size.height, m.limits) : whole;
+      if (rest !== whole) setTurned(true); // the way back to the whole place
       if (live.current.reduced) m.orbit = rest;
       else {
         m.orbit = frontOrbit(m.limits.fit);
@@ -457,7 +481,7 @@ export default function Rack3DView({
       }
       renderer.current = createRackRenderer(gl, m.scene, look, canvas);
       renderer.current.setLabels(wornLabels(live.current.unit.bottles));
-      renderer.current.setRing(lastTaken.get(m.scene.unitId) ?? null);
+      ring(m.scene.unitId);
       renderer.current.setGhosts(live.current.onFill !== undefined);
       const open = live.current.asking;
       renderer.current.setGhostLit(open ? spotKey(open.row, open.col) : null);
@@ -493,9 +517,9 @@ export default function Rack3DView({
     if (!r) return;
     m.limits = limitsFor(scene, m.size.width / Math.max(1, m.size.height));
     r.setScene(scene);
-    r.setRing(lastTaken.get(scene.unitId) ?? null);
+    ring(scene.unitId);
     loop.current?.invalidate();
-  }, [scene]);
+  }, [scene, ring]);
 
   // The bottles that glow: a new set breathes again for a moment.
   useEffect(() => {
@@ -743,7 +767,7 @@ export default function Rack3DView({
       m.slides = withoutSlide(m.slides, hit.bottleId);
       m.showcase = takeOut(hit.bottleId, live.current.reduced);
       lastTaken.set(m.scene.unitId, hit.bottleId);
-      renderer.current?.setRing(hit.bottleId);
+      ring(m.scene.unitId);
       setPickedId(hit.bottleId);
       // VoiceOver says what came out, however it was taken out; the card follows under it. (VoiceOver itself is sent
       // to the Grid, List and Places views, which read every wine and spot: the view's hint.)

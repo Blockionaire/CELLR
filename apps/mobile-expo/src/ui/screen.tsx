@@ -31,7 +31,7 @@ export interface ScreenProps {
   /** For a screen that follows or drives its own scrolling (dragging a bottle, features/places/drag.tsx). */
   scroller?: Pick<
     ScrollViewProps,
-    "onScroll" | "onContentSizeChange" | "scrollEnabled" | "scrollEventThrottle"
+    "onScroll" | "onLayout" | "onContentSizeChange" | "scrollEnabled" | "scrollEventThrottle"
   > & { ref: Ref<ScrollViewInstance> };
 }
 

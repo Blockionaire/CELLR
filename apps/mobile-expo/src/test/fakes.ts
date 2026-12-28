@@ -13,6 +13,7 @@ import { createLandings } from "../api/landings";
 import { createRipening } from "../features/places/rack3d/ripening";
 import { createBatchStore } from "../scan/batch";
 import { fakePhone } from "./fake-batch";
+import { MovedNotes } from "../features/places/moved";
 import { createScanStore } from "../scan/store";
 import type { WipeParts } from "../wipe";
 import { fakeCopyFiles } from "./fake-copy";
@@ -168,6 +169,7 @@ export function fakeWipeParts(queryClient: QueryClient) {
     importMarks: createImportMarks({ storage: fakeStorage(), key: "imports" }),
     entrances: new Entrances(),
     lastTaken: new Map(),
+    movedNotes: new MovedNotes(),
     savedCopy,
     swipeHint: createHint(fakeHintMarker()),
     turnHint: createHint(fakeHintMarker()),

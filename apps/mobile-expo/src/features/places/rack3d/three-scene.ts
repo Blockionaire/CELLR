@@ -55,8 +55,8 @@ export interface RackRenderer {
   setShowcase: (bottleId: string | null, pose: Pose | null) => void;
   /** Light or dark, with the page's background colour behind the place. */
   setScheme: (scheme: Scheme, background: string) => void;
-  /** The gold ring round a bottle's spot: the last one taken out. */
-  setRing: (bottleId: string | null) => void;
+  /** The gold rings round bottles' spots: the last one taken out, or the ones that are looked for. */
+  setRings: (bottleIds: readonly string[]) => void;
   /**
    * Which label each bottle of the place wears now, by its key (label-photo.ts, `labelKey`). A texture kept for any
    * other label (a photo replaced or removed, a bottle gone, another household) is freed at once, and the bottle on
@@ -100,7 +100,7 @@ export interface RackRenderer {
 const SKY: Record<Scheme, number> = { light: 0.55, dark: 0.35 };
 /** The warm light inside the place, at the top: the website's warm strip (palette.ts, LIGHT_TONES.warm). */
 const INSIDE = "#ffd7a3";
-/** The ring round the last bottle taken out: the app's gold (ui/tokens, hero.gold). */
+/** The rings round the last bottle taken out, or the ones looked for: the app's gold (ui/tokens, hero.gold). */
 const RING = "#e3c285";
 
 const SURFACE: Record<"wood" | "brushed" | "steel", { roughness: number; metalness: number }> = {
@@ -674,12 +674,16 @@ export function createRackRenderer(
   fitBackdrop();
   world.add(camera);
 
-  // The ring round the last bottle taken out, at the mouth of its spot.
+  // The rings round the last bottle taken out, or the ones looked for, at the mouth of each spot: one draw call for all.
   const ringMaterial = new THREE.MeshBasicMaterial({ color: RING, toneMapped: false });
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.47, 0.035, 8, 48), ringMaterial);
+  const ringShape = new THREE.TorusGeometry(0.47, 0.035, 8, 48);
+  let ring = new THREE.InstancedMesh(ringShape, ringMaterial, 1);
   ring.visible = false;
+  // its instances lie anywhere in the place, which the shape's own bounds do not know
+  ring.frustumCulled = false;
   world.add(ring);
-  let ringOn: string | null = null;
+  let ringsOn: readonly string[] = [];
+  const ringAt = new THREE.Matrix4();
 
   const applyScheme = (next: Scheme, behind: string) => {
     world.background = new THREE.Color(behind);
@@ -934,10 +938,18 @@ export function createRackRenderer(
     hero = null;
   };
 
-  const placeRing = () => {
-    const b = ringOn ? built.bottles.get(ringOn) : undefined;
-    ring.visible = b !== undefined && hero?.bottleId !== ringOn;
-    if (b) ring.position.set(b.at[0], b.at[1], rack3d.BOTTLE_LENGTH / 2 + 0.02);
+  const placeRings = () => {
+    let n = 0;
+    for (const id of ringsOn) {
+      const b = built.bottles.get(id);
+      // not round the empty spot of the bottle on display
+      if (!b || hero?.bottleId === id) continue;
+      ringAt.makeTranslation(b.at[0], b.at[1], rack3d.BOTTLE_LENGTH / 2 + 0.02);
+      ring.setMatrixAt(n++, ringAt);
+    }
+    ring.count = n;
+    ring.visible = n > 0;
+    ring.instanceMatrix.needsUpdate = true;
   };
 
   /** Where the hero stands this frame: between lying in its spot and upright, square to the camera, turned. */
@@ -1059,8 +1071,14 @@ export function createRackRenderer(
       camera.updateProjectionMatrix();
       fitBackdrop();
     },
-    setRing: (bottleId) => {
-      ringOn = bottleId;
+    setRings: (bottleIds) => {
+      ringsOn = bottleIds;
+      if (bottleIds.length <= ring.instanceMatrix.count) return;
+      world.remove(ring);
+      ring.dispose();
+      ring = new THREE.InstancedMesh(ringShape, ringMaterial, bottleIds.length);
+      ring.frustumCulled = false;
+      world.add(ring);
     },
     setGhosts: (on) => {
       ghostsOn = on;
@@ -1099,7 +1117,7 @@ export function createRackRenderer(
     },
     render: () => {
       placeHero();
-      placeRing();
+      placeRings();
       if (blur.visible) {
         if (backdropStale) {
           // the place alone, without the bottle on display or anything laid over it
@@ -1140,7 +1158,8 @@ export function createRackRenderer(
       room?.dispose();
       veil.geometry.dispose();
       veilMaterial.dispose();
-      ring.geometry.dispose();
+      ring.dispose();
+      ringShape.dispose();
       ringMaterial.dispose();
       litMaterial.dispose();
       litGeometry.dispose();

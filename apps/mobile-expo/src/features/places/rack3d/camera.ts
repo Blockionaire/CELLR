@@ -364,6 +364,19 @@ export const CLOSER_SPOT = 52;
 export const spotOnScreen = (distance: number, height: number): number =>
   (rack3d.SLOT * height) / (2 * Math.max(1e-6, distance) * TAN);
 
+/** Close enough to a spot that looks `spot` points large to be sure of it: straight at it, as near as the camera may come. */
+const closerTo = (o: Orbit, at: Vec3, spot: number, l: Limits): Orbit =>
+  clampOrbit({ ...o, distance: o.distance * (spot / CLOSER_SPOT), target: [at[0], at[1], 0] }, l);
+
+/**
+ * Where the camera goes for one bottle that is looked for ("Where is it?"): `rest`, the whole place, while its spot is
+ * large enough there to be seen at a glance; otherwise closer, to that spot.
+ */
+export function orbitFor(bottle: SceneBottle, rest: Orbit, height: number, l: Limits): Orbit {
+  const spot = spotOnScreen(rest.distance, height);
+  return spot >= MIN_SPOT ? rest : closerTo(rest, bottle.at, spot, l);
+}
+
 /**
  * What a tap does: take out the bottle it lands on, when its spot is large enough on the screen to be sure which one
  * was meant; otherwise come closer first, to that bottle, so the next tap can be sure. When the camera is as close as
@@ -390,13 +403,6 @@ export function tapAt(
   if (!found) return null;
   const spot = spotOnScreen(found.distance, height);
   if (spot >= MIN_SPOT) return found.done;
-  const closer = clampOrbit(
-    {
-      ...o,
-      distance: o.distance * (spot / CLOSER_SPOT),
-      target: [found.at[0], found.at[1], 0],
-    },
-    l,
-  );
+  const closer = closerTo(o, found.at, spot, l);
   return closer.distance < o.distance - 1e-6 ? { closer } : found.done;
 }

@@ -1,7 +1,9 @@
+import type { RackView } from "@cellr/domain";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { moveEach, planBack, sendStep } from "../features/places/move-many";
 import { addBottles, moveBottle } from "./bottles";
 import { restoreBottle } from "./cellar";
-import type { ApiClient } from "./client";
+import { ApiError, type ApiClient } from "./client";
 import { createLandings, LANDING_FOR_MS, landings, landingSpot } from "./landings";
 import { moveBottleTo, NO_PLACE, placeUnplaced, swapBottles } from "./places";
 
@@ -108,5 +110,75 @@ describe("the writes note them", () => {
       moveBottleTo(answering({}), "b1", { locationId: "p", row: 1, col: 1 }),
     ).resolves.toEqual({});
     expect(landings.size).toBe(0);
+  });
+});
+
+describe("several bottles moved together, and their Undo (features/places/move-many.ts)", () => {
+  beforeEach(() => landings.clear());
+
+  const spot = (col: number) => ({ locationId: "p", row: 1, col });
+  /** Answers each move with the bottle where it was sent; the bottles in `lost` get no answer (and were moved). */
+  function server(lost: ReadonlySet<string>) {
+    const patch = vi.fn(async (path: string, body: { to: ReturnType<typeof spot> }) => {
+      const id = decodeURIComponent(path.split("/").at(-1) ?? "");
+      if (lost.has(id)) throw new ApiError("NETWORK", "", true);
+      return { bottle: { id, ...body.to }, previous: { locationId: null, row: null, col: null } };
+    });
+    return { patch } as unknown as ApiClient;
+  }
+  const view = (bottles: { bottleId: string; col: number }[]) =>
+    ({
+      units: [
+        {
+          id: "p",
+          label: "Rack",
+          rows: 1,
+          cols: 9,
+          bottles: bottles.map((b) => ({ bottleId: b.bottleId, row: 1, col: b.col })),
+        },
+      ],
+      unplaced: [],
+    }) as unknown as RackView;
+
+  it("each one moved slides in once; one whose answer was lost does not, though it lies there", async () => {
+    const steps = ["a", "b", "c"].map((bottleId, i) => ({
+      bottleId,
+      from: spot(i + 5),
+      to: spot(i + 1),
+    }));
+    const api = server(new Set(["b"]));
+    const run = await moveEach(steps, {
+      send: (step) => sendStep(api, step),
+      reread: async () =>
+        view([
+          { bottleId: "a", col: 1 },
+          { bottleId: "b", col: 2 },
+          { bottleId: "c", col: 3 },
+        ]),
+    });
+    expect(run.moved.map((s) => s.bottleId)).toEqual(["a", "b", "c"]);
+    expect([...landings.take(["a", "b", "c"])].sort()).toEqual(["a", "c"]);
+    expect(landings.take(["a", "c"]).size).toBe(0);
+  });
+
+  it("their Undo puts them back, and each slides into its old spot once", async () => {
+    const moved = ["a", "c"].map((bottleId, i) => ({
+      bottleId,
+      from: spot(i + 5),
+      to: spot(i + 1),
+    }));
+    const back = planBack(
+      view([
+        { bottleId: "a", col: 1 },
+        { bottleId: "c", col: 2 },
+      ]),
+      moved,
+    );
+    await moveEach(back.steps, {
+      send: (step) => sendStep(server(new Set()), step),
+      reread: async () => undefined,
+    });
+    expect(landings.cameTo(landingSpot("p", 1, 5))).toBe(true);
+    expect([...landings.take(["a", "c"])].sort()).toEqual(["a", "c"]);
   });
 });

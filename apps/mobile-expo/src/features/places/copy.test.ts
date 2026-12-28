@@ -5,7 +5,15 @@ import { ApiError } from "../../api/client";
 import { SignedOutError } from "../../auth/tokens";
 import { catalog } from "../../i18n/catalog";
 import type { Locale } from "../../i18n/locale";
-import { errorText, problemText, spotLabel, whereLabel, type Translate } from "./copy";
+import {
+  errorText,
+  problemText,
+  sizesLine,
+  sizeText,
+  spotLabel,
+  whereLabel,
+  type Translate,
+} from "./copy";
 
 /** The real catalogue, failing on any missing or broken message, as the phone would show it. */
 function translator(locale: Locale): Translate {
@@ -34,6 +42,57 @@ const bottle: PlacedBottle = {
   col: 5,
   image: null,
 };
+
+describe("how big the bottles are that are moved", () => {
+  const of = (...sizes: (number | undefined)[]) =>
+    sizes.map((formatMl, i) =>
+      formatMl === undefined ? { id: `b${i}` } : { id: `b${i}`, formatMl },
+    );
+
+  it("says nothing for ordinary bottles, and names a magnum by itself", () => {
+    expect(sizesLine(en, of(750, 750))).toBeNull();
+    expect(sizeText(en, 750)).toBeNull();
+    expect(sizeText(en, 1500)).toBe("Size: 150 cl");
+    expect(sizesLine(en, of(1500, 1500))).toBe("Size: 150 cl");
+    expect(sizesLine(nl, of(375))).toBe("Inhoud: 37,5 cl");
+  });
+
+  it("names every size when they differ, in the order the bottles go", () => {
+    expect(sizesLine(en, of(750, 750, 1500, 750))).toBe(
+      "In this order: 2 of 75 cl, one of 150 cl, one of 75 cl.",
+    );
+    expect(sizesLine(nl, of(750, 750, 1500))).toBe(
+      "In deze volgorde: 2 van 75 cl, één van 150 cl.",
+    );
+  });
+
+  it("says that a size is not known, and never takes it for an ordinary one", () => {
+    expect(sizeText(en, null)).toBe("Size not known");
+    expect(sizesLine(en, of(undefined, undefined))).toBe("Size not known");
+    expect(sizesLine(en, of(750, undefined))).toBe(
+      "In this order: one of 75 cl, one of a size that is not known.",
+    );
+  });
+});
+
+describe("how far several came, in words", () => {
+  it("counts one as one and more as more, in English and Dutch", () => {
+    const some = (t: Translate, out: number) => t("mobile.cellar.many.some", { out, count: 3 });
+    expect([0, 1, 2].map((n) => some(en, n))).toEqual([
+      "0 of 3 are out of your cellar.",
+      "1 of 3 is out of your cellar.",
+      "2 of 3 are out of your cellar.",
+    ]);
+    expect(some(nl, 1)).toBe("1 van 3 is uit je kelder.");
+    expect(some(nl, 2)).toBe("2 van 3 zijn uit je kelder.");
+    const back = (t: Translate, n: number) =>
+      t("mobile.cellar.many.backSome", { back: n, count: 3 });
+    expect(back(en, 1)).toBe("1 of 3 is back where it was.");
+    expect(back(en, 2)).toBe("2 of 3 are back where they were.");
+    expect(back(nl, 1)).toBe("1 van 3 ligt weer waar hij lag.");
+    expect(back(nl, 2)).toBe("2 van 3 liggen weer waar ze lagen.");
+  });
+});
 
 describe("what VoiceOver reads for a spot", () => {
   it("says the shelf, the spot and whether it is free, in English and Dutch", () => {

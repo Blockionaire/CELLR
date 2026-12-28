@@ -118,6 +118,7 @@ import { bytesOf, photoItem } from "./test/fake-batch";
 import { nodeCipher } from "./test/fake-copy";
 import { createBatchStore } from "./scan/batch";
 import { createScanStore } from "./scan/store";
+import { MovedNotes } from "./features/places/moved";
 import { fakeCellr, type FakeCellr } from "./test/fake-cellr";
 import {
   deferred,
@@ -232,6 +233,7 @@ function launch(
       importMarks,
       entrances: new Entrances(),
       lastTaken: new Map(),
+      movedNotes: new MovedNotes(),
       savedCopy: { forget: () => savedCopies?.forget() ?? vault.delete() },
       swipeHint: createHint(fakeHintMarker()),
       turnHint: createHint(fakeHintMarker()),
