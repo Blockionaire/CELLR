@@ -1,5 +1,5 @@
 import { normalizeText, type WineSummary, type WineType } from "./cellar";
-import { ESTATE_WORDS, type LabelFacts } from "./scan";
+import { countryRead, ESTATE_WORDS, type LabelFacts } from "./scan";
 
 /**
  * WHERE EACH FIELD OF A SCAN'S REVIEW COMES FROM (Sprint "Unified Scan", verified autofill).
@@ -13,7 +13,8 @@ import { ESTATE_WORDS, type LabelFacts } from "./scan";
  * 3. `cellar`     — the household's own wine record (what they entered or confirmed before);
  * 4. `remembered` — this exact photo was confirmed before in this household (no label was read this time);
  * 5. `record`     — an external source's record the person chose to start from: a suggestion to check, never a fact;
- * 6. `suggested`  — worked out from the label, not printed on it (the kind, from the grape): to check, never a fact;
+ * 6. `suggested`  — worked out from the label, not printed on it (the kind, from the grape; the country or region, from
+ *                   the appellation): to check, never a fact;
  * 7. `typed`      — what the person typed or changed here;
  * 8. `unknown`    — nothing says it. It stays empty: nothing is guessed.
  *
@@ -35,6 +36,8 @@ export type FieldSource = (typeof FIELD_SOURCES)[number];
 
 export const WINE_FIELDS = ["producer", "name", "type", "countryCode", "region"] as const;
 export type WineField = (typeof WINE_FIELDS)[number];
+/** The fields of a new wine: a wine's own, and its appellation (which a wine in a list does not carry). */
+export type NewWineField = WineField | "appellation";
 
 export interface FieldOrigin {
   source: FieldSource;
@@ -126,7 +129,8 @@ export function existingWineOrigins(
   };
   const country = (): FieldOrigin => {
     if (!wine.countryCode) return { source: "unknown" };
-    const seen = read?.countryCode;
+    // only a country that was read, and that fits the names beside it, says something about this wine
+    const seen = read && countryRead(read);
     if (!seen) return { source: base };
     return seen === wine.countryCode ? { source: "label" } : { source: base, conflict: seen };
   };
@@ -152,6 +156,8 @@ export interface DraftFields {
   type: WineType | null;
   countryCode: string;
   region: string;
+  /** Left out by a review kept before there was a field for it. */
+  appellation?: string | undefined;
 }
 
 /**
@@ -163,10 +169,10 @@ export function draftOrigins(
   value: DraftFields,
   start: DraftFields,
   startedFrom: "label" | "catalog" | "remembered" | "record" | "none",
-  suggested: readonly WineField[] = [],
-): Record<WineField, FieldOrigin> {
-  const one = (field: WineField): FieldOrigin => {
-    const now = value[field];
+  suggested: readonly NewWineField[] = [],
+): Record<NewWineField, FieldOrigin> {
+  const one = (field: NewWineField): FieldOrigin => {
+    const now = value[field] ?? null;
     if (now === null || String(now).trim() === "") return { source: "unknown" };
     if (startedFrom !== "none" && String(start[field] ?? "").trim() === String(now).trim())
       return { source: suggested.includes(field) ? "suggested" : startedFrom };
@@ -178,6 +184,7 @@ export function draftOrigins(
     type: one("type"),
     countryCode: one("countryCode"),
     region: one("region"),
+    appellation: one("appellation"),
   };
 }
 

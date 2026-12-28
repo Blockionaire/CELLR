@@ -13,6 +13,7 @@ import {
   type DraftFields,
   type FieldOrigin,
   type FieldSource,
+  type NewWineField,
   type ResolveReason,
   type ScanResult,
   type WineField,
@@ -61,6 +62,8 @@ export interface Review {
   offered: WineSummary[];
   /** The kind the grape suggests, when the label names none and its grapes settle it. */
   hintedType: WineType | null;
+  /** The country or region that follows from the appellation on the label: worked out, not read. */
+  derived: readonly NewWineField[];
   /** The new wine's fields as they start. */
   start: DraftFields;
   /** What those fields were started from. */
@@ -79,6 +82,7 @@ export const EMPTY_FIELDS: DraftFields = {
   type: null,
   countryCode: "",
   region: "",
+  appellation: "",
 };
 
 /** Whether the label disagrees with who this wine is: another producer, name or kind. */
@@ -107,6 +111,7 @@ export function reviewOf(result: ScanResult): Review {
         type: read.type ?? hintedType,
         countryCode: read.countryCode ?? "",
         region: read.region ?? "",
+        appellation: read.appellation ?? "",
       }
     : EMPTY_FIELDS;
   const startedFrom: FieldsStart =
@@ -133,6 +138,7 @@ export function reviewOf(result: ScanResult): Review {
     reliable,
     offered,
     hintedType,
+    derived: read?.derived ?? [],
     start,
     startedFrom,
     hardToRead:
@@ -156,6 +162,7 @@ export function newWineOf(fields: DraftFields): CreateWine | null {
     type: fields.type,
     ...(fields.countryCode.trim() ? { countryCode: fields.countryCode.trim() } : {}),
     ...(fields.region.trim() ? { region: fields.region.trim() } : {}),
+    ...(fields.appellation?.trim() ? { appellation: fields.appellation.trim() } : {}),
   });
   return parsed.success ? parsed.data : null;
 }
@@ -172,9 +179,11 @@ export function fieldsProblem(fields: DraftFields): "producer" | "name" | "type"
 export function newWineOrigins(
   review: Review,
   fields: DraftFields,
-): Record<WineField, FieldOrigin> {
-  const suggested: WineField[] =
-    review.hintedType && review.startedFrom === "label" ? ["type"] : [];
+): Record<NewWineField, FieldOrigin> {
+  const suggested: NewWineField[] =
+    review.startedFrom === "label"
+      ? [...(review.hintedType ? (["type"] as const) : []), ...review.derived]
+      : [];
   return draftOrigins(fields, review.start, review.startedFrom, suggested);
 }
 

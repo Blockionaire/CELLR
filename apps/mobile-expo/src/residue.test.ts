@@ -29,6 +29,7 @@ import { fetchJournal } from "./api/journal";
 import {
   cellarKey,
   blocksKey,
+  contributionKey,
   friendKey,
   friendsKey,
   historyKey,
@@ -58,6 +59,7 @@ import { withWriteFaults } from "./api/faults";
 import { createPlace, deletePlace, moveBottleTo, updatePlace } from "./api/places";
 import { dropOtherHouseholds, refreshAfterChange, refreshKinds } from "./api/query-cache";
 import { fetchBlocks } from "./api/safety";
+import { fetchContribution } from "./api/contribution";
 import { createPersonRecovery, type PersonRecovery } from "./auth/person-recovery";
 import type { LocalPhoto } from "./api/scan";
 import { fetchRatings, fetchSources } from "./api/wines";
@@ -72,6 +74,7 @@ import { createTokenStore } from "./auth/token-store";
 import { RenewalError, type TokenSet } from "./auth/tokens";
 import { ENVIRONMENTS } from "./config/env";
 import { afterSwitch, settleActive } from "./features/account/cache";
+import { saveContribution } from "./features/account/contribution";
 import { deletionMessage } from "./features/account/copy";
 import { createAccountDeletion } from "./features/account/delete-account";
 import { deletionPlan } from "./features/account/model";
@@ -108,6 +111,8 @@ import { createInsightAsks } from "./features/cellar/insight-asks";
 import { createConnection } from "./offline/connection";
 import { createSavedCopies, type SavedCopies } from "./offline/saved-copy";
 import { createCopyVault, savedCopyKey } from "./offline/vault";
+import { createBatchKeep, keptBatchKey } from "./scan/batch-keep";
+import { bytesOf, photoItem } from "./test/fake-batch";
 import { nodeCipher } from "./test/fake-copy";
 import { createBatchStore } from "./scan/batch";
 import { createScanStore } from "./scan/store";
@@ -203,6 +208,12 @@ function launch(
     cipher: nodeCipher,
   });
   let savedCopies: SavedCopies | null = null;
+  const keptBatch = createBatchKeep({
+    storage: keychain,
+    key: keptBatchKey("local"),
+    files: disk.batch.batchFiles,
+    cipher: nodeCipher,
+  });
   const session = createSessionManager({
     store,
     refresh,
@@ -223,6 +234,7 @@ function launch(
       swipeHint: createHint(fakeHintMarker()),
       turnHint: createHint(fakeHintMarker()),
       priceRounds,
+      keptBatch,
     }),
   });
   const network = vi.fn<Fetch>((input, init) => server.fetch(input, init));
@@ -403,6 +415,7 @@ function launch(
     pinSignIn,
     connection,
     savedCopies,
+    keptBatch,
     signOut: () => signOut({ session, endServerSession }),
   };
 }
@@ -669,6 +682,47 @@ describe("sign out from A, sign in as B: nothing of A's household is left (proto
     expect(app.disk.files.size).toBe(0);
     expect(app.photoFiles.pending()).toEqual([]);
     expect(app.imageCache.cleared).toBe(cleared + 1);
+  });
+
+  /** A batch scan kept on the device, as it is while someone works on it. */
+  async function keepABatch(app: ReturnType<typeof launch>) {
+    const now = Date.now();
+    const head = { touchedAt: now, sessionId: "session-1", counter: 1, limit: 20 };
+    const batch = await app.keptBatch.begin({ userId: "user-a", householdId: "household-a" }, now, {
+      ...head,
+      stop: null,
+      photos: 1,
+      bottles: 1,
+    });
+    const full = bytesOf("a photo of a label");
+    await batch!.add(photoItem("a", 1), { full, width: 3, height: 4, small: full });
+    return batch!;
+  }
+
+  it("a batch kept on the device: its key, its photos and all else are gone, and stay gone", async () => {
+    const { app, keychain } = await aWithEverything();
+    const batch = await keepABatch(app);
+    expect(app.disk.batch.files.size).toBe(4);
+    await app.signOut();
+    expect(keychain.items.size).toBe(0);
+    expect(app.disk.batch.files.size).toBe(0);
+    // what was still at work for it writes nothing any more
+    expect(await batch.writeItem(photoItem("a", 1))).toBe("gone");
+    expect(app.disk.batch.files.size).toBe(0);
+  });
+
+  it("a kept batch whose photos could not be deleted keeps B out until they are", async () => {
+    const { app, keychain } = await aWithEverything();
+    await keepABatch(app);
+    app.disk.batch.failing.delete = true;
+    await expect(app.signOut()).rejects.toThrow();
+    expect(keychain.items.has(keptBatchKey("local"))).toBe(false);
+    expect(app.disk.batch.files.size).toBe(4);
+    const b = tokens(9, { accessToken: "access-b", userId: "user-b" });
+    await expect(app.session.adopt(b)).rejects.toThrow(); // tried again, and still there
+    app.disk.batch.failing.delete = false;
+    await app.session.adopt(b);
+    expect(app.disk.batch.files.size).toBe(0);
   });
 
   it("B then sees only B's household", async () => {
@@ -2427,6 +2481,37 @@ describe("friends: what friends share is the person's own, and goes with them", 
     expect((await fetchFriends(app.api)).incoming.map((r) => r.handle)).toEqual(["ann"]);
     for (const trace of ["Fay", "Shared Riesling", "AAAA2345"])
       expect(everything(app)).not.toContain(trace);
+  });
+});
+
+describe("helping the shared wine list: the choice is the person's own", () => {
+  it("A's no goes at the sign-out, a late answer brings nothing back, and B has B's own", async () => {
+    const { server } = world();
+    const app = launch(server, fakeStorage());
+    await app.session.restore();
+    await app.session.adopt(tokens(1));
+    const { api, queryClient: client } = app;
+    await saveContribution(api, client, "user-a", false);
+    expect(client.getQueryData(contributionKey("user-a"))).toMatchObject({ active: false });
+
+    const late = deferred<void>();
+    app.network.mockImplementationOnce(async (input, init) => {
+      const response = await server.fetch(input, init);
+      await late.promise;
+      return response;
+    });
+    const again = saveContribution(api, client, "user-a", true).catch((e: unknown) => e);
+    await settle();
+    await app.signOut();
+    await app.session.adopt(tokens(9, { accessToken: "access-b", userId: "user-b" }));
+    late.resolve();
+    expect(await again).toBeInstanceOf(Error);
+    expect(client.getQueryCache().getAll()).toEqual([]);
+    expect(await fetchContribution(api)).toEqual({
+      mode: "opt_out",
+      contribute: null,
+      active: true,
+    });
   });
 });
 

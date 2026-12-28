@@ -68,7 +68,8 @@
     "designSaved": "“{name}” staat klaar, met het ontwerp.",
     "intro": "Kies wat het is en hoeveel planken en plekken het heeft; voor een wijnklimaatkast ook de temperatuurzones. De afbeelding laat zien hoe het wordt.",
     "unchecked": "We konden niet nagaan of dit ontwerp kan worden opgeslagen. Voorlopig wordt het een eenvoudige {kind}; ga het opnieuw na om het ontwerp te houden.",
-    "checkAgain": "Opnieuw nagaan"
+    "checkAgain": "Opnieuw nagaan",
+    "designedAlready": "Er is al een plek die “{name}” heet, met een eigen ontwerp, dus die is gelaten zoals hij is. Kies een andere naam."
   },
   "edit": {
     "uncertain": "We hoorden niets terug van {app}. De wijziging is misschien al opgeslagen; nog eens opslaan kan geen kwaad.",

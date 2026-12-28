@@ -13,6 +13,7 @@ import { ChevronRightIcon } from "@/ui/icons";
 import { PageHeader } from "@/ui/page-header";
 import { AddedDone } from "./added-done";
 import { addHref, back3dHref, type AddOrigin, type PreferredSpot } from "./add-spot";
+import { CatalogNote } from "@/features/account/catalog-note";
 import { BottleDetails } from "./bottle-details";
 import { ChooseWine } from "./choose-wine";
 import { useForgetWish } from "@/features/wishlist/hooks";
@@ -199,6 +200,11 @@ export function AddBottleFlow({
               if (wishId) forgetWish.mutate(wishId);
             }}
           />
+        )}
+        {step === "details" && wine && (
+          <div className="mt-4">
+            <CatalogNote by="hand" />
+          </div>
         )}
         {step === "done" && result && (
           <AddedDone
