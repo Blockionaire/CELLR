@@ -5,7 +5,14 @@ import { withWriteFaults } from "../../api/faults";
 import { fakeCellr } from "../../test/fake-cellr";
 import { checkDetails, EMPTY_DETAILS } from "./details";
 import { createManualAdd } from "./manual";
-import { EMPTY_START, originOfAdd, startFromVintage, startFromWish, startOf } from "./start";
+import {
+  EMPTY_START,
+  originOfAdd,
+  spotOfAdd,
+  startFromVintage,
+  startFromWish,
+  startOf,
+} from "./start";
 
 const WINE: WineSummary = {
   id: "wine-fictif",
@@ -75,6 +82,20 @@ describe("what an add was opened from", () => {
     expect(originOfAdd({ wish: "wish-1" }, nothing)).toEqual({ kind: "gone" });
     expect(originOfAdd({}, nothing)).toEqual({ kind: "plain" });
     expect(startOf({ kind: "plain" })).toEqual(EMPTY_START);
+  });
+});
+
+describe("the empty spot an add is opened for", () => {
+  it("is a place, a shelf and a position; anything else is none", () => {
+    expect(spotOfAdd({ place: "rack-1", row: "2", col: "13" })).toEqual({
+      unitId: "rack-1",
+      row: 2,
+      col: 13,
+    });
+    expect(spotOfAdd({})).toBeNull();
+    expect(spotOfAdd({ row: "2", col: "3" })).toBeNull();
+    for (const row of [undefined, "", "0", "-1", "1.5", "2x", "100", " 2"])
+      expect(spotOfAdd({ place: "rack-1", row, col: "3" })).toBeNull();
   });
 });
 

@@ -211,7 +211,7 @@ function Missed({ miss }: { miss: PriceMiss }) {
           <Text tone="ink2" variant="caption">
             {t("valueOtherVintagesNote", { years: yearsText(other) })}
           </Text>
-          <SourceLinks sources={other.sources} />
+          <SourceLinks sources={linksOf(other.sources)} />
         </>
       ) : null}
     </View>

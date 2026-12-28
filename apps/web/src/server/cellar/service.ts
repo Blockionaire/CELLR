@@ -18,7 +18,6 @@ import {
   pickExistingWine,
   countryConflict,
   orderBottles,
-  planWijnkelderImport,
   rankWithTaste,
   summarizeScores,
   formatVintage,
@@ -39,8 +38,10 @@ import {
   type HomeView,
   type ImportOutcome,
   type HistoryView,
+  type ImageRef,
   type ImageSide,
   type ImportRequest,
+  type ImportStatus,
   type MergeWine,
   type MergeWineResult,
   type PlacedBottle,
@@ -61,20 +62,25 @@ import {
   type UpdateWine,
   type VintageDetail,
   type WineSummary,
+  knownByItsFile,
+  withoutExtras,
 } from "@cellr/domain";
 import type {
   ActiveHousehold,
+  BottleRow,
   CellarRepository,
   InventoryRow,
   NewBottle,
   PurchasePatch,
   StorageRow,
   TastingRow,
+  VintageRows,
 } from "./types";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { logError } from "@/server/log";
 import type { FoundBy, SearchedWine } from "./found-by";
-import { runImport } from "./import-run";
+import { backupHash, hashOfKey, type ImportOnce } from "./import-once";
+import { planWithinLimits, runImport, runImportOnce, writesAnything } from "./import-run";
 import type { BottleAddAnswer, BottleAddOnce } from "./repository";
 
 /** How many times a add retries when two people grab the same free spot at the same moment. */
@@ -334,6 +340,73 @@ export function pricesOf(
 }
 
 /**
+ * One vintage as its page shows it, from what was read. The one way to put it together: for its own route and for many
+ * at once (./pages.ts), so the two can never say something else. `asked`: an opened bottle to show whatever its age.
+ */
+export function toVintageDetail({
+  rows,
+  tastings,
+  backImage,
+  art,
+  favorite,
+  aiWindow,
+  currency,
+  userId,
+  now,
+  asked,
+}: {
+  rows: VintageRows;
+  tastings: readonly TastingRow[];
+  backImage: ImageRef | null;
+  art: BottleArtRef | null;
+  favorite: boolean;
+  aiWindow: { from: number; until: number } | null;
+  /** The household's. */
+  currency: string;
+  userId: string;
+  now: Date;
+  asked?: BottleRow | undefined;
+}): VintageDetail {
+  const inCellar = orderBottles(rows.bottles.filter((b) => b.status === "in_cellar"));
+  const allOpened = rows.bottles.filter((b) => b.status === "opened");
+  const opened = [...allOpened]
+    .sort((a, b) => (b.openedAt ?? "").localeCompare(a.openedAt ?? ""))
+    .slice(0, 12);
+  if (asked && !opened.some((b) => b.id === asked.id)) opened.push(asked);
+  const prices = [...inCellar, ...allOpened].flatMap((b) =>
+    b.priceCents === null ? [] : [b.priceCents],
+  );
+  return {
+    vintageId: rows.vintageId,
+    drink: toDrinkSummary(
+      {
+        type: rows.wine.type,
+        year: rows.year,
+        region: rows.wine.region,
+        appellation: rows.wine.appellation,
+        countryCode: rows.wine.countryCode,
+        name: rows.wine.name,
+        pricePerBottleCents: prices.length
+          ? Math.round(prices.reduce((a, b) => a + b, 0) / prices.length)
+          : null,
+        aiWindow,
+      },
+      now,
+    ),
+    wine: { ...rows.wine, favorite },
+    year: rows.year,
+    image: rows.image,
+    art,
+    backImage,
+    bottles: inCellar,
+    opened,
+    tastings: tastings.map((t) => toTastingView(t, userId)),
+    // The mean counts only prices in the household's currency; each bottle still shows its own (money.ts).
+    ...pricesOf(inCellar, currency),
+  };
+}
+
+/**
  * The numbers and short lists on Home. Value counts only bottles with a recorded price, and says how many,
  * so it never pretends to know more than it does. With the household's `currency`, only prices in it are added
  * (money.ts) and the others are named in `uncounted`; without it, as before.
@@ -436,6 +509,7 @@ export function buildRacks(units: StorageUnitView[], rows: InventoryRow[]): Rack
       countryCode: r.countryCode,
       row: r.row,
       col: r.col,
+      ...(r.formatMl === undefined ? {} : { formatMl: r.formatMl }),
       image: r.image,
       art: r.art ?? null,
     };
@@ -461,10 +535,13 @@ export function createCellarService(
     drinkWindows,
     bottleArt,
     addOnce,
+    importOnce,
     foundBy,
     profiles,
   }: {
     userId: string;
+    /** Brings a backup over once (migration 0091). Missing, or its database step not taken = as before it. */
+    importOnce?: ImportOnce;
     /**
      * Adds bottles once per `idempotencyKey` (Scanner 2.0). Missing, or its database step not taken = a key is
      * ignored and bottles are added the plain way, as before.
@@ -1024,50 +1101,25 @@ export function createCellarService(
       // A vintage you never owned a bottle of is not yours to look at, even if it is in the shared catalogue.
       if (!rows || rows.bottles.length === 0) throw new DomainError("NOT_FOUND");
       const art = (await artFor([rows.wine.id])).get(rows.wine.id) ?? null;
-      const inCellar = orderBottles(rows.bottles.filter((b) => b.status === "in_cellar"));
-      const opened = rows.bottles
-        .filter((b) => b.status === "opened")
-        .sort((a, b) => (b.openedAt ?? "").localeCompare(a.openedAt ?? ""))
-        .slice(0, 12);
       const asked = options.rate
         ? rows.bottles.find((b) => b.id === options.rate && b.status === "opened")
         : undefined;
-      if (asked && !opened.some((b) => b.id === asked.id)) opened.push(asked);
       if (asked && !tastings.some((t) => t.bottleId === asked.id && t.userId === userId)) {
         const own = await repo.getMyTasting(userId, asked.id);
         if (own && own.vintageId === rows.vintageId) tastings.push(own);
       }
-      const prices = [...inCellar, ...rows.bottles.filter((b) => b.status === "opened")].flatMap(
-        (b) => (b.priceCents === null ? [] : [b.priceCents]),
-      );
-      return {
-        vintageId: rows.vintageId,
-        drink: toDrinkSummary(
-          {
-            type: rows.wine.type,
-            year: rows.year,
-            region: rows.wine.region,
-            appellation: rows.wine.appellation,
-            countryCode: rows.wine.countryCode,
-            name: rows.wine.name,
-            pricePerBottleCents: prices.length
-              ? Math.round(prices.reduce((a, b) => a + b, 0) / prices.length)
-              : null,
-            aiWindow: (await windows()).get(rows.vintageId) ?? null,
-          },
-          now(),
-        ),
-        wine: { ...rows.wine, favorite: favorites.includes(rows.wine.id) },
-        year: rows.year,
-        image: rows.image,
-        art,
+      return toVintageDetail({
+        rows,
+        tastings,
         backImage,
-        bottles: inCellar,
-        opened,
-        tastings: tastings.map((t) => toTastingView(t, userId)),
-        // The mean counts only prices in the household's currency; each bottle still shows its own (money.ts).
-        ...pricesOf(inCellar, currency),
-      };
+        art,
+        favorite: favorites.includes(rows.wine.id),
+        aiWindow: (await windows()).get(rows.vintageId) ?? null,
+        currency,
+        userId,
+        now: now(),
+        asked,
+      });
     },
 
     /**
@@ -1108,6 +1160,10 @@ export function createCellarService(
           const { locationId, row, col } = action.to;
           if (locationId === before.locationId && row === before.row && col === before.col)
             return { bottle: before, previous };
+          // Seen without a place, but someone gave it one meanwhile: it is not taken out of there unasked.
+          const fromUnplaced = action.from === "unplaced";
+          const moved = "That bottle was moved by someone else. Nothing was changed.";
+          if (fromUnplaced && before.locationId !== null) throw new DomainError("CONFLICT", moved);
           if (locationId) {
             const unit = await repo.getStorage(householdId, locationId);
             if (!unit) throw new DomainError("NOT_FOUND", "We couldn't find that place.");
@@ -1115,17 +1171,28 @@ export function createCellarService(
               throw new DomainError("VALIDATION", "That spot doesn't exist in this place.");
           }
           try {
-            return result(
-              await repo.updateBottle(householdId, bottleId, { locationId, row, col }, [
-                "in_cellar",
-              ]),
-              "That bottle is no longer in the cellar.",
+            const bottle = await repo.updateBottle(
+              householdId,
+              bottleId,
+              { locationId, row, col },
+              ["in_cellar"],
+              { unplaced: fromUnplaced },
             );
+            if (bottle || !fromUnplaced)
+              return result(bottle, "That bottle is no longer in the cellar.");
           } catch (error) {
             if (isDomainError(error) && error.code === "CONFLICT")
               throw new DomainError("CONFLICT", "That spot was just taken. Pick another.");
             throw error;
           }
+          // Between the read above and the write it was moved, or it left the cellar. The same move sent twice at once
+          // finds it on its spot already, which is what was asked.
+          const now = await repo.getBottle(householdId, bottleId);
+          if (now?.status !== "in_cellar")
+            throw new DomainError("CONFLICT", "That bottle is no longer in the cellar.");
+          if (now.locationId === locationId && now.row === row && now.col === col)
+            return { bottle: now, previous };
+          throw new DomainError("CONFLICT", moved);
         }
 
         case "swap": {
@@ -1238,10 +1305,55 @@ export function createCellarService(
      * happen; otherwise it is written, as this person, into their household.
      */
     async importWijnkelder(input: ImportRequest): Promise<ImportOutcome> {
-      const plan = planWijnkelderImport(input.backup, { scoreScale: input.scoreScale });
-      if (input.dryRun) return { committed: false, report: plan.report, written: null };
-      const written = await runImport(repo, await household(), userId, plan);
-      return { committed: true, report: plan.report, written };
+      // Without a household (only possible for a dry run) there is no currency, and nothing it was brought into before.
+      const active = input.dryRun ? await repo.getActiveHousehold(userId) : await household();
+      const plan = planWithinLimits(input.backup, {
+        scoreScale: input.scoreScale,
+        currency: active?.currency,
+        language: input.language,
+      });
+      const { report } = plan;
+      const hash = importOnce && knownByItsFile(input.backup) ? backupHash(input.backup) : null;
+      if (input.dryRun || !active) {
+        const known = importOnce && active ? await importOnce.lookup(active.id, { hash }) : null;
+        if (known)
+          return {
+            committed: false,
+            report,
+            written: null,
+            once: { earlier: known.byFile, replayed: false },
+          };
+        const shown = importOnce && !active ? plan : withoutExtras(plan);
+        return { committed: false, report: shown.report, written: null };
+      }
+      // Whatever writes anything goes through the claim; a backup with nothing in it has nothing to add twice.
+      if (importOnce && writesAnything(plan)) {
+        const key = input.idempotencyKey ?? randomUUID();
+        const done = await runImportOnce(repo, importOnce, active, plan, {
+          key,
+          hash: hash ?? hashOfKey(key),
+          seen: input.again ?? null,
+        });
+        if (done)
+          return {
+            committed: true,
+            report,
+            written: { ...done.import.counts, tastingsSkipped: false },
+            once: { earlier: done.before, replayed: done.replayed },
+            ...(done.ownCopies === null ? {} : { ownCopies: done.ownCopies }),
+          };
+      }
+      const plain = withoutExtras(plan);
+      const { written, ownCopies } = await runImport(repo, active, userId, plain);
+      return { committed: true, report: plain.report, written, ownCopies };
+    },
+
+    /** What became of an import whose answer was lost, by the key it was sent with. Reads only. */
+    async importStatus(key: string): Promise<ImportStatus> {
+      const known = importOnce ? await importOnce.lookup((await household()).id, { key }) : null;
+      if (!known) return { state: "unavailable", import: null };
+      if (known.byKey) return { state: "done", import: known.byKey.import };
+      return { state: known.running ? "running" : "unknown", import: null };
     },
 
     /** Gives every bottle of a vintage this label photo (replacing the one it had). */

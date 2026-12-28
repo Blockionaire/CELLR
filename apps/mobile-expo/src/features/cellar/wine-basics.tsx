@@ -22,7 +22,7 @@ import { PhasePill } from "./parts";
 import { WinePicture } from "./picture";
 
 /**
- * A WINE WHOSE PAGE IS NOT ON THIS PHONE, without a connection: not opened lately, so the saved copy only knows it from
+ * A WINE WHOSE PAGE IS NOT ON THIS PHONE, without a connection: not fetched yet (offline/filler.ts), so the saved copy only knows it from
  * the cellar's list and the places (offline/copy-format.ts). What those say is shown: its picture, who made it, how
  * many there are and where each lies, how ready it is; and that the rest was not saved. Nothing here changes anything.
  */

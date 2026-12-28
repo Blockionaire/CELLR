@@ -22,6 +22,14 @@ import type { Database } from "@/server/db/database.types";
 import { isMissingTable, mapDbError, missingColumn } from "@/server/db/errors";
 import { allRows } from "@/server/db/paging";
 import type { ServerCalls } from "@/server/privileged/server-calls";
+import {
+  createCatalogueGroups,
+  newProducerRow,
+  newWineRow,
+  pickProducer,
+  SAME_NAME,
+  visibleTo,
+} from "./catalogue-groups";
 import type {
   ActiveHousehold,
   BottleRow,
@@ -31,18 +39,22 @@ import type {
   NewWine,
   StorageRow,
   TastingRow,
+  VintageRows,
 } from "./types";
 
 type Tables = Database["public"]["Tables"];
 
 const WINE_COLUMNS =
   "id, name, wine_type, country_code, region, status, producers!inner(name), wine_aliases(alias)";
-const BOTTLE_COLUMNS =
+export const BOTTLE_COLUMNS =
   "id, status, location_id, loc_row, loc_col, purchase_price_cents, currency, purchased_at, created_at, opened_at, format_ml, cellar_locations(label)";
+/** A vintage with its wine, as its page needs it. */
+export const VINTAGE_COLUMNS =
+  "id, year, wines!inner(id, name, wine_type, region, country_code, appellation, producers!inner(name))";
+/** Of one vintage a page reads this many bottles (the first added) and tastings (the newest). */
+export const VINTAGE_BOTTLES = 500;
+export const VINTAGE_TASTINGS = 200;
 const STORAGE_COLUMNS = "id, label, kind, grid_rows, grid_cols";
-/** A household sees its own private rows plus the shared catalogue (owner = null). */
-const visibleTo = (householdId: string) =>
-  `owner_household_id.eq.${householdId},owner_household_id.is.null`;
 
 // ---- Pure row mappers (unit-tested) ---------------------------------------------------------------
 export const toWine = (r: {
@@ -134,10 +146,10 @@ export const toImageRef = (r: {
   addedBy: r.created_by ?? null,
 });
 
-const TASTING_COLUMNS =
+export const TASTING_COLUMNS =
   "id, vintage_id, bottle_id, user_id, score, descriptors, note, tasted_at, updated_at, profiles(display_name)";
 
-const toTasting = (r: {
+export const toTasting = (r: {
   id: string;
   vintage_id: string;
   bottle_id: string | null;
@@ -159,6 +171,16 @@ const toTasting = (r: {
   note: r.note,
   tastedAt: r.tasted_at,
   updatedAt: r.updated_at,
+});
+
+export const toVintage = (r: {
+  id: string;
+  year: number | null;
+  wines: Parameters<typeof toWine>[0] & { appellation: string | null };
+}): Pick<VintageRows, "vintageId" | "year" | "wine"> => ({
+  vintageId: r.id,
+  year: r.year,
+  wine: { ...toWine(r.wines), appellation: r.wines.appellation },
 });
 
 // Ratings arrive with database step 0008. Until it has been run, the app must not break: reading says
@@ -243,6 +265,7 @@ export function createCellarRepository(
       .eq("vintage_id", vintageId)
       .not(column, "is", null)
       .order("created_at", { ascending: false })
+      .order("id")
       .limit(1)
       .maybeSingle();
     if (newest.error) throw mapDbError(newest.error);
@@ -287,7 +310,23 @@ export function createCellarRepository(
     return data?.id ?? null;
   }
 
-  return {
+  const groups = createCatalogueGroups(db, {
+    producer: (household, name, country) =>
+      repository.findOrCreateProducer(household, name, country),
+    wine: async (household, producer, input, own) => {
+      const wine = await repository.findOrCreateWine(household, producer, input, own);
+      return { id: wine.id, catalog: wine.catalog === true };
+    },
+    vintage: (wine, year) => repository.findOrCreateVintage(wine, year),
+    listed: findVintage,
+  });
+
+  const repository: CellarRepository = {
+    findOrCreateProducers: groups.producers,
+    findOrCreateWines: groups.wines,
+    findOrCreateVintages: groups.vintages,
+    findVintages: groups.listed,
+
     async getActiveHousehold(userId): Promise<ActiveHousehold | null> {
       // The profile and its active household in one round trip (every signed-in route asks this first). RLS only
       // shows households the caller belongs to, so a stale profile pointer embeds nothing and falls through below.
@@ -351,9 +390,6 @@ export function createCellarRepository(
 
     async findOrCreateProducer(householdId, name, countryCode, exactCountry = false) {
       const normalized = normalizeText(name);
-      // Which producer of this name, explicitly (not whatever the database returns first): the household's own,
-      // in the same country first; then the catalogue's, in the same country (or the only one, when no country
-      // is given). A catalogue producer in another country is another producer: a private one is made.
       const find = async (): Promise<string | null> => {
         const { data, error } = await db
           .from("producers")
@@ -361,34 +397,15 @@ export function createCellarRepository(
           .eq("normalized_name", normalized)
           .or(visibleTo(householdId))
           .order("id")
-          .limit(20);
+          .limit(SAME_NAME);
         if (error) throw mapDbError(error);
-        const rows = data ?? [];
-        const own = rows.filter((r) => r.owner_household_id === householdId);
-        const catalog = rows.filter((r) => r.owner_household_id === null);
-        const ownPick = countryCode
-          ? (own.find((r) => r.country_code === countryCode) ??
-            (exactCountry ? undefined : own.find((r) => r.country_code === null)))
-          : own[0];
-        if (ownPick) return ownPick.id;
-        const catalogPick = countryCode
-          ? catalog.find((r) => r.country_code === countryCode)
-          : catalog.length === 1
-            ? catalog[0]
-            : undefined;
-        return catalogPick?.id ?? null;
+        return pickProducer(data ?? [], householdId, countryCode, exactCountry)?.id ?? null;
       };
       const existing = await find();
       if (existing) return existing;
       const { data, error } = await db
         .from("producers")
-        .insert({
-          name,
-          country_code: countryCode,
-          status: "provisional",
-          owner_household_id: householdId,
-          origin: "user_entered",
-        } as Tables["producers"]["Insert"])
+        .insert(newProducerRow(householdId, name, countryCode))
         .select("id")
         .single();
       if (error) {
@@ -401,7 +418,7 @@ export function createCellarRepository(
       return data.id;
     },
 
-    async findOrCreateWine(householdId, producerId, input: NewWine) {
+    async findOrCreateWine(householdId, producerId, input: NewWine, own = false) {
       const find = async (): Promise<WineSummary | null> => {
         const { data, error } = await db
           .from("wines")
@@ -409,7 +426,9 @@ export function createCellarRepository(
           .eq("producer_id", producerId)
           .eq("normalized_name", normalizeText(input.name))
           .eq("wine_type", input.type)
-          .or(visibleTo(householdId))
+          .or(own ? `owner_household_id.eq.${householdId}` : visibleTo(householdId))
+          // the household's own before the catalogue's, as for producers
+          .order("owner_household_id", { nullsFirst: false })
           .limit(1)
           .maybeSingle();
         if (error) throw mapDbError(error);
@@ -419,17 +438,7 @@ export function createCellarRepository(
       if (existing) return { ...existing, created: false };
       const { data, error } = await db
         .from("wines")
-        .insert({
-          producer_id: producerId,
-          name: input.name,
-          wine_type: input.type,
-          country_code: input.countryCode ?? null,
-          region: input.region ?? null,
-          appellation: input.appellation ?? null,
-          status: "provisional",
-          owner_household_id: householdId,
-          origin: "user_entered",
-        } as Tables["wines"]["Insert"])
+        .insert(newWineRow(householdId, producerId, input))
         .select(WINE_COLUMNS)
         .single();
       if (error) {
@@ -459,8 +468,9 @@ export function createCellarRepository(
         p_wine_id: wineId,
         p_year: year as number,
       });
-      // Before 20261227000077 the function does not exist.
-      if (error && (error.code === "PGRST202" || error.code === "42883")) return null;
+      // Before 20261227000077 the function does not exist: PostgREST says so (PGRST202). Postgres's own 42883 comes from
+      // inside a function that is there: something is broken, and going on without it would quietly change the outcome.
+      if (error?.code === "PGRST202") return null;
       if (error) throw mapDbError(error);
       return data;
     },
@@ -896,9 +906,7 @@ export function createCellarRepository(
     async getVintage(householdId, vintageId) {
       const vintage = await db
         .from("wine_vintages")
-        .select(
-          "id, year, wines!inner(id, name, wine_type, region, country_code, appellation, producers!inner(name))",
-        )
+        .select(VINTAGE_COLUMNS)
         .eq("id", vintageId)
         .maybeSingle();
       if (vintage.error) throw mapDbError(vintage.error);
@@ -910,13 +918,12 @@ export function createCellarRepository(
         .eq("vintage_id", vintageId)
         .in("status", ["in_cellar", "opened"])
         .order("created_at", { ascending: true })
-        .limit(500);
+        // bottles added together have one time: without a last key their order is anyone's guess
+        .order("id")
+        .limit(VINTAGE_BOTTLES);
       if (bottles.error) throw mapDbError(bottles.error);
-      const w = vintage.data.wines;
       return {
-        vintageId: vintage.data.id,
-        year: vintage.data.year,
-        wine: { ...toWine({ ...w, producers: w.producers }), appellation: w.appellation },
+        ...toVintage(vintage.data),
         bottles: (bottles.data ?? []).map(toBottle),
         image: await latestImage(householdId, vintageId),
       };
@@ -993,7 +1000,7 @@ export function createCellarRepository(
       return data ? toBottle(data) : null;
     },
 
-    async updateBottle(householdId, bottleId, patch, fromStatuses) {
+    async updateBottle(householdId, bottleId, patch, fromStatuses, only) {
       const update: Tables["bottles"]["Update"] = {};
       if (patch.status !== undefined) update.status = patch.status;
       if (patch.locationId !== undefined) update.location_id = patch.locationId;
@@ -1001,14 +1008,14 @@ export function createCellarRepository(
       if (patch.col !== undefined) update.loc_col = patch.col;
       if (patch.openedAt !== undefined) update.opened_at = patch.openedAt;
       if (patch.vintageId !== undefined) update.vintage_id = patch.vintageId;
-      const { data, error } = await db
+      let write = db
         .from("bottles")
         .update(update)
         .eq("id", bottleId)
         .eq("household_id", householdId)
-        .in("status", [...fromStatuses])
-        .select(BOTTLE_COLUMNS)
-        .maybeSingle();
+        .in("status", [...fromStatuses]);
+      if (only?.unplaced) write = write.is("location_id", null);
+      const { data, error } = await write.select(BOTTLE_COLUMNS).maybeSingle();
       if (error) throw mapDbError(error);
       return data ? toBottle(data) : null;
     },
@@ -1094,7 +1101,8 @@ export function createCellarRepository(
         .eq("household_id", householdId)
         .eq("vintage_id", vintageId)
         .order("tasted_at", { ascending: false })
-        .limit(200);
+        .order("id")
+        .limit(VINTAGE_TASTINGS);
       if (error && isMissingTable(error)) return [];
       if (error) throw mapDbError(error);
       return (data ?? []).map(toTasting);
@@ -1330,6 +1338,7 @@ export function createCellarRepository(
       }
     },
   };
+  return repository;
 }
 
 // ---- Adding bottles exactly once (Scanner 2.0, migration 20261210000060) ------------------------------------

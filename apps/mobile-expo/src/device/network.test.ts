@@ -9,6 +9,7 @@ const phone = vi.hoisted(() => ({
   app: (_: string) => {},
 }));
 vi.mock("expo-network", () => ({
+  NetworkStateType: { WIFI: "WIFI", ETHERNET: "ETHERNET", CELLULAR: "CELLULAR" },
   getNetworkStateAsync: async () => phone.state,
   addNetworkStateListener: (listener: typeof phone.network) => void (phone.network = listener),
 }));
@@ -39,6 +40,21 @@ describe("what the iPhone says about its connection", () => {
     expect(connection.readOnly()).toBe(false);
     phone.network({ isConnected: false });
     expect(connection.readOnly()).toBe(true);
+  });
+
+  it("is on Wi-Fi only when it says so", async () => {
+    const { connection } = watched({ isConnected: true });
+    await settle();
+    expect(connection.get().wifi).toBe(false);
+    for (const [type, wifi] of [
+      ["WIFI", true],
+      ["CELLULAR", false],
+      ["ETHERNET", true],
+      ["UNKNOWN", false],
+    ] as const) {
+      phone.network({ isConnected: true, type } as NetworkState);
+      expect(connection.get().wifi).toBe(wifi);
+    }
   });
 
   it("is wrong when CELLR answers: then things may be changed, until the iPhone says no again", async () => {

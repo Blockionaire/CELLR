@@ -603,7 +603,15 @@ export const BottleActionSchema = z.discriminatedUnion("action", [
     action: z.literal("remove"),
     reason: z.enum(["removed", "gifted"]).optional(),
   }),
-  z.object({ action: z.literal("move"), to: PlacementSchema }),
+  /**
+   * To a free spot, or off its spot. `from: "unplaced"` says the bottle was seen without a place: when someone gave it
+   * one meanwhile, nothing changes (409). Left out: from wherever it is.
+   */
+  z.object({
+    action: z.literal("move"),
+    to: PlacementSchema,
+    from: z.literal("unplaced").optional(),
+  }),
   /** Undo for "open" / "remove": back in the cellar, in `to` if it is still free. */
   z.object({
     action: z.literal("restore"),
@@ -997,6 +1005,8 @@ export interface PlacedBottle {
   countryCode: string | null;
   row: number | null;
   col: number | null;
+  /** Its size in millilitres; absent in an answer from before it was sent. */
+  formatMl?: number;
   /** The label photo, when there is one. */
   image: ImageRef | null;
   /** The wine's published 2D bottle picture, when there is one. */

@@ -44,6 +44,8 @@ export interface SpotMapProps {
   currentBottleId?: string | null;
   /** What tapping does, for VoiceOver ("Puts the bottle here"). */
   hint?: string;
+  /** The same for a free spot, where bottles can be tapped as well. */
+  freeHint?: string;
   disabled?: boolean;
   /** Bottles can be held and dragged to another spot (drag.tsx); without it a spot is only tapped. */
   drag?: RackDrag;
@@ -72,6 +74,7 @@ export function SpotMap({
   onTap,
   currentBottleId = null,
   hint,
+  freeHint = hint,
   disabled = false,
   drag,
 }: SpotMapProps) {
@@ -147,7 +150,7 @@ export function SpotMap({
                     cell={cell}
                     current={cell.bottle !== null && cell.bottle.bottleId === currentBottleId}
                     disabled={disabled}
-                    hint={hint}
+                    hint={cell.bottle ? hint : freeHint}
                     key={cell.col}
                     left={marks?.what.left.get(at) ?? null}
                     leftTurn={marks?.what.left.has(at) ? marks.turn : 0}
@@ -375,7 +378,7 @@ const useStyles = makeStyles(({ colors }) => ({
     borderColor: colors.accentFg,
     backgroundColor: colors.raised,
   },
-  // A free spot that cannot be tapped here (the place's own map): a quieter outline, still 3:1 or more against the
+  // A free spot that cannot be tapped here (the place's own map without a connection): a quieter outline, still 3:1 or more against the
   // page in both themes (the third ink), where the web's fainter one is not.
   idle: { borderWidth: 1.5, borderStyle: "dashed", borderColor: colors.ink3 },
   ring: {
