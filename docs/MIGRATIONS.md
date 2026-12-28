@@ -1204,10 +1204,21 @@ now, for no difference in what is deleted.
 
 **What System health sees.** pg_cron records only whether a job's statement finished, and the purge finishes also
 when one account failed. So each run writes its counts to `private.unfinished_accounts_runs` (examined, deleted, kept,
-busy, failed, and whether it stopped at its limit; kept 30 days), and `unfinished-accounts-check` fails, with counts
-only, when the newest run had a failure, or when the last 24 runs all stopped at their limit (a backlog that does not
-shrink). Both jobs are in the health catalogue (`server/health/catalogue.ts`): a failed or overdue one shows on System ›
-Health.
+busy, failed, whether it stopped at its limit, and per SQLSTATE how many failed, for example `{"55P03": 1}`; kept 30
+days). Only the code is kept, never the error's message, which can name a person. `unfinished-accounts-check` fails,
+with counts and SQLSTATEs only:
+
+- when a run of the last 24 hours had a failure. Not only the newest run: with more than 500 candidates the account
+  that fails comes round only every few runs, and a check of the newest run alone would pass in between. So after a
+  failure the check stays failed for 24 hours, also when it was mended at once;
+- when no run was recorded in the last 2 hours. A run that is cancelled (a statement timeout, for example) or ends in
+  an error is undone whole and writes no counts, and pg_cron shows that run of the purge as failed. Run at minute 41
+  and checked at 51, the newest counts are normally 10 minutes old; one missed run makes them 70 minutes old, two in a
+  row 130, and then the check fails too. On a fresh install the 2 hours count from the install, so it does not fail
+  before the first run;
+- when the last 24 runs all stopped at their limit (a backlog that does not shrink).
+
+Both jobs are in the health catalogue (`server/health/catalogue.ts`): a failed or overdue one shows on System › Health.
 
 **Order.** The content needs nothing of 0088 to 0092. It still comes after them, by its version: `db push` applies
 versions in order and does not apply a version older than the newest one applied without `--include-all`. So 0093 is
@@ -1257,6 +1268,9 @@ select distinct c.conrelid::regclass as unreadable from pg_constraint c
    and n.nspname <> 'auth' and not has_table_privilege(c.conrelid, 'select');
 -- write it down: the accounts that ever confirmed or signed in. It must be the same after the first run (step B)
 select count(*) from auth.users where email_confirmed_at is not null or last_sign_in_at is not null;
+-- write it down: the entries of Auth's own audit log. Whether Auth writes this table depends on a hosted setting; count
+-- again after the first run (step B, and "Known and accepted" below)
+select count(*) from auth.audit_log_entries;
 ```
 
 0093 checks the columns, rights and readable tables itself when it is applied, and stops with nothing applied when one
@@ -1340,10 +1354,12 @@ not explained:**
 only from a head that has `main` with 0088 to 0092 merged in** (`supabase/migrations/` holds every version the target
 has applied). From a head without them `db push` stops on a version that is applied remotely and missing locally, and
 suggests `migration repair`: **never run `migration repair` for this**; it would make the history say something that is
-not true. Merge `main` into the pull request once 0088 to 0092 are released, and start from that head. Then:
-`migration list`, `db push --linked --dry-run --skip-vault` (exactly `20270112000093_unfinished_accounts_purge.sql`),
-`db push --linked --skip-vault`, then `migration list` again. 0093 stops by itself, with nothing applied, when a column
-or a right from the checks above is missing. Then, read-only:
+not true. Merge `main` into the pull request once 0088 to 0092 are released, and start from that head. **Apply just
+after minute 41 of the hour** (and after the scheduled run of minute 41 on that target, if 0093 is already there), so
+that there is an hour before the first run for the checks below. Then: `migration list`, `db push --linked --dry-run
+--skip-vault` (exactly `20270112000093_unfinished_accounts_purge.sql`), `db push --linked --skip-vault`, then `migration
+list` again. 0093 stops by itself, with nothing applied, when a column or a right from the checks above is missing.
+Then, read-only, before the next minute 41:
 
 ```sql
 -- two rows: unfinished-accounts-check '51 * * * *' and unfinished-accounts-purge '41 * * * *', both active = t, with
@@ -1359,36 +1375,52 @@ select p.oid::regprocedure,
  where n.nspname = 'private'
    and p.proname in ('unfinished_account_reason', 'unfinished_accounts_report', 'unfinished_accounts_purge',
                      'unfinished_accounts_check');
--- the same numbers as the query above, now from the function itself
+-- the same numbers as the query above, now from the function itself: would_go must be the runbook query's would_go
 select private.unfinished_accounts_report();
 ```
+
+**The stop rule, from step A on.** Switch the job off at once (below, "Switching it off"), then tell the owner and
+look, when any of these holds:
+
+- a run counted `failed` above 0 (the purge's answer, its counts, or the check job failing with
+  `unfinished_accounts_failed`);
+- the number of accounts that ever confirmed or signed in (written down in the checks above) dropped, other than by
+  people deleting their own account in the app at that moment;
+- `would_go` of `private.unfinished_accounts_report()` differs from `would_go` of the runbook query, run at the same
+  moment (accounts whose 7 days end in between aside: run both again).
 
 **Step B. Measured runs, and the backlog.** The job runs every hour at minute 41. Before the merge, on production, the
 gate answers `t`:
 
 ```sql
 -- t or f: the newest run of both jobs (by run id) succeeded, in the last 2 hours, with their commands on this
--- database; and the purge's newest counts show no failure
+-- database; and the purge's counts show a run in the last 2 hours and no failure in the last 24
 select count(*) = 3 and bool_and(ok) as ready from (
   select coalesce((select d.status = 'succeeded' and d.start_time > now() - interval '2 hours'
                           and d.command = j.command and d.database = current_database()
                      from cron.job_run_details d where d.jobid = j.jobid order by d.runid desc limit 1), false) as ok
     from cron.job j where j.jobname in ('unfinished-accounts-purge', 'unfinished-accounts-check')
   union all
-  select coalesce((select x.failed = 0 from private.unfinished_accounts_runs x order by x.id desc limit 1), false)) y;
--- the purge's newest runs, counts only
-select ran_at, examined, deleted, kept, busy, failed, at_limit from private.unfinished_accounts_runs
+  select coalesce((select sum(x.failed) = 0 and max(x.ran_at) > now() - interval '2 hours'
+                     from private.unfinished_accounts_runs x where x.ran_at > now() - interval '24 hours'
+                   having count(*) > 0), false)) y;
+-- the purge's newest runs, counts and SQLSTATEs only
+select ran_at, examined, deleted, kept, busy, failed, failed_states, at_limit from private.unfinished_accounts_runs
  order by id desc limit 5;
 ```
 
 With more than 50 in `would_go`, the first runs take an hour each per 50. The owner may run the job by hand, with a go
 for that, until it answers `"deleted": 0`: `select private.unfinished_accounts_purge();`. It answers
-`{"examined": n, "deleted": n, "kept": n, "busy": n, "failed": n, "at_limit": …}`, or `{"running": true}` when the
-scheduled run is under way at that moment. `failed` above 0: STOP and look (`kept` and `busy` are fine; they are looked
-at again in a later run). After the first run that deleted anything, the count of accounts that ever confirmed or
-signed in (written down before step A) is the same, other than by people deleting their own account in the app at
-that moment: **otherwise STOP**, switch the job off (below), and look. Afterwards `private.unfinished_accounts_report()` shows `"would_go": 0`, or only the accounts
-whose 7 days ended since.
+`{"examined": n, "deleted": n, "kept": n, "busy": n, "failed": n, "at_limit": …, "failed_states": {…}}`, or
+`{"running": true}` when the scheduled run is under way at that moment. `failed` above 0: the stop rule (step A) applies
+(`kept` and `busy` are fine; they are looked at again in a later run). After the first run that deleted anything:
+
+- the count of accounts that ever confirmed or signed in (written down before step A) is the same, other than by
+  people deleting their own account in the app at that moment; **otherwise the stop rule applies**;
+- count Auth's audit log again (`select count(*) from auth.audit_log_entries;`, written down before step A). 0 both
+  times: Auth does not write it on this target. Above 0: Auth writes it; tell the owner, no need to switch off.
+
+Afterwards `private.unfinished_accounts_report()` shows `"would_go": 0`, or only the accounts whose 7 days ended since.
 
 **Step C. Merge the pull request** (Vercel deploys it), only when the gate of step B answers `t` on production: the
 privacy page's new line goes live and is true from then on. Its "last changed" date is the date of the text in
@@ -1425,7 +1457,14 @@ which makes a new account. While the sign-up list is not empty, that address mus
 
 **Known and accepted, not changed here.**
 
-- Auth's own audit log has no entry for an account the job deletes. The job's counts are the record.
+- Auth's own audit log (`auth.audit_log_entries`) gets no entry for an account the job deletes; the job's counts are
+  the record. Whether Auth writes that table depends on a hosted setting; the runbook counts it before step A and
+  after the first run (step B). Nothing here deletes from it.
+- Someone who asks for a new code at the very moment of the run. When Auth records the new code before the job's
+  second look, the account is `recent` and stays. When Auth holds the account's row at that moment, the account is busy
+  and looked at again in a later run, and is then `recent`. When the job holds the row first, Auth waits for it and
+  then finds the account gone: the code that was mailed, if any, does not work, and asking again makes a new account.
+  Nothing is lost: the account held nothing, which was the condition.
 - An account invited through Supabase Auth that never accepted, or one an administrator made without a code, is never
   deleted by the job. CELLR makes neither; they can only be made by hand.
 - An administrator who sends a sign-up link through the admin API (`generateLink`) records a code sent, as a sign-up

@@ -39,7 +39,7 @@ export const EXPECTED_CRON_JOBS = [
   {
     name: "unfinished-accounts-check",
     purpose:
-      "Fails when the newest purge of unfinished accounts had a failure, or a day of runs all stopped at their limit",
+      "Fails when a purge of unfinished accounts had a failure in the last day, none was recorded for 2 hours, or a day of runs all stopped at their limit",
   },
   {
     name: "unfinished-accounts-purge",

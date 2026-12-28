@@ -62,11 +62,13 @@
 --    can point at them, and whatever began to before has to finish first, or waits until this ends and then finds
 --    them gone. An account kept or busy after locking is let go at once (its sub-transaction is undone), so Auth never
 --    waits for the rest of the run. Waiting for any lock is bounded (2 s).
---    Each run writes its counts, no id and no address, to private.unfinished_accounts_runs (kept 30 days). A second job,
+--    Each run writes its counts, no id and no address, to private.unfinished_accounts_runs (kept 30 days), with the
+--    SQLSTATE of each failure (the code only, never the message: a message can name a person). A second job,
 --    unfinished-accounts-check, ten minutes later, fails (so that System health shows it, from pg_cron's own run
---    history) when the newest run had a failure, or when the last 24 runs all stopped at their limit (a backlog that
---    does not shrink). private.unfinished_accounts_report(): the same rule, read-only, as counts by reason, for the
---    checks of the runbook.
+--    history) when a run of the last 24 hours had a failure, when no run was recorded in the last 2 hours (a run that
+--    was cancelled, by a statement timeout for example, is undone whole and writes no counts), or when the last 24 runs
+--    all stopped at their limit (a backlog that does not shrink). private.unfinished_accounts_report(): the same rule,
+--    read-only, as counts by reason, for the checks of the runbook.
 --
 -- Privileges: every function and table here is for the owner (the role the migrations are applied with, which pg_cron
 -- runs the jobs as) only: nothing for public, anon, authenticated or service_role. security definer, search_path ''.
@@ -122,22 +124,26 @@ end $$;
 
 -- ---- 1. The job's place in the list, and its counts ------------------------------------------------------------
 -- One row: the last candidate a run looked at (by created_at, id), or none (start at the oldest). Its lock is the run's.
+-- since: when this was installed, so that the check can tell a fresh install from runs that never got recorded.
 create table if not exists private.unfinished_accounts_cursor (
   one           boolean primary key default true check (one),
   after_created timestamptz,
-  after_id      uuid
+  after_id      uuid,
+  since         timestamptz not null default now()
 );
 insert into private.unfinished_accounts_cursor (one) values (true) on conflict (one) do nothing;
--- One row per run: counts only, no id, no address.
+-- One row per run: counts only, no id, no address. failed_states: per SQLSTATE how many failed, e.g. {"55P03": 1};
+-- the code only, never the message.
 create table if not exists private.unfinished_accounts_runs (
-  id       bigint generated always as identity primary key,
-  ran_at   timestamptz not null default now(),
-  examined int not null,
-  deleted  int not null,
-  kept     int not null,
-  busy     int not null,
-  failed   int not null,
-  at_limit boolean not null
+  id            bigint generated always as identity primary key,
+  ran_at        timestamptz not null default now(),
+  examined      int not null,
+  deleted       int not null,
+  kept          int not null,
+  busy          int not null,
+  failed        int not null,
+  at_limit      boolean not null,
+  failed_states jsonb not null default '{}'::jsonb
 );
 create index if not exists unfinished_accounts_runs_ran_at on private.unfinished_accounts_runs (ran_at);
 alter table private.unfinished_accounts_cursor enable row level security;
@@ -249,9 +255,9 @@ end $$;
 -- ---- 4. The job ----------------------------------------------------------------------------------------------------
 -- Deletes at most p_limit unfinished accounts and counts the outcome of every candidate it looked at (at most 500, from
 -- where the run before stopped): deleted, kept (a reason was found), busy (being confirmed, signed in, written or
--- pointed at right now: a later run) and failed (undone alone, for example a lock not had within 2 s). Writes the same
--- counts to private.unfinished_accounts_runs. No id, no address. A run while another is under way does nothing and
--- answers {"running": true}.
+-- pointed at right now: a later run) and failed (undone alone, for example a lock not had within 2 s), with the
+-- SQLSTATE of each failure. Writes the same counts to private.unfinished_accounts_runs. No id, no address, no error
+-- message. A run while another is under way does nothing and answers {"running": true}.
 create or replace function private.unfinished_accounts_purge(p_limit int default 50) returns jsonb
   language plpgsql volatile security definer set search_path = '' set lock_timeout = '2s' as $$
 declare
@@ -265,6 +271,7 @@ declare
   n_fail  int := 0;
   last_at timestamptz;
   last_id uuid;
+  states  jsonb := '{}'::jsonb;
   budget  constant int := 500;
 begin
   if p_limit is null or p_limit not between 1 and 200 then
@@ -327,7 +334,11 @@ begin
     exception
       when sqlstate 'U0K01' then n_kept := n_kept + 1;
       when sqlstate 'U0B01' then n_busy := n_busy + 1;
-      when others then n_fail := n_fail + 1;
+      when others then
+        -- the code only: the message (sqlerrm) can hold a person's data and is never kept
+        n_fail := n_fail + 1;
+        states := pg_catalog.jsonb_set(states, array[sqlstate],
+                                       pg_catalog.to_jsonb(coalesce((states ->> sqlstate)::int, 0) + 1));
     end;
     exit when n_gone >= p_limit;
   end loop;
@@ -337,32 +348,56 @@ begin
   else
     update private.unfinished_accounts_cursor k set after_created = null, after_id = null where k.one;
   end if;
-  insert into private.unfinished_accounts_runs (examined, deleted, kept, busy, failed, at_limit)
-  values (n_seen, n_gone, n_kept, n_busy, n_fail, n_gone >= p_limit);
+  insert into private.unfinished_accounts_runs (examined, deleted, kept, busy, failed, at_limit, failed_states)
+  values (n_seen, n_gone, n_kept, n_busy, n_fail, n_gone >= p_limit, states);
   delete from private.unfinished_accounts_runs x where x.ran_at < now() - interval '30 days';
   return jsonb_build_object('examined', n_seen, 'deleted', n_gone, 'kept', n_kept, 'busy', n_busy, 'failed', n_fail,
-                            'at_limit', n_gone >= p_limit);
+                            'at_limit', n_gone >= p_limit, 'failed_states', states);
 end $$;
 
 -- ---- 5. What System health sees: the second job fails when the purge went wrong ---------------------------------
 -- pg_cron records only whether a job's statement finished. The purge finishes also when an account failed (undone
--- alone), so this job reads the purge's own counts and fails, with counts only, when the newest run had a failure, or
--- when the last 24 runs (about a day) all stopped at their limit. Without any run yet it answers so.
+-- alone), so this job reads the purge's own counts and fails, with counts and SQLSTATEs only:
+--   - when a run of the last 24 hours had a failure. Not only the newest run: with more than 500 candidates the
+--     account that fails is looked at only every few runs, and the check would pass in between;
+--   - when no run was recorded in the last 2 hours: a run that was cancelled (a statement timeout, for example) or
+--     ended with an error is undone whole and writes no counts. Hourly at minute 41 and checked at 51, the newest
+--     run is normally 10 minutes old; one missed run makes it 70 minutes, two in a row 130 (pg_cron shows each failed
+--     purge run itself as well). On a fresh install the 2 hours count from the install (the cursor's since);
+--   - when the last 24 runs (about a day) all stopped at their limit (a backlog that does not shrink).
+-- Before the first run, and within 2 hours of the install, it answers {"runs": 0}.
 create or replace function private.unfinished_accounts_check() returns jsonb
   language plpgsql volatile security definer set search_path = '' as $$
 declare
-  newest  record;
-  n_limit int;
-  n_runs  int;
+  installed timestamptz;
+  n_id      bigint;
+  n_at      timestamptz;
+  n_deleted int;
+  n_busy    int;
+  f_sum     bigint;
+  e_sum     bigint;
+  f_states  text;
+  n_limit   int;
+  n_runs    int;
 begin
-  select x.id, x.examined, x.deleted, x.busy, x.failed into newest
+  select k.since into installed from private.unfinished_accounts_cursor k where k.one;
+  select x.id, x.ran_at, x.deleted, x.busy into n_id, n_at, n_deleted, n_busy
     from private.unfinished_accounts_runs x order by x.id desc limit 1;
-  if not found then
-    return jsonb_build_object('runs', 0);
+  select coalesce(sum(x.failed), 0), coalesce(sum(x.examined), 0) into f_sum, e_sum
+    from private.unfinished_accounts_runs x where x.ran_at > now() - interval '24 hours';
+  if f_sum > 0 then
+    select string_agg(s.state || ': ' || s.n, ', ' order by s.state) into f_states
+      from (select e.key as state, sum(e.value::int) as n
+              from private.unfinished_accounts_runs x cross join lateral pg_catalog.jsonb_each_text(x.failed_states) e
+             where x.ran_at > now() - interval '24 hours' group by e.key) s;
+    raise exception 'unfinished_accounts_failed: % of % looked at failed in the last 24 hours (SQLSTATE %)', f_sum,
+      e_sum, coalesce(f_states, 'not recorded') using errcode = 'P0001';
   end if;
-  if newest.failed > 0 then
-    raise exception 'unfinished_accounts_failed: % of % looked at failed in the newest run', newest.failed,
-      newest.examined using errcode = 'P0001';
+  if coalesce(n_at, installed, now()) < now() - interval '2 hours' then
+    raise exception 'unfinished_accounts_stale: no run recorded in the last 2 hours' using errcode = 'P0001';
+  end if;
+  if n_id is null then
+    return jsonb_build_object('runs', 0);
   end if;
   select count(*), count(*) filter (where y.at_limit) into n_runs, n_limit
     from (select x.at_limit from private.unfinished_accounts_runs x
@@ -370,8 +405,7 @@ begin
   if n_runs = 24 and n_limit = 24 then
     raise exception 'unfinished_accounts_backlog: the last 24 runs all stopped at their limit' using errcode = 'P0001';
   end if;
-  return jsonb_build_object('runs', n_runs, 'at_limit', n_limit, 'newest_deleted', newest.deleted,
-                            'newest_busy', newest.busy);
+  return jsonb_build_object('runs', n_runs, 'at_limit', n_limit, 'newest_deleted', n_deleted, 'newest_busy', n_busy);
 end $$;
 
 -- ---- 6. Privileges: the owner only (and pg_cron, which runs the jobs as that role) -----------------------------

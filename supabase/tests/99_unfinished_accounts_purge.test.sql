@@ -348,13 +348,26 @@ begin
                    and (r ->> 'examined')::int = (r ->> 'failed')::int + (r ->> 'kept')::int
                    and test.uf_exists(62) and test.uf_exists(63)
                    and (select failed from private.unfinished_accounts_runs order by id desc limit 1) = 1);
-  perform test.rec('0093 check: the newest run had a failure: the check job fails, with counts only',
-                   test.error_of('select private.unfinished_accounts_check()') like 'P0001:unfinished_accounts_failed: % of % looked at failed in the newest run');
+  perform test.rec('0093 purge: a failure keeps its SQLSTATE, in the answer and the counts, and never the message',
+                   r -> 'failed_states' = '{"P0001": 1}'::jsonb
+                   and (select failed_states from private.unfinished_accounts_runs order by id desc limit 1) = '{"P0001": 1}'::jsonb
+                   and (select count(*) from private.unfinished_accounts_runs x
+                         where x.failed_states::text like '%refused%') = 0);
+  perform test.rec('0093 check: a run had a failure: the check job fails, with counts and SQLSTATEs only',
+                   test.error_of('select private.unfinished_accounts_check()')
+                     ~ '^P0001:unfinished_accounts_failed: 1 of [0-9]+ looked at failed in the last 24 hours \(SQLSTATE P0001: 1\)$');
   drop trigger uf_refuse on public.profiles;
   r := private.unfinished_accounts_purge();
-  perform test.rec('0093 purge: once that is mended the account goes, and the check passes again',
-                   (r ->> 'deleted')::int = 1 and not test.uf_exists(62)
-                   and (private.unfinished_accounts_check() ->> 'runs')::int > 0);
+  perform test.rec('0093 purge: once that is mended the account goes, with no failure and no SQLSTATE',
+                   (r ->> 'deleted')::int = 1 and (r ->> 'failed')::int = 0 and r -> 'failed_states' = '{}'::jsonb
+                   and not test.uf_exists(62));
+  -- with more than 500 candidates the account that fails comes round only every few runs: a clean newest run does not
+  -- hide a failure of the last 24 hours
+  perform test.rec('0093 check: a clean newest run after a failing one: the check job still fails',
+                   test.error_of('select private.unfinished_accounts_check()') like 'P0001:unfinished_accounts_failed: 1 of %');
+  update private.unfinished_accounts_runs set ran_at = now() - interval '25 hours' where failed > 0;
+  perform test.rec('0093 check: once the failure is more than 24 hours old, it passes again',
+                   (private.unfinished_accounts_check() ->> 'runs')::int > 0);
   -- the first look errs too: a Storage whose owner_id it cannot compare fails every account that gets that far (64,
   -- and those kept for their data). Altering storage.objects needs its owner: the permission suite's database (every
   -- pull request) runs this; on the real Supabase stack Storage owns the table and this part is left out.
@@ -365,12 +378,31 @@ begin
     r := private.unfinished_accounts_purge();
     perform test.rec('0093 purge: an error in the first look fails that account alone, and the run goes on',
                      (r ->> 'failed')::int >= 1 and (r ->> 'deleted')::int = 0 and test.uf_exists(64) and test.uf_exists(63)
-                     and (r ->> 'examined')::int = (r ->> 'failed')::int + (r ->> 'kept')::int);
+                     and (r ->> 'examined')::int = (r ->> 'failed')::int + (r ->> 'kept')::int
+                     and (select sum(e.value::int) from jsonb_each_text(r -> 'failed_states') e) = (r ->> 'failed')::int);
     alter table storage.objects drop column owner_id;
     r := private.unfinished_accounts_purge();
     perform test.rec('0093 purge: once Storage is mended that account goes as well',
                      (r ->> 'deleted')::int = 1 and not test.uf_exists(64));
+    update private.unfinished_accounts_runs set ran_at = now() - interval '25 hours' where failed > 0;
   end if;
+  -- no run recorded for 2 hours: a run cancelled (a statement timeout) or ended in an error is undone whole and writes
+  -- no counts (scripts/db-unfinished-accounts-concurrency.sh cancels one for real); the check job must not read the
+  -- old counts as a pass
+  perform test.rec('0093 check: a run recorded within 2 hours passes', (private.unfinished_accounts_check() ->> 'runs')::int > 0);
+  update private.unfinished_accounts_runs set ran_at = ran_at - interval '2 hours 1 minute';
+  perform test.rec('0093 check: no run recorded in the last 2 hours: the check job fails',
+                   test.error_of('select private.unfinished_accounts_check()') = 'P0001:unfinished_accounts_stale: no run recorded in the last 2 hours');
+  perform test.rec('0093 check: the install time is recorded',
+                   (select since is not null and since <= now() from private.unfinished_accounts_cursor));
+  delete from private.unfinished_accounts_runs;
+  update private.unfinished_accounts_cursor set since = now() - interval '1 hour 59 minutes';
+  perform test.rec('0093 check: a fresh install before its first run passes, with no runs',
+                   private.unfinished_accounts_check() = '{"runs": 0}'::jsonb);
+  update private.unfinished_accounts_cursor set since = now() - interval '2 hours 1 minute';
+  perform test.rec('0093 check: installed more than 2 hours ago and no run ever recorded: the check job fails',
+                   test.error_of('select private.unfinished_accounts_check()') = 'P0001:unfinished_accounts_stale: no run recorded in the last 2 hours');
+  update private.unfinished_accounts_cursor set since = now();
   -- a backlog that does not shrink: the last 24 runs all stopped at their limit
   insert into private.unfinished_accounts_runs (examined, deleted, kept, busy, failed, at_limit)
   select 50, 50, 0, 0, 0, true from generate_series(1, 24);

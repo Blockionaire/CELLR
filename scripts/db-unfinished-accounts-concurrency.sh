@@ -8,6 +8,8 @@
 #      refused (the profile is gone), and nothing is left pointing at a deleted account.
 #   3. Supabase Auth confirming the account's code at that moment (its auth.users row locked): busy, never deleted.
 #   4. Two runs at once: the second does nothing and does not wait ({"running": true}).
+#   5. A run cancelled by a statement timeout: undone whole (nothing deleted, no counts, the cursor unmoved), and the
+#      check job fails once no run was recorded for 2 hours, rather than reading the old counts as a pass.
 # No deadlock may happen in any of them.
 # Uses a throwaway Postgres like scripts/db-test.sh; never point it anywhere else.
 #   bash scripts/db-unfinished-accounts-concurrency.sh
@@ -99,5 +101,32 @@ in_order "$PURGE" "$PURGE"
 [ "$(exists_user 13)" = f ] || fail "two runs at once did not delete the account"
 [ "$(su "select count(*) from private.unfinished_accounts_runs")" = $((RUNS + 1)) ] || fail "two runs at once wrote other than one count"
 echo "• two runs at once: the second does nothing and does not wait"
+
+# 5. A run cancelled by a statement timeout: undone whole, no counts written, and the check job notices
+su "select test.uf_make(14)" >/dev/null
+RUNS="$(su "select count(*) from private.unfinished_accounts_runs")"
+CURSOR="$(su "select coalesce(after_created::text, '-') || coalesce(after_id::text, '-') from private.unfinished_accounts_cursor")"
+# the counts table held: the run gets through its accounts and then waits to write its counts, until its timeout
+# (1 s, under the purge's own lock timeout of 2 s); the hold is let go only after the run has ended
+gate_close
+held 1 "lock table private.unfinished_accounts_runs in share mode" >"$OUT/first" & H=$!
+parked "$H"
+second "set local statement_timeout = '1s'; $PURGE" >"$OUT/second"
+gate_open
+wait "$H"
+grep -q "statement timeout" "$OUT/second" || fail "the run was not cancelled by its statement timeout: $(cat "$OUT/second")"
+[ "$(exists_user 14)" = t ] || fail "a cancelled run deleted an account all the same"
+[ "$(su "select count(*) from private.unfinished_accounts_runs")" = "$RUNS" ] || fail "a cancelled run wrote counts"
+[ "$(su "select coalesce(after_created::text, '-') || coalesce(after_id::text, '-') from private.unfinished_accounts_cursor")" = "$CURSOR" ] \
+  || fail "a cancelled run moved the cursor"
+# two hours on, without a recorded run: the check job fails instead of reading the old counts as a pass
+su "update private.unfinished_accounts_runs set ran_at = ran_at - interval '3 hours';
+    update private.unfinished_accounts_cursor set since = since - interval '3 hours'" >/dev/null
+CHECK="$(psql "$PGURL" -X -qtA -c "select private.unfinished_accounts_check()" 2>&1 || true)"
+echo "$CHECK" | grep -q "unfinished_accounts_stale: no run recorded in the last 2 hours" \
+  || fail "the check job after a cancelled run answered: $CHECK"
+[ "$(su "$PURGE")" = "d1 b0 k0 f0" ] || fail "the run after a cancelled one did not delete the account"
+su "select private.unfinished_accounts_check()" >/dev/null || fail "the check job did not pass after a recorded run"
+echo "• a run cancelled by a statement timeout: nothing deleted, no counts, and the check job fails until a run is recorded"
 
 echo "✓ the purge of unfinished accounts under concurrency (0093)"

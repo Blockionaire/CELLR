@@ -3647,7 +3647,7 @@ const edges: SystemEdge[] = [
     "github-actions",
     "pg-cron",
     "verifies",
-    "the purge of unfinished accounts under real concurrency, on a throwaway database, on every PR: a friend request to the account at the moment of the purge in either order, a code confirmed at that moment, two runs at once",
+    "the purge of unfinished accounts under real concurrency, on a throwaway database, on every PR: a friend request to the account at the moment of the purge in either order, a code confirmed at that moment, two runs at once, a run cancelled by a statement timeout",
     ev(".github/workflows/ci.yml", "bash scripts/db-unfinished-accounts-concurrency.sh"),
     ev("scripts/db-unfinished-accounts-concurrency.sh", "private.unfinished_accounts_purge()"),
   ),
@@ -4242,7 +4242,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.73.0",
+  version: "1.73.1",
   reviewedOn: "2026-12-28",
   repository: "Blockionaire/CELLR",
   components,
