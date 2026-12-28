@@ -57,7 +57,10 @@ export const LEGAL_PATHS = {
  * be cited (SOURCE_RIGHTS_REGISTER.md §1b and §3a). The words are `legal.sources.<section>.<link>` in the messages.
  */
 export const SOURCE_LINKS = {
-  grapes: { licence: "https://creativecommons.org/licenses/by/3.0/" },
+  grapes: {
+    paper: "https://doi.org/10.20851/winegrapes",
+    licence: "https://creativecommons.org/licenses/by/3.0/",
+  },
   wines: {
     paper: "https://doi.org/10.3390/bdcc7010020",
     licence: "https://creativecommons.org/publicdomain/zero/1.0/",

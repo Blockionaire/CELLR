@@ -85,7 +85,7 @@ const components = [
       "CELLR_APP_STORE_URL",
       "CELLR_SIGNUP_TEXTS",
     ],
-    // a plain link on the ratings page (the X-Wines paper's DOI); nothing is fetched from it
+    // plain links (the DOIs of the X-Wines paper and the grapes book); nothing is fetched from them
     hosts: ["creativecommons.org", "doi.org"],
     packages: ["@tanstack/react-query", "three", "@react-three/fiber", "tesseract.js"],
     gates: [
@@ -4370,8 +4370,8 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.99.1",
-  reviewedOn: "2026-12-28",
+  version: "1.99.3",
+  reviewedOn: "2026-12-29",
   repository: "Blockionaire/CELLR",
   components,
   edges,

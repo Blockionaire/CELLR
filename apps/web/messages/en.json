@@ -3726,7 +3726,8 @@
       "intro": "CELLR uses data that others made. This page says whose it is, under which licence CELLR uses it, and what CELLR changed.",
       "grapes": {
         "title": "Grape names",
-        "body": "Part of CELLR's list of grapes, with their other names and their colour, comes from:\n\nKym Anderson (with the assistance of N. R. Aryal), Which Winegrape Varieties are Grown Where? A Global Empirical Picture. University of Adelaide Press, 2013. Licence: Creative Commons Attribution 3.0 Unported (CC BY 3.0).\n\nCELLR selected and adapted the data. The author and the publisher have not checked the result and do not endorse CELLR.",
+        "body": "Part of CELLR's list of grapes, with their other names and their colour, comes from:\n\nKym Anderson (with the assistance of N. R. Aryal), Which Winegrape Varieties are Grown Where? A Global Empirical Picture. University of Adelaide Press, 2013. © 2013 Kym Anderson. Licence: Creative Commons Attribution 3.0 Unported (CC BY 3.0).\n\nCELLR selected and adapted the data. The author and the publisher have not checked the result and do not endorse CELLR.",
+        "paper": "About the book",
         "licence": "Read the licence (CC BY 3.0)"
       },
       "wines": {

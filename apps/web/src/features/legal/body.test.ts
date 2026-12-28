@@ -54,14 +54,18 @@ describe("the legal texts", () => {
     });
     it(`${lang}: the data sources are credited as their licences and rights records ask`, () => {
       const { grapes, wines } = messages.legal.sources;
-      // CC BY 3.0: the author, the title, the licence (linked) and that the data was changed
+      // CC BY 3.0 section 4(b): the author, the title, the copyright notice, the work and the licence (both linked)
       for (const part of [
         "Kym Anderson",
         "Which Winegrape Varieties are Grown Where?",
-        "2013",
+        "© 2013 Kym Anderson",
         "CC BY 3.0",
       ])
         expect(grapes.body).toContain(part);
+      expect(SOURCE_LINKS.grapes).toEqual({
+        paper: "https://doi.org/10.20851/winegrapes",
+        licence: "https://creativecommons.org/licenses/by/3.0/",
+      });
       // the citation the authors of X-Wines ask for, word for word as on "Ratings and sources"
       expect(wines.body).toContain(messages.aboutRatings.citation);
       for (const [section, links] of Object.entries(SOURCE_LINKS))
