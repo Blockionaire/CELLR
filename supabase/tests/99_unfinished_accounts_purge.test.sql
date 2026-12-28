@@ -87,7 +87,7 @@ do $$
 declare
   h1 uuid; cp uuid; cw uuid; v uuid; r jsonb; q jsonb; ok boolean; fn regprocedure; n int;
   go_now int[] := array[10, 30, 31, 32, 40];
-  kept int[] := array[11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 33, 34,
+  stay_ids int[] := array[11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 33, 34,
                       42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 56, 57];
 begin
   perform test.mk_users(2);
@@ -297,7 +297,7 @@ begin
                                 where user_id = any (select test.uid(k) from unnest(go_now) k)));
 
   -- every account that must stay is still there, and so is everything it holds
-  select bool_and(test.uf_exists(k)) into ok from unnest(kept) k;
+  select bool_and(test.uf_exists(k)) into ok from unnest(stay_ids) k;
   perform test.rec('0093 purge: every account that must stay is still there', ok);
   perform test.rec('0093 purge: the confirmed accounts of the suite are still there',
                    test.uf_exists(1) and test.uf_exists(2));
@@ -308,7 +308,7 @@ begin
                    and (select count(*) from storage.objects where name like 'aaaaaaaa-0000-0000-0000-00000000002_/%') = 2);
   perform test.rec('0093 purge: no lease was taken for an account that stays',
                    not exists (select 1 from private.account_deletions where user_id = any (
-                     select test.uid(k) from unnest(kept) k)));
+                     select test.uid(k) from unnest(stay_ids) k)));
 
   -- ---- the 7 days are counted from the last code: the account of day 6 goes 7 days after it ------------------------
   update auth.users set confirmation_sent_at = now() - interval '7 days 1 hour', updated_at = now() - interval '7 days 1 hour'
