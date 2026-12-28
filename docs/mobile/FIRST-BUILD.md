@@ -51,6 +51,9 @@ Claude puts 1 and 2 in one file (`apps/mobile-expo/src/config/app-name.json`) th
       tell Claude. What you grant here is explained below.
     - If it offers a **paid plan**, say **no** and stop.
 14. Wait. You may close the window once the upload to TestFlight is scheduled: Expo's website shows the progress.
+    - Apple may e-mail **ITMS-90683**, "Missing purpose string in Info.plist", about `NSMicrophoneUsageDescription`: the
+      camera package mentions the microphone in its code. CELLR never uses it. Send Claude the mail: only then does the
+      next build get a text for it, one that says just that. Nothing is added beforehand.
 15. App Store Connect › Apps › the test app › **TestFlight**. The build command normally makes a group "Team (Expo)" under
     Internal Testing with you in it. If you are not in one:
     1. **+** next to Internal Testing, name the group, tick **Enable automatic distribution**, **Create**.

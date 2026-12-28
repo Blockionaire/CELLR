@@ -25,6 +25,9 @@ const REVIEWED: Record<string, Reasons> = {
   "@expo/log-box": NONE,
   expo: NONE,
   "expo-asset": NONE,
+  // 58.0.7: no PrivacyInfo.xcprivacy, and its Swift (UIVisualEffectView) uses no required-reason API (read 2026-12-24)
+  "expo-blur": NONE,
+  "expo-camera": NONE,
   "expo-constants": { UserDefaults: ["CA92.1"] },
   "expo-crypto": NONE,
   "expo-file-system": {
@@ -32,6 +35,7 @@ const REVIEWED: Record<string, Reasons> = {
     FileTimestamp: ["0A2A.1", "3B52.1"],
   },
   "expo-font": NONE,
+  "expo-gl": NONE,
   "expo-glass-effect": NONE,
   "expo-haptics": NONE,
   "expo-image": NONE,
@@ -78,6 +82,12 @@ const OUTSIDE_PODS: Record<string, Reasons> = {
   "libavif/libdav1d": NONE,
 };
 
+/**
+ * A podspec that lies in a package and is not built: expo-camera's barcode reader (and its ZXingObjC), which
+ * app.config.ts switches off. store-config.test.ts holds that switch; without it these pods need looking at.
+ */
+const NOT_BUILT = ["ExpoCameraBarcodeScanning.podspec"];
+
 /** React Native's own pods, which its manifests above cover, and Expo's. */
 const KNOWN_PODS =
   /^(React|RCT|Yoga|hermes-engine|RNWorklets|ExpoModules|react-native-safe-area-context)/;
@@ -111,7 +121,7 @@ const podspecs = (at: string): string[] =>
     .filter((dir) => existsSync(dir))
     .flatMap((dir) =>
       readdirSync(dir)
-        .filter((f) => f.endsWith(".podspec"))
+        .filter((f) => f.endsWith(".podspec") && !NOT_BUILT.includes(f))
         .map((f) => join(dir, f)),
     );
 
@@ -192,6 +202,12 @@ describe("required-reason APIs", () => {
       .map(([, name = ""]) => name)
       .filter((name) => !KNOWN_PODS.test(name));
     expect([...new Set(outside)].sort()).toEqual(Object.keys(OUTSIDE_PODS).sort());
+  });
+
+  it("the barcode reader's pod is not one of those Expo builds", () => {
+    const at = join(installed.get("expo-camera") ?? "", "expo-module.config.json");
+    const { apple } = JSON.parse(readFileSync(at, "utf8")) as { apple: { podspecPath: string[] } };
+    expect(apple.podspecPath).toEqual(["ios/ExpoCamera.podspec"]);
   });
 
   it("the app declares each of those reasons, except the ones that are not about an app like this", () => {

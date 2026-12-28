@@ -302,10 +302,12 @@ test.describe("the cellar loop", () => {
     const other = await arrive(otherPage, "other");
     const otherToken = await sessionToken(other.email);
 
-    // Through the app's API: empty, and the owner's ids are "not found", never "forbidden" (no hint they exist).
+    // Through the app's API: empty but for their own household's currency, and the owner's ids are "not found", never
+    // "forbidden" (no hint they exist).
     expect(await (await api(request, otherToken, "get", "/cellar")).json()).toEqual({
       items: [],
       bottleCount: 0,
+      currency: "EUR",
     });
     // (The shared catalogue is visible to everyone, so other tests' catalogue wines may be listed:
     // what must never appear is anything the OTHER household added privately.)

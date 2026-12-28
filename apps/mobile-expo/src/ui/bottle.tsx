@@ -11,6 +11,7 @@ import Svg, {
   Text as SvgText,
 } from "react-native-svg";
 import { SHAPES, shapeFor } from "./bottle-shapes";
+import { Settle } from "./settle";
 import { makeStyles, useTheme } from "./theme";
 import { labelPaper, radii, wineTints, type Palette } from "./tokens";
 
@@ -158,6 +159,7 @@ export function BottleTile({
   mark,
   style,
   bottle,
+  settle = false,
 }: {
   type: WineType;
   year?: string | undefined;
@@ -166,12 +168,15 @@ export function BottleTile({
   style?: StyleProp<ViewStyle>;
   /** The bottle's height in points. */
   bottle: number;
+  /** It has just been put there: it comes down and settles, once (ui/settle.tsx). */
+  settle?: boolean;
 }) {
   const styles = useStyles();
+  const glyph = <BottleGlyph height={bottle} mark={mark} type={type} year={year} />;
   return (
     <View style={[styles.tile, { backgroundColor: useStage(type) }, style]}>
       <View style={styles.disc} />
-      <BottleGlyph height={bottle} mark={mark} type={type} year={year} />
+      {settle ? <Settle>{glyph}</Settle> : glyph}
     </View>
   );
 }

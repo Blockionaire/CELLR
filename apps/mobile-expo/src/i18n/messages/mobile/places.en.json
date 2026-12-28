@@ -9,10 +9,30 @@
   "tryAgain": "Try again",
   "created": "“{name}” is ready.",
   "createUncertain": "We couldn't hear back from {app}, so the place may have been made. Trying again can't make a second one: if it was made, it opens.",
+  "floor": {
+    "label": "Floor plan of {unit}",
+    "lit": "{count, plural, =0 {Nothing highlighted} one {# bottle highlighted} other {# bottles highlighted}}",
+    "spotHint": "Opens the wine. Hold to move the bottle.",
+    "highlight": "Highlight",
+    "tilt": "Tilt",
+    "straight": "Straight from the front",
+    "open": "Open the place",
+    "pushHint": "Push a plan sideways to tilt it.",
+    "tapHint": "Tap a bottle for its wine; hold it to move it.",
+    "openPlanHint": "Tap the plan to open the place, spot by spot."
+  },
   "view": {
     "label": "Show the place as",
     "map": "Map",
     "list": "List"
+  },
+  "rack3d": {
+    "voiceOver": "With VoiceOver, the Grid or List view reads every wine, and Places every spot.",
+    "places": "Places",
+    "front": "Front view",
+    "nonVintage": "Non-vintage",
+    "failed": "The 3D view couldn't start on this iPhone, so the list is shown.",
+    "noPlaces": "Add a fridge, rack or cabinet under Places and put some bottles in it, then come back to see it in 3D."
   },
   "list": {
     "shelf": "Shelf {row}",

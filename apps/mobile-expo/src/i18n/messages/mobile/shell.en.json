@@ -1,6 +1,7 @@
 {
   "comingSoon": "Coming soon",
   "places": "Places",
+  "tab": "{name}, tab, {index} of {count}",
   "opening": "Opening your cellar",
   "testEnvironment": "Test environment",
   "signOut": "Sign out",

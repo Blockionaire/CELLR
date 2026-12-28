@@ -71,6 +71,7 @@ function setup(
     saveMyValue: vi.fn(async () => true),
     listValues: vi.fn(async () => []),
     listWindows: vi.fn(async () => []),
+    listForCellar: vi.fn(async () => null),
     reservedBottles: vi.fn(async () => []),
     listExtras: vi.fn(async () => []),
     saveExtras: vi.fn(async () => true),

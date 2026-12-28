@@ -9,7 +9,9 @@
   "camera": {
     "denied": "{app} mag de camera niet gebruiken. Sta het toe in Instellingen, of kies een foto.",
     "settings": "Open Instellingen",
-    "failed": "De foto kon niet worden voorbereid. Probeer het opnieuw."
+    "failed": "De foto kon niet worden voorbereid. Probeer het opnieuw.",
+    "light": "Lamp",
+    "taken": "Foto gemaakt"
   },
   "scan": {
     "pending": "De vorige fles is misschien al bewaard. Rond die scan eerst af of gooi hem weg.",
@@ -31,7 +33,7 @@
   "saveRetryNote": "Misschien is hij al bewaard. Opnieuw proberen kan geen tweede fles toevoegen: het gaat met dezelfde sleutel.",
   "saved": {
     "replayed": "De eerste poging was gelukt: opnieuw proberen voegde niets nog eens toe.",
-    "replayedDifferent": "Deze flessen waren al toegevoegd, zoals hier staat. Er is nu niets toegevoegd of veranderd."
+    "replayedDifferent": "De eerste poging had deze flessen al toegevoegd, als {wine}. Wat je daarna hebt veranderd, is niet toegevoegd."
   },
   "where": {
     "loading": "Je plekken laden…",

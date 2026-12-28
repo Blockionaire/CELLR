@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Account deletion, migration 0085, under real concurrency: separate database sessions, committing for real.
+# Account deletion, migrations 0085 and 0088, under real concurrency: separate database sessions, committing for real.
 #
 #   1. Someone joins the household that only the person deleting their account is in, at the moment it is claimed:
 #      a. the join is under way first (it holds its invite): the claim waits for it, then sees two people and claims
@@ -24,6 +24,13 @@
 #      c. after the last check: refused, nothing published.
 #   7. Two people deleting their accounts at once, each with a label photo naming the same file: the second waits
 #      for the first, and the file is listed for removal exactly once (in order, and in parallel rounds).
+#   8. The daily purge of reports that came in as feedback about someone who is gone (0088), while the person who sent
+#      them deletes their account:
+#      a. the sender's sign-in is being deleted, which holds those reports: the purge does not wait and takes none;
+#      b. the purge first, held open: the sign-in waits for it and is then deleted;
+#      c. 10 rounds of both at once, in no order: no deadlock, no error, no report left;
+#      d. the sign-in of the person the reports are ABOUT is being deleted, and that is rolled back: the purge meanwhile
+#         does not wait and takes none, and the reports are still there afterwards.
 # Uses a throwaway Postgres like scripts/db-test.sh; never point it anywhere else.
 #   bash scripts/db-account-deletion-concurrency.sh
 set -euo pipefail
@@ -405,4 +412,83 @@ for round in $(seq 1 6); do
     || fail "7: round $round: not every shared file is listed ($(su "select count(*) from private.storage_deletions where path like '$H7/%'") of 10)"
 done
 ok "7: two deletions at once, photos naming the same files: the second waits for the first, every file listed once (and in 6 parallel rounds)"
+
+# ---- 8. the purge of reports about someone who is gone, while their sender deletes their account ----------------------
+# User 11 as new, who sent 200 reports about the photos of user 12, who has no account any more.
+reports_of_11() {
+  su "insert into auth.users (id, email, created_at, email_confirmed_at)
+        values (test.uid(11), 'user11@example.test', now() - interval '30 days', now() - interval '30 days');
+      insert into public.beta_feedback (user_id, category, message, location)
+        select test.uid(11), 'other',
+               'Content report from the app''s Report action.' || E'\nkind: photo\nid: ' || gen_random_uuid()
+                 || E'\nauthor: ' || test.uid(12) || E'\nreason: other', 'report: photo'
+          from generate_series(1, 200)" >/dev/null
+}
+reports_left() { su "select count(*) from public.beta_feedback where location = 'report: photo'"; }
+purge() { psql "$PGURL" -X -qtA -c "begin; select test.as_service(); select 'purged ' || public.content_reports_purge(); commit;" 2>&1 | grep -v '^$' || true; }
+SIGN_OUT_11="delete from auth.users where id = test.uid(11)"
+
+reports_of_11
+gate_close
+SESSION_ACTOR=as_owner held 0 "$SIGN_OUT_11" "select 1" >"$OUT/signout8" &
+A=$!
+parked "$A"
+PGAPPNAME=cellr_second purge >"$OUT/purge8" &
+B=$!
+blocked_or_done "$B"
+[ "$BLOCKED" = 0 ] || fail "8a: the purge waited for the reports a deletion holds"
+wait "$B"
+gate_open
+wait "$A"
+grep -qx 'purged 0' "$OUT/purge8" || { cat "$OUT/purge8"; fail "8a: the purge did not leave the held reports alone"; }
+grep -qi error "$OUT/signout8" && { cat "$OUT/signout8"; fail "8a: the sign-in was not deleted"; }
+[ "$(reports_left)" = 0 ] || fail "8a: $(reports_left) reports left"
+
+reports_of_11
+gate_close
+SESSION_ACTOR=as_server held 0 "select 'purged ' || public.content_reports_purge()" "select 1" >"$OUT/purge8" &
+A=$!
+parked "$A"
+PGAPPNAME=cellr_second psql "$PGURL" -X -qtA -c "$SIGN_OUT_11" >"$OUT/signout8" 2>&1 &
+B=$!
+blocked_or_done "$B"
+[ "$BLOCKED" = 1 ] || fail "8b: the deletion did not meet the purge's reports"
+gate_open
+wait "$A"; wait "$B"
+grep -qx 'purged 200' "$OUT/purge8" || { cat "$OUT/purge8"; fail "8b: the purge did not take the reports"; }
+[ -s "$OUT/signout8" ] && { cat "$OUT/signout8"; fail "8b: the sign-in was not deleted"; }
+[ "$(su "select count(*) from auth.users where id = test.uid(11)")" = 0 ] || fail "8b: the account stayed"
+
+for round in $(seq 1 10); do
+  reports_of_11
+  purge >"$OUT/purge8" &
+  A=$!
+  psql "$PGURL" -X -qtA -c "$SIGN_OUT_11" >"$OUT/signout8" 2>&1 &
+  B=$!
+  wait "$A"; wait "$B"
+  grep -q '^purged ' "$OUT/purge8" || { cat "$OUT/purge8"; fail "8c: round $round: the purge failed"; }
+  [ -s "$OUT/signout8" ] && { cat "$OUT/signout8"; fail "8c: round $round: the deletion failed"; }
+  [ "$(su "select count(*) from auth.users where id = test.uid(11)")" = 0 ] || fail "8c: round $round: the account stayed"
+  [ "$(reports_left)" = 0 ] || fail "8c: round $round: $(reports_left) reports left"
+done
+
+reports_of_11
+su "insert into auth.users (id, email, created_at, email_confirmed_at)
+      values (test.uid(12), 'user12@example.test', now() - interval '30 days', now() - interval '30 days')" >/dev/null
+gate_close
+SESSION_ACTOR=as_owner held 0 "delete from auth.users where id = test.uid(12)" "rollback" >"$OUT/signout8" &
+A=$!
+parked "$A"
+PGAPPNAME=cellr_second purge >"$OUT/purge8" &
+B=$!
+blocked_or_done "$B"
+[ "$BLOCKED" = 0 ] || fail "8d: the purge waited for the deletion of the person the reports are about"
+wait "$B"
+gate_open
+wait "$A"
+grep -qx 'purged 0' "$OUT/purge8" || { cat "$OUT/purge8"; fail "8d: the purge took reports about someone whose deletion was not done"; }
+grep -qi error "$OUT/signout8" && { cat "$OUT/signout8"; fail "8d: the deletion that is rolled back failed by itself"; }
+[ "$(su "select count(*) from auth.users where id = test.uid(12)")" = 1 ] || fail "8d: the deletion was not rolled back"
+[ "$(reports_left)" = 200 ] || fail "8d: $(reports_left) of 200 reports left about someone who still has an account"
+ok "8: the purge of reports about someone gone, while their sender's account is deleted: it never waits, the deletion always finishes, 10 rounds without a deadlock, no report left; and reports about someone whose own deletion is rolled back stay"
 echo "all account deletion races hold"

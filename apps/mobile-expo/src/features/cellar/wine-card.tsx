@@ -8,11 +8,12 @@ import { PRESSED_STILL } from "../../ui/motion";
 import { Press } from "../../ui/press";
 import { Eyebrow, Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
-import { MIN_TOUCH, radii, shadows, space } from "../../ui/tokens";
+import { MIN_TOUCH, radii, shadows, space, spacing } from "../../ui/tokens";
 import type { PictureToken } from "./image-source";
 import { placeLineOf } from "./list";
 import { PhaseLabel } from "./parts";
 import { WinePicture } from "./picture";
+import { useWineFlight } from "./wine-flight";
 
 /**
  * One wine of the cellar, in the web's two ways (apps/web/src/features/cellar/wine-card.tsx): a card of the grid, its
@@ -38,6 +39,8 @@ interface WineProps {
   favoriteBusy: boolean;
   onToggleFavorite: ((wineId: string, next: boolean) => void) | undefined;
   reduced: boolean;
+  /** What its bottles are worth together, written: only while the list is in that order. */
+  worth: string | null;
 }
 
 /**
@@ -94,7 +97,12 @@ function usePlaces(item: CellarItem): string {
 }
 
 /** Everything a card or row shows, in one sentence for VoiceOver. */
-function useWineLabel(item: CellarItem, from: string | null, lies: string): string {
+function useWineLabel(
+  item: CellarItem,
+  from: string | null,
+  lies: string,
+  worth: string | null,
+): string {
   const t = useTranslations("cellar");
   const tDrink = useTranslations("drink");
   const tCellar = useTranslations("mobile.cellar");
@@ -105,6 +113,7 @@ function useWineLabel(item: CellarItem, from: string | null, lies: string): stri
     item.producer,
     from,
     t("bottlesLabel", { count: item.count }),
+    worth,
     lies,
     item.drink.phase === "unknown" ? null : tDrink(`phase.${item.drink.phase}`),
     item.rating ? tTasting("rated", { stars: number.stars(item.rating.average) }) : null,
@@ -112,6 +121,15 @@ function useWineLabel(item: CellarItem, from: string | null, lies: string): stri
   ]
     .filter(Boolean)
     .join(", ");
+}
+
+/** What the list is ordered by, said on each wine: a sort nobody can check is a guess. */
+function WorthLine({ worth }: { worth: string | null }) {
+  return worth ? (
+    <Text variant="small" weight="semibold">
+      {worth}
+    </Text>
+  ) : null;
 }
 
 /**
@@ -128,34 +146,45 @@ export const WineCard = memo(function WineCard({
   favoriteBusy,
   onToggleFavorite,
   reduced,
+  worth,
   width,
   pictureHeight,
 }: WineProps & { width: number; pictureHeight: number }) {
   const styles = useStyles();
   const lies = usePlaces(item);
   const from = item.region ?? placeLine(null, item.countryCode, locale);
-  const label = useWineLabel(item, from, lies);
+  const label = useWineLabel(item, from, lies, worth);
   const number = useStarsNumber();
   const year = formatVintage(item.year);
   const height = pictureHeight;
+  // its picture flies to the wine page's stage (wine-flight.tsx)
+  const { ref: flightRef, style: inFlight, launch } = useWineFlight(item, base, accessToken);
+  const picture = (
+    <WinePicture
+      accessToken={accessToken}
+      base={base}
+      bottle={Math.round(height * 0.8)}
+      size="thumb"
+      stage="wine"
+      style={[styles.picture, { width, height }]}
+      wine={item}
+    />
+  );
   return (
     <View style={[styles.card, { width }]}>
       <Press
         accessibilityLabel={label}
         accessibilityRole="button"
-        onPress={() => onOpen(item.vintageId)}
+        onPress={() => {
+          launch(picture);
+          onOpen(item.vintageId);
+        }}
         style={styles.cardBody}
       >
         <View style={styles.lift}>
-          <WinePicture
-            accessToken={accessToken}
-            base={base}
-            bottle={Math.round(height * 0.8)}
-            size="thumb"
-            stage="wine"
-            style={[styles.picture, { width, height }]}
-            wine={item}
-          />
+          <View collapsable={false} ref={flightRef} style={inFlight}>
+            {picture}
+          </View>
           <View style={styles.badges}>
             <View style={styles.badge}>
               <Text variant="caption" weight="semibold">
@@ -183,6 +212,7 @@ export const WineCard = memo(function WineCard({
           <View style={styles.phase}>
             <PhaseLabel phase={item.drink.phase} />
           </View>
+          <WorthLine worth={worth} />
           <Text numberOfLines={1} style={styles.year} tone="ink3" variant="caption">
             {lies}
           </Text>
@@ -213,30 +243,40 @@ export const WineRow = memo(function WineRow({
   favoriteBusy,
   onToggleFavorite,
   reduced,
+  worth,
 }: WineProps) {
   const styles = useStyles();
   const lies = usePlaces(item);
   const from = placeLine(item.region, item.countryCode, locale);
-  const label = useWineLabel(item, from, lies);
+  const label = useWineLabel(item, from, lies, worth);
   const number = useStarsNumber();
   const year = formatVintage(item.year);
+  const { ref: flightRef, style: inFlight, launch } = useWineFlight(item, base, accessToken);
+  const picture = (
+    <WinePicture
+      accessToken={accessToken}
+      base={base}
+      bottle={80}
+      size="thumb"
+      stage="wine"
+      style={styles.thumb}
+      wine={item}
+    />
+  );
   return (
     <View style={styles.rowLine}>
       <Pressable
         accessibilityLabel={label}
         accessibilityRole="button"
-        onPress={() => onOpen(item.vintageId)}
+        onPress={() => {
+          launch(picture);
+          onOpen(item.vintageId);
+        }}
         style={({ pressed }) => [styles.row, pressed ? styles.rowPressed : null]}
       >
-        <WinePicture
-          accessToken={accessToken}
-          base={base}
-          bottle={80}
-          size="thumb"
-          stage="wine"
-          style={styles.thumb}
-          wine={item}
-        />
+        <View collapsable={false} ref={flightRef} style={inFlight}>
+          {picture}
+        </View>
         <View style={styles.rowText}>
           <Eyebrow numberOfLines={1}>{item.producer}</Eyebrow>
           <Text numberOfLines={2} serif variant="title">
@@ -259,6 +299,7 @@ export const WineRow = memo(function WineRow({
             </Text>
             <PhaseLabel phase={item.drink.phase} />
           </View>
+          <WorthLine worth={worth} />
         </View>
         <View style={styles.rowEnd}>
           <View style={styles.badge}>
@@ -327,6 +368,8 @@ const useStyles = makeStyles(({ colors, scheme }) => ({
     flexDirection: "row",
     alignItems: "center",
     gap: space.xs,
+    // in from the screen's edges, which a swipe of the whole row comes from (swipe-favorite.tsx)
+    marginHorizontal: spacing.gutter,
     borderBottomWidth: 1,
     borderBottomColor: colors.hairline,
   },
