@@ -323,12 +323,16 @@ export interface CellarRepository {
     a: { bottleId: string } & Spot,
     b: { bottleId: string } & Spot,
   ): Promise<"swapped" | "stale" | "gone" | "not_found">;
-  /** Updates one bottle, only if it is currently in one of `fromStatuses`. Null = no such bottle in that state. */
+  /**
+   * Updates one bottle, only if it is currently in one of `fromStatuses` (and, with `unplaced`, has no place), checked
+   * by the write itself. Null = no such bottle in that state.
+   */
   updateBottle(
     householdId: string,
     bottleId: string,
     patch: BottlePatch,
     fromStatuses: readonly BottleStatus[],
+    only?: { unplaced: boolean },
   ): Promise<BottleRow | null>;
   /** A label photo of this household, if it exists (and is theirs to see). */
   getImageRef(householdId: string, imageId: string): Promise<ImageRef | null>;

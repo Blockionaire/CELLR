@@ -46,6 +46,8 @@ export interface FloorPlanProps {
   onBottle: (bottle: PlacedBottle) => void;
   /** A bottle held: choose another spot for it. */
   onHold: (bottle: PlacedBottle) => void;
+  /** A tapped empty spot: put a bottle in it (fill-spot-sheet.tsx). Absent: empty spots are only looked at. */
+  onFree?: ((cell: Cell) => void) | undefined;
   /** The place itself, spot by spot (and for spots too small to tap). */
   onOpen: () => void;
   /** The wine cooler the place is built as on the website (templates.ts), or null: drawn as its kind. */
@@ -60,8 +62,8 @@ const MARK_RATIO = 291 / 547;
  * in its own materials, and in each spot the round end of a bottle lying in it (its glass, its capsule in the wine's
  * colours, the CELLR mark pressed into the capsule where the spot is big enough) or an empty hollow waiting for one.
  * The drawing itself is front-model.ts. A highlight ("Ready now", a kind of wine) dims the rest to 22% and rings what
- * it lights in gold, which glows up once. A tapped bottle opens its wine, a held one is moved, and a pressed one lights
- * up under the finger; spots too small to tap open the place instead.
+ * it lights in gold, which glows up once. A tapped bottle opens its wine, a held one is moved, an empty spot takes one,
+ * and a pressed spot lights up under the finger; spots too small to tap open the place instead.
  *
  * Light: one SVG per place, drawn again only when the place or the highlight changes (no GL, so never a second 3D
  * context beside the 3D view), the glow on the native driver, nothing running between changes. Under Reduce Motion the
@@ -78,6 +80,7 @@ export function FloorPlan({
   screenReader,
   onBottle,
   onHold,
+  onFree,
   onOpen,
   cooler = null,
 }: FloorPlanProps) {
@@ -103,12 +106,13 @@ export function FloorPlan({
 
   // The newest handlers, behind callbacks that stay the same, so that a spot's press area is made again only when its
   // bottle changes (a highlight renders the page, and with it every plan).
-  const latest = useRef({ onBottle, onHold });
+  const latest = useRef({ onBottle, onHold, onFree });
   useLayoutEffect(() => {
-    latest.current = { onBottle, onHold };
+    latest.current = { onBottle, onHold, onFree };
   });
   const tapBottle = useCallback((b: PlacedBottle) => latest.current.onBottle(b), []);
   const holdBottle = useCallback((b: PlacedBottle) => latest.current.onHold(b), []);
+  const tapFree = useCallback((cell: Cell) => latest.current.onFree?.(cell), []);
 
   // The gold rings of what a highlight lights glow up once, for each new highlight: a new value for each, that starts
   // unseen (so the new rings never flash at full strength for a frame before the glow begins), or at once under
@@ -162,6 +166,15 @@ export function FloorPlan({
                   onHold={holdBottle}
                   t={t}
                 />
+              ) : onFree ? (
+                <FreeSpot
+                  col={cell.col}
+                  key={`${cell.row}:${cell.col}`}
+                  layout={layout}
+                  onFree={tapFree}
+                  row={cell.row}
+                  t={t}
+                />
               ) : null,
             ),
           )}
@@ -203,6 +216,7 @@ export function FloorPlan({
         variant="caption"
       >
         {whole ? t("mobile.places.floor.openPlanHint") : t("mobile.places.floor.tapHint")}
+        {!whole && onFree && unit.free > 0 ? ` ${t("mobile.places.fill.tapHint")}` : null}
       </Text>
     </View>
   );
@@ -449,6 +463,45 @@ const Spot = memo(function Spot({ cell, bottle, layout, t, onBottle, onHold }: S
     />
   );
 }, sameSpot);
+
+/** An empty spot's press area: a tap chooses the bottle that goes in it. */
+const FreeSpot = memo(function FreeSpot({
+  row,
+  col,
+  layout,
+  t,
+  onFree,
+}: {
+  row: number;
+  col: number;
+  layout: FrontLayout;
+  t: Translate;
+  onFree: (cell: Cell) => void;
+}) {
+  const { x, y } = spotCentre(layout, row, col);
+  const size = layout.size;
+  const cell: Cell = { row, col, bottle: null };
+  return (
+    <Pressable
+      accessibilityHint={t("mobile.places.fill.hint")}
+      accessibilityLabel={spotLabel(t, cell)}
+      accessibilityRole="button"
+      hitSlop={layout.gap / 2}
+      onPress={() => onFree(cell)}
+      style={({ pressed }) => [
+        styles.spot,
+        {
+          left: x - size / 2,
+          top: y - size / 2,
+          width: size,
+          height: size,
+          borderRadius: size / 2,
+        },
+        pressed ? styles.touched : null,
+      ]}
+    />
+  );
+});
 
 const styles = StyleSheet.create({
   plan: { gap: 4 },

@@ -245,6 +245,8 @@ describe("what is not a plain button", () => {
     expect(of("places/move-screen.tsx")).toContain("disabled={write.busy || offline}");
     expect(of("places/place-screen.tsx")).toContain("heldBack({ offline, saving: write.busy })");
     expect(of("places/place-screen.tsx")).toMatch(/if \(offline\) \{[^}]*kind: "offline"/);
+    // an empty spot of a rack is not even a button: nothing to add or move is offered
+    expect(of("places/fill-spot-sheet.tsx")).toContain("fill: off ? undefined : fill,");
     expect(of("account/language-screen.tsx")).toContain("disabled={write.busy || offline}");
     expect(of("add/scanner-screen.tsx")).toContain("(!bulk && readOnly)");
     // another scale is worked out by the server again
