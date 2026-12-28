@@ -6,6 +6,7 @@
   "description": "Pure, framework-free business logic and contracts. No I/O, no React, no Next. Reusable by a native client.",
   "exports": {
     ".": "./src/index.ts",
+    "./dinner": "./src/dinner/index.ts",
     "./intelligence": "./src/intelligence.ts"
   },
   "scripts": {

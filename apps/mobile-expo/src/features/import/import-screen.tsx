@@ -66,7 +66,7 @@ export function ImportScreen() {
           t={t}
         />
       ) : (
-        <Loading label={t("common.loading")} />
+        <Loading label={t("common.loading")} shape="page" />
       )}
     </Screen>
   );

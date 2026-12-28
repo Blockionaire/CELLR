@@ -1,21 +1,31 @@
 import {
   activeFilterCount,
+  addWorth,
   applyFilters,
-  formatVintage,
+  cellarSearchIndex,
+  DRINK_GROUPS,
+  facetsOf,
   NO_FILTERS,
-  normalizeText,
   placeSummary,
+  searchCellar,
   sortItems,
   type CellarFilters,
   type CellarItem,
+  type CellarSearchIndex,
   type CellarSort,
+  type DrinkFilter,
+  type DrinkPhase,
+  type Facet,
+  type WineType,
+  type Worth,
 } from "@cellr/domain";
 
 /**
  * THE CELLAR LIST: search, filters and order, as the web's cellar screen does them
  * (apps/web/src/features/cellar/cellar-screen.tsx), with the domain's own rules (`applyFilters`, `sortItems`, the
- * accent-blind search of `matchesSearch`). The text each wine is found by is normalised once per answer, not per
- * keystroke, so typing stays quick with several hundred wines.
+ * accent-blind `searchCellar`, which also looks in the appellation, the grapes and the household's notes). The text
+ * each wine is found by is normalised once per answer, not per keystroke, so typing stays quick with several hundred
+ * wines.
  */
 export interface ListChoice {
   query: string;
@@ -25,32 +35,9 @@ export interface ListChoice {
 
 export const START: ListChoice = { query: "", filters: NO_FILTERS, sort: "recent" };
 
-/** Each wine's searchable text, normalised: producer, name, year, region, country (in words) and its places. */
-export type SearchIndex = ReadonlyMap<string, string>;
-
-export function searchIndex(
-  items: readonly CellarItem[],
-  countryName: (code: string | null) => string | null,
-): SearchIndex {
-  return new Map(
-    items.map((item) => [
-      item.vintageId,
-      normalizeText(
-        [
-          item.producer,
-          item.wineName,
-          formatVintage(item.year),
-          item.region ?? "",
-          countryName(item.countryCode) ?? "",
-          ...item.places,
-        ].join(" "),
-      ),
-    ]),
-  );
-}
-
-/** The words typed, normalised as the index is (the domain's `matchesSearch`, split once). */
-const words = (query: string) => normalizeText(query).split(" ").filter(Boolean);
+/** Each wine's searchable text, normalised (the domain's `cellarSearchFields`). */
+export type SearchIndex = CellarSearchIndex;
+export const searchIndex = cellarSearchIndex;
 
 /** What the list shows: the wines that match the search and every filter, in the chosen order. */
 export function visibleItems(
@@ -58,16 +45,74 @@ export function visibleItems(
   index: SearchIndex,
   choice: ListChoice,
 ): CellarItem[] {
-  const typed = words(choice.query);
-  const found =
-    typed.length === 0
-      ? items
-      : items.filter((item) => {
-          const text = index.get(item.vintageId) ?? "";
-          return typed.every((word) => text.includes(word));
-        });
+  const found = searchCellar(items, index, choice.query);
   return sortItems(applyFilters(found, choice.filters), choice.sort);
 }
+
+/** The chips above the list: the types and the stages of ripeness in this cellar, each with how many wines. */
+export interface Strips {
+  types: Facet<WineType>[];
+  phases: Facet<DrinkPhase>[];
+  /** The favourites a tap would show; null when nothing in this cellar is one. */
+  favorites: number | null;
+}
+
+/**
+ * Every type and stage the cellar has keeps its chip, in the same place, whatever else is chosen; its count is how many
+ * wines a tap would show with the search and the other filters as they are. So with "Red" on, "Drink soon" counts
+ * the reds; the strip a chip is in never narrows its own counts, as its chips add up.
+ */
+export function stripsOf(
+  items: readonly CellarItem[],
+  index: SearchIndex,
+  choice: Pick<ListChoice, "query" | "filters">,
+): Strips {
+  const all = facetsOf(items);
+  const found = searchCellar(items, index, choice.query);
+  const now = {
+    types: facetsOf(applyFilters(found, { ...choice.filters, types: [] })).types,
+    phases: facetsOf(applyFilters(found, { ...choice.filters, phases: [] })).phases,
+  };
+  const recount = <T extends string>(
+    chips: readonly Facet<T>[],
+    counts: readonly Facet<T>[],
+  ): Facet<T>[] =>
+    chips.map(({ value }) => ({
+      value,
+      count: counts.find((c) => c.value === value)?.count ?? 0,
+    }));
+  return {
+    types: recount(all.types, now.types),
+    phases: recount(all.phases, now.phases),
+    favorites: items.some((item) => item.favorite)
+      ? applyFilters(found, { ...choice.filters, favoritesOnly: true }).length
+      : null,
+  };
+}
+
+/**
+ * The web's three questions ("Ready now", "Drink soon", "Still waiting") as a shortcut to the stages they cover, so
+ * that the sheet and the chips above the list are one choice, never two that contradict each other.
+ */
+export const isQuestion = (phases: readonly DrinkPhase[], question: DrinkFilter): boolean =>
+  phases.length === DRINK_GROUPS[question].length &&
+  DRINK_GROUPS[question].every((phase) => phases.includes(phase));
+
+export const askQuestion = (phases: readonly DrinkPhase[], question: DrinkFilter): DrinkPhase[] =>
+  isQuestion(phases, question) ? [] : [...DRINK_GROUPS[question]];
+
+/** What is shown, in numbers: wines, bottles and what they are worth together (null: this cellar's server says none). */
+export interface Shown {
+  wines: number;
+  bottles: number;
+  worth: Worth | null;
+}
+
+export const shownOf = (items: readonly CellarItem[]): Shown => ({
+  wines: items.length,
+  bottles: items.reduce((sum, item) => sum + item.count, 0),
+  worth: items.length > 0 ? addWorth(items.map((item) => item.worth)) : null,
+});
 
 /** The count on the Filter button: every filter choice, and a sort other than the server's own order. */
 export const activeChoices = (choice: ListChoice): number =>
@@ -82,16 +127,16 @@ export const toggle = <T extends string>(list: readonly T[], value: T): T[] =>
 /** One filter that is narrowing the list, as a chip with a way to take it off. */
 export type FilterChip =
   | { group: "favorites" }
-  | { group: "types" | "countries" | "places" | "bands" | "drink"; value: string };
+  | { group: "types" | "countries" | "places" | "bands" | "phases"; value: string };
 
-/** The active filters as chips, in the web's order: favourites, type, country, place, drink, vintage. */
+/** The active filters as chips, in the web's order: favourites, type, country, place, ripeness, vintage. */
 export function filterChips(filters: CellarFilters): FilterChip[] {
   return [
     ...(filters.favoritesOnly ? [{ group: "favorites" } as const] : []),
     ...filters.types.map((value) => ({ group: "types", value }) as const),
     ...filters.countries.map((value) => ({ group: "countries", value }) as const),
     ...filters.places.map((value) => ({ group: "places", value }) as const),
-    ...filters.drink.map((value) => ({ group: "drink", value }) as const),
+    ...filters.phases.map((value) => ({ group: "phases", value }) as const),
     ...filters.bands.map((value) => ({ group: "bands", value }) as const),
   ];
 }

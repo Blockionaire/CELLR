@@ -136,6 +136,18 @@ export async function InsightsScreen({
           });
   // Prices in another currency are left out of every figure here, never added in (the domain's money.ts).
   const uncounted = uncountedLine(m.uncounted, tCommon);
+  // The bottles no value is known for are left out of what the cellar is worth, and named (the domain's worth.ts).
+  const withoutValue =
+    m.worthCents === null || !m.leftOut
+      ? ""
+      : [
+          m.leftOut.unknown > 0 ? t("withoutValue", { count: m.leftOut.unknown }) : "",
+          m.leftOut.otherCurrency > 0
+            ? t("withoutOtherCurrency", { count: m.leftOut.otherCurrency })
+            : "",
+        ]
+          .filter(Boolean)
+          .join(" ");
   const gainTone = m.gainCents !== null && m.gainCents < 0 ? "text-danger" : "text-ok";
 
   // The timeline: the wines whose windows are most pressing, on one shared axis.
@@ -305,6 +317,11 @@ export async function InsightsScreen({
             <p className={`mt-2 text-small ${m.gainCents === null ? "text-ink-2" : gainTone}`}>
               {gainNote}
             </p>
+            {withoutValue && (
+              <p data-testid="stats-without-value" className="mt-1 text-caption text-ink-3">
+                {withoutValue}
+              </p>
+            )}
             {stats.valueByMonth.length > 1 && (
               <div className="mt-5">
                 <SubTitle>{t("valueOverTime")}</SubTitle>

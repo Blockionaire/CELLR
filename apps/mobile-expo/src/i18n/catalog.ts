@@ -6,12 +6,16 @@ import cellarEn from "./messages/mobile/cellar.en.json";
 import cellarNl from "./messages/mobile/cellar.nl.json";
 import consentEn from "./messages/mobile/consent.en.json";
 import consentNl from "./messages/mobile/consent.nl.json";
+import dinnerEn from "./messages/mobile/dinner.en.json";
+import dinnerNl from "./messages/mobile/dinner.nl.json";
 import friendsEn from "./messages/mobile/friends.en.json";
 import friendsNl from "./messages/mobile/friends.nl.json";
 import homeEn from "./messages/mobile/home.en.json";
 import homeNl from "./messages/mobile/home.nl.json";
 import importEn from "./messages/mobile/import.en.json";
 import importNl from "./messages/mobile/import.nl.json";
+import introEn from "./messages/mobile/intro.en.json";
+import introNl from "./messages/mobile/intro.nl.json";
 import mineEn from "./messages/mobile/mine.en.json";
 import mineNl from "./messages/mobile/mine.nl.json";
 import onboardingEn from "./messages/mobile/onboarding.en.json";
@@ -45,7 +49,9 @@ import type { Locale } from "./locale";
  *   friends     Friends, sharing, recommendations
  *   report      Reporting someone else's content (any screen)
  *   batch       Scanning several bottles in a row
+ *   dinner      What to drink with dinner, from your own cellar
  *   import      Bringing the old Wijnkelder app's cellar over
+ *   intro       The introduction before the first sign-in
  *
  * Both languages of an area hold the same keys (catalog.test.ts). The app's own files write its name as "{app}",
  * which is APP_NAME here, before any message is read.
@@ -65,10 +71,12 @@ const en = {
     friends: friendsEn,
     home: homeEn,
     import: importEn,
+    intro: introEn,
     onboarding: onboardingEn,
     cellar: cellarEn,
     add: addEn,
     batch: batchEn,
+    dinner: dinnerEn,
     places: placesEn,
     profile: profileEn,
     security: securityEn,
@@ -87,10 +95,12 @@ const nl: Messages = {
     friends: friendsNl,
     home: homeNl,
     import: importNl,
+    intro: introNl,
     onboarding: onboardingNl,
     cellar: cellarNl,
     add: addNl,
     batch: batchNl,
+    dinner: dinnerNl,
     places: placesNl,
     profile: profileNl,
     security: securityNl,

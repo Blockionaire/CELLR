@@ -166,6 +166,18 @@ export default ({ config }: ConfigContext): ExpoConfig => {
           microphonePermission: false,
         },
       ],
+      [
+        // The scanner's own viewfinder (src/device/live-camera.tsx): pictures only.
+        "expo-camera",
+        {
+          cameraPermission: CAMERA_TEXT.en,
+          // Left out, the plugin writes a microphone text: false removes the key, as the app records no sound.
+          microphonePermission: false,
+          recordAudioAndroid: false,
+          // No barcodes are read: its extra pod (ZXingObjC) stays out of the build.
+          barcodeScannerEnabled: false,
+        },
+      ],
     ],
     extra: projectId ? { eas: { projectId } } : {},
   };

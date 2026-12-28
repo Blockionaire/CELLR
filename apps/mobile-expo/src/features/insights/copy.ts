@@ -2,6 +2,7 @@ import {
   countryName,
   moneyComparison,
   placeLine,
+  type LeftOut,
   type StatsView,
   type Uncounted,
 } from "@cellr/domain";
@@ -69,7 +70,19 @@ export interface MoneyWords {
   gain: string | null;
   /** The two totals may stand side by side as bars. */
   comparable: boolean;
+  /** The bottles the worth leaves out; empty when it covers them all, or when nothing is worth anything yet. */
+  leftOut: string[];
 }
+
+/** What a total of worth leaves out, a sentence each: nothing is left out in silence. The web says the same words. */
+export const leftOutWords = (t: Translate, leftOut: LeftOut | null | undefined): string[] => [
+  ...(leftOut && leftOut.unknown > 0
+    ? [t("insightsPage.withoutValue", { count: leftOut.unknown })]
+    : []),
+  ...(leftOut && leftOut.otherCurrency > 0
+    ? [t("insightsPage.withoutOtherCurrency", { count: leftOut.otherCurrency })]
+    : []),
+];
 
 export function moneyWords(t: Translate, stats: StatsView, locale: string): MoneyWords {
   const { money: m, currency } = stats;
@@ -91,6 +104,7 @@ export function moneyWords(t: Translate, stats: StatsView, locale: string): Mone
     tone: m.gainCents === null ? "ink2" : m.gainCents < 0 ? "danger" : "ok",
     gain: gainShare === null ? null : gainPercent(gainShare, locale),
     comparable,
+    leftOut: m.worthCents === null ? [] : leftOutWords(t, m.leftOut),
   };
 }
 

@@ -129,6 +129,8 @@ describe("the values looked up for a vintage", () => {
       { vintageId: "v1", valueCents: 2200, currency: "EUR" },
       { vintageId: "v3", valueCents: 7, currency: "EUR" },
     ]);
+    // the cellar's own list gets the same values, with the rest it needs, from one reading
+    expect((await repo.listForCellar("h1"))!.values).toEqual(await repo.listValues("h1"));
     expect((await repo.allValuations("h1"))!.map((v) => v.cents)).toEqual([2000, 2200]);
 
     const service = createInsightsService({
@@ -151,7 +153,12 @@ describe("the values looked up for a vintage", () => {
       values: async (id) => (await repo.listValues(id)) ?? [],
       valuations: async (id) => (await repo.allValuations(id)) ?? [],
       spans: async () =>
-        ["v1", "v2"].map((vintageId) => ({ vintageId, from: "2026-12-01T00:00:00Z", until: null })),
+        ["v1", "v2"].map((vintageId) => ({
+          vintageId,
+          from: "2026-12-01T00:00:00Z",
+          until: null,
+          life: null,
+        })),
       now: () => new Date(NOW),
     }).overview();
     // two bottles, one of them with a value

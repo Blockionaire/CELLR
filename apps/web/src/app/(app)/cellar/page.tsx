@@ -20,7 +20,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function CellarPage() {
   const ctx = await getPageContext();
   if (!ctx) return null; // the (app) layout has already redirected signed-out visitors
-  const [initial, store] = await Promise.all([servicesFor(ctx).cellar.inventory(), cookies()]);
+  const [initial, store] = await Promise.all([servicesFor(ctx).cellar.browse(), cookies()]);
   const view = parseViewMode(store.get(CELLAR_VIEW_COOKIE)?.value);
   // Whether the 3D view may use the new storage renderer: the server's decision, never the browser's.
   return (

@@ -76,6 +76,11 @@ export interface TastingView {
   descriptors: Descriptor[];
   note: string | null;
   tastedAt: string;
+  /**
+   * When it was last changed, as the server holds it: what a take-back of exactly this answer names
+   * (`DELETE …/tasting?id=…&updatedAt=…`), so that an Undo never takes back one that was changed since.
+   */
+  updatedAt?: string;
   /** Written by the signed-in person (the only ones they may change). */
   mine: boolean;
 }

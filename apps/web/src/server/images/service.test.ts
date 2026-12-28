@@ -257,9 +257,13 @@ describe("the straightened label", () => {
     );
     expect(state.files.has(path1)).toBe(true);
 
-    await service.setTexture(image.id, photo(300, 400));
+    const second = await service.setTexture(image.id, photo(300, 400));
     const path2 = state.textures.get(image.id)!;
     expect(path2).not.toBe(path1);
+    // the same id, but another revision: a screen that keeps the old texture knows it changed
+    expect(second.id).toBe(first.id);
+    expect(second.textureRev).toMatch(/^[0-9a-f]{8}$/);
+    expect(second.textureRev).not.toBe(first.textureRev);
     expect(state.files.has(path1)).toBe(false); // the old one is gone
     expect(state.files.has(path2)).toBe(true);
   });
