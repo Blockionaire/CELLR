@@ -1261,7 +1261,8 @@ gateway are only seen here:
    **No answer, a lost connection or a time-out does not say that it failed:** the import may have been finished just
    before the answer was lost. So first press the button again on the same page, without choosing the file again. That
    sends the same key: when it was in, the page says so and nothing is added; when it was not, it comes in now. When the
-   page is gone, look before trying again, read-only in staging's SQL editor:
+   page is gone, wait a minute (the call may still be running, for at most 45 seconds) and look before trying again,
+   read-only in staging's SQL editor:
 
    ```sql
    select household_id, key, created_at, counts from private.wijnkelder_imports order by created_at desc limit 5;
