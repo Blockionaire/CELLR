@@ -245,14 +245,17 @@ messages); what only the app says is in `mobile/places.*.json`.
   tries gets the server's own sentence, translated ("Only the household's owner can delete a place.").
 - **Moving**: a spot taken meanwhile (409) is certain: the places are reloaded and the person picks another. After no
   answer, "tap the same spot again" (harmless). A bottle gone meanwhile says so.
-- **An empty spot takes a bottle** (`features/places/fill-spot-sheet.tsx`, the rules in `fill-spot.ts`), the website's
+- **An empty spot takes a bottle** (`features/places/fill-spot-sheet.tsx`, the rules in `fill-spot.ts` and `fill-spot-flow.ts`), the website's
   "Place a bottle here": a tap on it in the Cellar's racks, or on a place's own map or list, opens a sheet with the bottles
   that have no place, one tap each, and **Add a new bottle here**, which opens adding by hand with the spot chosen
   (`/add?place=&row=&col=`, looked up in the places again before it is filled in). One row per wine, vintage and size with
-  how many there are; a size other than 75 cl is named, and one that is not known says so. More than ten rows have a search.
+  how many there are; a size other than 75 cl is named, and one that is not known says so (`GET /racks` tells each bottle's
+  size; for an older answer the cellar's list and at most ten wines' pages are asked). More than ten rows have a search. In
+  the place's list a shelf with more than six free spots has one button per run ("Spots 1–4"), for the first of them.
   Spots too small to tap, and VoiceOver, go by the place's own page. What the sheet shows is worked out from the newest
   places: a spot taken meanwhile names the bottle in it and offers nothing. After no answer the places are read again: the
-  bottle in the spot is done, one without a place can be tapped again, and it is the same bottle that is sent. Without a
+  bottle in the spot is done, one without a place can be tapped again, and it is the same bottle that is sent. A bottle
+  someone else gave a place meanwhile stays there: the move says it was seen without one, and the server refuses. Without a
   connection an empty spot is no button at all.
 - **Dragging** (`features/places/drag.tsx`, `drag-page.tsx`; what a drop does, the hit test and the scrolling at the
   edges in `drag-model.ts`): hold a bottle on a place's map for 300 ms and it lifts; its old spot shows an outline, the
@@ -1421,14 +1424,16 @@ in), once in light and once in dark mode.
     spot. Do the same on the place's own page, on the map and in the list. With every bottle placed the sheet says so and
     offers **Add a bottle**. With more than ten rows there is a search; type with the keyboard open and tap a row.
 20. **A new bottle for that spot.** In the sheet, **Add a new bottle here**: adding by hand opens after the sheet has gone.
-    Choose a wine; under "Where does it go?" the spot is chosen already. Save: it lies there. **Add another** starts
-    without the spot. Once more, but fill the spot on the web first: nothing is chosen, or the save says it was taken.
+    Choose a wine; under "Where does it go?" the spot is chosen already. Pick another spot, go **Back** and forward:
+    your own pick is still chosen. Save: it lies there. **Add another** starts without the spot. Once more, but fill the spot on the web first: nothing is chosen, or the save says it was taken.
 21. **Taken meanwhile, no answer, no connection.** With the sheet open, put a bottle on that spot on the web, then tap a
     row: the sheet names the bottle that is there and has nothing left to tap. With **Drop the next write's answer** on:
-    the sheet goes, or says the bottle may be there already, and it is there once. In airplane mode an empty spot does
+    the sheet goes, or says the bottle may be there already, and it is there once. With the sheet open, give a bottle a
+    place on the web and tap its row at once: it says someone moved it, and it stays there. In airplane mode an empty spot does
     nothing and has no plus on the map; with the sheet open when the connection goes, only the reason is left.
 22. **Small spots, and everyone.** In a 30 by 30 place a tap in the racks view opens the place. With VoiceOver the place's
-    list reads "Shelf 2, spot 5: free. Puts a bottle in this spot", and says where the bottle went. The sheet at the
+    list reads "Shelf 2, spot 5: free. Puts a bottle in this spot", or for a shelf with many "Shelf 2, spots 1 to 4: free.
+    Puts a bottle in the first of these, spot 1", and says where the bottle went. The sheet at the
     largest text, on the smallest iPhone, light and dark, in Dutch. Drag a bottle over empty spots: no sheet opens.
 
 Write down per step: worked or not, and anything unexpected.

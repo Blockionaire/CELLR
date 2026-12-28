@@ -436,6 +436,7 @@ export function buildRacks(units: StorageUnitView[], rows: InventoryRow[]): Rack
       countryCode: r.countryCode,
       row: r.row,
       col: r.col,
+      ...(r.formatMl === undefined ? {} : { formatMl: r.formatMl }),
       image: r.image,
       art: r.art ?? null,
     };
@@ -1108,6 +1109,10 @@ export function createCellarService(
           const { locationId, row, col } = action.to;
           if (locationId === before.locationId && row === before.row && col === before.col)
             return { bottle: before, previous };
+          // Seen without a place, but someone gave it one meanwhile: it is not taken out of there unasked.
+          const fromUnplaced = action.from === "unplaced";
+          const moved = "That bottle was moved by someone else. Nothing was changed.";
+          if (fromUnplaced && before.locationId !== null) throw new DomainError("CONFLICT", moved);
           if (locationId) {
             const unit = await repo.getStorage(householdId, locationId);
             if (!unit) throw new DomainError("NOT_FOUND", "We couldn't find that place.");
@@ -1115,17 +1120,28 @@ export function createCellarService(
               throw new DomainError("VALIDATION", "That spot doesn't exist in this place.");
           }
           try {
-            return result(
-              await repo.updateBottle(householdId, bottleId, { locationId, row, col }, [
-                "in_cellar",
-              ]),
-              "That bottle is no longer in the cellar.",
+            const bottle = await repo.updateBottle(
+              householdId,
+              bottleId,
+              { locationId, row, col },
+              ["in_cellar"],
+              { unplaced: fromUnplaced },
             );
+            if (bottle || !fromUnplaced)
+              return result(bottle, "That bottle is no longer in the cellar.");
           } catch (error) {
             if (isDomainError(error) && error.code === "CONFLICT")
               throw new DomainError("CONFLICT", "That spot was just taken. Pick another.");
             throw error;
           }
+          // Between the read above and the write it was moved, or it left the cellar. The same move sent twice at once
+          // finds it on its spot already, which is what was asked.
+          const now = await repo.getBottle(householdId, bottleId);
+          if (now?.status !== "in_cellar")
+            throw new DomainError("CONFLICT", "That bottle is no longer in the cellar.");
+          if (now.locationId === locationId && now.row === row && now.col === col)
+            return { bottle: now, previous };
+          throw new DomainError("CONFLICT", moved);
         }
 
         case "swap": {

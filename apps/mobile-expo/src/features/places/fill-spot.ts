@@ -11,7 +11,8 @@ import { findBottle } from "./model";
 
 /**
  * PUTTING A BOTTLE IN AN EMPTY SPOT, as far as it can be decided without a screen (fill-spot-sheet.tsx): what the
- * tapped spot is by now, which bottles can go in it, and what became of a move whose answer was lost. Everything is
+ * tapped spot is by now, which bottles can go in it, and what became of a move whose answer was lost. Sending one is
+ * fill-spot-flow.ts. Everything is
  * read from the newest answers; only which spot was tapped is remembered.
  */
 
@@ -52,40 +53,60 @@ export const STANDARD_ML = 750;
  */
 export type BottleSize = number | "reading" | null;
 
-/** What the phone has of the sizes: the cellar's list, and the pages of the wines whose bottles are not all one size. */
+/**
+ * What the cellar's list says of the size of every bottle of a vintage: 75 cl when it names no sizes, or the one size it
+ * names. `mixed`: there are several, and only the wine's page says which bottle is which.
+ */
+export type ListedSizes = ReadonlyMap<string, number | "mixed">;
+
+export const listedSizes = (
+  items: readonly Pick<CellarItem, "vintageId" | "formats">[],
+): ListedSizes =>
+  new Map(
+    items.map(({ vintageId, formats = [] }) => [
+      vintageId,
+      formats.length > 1 ? "mixed" : (formats[0]?.ml ?? STANDARD_ML),
+    ]),
+  );
+
+/**
+ * What the phone has of the sizes of bottles that do not tell their own: an answer from a server that does not send it
+ * yet, or a saved copy from before. Nothing of it is asked otherwise (`sizesToAsk`).
+ */
 export interface SizesKnown {
   /** The cellar's list; undefined: not there (yet). */
-  items: readonly Pick<CellarItem, "vintageId" | "formats">[] | undefined;
+  listed: ListedSizes | undefined;
   /** The bottles on a vintage's own page; undefined: not there (yet). */
   bottlesOf: (vintageId: string) => readonly Pick<BottleView, "id" | "formatMl">[] | undefined;
   /** Whether the list, or that vintage's page, is still on its way. */
   reading: (vintageId: string | null) => boolean;
 }
 
+/** So many wines' pages are asked at most for their bottles' sizes; the size of the others is "not known". */
+export const PAGES_AT_MOST = 10;
+
 /**
- * The size of every bottle of a vintage when the cellar's list tells it: 75 cl when it names no sizes, or the one size
- * it names. `mixed`: there are several, and only the wine's page says which bottle is which.
+ * What must be asked to know how big these bottles are: nothing when they say it themselves. Else the cellar's list, and
+ * the pages of the first wines in several sizes, each once.
  */
-function sizeInList(items: SizesKnown["items"], vintageId: string): number | "mixed" | null {
-  const item = items?.find((i) => i.vintageId === vintageId);
-  if (!item) return null;
-  if (!item.formats || item.formats.length === 0) return STANDARD_ML;
-  return item.formats.length === 1 ? item.formats[0]!.ml : "mixed";
+export function sizesToAsk(
+  unplaced: readonly Pick<PlacedBottle, "vintageId" | "formatMl">[],
+  listed: ListedSizes | undefined,
+): { list: boolean; pages: string[] } {
+  const silent = unplaced.filter((b) => b.formatMl === undefined).map((b) => b.vintageId);
+  return {
+    list: silent.length > 0,
+    pages: [...new Set(silent)].filter((id) => listed?.get(id) === "mixed").slice(0, PAGES_AT_MOST),
+  };
 }
 
-/** The vintages without a place whose page must be asked for their sizes, each once. Mostly none. */
-export const vintagesToAsk = (
-  unplaced: readonly Pick<PlacedBottle, "vintageId">[],
-  items: SizesKnown["items"],
-): string[] =>
-  [...new Set(unplaced.map((b) => b.vintageId))].filter((id) => sizeInList(items, id) === "mixed");
-
 export function sizeOf(
-  bottle: Pick<PlacedBottle, "bottleId" | "vintageId">,
+  bottle: Pick<PlacedBottle, "bottleId" | "vintageId" | "formatMl">,
   known: SizesKnown,
 ): BottleSize {
-  const listed = sizeInList(known.items, bottle.vintageId);
-  if (listed === null) return known.reading(null) ? "reading" : null;
+  if (bottle.formatMl !== undefined) return bottle.formatMl;
+  const listed = known.listed?.get(bottle.vintageId);
+  if (listed === undefined) return known.reading(null) ? "reading" : null;
   if (listed !== "mixed") return listed;
   const ml = known.bottlesOf(bottle.vintageId)?.find((b) => b.id === bottle.bottleId)?.formatMl;
   return ml ?? (known.reading(bottle.vintageId) ? "reading" : null);

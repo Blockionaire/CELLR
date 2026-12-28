@@ -110,12 +110,13 @@ capsule, and a 30 by 30 place.
 An empty spot that is tapped, in the racks view and on a place's own page, takes one of the bottles without a place, or a
 new one added by hand (`app/features/places/fill-spot-sheet.tsx`). Open in it, none blocking:
 
-- **The server does not know where the phone last saw the bottle.** A move (`PATCH /bottles/:id`, also that of the move
-  screen and of a drag) names only where the bottle goes, so one that someone else placed a moment before is taken from
-  there. A swap already sends `expected`; a move needs the same. A server follow-up.
+- **A move of a bottle that has a place does not say where the phone last saw it** (the move screen, a drag), so one that
+  someone else moved a moment before is taken from there. Placing a bottle without a place does say so
+  (`from: "unplaced"`): someone else's place for it stays, with a 409. A server from before that reads past it.
 - The 3D view's empty spots do not open the sheet, and the scanner does not carry the spot along; the website has both.
-- The size of a bottle is not in `GET /racks`. It comes from the cellar's list, and for a vintage in several sizes from
-  that wine's page, one request each while the sheet is open.
+- With a server or a saved copy from before `GET /racks` named each bottle's size, it comes from the cellar's list and,
+  for a vintage in several sizes, from that wine's page: ten pages at most, the rest says "Size not known". To be removed
+  once no such answer is left.
 
 Also done: the scanner has the web's own viewfinder, for one label and for Bulk, instead of iOS's camera (#381). No
 iPhone has shown it yet: the steps are in the app's README, "Device test: The viewfinder".

@@ -1,11 +1,11 @@
 import type { PlacedBottle } from "@cellr/domain";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
-import { useRef, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
 import { fetchCellar, fetchVintage } from "../../api/cellar";
 import { cellarKey, wineKey } from "../../api/keys";
-import { moveBottleTo } from "../../api/places";
+import { placeUnplaced } from "../../api/places";
 import { say } from "../../ui/announce";
 import { useStage } from "../../ui/bottle";
 import { Button } from "../../ui/button";
@@ -22,17 +22,18 @@ import { feel } from "./feel";
 import {
   bottleToSend,
   findRows,
-  outcomeOf,
+  listedSizes,
   rowsToPlace,
   SEARCH_FROM,
   sizeOf,
+  sizesToAsk,
   spotNow,
   STANDARD_ML,
-  vintagesToAsk,
   type SizesKnown,
   type Target,
   type WineRow,
 } from "./fill-spot";
+import { placeBottle, sheetShows } from "./fill-spot-flow";
 import { usePlaceWrite, useRacks, useText, type PlacesScope } from "./hooks";
 import { wineLine, type Cell } from "./model";
 import { FlatBottle } from "./spot-map";
@@ -76,8 +77,8 @@ export function useFillSpot(
 /**
  * "PLACE A BOTTLE HERE", the website's sheet (rack-sheets.tsx): the bottles that have no place yet, one tap each, and a
  * way to add a new one straight onto this spot. What it shows is worked out from the newest places every time
- * (fill-spot.ts), so a spot that is taken meanwhile, or a place that is gone, says so and offers nothing. One request at
- * a time, never sent again by the app; while it is on its way the sheet stays.
+ * (fill-spot.ts, fill-spot-flow.ts), so a spot that is taken meanwhile, or a place that is gone, says so and offers
+ * nothing. One request at a time, never sent again by the app; while it is on its way the sheet stays.
  */
 function FillSpotSheet({
   scope,
@@ -127,40 +128,29 @@ function FillSpotSheet({
     close();
   };
   async function place(row: WineRow) {
-    const { bottleId } = bottleToSend(row, tried);
-    setTried(bottleId);
-    const result = await write.run(() =>
-      moveBottleTo(scope.api, bottleId, {
-        locationId: target.unitId,
-        row: target.row,
-        col: target.col,
-      }),
-    );
-    if (result.status === "done") return placed();
-    if (result.status !== "failed" || moveFailure(result.error) === "refused") return;
-    // The places as they are now say what became of it: the bottle lies here after all, or who does.
-    const read = await racks.refetch();
-    if (!write.current() || !read.data) return;
-    if (outcomeOf(read.data, target, bottleId) === "there") placed();
+    const there = await placeBottle(bottleToSend(row, tried).bottleId, target, {
+      run: write.run,
+      send: (bottleId, to) => placeUnplaced(scope.api, bottleId, to),
+      onSend: setTried,
+      reread: async () => (await racks.refetch()).data,
+      current: write.current,
+    });
+    if (there) placed();
   }
 
-  let body: ReactNode;
-  if (!now) body = null;
-  else if (now.kind === "gone")
-    body = <Notice message={t("mobile.places.fill.gone")} tone="info" />;
-  else if (now.kind === "taken")
-    // the bottle that was just sent, for the moment before the sheet goes, or after an answer that was lost
-    body =
-      now.bottle.bottleId === tried ? (
-        <Text>{t("moveBottle.moved", { where })}</Text>
-      ) : (
-        <Notice
-          message={t("mobile.places.fill.taken", { wine: wineLine(now.bottle) })}
-          tone="info"
-        />
-      );
-  else if (off !== null) body = <Notice message={off} tone="info" />;
-  else {
+  const shows = sheetShows(now, { offline: off !== null, tried });
+  let body: ReactNode = null;
+  if (shows.kind === "gone") body = <Notice message={t("mobile.places.fill.gone")} tone="info" />;
+  else if (shows.kind === "placed") body = <Text>{t("moveBottle.moved", { where })}</Text>;
+  else if (shows.kind === "taken")
+    body = (
+      <Notice
+        message={t("mobile.places.fill.taken", { wine: wineLine(shows.bottle) })}
+        tone="info"
+      />
+    );
+  else if (shows.kind === "offline") body = <Notice message={off ?? ""} tone="info" />;
+  else if (shows.kind === "choose") {
     const add = () => {
       setAdding(true);
       close();
@@ -225,7 +215,7 @@ function FillSpotSheet({
     );
   }
 
-  const asks = now?.kind === "free" && off === null && rows.length > 0;
+  const asks = shows.kind === "choose" && rows.length > 0;
   return (
     <Sheet
       footer={
@@ -258,7 +248,10 @@ function FillSpotSheet({
   );
 }
 
-/** What the phone knows of the sizes of these bottles (fill-spot.ts), asked only while the sheet is open. */
+/**
+ * What the phone knows of the sizes of these bottles (fill-spot.ts). The places say each bottle's own; only for bottles
+ * without it is anything asked (`sizesToAsk`), and only while the sheet is open.
+ */
 function useSizes(
   { api, userId, householdId }: PlacesScope,
   unplaced: readonly PlacedBottle[],
@@ -266,13 +259,15 @@ function useSizes(
 ): SizesKnown {
   const household = householdId ?? "none";
   const enabled = on && householdId !== null;
+  const asksList = sizesToAsk(unplaced, undefined).list;
   const cellar = useQuery({
     queryKey: cellarKey(userId, household),
     queryFn: ({ signal }) => fetchCellar(api, signal),
-    enabled,
+    enabled: enabled && asksList,
   });
   const items = cellar.data?.items;
-  const ids = vintagesToAsk(unplaced, items);
+  const listed = useMemo(() => (items ? listedSizes(items) : undefined), [items]);
+  const ids = sizesToAsk(unplaced, listed).pages;
   const pages = useQueries({
     queries: ids.map((id) => ({
       queryKey: wineKey(userId, household, id),
@@ -281,7 +276,7 @@ function useSizes(
     })),
   });
   return {
-    items,
+    listed,
     bottlesOf: (id) => pages[ids.indexOf(id)]?.data?.bottles,
     reading: (id) => (id === null ? cellar : pages[ids.indexOf(id)])?.isFetching ?? false,
   };

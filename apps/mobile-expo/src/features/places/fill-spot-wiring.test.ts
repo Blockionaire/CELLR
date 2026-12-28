@@ -4,7 +4,8 @@ import { describe, expect, it } from "vitest";
 
 /**
  * The empty spot that is tapped, as the screens are wired (they are not drawn in these tests): both ways in open the
- * one sheet, and nothing is offered where nothing can be done. The rules themselves are fill-spot.test.ts.
+ * one sheet, and nothing is offered where nothing can be done. The rules themselves are fill-spot.test.ts, and what a
+ * tap does is fill-spot-flow.test.ts.
  */
 const read = (...path: string[]) =>
   readFileSync(join(__dirname, "..", ...path), "utf8")
@@ -42,24 +43,27 @@ describe("the ways in", () => {
 
 describe("the sheet", () => {
   it("offers nothing for a spot that is taken or gone, or without a connection", () => {
-    const [before, offered] = sheet.split("const add = () => {");
-    for (const state of ['now.kind === "gone"', 'now.kind === "taken"', "off !== null"])
-      expect(before).toContain(`if (${state})`);
+    expect(sheet).toContain("sheetShows(now, { offline: off !== null, tried })");
+    const [before, offered] = sheet.split('if (shows.kind === "choose") {');
     expect(before).not.toContain("<Row");
     expect(before).not.toContain("<Button");
     expect(offered).toContain("<Row");
   });
 
-  it("stays while a bottle is on its way, and reads the places again when no answer came", () => {
+  it("stays while a bottle is on its way", () => {
     expect(sheet).toContain("locked={write.busy}");
     expect(sheet).toContain("disabled={write.busy}");
-    expect(sheet).toContain("const read = await racks.refetch();");
-    expect(sheet).toContain('outcomeOf(read.data, target, bottleId) === "there") placed();');
+  });
+
+  it("asks the cellar's list and the wines' pages only as far as the sizes need them", () => {
+    expect(sheet).toContain("const asksList = sizesToAsk(unplaced, undefined).list;");
+    expect(sheet).toContain("enabled: enabled && asksList,");
+    expect(sheet).toContain("const ids = sizesToAsk(unplaced, listed).pages;");
   });
 
   it("opens adding by hand only once it is gone, with the spot", () => {
     expect(sheet).toMatch(/onGone=\{\(\) => \{ if \(!adding\) return;.*?pathname: "\/add"/);
     expect(add).toContain("spot={spotOfAdd(params)}");
-    expect(add).toContain('if (now.kind === "free" && place === undefined)');
+    expect(add).toContain("useState(() => startWhere(spot))");
   });
 });

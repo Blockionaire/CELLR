@@ -993,7 +993,7 @@ export function createCellarRepository(
       return data ? toBottle(data) : null;
     },
 
-    async updateBottle(householdId, bottleId, patch, fromStatuses) {
+    async updateBottle(householdId, bottleId, patch, fromStatuses, only) {
       const update: Tables["bottles"]["Update"] = {};
       if (patch.status !== undefined) update.status = patch.status;
       if (patch.locationId !== undefined) update.location_id = patch.locationId;
@@ -1001,14 +1001,14 @@ export function createCellarRepository(
       if (patch.col !== undefined) update.loc_col = patch.col;
       if (patch.openedAt !== undefined) update.opened_at = patch.openedAt;
       if (patch.vintageId !== undefined) update.vintage_id = patch.vintageId;
-      const { data, error } = await db
+      let write = db
         .from("bottles")
         .update(update)
         .eq("id", bottleId)
         .eq("household_id", householdId)
-        .in("status", [...fromStatuses])
-        .select(BOTTLE_COLUMNS)
-        .maybeSingle();
+        .in("status", [...fromStatuses]);
+      if (only?.unplaced) write = write.is("location_id", null);
+      const { data, error } = await write.select(BOTTLE_COLUMNS).maybeSingle();
       if (error) throw mapDbError(error);
       return data ? toBottle(data) : null;
     },

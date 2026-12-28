@@ -8,7 +8,7 @@ import {
   useNavigation,
   useRouter,
 } from "expo-router";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import { Alert, View } from "react-native";
 import { useLocale } from "use-intl";
 import { wineKey, wishlistKey } from "../../api/keys";
@@ -21,7 +21,7 @@ import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { space } from "../../ui/tokens";
 import { whereLabel } from "../places/copy";
-import { spotNow, type Target } from "../places/fill-spot";
+import type { Target } from "../places/fill-spot";
 import { useRacks, useText } from "../places/hooks";
 import { useNewPlace, type NewPlaceForm } from "../places/new-place-form";
 import { NewPlaceSheet } from "../places/new-place-sheet";
@@ -41,8 +41,9 @@ import {
 import { AddedDone } from "./done";
 import { YearField } from "./fields";
 import { useAddScope, useMounted, useStore, type AddScope } from "./hooks";
-import { createManualAdd, spotTaken, type ManualAddFlow, type Placement } from "./manual";
+import { createManualAdd, spotTaken, type ManualAddFlow } from "./manual";
 import { originOfAdd, spotOfAdd, startOf, type AddOrigin, type AddStart } from "./start";
+import { choose, LET_GO, lookUp, startWhere, type WhereChoice } from "./where";
 import { useWhichWine, WhichWine } from "./which-wine";
 
 /**
@@ -151,9 +152,13 @@ function AddByHand({
   const [problem, setProblem] = useState<DetailsProblem | null>(null);
   /** A new place made on the way (NewPlaceSheet). Kept here: it outlives a step back, so none is made twice. */
   const [madeId, setMadeId] = useState<string | null>(null);
-  const newPlace = useNewPlace(scope, ({ id }) => setMadeId(id), { again: true });
-  /** The spot this add is for: chosen already when it comes to where. Another wine, or a new place, is for elsewhere. */
-  const [forSpot, setForSpot] = useState(spot);
+  /** Where they go. Kept here too: a step back and forward again keeps what was chosen. */
+  const [where, setWhere] = useState(() => startWhere(spot));
+  const made = ({ id }: { id: string }) => {
+    setMadeId(id);
+    setWhere(LET_GO); // the next tap is a spot in it; what was chosen before was elsewhere
+  };
+  const newPlace = useNewPlace(scope, made, { again: true });
 
   // Leaving while a save may have gone through: asked first, so nobody adds the bottles twice without knowing.
   const risky = add.uncertain && add.saved === null;
@@ -185,7 +190,7 @@ function AddByHand({
     setDetails(EMPTY_DETAILS);
     setProblem(null);
     setMadeId(null);
-    setForSpot(null);
+    setWhere(LET_GO);
     setStep("choose");
   };
 
@@ -228,10 +233,11 @@ function AddByHand({
         <Where
           details={details}
           flow={flow}
-          forSpot={madeId === null ? forSpot : null}
+          choice={where}
           madeId={madeId}
           newPlace={newPlace}
           onBack={() => setStep("details")}
+          onChoice={setWhere}
           onSaved={() => {
             const { saved } = flow.get();
             if (wish && bought === null) setBought(saved);
@@ -319,7 +325,8 @@ function Where({
   details,
   newPlace,
   madeId,
-  forSpot,
+  choice,
+  onChoice,
   onSaved,
   onBack,
   t,
@@ -330,8 +337,9 @@ function Where({
   newPlace: NewPlaceForm;
   /** The place that was just made from here: the picker turns to it. */
   madeId: string | null;
-  /** The spot this add was opened for: chosen at once when it is still free. */
-  forSpot: Target | null;
+  /** What was chosen so far (where.ts); the spot this add was opened for is chosen once it was looked up. */
+  choice: WhereChoice;
+  onChoice: Dispatch<SetStateAction<WhereChoice>>;
   onSaved: () => void;
   onBack: () => void;
   t: Translate;
@@ -341,54 +349,43 @@ function Where({
   const offline = useOffline();
   const add = useStore(flow);
   const racks = useRacks(scope);
-  /** undefined: not chosen yet; null: not placed yet. */
-  const [place, setPlace] = useState<Placement | null | undefined>(undefined);
+  const { place } = choice;
   const [reloaded, setReloaded] = useState(false);
   /** A new place is made in a sheet over this step: the wine and the details stay. */
   const [making, setMaking] = useState(false);
   const [seenMade, setSeenMade] = useState(madeId);
   if (madeId !== seenMade) {
-    // Adjusted while rendering, as below: the next tap is a spot in it; what was chosen before was elsewhere.
+    // Adjusted while rendering (React's pattern for state that follows a change).
     setSeenMade(madeId);
     setMaking(false);
-    setPlace(undefined);
   }
-  const [wanted, setWanted] = useState(forSpot);
-  if (wanted && racks.data) {
-    // Adjusted while rendering, as above, once the places are there. Taken or gone by now: the person chooses.
-    setWanted(null);
-    const now = spotNow(racks.data, wanted);
-    if (now.kind === "free" && place === undefined)
-      setPlace({
-        locationId: wanted.unitId,
-        slot: { row: wanted.row, col: wanted.col },
-        label: now.unit.label,
-      });
-  }
+  /** The place the picker opens on: what was chosen, a place just made, or the one with the empty spot. */
+  const [opened] = useState(() => ({
+    madeId,
+    at: place?.locationId ?? madeId ?? choice.wanted?.unitId ?? null,
+  }));
+  const view = racks.data;
+  useEffect(() => {
+    if (view) onChoice((now) => lookUp(now, view));
+  }, [view, onChoice]);
   const checked = checkDetails(details);
   const quantity = details.quantity;
   const units = racks.data?.units ?? [];
   const unit = place ? (units.find((u) => u.id === place.locationId) ?? null) : null;
 
-  // A spot taken meanwhile (409) is certain: nothing was added. The places are reloaded and the spot let go.
-  const taken = add.error !== null && spotTaken(add.error);
   const refetch = racks.refetch;
-  const [seenTaken, setSeenTaken] = useState<unknown>(null);
-  if (taken && add.error !== seenTaken) {
-    // Adjusted while rendering (React's pattern for state that follows a change), once per refusal.
-    setSeenTaken(add.error);
-    setPlace(undefined);
-    setReloaded(true);
-  }
-  useEffect(() => {
-    if (taken) void refetch();
-  }, [taken, refetch]);
 
   async function save() {
     if (!checked.ok || place === undefined) return;
     setReloaded(false);
     const outcome = await flow.save(checked.details, place);
-    if (outcome === "saved") onSaved();
+    if (outcome === "saved") return onSaved();
+    const { error } = flow.get();
+    if (error === null || !spotTaken(error)) return;
+    // A spot taken meanwhile (409) is certain: nothing was added. The places are reloaded and the spot let go.
+    onChoice(LET_GO);
+    setReloaded(true);
+    void refetch();
   }
 
   return (
@@ -407,14 +404,16 @@ function Where({
       <PlacePicker
         disabled={add.busy}
         notPlaced={{
-          onPick: () => setPlace(null),
+          onPick: () => onChoice(choose(null)),
           label: t("addBottle.notPlaced"),
           selected: place === null,
         }}
         onPick={(spot, label) =>
-          setPlace({ locationId: spot.locationId, slot: { row: spot.row, col: spot.col }, label })
+          onChoice(
+            choose({ locationId: spot.locationId, slot: { row: spot.row, col: spot.col }, label }),
+          )
         }
-        turnTo={madeId ?? forSpot?.unitId ?? null}
+        turnTo={madeId === opened.madeId ? opened.at : madeId}
         units={units}
       />
       {racks.data !== undefined ? (

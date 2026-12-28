@@ -36,7 +36,10 @@
     "spot": "Spot {col}",
     "free": "Free: {spots}",
     "noneFree": "No free spots",
-    "takenHint": "Move this bottle, or see the wine"
+    "takenHint": "Move this bottle, or see the wine",
+    "run": "Spots {from}–{to}",
+    "runLabel": "Shelf {row}, spots {from} to {to}: free",
+    "runHint": "Puts a bottle in the first of these, spot {from}"
   },
   "picker": {
     "free": "({count} free)",

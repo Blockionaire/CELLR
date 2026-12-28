@@ -6,7 +6,7 @@ import { makeStyles } from "../../ui/theme";
 import { MIN_TOUCH, radii, space } from "../../ui/tokens";
 import { spotLabel, type Translate } from "./copy";
 import { WINE_TINT } from "./kinds";
-import { runs, shelfSummaries, wineLine, type Cell } from "./model";
+import { freeButtons, runs, shelfSummaries, wineLine, type Cell } from "./model";
 
 export interface SpotListProps {
   unit: RackUnit;
@@ -18,6 +18,8 @@ export interface SpotListProps {
   currentBottleId?: string | null;
   /** What tapping a free spot does, for VoiceOver. */
   freeHint?: string;
+  /** Many free spots on a shelf are one button per run ("Spots 1–4"), which stands for the first of them. */
+  byRun?: boolean;
   disabled?: boolean;
 }
 
@@ -25,7 +27,7 @@ export interface SpotListProps {
  * ONE PLACE AS A LIST, shelf by shelf: the alternative to the map that reads well with VoiceOver and at the largest
  * text sizes. Each shelf says how many of its spots are free; each bottle is one row ("Spot 5: Producer · Wine
  * 2019"); free spots are one line of runs ("Free: 1–4, 6–8"), or, where a free spot is what is being chosen, one
- * button each.
+ * button each. With `byRun` a shelf with many has one button per run: for "a bottle here", not for "exactly there".
  */
 export function SpotList({
   unit,
@@ -34,6 +36,7 @@ export function SpotList({
   onFree,
   currentBottleId = null,
   freeHint,
+  byRun = false,
   disabled = false,
 }: SpotListProps) {
   const styles = useStyles();
@@ -89,12 +92,15 @@ export function SpotList({
           })}
           {onFree ? (
             <View style={styles.freeButtons}>
-              {shelf.free.map((col) => {
+              {freeButtons(shelf.free, byRun).map(({ from: col, to }) => {
                 const cell: Cell = { row: shelf.row, col, bottle: null };
+                const run = to > col ? { row: shelf.row, from: col, to } : null;
                 return (
                   <Pressable
-                    accessibilityHint={freeHint}
-                    accessibilityLabel={spotLabel(t, cell)}
+                    accessibilityHint={run ? t("mobile.places.list.runHint", run) : freeHint}
+                    accessibilityLabel={
+                      run ? t("mobile.places.list.runLabel", run) : spotLabel(t, cell)
+                    }
                     accessibilityRole="button"
                     accessibilityState={{ disabled }}
                     disabled={disabled}
@@ -103,7 +109,9 @@ export function SpotList({
                     style={({ pressed }) => [styles.freeButton, pressed ? styles.pressed : null]}
                   >
                     <Text tone="accent" weight="medium">
-                      {t("mobile.places.list.spot", { col })}
+                      {run
+                        ? t("mobile.places.list.run", run)
+                        : t("mobile.places.list.spot", { col })}
                     </Text>
                   </Pressable>
                 );

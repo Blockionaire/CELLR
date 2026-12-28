@@ -53,17 +53,36 @@ export const wineLine = (bottle: Pick<PlacedBottle, "producer" | "wineName" | "y
  * Spot numbers as short runs, for VoiceOver and for the eye: [1, 2, 3, 5, 7, 8] is "1–3, 5, 7–8". A list of 30
  * free spots on a shelf is read as one phrase, not 30.
  */
-export function runs(numbers: readonly number[]): string {
-  const sorted = [...new Set(numbers)].sort((a, b) => a - b);
-  const parts: string[] = [];
-  for (let i = 0; i < sorted.length;) {
-    let j = i;
-    while (j + 1 < sorted.length && sorted[j + 1] === sorted[j]! + 1) j += 1;
-    parts.push(i === j ? String(sorted[i]) : `${sorted[i]}–${sorted[j]}`);
-    i = j + 1;
-  }
-  return parts.join(", ");
+export const runs = (numbers: readonly number[]): string =>
+  runsOf(numbers)
+    .map(({ from, to }) => (from === to ? String(from) : `${from}–${to}`))
+    .join(", ");
+
+/** Spot numbers next to each other: the first and the last. */
+export interface Run {
+  from: number;
+  to: number;
 }
+
+export function runsOf(numbers: readonly number[]): Run[] {
+  const found: Run[] = [];
+  for (const n of [...new Set(numbers)].sort((a, b) => a - b)) {
+    const last = found.at(-1);
+    if (last && n === last.to + 1) last.to = n;
+    else found.push({ from: n, to: n });
+  }
+  return found;
+}
+
+/** Up to so many free spots on a shelf are a button each, also where runs would do. */
+export const SPOTS_EACH = 6;
+
+/**
+ * The buttons for a shelf's free spots: one each, or with `byRun` one per run when there are many of them, so that a
+ * list of thirty is not thirty buttons to swipe past. A run stands for its first spot; the map has every single one.
+ */
+export const freeButtons = (free: readonly number[], byRun: boolean): Run[] =>
+  byRun && free.length > SPOTS_EACH ? runsOf(free) : free.map((n) => ({ from: n, to: n }));
 
 /** A shelf, read as a list: the bottles on it and its free spots as runs. */
 export interface ShelfSummary {

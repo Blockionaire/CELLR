@@ -311,6 +311,7 @@ function Place({ scope, id }: { scope: PlacesScope; id: string }) {
         </View>
       ) : (
         <SpotList
+          byRun
           freeHint={t("mobile.places.fill.hint")}
           onFree={fill ? tapFree : undefined}
           onTaken={tapCell}

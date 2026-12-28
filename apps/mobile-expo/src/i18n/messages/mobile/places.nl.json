@@ -36,7 +36,10 @@
     "spot": "Plek {col}",
     "free": "Vrij: {spots}",
     "noneFree": "Geen vrije plekken",
-    "takenHint": "Verplaats deze fles, of bekijk de wijn"
+    "takenHint": "Verplaats deze fles, of bekijk de wijn",
+    "run": "Plekken {from}–{to}",
+    "runLabel": "Plank {row}, plek {from} tot en met {to}: vrij",
+    "runHint": "Legt een fles op de eerste van deze plekken, plek {from}"
   },
   "picker": {
     "free": "({count} vrij)",

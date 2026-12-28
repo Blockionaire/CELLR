@@ -3,11 +3,13 @@ import { describe, expect, it } from "vitest";
 import {
   bottleToSend,
   findRows,
+  listedSizes,
   outcomeOf,
+  PAGES_AT_MOST,
   rowsToPlace,
   sizeOf,
+  sizesToAsk,
   spotNow,
-  vintagesToAsk,
   type SizesKnown,
 } from "./fill-spot";
 
@@ -59,30 +61,35 @@ describe("the tapped spot, in the newest places", () => {
 
 describe("how big a bottle is", () => {
   const known = (over: Partial<SizesKnown> = {}): SizesKnown => ({
-    items: [{ vintageId: "v1" }],
+    listed: listedSizes([{ vintageId: "v1" }]),
     bottlesOf: () => undefined,
     reading: () => false,
     ...over,
   });
-  const mixed = [
-    {
-      vintageId: "v1",
-      formats: [
-        { ml: 1500, count: 1 },
-        { ml: 750, count: 5 },
-      ],
-    },
+  const twoSizes = [
+    { ml: 1500, count: 1 },
+    { ml: 750, count: 5 },
   ];
+  const mixed = listedSizes([{ vintageId: "v1", formats: twoSizes }]);
 
-  it("is 75 cl when the cellar's list names no sizes, and the one size it names", () => {
+  it("is what the places say of it, and then nothing is asked", () => {
+    const magnum = bottle("a", { formatMl: 1500 });
+    expect(sizeOf(magnum, known())).toBe(1500);
+    const all = [magnum, bottle("b", { formatMl: 750 })];
+    expect(sizesToAsk(all, undefined)).toEqual({ list: false, pages: [] });
+    expect(sizesToAsk(all, mixed)).toEqual({ list: false, pages: [] });
+    expect(sizesToAsk([], undefined)).toEqual({ list: false, pages: [] });
+  });
+
+  it("is otherwise 75 cl when the cellar's list names no sizes, or the one size it names", () => {
     expect(sizeOf(bottle("a"), known())).toBe(750);
-    const magnums = [{ vintageId: "v1", formats: [{ ml: 1500, count: 2 }] }];
-    expect(sizeOf(bottle("a"), known({ items: magnums }))).toBe(1500);
+    const magnums = listedSizes([{ vintageId: "v1", formats: [{ ml: 1500, count: 2 }] }]);
+    expect(sizeOf(bottle("a"), known({ listed: magnums }))).toBe(1500);
   });
 
   it("comes from the wine's own page when its bottles are of several sizes", () => {
     const pages = known({
-      items: mixed,
+      listed: mixed,
       bottlesOf: (id) => (id === "v1" ? [{ id: "a", formatMl: 1500 }, { id: "b" }] : undefined),
     });
     expect(sizeOf(bottle("a"), pages)).toBe(1500);
@@ -92,23 +99,50 @@ describe("how big a bottle is", () => {
   });
 
   it("is never guessed: being read, or not known", () => {
-    expect(sizeOf(bottle("a"), known({ items: mixed, reading: (id) => id === "v1" }))).toBe(
+    expect(sizeOf(bottle("a"), known({ listed: mixed, reading: (id) => id === "v1" }))).toBe(
       "reading",
     );
-    expect(sizeOf(bottle("a"), known({ items: mixed }))).toBeNull();
-    expect(sizeOf(bottle("a"), known({ items: undefined, reading: (id) => id === null }))).toBe(
+    expect(sizeOf(bottle("a"), known({ listed: mixed }))).toBeNull();
+    expect(sizeOf(bottle("a"), known({ listed: undefined, reading: (id) => id === null }))).toBe(
       "reading",
     );
-    expect(sizeOf(bottle("a"), known({ items: undefined }))).toBeNull();
+    expect(sizeOf(bottle("a"), known({ listed: undefined }))).toBeNull();
     // a list from before this wine was added
-    expect(sizeOf(bottle("a"), known({ items: [] }))).toBeNull();
+    expect(sizeOf(bottle("a"), known({ listed: listedSizes([]) }))).toBeNull();
   });
 
-  it("asks only the pages of wines in several sizes, each once", () => {
-    const items = [...mixed, { vintageId: "v2" }];
-    const unplaced = [bottle("a"), bottle("b"), bottle("c", { vintageId: "v2" })];
-    expect(vintagesToAsk(unplaced, items)).toEqual(["v1"]);
-    expect(vintagesToAsk(unplaced, undefined)).toEqual([]);
+  it("asks only the pages of wines in several sizes, each once, for bottles that do not say it", () => {
+    const listed = listedSizes([
+      { vintageId: "v1", formats: twoSizes },
+      { vintageId: "v2" },
+      { vintageId: "v3", formats: twoSizes },
+    ]);
+    const unplaced = [
+      bottle("a"),
+      bottle("b"),
+      bottle("c", { vintageId: "v2" }),
+      bottle("d", { vintageId: "v3", formatMl: 1500 }),
+    ];
+    expect(sizesToAsk(unplaced, listed)).toEqual({ list: true, pages: ["v1"] });
+    expect(sizesToAsk(unplaced, undefined)).toEqual({ list: true, pages: [] });
+  });
+
+  it("asks ten pages at most, however many wines there are; the rest is not known", () => {
+    const ids = Array.from({ length: 60 }, (_, i) => `v${i + 1}`);
+    const listed = listedSizes(ids.map((vintageId) => ({ vintageId, formats: twoSizes })));
+    const unplaced = ids.flatMap((vintageId) => [
+      bottle(`${vintageId}-a`, { vintageId }),
+      bottle(`${vintageId}-b`, { vintageId }),
+    ]);
+    const { pages } = sizesToAsk(unplaced, listed);
+    expect(PAGES_AT_MOST).toBe(10);
+    expect(pages).toEqual(ids.slice(0, 10));
+    const answered = known({
+      listed,
+      bottlesOf: (id) => (pages.includes(id) ? [{ id: `${id}-a`, formatMl: 1500 }] : undefined),
+    });
+    expect(sizeOf(unplaced[0]!, answered)).toBe(1500);
+    expect(sizeOf(unplaced.at(-1)!, answered)).toBeNull();
   });
 });
 
