@@ -24,6 +24,7 @@ import {
 import { createAddLookup, createKnownAddKeys } from "@/server/cellar/add-lookup";
 import { createFoundBy } from "@/server/cellar/found-by";
 import { createBottleAddOnce, createCellarRepository } from "@/server/cellar/repository";
+import { createImportOnce } from "@/server/cellar/import-once";
 import { createCellarService } from "@/server/cellar/service";
 import type { RequestContext } from "@/server/context";
 import { aiConsentCheck, createHouseholdRepository } from "@/server/households/repository";
@@ -156,6 +157,8 @@ export function servicesFor(ctx: RequestContext) {
     userId: ctx.userId,
     // an "add" that carries a key is done once (Scanner 2.0); without the database step: as before
     addOnce: createBottleAddOnce(ctx.db),
+    // a Wijnkelder backup comes over once (0091); without the database step: as before
+    importOnce: createImportOnce(ctx.db),
     bottleArt: (wineIds) => library.art(wineIds),
     // `insights` is built further down; it is only asked when a suggestion is made, never here.
     reservations: () => insights.reservations(),

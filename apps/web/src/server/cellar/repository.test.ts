@@ -34,6 +34,25 @@ describe("a back label before the attach-if-empty step has been run", () => {
   });
 });
 
+describe("a year asked of the shared catalogue", () => {
+  const ask = async (code: string) => {
+    const { createCellarRepository } = await import("./repository");
+    const repo = createCellarRepository(
+      {} as Parameters<typeof createCellarRepository>[0],
+      {
+        catalogVintage: async () => ({ data: null, error: { code, message: "no such function" } }),
+      } as never,
+    );
+    return repo.catalogVintage("w1", 1999);
+  };
+  it("before the step has been run there is none", async () => {
+    expect(await ask("PGRST202")).toBeNull();
+  });
+  it("a step that is there but misses something inside is an error, never 'not run yet'", async () => {
+    await expect(ask("42883")).rejects.toMatchObject({ code: "INTERNAL" });
+  });
+});
+
 describe("a swap before the swap step has been run", () => {
   it("is never done as two moves: the missing function is an error, and no bottle is written", async () => {
     const { createCellarRepository } = await import("./repository");

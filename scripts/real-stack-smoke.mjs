@@ -1,7 +1,8 @@
 // Smoke test against the REAL Supabase stack (`supabase start`): the parts the plain-Postgres suite cannot see —
-// Storage policies through the Storage API, and account deletion through the Auth admin API.
+// Storage policies through the Storage API, the time PostgREST gives a call, and account deletion through the Auth
+// admin API.
 // Run by CI after `supabase start`; reads the local URL and keys from `supabase status -o env`.
-import { execSync } from "node:child_process";
+import { execSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 
 const env = Object.fromEntries(
@@ -547,6 +548,217 @@ check(
   unmatched?.code === "PGRST202",
   JSON.stringify(unmatched).slice(0, 200),
 );
+// "The step is not taken" is PGRST202 and nothing else (server/cellar/import-once.ts): a function that is not there
+// gets that code, one that is there but misses something inside gets Postgres's own 42883 (further down).
+const absent = await rpc(one, "smoke_never_made", { p_household: h1 });
+check(
+  "a function that is not there is PGRST202",
+  absent?.code === "PGRST202",
+  JSON.stringify(absent).slice(0, 200),
+);
+
+// ---- A Wijnkelder backup comes over once (0091), through PostgREST as a signed-in person -----------------------------
+const say = (value) => JSON.stringify(value).slice(0, 300);
+const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+const NOTHING = {
+  wines: 0,
+  units: [],
+  bottles: [],
+  tastings: [],
+  favorites: [],
+  wishes: [],
+  values: [],
+};
+const fileHash = (digit) => digit.repeat(64);
+const bringOver = (u, digit, plan, key = randomUUID()) =>
+  rpc(u, "import_wijnkelder_once", {
+    p_household: h1,
+    p_key: key,
+    p_file_hash: fileHash(digit),
+    p_seen: null,
+    p_plan: plan,
+  });
+
+// 1. The largest import the app allows (IMPORT_LIMITS in packages/domain): 5000 bottles, 1000 of them opened, of 2500
+//    wines in two vintages each, 200 racks, 10,000 tastings, 2500 wishes and 5000 own values, with long invented texts. The wines are
+//    there already, as they are in the app: it finds or makes them before it calls the function.
+sql(
+  `insert into public.wines (producer_id, name, normalized_name, wine_type, country_code, owner_household_id) select '${producer?.id}', 'Invented Cuvee ' || n, '', 'red', 'FR', '${h1}' from generate_series(1, 2500) n`,
+);
+sql(
+  `insert into public.wine_vintages (wine_id, year) select w.id, y from public.wines w, generate_series(2018, 2019) y where w.owner_household_id = '${h1}' and w.name like 'Invented Cuvee %'`,
+);
+/** What the planner knows of the tables the import touches: its time hangs on it. */
+const known = () =>
+  sql(
+    "select string_agg(concat_ws(' ', c.relname, 'reltuples', c.reltuples, 'relpages', c.relpages, 'pages now', pg_relation_size(c.oid) / 8192, 'autovacuumed', coalesce(to_char(s.last_autovacuum, 'HH24:MI:SS'), 'never'), 'autoanalyzed', coalesce(to_char(s.last_autoanalyze, 'HH24:MI:SS'), 'never')), '; ' order by c.relname) from pg_class c join pg_stat_user_tables s on s.relid = c.oid where c.oid in ('public.bottles'::regclass, 'public.wines'::regclass, 'public.wine_vintages'::regclass)",
+  );
+// Here these two tables go from empty to thousands of rows in a moment. When autovacuum has just passed them empty, the
+// planner plans for no rows, and the check of every row's wine (0074) reads a whole index: 7 seconds instead of 0.1. That
+// is this test's own doing: a hosted database's wine tables are not empty. So the planner is told what is in them, as
+// autoanalyze would in its own time. docs/MIGRATIONS.md §2l reads the same figures before a first import.
+console.log(`INFO  the planner with the wines just made: ${known()}`);
+sql("analyze public.wines, public.wine_vintages");
+const invented = (what) =>
+  sql(
+    `select string_agg(${what}::text, ' ') from public.wines w join public.wine_vintages v on v.wine_id = w.id where w.owner_household_id = '${h1}' and w.name like 'Invented Cuvee %'`,
+  ).split(" ");
+const vintages = invented("v.id");
+const wines = [...new Set(invented("w.id"))];
+check(
+  "(set-up) 2500 invented wines in two vintages each",
+  wines.length === 2500 && vintages.length === 5000,
+  `${wines.length} wines, ${vintages.length} vintages`,
+);
+const largest = {
+  ...NOTHING,
+  wines: 2500,
+  favorites: wines.slice(0, 500),
+  wishes: wines.map((wine_id, i) => ({
+    wine_id,
+    year: i % 2 ? 2020 : null,
+    note: "An invented wish. ".repeat(15),
+    max_price_cents: 4500,
+  })),
+  values: vintages.map((vintage_id, i) => ({ vintage_id, my_value_cents: 1000 + i })),
+  units: Array.from({ length: 200 }, (_, i) => ({
+    label: `Big ${i + 1}`,
+    kind: "rack",
+    rows: 4,
+    cols: 5,
+  })),
+  bottles: Array.from({ length: 5000 }, (_, i) => ({
+    vintage_id: vintages[i],
+    format_ml: 750,
+    ...(i < 4000
+      ? {
+          unit: Math.floor(i / 20),
+          loc_row: Math.floor((i % 20) / 5) + 1,
+          loc_col: (i % 5) + 1,
+        }
+      : { opened: true, opened_at: "2020-05-01T12:00:00Z" }),
+    purchase_price_cents: 1250,
+    currency: "EUR",
+    purchased_at: "2019-06-12",
+    purchased_from: "An invented shop",
+    notes: `Bottle ${i}. ${"An invented note. ".repeat(15)}`,
+  })),
+  tastings: Array.from({ length: 10_000 }, (_, i) => ({
+    vintage_id: vintages[(4000 + i) % 5000],
+    bottle: i < 1000 ? 4000 + i : null,
+    score: 8,
+    note: "An invented note. ".repeat(15),
+    tasted_at: "2020-05-01T12:00:00Z",
+  })),
+};
+console.log(`INFO  the planner before the largest import: ${known()}`);
+const started = Date.now();
+const big = await bringOver(one, "a", largest);
+const took = Date.now() - started;
+const megabytes = (JSON.stringify(largest).length / 1024 / 1024).toFixed(1);
+console.log(
+  `INFO  5000 bottles, 200 racks, 10,000 tastings, 2500 wishes and 5000 values through the API (${megabytes} MB) took ${took} ms`,
+);
+console.log(`INFO  the planner after it: ${known()}`);
+check(
+  "REST: the largest import the app allows (5000 bottles, 200 racks, 10,000 tastings, 2500 wishes, 5000 values) comes in as the signed-in person",
+  big?.status === "added" &&
+    big.import?.counts?.bottles === 4000 &&
+    big.import.counts.opened === 1000 &&
+    big.import.counts.units === 200 &&
+    big.import.counts.tastings === 10_000 &&
+    big.import.counts.wishes === 2500 &&
+    big.import.counts.values === 5000,
+  say(big),
+);
+check(
+  "REST: ...within a third of the 45 seconds the function gives itself",
+  took < 15_000,
+  `${took} ms`,
+);
+
+// A function that is there but misses one inside: not "the step is not taken" either. After the timed call, because it
+// makes PostgREST read the schema again.
+sql(
+  "create function public.smoke_broken() returns void language plpgsql as 'begin perform private.smoke_gone(); end'; grant execute on function public.smoke_broken() to authenticated",
+);
+sql("notify pgrst, 'reload schema'");
+let broken;
+for (let tries = 0; tries < 20 && broken?.code !== "42883"; tries++) {
+  if (tries) await new Promise((done) => setTimeout(done, 500)); // PostgREST reads the schema again in its own time
+  broken = await rpc(one, "smoke_broken", {});
+}
+check(
+  "a function that is there but misses one inside is 42883, not PGRST202",
+  broken?.code === "42883",
+  JSON.stringify(broken).slice(0, 200),
+);
+sql("drop function public.smoke_broken()");
+
+// What comes before that call, finding or making the wines, is timed by
+// apps/web/src/server/cellar/catalogue-groups.stack.test.ts.
+
+// 2. The function's own time (45 s) counts, not the role's: with the role cut to 1 second, another slow call is
+//    stopped and an import that has to wait 3 seconds for the one before it still comes in.
+const roleTime = sql(
+  "select coalesce((select split_part(c, '=', 2) from pg_roles, unnest(rolconfig) c where rolname = 'authenticated' and c like 'statement_timeout=%'), '')",
+);
+sql(
+  "create function public.smoke_slow() returns text language sql as 'select pg_sleep(3)::text'; grant execute on function public.smoke_slow() to authenticated",
+);
+sql("alter role authenticated set statement_timeout = '1s'");
+sql("notify pgrst, 'reload config'; notify pgrst, 'reload schema'");
+let cut;
+for (let tries = 0; tries < 20 && cut?.code !== "57014"; tries++) {
+  if (tries) await pause(500); // PostgREST reads both again in its own time
+  cut = await rpc(one, "smoke_slow", {});
+}
+check(
+  "REST: (control) a call without a time of its own is stopped at the role's 1 second",
+  cut?.code === "57014",
+  say(cut),
+);
+const holder = spawn(
+  "psql",
+  [
+    env.DB_URL,
+    "-X",
+    "-qtA",
+    "-c",
+    `select pg_advisory_xact_lock(hashtextextended('cellr.wijnkelder_import:${h1}', 0)); select pg_sleep(3)`,
+  ],
+  { env: { ...process.env, PGAPPNAME: "smoke_hold" }, stdio: "ignore" },
+);
+const released = new Promise((done) => holder.on("exit", done));
+let held = "0";
+for (let tries = 0; tries < 40 && held !== "1"; tries++) {
+  held = sql(
+    "select count(*) from pg_stat_activity where application_name = 'smoke_hold' and wait_event = 'PgSleep'",
+  );
+  if (held !== "1") await pause(50);
+}
+const waitedFrom = Date.now();
+const late = await bringOver(one, "b", NOTHING);
+const waited = Date.now() - waitedFrom;
+await released;
+check(
+  "REST: ...an import that waits about 3 seconds comes in: the function's own setting counts, not the role's 1 second",
+  held === "1" && late?.status === "added" && waited > 1500,
+  `held ${held}, waited ${waited} ms, ${say(late)}`,
+);
+sql(
+  roleTime
+    ? `alter role authenticated set statement_timeout = '${roleTime}'`
+    : "alter role authenticated reset statement_timeout",
+);
+sql("drop function public.smoke_slow()");
+sql("notify pgrst, 'reload config'; notify pgrst, 'reload schema'");
+
+// 3. (Before the deletion below.) The other person joins and brings a file over.
+await rpc(two, "join_household", { p_code: await rpc(one, "create_invite", { p_household: h1 }) });
+const theirKey = randomUUID();
+const theirs = await bringOver(two, "c", NOTHING, theirKey);
+check("REST: another member brings a file over", theirs?.status === "added", say(theirs));
 
 // Account deletion: what the app's "delete my account" does with the service role.
 const del = await admin(`/auth/v1/admin/users/${two.id}`, { method: "DELETE" });
@@ -557,6 +769,19 @@ const again = await fetch(`${URL}/auth/v1/token?grant_type=password`, {
   body: JSON.stringify({ email: two.email, password: two.password }),
 });
 check("a deleted user can no longer sign in", !again.ok);
+const kept = await rpc(one, "wijnkelder_import_lookup", {
+  p_household: h1,
+  p_key: theirKey,
+  p_file_hash: null,
+});
+check(
+  "the file they brought over is still known in the household, with nothing of them in it",
+  kept?.key?.mine === false &&
+    sql(`select count(*) from private.wijnkelder_imports r where r::text like '%${two.id}%'`) ===
+      "0" &&
+    sql(`select count(*) from private.wijnkelder_imports where key = '${theirKey}'`) === "1",
+  say(kept),
+);
 
 await admin(`/auth/v1/admin/users/${one.id}`, { method: "DELETE" });
 console.log(failed ? `\n${failed} check(s) failed` : "\nall checks passed");
