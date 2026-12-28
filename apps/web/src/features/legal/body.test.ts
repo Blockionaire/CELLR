@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import en from "../../../messages/en.json";
 import nl from "../../../messages/nl.json";
-import { LEGAL_DOCS, parseLegalBody } from "./body";
+import { LEGAL_DOCS, parseLegalBody, SOURCE_LINKS } from "./body";
 
 describe("parseLegalBody", () => {
   it("splits paragraphs on a blank line and joins wrapped lines", () => {
@@ -51,6 +51,25 @@ describe("the legal texts", () => {
         .join("\n");
       expect(all).not.toMatch(/[{}]/);
       expect(all).not.toMatch(/@|https?:\/\//);
+    });
+    it(`${lang}: the data sources are credited as their licences and rights records ask`, () => {
+      const { grapes, wines } = messages.legal.sources;
+      // CC BY 3.0: the author, the title, the licence (linked) and that the data was changed
+      for (const part of [
+        "Kym Anderson",
+        "Which Winegrape Varieties are Grown Where?",
+        "2013",
+        "CC BY 3.0",
+      ])
+        expect(grapes.body).toContain(part);
+      // the citation the authors of X-Wines ask for, word for word as on "Ratings and sources"
+      expect(wines.body).toContain(messages.aboutRatings.citation);
+      for (const [section, links] of Object.entries(SOURCE_LINKS))
+        for (const [link, href] of Object.entries(links)) {
+          const texts = messages.legal.sources[section as keyof typeof SOURCE_LINKS];
+          expect(texts, section).toHaveProperty(link);
+          expect(href).toMatch(/^https:\/\//);
+        }
     });
     it(`${lang}: the shared wine list is turned off where Profile has it`, () => {
       const { title, turnOff } = messages.profile.catalog;

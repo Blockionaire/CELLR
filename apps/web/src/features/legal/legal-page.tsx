@@ -8,7 +8,14 @@ import { publicPageMetadata } from "@/lib/public-metadata";
 import type { PublicSite } from "@/lib/public-site";
 import type { SignupTexts } from "@/lib/signup-texts";
 import { PageHeader } from "@/ui/page-header";
-import { LEGAL_DOCS, LEGAL_PATHS, legalTextDate, parseLegalBody, type LegalDoc } from "./body";
+import {
+  LEGAL_DOCS,
+  LEGAL_PATHS,
+  legalTextDate,
+  parseLegalBody,
+  SOURCE_LINKS,
+  type LegalDoc,
+} from "./body";
 
 /**
  * Who runs CELLR, as the page (app/) reads it from the server's environment: only the name and the contact e-mail
@@ -60,7 +67,7 @@ function Body({ text }: { text: string }) {
   );
 }
 
-/** One legal page (privacy, terms, support): public, server-rendered, in Dutch or English. */
+/** One legal page (privacy, terms, support, data sources): public, server-rendered, in Dutch or English. */
 export async function LegalPage({
   doc,
   lang,
@@ -81,6 +88,8 @@ export async function LegalPage({
     const open = `${doc}.${section}.bodyOpen`;
     return raw(signup.say === "open" && t.has(open as never) ? open : `${doc}.${section}.body`);
   };
+  const linksOf = (section: string): [string, string][] =>
+    doc === "sources" ? Object.entries(SOURCE_LINKS[section as keyof typeof SOURCE_LINKS]) : [];
   const missing = <span className="italic text-ink-3">{t("common.missing")}</span>;
   const date = new Intl.DateTimeFormat(locale === "nl" ? "nl-NL" : "en-GB", {
     dateStyle: "long",
@@ -139,6 +148,19 @@ export async function LegalPage({
         <section key={section} className="border-t border-hairline py-6 first-of-type:mt-6">
           <h2 className="font-serif text-title text-ink">{raw(`${doc}.${section}.title`)}</h2>
           <Body text={bodyOf(section)} />
+          {linksOf(section).map(([link, href]) => (
+            <p key={link} className="mt-3 text-body">
+              <a
+                href={href}
+                target="_blank"
+                rel="noopener noreferrer"
+                referrerPolicy="no-referrer"
+                className="text-accent-fg underline underline-offset-4"
+              >
+                {raw(`${doc}.${section}.${link}`)}
+              </a>
+            </p>
+          ))}
         </section>
       ))}
 

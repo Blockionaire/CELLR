@@ -22,7 +22,7 @@ export function parseLegalBody(text: string): LegalBlock[] {
     });
 }
 
-/** The three documents, and the order of their sections (each a `title` and a `body` in messages, `legal.<doc>`). */
+/** The documents, and the order of their sections (each a `title` and a `body` in messages, `legal.<doc>`). */
 export const LEGAL_DOCS = {
   privacy: [
     "who",
@@ -41,6 +41,7 @@ export const LEGAL_DOCS = {
   ],
   terms: ["what", "account", "content", "ai", "drinking", "service", "ending", "changes"],
   support: ["contact", "signIn", "delete", "export", "iphone", "privacy"],
+  sources: ["grapes", "wines"],
 } as const;
 export type LegalDoc = keyof typeof LEGAL_DOCS;
 
@@ -48,7 +49,20 @@ export const LEGAL_PATHS = {
   privacy: "/privacy",
   terms: "/terms",
   support: "/support",
+  sources: "/sources",
 } as const satisfies Record<LegalDoc, string>;
+
+/**
+ * The links under a section of the "Data sources" page: the licence each source is used under, and the work it asks to
+ * be cited (SOURCE_RIGHTS_REGISTER.md §1b and §3a). The words are `legal.sources.<section>.<link>` in the messages.
+ */
+export const SOURCE_LINKS = {
+  grapes: { licence: "https://creativecommons.org/licenses/by/3.0/" },
+  wines: {
+    paper: "https://doi.org/10.3390/bdcc7010020",
+    licence: "https://creativecommons.org/publicdomain/zero/1.0/",
+  },
+} as const satisfies Record<(typeof LEGAL_DOCS)["sources"][number], Record<string, string>>;
 
 /** The date the texts were last changed: bump it with every change to a `legal.*` text. */
 export const LEGAL_TEXT_DATE = "2026-12-28";
