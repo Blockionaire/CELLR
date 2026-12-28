@@ -36,6 +36,8 @@ import { narrowSegmentMin } from "../../ui/segment-width";
 import { Eyebrow, Text } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
 import { MIN_TOUCH, radii, space, spacing } from "../../ui/tokens";
+import { ADD_ROOM, ADD_TOP } from "./add-ways";
+import { UnderPlus, WithAdd } from "./add-wines";
 import { Cellar3DPage } from "./cellar-3d";
 import { CellarRacksPage } from "./cellar-racks";
 import { FilterSheet } from "./filter-sheet";
@@ -103,10 +105,14 @@ const ARRIVED_MS = 1000;
 export function CellarScreen() {
   const context = useCellarContext();
   if (!context) return null; // the guard is about to take this screen away
-  return <CellarList context={context} key={context.scope} />;
+  return (
+    <WithAdd key={context.scope}>
+      {(openAdd) => <CellarList context={context} onAdd={openAdd} />}
+    </WithAdd>
+  );
 }
 
-function CellarList({ context }: { context: CellarContext }) {
+function CellarList({ context, onAdd }: { context: CellarContext; onAdd: () => void }) {
   const { runtime, userId, householdId, householdName, me, writes } = context;
   const styles = useStyles();
   const { colors } = useTheme();
@@ -150,8 +156,6 @@ function CellarList({ context }: { context: CellarContext }) {
   const choose = (next: CellarView | "3d" | "racks") => {
     setFailed3d(false);
     setChosenView(next);
-    // the page comes back from 3D at its top: the bar must not think it sticks still
-    if (next === "3d" || next === "racks") scrolled.setValue(0);
   };
   const { columns, cardWidth, pictureHeight } = gridLayout(screenWidth, fontScale);
   const counts = renderCounts(view, columns);
@@ -167,6 +171,8 @@ function CellarList({ context }: { context: CellarContext }) {
       }),
     [scrolled],
   );
+  /** The height of the page's title, in every view. */
+  const [titleHeight, setTitleHeight] = useState<number | null>(null);
   /** The height of what scrolls away above the search: where that sticks. */
   const [rest, setRest] = useState<number | null>(null);
   const [tall, setTall] = useState(0);
@@ -198,6 +204,11 @@ function CellarList({ context }: { context: CellarContext }) {
     [all, index, query, filters, sort],
   );
   const total = all?.length ?? 0;
+  // The list and the grid are one page; the racks, 3D and an empty cellar each another, which begins at its top: neither
+  // the strip under the plus nor the search may think it is scrolled still.
+  const page =
+    total === 0 ? "empty" : chosenView === "3d" || chosenView === "racks" ? chosenView : "list";
+  useLayoutEffect(() => scrolled.setValue(0), [page, scrolled]);
   const parts = useMemo(
     () => pageParts(items, total, view, columns),
     [items, total, view, columns],
@@ -367,8 +378,13 @@ function CellarList({ context }: { context: CellarContext }) {
     ],
   );
 
+  // An empty cellar has its own three buttons to add with, and no plus: the header needs no room for one.
+  const plus = cellar.data?.items.length !== 0;
   const header = (
-    <View style={styles.header}>
+    <View
+      onLayout={(e) => setTitleHeight(e.nativeEvent.layout.height)}
+      style={[styles.header, plus ? styles.besidePlus : null]}
+    >
       <View style={styles.headerText}>
         {householdName ? <Eyebrow numberOfLines={1}>{householdName}</Eyebrow> : null}
         <Text variant="display">{t("title")}</Text>
@@ -469,32 +485,40 @@ function CellarList({ context }: { context: CellarContext }) {
     />
   );
 
+  const under = { header: titleHeight, onAdd, scrolled, title: t("title") };
+
   if (chosenView === "racks")
     return (
       <SafeAreaView edges={["top"]} style={styles.screen}>
-        <CellarRacksPage
-          header={header}
-          phaseOf={phaseOf}
-          phasesKnown={all !== undefined}
-          refreshControl={refreshControl}
-          viewSwitch={viewSwitch}
-        />
+        <UnderPlus {...under}>
+          <CellarRacksPage
+            header={header}
+            phaseOf={phaseOf}
+            phasesKnown={all !== undefined}
+            refreshControl={refreshControl}
+            scrolled={scrolled}
+            viewSwitch={viewSwitch}
+          />
+        </UnderPlus>
       </SafeAreaView>
     );
 
   if (chosenView === "3d")
     return (
       <SafeAreaView edges={["top"]} style={styles.screen}>
-        <Cellar3DPage
-          header={header}
-          pictures={{ base: runtime.config.apiBaseUrl, token: accessToken, files: runtime.files }}
-          onFailed={() => {
-            setChosenView("list");
-            setFailed3d(true);
-          }}
-          refreshControl={refreshControl}
-          viewSwitch={viewSwitch}
-        />
+        <UnderPlus {...under}>
+          <Cellar3DPage
+            header={header}
+            pictures={{ base: runtime.config.apiBaseUrl, token: accessToken, files: runtime.files }}
+            onFailed={() => {
+              setChosenView("list");
+              setFailed3d(true);
+            }}
+            refreshControl={refreshControl}
+            scrolled={scrolled}
+            viewSwitch={viewSwitch}
+          />
+        </UnderPlus>
       </SafeAreaView>
     );
 
@@ -720,30 +744,32 @@ function CellarList({ context }: { context: CellarContext }) {
   return (
     <GestureHandlerRootView style={styles.screen}>
       <SafeAreaView edges={["top"]} style={styles.screen}>
-        <Animated.FlatList
-          contentContainerStyle={[
-            styles.list,
-            // a search that leaves two wines must not pull the bar down from under the finger that types in it, nor may
-            // clearing it before all the wines are back
-            held && rest !== null ? { minHeight: tall + rest } : null,
-          ]}
-          data={parts}
-          initialNumToRender={counts.initial + 2}
-          keyboardDismissMode="on-drag"
-          keyboardShouldPersistTaps="handled"
-          // One list for the whole page and both views (grid.ts, pageParts): the switch VoiceOver is on stays as it is
-          // when the view changes, and the search keeps its keyboard while the wines under it change.
-          keyExtractor={(part) => part.key}
-          ListHeaderComponent={top}
-          maxToRenderPerBatch={counts.batch}
-          onLayout={(e) => setTall(e.nativeEvent.layout.height)}
-          onScroll={onScroll}
-          refreshControl={refreshControl}
-          renderItem={({ item: part }) => partOf(part)}
-          scrollEventThrottle={16}
-          stickyHeaderIndices={STICKS}
-          windowSize={7}
-        />
+        <UnderPlus {...under} search={rest}>
+          <Animated.FlatList
+            contentContainerStyle={[
+              styles.list,
+              // a search that leaves two wines must not pull the bar down from under the finger that types in it, nor may
+              // clearing it before all the wines are back
+              held && rest !== null ? { minHeight: tall + rest } : null,
+            ]}
+            data={parts}
+            initialNumToRender={counts.initial + 2}
+            keyboardDismissMode="on-drag"
+            keyboardShouldPersistTaps="handled"
+            // One list for the whole page and both views (grid.ts, pageParts): the switch VoiceOver is on stays as it is
+            // when the view changes, and the search keeps its keyboard while the wines under it change.
+            keyExtractor={(part) => part.key}
+            ListHeaderComponent={top}
+            maxToRenderPerBatch={counts.batch}
+            onLayout={(e) => setTall(e.nativeEvent.layout.height)}
+            onScroll={onScroll}
+            refreshControl={refreshControl}
+            renderItem={({ item: part }) => partOf(part)}
+            scrollEventThrottle={16}
+            stickyHeaderIndices={STICKS}
+            windowSize={7}
+          />
+        </UnderPlus>
       </SafeAreaView>
 
       <FilterSheet
@@ -802,15 +828,19 @@ const useStyles = makeStyles(({ colors }) => ({
   screen: { flex: 1, backgroundColor: colors.canvas },
   header: {
     flexDirection: "row",
-    alignItems: "flex-end",
+    alignItems: "flex-start",
     justifyContent: "space-between",
     gap: space.lg,
     paddingHorizontal: spacing.gutter,
     paddingTop: space.lg,
     paddingBottom: space.md,
   },
+  // the plus stands over the page's corner (add-wines.tsx)
+  besidePlus: { paddingRight: spacing.gutter + ADD_ROOM },
   headerText: { flex: 1, gap: space.xxs },
+  // in line with the plus, above the title's own first line
   round: {
+    marginTop: ADD_TOP - space.lg,
     minWidth: MIN_TOUCH,
     minHeight: MIN_TOUCH,
     alignItems: "center",

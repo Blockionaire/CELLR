@@ -47,6 +47,7 @@ export function Sheet({
   title,
   subtitle,
   onClose,
+  onGone,
   locked = false,
   children,
   footer,
@@ -55,6 +56,8 @@ export function Sheet({
   title: string;
   subtitle?: string;
   onClose: () => void;
+  /** The sheet has left the screen: only from then on can iOS show a page that is a sheet itself (the scanner). */
+  onGone?: () => void;
   /** Something was sent and its outcome is told here: closing waits for it (the button, the swipe and the gesture). */
   locked?: boolean;
   children: ReactNode;
@@ -81,6 +84,7 @@ export function Sheet({
   return (
     <Modal
       animationType={reduced ? "none" : "slide"}
+      onDismiss={onGone}
       onRequestClose={swipe}
       presentationStyle="pageSheet"
       visible={open}
