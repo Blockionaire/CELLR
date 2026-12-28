@@ -13,6 +13,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useTranslations } from "use-intl";
 import { cover } from "./covers";
 import { Icon } from "./icon";
+import { useKeyboardShown } from "./keyboard";
 import { useReducedMotion } from "./motion";
 import { sheetOpened } from "./open-sheets";
 import { LoadingAs } from "./skeleton";
@@ -51,6 +52,7 @@ export function Sheet({
   locked = false,
   children,
   footer,
+  pinned,
 }: {
   open: boolean;
   title: string;
@@ -63,9 +65,15 @@ export function Sheet({
   children: ReactNode;
   /** Pinned under the scrolling content: the sheet's main button. */
   footer?: ReactNode;
+  /**
+   * Kept in sight at the top while the content under it scrolls (a picture of what the form makes), except while the
+   * keyboard is up: then it scrolls away with the rest, so the field being typed in has the room.
+   */
+  pinned?: ReactNode;
 }) {
   const styles = useStyles();
   const reduced = useReducedMotion();
+  const typing = useKeyboardShown();
   const t = useTranslations("common");
   const [holds] = useState(() => new SheetHolds());
   const [held, setHeld] = useState(false);
@@ -115,6 +123,7 @@ export function Sheet({
                 keyboardDismissMode="interactive"
                 keyboardShouldPersistTaps="handled"
                 scrollEnabled={!held}
+                stickyHeaderIndices={pinned && !typing ? [subtitle ? 1 : 0] : undefined}
               >
                 {/* what the sheet is about (a wine's name) scrolls with it: at the largest text a long name
                     would otherwise fill the fixed header and leave no room for the body */}
@@ -123,6 +132,7 @@ export function Sheet({
                     {subtitle}
                   </Text>
                 ) : null}
+                {pinned ? <View style={styles.pinned}>{pinned}</View> : null}
                 <LoadingAs shape="lines">{children}</LoadingAs>
               </ScrollView>
               {footer ? <View style={styles.footer}>{footer}</View> : null}
@@ -137,6 +147,8 @@ export function Sheet({
 const useStyles = makeStyles(({ colors }) => ({
   fill: { flex: 1 },
   sheet: { flex: 1, backgroundColor: colors.canvas },
+  // opaque, so what scrolls under it does not show through
+  pinned: { backgroundColor: colors.canvas },
   grabber: {
     alignSelf: "center",
     width: 36,

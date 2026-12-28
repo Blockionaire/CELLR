@@ -1,5 +1,5 @@
 import { ZONE_TEMP_C, type ZonePurpose } from "@cellr/domain";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { AccessibilityInfo, useWindowDimensions } from "react-native";
 import { saveLayout } from "../../api/smart-places";
 import { createPlace } from "../../api/places";
@@ -41,7 +41,7 @@ import {
   type PlaceDesign,
   type PlaceType,
 } from "./place-design";
-import { PlacePreview } from "./place-preview";
+import { PlacePreview, PREVIEW_SHARE } from "./place-preview";
 import { WriteFailed } from "./states";
 import { tempWords } from "./templates";
 
@@ -56,9 +56,13 @@ const HISTORY = 50;
  * fridge"), as on the web. The state is the caller's, so a sheet that is closed and opened again goes on where it was.
  *
  * Saving (new-place.ts, makeDesignedPlace): the place, then its design, through one write at a time (usePlaceWrite),
- * so an answer for another person or household is dropped. Where this server does not save designs, the form says so
- * before saving, and the place is made plain, as before. A place whose design was not saved stays `pending`: the form
- * says so, and trying again sends only its design.
+ * so an answer for another person or household is dropped. Where this server does not save designs, or it could not
+ * be checked, the form says so before saving, and the place is made plain, as before. A place whose design was not
+ * saved stays `pending`: the form says so, and trying again sends only its design.
+ * - The places are not read again between the two writes (`run`'s `refresh`): once, after the last.
+ * - `busy` covers both writes and the moment between them: the page and the sheet are held for all of it.
+ * - After an attempt without an answer, what it sent (name, type, size, zones) is locked until it is known, and the
+ *   ids of the places from before that first attempt are kept (`before`): only a place not among them can be its.
  */
 export function useNewPlace(
   scope: PlacesScope,
@@ -77,6 +81,10 @@ export function useNewPlace(
   const [name, setName] = useState<string | null>(null); // null: still the type's own free name
   const [problem, setProblem] = useState<string | null>(null);
   const [rezoned, setRezoned] = useState(false);
+  /** Both writes and the moment between them. */
+  const [making, setMaking] = useState(false);
+  /** The ids of the places known before the first attempt of this name (makePlace's `before`). */
+  const before = useRef<ReadonlySet<string>>(new Set());
   /** A place made by an attempt whose design was not saved, and why. */
   const [pending, setPending] = useState<{ id: string; label: string; error: unknown } | null>(
     null,
@@ -85,13 +93,17 @@ export function useNewPlace(
   const label = name ?? uniqueName(t(`storageKinds.${kind}`), units);
   /** Whether the answer is still on its way: a designed type is not saved before it is known. */
   const checking = capabilities.isPending && capabilities.fetchStatus === "fetching";
+  /** No answer at all (a failure, or no connection): it is not known whether designs are saved here. */
+  const unchecked = capabilities.data === undefined && !checking;
   const writes = designWrites(capabilities.data);
+  const busy = making || write.busy;
 
   /** The places read again; null when they could not be. */
   const reread = async () => (await racks.refetch()).data?.units ?? null;
 
   const change = (next: PlaceDesign, zonesFollowed = false) => {
-    if (next === design) return;
+    // a tap that changes nothing (a type already chosen, a value at its end) is no step for Undo
+    if (JSON.stringify(next) === JSON.stringify(design)) return;
     setHistory((h) => [...h.slice(-(HISTORY - 1)), design]);
     setDesign(next);
     setRezoned(zonesFollowed);
@@ -107,27 +119,57 @@ export function useNewPlace(
   }
 
   async function create() {
-    if (write.busy || (checking && isDesigned(design.type))) return;
+    if (busy || (checking && isDesigned(design.type))) return;
     setProblem(null);
+    setMaking(true);
+    try {
+      await attempt();
+    } finally {
+      setMaking(false);
+    }
+  }
+
+  async function attempt() {
+    let known = racks.data?.units;
+    if (!pending && !write.uncertain) {
+      // a first attempt: the places it starts from, read first if they are not here yet
+      if (!known) {
+        const read = await racks.refetch();
+        known = read.data?.units;
+        if (!known) return setProblem(errorText(t, read.error) ?? t("errors.INTERNAL"));
+      }
+      before.current = new Set(known.map((unit) => unit.id));
+    }
     // The name is fixed from the first attempt on: a place that attempt made must not turn the default name into
     // "… 2" for the next one, which would then make a second place.
-    if (name === null) setName(label);
+    const fixed = name ?? uniqueName(t(`storageKinds.${kind}`), known ?? units);
+    if (name === null) setName(fixed);
     const config = writes ? designConfig(design) : null;
     const outcome = await makeDesignedPlace(
-      { label, kind, rows: design.rows, cols: design.cols },
+      { label: fixed, kind, rows: design.rows, cols: design.cols },
       config,
       {
-        units,
+        units: known ?? [],
         uncertain: write.uncertain,
         reread,
-        create: (place) => write.run(() => createPlace(scope.api, place)),
+        before: before.current,
+        // with a design to follow, the places are read again once, after it
+        create: (place) =>
+          write.run(() => createPlace(scope.api, place), { refresh: config === null }),
         pending,
         saveLayout: (id, layout) => write.run(() => saveLayout(scope.api, id, layout)),
       },
     );
     if (!write.current()) return; // another person or household is on screen now
-    if (outcome.status === "problem") return setProblem(problemText(t, outcome.problem));
-    if (outcome.status === "partial") return setPending(outcome);
+    if (outcome.status === "problem") {
+      // the place of this name is not this attempt's: nothing of it is waiting, and the form is free again
+      if (outcome.problem.kind === "nameTaken") write.clear();
+      return setProblem(problemText(t, outcome.problem));
+    }
+    if (outcome.status === "partial") {
+      void write.refresh(); // the place is there all the same
+      return setPending(outcome);
+    }
     if (outcome.status !== "made") return;
     AccessibilityInfo.announceForAccessibility(
       t(config ? "mobile.places.new.designSaved" : "mobile.places.created", {
@@ -141,7 +183,7 @@ export function useNewPlace(
 
   /** The place stays as it was made, without its design. */
   function keepBasic() {
-    if (!pending || write.busy) return;
+    if (!pending || busy) return;
     const made = { id: pending.id, label: pending.label };
     AccessibilityInfo.announceForAccessibility(t("mobile.places.created", { name: made.label }));
     if (again) reset();
@@ -160,9 +202,15 @@ export function useNewPlace(
     write,
     writes,
     checking,
+    unchecked,
+    busy,
+    /** Nothing changes while a place is being made, after an attempt without an answer, or while one waits for its design. */
+    locked: busy || write.uncertain || pending !== null,
     pending,
     rezoned,
-    canUndo: history.length > 0 && pending === null,
+    canUndo: history.length > 0 && pending === null && !write.uncertain,
+    /** Ask again whether this server saves designs. */
+    checkAgain: () => void capabilities.refetch(),
     create,
     keepBasic,
     reread,
@@ -180,7 +228,7 @@ export function useNewPlace(
     setZoneTemp: (i: number, value: number | null) => change(setZoneTemp(design, i, value)),
     undo() {
       const last = history[history.length - 1];
-      if (!last || pending) return;
+      if (!last || pending || write.uncertain) return;
       setHistory((h) => h.slice(0, -1));
       setDesign(last);
       setRezoned(false);
@@ -191,13 +239,30 @@ export function useNewPlace(
 
 export type NewPlaceForm = ReturnType<typeof useNewPlace>;
 
+/**
+ * The preview of the form's place, in a box of a fixed height (PREVIEW_SHARE of the window), for the top of the screen
+ * or sheet, where it stays in sight while the controls under it are used (Screen's `stickyHeaderIndices`, Sheet's
+ * `pinned`).
+ */
+export function NewPlacePreview({ form }: { form: NewPlaceForm }) {
+  const t = useText();
+  const { width, height } = useWindowDimensions();
+  return (
+    <PlacePreview
+      design={form.design}
+      height={Math.round(height * PREVIEW_SHARE)}
+      name={form.label}
+      t={t}
+      width={Math.max(160, width - 2 * spacing.gutter)}
+      writes={form.writes}
+    />
+  );
+}
+
 export function NewPlaceFields({ form }: { form: NewPlaceForm }) {
   const t = useText();
   const { locale } = useLocaleChoice();
-  const { width } = useWindowDimensions();
-  const { design, write, pending } = form;
-  // nothing changes while a place is being made, or while one waits for its design
-  const locked = write.busy || pending !== null;
+  const { design, write, pending, locked } = form;
   const designed = isDesigned(design.type);
   const cooler = isCoolerType(design.type);
   const rows = dimensionRange(design, "rows");
@@ -209,7 +274,7 @@ export function NewPlaceFields({ form }: { form: NewPlaceForm }) {
 
   return (
     <>
-      <Text tone="ink2">{t("builder.intro")}</Text>
+      <Text tone="ink2">{t("mobile.places.new.intro")}</Text>
       <ChoiceGroup columns={2} label={t("builder.sections.template")}>
         {PLACE_TYPES.map((type) => (
           <Choice
@@ -229,21 +294,22 @@ export function NewPlaceFields({ form }: { form: NewPlaceForm }) {
           {t(`storageTemplates.${design.type}.description`)}
         </Text>
       ) : null}
-      <PlacePreview
-        design={design}
-        name={form.label}
-        t={t}
-        width={Math.max(160, width - 2 * spacing.gutter - 8)}
-        writes={form.writes}
-      />
-      {/* what will be made, said before saving: plain where this server does not save designs */}
+      {/* what will be made, said before saving: plain where this server does not save designs, or where that could not
+          be checked; without the name, so typing it does not have the notice read out again for every letter */}
       {designed && form.checking ? (
         <Text accessibilityLiveRegion="polite" tone="ink3" variant="small">
           {t("mobile.places.new.checking")}
         </Text>
+      ) : designed && form.unchecked ? (
+        <Notice
+          action={{ label: t("mobile.places.new.checkAgain"), onPress: form.checkAgain }}
+          message={t("mobile.places.new.unchecked", { kind: plainKind })}
+          note={cooler ? t("mobile.places.new.closedZones") : null}
+          tone="info"
+        />
       ) : designed && !form.writes ? (
         <Notice
-          message={t("mobile.places.new.closed", { name: form.label, kind: plainKind })}
+          message={t("mobile.places.new.closed", { kind: plainKind })}
           note={cooler ? t("mobile.places.new.closedZones") : null}
           tone="info"
         />
@@ -331,7 +397,7 @@ export function NewPlaceFields({ form }: { form: NewPlaceForm }) {
       ) : null}
       {form.canUndo ? (
         <Button
-          disabled={write.busy}
+          disabled={form.busy}
           icon="arrow.uturn.backward"
           kind="quiet"
           label={t("builder.undo")}
@@ -437,9 +503,14 @@ export function CreatePlaceButton({ form }: { form: NewPlaceForm }) {
   if (pending)
     return (
       <>
-        <Button busy={write.busy} label={t("builder.retry")} onPress={() => void form.create()} />
         <Button
-          disabled={write.busy}
+          needsConnection
+          busy={form.busy}
+          label={t("builder.retry")}
+          onPress={() => void form.create()}
+        />
+        <Button
+          disabled={form.busy}
           kind="secondary"
           label={t("builder.keepBasic")}
           onPress={form.keepBasic}
@@ -449,7 +520,7 @@ export function CreatePlaceButton({ form }: { form: NewPlaceForm }) {
   return (
     <Button
       needsConnection
-      busy={write.busy}
+      busy={form.busy}
       disabled={form.checking && isDesigned(form.design.type)}
       label={write.error && write.uncertain ? t("mobile.places.tryAgain") : t("builder.create")}
       onPress={() => void form.create()}

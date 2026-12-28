@@ -155,15 +155,23 @@ export function usePlaceWrite(scope: PlacesScope) {
   const runnerRef = useRef<WriteRunner | null>(null);
   const [state, setState] = useState<WriteState>({ busy: false, error: null, uncertain: false });
 
-  async function run<R>(write: () => Promise<R>): Promise<WriteResult<R>> {
+  // a write that is the first of two (a new place, before its design): no refresh between them (`run`'s option)
+  const quiet = useRef(false);
+  async function run<R>(
+    write: () => Promise<R>,
+    { refresh = true }: { refresh?: boolean } = {},
+  ): Promise<WriteResult<R>> {
     runnerRef.current ??= createWriteRunner({
-      refresh: () => refreshAfterChange(client, userId),
+      refresh: () => (quiet.current ? Promise.resolve() : refreshAfterChange(client, userId)),
       current: () => mounted.current,
     });
     const runner = runnerRef.current;
     if (runner.busy()) return { status: "refused" };
     setState((s) => ({ ...s, busy: true, error: null }));
-    const result = await runner.run(write);
+    quiet.current = !refresh;
+    const result = await runner.run(write).finally(() => {
+      quiet.current = false;
+    });
     if (result.status === "dropped" || !mounted.current) return result;
     if (result.status === "failed")
       setState((s) => ({

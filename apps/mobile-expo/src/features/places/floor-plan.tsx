@@ -253,19 +253,23 @@ const pct = (v: number) => `${v * 100}%`;
 export const FrontPicture = memo(function FrontPicture({
   drawing,
   locale,
+  scale = 1,
 }: {
   drawing: FrontDrawing;
   locale: string;
+  /** Drawn this much smaller (or larger), every part alike: the new-place preview fits its box this way. */
+  scale?: number;
 }) {
   const ids = `front${useId().replace(/[^a-zA-Z0-9]/g, "")}-`;
   return (
     <Svg
       accessibilityElementsHidden
-      height={drawing.height}
+      height={drawing.height * scale}
       importantForAccessibility="no-hide-descendants"
       pointerEvents="none"
       style={StyleSheet.absoluteFill}
-      width={drawing.width}
+      viewBox={`0 0 ${drawing.width} ${drawing.height}`}
+      width={drawing.width * scale}
     >
       <Defs>
         {drawing.gradients.map((g) => {

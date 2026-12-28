@@ -7,7 +7,9 @@ import { makeDesignedPlace, makePlace, type PlaceDraft } from "./new-place";
 import { designConfig, designOf } from "./place-design";
 import type { WriteResult } from "./writes";
 
-const unit = (id: string, label: string) => ({ id, label }) as RackUnit;
+/** A place as the list has it: by default a wine fridge with nothing in it. */
+const unit = (id: string, label: string, over: Partial<RackUnit> = {}) =>
+  ({ id, label, kind: "fridge", used: 0, bottles: [], ...over }) as RackUnit;
 const draft: PlaceDraft = { label: "Wine fridge", kind: "fridge", rows: 6, cols: 8 };
 const exists = () => new ApiError("CONFLICT", "You already have a place with that name.", false);
 const lost = () => new ApiError("NETWORK", "", true);
@@ -15,7 +17,12 @@ type Answer = WriteResult<{ id: string; label: string }>;
 
 function setup(
   answer: Answer,
-  options: { units?: RackUnit[]; uncertain?: boolean; now?: RackUnit[] | null } = {},
+  options: {
+    units?: RackUnit[];
+    uncertain?: boolean;
+    now?: RackUnit[] | null;
+    before?: string[];
+  } = {},
 ) {
   const create = vi.fn(async () => answer);
   const reread = vi.fn(async () => (options.now === undefined ? [] : options.now));
@@ -25,6 +32,7 @@ function setup(
       uncertain: options.uncertain ?? false,
       reread,
       create,
+      before: new Set(options.before ?? []),
     });
   return { create, reread, run };
 }
@@ -97,6 +105,7 @@ describe("making a place", () => {
       uncertain: true,
       reread,
       create: async () => ({ status: "failed", error: exists(), uncertain: false }),
+      before: new Set(),
     });
     expect(outcome).toEqual({ status: "made", id: "p1", label: "Wine fridge" });
   });
@@ -123,6 +132,7 @@ describe("making a place from a template", () => {
     uncertain: false,
     reread: vi.fn(async () => []),
     create: vi.fn(async () => made),
+    before: new Set<string>(),
     pending: null,
     saveLayout: vi.fn(async (): Promise<WriteResult<unknown>> => ({ status: "done", value: {} })),
     ...over,
@@ -177,6 +187,70 @@ describe("making a place from a template", () => {
     expect(d.saveLayout).toHaveBeenCalledWith("p7", config);
   });
 
+  // The review's two scenarios: a retry after an attempt without an answer must never give the design to a place that
+  // was already there, nor to one that cannot be the attempt's.
+  describe("a retry after an attempt without an answer", () => {
+    const taken = { status: "problem", problem: { kind: "nameTaken", name: "Wine fridge" } };
+
+    it("never gives the design to a place that was there before the first attempt", async () => {
+      // "Wine fridge" was there (p0); the person typed that name, the attempt had no answer (the server refused it,
+      // as the name was taken, but the answer was lost), and they try again
+      const d = deps({
+        uncertain: true,
+        before: new Set(["p0"]),
+        reread: vi.fn(async () => [unit("p0", "Wine fridge")]),
+      });
+      expect(await makeDesignedPlace(draft, config, d)).toEqual(taken);
+      expect(d.create).not.toHaveBeenCalled();
+      expect(d.saveLayout).not.toHaveBeenCalled();
+    });
+
+    it("nor when the server answers 'that name exists' for a place that was there", async () => {
+      const d = deps({
+        uncertain: true,
+        before: new Set(["p0"]),
+        reread: vi
+          .fn<() => Promise<RackUnit[] | null>>()
+          .mockResolvedValueOnce(null)
+          .mockResolvedValueOnce([unit("p0", "Wine fridge")]),
+        create: vi.fn(async () => ({
+          status: "failed" as const,
+          error: exists(),
+          uncertain: false,
+        })),
+      });
+      expect(await makeDesignedPlace(draft, config, d)).toEqual(taken);
+      expect(d.saveLayout).not.toHaveBeenCalled();
+    });
+
+    it("nor to a new place of that name that cannot be the attempt's: another kind, or bottles in it", async () => {
+      for (const other of [
+        unit("p8", "Wine fridge", { kind: "rack" }),
+        unit("p8", "Wine fridge", { used: 2 }),
+        unit("p8", "Wine fridge", { bottles: [{}] as RackUnit["bottles"] }),
+      ]) {
+        const d = deps({
+          uncertain: true,
+          before: new Set(["p0"]),
+          reread: vi.fn(async () => [other]),
+        });
+        expect(await makeDesignedPlace(draft, config, d)).toEqual(taken);
+        expect(d.create).not.toHaveBeenCalled();
+        expect(d.saveLayout).not.toHaveBeenCalled();
+      }
+    });
+
+    it("gives it to the new, empty place of the draft's kind that the attempt made", async () => {
+      const d = deps({
+        uncertain: true,
+        before: new Set(["p0"]),
+        reread: vi.fn(async () => [unit("p0", "Cellar"), unit("p7", "Wine fridge")]),
+      });
+      expect(await makeDesignedPlace(draft, config, d)).toMatchObject({ status: "made", id: "p7" });
+      expect(d.saveLayout).toHaveBeenCalledWith("p7", config);
+    });
+  });
+
   it("sends no design when the place could not be made", async () => {
     const d = deps({
       create: vi.fn(async () => ({ status: "failed" as const, error: lost(), uncertain: false })),
@@ -190,7 +264,9 @@ describe("making a place from a template", () => {
 describe("the new-place form", () => {
   const form = readFileSync(join(__dirname, "new-place-form.tsx"), "utf8");
   it("sends both writes through the screen's one write, so an answer for another household is dropped", () => {
-    expect(form).toContain("create: (place) => write.run(() => createPlace(scope.api, place))");
+    expect(form).toMatch(
+      /create: \(place\) =>\s+write\.run\(\(\) => createPlace\(scope\.api, place\), \{ refresh: config === null \}\)/,
+    );
     expect(form).toContain(
       "saveLayout: (id, layout) => write.run(() => saveLayout(scope.api, id, layout))",
     );
@@ -200,5 +276,40 @@ describe("the new-place form", () => {
     expect(form).toContain("const config = writes ? designConfig(design) : null;");
     expect(form).toContain('t("mobile.places.new.closed"');
     expect(form).toContain("(checking && isDesigned(design.type))");
+  });
+  it("says when it could not be checked, with a way to check again", () => {
+    expect(form).toContain("const unchecked = capabilities.data === undefined && !checking;");
+    expect(form).toContain('t("mobile.places.new.unchecked"');
+    expect(form).toContain("onPress: form.checkAgain");
+  });
+  it("reads the places again once, after the design, not between the two writes", () => {
+    expect(form).toContain("{ refresh: config === null }");
+    expect(form).toContain("void write.refresh(); // the place is there all the same");
+  });
+  it("keeps the ids from before the first attempt, and locks what was sent until its outcome is known", () => {
+    expect(form).toContain("if (!pending && !write.uncertain) {");
+    expect(form).toContain("before.current = new Set(known.map((unit) => unit.id));");
+    expect(form).toContain("before: before.current,");
+    expect(form).toContain("locked: busy || write.uncertain || pending !== null,");
+  });
+  it("puts no name in its notices, so typing does not have them read out again", () => {
+    for (const key of ["closed", "unchecked", "twoSteps", "checking"])
+      expect(form).not.toMatch(new RegExp(`mobile\\.places\\.new\\.${key}", \\{[^}]*name`));
+  });
+});
+
+describe("the new-place screen and sheet", () => {
+  const screen = readFileSync(join(__dirname, "new-screen.tsx"), "utf8");
+  const sheet = readFileSync(join(__dirname, "new-place-sheet.tsx"), "utf8");
+  it("keep the preview in sight at the top, except while the keyboard is up", () => {
+    expect(screen).toContain("stickyHeaderIndices={typing ? undefined : [0]}");
+    expect(screen.indexOf("<NewPlacePreview")).toBeLessThan(screen.indexOf("<NewPlaceFields"));
+    expect(sheet).toContain("pinned={<NewPlacePreview form={form} />}");
+  });
+  it("hold the page while the place and its design are being saved", () => {
+    expect(screen).toContain("usePreventRemove(form.busy");
+    expect(screen).toContain("gestureEnabled: !form.busy, headerBackVisible: !form.busy");
+    expect(screen).toContain("if (made && !busy)");
+    expect(sheet).toContain("locked={form.busy}");
   });
 });

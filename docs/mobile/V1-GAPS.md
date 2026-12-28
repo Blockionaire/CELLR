@@ -136,7 +136,7 @@ with each zone's set temperature in words under the plan. And making a place off
 three coolers with a live preview (`place-design.ts`, `place-preview.tsx`): shelves, positions, zones and set
 temperatures within the template's own limits, saved as the place and then its design
 (`PUT /smart-cellar/storage/:id/layout`) where `GET /smart-cellar` says designs are saved, and made plain, said
-before saving, where it does not. Its look (material, colour, light, door) is the template's default for now: the
+before saving, where it does not or that could not be checked (with a way to check again). Its look (material, colour, light, door) is the template's default for now: the
 website changes it. Still to come: changing a cooler's zones and temperatures in the app, after it was made.
 
 The bottle's flight from a card to the wine page and back (`ui/flight.tsx`, `ui/flight-model.ts`), for later (none

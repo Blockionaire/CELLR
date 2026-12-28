@@ -1,7 +1,9 @@
-import type { StorageConfig } from "@cellr/domain";
+import { STORAGE_CATALOG_VERSION, STORAGE_TEMPLATES, type StorageConfig } from "@cellr/domain";
+import { DESIGNED } from "../features/places/place-design";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError, type ApiClient } from "./client";
 import {
+  DESIGNED_SINCE_CATALOG,
   fetchSmartCellarCapabilities,
   fetchSmartPlaces,
   readCapabilities,
@@ -74,18 +76,18 @@ describe("an answer of a shape this version does not know", () => {
   });
 });
 
-describe("whether this server saves a design", () => {
-  const caps = {
-    version: 1,
-    reads: true,
-    writes: true,
-    depthPlacement: false,
-    schema: { reads: "ready", writes: "ready" },
-    catalogVersion: 1,
-    appearanceVersion: 1,
-    exportVersions: [1],
-  };
+const caps = {
+  version: 1,
+  reads: true,
+  writes: true,
+  depthPlacement: false,
+  schema: { reads: "ready", writes: "ready" },
+  catalogVersion: 1,
+  appearanceVersion: 1,
+  exportVersions: [1],
+};
 
+describe("whether this server saves a design", () => {
   it("is asked with GET /smart-cellar", async () => {
     const get = vi.fn().mockResolvedValue(caps);
     expect(await fetchSmartCellarCapabilities(answering(get))).toEqual(caps);
@@ -98,10 +100,23 @@ describe("whether this server saves a design", () => {
       expect(await fetchSmartCellarCapabilities(answering(get))).toBeNull();
     }
     expect(readCapabilities({ ...caps, version: 2 })).toBeNull();
-    expect(readCapabilities({ ...caps, catalogVersion: 2 })).toBeNull();
+    expect(readCapabilities({ ...caps, catalogVersion: 0 })).toBeNull();
+    expect(readCapabilities({ ...caps, catalogVersion: 1.5 })).toBeNull();
+    expect(readCapabilities({ ...caps, catalogVersion: "1" })).toBeNull();
+    expect(readCapabilities({ ...caps, appearanceVersion: 2 })).toBeNull();
     expect(readCapabilities({ ...caps, schema: null })).toBeNull();
     expect(readCapabilities({ ...caps, writes: "yes" })).toBeNull();
     expect(readCapabilities([caps])).toBeNull();
+  });
+});
+
+describe("a website with a newer catalogue", () => {
+  it("still saves the app's designs: the catalogue only grows, and it has every template the app designs with", () => {
+    for (const catalogVersion of [1, 2, 7])
+      expect(readCapabilities({ ...caps, catalogVersion })).not.toBeNull();
+    // the templates the app designs with are in the catalogue it was built with, released in DESIGNED_SINCE_CATALOG
+    expect(DESIGNED_SINCE_CATALOG).toBeLessThanOrEqual(STORAGE_CATALOG_VERSION);
+    for (const id of DESIGNED) expect(STORAGE_TEMPLATES[id].id).toBe(id);
   });
 });
 

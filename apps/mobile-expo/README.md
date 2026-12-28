@@ -275,7 +275,7 @@ messages); what only the app says is in `mobile/places.*.json`.
     kind;
   - `GET /smart-cellar` and `PUT /smart-cellar/storage/:id/layout`, when a new place is made as the builder's classic
     rack or one of its three coolers (`features/places/place-design.ts`): the place (`POST /storage`), then its
-    design. Where the server does not save designs, the place is made plain, and the form says so before saving.
+    design. Where the server does not save designs, or that could not be checked, the place is made plain, and the form says so before saving.
 - **`ApiClient.delete`** (`src/api/client.ts`) was added for `DELETE /storage/:id`: a request without a body, under
   the same rules as the others.
 

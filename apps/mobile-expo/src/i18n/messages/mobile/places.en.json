@@ -55,14 +55,17 @@
   "new": {
     "title": "New place",
     "preview": "Preview of “{name}”: {type}, {rows, plural, one {# shelf} other {# shelves}} of {cols, plural, one {# spot} other {# spots}}",
-    "checking": "Checking whether this server saves designs…",
-    "closed": "This server does not save designs yet, so “{name}” will be made as a plain {kind} with these shelves and spots.",
-    "closedZones": "Its temperature zones are not kept: you can add them on the website once designs are saved there.",
+    "checking": "Checking whether this design can be saved…",
+    "closed": "This design can't be saved yet, so it will be made as a plain {kind} with these shelves and spots.",
+    "closedZones": "Its temperature zones won't be saved for now.",
     "plainKind": "Made as a plain place with these shelves and spots, as before.",
-    "twoSteps": "Made in two steps: the place, then its design. If the second step fails, the place stays and trying again only saves the design.",
+    "twoSteps": "If its design can't be saved straight away, the place is kept and you can try again: nothing is made twice.",
     "tempLabel": "Set temperature, zone {n}",
     "undone": "Undone.",
-    "designSaved": "“{name}” is ready, with its design."
+    "designSaved": "“{name}” is ready, with its design.",
+    "intro": "Choose what it is and how many shelves and spots it has; for a wine cooler, its temperature zones too. The picture shows it as it will be.",
+    "unchecked": "We couldn't check whether this design can be saved. For now it would be made as a plain {kind}; check again to keep the design.",
+    "checkAgain": "Check again"
   },
   "edit": {
     "uncertain": "We couldn't hear back from {app}. The change may be saved already; saving it again is harmless.",

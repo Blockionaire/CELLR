@@ -8,6 +8,9 @@ import { createdAfterAll, type WriteResult } from "./writes";
  * is what keeps a second try from making a second place:
  * - after an attempt that may have gone through, the places are read first: one of this name is that attempt's;
  * - a refusal "you already have a place with that name" after such an attempt is read the same way.
+ * Only when it can be that attempt's, though (`madeByUs`): a place that was not there before the first attempt, of the
+ * kind asked for, with no bottle in it. Any other place of that name (one that was there, renamed meanwhile, or made
+ * by someone else) is not taken for it: the name is then taken, and nothing is sent to it.
  */
 export interface PlaceDraft {
   label: string;
@@ -17,6 +20,17 @@ export interface PlaceDraft {
 }
 
 type Named = Pick<RackUnit, "id" | "label">;
+
+/**
+ * Whether a place of the draft's name can be the one an earlier attempt made: it was not among the places known before
+ * the first attempt (`before`: their ids), it is of the kind asked for, and it holds no bottle.
+ */
+export const madeByUs = (
+  unit: Pick<RackUnit, "id" | "kind" | "used" | "bottles">,
+  draft: Pick<PlaceDraft, "kind">,
+  before: ReadonlySet<string>,
+): boolean =>
+  !before.has(unit.id) && unit.kind === draft.kind && unit.used === 0 && unit.bottles.length === 0;
 
 export type NewPlaceOutcome =
   /** It is there: made now, or by the attempt before. */
@@ -37,14 +51,20 @@ export async function makePlace(
     reread: () => Promise<readonly RackUnit[] | null>;
     /** The one write (usePlaceWrite), around `POST /storage`. */
     create: (place: CreateStorage) => Promise<WriteResult<Named>>;
+    /** The ids of the places known before the first attempt (madeByUs). */
+    before: ReadonlySet<string>;
   },
 ): Promise<NewPlaceOutcome> {
   const made = ({ id, label }: Named): NewPlaceOutcome => ({ status: "made", id, label });
+  const taken: NewPlaceOutcome = {
+    status: "problem",
+    problem: { kind: "nameTaken", name: draft.label.trim() },
+  };
   let known = deps.units;
   if (deps.uncertain) {
     known = (await deps.reread()) ?? deps.units;
     const earlier = placeNamed(known, draft.label);
-    if (earlier) return made(earlier);
+    if (earlier) return madeByUs(earlier, draft, deps.before) ? made(earlier) : taken;
   }
   const checked = checkNewPlace(draft, known);
   if (!checked.ok) return { status: "problem", problem: checked.problem };
@@ -52,7 +72,7 @@ export async function makePlace(
   if (result.status === "done") return made(result.value);
   if (result.status === "failed" && createdAfterAll(result.error, deps.uncertain)) {
     const earlier = placeNamed((await deps.reread()) ?? [], checked.place.label);
-    if (earlier) return made(earlier);
+    if (earlier) return madeByUs(earlier, draft, deps.before) ? made(earlier) : taken;
   }
   return { status: "failed" };
 }

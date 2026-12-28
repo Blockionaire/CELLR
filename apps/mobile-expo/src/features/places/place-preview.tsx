@@ -1,51 +1,64 @@
 import { useMemo } from "react";
 import { StyleSheet, View } from "react-native";
 import { useLocaleChoice } from "../../i18n/provider";
-import { Text } from "../../ui/text";
 import type { Translate } from "./copy";
 import { FrontPicture } from "./floor-plan";
 import { frontDrawing, frontLayout, type SpotFill } from "./front-model";
 import { isDesigned, kindOf, previewCooler, type PlaceDesign } from "./place-design";
 import { zoneWords } from "./templates";
 
+/** The share of the window the preview takes, at most: the controls that change it stay in reach under it. */
+export const PREVIEW_SHARE = 0.36;
+
 /**
- * THE NEW PLACE AS IT WILL BE MADE, while it is designed: the same front view as Racks (front-model.ts), with every
- * spot empty, drawn again at once for each change (shelves, positions, zones, set temperatures), with no motion, so
- * Reduce Motion has nothing to take away. It draws what will be saved: a wine cooler with its zones and their
- * settings where this server saves designs, otherwise the plain place it will be made as.
+ * How much smaller a drawing is shown to fit its box: never larger than drawn, every part alike (spots, shelves, the
+ * cooler's head and bars), so a cooler of 20 shelves is as whole as one of 4.
+ */
+export const fitScale = (
+  drawing: { width: number; height: number },
+  box: { width: number; height: number },
+): number => Math.min(1, box.width / drawing.width, box.height / drawing.height);
+
+/**
+ * THE NEW PLACE AS IT WILL BE MADE, while it is designed: the same front view as Racks (front-model.ts), every spot
+ * empty, drawn again at once for each change (shelves, positions, zones, set temperatures). It draws what will be
+ * saved: a wine cooler with its zones and their settings where this server saves designs, otherwise the plain place
+ * it will be made as.
  *
- * For VoiceOver the picture is one image whose label says what it shows, and the zones are read out under it in
- * words, which grow with the text size.
+ * Its box never changes size: `height` points tall (PREVIEW_SHARE of the window), and the drawing is scaled down to fit
+ * it, so a tap on "+" never moves the controls under it. No motion, so Reduce Motion has nothing to take away. For
+ * VoiceOver it is one image whose label says what it shows, with each zone and its setting; the zones are also in
+ * words in the controls under it, which grow with the text size.
  */
 export function PlacePreview({
   design,
   writes,
   name,
   width,
+  height,
   t,
 }: {
   design: PlaceDesign;
   /** This server saves designs: the cooler is drawn as one. */
   writes: boolean;
   name: string;
-  /** How wide the picture may be, in points. */
+  /** The box, in points. */
   width: number;
+  height: number;
   t: Translate;
 }) {
   const { locale } = useLocaleChoice();
   const cooler = useMemo(() => previewCooler(design, writes), [design, writes]);
   const kind = kindOf(design.type);
-  const layout = useMemo(
-    () => frontLayout(kind, design.rows, design.cols, width, cooler),
-    [kind, design.rows, design.cols, width, cooler],
-  );
   const drawing = useMemo(() => {
+    const layout = frontLayout(kind, design.rows, design.cols, width, cooler);
     const spots: SpotFill[] = [];
     for (let row = 1; row <= design.rows; row += 1)
       for (let col = 1; col <= design.cols; col += 1)
         spots.push({ row, col, type: null, lit: null });
     return frontDrawing(kind, layout, spots, cooler);
-  }, [kind, layout, design.rows, design.cols, cooler]);
+  }, [kind, design.rows, design.cols, width, cooler]);
+  const scale = fitScale(drawing, { width, height });
   const zones = cooler
     ? zoneWords(t, { zones: design.zones.map((z, i) => ({ ...z, number: i + 1 })) }, locale)
     : [];
@@ -60,29 +73,19 @@ export function PlacePreview({
     cols: design.cols,
   });
   return (
-    <View style={styles.preview}>
+    <View style={[styles.box, { height }]}>
       <View
         accessibilityLabel={[label, ...zones].join(". ")}
         accessibilityRole="image"
         accessible
-        style={[styles.frame, { width: drawing.width, height: drawing.height }]}
+        style={{ width: drawing.width * scale, height: drawing.height * scale }}
       >
-        <FrontPicture drawing={drawing} locale={locale} />
+        <FrontPicture drawing={drawing} locale={locale} scale={scale} />
       </View>
-      {zones.length > 0 ? (
-        <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-          {zones.map((line) => (
-            <Text key={line} tone="ink2" variant="small">
-              {line}
-            </Text>
-          ))}
-        </View>
-      ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  preview: { alignItems: "center", gap: 6 },
-  frame: { alignSelf: "center" },
+  box: { alignItems: "center", justifyContent: "center", overflow: "hidden" },
 });

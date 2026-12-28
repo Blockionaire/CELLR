@@ -1,6 +1,6 @@
 import {
   SMART_CELLAR_API_VERSION,
-  STORAGE_CATALOG_VERSION,
+  STORAGE_APPEARANCE_VERSION,
   StorageAppearanceSchema,
   StorageZoneSchema,
   type SmartCellarCapabilities,
@@ -92,12 +92,27 @@ export async function fetchSmartCellarCapabilities(
   }
 }
 
-/** The capabilities as far as this version reads them; null for another shape, or another API or catalogue. */
+/**
+ * The catalogue version the templates the app designs with were released in (rack_classic and the three coolers:
+ * packages/domain, storage-templates, version 1). The catalogue only ever grows ("add-only evolution: an id, once
+ * released, keeps its meaning for ever ... it never loses one a stored place could be using"), so every server whose
+ * catalogue is this version or newer knows them, with every option the app uses; and the server checks each design
+ * against its own catalogue all the same (422, nothing changed).
+ */
+export const DESIGNED_SINCE_CATALOG = 1;
+
+/**
+ * The capabilities as far as this version reads them; null for another shape, another Smart Cellar API version (a
+ * client must not guess a newer one), a catalogue older than the app's templates, or looks written in another version
+ * than the one the app writes (STORAGE_APPEARANCE_VERSION). A newer catalogue is fine: see DESIGNED_SINCE_CATALOG.
+ */
 export function readCapabilities(answer: unknown): SmartCellarCapabilities | null {
   if (!answer || typeof answer !== "object") return null;
   const c = answer as Record<string, unknown>;
-  if (c.version !== SMART_CELLAR_API_VERSION || c.catalogVersion !== STORAGE_CATALOG_VERSION)
-    return null;
+  if (c.version !== SMART_CELLAR_API_VERSION) return null;
+  if (typeof c.catalogVersion !== "number" || !Number.isInteger(c.catalogVersion)) return null;
+  if (c.catalogVersion < DESIGNED_SINCE_CATALOG) return null;
+  if (c.appearanceVersion !== STORAGE_APPEARANCE_VERSION) return null;
   if (typeof c.writes !== "boolean" || !c.schema || typeof c.schema !== "object") return null;
   const writes = (c.schema as Record<string, unknown>).writes;
   if (writes !== "ready" && writes !== "missing" && writes !== "unverified") return null;
