@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createApiClient, type Fetch } from "../../api/client";
 import type { ContributionView } from "../../api/contribution";
 import { contributionKey } from "../../api/keys";
-import { saveContribution } from "./contribution";
+import { contributionNote, saveContribution } from "./contribution";
 
 const ME = "user-a";
 const KEY = contributionKey(ME);
@@ -126,9 +126,29 @@ describe("where it is said", () => {
     expect(read("profile-screen.tsx")).toContain("<ContributionSection");
   });
 
-  it("under the viewfinder, for one label and for several, only while my wines count", () => {
-    const scanner = read("..", "add", "scanner-screen.tsx");
-    expect(scanner).toContain("useContribution(scope).data?.active === true");
-    expect(scanner).toMatch(/\{helps \? \( <Text[^>]*> \{t\("profile\.catalog\.scanNote"\)\}/);
+  it("says a change was not certain only until the choice reads as what was asked", () => {
+    const section = read("contribution-section.tsx");
+    expect(section).toContain("asked !== null && view.contribute === asked");
+    expect(section).toMatch(/\{done \? \( <Notice .*? \) : write\.error \? \(/);
+  });
+
+  it("under the viewfinder, and at the last step of adding by hand", () => {
+    expect(read("..", "add", "scanner-screen.tsx")).toContain('<ContributionNote by="scan"');
+    const byHand = read("..", "add", "add-screen.tsx");
+    expect(byHand).toMatch(
+      /function Where\(.*<ContributionNote by="hand" scope=\{scope\} \/> <Button/,
+    );
+  });
+
+  it("only while my wines count, and that it could not be checked when it could not", () => {
+    const view = (active: boolean) =>
+      ({ data: { mode: "opt_out", contribute: active, active }, isError: false }) as const;
+    expect(contributionNote(view(true), "scan")).toBe("scanNote");
+    expect(contributionNote(view(true), "hand")).toBe("addNote");
+    expect(contributionNote(view(false), "scan")).toBeNull();
+    // still being read; could not be read; an older answer stands when only the refresh failed
+    expect(contributionNote({ data: undefined, isError: false }, "hand")).toBeNull();
+    expect(contributionNote({ data: undefined, isError: true }, "hand")).toBe("unknownNote");
+    expect(contributionNote({ ...view(false), isError: true }, "hand")).toBeNull();
   });
 });

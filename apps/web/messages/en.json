@@ -952,7 +952,7 @@
     "leaveLastOwner": "You're the only owner, and others share this cellar. To leave, remove them first, or delete the household under Household settings.",
     "catalog": {
       "title": "Help improve the shared wine list",
-      "body": "When you add a bottle you confirmed, its name, colour and origin may count towards CELLR's shared list of wines, so others recognise it faster. When a scan suggested a wine, whether you kept it or corrected it (for example another vintage or region) also counts, so mistakes in the shared list get noticed. Only counts and the corrected details are kept: nobody can see that it was you.",
+      "body": "When you add a bottle, by scanning its label or by hand, its name, colour and origin may count towards CELLR's shared list of wines, so others recognise it faster. When a scan suggested a wine, whether you kept it or corrected it (for example another vintage or region) also counts, so mistakes in the shared list get noticed. CELLR keeps this with your account, so that you can take it back. Only counts and details of the wine are ever shown, never that it was you.",
       "never": "Never shared: your photos, bottles, prices, notes, ratings or anything else in your cellar.",
       "isOn": "You are helping.",
       "isOff": "You are not helping (your earlier contributions were removed).",
@@ -961,7 +961,9 @@
       "switchedOn": "Thank you: your confirmed wines now help.",
       "switchedOff": "Stopped. What you contributed was removed.",
       "failed": "That didn't work. Try again.",
-      "scanNote": "When you add the wine, its name, colour and origin, and whether you kept or corrected what the scan suggested, may help CELLR's shared wine list (never the photo or your cellar). You can turn this off in Profile."
+      "scanNote": "When you add the wine, its name, colour and origin, and whether you kept or corrected what the scan suggested, may help CELLR's shared wine list (never the photo or your cellar). You can turn this off in Profile.",
+      "addNote": "When you add this wine, its name, colour and origin may help CELLR's shared wine list (never your cellar). You can turn this off in Profile.",
+      "unknownNote": "CELLR couldn't check whether the wines you add may help its shared wine list. If they may, you can see and change that in Profile."
     },
     "pointsLabel": "CELLR points",
     "pointsHint": "Earned by sharing bottle photos of your wines."
@@ -3522,6 +3524,10 @@
       "sees": {
         "title": "Who in CELLR sees what",
         "body": "- The people in your household see its cellars, bottles, photos, wishlist and tastings, tasting notes included, and your name and profile picture.\n- Friends you accept see what your sharing settings allow. Unless you change them, friends see your ratings with their notes and a summary of your taste, but not your cellar.\n- Reviews you publish are shown to other signed-in CELLR users, with your name.\n- The people who run CELLR can see label photos and photos offered to the shared library in their admin tools, to keep the wine list right, and they read the feedback and the reports you send. Someone you block or report is not told.\n\nNobody else in your household sees your Sommelier conversations, your taste preferences, your PIN or your e-mail address."
+      },
+      "wineList": {
+        "title": "The shared wine list",
+        "body": "CELLR has one list of wines for everyone, so that a wine is recognised faster. While CELLR collects for that list, the wines you add can count towards it. Your Profile then has a part called “Help improve the shared wine list”, which says whether you are helping.\n\nWhen you add bottles of a wine that is not on the shared list yet, by scanning its label or by hand, CELLR keeps:\n- the wine as your household has it: its producer, name, colour, country, region, appellation and vintage\n- whether it came from a label scan or was typed in, and when it was first and last confirmed\n- that your account confirmed it, for which household, and which of the household's wines it is\n\nWhen a scan suggested a wine and you then add one, CELLR keeps with your account:\n- whether you kept the suggestion, corrected it or chose another wine, which details you changed (producer, name, colour, country, region or vintage), and when\n- if the suggestion came from the shared list: also your household, the details that were suggested and what you changed them to\n\nYour photos, how many bottles you have and where they are, prices, notes and ratings are not kept for this.\n\nAll of this stays tied to your account until you say no or delete your account; then it is deleted at once. What is tied to a household also goes when that household is deleted. If CELLR stops collecting, what was kept before stays until then.\n\nWhat does stay is the wine itself: its producer, name, colour, country, region and appellation, on the list of wines the people who run CELLR still have to check, or on the shared list, with its vintages, once they have published it. It does not say who added it. In their admin tools they see how many households confirmed or corrected a wine, not which ones or who.\n\nTo turn it off: open Profile, go to “Help improve the shared wine list” and choose “Stop helping”. That works on the website and in the iPhone app."
       },
       "device": {
         "title": "Cookies and storage on your device",

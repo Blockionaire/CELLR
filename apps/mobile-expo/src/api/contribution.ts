@@ -19,12 +19,15 @@ export interface ContributionView {
   active: boolean;
 }
 
-/** What a server without the route comes to: nothing is collected there, so there is nothing to choose or to say. */
+/** What a server that says it has no such choice comes to: there is nothing to choose or to say. */
 const NOTHING: ContributionView = { mode: "off", contribute: null, active: false };
 
-/** The route is not there: a 404 page or the hosting platform's own 404, both INTERNAL to the client (client.ts). */
-const noRoute = (error: unknown) =>
-  error instanceof ApiError && error.code === "INTERNAL" && error.status === 404;
+/**
+ * CELLR itself says there is no such thing. Not any 404: during a deploy the hosting platform answers one of its own
+ * (INTERNAL to the client, client.ts), and that says nothing about what CELLR collects. The route is older than this
+ * app, so no server the app meets answers a 404 page for want of it.
+ */
+const noRoute = (error: unknown) => error instanceof ApiError && error.code === "NOT_FOUND";
 
 /** `GET /api/v1/catalog-contribution`. */
 export async function fetchContribution(

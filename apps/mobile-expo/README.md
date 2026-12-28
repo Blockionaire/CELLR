@@ -715,9 +715,10 @@ The Profile tab (`src/app/(tabs)/profile/`: thin route files; the screens and th
 - **Helping the shared wine list** (`contribution.ts`, `contribution-section.tsx`): the web's own part of Profile, over the
   same `GET` and `PUT /catalog-contribution` ([CATALOG.md](../../docs/CATALOG.md), "Catalogue learning"). The server says
   whether it collects, whether I chose (`contribute` is null until I do) and whether my wines count (`active`); the app
-  only shows it. It is not there while nothing is collected, nor on a server without the route. A choice that cannot be
-  read says so, with "Try again". After a lost answer the choice is read again: saved after all, or the app says that it
-  may have been. While my wines count, the scanner says so under the viewfinder. It is the person's choice, so the
+  only shows it. It is not there while nothing is collected. A choice that cannot be read says so, with "Try again"; that
+  includes a 404 of the hosting platform during a deploy, since only CELLR's own answer means that there is no choice. After a lost answer the choice is read again: saved after all, or the app says that it
+  may have been. While my wines count, the scanner says so under the viewfinder and adding by hand at its last
+  step; when that could not be read, both say that (`contribution-note.tsx`). It is the person's choice, so the
   request names no household and a switch made elsewhere cannot refuse it (`PERSON_WRITES` in the domain).
 - **The profile photo** of a person and of the members of a household is fetched with the bearer token and the
   person in its headers, as every picture, and kept in no cache (`avatar.tsx`); the token goes only to an avatar's own path on the app's server
@@ -1706,9 +1707,9 @@ once in Dutch, once in light and once in dark mode, and once at the largest text
     **Help improve the shared wine list** with what counts and "You are helping." or "You are not helping"; the website's
     Profile says the same for this account. **Stop helping**: "Stopped. What you contributed was removed.", and on the
     website after a reload too. Open **Scan**: the line about the shared list under the viewfinder is gone, for one label
-    and for several. **Help**: it is back. In airplane mode the button is off and says "Needs a connection". Switch the
+    and for several, and the one above **Add** at the last step of adding by hand. **Help**: both are back. In airplane mode the button is off and says "Needs a connection". Switch the
     household on the website, come straight back and tap the button: it is saved, not refused. With Collection off,
-    reopen the app: neither the part nor the line is there.
+    reopen the app: neither the part nor the lines are there.
 14. **VoiceOver.** Every row and button reads what it does; the destructive buttons say what they remove.
 
 Write down per step: worked or not, and anything unexpected.

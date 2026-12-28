@@ -37,12 +37,16 @@ describe("helping the shared wine list: the web's own route", () => {
     expect(isHouseholdWrite("PUT", "/catalog-contribution")).toBe(false);
   });
 
-  it("a server without the route collects nothing: there is nothing to choose", async () => {
+  it('CELLR\'s own "not found" is nothing to choose; any other 404, as during a deploy, is a failure', async () => {
+    const own = () => json({ error: { code: "NOT_FOUND", message: "Not found." } }, 404);
+    expect((await fetchContribution(answering(own).api)).mode).toBe("off");
     for (const respond of [
       () => new Response("<html>Not found</html>", { status: 404 }),
       () => platformAnswer(404),
     ])
-      expect((await fetchContribution(answering(respond).api)).mode).toBe("off");
+      await expect(fetchContribution(answering(respond).api)).rejects.toMatchObject({
+        code: "INTERNAL",
+      });
   });
 
   it("any other failure is one, never a no", async () => {

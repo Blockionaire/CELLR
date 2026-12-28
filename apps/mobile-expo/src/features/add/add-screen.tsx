@@ -20,6 +20,7 @@ import { Screen } from "../../ui/screen";
 import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { space } from "../../ui/tokens";
+import { ContributionNote } from "../account/contribution-note";
 import { whereLabel } from "../places/copy";
 import { useRacks, useText } from "../places/hooks";
 import { useNewPlace, type NewPlaceForm } from "../places/new-place-form";
@@ -436,6 +437,7 @@ function Where({
           ) : null}
         </View>
       ) : null}
+      <ContributionNote by="hand" scope={scope} />
       <Button
         needsConnection
         busy={add.busy}

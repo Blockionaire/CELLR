@@ -23,8 +23,8 @@ export function ContributionSection({
 }) {
   const t = useText();
   const write = useAccountWrite(scope);
-  /** What the last change came to, until the next one. */
-  const [saved, setSaved] = useState<ContributionView | null>(null);
+  /** What was asked for last. The server's answer decides whether it came to that, also one read later. */
+  const [asked, setAsked] = useState<boolean | null>(null);
   const view = contribution.data;
 
   if (view === undefined) {
@@ -46,13 +46,12 @@ export function ContributionSection({
   }
   if (view.mode === "off") return null;
 
-  const change = async () => {
-    setSaved(null);
-    const result = await write.run(() =>
-      saveContribution(scope.api, write.client, scope.userId, !view.active),
-    );
-    if (result.status === "done") setSaved(result.value);
+  const change = () => {
+    const to = !view.active;
+    setAsked(to);
+    void write.run(() => saveContribution(scope.api, write.client, scope.userId, to));
   };
+  const done = !write.busy && asked !== null && view.contribute === asked;
   // "That didn't work" only when that is certain: without an answer it may have.
   const unsure = write.uncertain;
   return (
@@ -69,19 +68,17 @@ export function ContributionSection({
         busy={write.busy}
         kind="secondary"
         label={view.active ? t("profile.catalog.turnOff") : t("profile.catalog.turnOn")}
-        onPress={() => void change()}
+        onPress={change}
       />
-      {write.error ? (
+      {done ? (
+        <Notice
+          message={view.active ? t("profile.catalog.switchedOn") : t("profile.catalog.switchedOff")}
+          tone="ok"
+        />
+      ) : write.error ? (
         <Notice
           message={unsure ? errorText(t, write.error) : t("profile.catalog.failed")}
           note={unsure ? t("mobile.profile.sameAgain") : null}
-        />
-      ) : saved && saved.active === view.active ? (
-        <Notice
-          message={
-            saved.active ? t("profile.catalog.switchedOn") : t("profile.catalog.switchedOff")
-          }
-          tone="ok"
         />
       ) : null}
     </Section>

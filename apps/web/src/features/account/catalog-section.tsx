@@ -1,31 +1,11 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { api } from "@/lib/api";
 import { Button } from "@/ui/button";
 import { useToast } from "@/ui/toast";
-
-interface ContributionView {
-  mode: "off" | "opt_out" | "opt_in";
-  contribute: boolean | null;
-  active: boolean;
-}
-
-const useContribution = () =>
-  useQuery({
-    queryKey: ["catalog-contribution"],
-    queryFn: () => api.get<ContributionView>("/catalog-contribution"),
-    staleTime: 60_000,
-  });
-
-/** On the scan screen, next to "nothing else is shared": said plainly while this person's wines help. */
-export function CatalogScanNote() {
-  const t = useTranslations("profile.catalog");
-  const status = useContribution();
-  if (!status.data?.active) return null;
-  return <p className="text-center text-caption text-ink-3">{t("scanNote")}</p>;
-}
+import { useContribution, type ContributionView } from "./catalog-note";
 
 /**
  * "Help improve CELLR's shared wine list": whether the wines this person confirms may count towards the shared

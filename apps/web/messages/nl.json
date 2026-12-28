@@ -952,7 +952,7 @@
     "leaveLastOwner": "Je bent de enige eigenaar en anderen delen deze kelder. Om te vertrekken haal je hen eerst weg, of verwijder je het huishouden bij Instellingen huishouden.",
     "catalog": {
       "title": "Help de gedeelde wijnlijst verbeteren",
-      "body": "Als je een fles toevoegt die je hebt bevestigd, kunnen de naam, kleur en herkomst meetellen voor de gedeelde wijnlijst van CELLR, zodat anderen de wijn sneller herkennen. Stelde een scan een wijn voor, dan telt ook mee of je die hield of verbeterde (bijvoorbeeld een ander jaar of een andere regio), zodat fouten in de gedeelde lijst opvallen. Alleen aantallen en de verbeterde gegevens worden bewaard: niemand kan zien dat jij het was.",
+      "body": "Als je een fles toevoegt, door het etiket te scannen of met de hand, kunnen de naam, kleur en herkomst meetellen voor de gedeelde wijnlijst van CELLR, zodat anderen de wijn sneller herkennen. Stelde een scan een wijn voor, dan telt ook mee of je die hield of verbeterde (bijvoorbeeld een ander jaar of een andere regio), zodat fouten in de gedeelde lijst opvallen. CELLR bewaart dit bij je account, zodat je het kunt terugnemen. Alleen aantallen en gegevens van de wijn worden ooit getoond, nooit dat jij het was.",
       "never": "Nooit gedeeld: je foto's, flessen, prijzen, notities, beoordelingen of iets anders uit je kelder.",
       "isOn": "Je helpt mee.",
       "isOff": "Je helpt niet mee (eerdere bijdragen zijn verwijderd).",
@@ -961,7 +961,9 @@
       "switchedOn": "Dank je wel: je bevestigde wijnen helpen nu mee.",
       "switchedOff": "Gestopt. Wat je bijdroeg is verwijderd.",
       "failed": "Dat lukte niet. Probeer het opnieuw.",
-      "scanNote": "Als je de wijn toevoegt, kunnen de naam, kleur en herkomst, en of je het voorstel van de scan hield of verbeterde, helpen bij de gedeelde wijnlijst van CELLR (nooit de foto of je kelder). Je kunt dit uitzetten in Profiel."
+      "scanNote": "Als je de wijn toevoegt, kunnen de naam, kleur en herkomst, en of je het voorstel van de scan hield of verbeterde, helpen bij de gedeelde wijnlijst van CELLR (nooit de foto of je kelder). Je kunt dit uitzetten in Profiel.",
+      "addNote": "Als je deze wijn toevoegt, kunnen de naam, kleur en herkomst helpen bij de gedeelde wijnlijst van CELLR (nooit je kelder). Je kunt dit uitzetten in Profiel.",
+      "unknownNote": "CELLR kon niet nagaan of de wijnen die je toevoegt mogen helpen bij de gedeelde wijnlijst. Als dat zo is, kun je dat in Profiel zien en wijzigen."
     },
     "pointsLabel": "CELLR-punten",
     "pointsHint": "Verdiend met het delen van flesfoto's van je wijnen."
@@ -3522,6 +3524,10 @@
       "sees": {
         "title": "Wie in CELLR wat ziet",
         "body": "- De mensen in je huishouden zien de kelders, flessen, foto’s, verlanglijst en proefnotities van het huishouden, notities inbegrepen, en je naam en profielfoto.\n- Vrienden die je accepteert, zien wat je deelinstellingen toestaan. Tenzij je die wijzigt, zien vrienden je beoordelingen met de notities erbij en een samenvatting van je smaak, maar niet je kelder.\n- Recensies die je publiceert, zien andere ingelogde CELLR-gebruikers, met je naam.\n- De mensen die CELLR beheren, kunnen etiketfoto’s en foto’s die voor de gedeelde bibliotheek zijn aangeboden zien in hun beheeromgeving, om de wijnlijst juist te houden, en ze lezen de feedback en de meldingen die je stuurt. Wie je blokkeert of meldt, krijgt daar geen bericht van.\n\nNiemand anders in je huishouden ziet je gesprekken met de Sommelier, je smaakvoorkeuren, je pincode of je e-mailadres."
+      },
+      "wineList": {
+        "title": "De gedeelde wijnlijst",
+        "body": "CELLR heeft één lijst met wijnen voor iedereen, zodat een wijn sneller wordt herkend. Zolang CELLR voor die lijst verzamelt, kunnen de wijnen die je toevoegt meetellen. In je Profiel staat dan het onderdeel “Help de gedeelde wijnlijst verbeteren”, dat zegt of je meehelpt.\n\nVoeg je flessen toe van een wijn die nog niet op de gedeelde lijst staat, door het etiket te scannen of met de hand, dan bewaart CELLR:\n- de wijn zoals je huishouden die heeft: de producent, naam, kleur, het land, de regio, de appellatie en het jaar\n- of de wijn van een etiketscan kwam of is ingetypt, en wanneer die voor het eerst en het laatst is bevestigd\n- dat jouw account de wijn bevestigde, voor welk huishouden, en welke wijn van het huishouden het is\n\nStelde een scan een wijn voor en voeg je er daarna een toe, dan bewaart CELLR bij je account:\n- of je het voorstel hield, verbeterde of een andere wijn koos, welke gegevens je veranderde (producent, naam, kleur, land, regio of jaar), en wanneer\n- kwam het voorstel van de gedeelde lijst: ook je huishouden, de gegevens die werden voorgesteld en waarin je ze veranderde\n\nJe foto's, hoeveel flessen je hebt en waar ze liggen, prijzen, notities en beoordelingen worden hiervoor niet bewaard.\n\nDit alles blijft aan je account gekoppeld tot je nee zegt of je account verwijdert; dan wordt het meteen verwijderd. Wat aan een huishouden is gekoppeld, verdwijnt ook als dat huishouden wordt verwijderd. Stopt CELLR met verzamelen, dan blijft wat al was bewaard tot dat moment staan.\n\nWat wel blijft, is de wijn zelf: de producent, naam, kleur, het land, de regio en de appellatie, op de lijst met wijnen die de mensen achter CELLR nog moeten nakijken, of op de gedeelde lijst, met de jaren, als zij de wijn hebben gepubliceerd. Daar staat niet bij wie de wijn toevoegde. In hun beheerschermen zien zij hoeveel huishoudens een wijn bevestigden of verbeterden, niet welke of wie.\n\nUitzetten: open Profiel, ga naar “Help de gedeelde wijnlijst verbeteren” en kies “Stoppen met meehelpen”. Dat kan op de website en in de iPhone-app."
       },
       "device": {
         "title": "Cookies en opslag op je apparaat",

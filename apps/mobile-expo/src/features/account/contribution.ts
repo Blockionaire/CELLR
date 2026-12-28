@@ -6,7 +6,7 @@ import { mayHaveHappened } from "../../api/write-runner";
 
 /**
  * `GET /catalog-contribution`: whether my confirmed wines help CELLR's shared list. For Profile, where it is changed
- * (contribution-section.tsx), and for the note under the viewfinder (features/add/scanner-screen.tsx).
+ * (contribution-section.tsx), and for the note where wines are added (contribution-note.tsx).
  */
 export const useContribution = (scope: {
   api: ApiClient;
@@ -16,6 +16,19 @@ export const useContribution = (scope: {
     queryKey: contributionKey(scope.userId),
     queryFn: ({ signal }) => fetchContribution(scope.api, { signal }),
   });
+
+/**
+ * Which of the web's lines (`profile.catalog.*`) an add shows: that the wine may help the shared list, while mine count;
+ * that it could not be checked, when it could not; else none.
+ */
+export function contributionNote(
+  status: Pick<UseQueryResult<ContributionView>, "data" | "isError">,
+  by: "scan" | "hand",
+): "scanNote" | "addNote" | "unknownNote" | null {
+  if (status.data === undefined) return status.isError ? "unknownNote" : null;
+  if (!status.data.active) return null;
+  return by === "scan" ? "scanNote" : "addNote";
+}
 
 /**
  * SAVING THE CHOICE. What is shown afterwards is what the server says, never what was tapped. When the answer was lost

@@ -180,17 +180,22 @@ is a new use of household data, so it ships **off**: `catalog_learning.mode = 'o
    - **Opt-out** (`opt_out`): everyone counts unless they said no. Usually argued as legitimate interest. It
      processes minimal, pseudonymous identity facts, with a clear notice and an easy "no".
    - **Opt-in** (`opt_in`): only people who said yes count. Consent is the safer choice if in doubt.
-2. **Update the privacy information you give testers** (invitation, tester guide) with the text below.
+2. **Update the privacy information you give testers** (invitation, tester guide) with the text below. The privacy page
+   has a section on it ("The shared wine list", `legal.privacy.wineList`): it lists what the tables below keep, so a
+   change there changes that text too.
 3. **Switch it on** at `/admin/catalog` → Collection. You can switch it back off at any time. Already collected
    evidence stays until people or households are deleted, or people say no.
 
 **What people see once it is on:**
 
 - **On the scan screen:** a line under "nothing else is shared": "When you add the wine, its name, colour and
-  origin may help CELLR's shared wine list (never the photo or your cellar). You can turn this off in Profile."
+  origin, and whether you kept or corrected what the scan suggested, may help CELLR's shared wine list (never the photo
+  or your cellar). You can turn this off in Profile."
+- **At the last step of adding by hand:** the same, without the scan. When the person's choice cannot be read, both say
+  that it could not be checked.
 - **In Profile → "Help improve the shared wine list":** what is and is never shared, and a Help / Stop helping
   button. Saying no deletes what that person contributed, straight away.
-- **In the iPhone app:** the same two, in the same words: the line under the viewfinder and the part in Profile. Wines
+- **In the iPhone app:** the same, in the same words: the two lines and the part in Profile. Wines
   added in the app count like those added on the website.
 
 Normal use is unchanged: nobody submits, approves or waits for anything.
