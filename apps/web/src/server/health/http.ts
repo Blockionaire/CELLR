@@ -4,13 +4,13 @@ import { HEALTH_PROBE_TIMEOUT_MS, summarizeHealth } from "@cellr/domain";
 import { getCronSecret, getHealthEnv } from "@/server/env";
 import { jsonResponse } from "@/server/http-response";
 import { logWarn } from "@/server/log";
-import { healthPort } from "@/server/privileged/health";
+import { healthPort, type HealthPort } from "@/server/privileged/health";
 import { PROBES } from "./catalogue";
 import { reasonOf, withTimeout } from "./probes";
 import { runHealthRound, type RoundResult } from "./round";
 
 /**
- * The health monitor's three HTTP endpoints (System Intelligence sprint 2, ADR-002):
+ * The health monitor's four HTTP endpoints (System Intelligence sprint 2, ADR-002):
  *
  *   GET /api/health         PUBLIC liveness: {"status":"ok"} and nothing else. No database, no detail, no version.
  *                           Answers as long as the app runs; an external uptime check watches it.
@@ -18,6 +18,10 @@ import { runHealthRound, type RoundResult } from "./round";
  *                           for the whole system from the stored measurements (no probe runs). 200 only while the
  *                           monitor runs on time and every infrastructure check is measured and not failed; 503
  *                           otherwise. 404 while no token is configured.
+ *   GET /api/health/watch   /admin's warnings for an open sign-up, for an external uptime provider, with the same
+ *                           CELLR_HEALTH_READY_TOKEN: one word from the stored watch.signup measurement (no probe
+ *                           runs): 200 "quiet", 503 "look" (a warning is up: look at /admin) or 503 "unknown" (not
+ *                           measured lately). 404 while no token is configured.
  *   GET /api/cron/health    runs one round, with CELLR_HEALTH_ROUND_SECRET (or CRON_SECRET when that is not set). Says whether it was recorded and how
  *                           many infrastructure checks failed; 503 when nothing could be recorded.
  *
@@ -107,5 +111,30 @@ export async function handleReadiness(request: Request): Promise<Response> {
   } catch (e) {
     logWarn("health_ready_unreadable", { reason: reasonOf(e) });
     return jsonResponse({ status: "unknown", monitor: "unreadable" }, 503);
+  }
+}
+
+/** The one word GET /api/health/watch answers, from the stored watch.signup measurement; nothing else is said. */
+export async function handleWatch(
+  request: Request,
+  // tests give these; the route gives neither
+  { port: given, now = () => new Date() }: { port?: HealthPort | null; now?: () => Date } = {},
+): Promise<Response> {
+  const token = getHealthEnv().readyToken;
+  if (!token) return new Response(null, { status: 404, headers: { "Cache-Control": "no-store" } });
+  if (!bearerMatches(request, token)) return jsonResponse({ status: "unauthorized" }, 401);
+  const port = given !== undefined ? given : healthPort(HEALTH_PROBE_TIMEOUT_MS);
+  if (!port) return jsonResponse({ status: "unknown" }, 503);
+  try {
+    const latest = await withTimeout(port.latest(), HEALTH_PROBE_TIMEOUT_MS);
+    const o = summarizeHealth(PROBES, latest, [], now());
+    // stale or missing reads unknown (summarizeHealth): an alert, because quiet cannot be vouched for
+    const watch = o.probes.find((p) => p.probe.id === "watch.signup")?.status ?? "unknown";
+    if (watch === "failed") return jsonResponse({ status: "look" }, 503);
+    if (watch === "unknown") return jsonResponse({ status: "unknown" }, 503);
+    return jsonResponse({ status: "quiet" });
+  } catch (e) {
+    logWarn("health_watch_unreadable", { reason: reasonOf(e) });
+    return jsonResponse({ status: "unknown" }, 503);
   }
 }

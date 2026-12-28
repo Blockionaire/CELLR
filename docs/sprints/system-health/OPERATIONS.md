@@ -95,7 +95,7 @@ public, so a scheduled workflow's run history would show anyone when CELLR had t
 - `.github/workflows/health-heartbeat.yml` has **no schedule**: it runs only by hand, to check the setup. To schedule
   it after all, copy it into a **private** repository. A private repository's Actions minutes count against the
   plan: about 4,300 runs a month at one minute each, which exceeds the free 2,000.
-- **One external uptime provider does all three jobs below, privately.** Any provider with HTTP checks that send a
+- **One external uptime provider does all the jobs below, privately.** Any provider with HTTP checks that send a
   header, and with heartbeat (cron) monitors, will do. Examples:
   - **Better Stack Uptime**: EU data region, status pages, phone/SMS/Slack alerts;
   - **Healthchecks.io**: heartbeats; open source, can be self-hosted;
@@ -108,14 +108,15 @@ public, so a scheduled workflow's run history would show anyone when CELLR had t
   the architecture register it is the `unverified` component `better-stack`: its configuration lives in Better
   Stack, not in the repository, so CI cannot see a monitor that changes or disappears. Keep monitor ids, heartbeat
   URLs, tokens and alert contacts out of the repository (REGISTRY-GUIDE.md, "External monitoring"). The free tier
-  allows 10 monitors and heartbeats together; A–D use four.
+  allows 10 monitors and heartbeats together; A–D use four, E makes five.
 
-| Monitor                    | Calls                                                                                                      | Every                   | Alerts when                                                                              |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------- | ----------------------- | ---------------------------------------------------------------------------------------- |
-| **A. Round trigger**       | `GET https://<production>/api/cron/health` with header `Authorization: Bearer <CELLR_HEALTH_ROUND_SECRET>` | 10 min                  | not 200: the app is down, or the database took no round (503)                            |
-| **B. Readiness**           | `GET https://<production>/api/health/ready` with header `Authorization: Bearer <CELLR_HEALTH_READY_TOKEN>` | 1–3 min                 | not 200: monitor not running on time, or an infrastructure check failed or is unmeasured |
-| **C. Dead man's switch**   | the provider's heartbeat URL, called **by CELLR** after every recorded round (`CELLR_HEALTH_PING_URL`)     | period 10 min, grace 20 | no ping: rounds stopped for any reason (A not firing, app or database down)              |
-| (optional) **D. Liveness** | `GET https://<production>/api/health`, no header                                                           | 1 min                   | not 200: the app does not answer                                                         |
+| Monitor                    | Calls                                                                                                      | Every                   | Alerts when                                                                                       |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------- |
+| **A. Round trigger**       | `GET https://<production>/api/cron/health` with header `Authorization: Bearer <CELLR_HEALTH_ROUND_SECRET>` | 10 min                  | not 200: the app is down, or the database took no round (503)                                     |
+| **B. Readiness**           | `GET https://<production>/api/health/ready` with header `Authorization: Bearer <CELLR_HEALTH_READY_TOKEN>` | 1–3 min                 | not 200: monitor not running on time, or an infrastructure check failed or is unmeasured          |
+| **C. Dead man's switch**   | the provider's heartbeat URL, called **by CELLR** after every recorded round (`CELLR_HEALTH_PING_URL`)     | period 10 min, grace 20 | no ping: rounds stopped for any reason (A not firing, app or database down)                       |
+| (optional) **D. Liveness** | `GET https://<production>/api/health`, no header                                                           | 1 min                   | not 200: the app does not answer                                                                  |
+| **E. Unusual activity**    | `GET https://<production>/api/health/watch` with header `Authorization: Bearer <CELLR_HEALTH_READY_TOKEN>` | 10 min                  | not 200: one of /admin's open sign-up warnings is up (`look`), or it was not measured (`unknown`) |
 
 Steps (all in Vercel → Settings → Environment Variables, **Production**, then redeploy):
 
@@ -134,6 +135,7 @@ Steps (all in Vercel → Settings → Environment Variables, **Production**, the
    credentials in it.
 3. Redeploy production so the variables apply.
 4. Create monitors A and B (and D) at the provider with those headers. Route alerts to e-mail and phone.
+   Create monitor E with the same header as B; name it so its alert says what to do ("CELLR: look at /admin").
 5. Verify:
    - **Admin → System → Health:** within 10–20 minutes the monitor reads "Running", with the last round seconds ago.
      The cards show "Round trigger: its own CELLR_HEALTH_ROUND_SECRET", "Dead man's switch: Configured" and
@@ -146,13 +148,26 @@ Steps (all in Vercel → Settings → Environment Variables, **Production**, the
 
 What each failure means:
 
-| Failing      | Means                                                                                                    |
-| ------------ | -------------------------------------------------------------------------------------------------------- |
-| D (and A, B) | the app is down or unreachable (DNS, Vercel, deployment)                                                 |
-| A with 401   | the provider's header does not match `CELLR_HEALTH_ROUND_SECRET` (or `CRON_SECRET`)                      |
-| A with 503   | no round could be recorded: database down or refusing writes, migration 0047 missing, or no service role |
-| B only       | an infrastructure check failed or has no current measurement; details on System › Health                 |
-| C only       | rounds stopped while the app answers: A is paused or misconfigured                                       |
+| Failing      | Means                                                                                                      |
+| ------------ | ---------------------------------------------------------------------------------------------------------- |
+| D (and A, B) | the app is down or unreachable (DNS, Vercel, deployment)                                                   |
+| A with 401   | the provider's header does not match `CELLR_HEALTH_ROUND_SECRET` (or `CRON_SECRET`)                        |
+| A with 503   | no round could be recorded: database down or refusing writes, migration 0047 missing, or no service role   |
+| B only       | an infrastructure check failed or has no current measurement; details on System › Health                   |
+| C only       | rounds stopped while the app answers: A is paused or misconfigured                                         |
+| E only       | the app works, but a wave of accounts, a burst of sign-in codes, many refusals or AI spending needs a look |
+
+**Monitor E, unusual activity (since register 1.99.0).** Every round also takes `watch.signup`: the warnings /admin
+shows for an open sign-up (`docs/OPEN-SIGNUP.md`), with the same counts and thresholds (`WATCH` and `watchWarnings`
+in `packages/domain/src/admin.ts`). The probe fails on a wave of new accounts, a burst of sign-in codes (all of them, or
+to one address), many refusals, AI spending at 80% of its daily or monthly budget, or no AI budget at all while an AI is
+configured. It is only degraded while the codes are not counted yet (before the first clean-up job). Its counts are on
+Admin › System › Health, under "Unusual activity". `GET /api/health/watch` reads the newest stored measurement and
+answers one word: `200 {"status":"quiet"}`, `503 {"status":"look"}` (open /admin), or `503 {"status":"unknown"}`
+(not measured within its stale limit: monitor C says why). It never runs a probe, and never returns a number or a
+reason. It needs no new variable or migration: the readiness token, and the 0092 and 0018 functions the probe reads
+with the service role. Without 0092 the probe reads `unknown` (`not_installed`). A failure is a reason to look,
+not an outage, so it is kept out of readiness (B).
 
 **Deployment Protection:** the production domain must be reachable without Vercel Authentication. It normally is.
 

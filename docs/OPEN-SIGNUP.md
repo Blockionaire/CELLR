@@ -87,8 +87,10 @@ order by entry;` and save the result somewhere private. It holds people's addres
 5. **Check the texts** in both languages (`?lang=en`, `?lang=nl`): `/`, `/terms` and `/support` no longer say
    "invite-only", and `/terms` says it was last updated today.
 6. **Watch.** The first day every few hours, the first week daily: `/admin` ("Sign-up and spending" warns
-   when something is unusual: section 4), the e-mails sent at Resend, and Supabase's Auth log for `429`. The warnings are
-   on that page only: nothing sends you a message.
+   when something is unusual: section 4), the e-mails sent at Resend, and Supabase's Auth log for `429`. Every
+   warning except "codes are not counted" also reaches you as an alert once Better Stack's monitor E is set up
+   (`docs/sprints/system-health/OPERATIONS.md` §3): the health round judges them every 10 minutes and
+   `/api/health/watch` turns to `look`. Until E exists, the warnings are on that page only.
 
 Search engines and the App Store button are separate switches: `docs/PUBLIC-WEBSITE.md`.
 
@@ -178,6 +180,9 @@ script makes to Supabase Auth directly (gap 1). Off Vercel, or when Vercel names
 | AI close to its limit      | 80% of the day's or the month's total                                            | time to raise it, or to look who, before everybody goes without AI |
 | Codes are not counted      | always, until the clean-up job has run once on the database                      | no codes then means nobody counts, not that all is quiet           |
 | No total for the AI set    | always, while the AI is on                                                       | with open sign-up nothing else bounds the bill                     |
+
+The health round judges the same warnings as the probe `watch.signup` (Admin › System › Health, "Unusual activity"); all
+but "codes are not counted" fail it, and an outside monitor alerts on that (OPERATIONS.md §3, monitor E).
 
 ## 5. What is missing
 

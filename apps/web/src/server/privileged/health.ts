@@ -1,11 +1,15 @@
 import "server-only";
 import { z } from "zod";
 import {
+  AdminBudgetStatusSchema,
+  AdminSignUpWatchSchema,
   HealthHistorySchema,
   HealthLatestSchema,
   HEALTH_HISTORY_HOURS,
   type HealthHistorySample,
   type HealthLatest,
+  type AdminBudgetStatus,
+  type AdminSignUpWatch,
   type HealthTrigger,
   type Measurement,
   type RoundOutcome,
@@ -16,7 +20,9 @@ import { createProbeClient } from "./client";
 /**
  * The health monitor's database access, with the service role (System Intelligence sprint 2, migration 0047). Two
  * kinds of caller, each authorised before it gets here:
- *  - the probe round (`healthPort`), started by the heartbeat with CRON_SECRET or by an admin;
+ *  - the probe round (`healthPort`), started by the heartbeat with CRON_SECRET or by an admin; it also reads the
+ *    numbers behind /admin's warnings (admin_sign_up_watch, admin_budget_status: counts, no person), for the
+ *    watch.signup probe;
  *  - the admin's Health view (`readHealth`), which takes the admin session and checks it again.
  * Every request is abandoned after the given timeout. Nothing read here is sent anywhere but those two.
  */
@@ -74,6 +80,10 @@ export interface HealthPort {
   aiWindow(from: Date, to: Date): Promise<AiTaskRow[]>;
   /** Storage's bucket ids (Storage API). */
   buckets(): Promise<string[]>;
+  /** The counts behind /admin's warnings (migration 0092): sign-ups, codes, refusals. Numbers only. */
+  signUpWatch(now: Date): Promise<AdminSignUpWatch>;
+  /** The platform's AI spending of the UTC day and month (migration 0018, as of 0092). */
+  budgetStatus(now: Date): Promise<AdminBudgetStatus>;
   latest(): Promise<HealthLatest>;
 }
 
@@ -123,6 +133,14 @@ export function healthPort(timeoutMs: number): HealthPort | null {
       }
       return (data ?? []).map((b) => b.id);
     },
+    signUpWatch: (now) =>
+      rpc("admin_sign_up_watch", { p_now: now.toISOString() }, (d) =>
+        AdminSignUpWatchSchema.parse(d),
+      ),
+    budgetStatus: (now) =>
+      rpc("admin_budget_status", { p_now: now.toISOString() }, (d) =>
+        AdminBudgetStatusSchema.parse(d),
+      ),
     latest: () => rpc("health_latest", {}, (d) => HealthLatestSchema.parse(d)),
   };
 }

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HealthEnv } from "@/server/env";
 import { HealthNotInstalledError, type HealthPort } from "@/server/privileged/health";
 import { EXPECTED_BUCKETS, PROBES } from "./catalogue";
-import { handleHealthCron, handleLiveness, handleReadiness } from "./http";
+import { handleHealthCron, handleLiveness, handleReadiness, handleWatch } from "./http";
 import { reasonOf, runProbes, type ProbeDeps } from "./probes";
 import { runHealthRound, type RoundDeps } from "./round";
 
@@ -18,6 +18,29 @@ const NO_ENV: HealthEnv = {
   vercel: null,
 };
 const never = () => new Promise<never>(() => {});
+const QUIET_WATCH = {
+  accounts_1h: 1,
+  accounts_24h: 3,
+  accounts_week_before: 14,
+  unfinished: 0,
+  codes_1h: 2,
+  codes_24h: 9,
+  refused_24h: 0,
+  code_address_hour: 2,
+  ai_person_day: 0,
+  ai_deleted_month: 0,
+  counting: true,
+  holds_unsettled: 0,
+  ai_no_hold: 0,
+  ai_no_hold_usd: 0,
+};
+const BUDGET = {
+  recorded_day: 10,
+  recorded_month: 10,
+  holds_day: 0,
+  holds_month: 0,
+  holds_open: 0,
+};
 
 function fakePort(over: Partial<HealthPort> = {}): HealthPort {
   return {
@@ -44,6 +67,8 @@ function fakePort(over: Partial<HealthPort> = {}): HealthPort {
     ]),
     buckets: vi.fn(async () => [...EXPECTED_BUCKETS]),
     latest: vi.fn(async () => ({ rounds: [], samples: [] })),
+    signUpWatch: vi.fn(async () => QUIET_WATCH),
+    budgetStatus: vi.fn(async () => BUDGET),
     ...over,
   };
 }
@@ -59,6 +84,7 @@ const deps = (over: Partial<ProbeDeps> = {}): ProbeDeps => ({
   now: NOW,
   timeoutMs: 80,
   writeLatencyMs: 20,
+  watch: { budget: { daily: 100, monthly: null }, ai: true },
   ...over,
 });
 /** A configuration whose GitHub part throws when read: the CI probe crashes outside its guarded call. */
@@ -263,6 +289,7 @@ const roundDeps = (over: Partial<RoundDeps> = {}): Partial<RoundDeps> => ({
   now: () => NOW,
   timeoutMs: 80,
   minGapSec: 60,
+  watch: { budget: { daily: 100, monthly: null }, ai: true },
   ...over,
 });
 
@@ -422,6 +449,130 @@ describe("the endpoints", () => {
     );
     expect(res.status).toBe(503);
     expect(await res.json()).toEqual({ status: "unknown", monitor: "not_configured" });
+  });
+});
+
+describe("the watch on an open sign-up", () => {
+  const watchOf = async (over: Partial<HealthPort> = {}, d: Partial<ProbeDeps> = {}) =>
+    byId(await runProbes(deps({ port: fakePort(over), ...d }))).get("watch.signup")!;
+
+  it("is healthy on a quiet day, with counts only in its detail", async () => {
+    const w = await watchOf();
+    expect(w).toMatchObject({ status: "healthy", reason: "ok" });
+    expect(w.detail).toMatchObject({
+      warnings: 0,
+      accounts1h: 1,
+      codes24h: 9,
+      budgetDayShare: 0.1,
+    });
+    for (const v of Object.values(w.detail))
+      expect(v === null || ["number", "boolean"].includes(typeof v)).toBe(true);
+  });
+  it("fails on /admin's warnings, the AI first", async () => {
+    expect(
+      await watchOf({ signUpWatch: vi.fn(async () => ({ ...QUIET_WATCH, accounts_1h: 10 })) }),
+    ).toMatchObject({ status: "failed", reason: "accounts_burst" });
+    expect(
+      await watchOf({
+        signUpWatch: vi.fn(async () => ({ ...QUIET_WATCH, codes_1h: 20 })),
+        budgetStatus: vi.fn(async () => ({ ...BUDGET, recorded_day: 85 })),
+      }),
+    ).toMatchObject({ status: "failed", reason: "budget_day" });
+    // no budget set while an AI is configured: unbounded spending is itself the warning
+    expect(
+      await watchOf({}, { watch: { budget: { daily: null, monthly: null }, ai: true } }),
+    ).toMatchObject({ status: "failed", reason: "budget_unset" });
+  });
+  it("is only degraded before the codes are counted", async () => {
+    expect(
+      await watchOf({ signUpWatch: vi.fn(async () => ({ ...QUIET_WATCH, counting: false })) }),
+    ).toMatchObject({ status: "degraded", reason: "not_counting" });
+  });
+  it("judges without the budget when that cannot be read, and is unknown without the counts", async () => {
+    const w = await watchOf({
+      budgetStatus: vi.fn(async () => {
+        throw new Error("x");
+      }),
+    });
+    expect(w).toMatchObject({ status: "healthy", reason: "ok" });
+    expect(w.detail).toMatchObject({ budgetRead: false, budgetDayShare: null });
+    expect(
+      await watchOf({
+        signUpWatch: vi.fn(async () => {
+          throw new HealthNotInstalledError();
+        }),
+      }),
+    ).toMatchObject({ status: "unknown", reason: "not_installed" });
+    expect(await watchOf({ signUpWatch: never })).toMatchObject({
+      status: "unknown",
+      reason: "watch_unreadable",
+    });
+  });
+});
+
+describe("GET /api/health/watch", () => {
+  const saved = { ...process.env };
+  const TOKEN = "w".repeat(28);
+  beforeEach(() => {
+    process.env.CELLR_HEALTH_READY_TOKEN = TOKEN;
+  });
+  afterEach(() => {
+    process.env = { ...saved };
+  });
+  const req = (auth?: string) =>
+    new Request(
+      "http://app.test/api/health/watch",
+      auth ? { headers: { authorization: auth } } : {},
+    );
+  const stored = (status: string, ageSec = 60) =>
+    fakePort({
+      latest: async () => ({
+        rounds: [
+          {
+            id: 9,
+            trigger: "heartbeat",
+            startedAt: ago(ageSec + 1),
+            finishedAt: ago(ageSec),
+            outcome: "ok",
+          },
+        ],
+        samples: [
+          {
+            probe: "watch.signup",
+            status: status as "healthy",
+            reason: status === "failed" ? "accounts_burst" : "ok",
+            latencyMs: 5,
+            detail: { accounts1h: 12 },
+            measuredAt: ago(ageSec),
+          },
+        ],
+      }),
+    });
+  const answer = async (port: HealthPort | null, auth = `Bearer ${TOKEN}`) => {
+    const res = await handleWatch(req(auth), { port, now: () => NOW });
+    return { status: res.status, body: await res.json() };
+  };
+
+  it("is not there without a token, and refuses a wrong one", async () => {
+    delete process.env.CELLR_HEALTH_READY_TOKEN;
+    expect((await handleWatch(req(`Bearer ${TOKEN}`), { port: stored("healthy") })).status).toBe(
+      404,
+    );
+    process.env.CELLR_HEALTH_READY_TOKEN = TOKEN;
+    expect((await answer(stored("healthy"), "Bearer nope")).status).toBe(401);
+  });
+  it("answers one word, never a number or a reason", async () => {
+    expect(await answer(stored("healthy"))).toEqual({ status: 200, body: { status: "quiet" } });
+    expect(await answer(stored("degraded"))).toEqual({ status: 200, body: { status: "quiet" } });
+    expect(await answer(stored("failed"))).toEqual({ status: 503, body: { status: "look" } });
+  });
+  it("cannot vouch for quiet when it was not measured lately", async () => {
+    expect(await answer(stored("healthy", 3 * 3600))).toEqual({
+      status: 503,
+      body: { status: "unknown" },
+    });
+    expect(await answer(fakePort())).toEqual({ status: 503, body: { status: "unknown" } });
+    expect(await answer(null)).toEqual({ status: 503, body: { status: "unknown" } });
   });
 });
 

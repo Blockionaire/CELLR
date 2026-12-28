@@ -18,6 +18,7 @@ import {
   catalogShare,
   WATCH,
   watchWarnings,
+  classifyWatch,
   type AdminSignUpWatch,
 } from "./admin";
 
@@ -400,5 +401,25 @@ describe("watching an open sign-up", () => {
     expect(kinds({}, budget(5, null))).toEqual(["budget-unset"]);
     expect(kinds({}, budget(5, null), false)).toEqual([]);
     expect(watchWarnings(quiet, null, true)).toEqual([]);
+  });
+  it("as one health measurement: every warning alerts, except that codes are not counted yet", () => {
+    const of = (watch: Partial<AdminSignUpWatch>, b = budget(0)) =>
+      classifyWatch(watchWarnings({ ...quiet, ...watch }, b, true));
+    expect(of({})).toEqual({ status: "healthy", reason: "ok" });
+    expect(of({ counting: false })).toEqual({ status: "degraded", reason: "not_counting" });
+    expect(of({ accounts_1h: WATCH.accountsHour })).toEqual({
+      status: "failed",
+      reason: "accounts_burst",
+    });
+    expect(of({ codes_24h: WATCH.codesDay })).toEqual({ status: "failed", reason: "codes_burst" });
+    expect(of({ code_address_hour: WATCH.codesAddressHour }).reason).toBe("codes_one_address");
+    expect(of({ refused_24h: WATCH.refusedDay }).reason).toBe("refusals");
+    expect(of({}, budget(5, null))).toEqual({ status: "failed", reason: "budget_unset" });
+    // AI spending comes first, as on /admin, and "not counting" never hides a real warning
+    expect(of({ counting: false, codes_1h: WATCH.codesHour }, budget(80))).toEqual({
+      status: "failed",
+      reason: "budget_day",
+    });
+    expect(of({ counting: false, codes_1h: WATCH.codesHour }).reason).toBe("codes_burst");
   });
 });

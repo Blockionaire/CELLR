@@ -2,6 +2,8 @@ import "server-only";
 import {
   AI_HEALTH,
   assertMeasurement,
+  budgetUse,
+  classifyWatch,
   classifyAiWindow,
   classifyBuckets,
   classifyCiRun,
@@ -11,6 +13,7 @@ import {
   type HealthDetail,
   type HealthStatus,
   type Measurement,
+  watchWarnings,
 } from "@cellr/domain";
 import type { HealthEnv } from "@/server/env";
 import {
@@ -39,6 +42,13 @@ export interface ProbeDeps {
   timeoutMs: number;
   /** How long the round's own first write took (health_begin_round): the db.write measurement. */
   writeLatencyMs: number;
+  /** What /admin's warnings are judged against: the platform's AI budget (micro-USD) and whether an AI is configured. */
+  watch: WatchSettings;
+}
+
+export interface WatchSettings {
+  budget: { daily: number | null; monthly: number | null };
+  ai: boolean;
 }
 
 /** Thresholds above which an answering service counts as slow. */
@@ -294,6 +304,50 @@ async function deployStatus(d: ProbeDeps): Promise<Measurement[]> {
   return [m("delivery.deploy", c.status, c.reason, r.latencyMs)];
 }
 
+const share = (v: number | null) => (v === null ? null : Math.round(v * 100) / 100);
+
+/**
+ * /admin's warnings for an open sign-up (docs/OPEN-SIGNUP.md), as one measurement, so the outside monitor can alert
+ * the owner (OPERATIONS.md §3, monitor E): the same counts and thresholds as /admin (watchWarnings), judged by
+ * classifyWatch. Counts only in the detail, never a person or an address. The budget is optional, as on /admin:
+ * without it the AI is simply not judged.
+ */
+async function signUpWatch(d: ProbeDeps): Promise<Measurement[]> {
+  const [w, b] = await Promise.all([
+    timed(() => d.port.signUpWatch(d.now), d.timeoutMs),
+    timed(() => d.port.budgetStatus(d.now), d.timeoutMs),
+  ]);
+  if (!w.ok)
+    return [
+      m(
+        "watch.signup",
+        "unknown",
+        w.reason === "not_installed" ? "not_installed" : "watch_unreadable",
+        w.latencyMs,
+      ),
+    ];
+  const use = b.ok ? budgetUse(b.value, d.watch.budget) : null;
+  const warnings = watchWarnings(w.value, use, d.watch.ai);
+  const c = classifyWatch(warnings);
+  const v = w.value;
+  return [
+    m("watch.signup", c.status, c.reason, w.latencyMs, {
+      warnings: warnings.length,
+      accounts1h: v.accounts_1h,
+      accounts24h: v.accounts_24h,
+      accountsWeekBefore: v.accounts_week_before,
+      codes1h: v.codes_1h,
+      codes24h: v.codes_24h,
+      codesOneAddressHour: v.code_address_hour,
+      refused24h: v.refused_24h,
+      counting: v.counting,
+      budgetRead: b.ok,
+      budgetDayShare: share(use?.day.share ?? null),
+      budgetMonthShare: share(use?.month.share ?? null),
+    }),
+  ];
+}
+
 const GROUPS: ReadonlyArray<(d: ProbeDeps) => Promise<Measurement[]> | Measurement[]> = [
   dbRead,
   dbWrite,
@@ -301,6 +355,7 @@ const GROUPS: ReadonlyArray<(d: ProbeDeps) => Promise<Measurement[]> | Measureme
   storageApi,
   cronJobs,
   aiTraffic,
+  signUpWatch,
   ciStatus,
   deployStatus,
 ];

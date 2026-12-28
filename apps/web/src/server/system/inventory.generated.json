@@ -332,6 +332,7 @@
     { "path": "/api/cron/health", "methods": ["GET"] },
     { "path": "/api/health", "methods": ["GET"] },
     { "path": "/api/health/ready", "methods": ["GET"] },
+    { "path": "/api/health/watch", "methods": ["GET"] },
     { "path": "/api/v1/auth/check", "methods": ["GET"] },
     { "path": "/api/v1/auth/otp/request", "methods": ["POST"] },
     { "path": "/api/v1/auth/otp/verify", "methods": ["POST"] },

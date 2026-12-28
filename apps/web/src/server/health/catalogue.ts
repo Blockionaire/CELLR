@@ -157,6 +157,17 @@ export const PROBES: readonly ProbeDefinition[] = [
       "That the feature works for people: only its AI step is measured, and only when it was used in the last hour.",
   })),
   {
+    id: "watch.signup",
+    label: "Sign-ups, sign-in codes and AI spending",
+    kind: "watch",
+    components: ["svc-auth", "ai-gateway"],
+    staleAfterSec: stale,
+    proves:
+      "None of /admin's warnings for an open sign-up is up: no wave of new accounts, no burst of sign-in codes (in all, or to one address), not many refusals, and the AI below 80% of its daily and monthly budget, with a budget set. Failed means: look at /admin. The outside monitor alerts on it (OPERATIONS.md §3, monitor E).",
+    doesNotProve:
+      "That nothing is wrong: the thresholds are /admin's (WATCH), the iPhone app's codes go to Supabase Auth directly and are not counted, and one person's AI use is bounded by its own limits, not judged here. A failure is a reason to look, not an outage.",
+  },
+  {
     id: "delivery.ci",
     label: "CI on main",
     kind: "delivery",

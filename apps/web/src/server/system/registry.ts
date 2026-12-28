@@ -1928,9 +1928,18 @@ const components = [
     status: "implemented",
     summary: "Probes, rounds, history; unknown when unmeasured",
     responsibility:
-      "Runs bounded server-side checks (database, Auth, Storage, pg_cron, AI traffic, CI and deployment when configured), stores codes and numbers per round, and judges them: missing, stale or failed is never healthy. Feeds System › Health and the health overlay on this map.",
-    inputs: ["Round trigger with its secret", "ai_usage", "pg_cron run history"],
-    outputs: ["Health per probe and per component id", "Public liveness, token-guarded readiness"],
+      "Runs bounded server-side checks (database, Auth, Storage, pg_cron, AI traffic, CI and deployment when configured), stores codes and numbers per round, and judges them: missing, stale or failed is never healthy. Feeds System › Health and the health overlay on this map. Since 1.99.0 it also judges /admin's warnings for an open sign-up (watch.signup: waves of accounts, bursts of sign-in codes, refusals, AI spending against its budget, with the same counts and thresholds as /admin, counts only) and answers them in one word on the token-guarded /api/health/watch, so an outside monitor can alert the owner.",
+    inputs: [
+      "Round trigger with its secret",
+      "ai_usage",
+      "pg_cron run history",
+      "admin_sign_up_watch and admin_budget_status (counts)",
+    ],
+    outputs: [
+      "Health per probe and per component id",
+      "Public liveness, token-guarded readiness",
+      "Token-guarded watch word (quiet, look, unknown)",
+    ],
     sources: [
       W + "server/health/",
       W + "server/privileged/health.ts",
@@ -1946,7 +1955,7 @@ const components = [
       "CELLR_HEALTH_VERCEL_TEAM_ID",
     ],
     hosts: ["api.github.com", "api.vercel.com"],
-    routes: ["/api/cron/health", "/api/health", "/api/health/ready"],
+    routes: ["/api/cron/health", "/api/health", "/api/health/ready", "/api/health/watch"],
     gates: [
       {
         name: "CELLR_HEALTH_ROUND_SECRET",
@@ -1956,7 +1965,7 @@ const components = [
       {
         name: "CELLR_HEALTH_READY_TOKEN",
         kind: "env",
-        note: "Opens /api/health/ready to an uptime provider; 404 without it.",
+        note: "Opens /api/health/ready and /api/health/watch to an uptime provider; 404 without it.",
       },
       {
         name: "CELLR_HEALTH_PING_URL",
@@ -2005,7 +2014,7 @@ const components = [
     status: "unverified",
     summary: "External liveness, readiness, round trigger, heartbeat, alerts",
     responsibility:
-      "External monitoring outside CELLR's own infrastructure, so it notices a full outage: checks /api/health (liveness) and /api/health/ready (readiness, with the ready token), starts a probe round on /api/cron/health on a schedule, receives the dead man's switch ping after every recorded round, and alerts the owner when any of them fails or goes quiet. Configured by the owner in Better Stack, outside the repository: its monitors, schedules and alert routes cannot be checked here. The edges prove CELLR's side only (the endpoints it answers, the ping it sends).",
+      "External monitoring outside CELLR's own infrastructure, so it notices a full outage: checks /api/health (liveness) and /api/health/ready (readiness, with the ready token), and (planned, monitor E, 1.99.0) /api/health/watch with the same token for /admin's open sign-up warnings, starts a probe round on /api/cron/health on a schedule, receives the dead man's switch ping after every recorded round, and alerts the owner when any of them fails or goes quiet. Configured by the owner in Better Stack, outside the repository: its monitors, schedules and alert routes cannot be checked here. The edges prove CELLR's side only (the endpoints it answers, the ping it sends).",
     inputs: ["HTTPS answers of the health endpoints", "Heartbeat pings"],
     outputs: ["Uptime checks and round triggers", "Alerts to the owner"],
     // its configuration lives in Better Stack; the repository has only the setup procedure
@@ -4032,8 +4041,20 @@ const edges: SystemEdge[] = [
     "health-monitor",
     "data-ops",
     "data-read",
-    "AI calls per task of the last hour (counts only)",
+    "AI calls per task of the last hour (counts only); the platform's AI spending of the day and month, for watch.signup",
     ev(M + "20261124000047_system_health.sql", "from public.ai_usage u"),
+    web("server/privileged/health.ts", '"admin_budget_status"'),
+  ),
+  edge(
+    "health-monitor",
+    "data-identity",
+    "data-read",
+    "the counts behind /admin's open sign-up warnings (new accounts, sign-in codes, refusals), for watch.signup: numbers only",
+    web("server/privileged/health.ts", '"admin_sign_up_watch"'),
+    ev(
+      M + "20270111000092_open_signup_guards.sql",
+      "create or replace function public.admin_sign_up_watch(p_now timestamptz default now())",
+    ),
   ),
   edge(
     "health-monitor",
@@ -4067,8 +4088,9 @@ const edges: SystemEdge[] = [
     "health-monitor",
     "better-stack",
     "ops",
-    "liveness, readiness and the round trigger answer Better Stack's checks (schedule configured there, not here)",
+    "liveness, readiness, the watch word and the round trigger answer Better Stack's checks (schedule and monitor E configured there, not here)",
     web("app/api/health/route.ts", "export const GET = () => handleLiveness();"),
+    web("app/api/health/watch/route.ts", "handleWatch(request)"),
     web("server/health/http.ts", "const token = getHealthEnv().readyToken;"),
     web("server/health/http.ts", "getHealthEnv().roundSecret ??"),
   ),
@@ -4368,7 +4390,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.93.0",
+  version: "1.99.0",
   reviewedOn: "2026-12-28",
   repository: "Blockionaire/CELLR",
   components,

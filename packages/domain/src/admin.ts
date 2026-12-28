@@ -490,6 +490,35 @@ export function watchWarnings(
   return warnings;
 }
 
+/** A warning as a health reason code (`HEALTH_REASON`: lower case, digits and underscores only). */
+const WATCH_REASON = {
+  accounts: "accounts_burst",
+  codes: "codes_burst",
+  address: "codes_one_address",
+  refused: "refusals",
+  "budget-unset": "budget_unset",
+  "not-counting": "not_counting",
+} as const satisfies Record<Exclude<WatchWarning["kind"], "budget">, string>;
+
+const reasonOfWarning = (w: WatchWarning): string =>
+  w.kind === "budget" ? `budget_${w.period}` : WATCH_REASON[w.kind];
+
+/**
+ * The same warnings as one health measurement, for the health round's `watch.signup` probe and the outside monitor
+ * that alerts the owner (docs/sprints/system-health/OPERATIONS.md §3, monitor E). Every warning is worth an alert
+ * except "not counting yet", which only says the codes cannot be judged before the first clean-up: degraded. The
+ * reason is the first warning, in the order /admin shows them (AI spending first).
+ */
+export function classifyWatch(warnings: readonly WatchWarning[]): {
+  status: "healthy" | "degraded" | "failed";
+  reason: string;
+} {
+  const alarm = warnings.find((w) => w.kind !== "not-counting");
+  if (alarm) return { status: "failed", reason: reasonOfWarning(alarm) };
+  if (warnings.length > 0) return { status: "degraded", reason: reasonOfWarning(warnings[0]!) };
+  return { status: "healthy", reason: "ok" };
+}
+
 // ---- Activity ----------------------------------------------------------------------------------------------------
 
 export const AdminActivityDaySchema = z.object({
