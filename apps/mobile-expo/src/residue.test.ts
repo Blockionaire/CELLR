@@ -93,6 +93,8 @@ import { Entrances } from "./features/home/tonight-motion";
 import { createHint } from "./features/cellar/once-hint";
 import { createImportMarks, importMarksKey } from "./features/import/marks";
 import { createPriceRounds } from "./features/insights/price-rounds";
+import { createLandings } from "./api/landings";
+import { createRipening } from "./features/places/rack3d/ripening";
 import { fingerprint } from "./features/import/overlap";
 import { importStatus, importWijnkelder, lookInCellar } from "./api/import";
 import { createFriendWriter } from "./features/friends/writes";
@@ -235,6 +237,8 @@ function launch(
       turnHint: createHint(fakeHintMarker()),
       priceRounds,
       keptBatch,
+      landings: createLandings(),
+      ripening: createRipening(fakeTextFile()),
     }),
   });
   const network = vi.fn<Fetch>((input, init) => server.fetch(input, init));

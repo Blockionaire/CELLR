@@ -46,6 +46,22 @@ export function rackChange(
   return arrived.size === 0 && left.size === 0 ? NO_CHANGE : { arrived, left };
 }
 
+/** The change, with the spots of the bottles this phone just put in the place that it does not show yet. */
+function withLanded(
+  what: RackChange,
+  unit: RackUnit,
+  landed: (bottleIds: string[]) => ReadonlySet<string>,
+  dropped: (bottleId: string) => boolean,
+): RackChange {
+  const came = landed(unit.bottles.map((b) => b.bottleId));
+  if (came.size === 0) return what;
+  const arrived = new Set(what.arrived);
+  for (const b of unit.bottles)
+    if (came.has(b.bottleId) && b.row !== null && b.col !== null && !dropped(b.bottleId))
+      arrived.add(spotKey(b.row, b.col));
+  return arrived.size === what.arrived.size ? what : { arrived, left: what.left };
+}
+
 /** At most this many spots move at once; a larger change (a whole import arriving) only ticks. */
 export const MOST_MOVING = 24;
 
@@ -72,13 +88,25 @@ export class RackMotion {
 
   constructor(private was: RackUnit) {}
 
+  /**
+   * `landed`: which of the place's bottles this phone just put in a spot (api/landings.ts), taken as they are asked for:
+   * asked only while the map is on screen, so a bottle put here while it was away settles in when it is shown again.
+   */
   read(
     unit: RackUnit,
-    { shown, dropped }: { shown: boolean; dropped: (bottleId: string) => boolean },
+    {
+      shown,
+      dropped,
+      landed = () => new Set(),
+    }: {
+      shown: boolean;
+      dropped: (bottleId: string) => boolean;
+      landed?: (bottleIds: string[]) => ReadonlySet<string>;
+    },
   ): RackMoment {
     const was = this.was;
     this.was = unit;
-    const next = this.next(was, unit, shown, dropped);
+    const next = this.next(was, unit, shown, dropped, landed);
     this.set(next);
     return next;
   }
@@ -88,9 +116,16 @@ export class RackMotion {
     unit: RackUnit,
     shown: boolean,
     dropped: (bottleId: string) => boolean,
+    landed: (bottleIds: string[]) => ReadonlySet<string>,
   ): RackMoment {
     if (!shown) return QUIET;
-    const what = rackChange(was, unit, dropped);
+    // a drag's "this one is mine" is asked once per bottle and reading (asking ends it), however often it is needed
+    const asked = new Map<string, boolean>();
+    const once = (bottleId: string) => {
+      if (!asked.has(bottleId)) asked.set(bottleId, dropped(bottleId));
+      return asked.get(bottleId) ?? false;
+    };
+    const what = withLanded(rackChange(was, unit, once), unit, landed, once);
     if (what === NO_CHANGE) return QUIET;
     const tick = what.arrived.size > 0;
     if (what.arrived.size + what.left.size > MOST_MOVING) return { ...QUIET, tick };

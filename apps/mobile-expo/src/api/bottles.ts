@@ -7,6 +7,7 @@ import type {
   WineSummary,
 } from "@cellr/domain";
 import type { ApiClient, RequestOptions } from "./client";
+import { landings, landingSpot } from "./landings";
 
 /**
  * The writes this proof makes, through the same /api/v1 routes the web app uses, with the bearer token. Never a
@@ -84,22 +85,40 @@ export const addBottles = (
   input: NewBottles,
   options?: RequestOptions,
 ): Promise<AddBottlesResult> =>
-  api.post<AddBottlesResult>(
-    "/bottles",
-    {
-      wineId: input.wineId,
-      year: input.year,
-      quantity: input.quantity,
-      locationId: input.locationId,
-      ...(input.locationId !== null && input.slot ? { slot: input.slot } : {}),
-      priceCents: input.priceCents,
-      purchasedAt: input.purchasedAt,
-      ...(input.imageId ? { imageId: input.imageId } : {}),
-      ...(input.formatMl === undefined ? {} : { formatMl: input.formatMl }),
-      idempotencyKey: input.idempotencyKey,
-    },
-    options,
-  );
+  api
+    .post<AddBottlesResult>(
+      "/bottles",
+      {
+        wineId: input.wineId,
+        year: input.year,
+        quantity: input.quantity,
+        locationId: input.locationId,
+        ...(input.locationId !== null && input.slot ? { slot: input.slot } : {}),
+        priceCents: input.priceCents,
+        purchasedAt: input.purchasedAt,
+        ...(input.imageId ? { imageId: input.imageId } : {}),
+        ...(input.formatMl === undefined ? {} : { formatMl: input.formatMl }),
+        idempotencyKey: input.idempotencyKey,
+      },
+      options,
+    )
+    .then((result) => {
+      // bottles that went to a spot slide into it (landings.ts); an answer about another, earlier add moves nothing
+      const answer = result as Partial<AddBottlesResult> | undefined;
+      if (
+        input.locationId !== null &&
+        (answer?.placed ?? 0) > 0 &&
+        Array.isArray(answer?.bottleIds) &&
+        !answer?.replayedDifferent
+      ) {
+        const first = result.firstSlot ?? input.slot;
+        landings.note(
+          result.bottleIds,
+          first ? landingSpot(input.locationId, first.row, first.col) : null,
+        );
+      }
+      return result;
+    });
 
 /** `GET /api/v1/racks`: every place of the household with what sits in each spot. */
 export const fetchRacks = (api: ApiClient, signal?: AbortSignal): Promise<RackView> =>
@@ -123,11 +142,22 @@ export const moveBottle = (
   to: Spot,
   options?: RequestOptions,
 ): Promise<BottleActionResult> =>
-  api.patch<BottleActionResult>(
-    `/bottles/${encodeURIComponent(bottleId)}`,
-    { action: "move", to },
-    options,
-  );
+  api
+    .patch<BottleActionResult>(
+      `/bottles/${encodeURIComponent(bottleId)}`,
+      { action: "move", to },
+      options,
+    )
+    .then(landed);
+
+/** A bottle a write put in a spot slides into it (landings.ts). The answer as it came. */
+export function landed(result: BottleActionResult): BottleActionResult {
+  // an answer without the bottle (an older server) moves nothing
+  const bottle = (result as Partial<BottleActionResult> | undefined)?.bottle;
+  if (bottle && bottle.locationId !== null && bottle.row !== null && bottle.col !== null)
+    landings.note([bottle.id], landingSpot(bottle.locationId, bottle.row, bottle.col));
+  return result;
+}
 
 /** The spots of a place that hold no bottle, shelf by shelf, front to back. */
 export function freeSpots(unit: RackUnit): Spot[] {

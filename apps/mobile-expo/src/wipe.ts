@@ -1,5 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { UnsureWithdrawals } from "./api/consent";
+import type { Landings } from "./api/landings";
 import { createQueryCacheCleaner } from "./api/query-cache";
 import type { Cleaner } from "./auth/session";
 import type { InsightAsks } from "./features/cellar/insight-asks";
@@ -9,6 +10,7 @@ import type { Entrances } from "./features/home/tonight-motion";
 import type { ImportMarks } from "./features/import/marks";
 import type { PriceRoundsStore } from "./features/insights/price-rounds";
 import type { lastTaken } from "./features/places/rack3d/last-taken";
+import type { Ripening } from "./features/places/rack3d/ripening";
 import type { BatchStore } from "./scan/batch";
 import type { BatchKeep } from "./scan/batch-keep";
 import type { SavedCopies } from "./offline/saved-copy";
@@ -41,7 +43,10 @@ import type { ScanStore } from "./scan/store";
  *     next person is shown them too;
  * 14. the look-ups of missing prices, going on or stopped, and which wines nothing was found for: in memory and their
  *     file (features/insights/price-rounds.ts);
- * 15. the batch scan kept on the device: its Keychain item first, then its photos and all else (scan/batch-keep.ts).
+ * 15. the batch scan kept on the device: its Keychain item first, then its photos and all else (scan/batch-keep.ts);
+ * 16. the bottles this phone just put in a spot, still to slide in: their ids, in memory (api/landings.ts);
+ * 17. which wines were not yet ready at the last visit of the 3D cellar: their ids, in one file
+ *     (features/places/rack3d/ripening.ts).
  *
  * Every cleaner must also be safe to run at launch, with nobody signed in yet: when a wipe may not have finished (a
  * cleaner failed, the app was killed halfway, a fresh install, an upgrade), the next launch runs them all again before
@@ -73,6 +78,8 @@ export interface WipeParts {
   turnHint: Pick<Hint, "clear">;
   priceRounds: Pick<PriceRoundsStore, "clear">;
   keptBatch: Pick<BatchKeep, "clear">;
+  landings: Pick<Landings, "clear">;
+  ripening: Pick<Ripening, "clear">;
 }
 
 export function wipeCleaners(parts: WipeParts): Cleaner[] {
@@ -93,5 +100,7 @@ export function wipeCleaners(parts: WipeParts): Cleaner[] {
     () => parts.turnHint.clear(),
     () => parts.priceRounds.clear(),
     () => parts.keptBatch.clear(),
+    () => parts.landings.clear(),
+    () => parts.ripening.clear(),
   ];
 }

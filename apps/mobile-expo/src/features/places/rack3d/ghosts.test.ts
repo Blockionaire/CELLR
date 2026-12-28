@@ -127,7 +127,7 @@ describe("drawing the ghosts", () => {
     expect(three.match(/opacity: ghostOpacity\(scene\.ghosts\.length\)/g)).toHaveLength(1);
     // the tone of each ghost is an instance colour, never a material of its own
     expect(three).toContain("mesh.setColorAt(i, colour.set(GHOST_REST));");
-    expect(three).toContain("const lit = new THREE.Mesh(nothing, litMaterial);");
+    expect(three).toContain("const lit = new THREE.Mesh(litGeometry, litMaterial);");
     expect(three).toContain("depthWrite: false");
   });
 
@@ -135,18 +135,15 @@ describe("drawing the ghosts", () => {
     expect(view).toContain("const ghosts = onFill !== undefined;");
     expect(view).toContain("live.current.onFill !== undefined,\n      );");
     expect(view).toContain("live.current.onFill?.({ row, col });");
-    expect(page).toContain("const { fill, sheet, asking } = useFillSpot(scope);");
+    expect(page).toContain("const { fill, sheet, asking } = useFillSpot(scope, { quiet: true });");
     expect(page).toContain(
       "onFill={fill ? (spot) => fill(unit.id, { ...spot, bottle: null }) : undefined}",
     );
     expect(page).toContain("{sheet}");
   });
 
-  it("fills a bottle in from its ghost once its sheet is closed, at once under Reduce Motion", () => {
-    expect(view).toContain("if (m.arrival && !m.held) {");
-    expect(view).toContain(
-      "m.arrival = live.current.reduced ? null : { bottleId: came.bottleId, progress: 0 };",
-    );
-    expect(view).toContain("if (m.arrival) m.arrival = { ...m.arrival, progress: 1 };");
+  it("shows the caption only while the ghosts are drawn (review of #433)", () => {
+    expect(view).toContain("{ghosts && scene.ghosts.length > 0 ? (");
+    expect(view).not.toContain("ghosts && unit.free > 0");
   });
 });

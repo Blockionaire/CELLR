@@ -18,6 +18,7 @@ import { PRESSED, PRESSED_STILL, useReducedMotion } from "../../ui/motion";
 import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { durations, space } from "../../ui/tokens";
+import { landings } from "../../api/landings";
 import { NO_CHANGE, RackMotion, spotKey } from "./arrivals";
 import { spotLabel, type Translate } from "./copy";
 import { WINE_TINT } from "./kinds";
@@ -25,9 +26,12 @@ import { DragGrid, RackScroll, type RackDrag } from "./drag";
 import { BOARD, COL_NUMBER, GAP, PITCH, sameCell, SHELF_NUMBER, SPOT } from "./drag-model";
 import { feel } from "./feel";
 import { shelvesOf, type Cell } from "./model";
+import { clicks, SLIDE_SECONDS, slideOrder, slideStarts, ALL_WITHIN } from "./slide-model";
 
-/** How long the marks of a change stay: longer than a bottle takes to settle or to lift away. */
-const MOVING_FOR = 1500;
+/** How long the marks of a change stay: longer than every bottle of one add takes to settle, or one to lift away. */
+const MOVING_FOR = ALL_WITHIN * 1000 + 300;
+/** How far a bottle sliding in is turned at first (it settles straight). */
+const SLIDE_TURN = "-12deg";
 
 /** The bottle standing in a taken slot (the web's h-9). */
 const BOTTLE = 36;
@@ -62,10 +66,11 @@ export interface SpotMapProps {
  * place shelf by shelf. A pressed spot shrinks a little, or dims under Reduce Motion, as a card does. A place of
  * hundreds of spots stays light: each spot is drawn again only when it changes, and its bottle is one flat shape. With
  * `drag` a held bottle lifts and goes where it is let go; what that shows lies over the spots and redraws none. A
- * bottle that comes into the place settles into its spot with a soft tick, and one that leaves it (taken out, or to
- * another place) lifts up and away (arrivals.ts): only those spots are drawn again, at most MOST_MOVING at once (more
- * only tick), only while the map is on screen, never for a bottle a drag let go (it shows its own landing), and nothing
- * moves under Reduce Motion.
+ * bottle that comes into the place (or that this phone put there while the map was away, api/landings.ts) slides
+ * into its spot, turned a little, and settles with a soft click, several one after another (slide-model.ts); one that
+ * leaves it (taken out, or to another place) lifts up and away (arrivals.ts): only those spots are drawn again, at
+ * most MOST_MOVING at once (more only tick), only while the map is on screen, never for a bottle a drag let go (it
+ * shows its own landing), and nothing moves under Reduce Motion.
  */
 export function SpotMap({
   unit,
@@ -99,14 +104,39 @@ export function SpotMap({
     const next = motion.read(unit, {
       shown: focused,
       dropped: (bottleId) => drag?.landed(bottleId) ?? false,
+      landed: (bottleIds) => landings.take(bottleIds),
     });
-    if (next.tick) feel("land");
-  }, [motion, unit, focused, drag]);
+    // what does not move (Reduce Motion, a whole import, a bottle only gone) clicks at once; the rest as it settles
+    if (next.tick && (reduced || next.what === NO_CHANGE || next.what.arrived.size === 0))
+      feel("land");
+  }, [motion, unit, focused, drag, reduced]);
+  // Several bottles that came at once settle one after another (slide-model.ts), each with its click, or only the
+  // last one's when they come quickly.
+  const order = useMemo(() => {
+    const keys = slideOrder(
+      [...moment.what.arrived].map((key) => {
+        const [row, col] = key.split(":").map(Number);
+        return { key, row: row ?? 0, col: col ?? 0 };
+      }),
+    );
+    const starts = slideStarts(keys.length);
+    return new Map(keys.map((k, i) => [k.key, Math.round((starts[i] ?? 0) * 1000)]));
+  }, [moment]);
   useEffect(() => {
     if (moment.what === NO_CHANGE) return;
+    const timers = reduced
+      ? []
+      : [...order.values()].flatMap((start, i) =>
+          clicks(i, order.size)
+            ? [setTimeout(() => feel("land"), start + SLIDE_SECONDS * 1000)]
+            : [],
+        );
     const over = setTimeout(motion.forget, MOVING_FOR);
-    return () => clearTimeout(over);
-  }, [moment, motion]);
+    return () => {
+      clearTimeout(over);
+      for (const timer of timers) clearTimeout(timer);
+    };
+  }, [moment, motion, order, reduced]);
   const marks = moment.what === NO_CHANGE ? null : moment;
   return (
     <RackScroll
@@ -147,6 +177,7 @@ export function SpotMap({
                 return (
                   <Spot
                     arrived={marks?.what.arrived.has(at) ? marks.turn : 0}
+                    delay={marks ? (order.get(at) ?? 0) : 0}
                     cell={cell}
                     current={cell.bottle !== null && cell.bottle.bottleId === currentBottleId}
                     disabled={disabled}
@@ -205,6 +236,8 @@ interface SpotProps {
   reduced: boolean;
   /** Which change brought this spot its bottle, or 0: it settles in once for each. */
   arrived: number;
+  /** How long it waits for its turn, in milliseconds, when several came at once. */
+  delay: number;
   /** The wine that just left this spot, and which change took it (0: none): it lifts away once. */
   left: WineType | null;
   leftTurn: number;
@@ -220,6 +253,7 @@ const sameSpot = (a: SpotProps, b: SpotProps): boolean =>
   a.onTap === b.onTap &&
   a.reduced === b.reduced &&
   a.arrived === b.arrived &&
+  a.delay === b.delay &&
   a.left === b.left &&
   a.leftTurn === b.leftTurn;
 
@@ -232,6 +266,7 @@ const Spot = memo(function Spot({
   onTap,
   reduced,
   arrived,
+  delay,
   left,
   leftTurn,
 }: SpotProps) {
@@ -246,7 +281,9 @@ const Spot = memo(function Spot({
   const flat = bottle ? <FlatBottle height={BOTTLE} type={bottle.type} /> : null;
   const inside = bottle ? (
     arrived > 0 && !reduced ? (
-      <Settle key={arrived}>{flat}</Settle>
+      <Settle delay={delay} key={arrived}>
+        {flat}
+      </Settle>
     ) : (
       flat
     )
@@ -289,26 +326,41 @@ const Spot = memo(function Spot({
   );
 }, sameSpot);
 
-/** A bottle that came into the place: it drops into its slot from above and settles with a small bounce. */
-function Settle({ children }: { children: ReactNode }) {
+/**
+ * A bottle that came into the place (slide-model.ts, the racks' own way of it): after its turn's wait it glides into
+ * its slot from above, turned a little, and settles straight with a small push past its rest. Unseen while it waits.
+ */
+function Settle({ children, delay }: { children: ReactNode; delay: number }) {
   const [fall] = useState(() => new Animated.Value(0));
   useLayoutEffect(() => {
-    const settle = Animated.spring(fall, {
+    const settle = Animated.timing(fall, {
       toValue: 1,
+      delay,
+      duration: SLIDE_SECONDS * 1000,
+      easing: Easing.out(Easing.back(0.8)),
       useNativeDriver: true,
-      speed: 12,
-      bounciness: 8,
     });
     settle.start();
     return () => settle.stop();
-  }, [fall]);
+  }, [fall, delay]);
   return (
     <Animated.View
       style={{
-        opacity: fall.interpolate({ inputRange: [0, 0.3, 1], outputRange: [0, 1, 1] }),
+        opacity: fall.interpolate({
+          inputRange: [0, 0.25, 1],
+          outputRange: [0, 1, 1],
+          extrapolate: "clamp",
+        }),
         transform: [
           { translateY: fall.interpolate({ inputRange: [0, 1], outputRange: [-SPOT * 0.6, 0] }) },
-          { scale: fall.interpolate({ inputRange: [0, 1], outputRange: [0.85, 1] }) },
+          { rotate: fall.interpolate({ inputRange: [0, 1], outputRange: [SLIDE_TURN, "0deg"] }) },
+          {
+            scale: fall.interpolate({
+              inputRange: [0, 1],
+              outputRange: [0.88, 1],
+              extrapolate: "clamp",
+            }),
+          },
         ],
       }}
     >

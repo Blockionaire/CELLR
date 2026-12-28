@@ -30,7 +30,10 @@
     "nonVintage": "Non-vintage",
     "failed": "The 3D view couldn't start on this iPhone, so the list is shown.",
     "noPlaces": "Add a fridge, rack or cabinet under Places and put some bottles in it, then come back to see it in 3D.",
-    "ghostHint": "The see-through bottles are empty spots: tap one to put a bottle there."
+    "ghostHint": "The see-through bottles are empty spots: tap one to put a bottle there.",
+    "glowHint": "The bottles with a soft gold glow are at their best.",
+    "readyMore": "{wine} and {count, plural, one {# other wine} other {# other wines}}",
+    "readyHint": "Opens the wine's page."
   },
   "list": {
     "shelf": "Shelf {row}",

@@ -7,10 +7,13 @@ import { ENVIRONMENTS } from "../config/env";
 import { createHint } from "../features/cellar/once-hint";
 import { entrances } from "../features/home/tonight-motion";
 import { lastTaken } from "../features/places/rack3d/last-taken";
+import { createRipening } from "../features/places/rack3d/ripening";
+import { createLandings } from "../api/landings";
 import {
   deferred,
   fakeHintMarker,
   fakeStorage,
+  fakeTextFile,
   fakeWipeParts,
   jsonResponse,
   settle,
@@ -138,6 +141,23 @@ describe("sign-out", () => {
     expect(source("runtime.ts")).toMatch(/wipeCleaners\(\{[^}]*\bentrances,\s+lastTaken,/);
     expect(source("features", "home", "tonight.tsx")).not.toContain("new Entrances");
     expect(source("features", "places", "rack3d", "rack-3d-view.tsx")).not.toContain("new Map");
+  });
+
+  it("forgets the bottles still to slide in and which wines were not ready yet, for the next person", async () => {
+    const landed = createLandings();
+    const file = fakeTextFile();
+    const ripening = createRipening(file);
+    const { session } = app(undefined, { landings: landed, ripening });
+    await session.adopt(tokens(1));
+    landed.note(["bottle-1"]);
+    ripening.visit("user-a:household-a", ["vintage-1"]);
+
+    await signOut({ session, endServerSession: ended });
+
+    expect(landed.size).toBe(0);
+    expect(file.read()).toBeNull();
+    const runtime = readFileSync(join(__dirname, "..", "runtime.ts"), "utf8");
+    expect(runtime).toMatch(/wipeCleaners\(\{[^}]*\blandings,\s+ripening,/);
   });
 
   it.each(["swipeHint", "turnHint"])(

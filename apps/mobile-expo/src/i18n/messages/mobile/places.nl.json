@@ -30,7 +30,10 @@
     "nonVintage": "Zonder jaartal",
     "failed": "De 3D-weergave kon op deze iPhone niet starten, daarom zie je de lijst.",
     "noPlaces": "Voeg onder Plekken een koelkast, rek of kast toe en leg er flessen in; kom dan terug om hem in 3D te zien.",
-    "ghostHint": "De doorzichtige flessen zijn lege plekken: tik erop om er een fles neer te leggen."
+    "ghostHint": "De doorzichtige flessen zijn lege plekken: tik erop om er een fles neer te leggen.",
+    "glowHint": "De flessen met een zachte gouden gloed zijn op hun best.",
+    "readyMore": "{wine} en {count, plural, one {# andere wijn} other {# andere wijnen}}",
+    "readyHint": "Opent de pagina van de wijn."
   },
   "list": {
     "shelf": "Plank {row}",

@@ -183,7 +183,7 @@ function CellarList({ context, onAdd }: { context: CellarContext; onAdd: () => v
 
   const country = useCallback((code: string | null) => countryName(code, locale), [locale]);
   const all = cellar.data?.items;
-  // The ripeness of each vintage, for the racks' "Ready now" (cellar-racks.tsx).
+  // The ripeness of each vintage, for the racks' "Ready now" (cellar-racks.tsx) and the 3D cellar's glow (cellar-3d.tsx).
   const phases = useMemo(
     () => new Map((all ?? []).map((item) => [item.vintageId, item.drink.phase])),
     [all],
@@ -509,7 +509,10 @@ function CellarList({ context, onAdd }: { context: CellarContext; onAdd: () => v
         <UnderPlus {...under}>
           <Cellar3DPage
             header={header}
+            phaseOf={phaseOf}
+            phasesKnown={all !== undefined}
             pictures={{ base: runtime.config.apiBaseUrl, token: accessToken, files: runtime.files }}
+            ripening={runtime.ripening}
             onFailed={() => {
               setChosenView("list");
               setFailed3d(true);

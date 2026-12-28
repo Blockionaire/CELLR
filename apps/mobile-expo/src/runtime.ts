@@ -3,6 +3,7 @@ import { AppState } from "react-native";
 import { createApiClient, type ApiClient, type Fetch } from "./api/client";
 import { createUnsureWithdrawals, unsureKey, type UnsureWithdrawals } from "./api/consent";
 import { withWriteFaults, type WriteFaults } from "./api/faults";
+import { landings } from "./api/landings";
 import { queryClient, refreshAfterChange, refreshKinds } from "./api/query-cache";
 import { createBusy } from "./offline/busy";
 import { connection } from "./offline/connection";
@@ -23,6 +24,7 @@ import { entrances } from "./features/home/tonight-motion";
 import { createImportMarks, importMarksKey, type ImportMarks } from "./features/import/marks";
 import { createPriceRounds, type PriceRoundsStore } from "./features/insights/price-rounds";
 import { lastTaken } from "./features/places/rack3d/last-taken";
+import { createRipening, type Ripening } from "./features/places/rack3d/ripening";
 import { createPinOffer, type PinOffer } from "./features/security/pin-offer";
 import { createCamera, type DeviceCamera } from "./device/camera";
 import { imageCache, limitPictures } from "./device/image-cache";
@@ -39,6 +41,7 @@ import {
 } from "./device/install-marker-file";
 import { photoFileSystem } from "./device/photo-file-system";
 import { priceRoundsFile } from "./device/price-rounds-file";
+import { ripeningFile } from "./device/ripening-file";
 import { keychainStorage } from "./device/secure-storage";
 import { createBatchFlow, createBatchStore, type BatchFlow, type BatchStore } from "./scan/batch";
 import { createBatchKeep, keptBatchKey } from "./scan/batch-keep";
@@ -86,6 +89,8 @@ export interface Runtime {
   savedCopies: SavedCopies;
   /** The look-ups of missing prices (features/insights): one round per person and household, outside the screens. */
   priceRounds: PriceRoundsStore;
+  /** Which wines were not yet ready at the last visit of the 3D cellar, for its "Ready now" (features/places/rack3d). */
+  ripening: Ripening;
   /** The offer to set a PIN after signing in: once per install (features/security/pin-offer.ts). */
   pinOffer: PinOffer;
   /** That a row of the cellar's list can be swiped: shown once to each person (features/cellar/swipe-hint.ts). */
@@ -126,6 +131,7 @@ export function createRuntime(config: AppConfig): Runtime {
     key: importMarksKey(config.environment),
   });
   const priceRounds = createPriceRounds(priceRoundsFile);
+  const ripening = createRipening(ripeningFile);
   const production = config.environment === "production";
   const photoFiles = createPhotoFileRegistry(photoFileSystem);
   // Made below, once there is a session and a client; a wipe clears the vault itself until then.
@@ -168,6 +174,8 @@ export function createRuntime(config: AppConfig): Runtime {
       turnHint,
       priceRounds,
       keptBatch,
+      landings,
+      ripening,
     }),
   });
   const platformFetch: Fetch = (input, init) => fetch(input, init);
@@ -327,6 +335,7 @@ export function createRuntime(config: AppConfig): Runtime {
     importMarks,
     savedCopies,
     priceRounds,
+    ripening,
     pinOffer: createPinOffer(pinOfferMarkerFile),
     swipeHint,
     turnHint,
