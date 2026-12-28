@@ -56,7 +56,7 @@ export function WinePicture({
   const [failed, setFailed] = useState<string | null>(null);
   const [loaded, setLoaded] = useState<string | null>(null);
   const source = pictureSource(wine, size, base, accessToken);
-  const showing = source !== null && failed !== source.cacheKey;
+  const showing = source !== null && failed !== source.tried;
   // A bottle picture is a cut-out: once it is there the drawn bottle steps aside instead of showing through.
   const art = showing && Boolean(wine.art);
   const drawn = !(art && loaded === source?.cacheKey);
@@ -128,7 +128,7 @@ export function WinePicture({
         <Image
           cachePolicy="memory-disk"
           contentFit={wine.art ? "contain" : "cover"}
-          onError={() => setFailed(source.cacheKey)}
+          onError={() => setFailed(source.tried)}
           onLoad={() => setLoaded(source.cacheKey)}
           recyclingKey={source.cacheKey}
           source={{ uri: source.uri, headers: source.headers, cacheKey: source.cacheKey }}

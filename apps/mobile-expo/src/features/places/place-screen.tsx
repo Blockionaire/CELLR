@@ -139,17 +139,24 @@ function Place({ scope, id }: { scope: PlacesScope; id: string }) {
     setSaid({ kind: "failed", message, note, open: null });
   }
 
-  const chooseSpot = (bottle: PlacedBottle) =>
+  const chooseSpot = (bottle: PlacedBottle) => {
+    if (offline) {
+      setSwapped(null);
+      return setSaid({ kind: "offline" });
+    }
     router.push({ pathname: "/places/move", params: { bottle: bottle.bottleId } });
+  };
 
   // What a tap on a bottle in the rack does, and a hold that never became a drag.
   const bottleActions = (bottle: PlacedBottle, at: At) => {
     if (!unit) return;
+    const where = t("placement.where.spot", { unit: unit.label, row: at.row, col: at.col });
     Alert.alert(
       wineLine(bottle),
-      t("placement.where.spot", { unit: unit.label, row: at.row, col: at.col }),
+      // without a connection it can only be looked at, and why is said
+      offline ? `${where}\n\n${t("mobile.places.drag.offline")}` : where,
       [
-        { text: t("racks.peekMove"), onPress: () => chooseSpot(bottle) },
+        ...(offline ? [] : [{ text: t("racks.peekMove"), onPress: () => chooseSpot(bottle) }]),
         {
           text: t("racks.peekDetails"),
           onPress: () =>
@@ -289,6 +296,7 @@ function Place({ scope, id }: { scope: PlacesScope; id: string }) {
         <SpotList onTaken={tapCell} t={t} unit={unit} />
       )}
       <Button
+        needsConnection
         kind="secondary"
         label={t("racks.manageTitle")}
         onPress={() => router.push({ pathname: "/places/edit", params: { id: unit.id } })}

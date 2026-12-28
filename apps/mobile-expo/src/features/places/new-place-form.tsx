@@ -138,6 +138,7 @@ export function CreatePlaceButton({ form }: { form: NewPlaceForm }) {
   const { write } = form;
   return (
     <Button
+      needsConnection
       busy={write.busy}
       label={write.error && write.uncertain ? t("mobile.places.tryAgain") : t("newPlace.create")}
       onPress={() => void form.create()}

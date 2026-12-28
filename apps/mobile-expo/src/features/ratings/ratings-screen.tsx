@@ -461,7 +461,13 @@ function JournalCard({
         </View>
       </Pressable>
       {e.editable && e.bottleId ? (
-        <Button accessibilityHint={title} kind="quiet" label={t("ratings.edit")} onPress={onEdit} />
+        <Button
+          needsConnection
+          accessibilityHint={title}
+          kind="quiet"
+          label={t("ratings.edit")}
+          onPress={onEdit}
+        />
       ) : e.wineAvailable ? null : (
         <Text tone="ink3" variant="caption">
           {t("ratings.archived")}

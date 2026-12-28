@@ -87,9 +87,7 @@ describe("an empty place in 3D", () => {
   });
 
   it("offers Place a bottle there, and only there, when the place has a free spot", () => {
-    expect(view).toContain(
-      '<Button kind="secondary" label={t("placement.placeHere")} onPress={onPlace} />',
-    );
+    expect(view).toMatch(/label=\{t\("placement\.placeHere"\)\}\s+onPress=\{onPlace\}/);
     expect(page).toContain("onPlace={unit.free > 0 ? placeHere : undefined}");
     // the button under the view is for a place with bottles in it: never twice
     expect(page).toContain("{unit.free > 0 && unit.bottles.length > 0 ? (");

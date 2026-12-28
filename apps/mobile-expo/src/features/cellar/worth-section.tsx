@@ -14,6 +14,7 @@ import {
 import { useState, type ComponentRef, type Ref } from "react";
 import { View, type Text as NativeText } from "react-native";
 import { useLocale, useTranslations } from "use-intl";
+import { linksOf } from "../../offline/copy-format";
 import { Button } from "../../ui/button";
 import { Field } from "../../ui/field";
 import { Section } from "../../ui/section";
@@ -66,6 +67,7 @@ export function WorthSection({
       ) : null}
       {!view.valuationsReady ? null : view.nextValuationAt === null ? (
         <Button
+          needsConnection
           busy={ask.busy}
           icon="magnifyingglass"
           kind={looked ? "quiet" : "secondary"}
@@ -79,6 +81,7 @@ export function WorthSection({
       )}
       <AskOutcome ask={ask} context={context} />
       <Button
+        needsConnection
         kind="secondary"
         label={t(view.myValueCents === null ? "valueSet" : "valueChange")}
         onPress={() => setSheet("own")}
@@ -122,6 +125,7 @@ function WorthFacts({ view }: { view: VintageInsightView }) {
   const words = valueWordsOf(view);
   const estimated = view.myValueCents === null;
   const looked = estimated ? view.valuation : null;
+  const links = linksOf(looked?.sources ?? []);
   const basis = looked ? looked.basis : estimated ? view.insight?.output.value?.basis : null;
   return (
     <>
@@ -142,15 +146,15 @@ function WorthFacts({ view }: { view: VintageInsightView }) {
       {basis ? <Text variant="small">{basis}</Text> : null}
       {looked ? (
         <View style={styles.group}>
-          {looked.sources.length > 0 ? (
+          {links.length > 0 ? (
             <>
               <Eyebrow accessibilityRole="header">{t("valueSources")}</Eyebrow>
               <Text tone="ink2" variant="caption">
                 {t("valueSourcesNote")}
               </Text>
-              <SourceLinks sources={looked.sources} />
+              <SourceLinks sources={links} />
             </>
-          ) : (
+          ) : looked.sources.length > 0 ? null : ( // there are pages, but a saved copy leaves the links out
             <Text tone="ink2" variant="caption">
               {t("valueNoSources")}
             </Text>
@@ -218,9 +222,10 @@ function OwnValueSheet({
     <Sheet
       footer={
         <>
-          <Button busy={busy} label={t("valueSave")} onPress={submit} />
+          <Button needsConnection busy={busy} label={t("valueSave")} onPress={submit} />
           {view.myValueCents !== null ? (
             <Button
+              needsConnection
               disabled={busy}
               kind="quiet"
               label={t("valueClear")}

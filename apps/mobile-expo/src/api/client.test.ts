@@ -9,6 +9,7 @@ import {
   ApiError,
   createApiClient,
   MAX_UPLOAD_BYTES,
+  NotSentError,
   PersonChangedError,
   REQUEST_TIMEOUT_MS,
   retrySeconds,
@@ -56,6 +57,48 @@ describe("a call to /api/v1", () => {
     await createApiClient({ baseUrl: BASE, session: fakeSession(), fetch }).get("/me");
     // apps/web/src/server/db/session.ts, parseBearer
     expect(sentHeaders(fetch).authorization).toMatch(/^Bearer\s+([A-Za-z0-9._~+/=-]+)$/i);
+  });
+
+  it("without a connection sends nothing but reads, and says for certain that nothing happened", async () => {
+    const fetch = vi.fn<Fetch>(async () => jsonResponse(200, {}));
+    let mayWrite = false;
+    const session = fakeSession();
+    const api = createApiClient({ baseUrl: BASE, session, fetch, mayWrite: () => mayWrite });
+    for (const write of [
+      () => api.post("/bottles", {}),
+      () => api.put("/bottles/b/extras", {}),
+      () => api.patch("/me", {}),
+      () => api.delete("/wishlist/w"),
+    ]) {
+      const error = await write().catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(NotSentError);
+      expect(error).toMatchObject({ code: "NETWORK" });
+      expect(mayHaveHappened(error)).toBe(false);
+    }
+    expect(fetch).not.toHaveBeenCalled();
+    expect(session.accessToken).not.toHaveBeenCalled();
+    await api.get("/cellar");
+    mayWrite = true;
+    await api.post("/bottles", {});
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("tells of every answer in our server's own words, a refusal too: then there is a connection", async () => {
+    const onAnswer = vi.fn();
+    const answers: [() => Promise<Response>, number][] = [
+      [async () => jsonResponse(200, {}), 1],
+      [async () => new Response(null, { status: 204 }), 1],
+      [async () => jsonResponse(404, { error: { code: "NOT_FOUND", message: "Gone." } }), 1],
+      [async () => platformAnswer(502), 0],
+      [async () => Promise.reject(new TypeError("Network request failed")), 0],
+    ];
+    for (const [fetch, times] of answers) {
+      onAnswer.mockClear();
+      await createApiClient({ baseUrl: BASE, session: fakeSession(), fetch, onAnswer })
+        .get("/me")
+        .catch(() => undefined);
+      expect(onAnswer).toHaveBeenCalledTimes(times);
+    }
   });
 
   it("renews once and retries once on a 401", async () => {

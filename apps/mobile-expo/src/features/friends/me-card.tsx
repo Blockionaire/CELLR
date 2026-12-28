@@ -81,7 +81,12 @@ export function MeCard({ scope, me }: { scope: FriendScope; me: FriendsView["me"
               />
             ) : null}
             <View style={styles.buttons}>
-              <Button busy={write.busy} label={t("common.save")} onPress={() => void save()} />
+              <Button
+                needsConnection
+                busy={write.busy}
+                label={t("common.save")}
+                onPress={() => void save()}
+              />
               {me.handle !== null ? (
                 <Button
                   disabled={write.busy}
@@ -100,7 +105,7 @@ export function MeCard({ scope, me }: { scope: FriendScope; me: FriendsView["me"
               </Text>
               <Text variant="headline">@{me.handle}</Text>
             </View>
-            <Button kind="secondary" label={t("friends.change")} onPress={edit} />
+            <Button needsConnection kind="secondary" label={t("friends.change")} onPress={edit} />
           </View>
         )}
         {write.state.status === "done" && !editing ? (

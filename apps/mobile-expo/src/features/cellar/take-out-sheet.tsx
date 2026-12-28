@@ -187,6 +187,7 @@ export function useTakeOutView({
     footer: (
       <>
         <Button
+          needsConnection
           busy={busy}
           disabled={!selected}
           label={tBulk(gift ? "gaveAway" : "remove")}

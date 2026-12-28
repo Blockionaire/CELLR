@@ -138,6 +138,7 @@ export function FriendsOnHome({ scope, waiting }: { scope: FriendScope; waiting:
               <Text>{t("friends.activityInvite", { name })}</Text>
               <View style={styles.actions}>
                 <Button
+                  needsConnection
                   accessibilityHint={name}
                   busy={mine("accept")}
                   disabled={write.busy && !mine("accept")}
@@ -145,6 +146,7 @@ export function FriendsOnHome({ scope, waiting }: { scope: FriendScope; waiting:
                   onPress={() => void respond(item, true)}
                 />
                 <Button
+                  needsConnection
                   accessibilityHint={name}
                   busy={mine("decline")}
                   disabled={write.busy && !mine("decline")}

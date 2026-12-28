@@ -284,7 +284,12 @@ export function PhotoPlacer({
         />
       </View>
       <View style={styles.actions}>
-        <Button disabled={drawn !== "yes" || !still} label={t("avatar.use")} onPress={use} />
+        <Button
+          needsConnection
+          disabled={drawn !== "yes" || !still}
+          label={t("avatar.use")}
+          onPress={use}
+        />
         <Button kind="quiet" label={t("avatar.back")} onPress={() => onDone(null)} />
       </View>
     </View>
