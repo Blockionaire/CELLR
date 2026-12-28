@@ -48,6 +48,7 @@ that means **the first 5 new wines get a profile by themselves**, one after anot
 the web's existing "write the rest" offer. The web's own Bulk Scan queue already stops at 5 (`AUTO_ENRICH_MAX`).
 
 Known edges (register risk R-INS-2):
+
 - two adds whose windows see different arrivals can start two profiles close together;
 - a wine that needed no paid call still holds its slot;
 - two phones adding the same new wine at the very same moment can both see two bottles and start none.
@@ -63,14 +64,14 @@ plus 8,000 input tokens per search added on top (errs high).
 A profile is one research call: `webSearch`, at most 2 searches, `maxOutputTokens` 1,200 plus 2,000 tokens of room
 for reasoning (search needs reasoning effort "low").
 
-| Item | Assumption | Cost |
-|---|---|---|
-| 2 searches | $0.010 each + 8,000 tokens × $0.125/M | $0.022 |
-| Input | ~2,000 prompt tokens + ~8,000 per search in the prompt ≈ 18,000 | $0.0023 |
-| Output | 1,200 answer + up to 2,000 reasoning | ≤ $0.0016 |
-| **Researched profile** | | **≈ $0.026** (held up front: $0.032, the estimate × 1.25) |
-| Fallback without search | only when research failed for a new wine: ~2,000 in, ≤ 1,200 out | + ≈ $0.001 |
-| Shared or own profile reused | no model call | $0 |
+| Item                         | Assumption                                                       | Cost                                                      |
+| ---------------------------- | ---------------------------------------------------------------- | --------------------------------------------------------- |
+| 2 searches                   | $0.010 each + 8,000 tokens × $0.125/M                            | $0.022                                                    |
+| Input                        | ~2,000 prompt tokens + ~8,000 per search in the prompt ≈ 18,000  | $0.0023                                                   |
+| Output                       | 1,200 answer + up to 2,000 reasoning                             | ≤ $0.0016                                                 |
+| **Researched profile**       |                                                                  | **≈ $0.026** (held up front: $0.032, the estimate × 1.25) |
+| Fallback without search      | only when research failed for a new wine: ~2,000 in, ≤ 1,200 out | + ≈ $0.001                                                |
+| Shared or own profile reused | no model call                                                    | $0                                                        |
 
 So **per added wine: at most about $0.03**, and $0 when another household already researched it (shared profile).
 A second bottle, a second photo or a replay of the same wine costs nothing more: it is never tried again.
@@ -80,6 +81,7 @@ A second bottle, a second photo or a replay of the same wine costs nothing more:
 **Per 100 bottles added by scanning or by hand**, with N different wines new to the household: at most
 N × $0.03. That is $3.00 if all 100 are different new wines and none is shared, and less for every shared or repeated
 wine. In practice it is lower still:
+
 - a Bulk Scan saved at once starts at most 5 (≈ $0.15);
 - wines added one by one start one each.
 
@@ -89,6 +91,7 @@ call runs. That is billed as function duration on the host, not as AI money. It 
 ## How the per-person limits hold it
 
 They are all live, and the automatic profile takes exactly the paid path a tap takes:
+
 - **Hourly**: `insights`, 40 profiles an hour per person, counts every automatic call. So at most 40 × $0.032
   ≈ **$1.30 an hour** held, worst case, for one person adding 40 new, unshared wines in an hour.
 - **Money share**: every call is held first against the platform daily and monthly budget and the person's share

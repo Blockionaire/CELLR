@@ -19,19 +19,19 @@ more open than today.
 
 ## Every path
 
-| Path | Hourly scans | Money (total budget and person's share) |
-|---|---|---|
-| Label read and matched | counted once | recorded |
-| No consent | not counted (stopped before) | nothing sent |
-| Hourly scans used up | not counted | nothing sent |
-| Platform budget or person's share refused | not counted | nothing sent, nothing charged |
-| AI refused, failed, nonsense answer | not counted | recorded (what it charged) |
-| Timeout | not counted | recorded (the held amount when the real one is unknown) |
-| Unreadable photo (`UPLOAD_REJECTED`) | not counted (stopped before) | nothing sent |
-| No wine on the photo (`not-a-label`) | not counted | recorded |
-| Our own error after the reading | not counted | recorded |
-| Lost answer in a Bulk Scan | counted once | paid once: the batch keeps the answer, and the phone gets it back for free (`/scan-sessions/{id}/items`) |
-| Lost answer of a single scan | counted once (the server did read it) | paid once; a new scan is a new reading |
+| Path                                      | Hourly scans                          | Money (total budget and person's share)                                                                  |
+| ----------------------------------------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Label read and matched                    | counted once                          | recorded                                                                                                 |
+| No consent                                | not counted (stopped before)          | nothing sent                                                                                             |
+| Hourly scans used up                      | not counted                           | nothing sent                                                                                             |
+| Platform budget or person's share refused | not counted                           | nothing sent, nothing charged                                                                            |
+| AI refused, failed, nonsense answer       | not counted                           | recorded (what it charged)                                                                               |
+| Timeout                                   | not counted                           | recorded (the held amount when the real one is unknown)                                                  |
+| Unreadable photo (`UPLOAD_REJECTED`)      | not counted (stopped before)          | nothing sent                                                                                             |
+| No wine on the photo (`not-a-label`)      | not counted                           | recorded                                                                                                 |
+| Our own error after the reading           | not counted                           | recorded                                                                                                 |
+| Lost answer in a Bulk Scan                | counted once                          | paid once: the batch keeps the answer, and the phone gets it back for free (`/scan-sessions/{id}/items`) |
+| Lost answer of a single scan              | counted once (the server did read it) | paid once; a new scan is a new reading                                                                   |
 
 Tests: `server/scans/service.test.ts` and `server/purchase-check/service.test.ts` ("B9"), and
 `server/ratelimit/service.test.ts` ("a ticket").
@@ -39,6 +39,7 @@ Tests: `server/scans/service.test.ts` and `server/purchase-check/service.test.ts
 ## Abuse guard
 
 Failing on purpose (photos of nothing, over and over) is not free without end:
+
 - **Uploads**: every scan is an upload. The `uploads` limit (500 an hour) is counted before each scan, as before.
 - **Money**: every sent call is held against the person's daily and monthly share and the platform budget, and its
   real cost recorded. When the share is gone, nothing more is sent.
