@@ -156,6 +156,8 @@ const useStyles = makeStyles(({ colors }) => ({
     backgroundColor: colors.canvas,
     marginHorizontal: -spacing.gutter,
     paddingHorizontal: spacing.gutter,
+    // clear of the title above and the content below
+    paddingVertical: space.sm,
   },
   grabber: {
     alignSelf: "center",

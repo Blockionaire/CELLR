@@ -2,15 +2,27 @@
  * HOW TALL THE NEW-PLACE PREVIEW IS (place-preview.tsx): a box of one fixed height, so a tap on "+" never moves the
  * controls under it, sized from the room the controls have. Plain TypeScript, so its test runs under Node.
  *
- * The room is the window less what the page or the sheet keeps for itself (navigation bar or sheet title, the main
- * button, the home indicator). Of that the preview takes a share: less on a short phone, less again with large text,
- * where every control is taller, and never less than a picture that still shows the shelves.
+ * The room is the window less what the page or the sheet keeps for itself (pageChrome, sheetChrome: measured where the
+ * app measures it, the safe-area insets and the tab bar). Of that the preview takes a share: less on a short phone,
+ * less again with large text, where every control is taller, and never less than a picture that still shows the
+ * shelves.
  */
 
-/** Points a page keeps for itself: the status and navigation bars, the home indicator. */
-export const PAGE_CHROME = 110;
-/** Points a sheet keeps for itself: the space above it, its title and close button, its main button. */
-export const SHEET_CHROME = 230;
+/** iOS's navigation bar under the status bar, in points (a standard bar, no large title: ui/header.ts). */
+export const NAV_BAR = 44;
+/** iOS leaves this much of the page above a page sheet, under the status bar. */
+export const SHEET_OFFSET = 10;
+/** A sheet's own parts (ui/sheet.tsx): the grabber, the title row with its close button, the main button's bar. */
+export const SHEET_OWN = 160;
+
+/** What a page of the Places tab keeps: the status bar (the top inset), the navigation bar and the tab bar. */
+export const pageChrome = (insets: { top: number }, tabBar: number): number =>
+  insets.top + NAV_BAR + tabBar;
+
+/** What a sheet keeps: the status bar and the page above it, its own parts, the home indicator. */
+export const sheetChrome = (insets: { top: number; bottom: number }): number =>
+  insets.top + SHEET_OFFSET + SHEET_OWN + insets.bottom;
+
 /** A window shorter than this is a small phone (an iPhone SE is 667 points). */
 export const SHORT_WINDOW = 740;
 /** From this text size on (iOS's own scale) the controls need more of the room. */
@@ -25,9 +37,10 @@ export const MIN_PREVIEW = 120;
 
 export function previewHeight(
   window: { height: number; fontScale: number },
-  where: "page" | "sheet",
+  /** pageChrome or sheetChrome. */
+  chrome: number,
 ): number {
-  const room = window.height - (where === "sheet" ? SHEET_CHROME : PAGE_CHROME);
+  const room = window.height - chrome;
   const share =
     (window.height < SHORT_WINDOW ? SHORT_SHARE : SHARE) *
     (window.fontScale >= LARGE_TEXT ? LARGE_TEXT_PART : 1);
