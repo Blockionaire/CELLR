@@ -54,6 +54,8 @@ function fakeRepo(
 ) {
   const state = {
     inserts: [] as NewBottle[][],
+    /** What was kept as a wine's grapes: the wine, how, and the names. */
+    grapes: [] as string[][],
     vintages: new Map<string, string>(),
     catalogVintages: [] as string[],
     confirmations: [] as Array<{ wineId: string; year: number | null; imageId: string | null }>,
@@ -229,6 +231,9 @@ function fakeRepo(
     },
     async updateWine() {
       return null;
+    },
+    async setWineGrapes(wineId, names, mode) {
+      state.grapes.push([wineId, mode, ...names]);
     },
     async listRecentlyOpened() {
       return [];
@@ -1528,6 +1533,29 @@ describe("the shared catalogue", () => {
       name: "Something New",
       sourceRecordId: "11111111-1111-4111-8111-111111111111",
     });
+    expect(made.name).toBe("Something New");
+  });
+
+  it("grapes go with a wine of the household's own, new or not, and never to the catalogue's", async () => {
+    const { repo, state } = fakeRepo({ known: [catalogWine] });
+    const service = createCellarService(repo, { userId: "me" });
+    const made = await service.createWine({ ...typed, name: "Something New", grapes: ["Merlot"] });
+    await service.createWine({ ...typed, name: "Something New", grapes: ["Syrah"] });
+    // (only filled in: what the wine has stays, repository.test.ts)
+    expect(state.grapes).toEqual([
+      [made.id, "fill", "Merlot"],
+      [made.id, "fill", "Syrah"],
+    ]);
+    expect((await service.createWine({ ...typed, grapes: ["Merlot"] })).id).toBe("cw");
+    await service.createWine({ ...typed, name: "Third" });
+    expect(state.grapes).toHaveLength(2);
+  });
+
+  it("grapes that could not be kept never stop the person adding the wine", async () => {
+    const { repo } = fakeRepo();
+    repo.setWineGrapes = () => Promise.reject(new Error("down"));
+    const service = createCellarService(repo, { userId: "me" });
+    const made = await service.createWine({ ...typed, name: "Something New", grapes: ["Merlot"] });
     expect(made.name).toBe("Something New");
   });
 

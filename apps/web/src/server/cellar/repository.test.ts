@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isMissingTable, toImageRef } from "./repository";
+import { isMissingTable, toImageRef, toVintage } from "./repository";
 
 describe("a database that has not had the tastings step yet", () => {
   it("is recognised from what PostgREST and Postgres say", () => {
@@ -74,6 +74,88 @@ describe("a swap before the swap step has been run", () => {
       ).rejects.toBeTruthy();
       expect(writes).toEqual([]);
     }
+  });
+});
+
+describe("a wine's grapes", () => {
+  /** `public.wine_grapes` of one wine and `public.grapes`, with every write in order. */
+  async function grapesOf(has: string[]) {
+    const { createCellarRepository } = await import("./repository");
+    const writes: string[] = [];
+    const from = (table: string) => {
+      if (table === "grapes")
+        return {
+          select: () => ({
+            in: async (_column: string, names: string[]) => ({
+              data: names.filter((n) => n !== "Not there").map((n) => ({ id: `id-${n}` })),
+              error: null,
+            }),
+          }),
+        };
+      return {
+        select: () => ({
+          eq: async () => ({ data: has.map((n) => ({ grape_id: `id-${n}` })), error: null }),
+        }),
+        upsert: async (rows: Array<{ wine_id: string; grape_id: string }>) => {
+          writes.push(...rows.map((r) => `+${r.wine_id} ${r.grape_id}`));
+          return { error: null };
+        },
+        delete: () => ({
+          eq: (_column: string, wine: string) => ({
+            in: async (_c: string, ids: string[]) => {
+              writes.push(...ids.map((id) => `-${wine} ${id}`));
+              return { error: null };
+            },
+          }),
+        }),
+      };
+    };
+    const repo = createCellarRepository({ from } as unknown as Parameters<
+      typeof createCellarRepository
+    >[0]);
+    return { repo, writes };
+  }
+
+  it("are filled in only where the wine has none", async () => {
+    const empty = await grapesOf([]);
+    await empty.repo.setWineGrapes("w1", ["Merlot", "Not there"], "fill");
+    expect(empty.writes).toEqual(["+w1 id-Merlot"]);
+    const full = await grapesOf(["Syrah"]);
+    await full.repo.setWineGrapes("w1", ["Merlot"], "fill");
+    expect(full.writes).toEqual([]);
+  });
+
+  it("are replaced by an edit: what is new first, then what is gone, and nothing that stays", async () => {
+    const { repo, writes } = await grapesOf(["Syrah", "Merlot"]);
+    await repo.setWineGrapes("w1", ["Merlot", "Malbec"], "replace");
+    expect(writes).toEqual(["+w1 id-Malbec", "-w1 id-Syrah"]);
+    writes.length = 0;
+    await repo.setWineGrapes("w1", [], "replace");
+    expect(writes).toEqual(["-w1 id-Syrah", "-w1 id-Merlot"]);
+  });
+
+  it("are read by their share, and by name where there is none", () => {
+    const row = (wine_grapes: Array<{ pct: number | null; grapes: { name: string } | null }>) =>
+      toVintage({
+        id: "v1",
+        year: 2019,
+        wines: {
+          id: "w1",
+          name: "Alpha",
+          appellation: null,
+          producers: { name: "Test" },
+          wine_grapes,
+        },
+      } as unknown as Parameters<typeof toVintage>[0]).wine.grapes;
+    expect(
+      row([
+        { pct: null, grapes: { name: "Syrah" } },
+        { pct: null, grapes: { name: "Grenache" } },
+        { pct: 60, grapes: { name: "Viognier" } },
+        { pct: null, grapes: null },
+      ]),
+    ).toEqual(["Viognier", "Grenache", "Syrah"]);
+    expect(row([])).toEqual([]);
   });
 });
 

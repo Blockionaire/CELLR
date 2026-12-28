@@ -1031,6 +1031,7 @@ function Loaded({
               [t("style"), tTypes(wine.type)],
               ...(wine.region ? [[t("region"), wine.region] as const] : []),
               ...(wine.appellation ? [[t("appellation"), wine.appellation] as const] : []),
+              ...(wine.grapes?.length ? [[t("grapes"), wine.grapes.join(", ")] as const] : []),
               ...(wine.countryCode
                 ? [[t("country"), placeLine(null, wine.countryCode, locale)] as const]
                 : []),

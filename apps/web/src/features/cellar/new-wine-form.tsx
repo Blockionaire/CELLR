@@ -6,6 +6,7 @@ import {
   countryName,
   CreateWineSchema,
   ERROR_MESSAGES,
+  grapesInput,
   placeLine,
   WINE_COUNTRIES,
   WINE_TYPES,
@@ -23,6 +24,7 @@ import { cn } from "@/ui/cn";
 import { Field } from "@/ui/field";
 import { CheckIcon } from "@/ui/icons";
 import { useCreateWine } from "./hooks";
+import { GrapesField } from "./grapes-field";
 import { PlaceCheck } from "./place-check";
 import { STAGE } from "./wine-card";
 import { WineStage } from "./wine-stage";
@@ -36,6 +38,7 @@ export interface NewWineDraft {
   countryCode: string | null;
   region: string | null;
   appellation?: string | null;
+  grapes?: readonly string[];
   /** R-27: the external record this draft came from; sent along so the server can keep where the data came from. */
   recordId?: string | null;
 }
@@ -83,6 +86,8 @@ export interface WineFieldsValue {
   countryCode: string;
   region: string;
   appellation: string;
+  /** As read or typed, with commas between them. */
+  grapes: string;
 }
 
 export const fieldsOfDraft = (
@@ -95,6 +100,7 @@ export const fieldsOfDraft = (
   countryCode: draft?.countryCode ?? "",
   region: draft?.region ?? "",
   appellation: draft?.appellation ?? "",
+  grapes: draft?.grapes?.join(", ") ?? "",
 });
 
 /**
@@ -115,6 +121,7 @@ export function checkWineFields(
     ...(value.countryCode ? { countryCode: value.countryCode } : {}),
     region: value.region,
     appellation: value.appellation,
+    ...grapesInput(value.grapes),
     ...(recordId ? { sourceRecordId: recordId } : {}),
   });
   return parsed.success
@@ -187,8 +194,8 @@ export function NewWineForm({
 }
 
 /**
- * The fields that say which wine it is (producer, name, kind, country, region, appellation), under a live preview of the bottle,
- * controlled by the caller: the add flow's "new wine" step and the scan's review share them.
+ * The fields that say which wine it is (producer, name, kind, country, region, appellation, grapes), under a live
+ * preview of the bottle, controlled by the caller: the add flow's "new wine" step and the scan's review share them.
  */
 export function WineFields({
   value,
@@ -358,6 +365,11 @@ export function WineFields({
         />
       </div>
       <PlaceCheck value={value} onChange={set} />
+      <GrapesField
+        value={value.grapes}
+        onChange={(grapes) => set({ grapes })}
+        hint={sources?.grapes}
+      />
     </>
   );
 }

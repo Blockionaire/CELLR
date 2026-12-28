@@ -1,11 +1,12 @@
 import { normalizeText, type WineType } from "./cellar";
 import type { LabelFacts } from "./scan";
+import { placeKey } from "./wine-places";
 
 /**
- * THE KIND OF WINE, SUGGESTED FROM THE GRAPE. Many labels print a grape and no colour ("Chardonnay"). When the label
- * itself names no kind, the grapes printed on it may settle it, and the review starts with that kind, marked as a
- * suggestion to check. It never replaces what the label says, is never used to match a wine, and is never derived
- * from the producer or the place alone.
+ * THE KIND OF WINE, WORKED OUT FROM THE GRAPE OR THE APPELLATION. Many labels print a grape or an appellation and no
+ * colour ("Chardonnay", "Barolo"). When the label itself names no kind, these may settle it, and the review starts
+ * with that kind, marked as a suggestion to check. It never replaces what the label says, is never used to match a
+ * wine, and is never derived from the producer or from a region.
  *
  * Careful by design, so silence is the answer to doubt: every grape printed must be one of these and give the same
  * colour, and any other word for a colour or style ("White Zinfandel", "Pét-Nat", "Vintage Port") rules it out.
@@ -111,6 +112,55 @@ const RED = [
   "sagrantino",
 ] as const;
 
+/**
+ * Appellations whose own rules allow one kind only, as `placeKey` writes them. Not here, however well known for one
+ * colour: every appellation that may also be another (Hermitage, Meursault, Rioja, Savennières), that gained one lately
+ * or is about to (Médoc, Gigondas, Vinsobres, Chianti, Ribera del Duero), that may be still as well as sparkling
+ * (Prosecco, Soave, Gavi), or dry as well as sweet (Vouvray, Maury). Rules change: that is one more reason why the
+ * person is asked to check. (One with a colour in its name, "Rosso di Montalcino", needs no entry: the label says it.)
+ */
+const APPELLATIONS: Partial<Record<WineType, string>> = {
+  red:
+    "margaux,pauillac,saint julien,st julien,saint estephe,st estephe,moulis,moulis en medoc,saint emilion,st emilion," +
+    "saint emilion grand cru,st emilion grand cru,lussac saint emilion,lussac st emilion,montagne saint emilion," +
+    "montagne st emilion,puisseguin saint emilion,puisseguin st emilion,saint georges saint emilion,pomerol," +
+    "lalande de pomerol,fronsac,canon fronsac,irancy,gevrey chambertin,chambertin,chambertin clos de beze," +
+    "charmes chambertin,mazis chambertin,latricieres chambertin,griotte chambertin,chapelle chambertin," +
+    "ruchottes chambertin,mazoyeres chambertin,clos de la roche,clos saint denis,clos de tart,clos des lambrays," +
+    "bonnes mares,chambolle musigny,clos de vougeot,clos vougeot,vosne romanee,echezeaux,grands echezeaux,richebourg," +
+    "romanee saint vivant,la tache,romanee conti,la grande rue,pommard,volnay,brouilly,cote de brouilly,chenas," +
+    "chiroubles,fleurie,julienas,morgon,moulin a vent,regnie,saint amour,st amour,cote rotie,cornas," +
+    "minervois la liviniere,corbieres boutenac,fitou,madiran,cahors,pecharmant,barolo,barbaresco,gattinara,ghemme," +
+    "nizza,barbera d asti,barbera d asti superiore,barbera d alba,barbera d alba superiore,dolcetto d alba,dogliani," +
+    "brunello di montalcino,vino nobile di montepulciano,nobile di montepulciano,chianti classico,chianti classico riserva,chianti classico gran selezione," +
+    "morellino di scansano,bolgheri sassicaia,valpolicella,valpolicella classico,valpolicella superiore," +
+    "valpolicella classico superiore,valpolicella ripasso,valpolicella superiore ripasso," +
+    "valpolicella classico superiore ripasso,ripasso della valpolicella,amarone della valpolicella," +
+    "amarone della valpolicella classico,valtellina superiore,sforzato di valtellina,montepulciano d abruzzo," +
+    "montepulciano d abruzzo colline teramane,cerasuolo di vittoria,taurasi,primitivo di manduria,egri bikaver",
+  white:
+    "chablis,petit chablis,chablis premier cru,chablis 1er cru,chablis 1er,chablis grand cru,saint bris," +
+    "corton charlemagne,charlemagne,montrachet,le montrachet,batard montrachet,chevalier montrachet," +
+    "bienvenues batard montrachet,criots batard montrachet,bouzeron,montagny,pouilly fuisse,pouilly loche," +
+    "pouilly vinzelles,saint veran,st veran,vire clesse,pouilly fume,quincy,muscadet," +
+    "muscadet sur lie,muscadet sevre et maine,muscadet sevre maine,muscadet coteaux de la loire," +
+    "muscadet cotes de grandlieu,picpoul de pinet,vernaccia di san gimignano",
+  rose: "tavel,rose d anjou,cabernet d anjou,rose de loire,rose des riceys,cerasuolo d abruzzo",
+  sparkling:
+    "champagne,cremant d alsace,cremant de bordeaux,cremant de bourgogne,cremant de die,cremant de limoux," +
+    "cremant de loire,cremant du jura,cremant de luxembourg,blanquette de limoux,franciacorta,franciacorta saten," +
+    "alta langa,trentodoc,trento doc,asti spumante,cava,cava de paraje calificado,corpinnat",
+  dessert:
+    "sauternes,barsac,monbazillac,saussignac,loupiac,cadillac,sainte croix du mont,coteaux du layon," +
+    "coteaux de l aubance,quarts de chaume,bonnezeaux,passito di pantelleria",
+};
+/** For the tests: each of these names a place we know, once. */
+export const APPELLATION_KINDS: ReadonlyMap<string, WineType> = new Map(
+  Object.entries(APPELLATIONS).flatMap(([kind, names]) =>
+    names.split(",").map((name) => [name, kind as WineType] as const),
+  ),
+);
+
 const KIND_OF_GRAPE: ReadonlyMap<string, WineType> = new Map<string, WineType>([
   ...WHITE.map((g) => [g, "white"] as const),
   ...RED.map((g) => [g, "red"] as const),
@@ -140,6 +190,8 @@ const DOUBT: ReadonlySet<string> = new Set(
     "liquoreux doux demi dolce dulce sweet dessert lieblich suss suess " +
     // fortified
     "port porto sherry jerez madeira marsala banyuls maury rivesaltes fortified " +
+    // no longer the wine of its appellation ("Barolo Chinato")
+    "chinato aromatizzato vermouth " +
     // grapes that do not settle it
     "muscat moscato moscatel muskateller muskat glera furmint malvasia brachetto palomino ximenez savagnin"
   ).split(" "),
@@ -174,23 +226,49 @@ const halfKnownBlend = (words: readonly Word[]) =>
     return sides[0] !== sides[1];
   });
 
-/** The kind the printed grapes settle, or null: the label already says it, says another style, or leaves doubt. */
-export function suggestedType(
-  facts: Pick<LabelFacts, "type" | "name" | "region" | "appellation" | "grapes">,
-): WineType | null {
+/** What a kind is worked out from, so that the person is told ("because of the grape"). */
+export interface TypeHint {
+  type: WineType;
+  from: "grape" | "appellation";
+}
+
+type HintFacts = Pick<LabelFacts, "type" | "name" | "region" | "appellation" | "grapes">;
+
+/** The kind the printed grapes or the appellation settle; null when the label says it itself, or doubt is left. */
+export function typeHint(facts: HintFacts): TypeHint | null {
   if (facts.type !== null) return null;
+  const place = facts.appellation ? APPELLATION_KINDS.get(placeKey(facts.appellation)) : undefined;
+  // sparkling, sweet or rosé by its rules: then it is so whatever colour or grape stands beside it
+  if (place && place !== "red" && place !== "white") return { type: place, from: "appellation" };
+  const grape = kindOfGrapes(facts, place !== undefined);
+  if (grape === "doubt") return null;
+  if (place) return grape === null || grape === place ? { type: place, from: "appellation" } : null;
+  return grape && { type: grape, from: "grape" };
+}
+
+export const suggestedType = (facts: HintFacts): WineType | null => typeHint(facts)?.type ?? null;
+
+/**
+ * The kind of the grapes that are printed; null when none are; "doubt" when a word or a grape says it may be another
+ * kind. Beside an appellation that settles it, a grape we do not know is no doubt: its rules decide which may be in it.
+ */
+function kindOfGrapes(facts: HintFacts, settled: boolean): WineType | "doubt" | null {
   const name = read(facts.name ?? "", false);
   // a grape's share ("Merlot 60%") is not part of its name
   const grapes = facts.grapes.map((g) => read(g.replace(/[\d.,]+\s*%?/g, " "), true));
   const place = [facts.region, facts.appellation].flatMap((text) => read(text ?? "", false));
 
   if ([...name, ...place, ...grapes.flat()].some((w) => typeof w === "string" && DOUBT.has(w)))
-    return null;
-  if (halfKnownBlend(name)) return null;
+    return "doubt";
+  if (!settled && halfKnownBlend(name)) return "doubt";
   // Every grape listed must be known, whole; the name only adds the grapes it mentions. The place never adds one.
-  if (grapes.some((words) => words.some((w) => typeof w === "string" && !JOINERS.has(w))))
-    return null;
+  if (
+    !settled &&
+    grapes.some((words) => words.some((w) => typeof w === "string" && !JOINERS.has(w)))
+  )
+    return "doubt";
   const kinds = [...name, ...grapes.flat()].flatMap((w) => (typeof w === "string" ? [] : [w.kind]));
   const [first] = kinds;
-  return first !== undefined && kinds.every((kind) => kind === first) ? first : null;
+  if (first === undefined) return null;
+  return kinds.every((kind) => kind === first) ? first : "doubt";
 }

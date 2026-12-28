@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { DrinkPhase } from "./drink-window";
 import type { ImageRef } from "./image";
 import type { BottleArtRef } from "./bottle-library";
+import { MAX_GRAPE_LENGTH, MAX_GRAPES, readGrapes } from "./grapes";
 import { countsIn, purchasePriceStart, type Uncounted } from "./money";
 import type { Reservation } from "./insights";
 import type { RatingSummary, TastingView } from "./tasting";
@@ -147,6 +148,19 @@ const optionalText = (max: number) =>
 
 export const CountryCodeSchema = z.string().regex(/^[A-Z]{2}$/, "Use a 2-letter country code.");
 
+/**
+ * A wine's grapes, under the names they are kept by ("Shiraz" becomes Syrah). One we do not know is left out and never
+ * a reason to refuse the wine: the form has said so already, and an app may know a grape its server does not yet.
+ */
+const GrapesSchema = z
+  .array(z.string().max(MAX_GRAPE_LENGTH))
+  .max(MAX_GRAPES)
+  .transform((written): string[] | undefined => {
+    const { names } = readGrapes(written);
+    // none of them known is not "no grapes": what the wine has stays
+    return written.length > 0 && names.length === 0 ? undefined : names;
+  });
+
 export const CreateWineSchema = z.object({
   producer: z.string().trim().min(1, "Who makes it?").max(120),
   name: z.string().trim().min(1, "What is it called?").max(160),
@@ -155,6 +169,8 @@ export const CreateWineSchema = z.object({
   region: optionalText(120),
   /** As printed, or as the person typed it. Absent from older apps: the wine then has none, as before. */
   appellation: optionalText(160),
+  /** Absent from older apps. A wine that has grapes already keeps those. */
+  grapes: GrapesSchema.optional(),
   /**
    * R-27 (Sprint 004C): the external source's record the person started from. The server keeps where the wine's
    * data came from, only while that source may be shown; it never changes which wine is created or found.
@@ -646,6 +662,8 @@ export const UpdateWineSchema = z
     region: nullableText(120),
     countryCode: CountryCodeSchema.nullable(),
     appellation: nullableText(160),
+    /** All of them: what is not in the list is taken off the wine. */
+    grapes: GrapesSchema,
   })
   .partial()
   .refine((v) => Object.keys(v).length > 0, "Nothing to update.");
@@ -799,6 +817,8 @@ export interface BottleView {
 
 export interface WineDetail extends WineSummary {
   appellation: string | null;
+  /** The grapes kept with the wine, the largest share first. Absent from older servers and saved copies. */
+  grapes?: string[];
   /** Whether the signed-in person has starred this wine. */
   favorite: boolean;
 }

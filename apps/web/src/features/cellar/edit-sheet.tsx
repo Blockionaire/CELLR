@@ -6,6 +6,8 @@ import { useId, useState, type FormEvent } from "react";
 import {
   countryName,
   ERROR_MESSAGES,
+  readGrapes,
+  sameGrapes,
   purchaseForm,
   todayLocal,
   UpdatePurchaseSchema,
@@ -20,6 +22,7 @@ import { Button } from "@/ui/button";
 import { Field } from "@/ui/field";
 import { Sheet } from "@/ui/sheet";
 import { useToast } from "@/ui/toast";
+import { GrapesField } from "./grapes-field";
 import { useSetBottleYear, useUpdatePurchase, useUpdateWine } from "./hooks";
 
 interface EditSheetProps {
@@ -73,6 +76,7 @@ function EditForm({ detail, onClose }: { detail: VintageDetail; onClose: () => v
   const [region, setRegion] = useState(wine.region ?? "");
   const [country, setCountry] = useState(wine.countryCode ?? "");
   const [appellation, setAppellation] = useState(wine.appellation ?? "");
+  const [grapes, setGrapes] = useState(wine.grapes?.join(", ") ?? "");
   const [price, setPrice] = useState(paid.price);
   const [date, setDate] = useState(paid.date);
   const [shop, setShop] = useState(paid.shop);
@@ -97,6 +101,8 @@ function EditForm({ detail, onClose }: { detail: VintageDetail; onClose: () => v
     if (country !== (wine.countryCode ?? ""))
       winePatch.countryCode = country === "" ? null : country;
     if (appellation.trim() !== (wine.appellation ?? "")) winePatch.appellation = appellation;
+    const { names } = readGrapes(grapes);
+    if (!sameGrapes(names, wine.grapes ?? [])) winePatch.grapes = names;
 
     const purchasePatch = purchase.changes({ price, date, shop });
     if (purchasePatch === "price") return setError(te("addBottle.priceError"));
@@ -185,6 +191,7 @@ function EditForm({ detail, onClose }: { detail: VintageDetail; onClose: () => v
           value={appellation}
           onChange={(e) => setAppellation(e.target.value)}
         />
+        <GrapesField value={grapes} onChange={setGrapes} />
       </section>
 
       {bottles.length > 0 && (

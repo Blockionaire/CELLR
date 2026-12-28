@@ -50,7 +50,7 @@ export const BOTTLE_COLUMNS =
   "id, status, location_id, loc_row, loc_col, purchase_price_cents, currency, purchased_at, created_at, opened_at, format_ml, cellar_locations(label)";
 /** A vintage with its wine, as its page needs it. */
 export const VINTAGE_COLUMNS =
-  "id, year, wines!inner(id, name, wine_type, region, country_code, appellation, producers!inner(name))";
+  "id, year, wines!inner(id, name, wine_type, region, country_code, appellation, producers!inner(name), wine_grapes(pct, grapes(name)))";
 /** Of one vintage a page reads this many bottles (the first added) and tastings (the newest). */
 export const VINTAGE_BOTTLES = 500;
 export const VINTAGE_TASTINGS = 200;
@@ -176,11 +176,22 @@ export const toTasting = (r: {
 export const toVintage = (r: {
   id: string;
   year: number | null;
-  wines: Parameters<typeof toWine>[0] & { appellation: string | null };
+  wines: Parameters<typeof toWine>[0] & {
+    appellation: string | null;
+    wine_grapes?: Array<{ pct: number | null; grapes: { name: string } | null }> | null;
+  };
 }): Pick<VintageRows, "vintageId" | "year" | "wine"> => ({
   vintageId: r.id,
   year: r.year,
-  wine: { ...toWine(r.wines), appellation: r.wines.appellation },
+  wine: {
+    ...toWine(r.wines),
+    appellation: r.wines.appellation,
+    grapes: (r.wines.wine_grapes ?? [])
+      .flatMap((g) => (g.grapes ? [{ name: g.grapes.name, pct: g.pct ?? -1 }] : []))
+      // the rows come in any order: without shares by name, so the same wine always reads the same
+      .sort((a, b) => b.pct - a.pct || a.name.localeCompare(b.name))
+      .map((g) => g.name),
+  },
 });
 
 // Ratings arrive with database step 0008. Until it has been run, the app must not break: reading says
@@ -1058,6 +1069,42 @@ export function createCellarRepository(
         .select("id");
       if (error) throw mapDbError(error);
       return data?.length ?? 0;
+    },
+
+    async setWineGrapes(wineId, names, mode) {
+      const kept = await db.from("wine_grapes").select("grape_id").eq("wine_id", wineId);
+      if (kept.error) throw mapDbError(kept.error);
+      const has = new Set(kept.data.map((g) => g.grape_id));
+      if (mode === "fill" && (has.size > 0 || names.length === 0)) return;
+      const grapes =
+        names.length === 0
+          ? []
+          : await db
+              .from("grapes")
+              .select("id")
+              .in("name", [...names])
+              .then(({ data, error }) => {
+                if (error) throw mapDbError(error);
+                return data.map((g) => g.id);
+              });
+      // first what is new, then what is gone: cut off halfway, the wine has a grape too many and never none
+      const added = grapes.filter((id) => !has.has(id));
+      if (added.length > 0) {
+        const { error } = await db.from("wine_grapes").upsert(
+          added.map((grape_id) => ({ wine_id: wineId, grape_id })),
+          { onConflict: "wine_id,grape_id", ignoreDuplicates: true },
+        );
+        if (error) throw mapDbError(error);
+      }
+      const gone = [...has].filter((id) => !grapes.includes(id));
+      if (mode === "replace" && gone.length > 0) {
+        const { error } = await db
+          .from("wine_grapes")
+          .delete()
+          .eq("wine_id", wineId)
+          .in("grape_id", gone);
+        if (error) throw mapDbError(error);
+      }
     },
 
     async updateWine(wineId, patch: UpdateWine) {

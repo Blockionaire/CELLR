@@ -115,7 +115,8 @@ export type StartResult =
 
 /**
  * What the label says, as a new wine the server will accept, or null when too little was read. The kind is the
- * label's, or else the one its grapes settle (`suggestedType`: "Chardonnay" is white), as the web's review starts it.
+ * label's, or else the one its grapes or appellation settle (`suggestedType`: "Chardonnay" is white), as the web's
+ * review starts it.
  */
 export function proposalOf(facts: LabelFacts | null): CreateWine | null {
   const type = facts ? (facts.type ?? suggestedType(facts)) : null;
