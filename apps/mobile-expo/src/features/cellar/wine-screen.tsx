@@ -194,6 +194,18 @@ function Wine({
     }
   };
 
+  // where the stage's bottle will stand (as the loaded page lays it out below); a failed page gives it up
+  const landing = (
+    <View
+      pointerEvents="none"
+      style={[
+        styles.place,
+        { top: insets.top + spacing.gutter - space.lg + STAGE_HEIGHT - STAGE_BOTTLE.height },
+      ]}
+    >
+      <FlightTo as="place" failed={Boolean(wine.error)} id={vintageId} style={STAGE_BOTTLE} />
+    </View>
+  );
   // without a connection a page never opened on this phone still says what the saved list and places know of the wine
   const readOnly = useReadOnly();
   const known = useWineBasics(context, vintageId);
@@ -215,7 +227,7 @@ function Wine({
             retrying={pulling}
           />
         </ScrollView>
-        <FlightTo as="place" failed id={vintageId} style={STAGE_BOTTLE} />
+        {landing}
         <FloatingBar lit />
       </View>
     );
@@ -236,16 +248,7 @@ function Wine({
         ) : (
           <Loading label={tCellar("loadingWine")} />
         )}
-        {/* where the stage's bottle will stand (as the loaded page lays it out below); a failed page gives it up */}
-        <View
-          pointerEvents="none"
-          style={[
-            styles.place,
-            { top: insets.top + spacing.gutter - space.lg + STAGE_HEIGHT - STAGE_BOTTLE.height },
-          ]}
-        >
-          <FlightTo as="place" failed={Boolean(wine.error)} id={vintageId} style={STAGE_BOTTLE} />
-        </View>
+        {landing}
         <FloatingBar lit />
       </View>
     );
