@@ -31,6 +31,13 @@ export async function fetchSmartPlaces(
   }
 }
 
+/** The fields of a zone this version reads, whatever else an answer carries with them. */
+const zoneFields = (z: unknown): unknown => {
+  if (!z || typeof z !== "object") return z;
+  const { fromRow, toRow, purpose, targetTempC } = z as Record<string, unknown>;
+  return { fromRow, toRow, purpose, targetTempC };
+};
+
 const whole = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n >= 1;
 
 /**
@@ -48,7 +55,10 @@ export function readSmartPlaces(answer: unknown): SmartStorageUnitView[] | null 
     if (typeof v.arrangementKnown !== "boolean") continue;
     if (v.templateId !== null && typeof v.templateId !== "string") continue;
     if (typeof v.layoutTemplateId !== "string") continue;
-    const zones = StorageZoneSchema.array().safeParse(v.zones);
+    // a zone's own fields only: a field a newer website adds is left aside, not a reason to drop the zones
+    const zones = StorageZoneSchema.array().safeParse(
+      Array.isArray(v.zones) ? (v.zones as unknown[]).map(zoneFields) : v.zones,
+    );
     const look = StorageAppearanceSchema.safeParse(v.appearance);
     out.push({
       ...(v as unknown as SmartStorageUnitView),

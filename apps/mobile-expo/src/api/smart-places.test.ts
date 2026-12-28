@@ -66,3 +66,16 @@ describe("an answer of a shape this version does not know", () => {
     expect(b?.appearance).toBeNull();
   });
 });
+
+describe("a zone with fields a newer website adds", () => {
+  it("keeps the zone: what this version does not know is left aside", () => {
+    const zones = [
+      { fromRow: 1, toRow: 3, purpose: "serving", targetTempC: 8, humidity: 60 },
+      { fromRow: 4, toRow: 8, purpose: "storage", targetTempC: 12.5, label: "Keepers" },
+    ];
+    expect(readSmartPlaces([place({ zones })])![0]!.zones).toEqual([
+      { fromRow: 1, toRow: 3, purpose: "serving", targetTempC: 8 },
+      { fromRow: 4, toRow: 8, purpose: "storage", targetTempC: 12.5 },
+    ]);
+  });
+});

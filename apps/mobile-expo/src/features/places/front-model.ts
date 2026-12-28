@@ -648,8 +648,8 @@ function coolerBody(
           },
     );
   if (cooler.door === "solid") {
-    // a solid door would hide every bottle: it stands open at 90 degrees on its hinge side, as the website draws it
-    // (storage3d/families.ts), so from the front only its edge shows, along the left, with the handle on it
+    // a solid door would hide every bottle: it stands open, folded back against its hinge side (as in 3D,
+    // rack3d/scene-model.ts), so from the front only its edge shows, along the left, with the handle on it
     const edge = Math.max(3, inset * 0.8);
     over.push(
       {
