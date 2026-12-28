@@ -167,6 +167,7 @@
     "hardToRead": "Delen van dit etiket waren moeilijk te lezen. Controleer de gegevens.",
     "typeUnclear": "We konden aan het etiket niet zien wat voor wijn het is. Kies het hieronder.",
     "typeSuggested": "Op het etiket staat niet wat voor wijn het is. Vanwege de druif stellen we voor: {type}. Controleer het hieronder.",
+    "typeSuggestedPlace": "Op het etiket staat niet wat voor wijn het is. Vanwege de appellatie stellen we voor: {type}. Controleer het hieronder.",
     "tryAnother": "Probeer een andere foto",
     "tryAgain": "Probeer opnieuw",
     "another": "Scan nog een",

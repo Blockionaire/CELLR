@@ -449,6 +449,9 @@ function lookUp(piece: string): { key: string; known: KnownPlace | null } {
   return { key: plain, known: null };
 }
 
+/** One name as this table keeps it, without its legal words and what follows about quality: "Barolo DOCG" → "barolo". */
+export const placeKey = (text: string): string => lookUp(text).key;
+
 /** The names in one field: "Pauillac, Bordeaux" and "Rioja (Alavesa)" hold two. */
 const pieces = (text: string) =>
   text

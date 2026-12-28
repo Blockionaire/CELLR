@@ -12,8 +12,8 @@ import {
   formatVintage,
   placeLine,
   RESOLVE_REASONS,
-  suggestedType,
   suggestWine,
+  typeHint,
   vintageOrigin,
   WINE_FIELDS,
   type FieldOrigin,
@@ -175,11 +175,12 @@ export function ScanReview({
   // A wrong guess is corrected by finding the right wine among your own, not by typing it in again (a duplicate).
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState(facts?.producer ?? facts?.name ?? "");
-  // No kind on the label, but a grape that settles it: the new wine starts with that kind, marked as a suggestion.
-  const [hintedType] = useState(() => (facts ? suggestedType(facts) : null));
+  // No kind on the label, but a grape or an appellation that settles it: the new wine starts with that kind, marked as
+  // a suggestion.
+  const [hint] = useState(() => (facts ? typeHint(facts) : null));
   const [read] = useState(() => {
     const wine = facts ? suggestWine(facts) : undefined;
-    return fieldsOfDraft(wine && { ...wine, type: wine.type ?? hintedType });
+    return fieldsOfDraft(wine && { ...wine, type: wine.type ?? hint?.type ?? null });
   });
   // The country or region that follows from an appellation on the label: worked out, and marked so.
   const [derived] = useState(() => (facts ? suggestWine(facts).derived : []));
@@ -567,8 +568,10 @@ export function ScanReview({
                 {fromRecord?.credit && <RecordCredit source={fromRecord.credit} />}
                 {facts && facts.type === null && start.from !== "record" && (
                   <p className="text-small text-ink" data-testid="scan-type-note">
-                    {hintedType
-                      ? t("typeSuggested", { type: tTypes(hintedType) })
+                    {hint
+                      ? t(hint.from === "grape" ? "typeSuggested" : "typeSuggestedPlace", {
+                          type: tTypes(hint.type),
+                        })
                       : t("typeUnclear")}
                   </p>
                 )}
@@ -586,7 +589,7 @@ export function ScanReview({
                       start.value,
                       start.from,
                       start.from === "label"
-                        ? [...(hintedType ? (["type"] as const) : []), ...derived]
+                        ? [...(hint ? (["type"] as const) : []), ...derived]
                         : [],
                     ),
                   )}

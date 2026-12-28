@@ -65,6 +65,7 @@ const decided = photoItem("k", 3, {
     countryCode: "FR",
     region: "Médoc",
     appellation: "Pauillac",
+    grapes: "Merlot, Shiraz",
   },
   year: 2019,
   vintageSet: true,
@@ -257,6 +258,7 @@ describe("a photo's record", () => {
       countryCode: "",
       region: "Médoc",
       appellation: "",
+      grapes: "",
     });
     // what was added cannot be read: perhaps added, so only ever sent with its own key
     expect(with_({ saved: { bottleIds: 3 } })).toMatchObject({ saved: null, mayHaveSaved: true });

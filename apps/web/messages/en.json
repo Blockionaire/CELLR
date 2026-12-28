@@ -167,6 +167,7 @@
     "hardToRead": "Parts of this label were hard to read. Please check the details.",
     "typeUnclear": "We couldn’t tell the kind of wine from the label. Choose it below.",
     "typeSuggested": "The label doesn’t say the kind of wine. Because of the grape, we suggest: {type}. Check it below.",
+    "typeSuggestedPlace": "The label doesn’t say the kind of wine. Because of the appellation, we suggest: {type}. Check it below.",
     "tryAnother": "Try another photo",
     "tryAgain": "Try again",
     "another": "Scan another",

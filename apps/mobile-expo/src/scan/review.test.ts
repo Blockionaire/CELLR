@@ -95,6 +95,7 @@ describe("what the review says first", () => {
       countryCode: "FR",
       region: "Bourgogne",
       appellation: "",
+      grapes: "",
     });
   });
 
@@ -122,7 +123,12 @@ describe("the kind, when the label does not name it (wine-type-hint)", () => {
     const review = reviewOf(result({ facts: facts({ type: null, grapes: ["Chardonnay"] }) }));
     expect(review.hintedType).toBe("white");
     expect(review.start.type).toBe("white");
-    expect(review.typeNote).toEqual({ kind: "suggested", type: "white" });
+    expect(review.typeNote).toEqual({ kind: "suggested", type: "white", from: "grape" });
+    const barolo = reviewOf(
+      result({ facts: facts({ type: null, grapes: [], region: null, appellation: "Barolo" }) }),
+    );
+    expect(barolo.start.type).toBe("red");
+    expect(barolo.typeNote).toEqual({ kind: "suggested", type: "red", from: "appellation" });
     expect(newWineOrigins(review, review.start).type.source).toBe("suggested");
   });
 

@@ -6,7 +6,7 @@ import {
   MATCH,
   RESOLVE_REASONS,
   resolveWine,
-  suggestedType,
+  typeHint,
   suggestWine,
   vintageOrigin,
   WINE_FIELDS,
@@ -32,8 +32,8 @@ import { mayBeStrong } from "./wine-text";
  *   a label that names another cuvée is never added to that wine by default; it is offered, to tap.
  * - Several candidates: none is chosen; two cuvées of a producer look alike.
  * - Otherwise a NEW wine, from fields that start with what the label says. When the label names no kind but its
- *   grapes settle it ("Chardonnay"), the kind starts as the grape's (`suggestedType`), marked "suggested from the
- *   grape, check it". Without this, a label without the word "white" could not be added at all.
+ *   grapes or its appellation settle it ("Chardonnay", "Barolo"), the kind starts as theirs (`typeHint`), marked
+ *   "worked out from the label, check it". Without this, a label without the word "white" could not be added at all.
  * - Every field says where its value comes from: the label, the CELLR catalogue, the household's own wine, an
  *   earlier confirmation of this photo, the grape's suggestion, the person's own typing, or nothing.
  */
@@ -61,7 +61,7 @@ export interface Review {
   reliable: boolean;
   /** The wines to tap: the candidates, or a match the label differs from. */
   offered: WineSummary[];
-  /** The kind the grape suggests, when the label names none and its grapes settle it. */
+  /** The kind worked out from the grapes or the appellation, when the label names none and they settle it. */
   hintedType: WineType | null;
   /** The country or region that follows from the appellation on the label: worked out, not read. */
   derived: readonly NewWineField[];
@@ -71,8 +71,8 @@ export interface Review {
   startedFrom: FieldsStart;
   /** Some part of the label was hard to read ("please check the details"). */
   hardToRead: boolean;
-  /** The label names no kind: suggested from the grape, or to be chosen. Null when the label names it. */
-  typeNote: { kind: "suggested"; type: WineType } | { kind: "unclear" } | null;
+  /** The label names no kind: suggested from what it does name, or to be chosen. Null when the label names it. */
+  typeNote: ({ kind: "suggested" } & TypeHint) | { kind: "unclear" } | null;
   /** The new wine starts as the review's choice (rather than a wine that exists, or none). */
   startsNew: boolean;
 }
@@ -104,7 +104,8 @@ export function reviewOf(result: ScanResult): Review {
   const reliable = match !== null && !contradicts(match, result);
   const offered =
     outcome === "choose" ? matches.map((m) => m.wine) : match && !reliable ? [match] : [];
-  const hintedType = facts && outcome !== "unread" ? suggestedType(facts) : null;
+  const hint = facts && outcome !== "unread" ? typeHint(facts) : null;
+  const hintedType = hint?.type ?? null;
   const read = facts && outcome !== "unread" ? suggestWine(facts) : null;
   const start: DraftFields = read
     ? {
@@ -148,8 +149,8 @@ export function reviewOf(result: ScanResult): Review {
       outcome !== "unread" && facts !== null && Object.values(facts.confidence).includes("low"),
     typeNote:
       facts && outcome !== "unread" && facts.type === null
-        ? hintedType
-          ? { kind: "suggested", type: hintedType }
+        ? hint
+          ? { kind: "suggested", ...hint }
           : { kind: "unclear" }
         : null,
     startsNew: !(match && reliable) && offered.length === 0,

@@ -57,6 +57,8 @@ function fake(
     bottles: [...bottles],
     updates: [] as BottlePatch[],
     purchase: [] as PurchasePatch[],
+    /** What was kept as a wine's grapes: the wine, how, and the names. */
+    grapes: [] as string[][],
     tastings: [] as TastingRow[],
     swaps: 0,
     /** Something someone else does between the service's read and its write. */
@@ -225,6 +227,9 @@ function fake(
     async updatePurchase(_h, _v, patch) {
       state.purchase.push(patch);
       return state.bottles.filter((b) => b.status === "in_cellar").length;
+    },
+    async setWineGrapes(wineId, names, mode) {
+      state.grapes.push([wineId, mode, ...names]);
     },
     async updateWine() {
       return options.wineUpdatable === false ? null : { ...WINE, name: "Renamed" };
@@ -621,6 +626,17 @@ describe("editing", () => {
   it("corrects a wine the household added", async () => {
     const { service } = fake([bottle({ id: "a" })]);
     expect((await service.updateWine("w1", { name: "Renamed" })).name).toBe("Renamed");
+  });
+
+  it("grapes: the whole list, also emptied, and a shared wine's never", async () => {
+    const { service, state } = fake([bottle({ id: "a" })]);
+    await service.updateWine("w1", { grapes: ["Merlot"] });
+    await service.updateWine("w1", { name: "Renamed", grapes: [] });
+    await service.updateWine("w1", { name: "Renamed" });
+    expect(state.grapes).toEqual([
+      ["w1", "replace", "Merlot"],
+      ["w1", "replace"],
+    ]);
   });
 
   it("explains that shared-catalogue wines cannot be edited, and that a missing wine is not found", async () => {

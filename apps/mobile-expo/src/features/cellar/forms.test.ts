@@ -33,6 +33,19 @@ describe("Edit the wine", () => {
     });
   });
 
+  it("grapes: only another list is sent, under the names they are kept by, and none from an older server", () => {
+    const syrah = { ...wine, grapes: ["Syrah"] };
+    const form = wineFormOf(syrah);
+    expect(form.grapes).toBe("Syrah");
+    expect(winePatch(syrah, { ...form, grapes: "shiraz" })).toEqual({ ok: true, patch: null });
+    expect(winePatch(syrah, { ...form, grapes: "Shiraz, Grenache Noir, Onbekend" })).toEqual({
+      ok: true,
+      patch: { grapes: ["Syrah", "Grenache"] },
+    });
+    expect(winePatch(syrah, { ...form, grapes: " " })).toEqual({ ok: true, patch: { grapes: [] } });
+    expect(wineFormOf(wine).grapes).toBeNull();
+  });
+
   it("refuses what the domain's schema refuses, with its sentence", () => {
     const result = winePatch(wine, { ...wineFormOf(wine), name: "   " });
     expect(result.ok).toBe(false);

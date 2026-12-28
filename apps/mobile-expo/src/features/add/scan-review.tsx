@@ -212,7 +212,12 @@ export function ScanReview({
               {review.typeNote ? (
                 <Text variant="small">
                   {review.typeNote.kind === "suggested"
-                    ? t("scan.typeSuggested", { type: t(`wineTypes.${review.typeNote.type}`) })
+                    ? t(
+                        review.typeNote.from === "grape"
+                          ? "scan.typeSuggested"
+                          : "scan.typeSuggestedPlace",
+                        { type: t(`wineTypes.${review.typeNote.type}`) },
+                      )
                     : t("scan.typeUnclear")}
                 </Text>
               ) : null}
