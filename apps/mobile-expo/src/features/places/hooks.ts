@@ -23,8 +23,8 @@ import { createWriteRunner, type WriteResult, type WriteRunner } from "./writes"
 
 /**
  * Who the Places screens are for: the signed-in person and their active household. Every answer and every write
- * of these screens belongs to this pair (api/keys.ts): when it changes, the Places stack starts again from its
- * list (places/_layout.tsx keys it by `key`), so nothing of the person or household before stays on screen.
+ * of these screens belongs to this pair (api/keys.ts): when it changes, the Places list and
+ * every screen over it start again (all are keyed by `key`), so nothing of the person or household before stays on screen.
  */
 export interface PlacesScope {
   api: ApiClient;

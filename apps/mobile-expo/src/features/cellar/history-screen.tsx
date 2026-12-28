@@ -114,7 +114,7 @@ function History({ context }: { context: CellarContext }) {
               <Button
                 kind="secondary"
                 label={tCellar("historyEmptyAction")}
-                onPress={() => router.navigate("/cellar")}
+                onPress={() => router.dismissTo("/cellar")}
               />
             }
             body={t("emptyBody")}
