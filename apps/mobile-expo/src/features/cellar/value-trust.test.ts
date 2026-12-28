@@ -72,10 +72,10 @@ describe("how sure a value is", () => {
 
   it("is the same in a saved copy, which leaves the pages out", () => {
     const three = view({ valuation: looked([site(1), site(2), site(3)]) });
-    const page = { tastings: [], image: null, backImage: null } as unknown as SavedWine["page"];
-    const { insight } = slimWine({ page, insight: three, extras: null } as unknown as SavedWine);
-    expect(insight!.valuation!.sources[0]!.name).toBe("");
-    expect(valueTrust(insight!)).toBe("fair");
+    const page = { at: 1, data: { tastings: [], image: null, backImage: null } };
+    const { insight } = slimWine({ page, insight: { at: 1, data: three } } as unknown as SavedWine);
+    expect(insight!.data.valuation!.sources[0]!.name).toBe("");
+    expect(valueTrust(insight!.data)).toBe("fair");
   });
 
   it("says when a look-up is old, and the day of the AI's profile when there was none", () => {

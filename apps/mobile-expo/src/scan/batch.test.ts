@@ -2199,6 +2199,7 @@ describe("a photo without an answer is filled in by hand", () => {
     countryCode: "FR",
     region: "",
     appellation: "",
+    grapes: "",
   };
   const down = async () => {
     throw new ApiError("NETWORK", "no answer", true);
@@ -2226,7 +2227,8 @@ describe("a photo without an answer is filled in by hand", () => {
     ctx.flow.confirm(key(1));
     await ctx.flow.save();
     expect(ctx.adds()).toHaveLength(1);
-    expect(ctx.adds()[0]).toMatchObject({ idempotencyKey: key(1), imageId: null, year: 2021 });
+    expect(ctx.adds()[0]).toMatchObject({ idempotencyKey: key(1), year: 2021 });
+    expect(ctx.adds()[0]!.imageId ?? null).toBeNull();
     expect(ctx.scans()).toHaveLength(1);
   });
 

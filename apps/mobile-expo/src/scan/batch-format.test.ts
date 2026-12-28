@@ -14,6 +14,7 @@ import {
 } from "./batch-format";
 import type { Batch, BatchItem } from "./batch-item";
 import { BY_HAND, isByHand, photoIdOf } from "./by-hand";
+import type { WineChoice } from "./store";
 
 const WINE: WineSummary = {
   id: "wine-1",
@@ -66,6 +67,7 @@ const decided = photoItem("k", 3, {
     countryCode: "FR",
     region: "Médoc",
     appellation: "Pauillac",
+    grapes: "Merlot, Shiraz",
   },
   year: 2019,
   vintageSet: true,
@@ -97,7 +99,10 @@ describe("a photo's record", () => {
       { kind: "unit", locationId: "rack-1", label: "Rack" },
     ] as const)
       expect(again({ ...decided, place }).item.place).toEqual(place);
-    const written = { kind: "new", wine: { ...decided.fields, type: "red" } } as const;
+    const written: WineChoice = {
+      kind: "new",
+      wine: { ...decided.fields, type: "red", grapes: ["Merlot", "Syrah"] },
+    };
     expect(again({ ...decided, choice: written, editingNew: true }).item).toMatchObject({
       choice: written,
       editingNew: true,
@@ -153,7 +158,7 @@ describe("a photo's record", () => {
       raw.checks = checks;
       Object.assign(raw, { constructor: "also only a name" });
       (raw.photos as unknown[]).push(back);
-      (raw.fields as Record<string, unknown>).grapes = ["Merlot"];
+      (raw.fields as Record<string, unknown>).village = ["Alpha"];
       (raw.result as Record<string, unknown>).appellation = { name: "Médoc" };
     });
     expect(filesOf(first)).toEqual(["k.full", "k.small", "k.back"]);
@@ -164,7 +169,7 @@ describe("a photo's record", () => {
       checks,
       constructor: "also only a name",
       photos: [{ side: "front", ...PICTURE }, back],
-      fields: { grapes: ["Merlot"] },
+      fields: { village: ["Alpha"] },
       result: { appellation: { name: "Médoc" }, facts: { grapes: ["Merlot"] } },
     });
     // and once more, the same
@@ -288,6 +293,7 @@ describe("a photo's record", () => {
       countryCode: "",
       region: "Médoc",
       appellation: "",
+      grapes: "",
     });
     // what was added cannot be read: perhaps added, so only ever sent with its own key
     expect(with_({ saved: { bottleIds: 3 } })).toMatchObject({ saved: null, mayHaveSaved: true });

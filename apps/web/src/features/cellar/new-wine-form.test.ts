@@ -21,6 +21,7 @@ describe("the wine fields shared by the add flow and the scan review", () => {
       countryCode: "",
       region: "",
       appellation: "",
+      grapes: "",
     });
     // nothing read: an empty form (red preselected, as the manual add flow always did)
     expect(fieldsOfDraft(undefined, "Typed")).toEqual({
@@ -30,6 +31,7 @@ describe("the wine fields shared by the add flow and the scan review", () => {
       countryCode: "",
       region: "",
       appellation: "",
+      grapes: "",
     });
   });
 
@@ -41,6 +43,7 @@ describe("the wine fields shared by the add flow and the scan review", () => {
       countryCode: "",
       region: "",
       appellation: "",
+      grapes: "",
     };
     expect(checkWineFields({ ...base, type: null }, null, t, te)).toEqual({
       ok: false,
@@ -59,6 +62,7 @@ describe("the wine fields shared by the add flow and the scan review", () => {
         countryCode: "",
         region: "Provence",
         appellation: "Bandol",
+        grapes: "Mourvedre, Shiraz, Onbekend",
       },
       "7f1d1c64-2f5e-4c43-9a59-0f3f1d0b8a11",
       t,
@@ -72,6 +76,8 @@ describe("the wine fields shared by the add flow and the scan review", () => {
         type: "red",
         region: "Provence",
         appellation: "Bandol",
+        // under the names they are kept by, and without the one we do not know
+        grapes: ["Mourvèdre", "Syrah"],
         sourceRecordId: "7f1d1c64-2f5e-4c43-9a59-0f3f1d0b8a11",
       }),
     });

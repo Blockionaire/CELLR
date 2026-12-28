@@ -1431,19 +1431,20 @@ describe("a photo that was not read is filled in by hand", () => {
     countryCode: "FR",
     region: "",
     appellation: "",
+    grapes: "",
   };
 
   it("after no connection: the review opens empty under the same photo, nothing is sent, and the add has no photo", async () => {
     const ctx = setup();
     ctx.network.mockRejectedValueOnce(new TypeError("Network request failed"));
     await ctx.flow.start("user-a", "camera");
-    const { id, photo, idempotencyKey } = ctx.store.get()!;
+    const { id, photo, key } = ctx.store.get()!;
     const before = ctx.network.mock.calls.length;
     ctx.flow.byHand();
     expect(ctx.store.get()).toMatchObject({
       id,
       photo,
-      idempotencyKey,
+      key,
       result: { outcome: "unread", facts: null },
       editingNew: true,
       error: null,
@@ -1456,7 +1457,8 @@ describe("a photo that was not read is filled in by hand", () => {
     await ctx.flow.save();
     expect(ctx.store.get()!.saved).not.toBeNull();
     const sent = ctx.server.requests.find((r) => r.path === "/bottles")!.body;
-    expect(sent).toMatchObject({ year: 2020, imageId: null });
+    expect(sent).toMatchObject({ year: 2020 });
+    expect((sent as { imageId?: string | null }).imageId ?? null).toBeNull();
     expect(ctx.server.requests.filter((r) => r.path === "/scans")).toHaveLength(0);
   });
 
@@ -1479,10 +1481,14 @@ describe("a photo that was not read is filled in by hand", () => {
     const ctx = setup();
     ctx.flow.byHand();
     expect(ctx.store.get()).toBeNull();
+    const token = deferred<string>();
+    ctx.session.accessToken.mockReturnValueOnce(token.promise);
     const started = ctx.flow.start("user-a", "camera");
-    await vi.waitFor(() => expect(ctx.store.get()?.busy).toBe("reading"));
+    await settle();
+    expect(ctx.store.get()!.busy).toBe("reading");
     ctx.flow.byHand();
     expect(ctx.store.get()!.result).toBeNull();
+    token.resolve("access-1");
     await started;
     ctx.flow.byHand();
     expect(ctx.store.get()!.result!.outcome).toBe("found");

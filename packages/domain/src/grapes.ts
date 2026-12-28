@@ -233,14 +233,17 @@ const ALSO_CALLED: Partial<Record<GrapeName, readonly string[]>> = {
 };
 
 const NAMES: readonly GrapeName[] = [...RED_GRAPES, ...WHITE_GRAPES];
-const BY_NAME: ReadonlyMap<string, GrapeName> = new Map(
-  // the table's own names last: they always mean themselves
-  [
-    ...NAMES.flatMap((name) => (ALSO_CALLED[name] ?? []).map((a) => [a, name] as const)),
-    ...NAMES.flatMap((name) => (GRAPE_ALIASES[name] ?? []).map((a) => [a, name] as const)),
-    ...NAMES.map((name) => [name, name] as const),
-  ].map(([text, name]) => [normalizeText(text), name] as const),
-);
+let index: ReadonlyMap<string, GrapeName> | null = null;
+/** Built on first use: most screens never ask. */
+const byName = () =>
+  (index ??= new Map(
+    // the table's own names last: they always mean themselves
+    [
+      ...NAMES.flatMap((name) => (ALSO_CALLED[name] ?? []).map((a) => [a, name] as const)),
+      ...NAMES.flatMap((name) => (GRAPE_ALIASES[name] ?? []).map((a) => [a, name] as const)),
+      ...NAMES.map((name) => [name, name] as const),
+    ].map(([text, name]) => [normalizeText(text), name] as const),
+  ));
 
 /** How many grapes one wine keeps: more than any label lists. */
 export const MAX_GRAPES = 20;
@@ -253,7 +256,7 @@ const withoutShare = (text: string) => text.replace(SHARE, " ").replace(/\s+/g, 
 
 /** The name this grape is saved under, whatever language or spelling it is written in; null when we don't know it. */
 export const grapeNamed = (text: string): GrapeName | null =>
-  BY_NAME.get(normalizeText(withoutShare(text))) ?? null;
+  byName().get(normalizeText(withoutShare(text))) ?? null;
 
 /** "Syrah, Grenache & Mourvèdre" → its grapes, as written. */
 export function splitGrapes(text: string): string[] {
@@ -293,6 +296,25 @@ export function readGrapes(written: string | readonly string[]): GrapeReading {
       reading.names.push(name);
   }
   return reading;
+}
+
+/** The grapes part of a new wine as it is sent: the names we know, or nothing at all when there are none. */
+export function grapesInput(text: string | undefined): { grapes?: string[] } {
+  const { names } = readGrapes(text ?? "");
+  return names.length > 0 ? { grapes: names } : {};
+}
+
+/**
+ * What a form says under the grapes field: which ones are saved under another name, and which are not saved at all.
+ * While the person is still `typing`, the last word is not finished: nothing is said about not knowing it yet.
+ */
+export function grapeNotes(
+  text: string,
+  typing: boolean,
+): Pick<GrapeReading, "renamed" | "unknown"> {
+  const { renamed, unknown } = readGrapes(text);
+  const last = typing ? splitGrapes(text).at(-1) : undefined;
+  return { renamed, unknown: unknown.filter((g) => g !== last) };
 }
 
 /** Whether two lists name the same grapes, whatever the order. */
