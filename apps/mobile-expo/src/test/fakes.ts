@@ -7,6 +7,7 @@ import { createInsightAsks } from "../features/cellar/insight-asks";
 import { createHint, type HintMarker } from "../features/cellar/once-hint";
 import { createRecommendings } from "../features/friends/recommend-store";
 import { Entrances } from "../features/home/tonight-motion";
+import { ListWish } from "../features/onboarding/list-wish";
 import { createImportMarks } from "../features/import/marks";
 import { createPriceRounds, type TextFile } from "../features/insights/price-rounds";
 import { createBatchStore } from "../scan/batch";
@@ -173,6 +174,7 @@ export function fakeWipeParts(queryClient: QueryClient) {
     turnHint: createHint(fakeHintMarker()),
     priceRounds: createPriceRounds(fakeTextFile()),
     keptBatch: { clear: async () => undefined },
+    listWish: new ListWish(),
   };
   return { parts, disk, photoFiles, imageCache, unsureWithdrawals, savedCopy };
 }

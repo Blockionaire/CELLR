@@ -25,6 +25,7 @@ import { createWriteRunner, type WriteRunner } from "../places/writes";
 import { Segmented, TickBox } from "../../ui/choice";
 import { Field } from "../../ui/field";
 import { createHouseholdChooser, type ChooseResult, type HouseholdChooser } from "./household";
+import { listWish } from "./list-wish";
 import {
   checkCode,
   checkHouseholdName,
@@ -37,8 +38,8 @@ import {
 } from "./steps";
 
 /**
- * ONBOARDING (WP7): someone signed in whose `GET /me` names no active household. The 18+ confirmation, a name, then
- * a household: start one, join one with an invite code, or open one they already belong to. Once `GET /me` names an
+ * ONBOARDING (WP7): someone signed in whose `GET /me` names no active household. The 18+ confirmation, a name,
+ * whether there is a list to bring over, then a household: start one, join one with an invite code, or open one they already belong to. Once `GET /me` names an
  * active household, the root layout's guard moves the person on to Home; this screen only ever puts that answer in
  * the cache (features/onboarding/household.ts), it never navigates. The rules are in steps.ts and household.ts.
  */
@@ -85,6 +86,8 @@ function Onboarding({ runtime, userId, me }: { runtime: Runtime; userId: string;
   const [steps] = useState<Step[]>(() => onboardingSteps(me));
   const [step, setStep] = useState<Step>("age");
   const [checking, setChecking] = useState(false);
+  /** There is a list to bring over: the import opens once there is a household (list-wish.ts). */
+  const [bringing, setBringing] = useState(false);
 
   const checkAgain = async () => {
     setChecking(true);
@@ -131,8 +134,20 @@ function Onboarding({ runtime, userId, me }: { runtime: Runtime; userId: string;
           t={t}
           userId={userId}
         />
+      ) : step === "list" ? (
+        <ListStep
+          onDone={(bring) => {
+            if (bring) listWish.want(userId);
+            setBringing(bring);
+            setStep(nextStep(steps, "list"));
+          }}
+          t={t}
+        />
       ) : (
-        <HouseholdStep me={me} runtime={runtime} t={t} userId={userId} />
+        <>
+          {bringing ? <Text tone="ink2">{t("mobile.onboarding.list.next")}</Text> : null}
+          <HouseholdStep me={me} runtime={runtime} t={t} userId={userId} />
+        </>
       )}
       {footer}
     </Screen>
@@ -266,6 +281,25 @@ function NameStep({
         label={t("common.continue")}
         onPress={() => void save()}
       />
+    </Card>
+  );
+}
+
+/** "Do you already have a list?": the backup of the old Wijnkelder app is the one list that can be brought over today. */
+function ListStep({ onDone, t }: { onDone: (bring: boolean) => void; t: Translate }) {
+  return (
+    <Card>
+      <Text variant="headline">{t("mobile.onboarding.list.title")}</Text>
+      <Text tone="ink2">{t("mobile.onboarding.list.body")}</Text>
+      <Button label={t("mobile.onboarding.list.yes")} onPress={() => onDone(true)} />
+      <Button
+        kind="secondary"
+        label={t("mobile.onboarding.list.no")}
+        onPress={() => onDone(false)}
+      />
+      <Text tone="ink2" variant="small">
+        {t("mobile.onboarding.list.later")}
+      </Text>
     </Card>
   );
 }

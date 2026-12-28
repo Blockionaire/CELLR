@@ -11,6 +11,14 @@
     "notKept": "{app} bewaart dit antwoord nog niet, dus misschien vragen we het later opnieuw.",
     "under": "Jonger dan 18? Dan is {app} nog niet voor jou. Je kunt hieronder uitloggen."
   },
+  "list": {
+    "title": "Heb je al een lijst van je wijnen?",
+    "body": "Hield je je kelder bij in de Wijnkelder-app, dan kun je hem overhalen: je flessen, plekken, beoordelingen en notities.",
+    "yes": "Ja, in de Wijnkelder-app",
+    "no": "Nee, of nu niet",
+    "later": "Het kan ook altijd later, onder Profiel.",
+    "next": "Eerst je huishouden. Daarna opent het overhalen van je kelder vanzelf."
+  },
   "household": {
     "existingTitle": "Je huishoudens",
     "existingBody": "Hier hoor je al bij. Open er een, of begin of word lid van een ander hieronder.",

@@ -102,6 +102,34 @@ describe("a call to /api/v1", () => {
     }
   });
 
+  it("tells of a change that failed or was refused, never of a read, a change that went well or one not sent", async () => {
+    const onWriteFailed = vi.fn();
+    const client = (fetch: () => Promise<Response>, mayWrite = true) =>
+      createApiClient({
+        baseUrl: BASE,
+        session: fakeSession(),
+        fetch,
+        onWriteFailed,
+        mayWrite: () => mayWrite,
+      });
+    const fails = async () => Promise.reject(new TypeError("Network request failed"));
+    await client(fails)
+      .get("/me")
+      .catch(() => undefined);
+    await client(async () => jsonResponse(200, {})).post("/bottles", {});
+    await client(fails, false)
+      .post("/bottles", {})
+      .catch(() => undefined);
+    expect(onWriteFailed).not.toHaveBeenCalled();
+    await client(fails)
+      .post("/bottles", {})
+      .catch(() => undefined);
+    await client(async () => platformAnswer(502))
+      .put("/me", {})
+      .catch(() => undefined);
+    expect(onWriteFailed).toHaveBeenCalledTimes(2);
+  });
+
   describe("while the iPhone says there is no connection", () => {
     /** What offline/connection.ts says, and a request (or a renewal) that never ends by itself. */
     const phone = (says: boolean) => {

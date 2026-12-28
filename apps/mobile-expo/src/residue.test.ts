@@ -90,6 +90,7 @@ import { createRecommendings, recommendKey } from "./features/friends/recommend-
 import { oldBackup } from "./features/import/fixtures";
 import { createImportFlow, SETTLE_MS } from "./features/import/flow";
 import { Entrances } from "./features/home/tonight-motion";
+import { ListWish } from "./features/onboarding/list-wish";
 import { createHint } from "./features/cellar/once-hint";
 import { createImportMarks, importMarksKey } from "./features/import/marks";
 import { createPriceRounds } from "./features/insights/price-rounds";
@@ -237,6 +238,7 @@ function launch(
       turnHint: createHint(fakeHintMarker()),
       priceRounds,
       keptBatch,
+      listWish: new ListWish(),
     }),
   });
   const network = vi.fn<Fetch>((input, init) => server.fetch(input, init));

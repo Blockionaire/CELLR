@@ -522,6 +522,7 @@ function Loaded({
    * Several at once go back one by one, each with its own Undo (undo.ts): one that fails does not stop the rest.
    */
   const putBack = async (...all: Opened[]) => {
+    enjoyed.current = null;
     let back = true;
     for (const of of all) {
       const { status } = await undos.run(of, async () => {
@@ -540,6 +541,14 @@ function Loaded({
     label: tOpen("undo"),
     onPress: () => void putBack(...of),
   });
+  /** The pill of a bottle just enjoyed: when it has gone, and nothing was put back, the app may ask for a rating. */
+  const enjoyed = useRef<Said | null>(null);
+  const pillGone = (gone: Said) => {
+    setSaying((now) => left(now, gone));
+    if (enjoyed.current !== gone) return;
+    enjoyed.current = null;
+    void context.runtime.review.rest(() => mounted.current && navigation.isFocused());
+  };
 
   /**
    * The plus by the count: one more bottle "the same again" (same-again.ts), said with what it kept and an Undo, which
@@ -636,7 +645,12 @@ function Loaded({
     ]
       .filter(Boolean)
       .join(" ");
-    setSaid(success(text, { flourish: "uncork", action: undoOnPill(...fresh) }));
+    const pillSaid = success(text, { flourish: "uncork", action: undoOnPill(...fresh) });
+    setSaid(pillSaid);
+    // A good moment only when all of it went well. Whether the wine was liked is never looked at (review/rules.ts).
+    if (said.ratingLost || said.ratingUnsure || said.refused > 0) return;
+    context.runtime.review.good();
+    enjoyed.current = pillSaid;
   };
   /** Nothing is left of this vintage: its page has nothing more to show, and History has the bottle. */
   const leaveEmpty = () => {
@@ -1430,7 +1444,7 @@ function Loaded({
       <SavedBanner
         queue={saying.pills}
         clear={barHeight}
-        onGone={() => pill && setSaying((now) => left(now, pill))}
+        onGone={() => pill && pillGone(pill)}
         said={pill}
       />
 

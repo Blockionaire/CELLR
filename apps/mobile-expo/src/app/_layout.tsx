@@ -11,6 +11,7 @@ import { meKey } from "../api/keys";
 import { dropOtherHouseholds, queryClient } from "../api/query-cache";
 import { friendsOn } from "../features/friends/switch";
 import { useIntro } from "../features/intro/use-intro";
+import { BringList } from "../features/onboarding/bring-list";
 import { PinOfferSheet } from "../features/security/pin-offer-sheet";
 import { I18nProvider } from "../i18n/provider";
 import { getRuntime, type Runtime } from "../runtime";
@@ -222,7 +223,13 @@ function Navigation({
             the launch scene, which is gone before a card can be tapped */}
         <FlightLayer />
         {/* after the launch scene, never over it: by then the sign-in's keyboard has gone too, which would put it off */}
-        {inHousehold && !covered ? <PinOfferSheet /> : null}
+        {inHousehold && !covered ? (
+          <>
+            {/* someone who said in onboarding that there is a list to bring over: the import, before the PIN's offer */}
+            <BringList />
+            <PinOfferSheet />
+          </>
+        ) : null}
       </View>
     </ThemeProvider>
   );

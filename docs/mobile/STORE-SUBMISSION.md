@@ -70,6 +70,11 @@ and [app information](https://developer.apple.com/help/app-store-connect/referen
 name 2 to 30 characters, subtitle 30, promotional text 170, description 4,000, what's new 4,000, keywords 100 bytes
 (comma separated). Counts below were made with `String.length` and, for keywords, UTF-8 bytes.
 
+Keywords follow [Apple's advice on search](https://developer.apple.com/app-store/search/) (read 2026-12-28): commas without
+spaces, a space only inside a phrase ("op dronk"), no word of the name or the subtitle again ("wine", "cellar" and
+"wijnkelder" are in the subtitle and count from there), and no other app's name. "op" also stands in the Dutch subtitle: the
+phrase is kept whole, because that is how people say it.
+
 The name is a working name (see the top of this file). The texts promise only what v1 does today. The label reading is described as reading, not as "AI identifies any wine",
 and the consent step is mentioned because the code asks (#298, merged).
 
@@ -80,13 +85,13 @@ Owner confirms.
 
 ### English (U.K. or U.S., owner's choice of primary language, D3)
 
-| Field            | Text                                                                                                                                                  | Count    |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
-| Name             | CELLR                                                                                                                                                 | 5        |
-| Subtitle         | Your wine cellar, in order                                                                                                                            | 26       |
-| Promotional text | Photograph a label to add a wine, see which bottles are ready to drink, and know where every bottle is: on your own, or together with your household. | 149      |
-| Keywords         | wine,cellar,inventory,bottles,label,scanner,vintage,tasting,notes,collection,storage,rack,household                                                   | 99 bytes |
-| What's new       | The first version of CELLR for iPhone.                                                                                                                | 38       |
+| Field            | Text                                                                                                                                                  | Count     |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| Name             | CELLR                                                                                                                                                 | 5         |
+| Subtitle         | Your wine cellar, in order                                                                                                                            | 26        |
+| Promotional text | Photograph a label to add a wine, see which bottles are ready to drink, and know where every bottle is: on your own, or together with your household. | 149       |
+| Keywords         | inventory,bottles,label,scanner,vintage,tasting,notes,collection,storage,rack,household,fridge,stock                                                  | 100 bytes |
+| What's new       | The first version of CELLR for iPhone.                                                                                                                | 38        |
 
 Description (1,484 characters):
 
@@ -124,7 +129,7 @@ Label photos are sent to an AI service to be read, and a wine's details when you
 | Name             | CELLR                                                                                                                                              | 5        |
 | Subtitle         | Je wijnkelder op orde                                                                                                                              | 21       |
 | Promotional text | Fotografeer een etiket om een wijn toe te voegen, zie welke flessen op dronk zijn en weet waar elke fles ligt: alleen, of samen met je huishouden. | 146      |
-| Keywords         | wijnkelder,kelder,flessen,etiket,scanner,jaargang,proefnotitie,collectie,opslag,wijnrek,huishouden                                                 | 98 bytes |
+| Keywords         | wijn,wijnklimaatkast,klimaatkast,wijnvoorraad,op dronk,flessen,etiket,scanner,jaargang,wijnrek                                                     | 94 bytes |
 | What's new       | De eerste versie van CELLR voor iPhone.                                                                                                            | 39       |
 
 Description (1,617 characters):

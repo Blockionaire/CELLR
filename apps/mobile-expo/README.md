@@ -20,7 +20,7 @@ session, reads `GET /api/v1/me` and chooses one of three guarded groups (`Stack.
 | Guard                                   | Shows                                                                                                                                                                                                                                                            |
 | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Signed out                              | `sign-in`                                                                                                                                                                                                                                                        |
-| Signed in, no household yet             | `onboarding` (WP7: the 18+ confirmation, a name and a household; "Home and onboarding" below)                                                                                                                                                                    |
+| Signed in, no household yet             | `onboarding` (WP7: the 18+ confirmation, a name, a list to bring over and a household; "Home and onboarding" below)                                                                                                                                              |
 | Signed in, with a household             | The tabs, and above them `scan`, `scan-batch` and `consent` (modal), `add`, `wine/[vintageId]`, `history`, `wishlist`, `wishlist/add`, `ratings`, `taste-profile`, `insights`, `dinner` and `dinner/[dish]`                                                      |
 | Session being restored, `me` being read | The launch scene (`src/ui/boot.tsx`: the splash screen's glass, filling with wine), over the page that is built underneath, so nobody waits for it; a guard that flips as it dissolves (session ended, no household yet) is a cut, never a slide showing through |
 
@@ -450,6 +450,22 @@ with **Try again**; a failed refresh keeps what is shown, with a line that it ma
 Reminders that cannot be read are left out quietly, as on the web. Left out on purpose: the Sommelier's "Help me
 choose" (v1.1) and the bottle-photo invitation.
 What waits from friends shows in builds with the friends area ("Friends", below).
+**Asking for a rating** (`features/review/`, `device/review-device.ts`). iOS's own prompt, and nothing of the app's own
+before it. **Off** until launch (`REVIEW_PROMPT_ON` in `rules.ts`): until then nothing is asked, counted or kept, and in
+Expo Go never. The rules, all in `rules.ts`:
+
+- after a bottle was opened and all of it went well. The app waits until the message with **Undo** has gone and two
+  seconds more, and asks only when the person is still on that page, without a sheet or the keyboard; an Undo calls it off;
+- not before 14 days after the first such moment, nor before the third one;
+- 180 days between two asks, with three new good moments. Apple itself shows the prompt three times in 365 days at most,
+  and never to someone who switched it off; whether it showed, the app does not get to know;
+- not for a day after a screen crashed or a change failed or was refused;
+- everyone is asked alike: the stars a wine got are never looked at, nobody is sent elsewhere, and nothing is offered.
+
+What is kept is one small file on the phone with three moments and a count, nothing of whom: it goes with the app, and
+stays at sign-out so that signing in again does not lead to asking sooner. iOS shows no prompt in TestFlight, so there the
+app does not ask; a development build of our own should show it once the constant is on (not tried yet).
+
 Hermes has no `Intl.RelativeTimeFormat`, so "3 days ago" is a message of the app's own.
 
 **Onboarding** (`features/onboarding/steps.ts`) asks, in this order:
@@ -462,7 +478,12 @@ Hermes has no `Intl.RelativeTimeFormat`, so "3 days ago" is a message of the app
    migration on staging and production. Not done here. The web's onboarding asks the same question, in the same words,
    and keeps nothing of it either (1.65.1).
 2. **A name** (`PATCH /me { displayName, locale }`, as the web sends it), skipped when the person has one.
-3. **A household**: start one (`POST /households`), join one with an invite code (`POST /households/join`), or open
+3. **"Do you already have a list of your wines?"**, which only the app asks, and which "No, or not now" skips. The one
+   list it can bring over today is the backup of the old Wijnkelder app, so that is the one app it names. Yes sends
+   nothing: it is remembered in memory (`features/onboarding/list-wish.ts`, on the wipe list), and once there is a
+   household the import (`/import`) opens over Home, before the offer of a PIN. An app closed in between has forgotten
+   it; the import stays under **Profile** and in an empty **Cellar**.
+4. **A household**: start one (`POST /households`), join one with an invite code (`POST /households/join`), or open
    one they already belong to (`PUT /households/active`, through `ApiClient.put`). It comes last
    because the guard moves the person on to Home as soon as `GET /me` names a household: the screen puts that answer
    in the query cache and never navigates (the web asks for the household first).
@@ -1229,6 +1250,7 @@ iPhone, `eas go`, builds Expo Go through EAS and needs the paid Apple membership
 | `expo-symbols`                                                                                                             | 58.0.5                    | SF Symbols, the system's own icons. MIT.                                                                                                                                                                        |
 | `expo-localization`                                                                                                        | 58.0.5                    | The phone's languages and time zone. MIT.                                                                                                                                                                       |
 | `expo-network`                                                                                                             | 58.0.6                    | Whether the phone is online (`device/network.ts`): the banner, what may be changed, the saved copy. MIT.                                                                                                        |
+| `expo-store-review`                                                                                                        | 58.0.3                    | iOS's own question for a rating (`device/review-device.ts`), off until launch. The version SDK 58 names. Sends nothing, no permission, no privacy manifest, no required-reason API. Free, MIT, no dependencies. |
 | `react-native-svg`                                                                                                         | 15.16.0                   | The web's bottle (`ui/bottle.tsx`) and soft radial light (`ui/glow.tsx`), drawn with the web's own paths. The version SDK 58 names; in Expo Go. MIT.                                                            |
 | `react-native-webview`                                                                                                     | 14.0.1                    | The robot check before a sign-in code (`ui/robot-check-view.tsx`), and nothing else: a lint rule keeps every other file from importing it. The version SDK 58 names; in Expo Go. MIT.                           |
 | `expo-linear-gradient`                                                                                                     | 58.0.4                    | The deep-wine gradient of the Tonight card. The version SDK 58 names; in Expo Go. MIT.                                                                                                                          |
@@ -1676,19 +1698,22 @@ code under Profile. Do it once in English and once in Dutch, once in light and o
    "Recently added" or "Opened lately" opens that wine. Pull down: it refreshes.
 2. **Offline.** With airplane mode on, pull down: Home stays, with a line that it may be out of date. Close the app
    from the app switcher, open it again still offline: "You're offline", **Try again** and **To the saved cellar**.
-3. **Onboarding.** Sign out, sign in as N. "Welcome to …", step 1 of 3: **Continue** without the tick says to confirm;
-   tick "I am 18 or older", **Continue**. Give a name, **Continue**. Step 3: **Start one**, a name, **Create
-   household**: Home opens, empty ("Your cellar starts here.", **Scan your first bottle**, **Add a bottle**).
-4. **A lost answer** (development build). Sign in as a second new address N2 and go to step 3. Switch on **Drop
+3. **Onboarding.** Sign out, sign in as N. "Welcome to …", step 1 of 4: **Continue** without the tick says to confirm;
+   tick "I am 18 or older", **Continue**. Give a name, **Continue**. Step 3 asks for a list:
+   **No, or not now**. Step 4: **Start one**, a name, **Create household**: Home opens, empty ("Your cellar starts
+   here.", **Scan your first bottle**, **Add a bottle**). With another new address, answer **Yes, in the Wijnkelder app**
+   at step 3: step 4 says what follows, and after the household **Bring your cellar over** opens. Back leads to Home, and
+   only then the PIN is offered.
+4. **A lost answer** (development build). Sign in as a second new address N2 and go to step 4. Switch on **Drop
    the next write's answer** at the bottom of the screen (development builds only), then tap **Create household**:
    it says the household may have been made, and that trying again can't make a second one. Tap it again: Home
    opens. On the web, N2 has **one** household.
-5. **Join.** Sign in as a third new address N3. At step 3, **Join with a code**: type a wrong code ("abcd-ef01-2345"):
+5. **Join.** Sign in as a third new address N3. At step 4, **Join with a code**: type a wrong code ("abcd-ef01-2345"):
    the sentence names mistyped, expired or used. Type A's code: Home opens with A's household and its cellar.
 6. **Already in it** (optional; `household.test.ts` covers it). On the web, make an invite code for B's household
    too, and have N3 join it there as well, so N3 is in A's and B's. On the web, make A's household N3's active one,
    then leave it (Profile). In the app, sign in as N3: onboarding shows "Your households" with B's and **Open …**.
-   At step 3, join with B's code: "You already belong to …, so the code wasn't used." Tap **Open …**: Home, B's.
+   At step 4, join with B's code: "You already belong to …, so the code wasn't used." Tap **Open …**: Home, B's.
 7. **VoiceOver and text size.** With VoiceOver on, the tick box reads its state, the choice reads "Start one,
    selected"; at the largest text size nothing is cut off and every button can be hit.
 8. **Nothing left behind.** Sign out, sign in as B: Home shows only B's household; nothing of A's or N's.

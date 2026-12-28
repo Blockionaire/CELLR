@@ -307,13 +307,15 @@ export function createApiClient(options: {
   mayWrite?: () => boolean;
   /** Called for every answer in our server's own words, a refusal too: so there is a connection (offline/connection.ts). */
   onAnswer?: () => void;
+  /** Called for every change that was sent and did not get through, or was refused: not one that was called off. */
+  onWriteFailed?: () => void;
   /** How many requests are under way that someone may be waiting for, whenever that changes. */
   onWaiting?: (count: number) => void;
   /** While the iPhone says there is no connection, a read waits `OFFLINE_WAIT_MS` at most. */
   offline?: PhoneOffline;
 }): ApiClient {
   const { baseUrl, session, onPersonChanged, expectedHousehold, onHouseholdChanged } = options;
-  const { mayWrite = () => true, onAnswer, onWaiting, offline: phone } = options;
+  const { mayWrite = () => true, onAnswer, onWriteFailed, onWaiting, offline: phone } = options;
   let waiting = 0;
   const doFetch: Fetch = options.fetch ?? ((input, init) => fetch(input, init));
   const timeoutMs = options.timeoutMs ?? REQUEST_TIMEOUT_MS;
@@ -409,6 +411,10 @@ export function createApiClient(options: {
     if (counts) onWaiting?.((waiting += 1));
     try {
       return await answerTo<T>(...of);
+    } catch (error) {
+      if (of[0] !== "GET" && error instanceof ApiError && !(error instanceof NotSentError))
+        onWriteFailed?.();
+      throw error;
     } finally {
       if (counts) onWaiting?.((waiting -= 1));
     }
