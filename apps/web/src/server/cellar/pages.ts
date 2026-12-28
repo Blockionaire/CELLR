@@ -195,7 +195,7 @@ export function createCellarPages(deps: CellarPagesDeps) {
     /**
      * The pages of these wines (`cellarPageIds`: each once, in small letters), in this order. One that is gone, was
      * never this household's or is no id at all is named in `missing`, all three the same way: that another
-     * household has it is never said. What does not fit, by number or by size, is named in `more`.
+     * household has it is never said. `householdId` is that of the one read everything here is asked with. What does not fit, by number or by size, is named in `more`.
      */
     async pages(
       asked: readonly string[],
@@ -205,7 +205,7 @@ export function createCellarPages(deps: CellarPagesDeps) {
       const ids = asked.slice(0, CELLAR_PAGES_MAX);
       const more = asked.slice(CELLAR_PAGES_MAX);
       const real = ids.filter(isId);
-      if (real.length === 0) return { items: [], missing: ids, more };
+      if (real.length === 0) return { householdId, items: [], missing: ids, more };
 
       const [vintages, tastings, insights, valuations, extras, favorites] = await Promise.all([
         deps.vintages.vintages(householdId, real),
@@ -270,10 +270,10 @@ export function createCellarPages(deps: CellarPagesDeps) {
         bytes += utf8Bytes(JSON.stringify(item));
         // Full: this one and everything after it, so that the order asked for is the order it comes in.
         if (items.length > 0 && bytes > maxBytes)
-          return { items, missing, more: [...ids.slice(i), ...more] };
+          return { householdId, items, missing, more: [...ids.slice(i), ...more] };
         items.push(item);
       }
-      return { items, missing, more };
+      return { householdId, items, missing, more };
     },
   };
 }

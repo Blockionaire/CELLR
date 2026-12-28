@@ -288,7 +288,7 @@ describe("the pages of many wines in one answer", () => {
       await one(id("v", 4)),
       await one(id("v", 2)),
     ]);
-    expect(answer).toMatchObject({ missing: [], more: [] });
+    expect(answer).toMatchObject({ householdId: HOUSE, missing: [], more: [] });
     // and that is something: the test's cellar really has all of it
     const [, first, opened, second] = answer.items;
     expect(first!.page.bottles.map((b) => b.id)).toEqual([id("b", 2), id("b", 1), id("b", 3)]);
@@ -342,7 +342,12 @@ describe("the pages of many wines in one answer", () => {
 
   it("nothing but malformed ids: named, and the database is asked nothing", async () => {
     const { pages, asked } = services(cellar());
-    expect(await pages.pages(["x", "y"])).toEqual({ items: [], missing: ["x", "y"], more: [] });
+    expect(await pages.pages(["x", "y"])).toEqual({
+      householdId: HOUSE,
+      items: [],
+      missing: ["x", "y"],
+      more: [],
+    });
     expect(asked).toEqual([]);
   });
 
