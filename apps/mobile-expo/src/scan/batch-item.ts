@@ -123,8 +123,11 @@ export type BottleMove =
 /** Why the batch sends no more photos until the person taps. */
 export type BatchStop =
   | { reason: "limit"; until: number | null }
-  /** The AI is used up: this person's own (`share`: for the day or the month) or, without it, everybody's. */
-  | { reason: "budget"; share: AiSharePeriod | null }
+  /**
+   * The AI is used up: this person's own (`share`: for the day or the month) or, without it, everybody's. `since`: when
+   * that was said (ms), so that the next day does not say it still (`stopOver`). Null: not known.
+   */
+  | { reason: "budget"; share: AiSharePeriod | null; since: number | null }
   | { reason: "consent" }
   /** The app was closed with photos not read yet, and the batch was opened again (scan/batch-kept.ts). */
   | { reason: "resumed" }
@@ -136,6 +139,24 @@ export type BatchStop =
   | { reason: "unreached" }
   /** The server answered, but not which photos of a batch opened again have their bottles in: none is read before that. */
   | { reason: "unchecked" };
+
+/**
+ * Whether what stopped the batch has passed by now, so that reading can be tried again: the hour's allowance at its time,
+ * the AI on another UTC day (the month's in another month), as the server counts them. The person still taps.
+ */
+export function stopOver(stop: BatchStop, now: number): boolean {
+  if (stop.reason === "limit") return stop.until !== null && now >= stop.until;
+  if (stop.reason !== "budget" || stop.since === null) return false;
+  const length = stop.share === "month" ? "2026-12".length : "2026-12-31".length;
+  const period = (at: number) => new Date(at).toISOString().slice(0, length);
+  return period(now) > period(stop.since);
+}
+
+/**
+ * The most photos a batch holds here. The server's own batches hold `SCAN_BATCH_LIMIT`: the app fills one after another
+ * (scan/batch.ts).
+ */
+export const BATCH_LIMIT = 150;
 
 export interface Batch {
   id: number;

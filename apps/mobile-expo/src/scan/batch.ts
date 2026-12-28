@@ -20,7 +20,14 @@ import { moveBottleTo, NO_PLACE } from "../api/places";
 import { lookupAdds } from "../api/add-lookup";
 import { completeScanSession, fetchSessionItems, startScanSession } from "../api/scan-sessions";
 import { mayHaveHappened } from "../api/write-runner";
-import { newItem, type Batch, type BatchItem, type BottleMove, type SentAdd } from "./batch-item";
+import {
+  BATCH_LIMIT,
+  newItem,
+  type Batch,
+  type BatchItem,
+  type BottleMove,
+  type SentAdd,
+} from "./batch-item";
 import {
   planPlaces,
   savePlaceOf,
@@ -72,6 +79,8 @@ export type { Batch, BatchItem, BatchStop, BottleMove, ReadState, SentAdd } from
  * - The photos are sent in one batch of the server's (`POST /scan-sessions`, started with the first photo), each
  *   with its own uuid (`sessionItem`). The server refuses a household that may not scan a batch (FORBIDDEN): the
  *   batch then stops and says so. A batch that ended meanwhile (NOT_FOUND) is replaced once, for the same photo.
+ * - A batch holds more photos here (`BATCH_LIMIT`) than one of the server's: when that one is full, the next photo starts
+ *   another (`ensureSession`). A lost answer is always asked from the one its photo was sent in.
  * - An answer lost on the way (no answer, a server error) is never paid for twice: the photo is not read again.
  *   Its answer is asked from the server's batch it was sent in (`check`, `GET /scan-sessions/:id/items`, free), also
  *   when a new batch was started since. The server never having seen the photo is the one case where it may be read
@@ -610,6 +619,12 @@ export function summaryOf(batch: Batch): BatchSummary {
   };
 }
 
+/** The part of a batch that the server's last batch is about: those before it ended when the next was started. */
+const lastSessionOf = (batch: Batch): Batch => ({
+  ...batch,
+  items: batch.items.filter((i) => i.sentIn === null || i.sentIn === batch.sessionId),
+});
+
 /** The counts the server keeps for a finished batch (ScanSessionSummarySchema: counts only). */
 export function sessionSummaryOf(batch: Batch): ScanSessionSummary {
   const s = summaryOf(batch);
@@ -794,6 +809,8 @@ class BatchUnreachedError extends Error {
  * look sooner may come before the server noted it.
  */
 export const SETTLE_MS = 15_000;
+/** How long after its answer was lost a photo may still be being read by the server. */
+export const READING_AT_MOST_MS = 90_000;
 
 /** A save whose answer was not a refusal (no answer, a server error): it may have gone through. */
 /** The server's "that spot was just taken": a 409 of that kind only (another 409 says something else). */
@@ -938,7 +955,7 @@ export function createBatchFlow(deps: {
     }
     if (result.outcome === "unread" && result.reason === "budget") {
       patch(batch, key, { read: "paused", readError: null });
-      patchBatch(batch, { stop: { reason: "budget", share: result.share ?? null } });
+      patchBatch(batch, { stop: { reason: "budget", share: result.share ?? null, since: now() } });
       return;
     }
     if (result.outcome === "unread" && result.reason === "limit") {
@@ -963,10 +980,26 @@ export function createBatchFlow(deps: {
     void releasePhoto(batch, key);
   }
 
-  /** The server's batch, started with the first photo that is sent. */
+  /** How many photos a batch of the server's holds. */
+  let perSession: number = SCAN_BATCH_LIMIT;
+  /** The server's batch has all its photos: the next one starts another. Those left out count, as the server read them. */
+  const sessionFull = ({ sessionId, items }: Batch) =>
+    typeof sessionId === "string" &&
+    items.filter((i) => i.sentIn === sessionId).length >= perSession;
+  /**
+   * Starting another batch ends the one before it, and an answer that comes in after that is not kept. So it waits while a
+   * photo sent in it may still be being read: its answer was lost a moment ago.
+   */
+  const mayStillAnswer = ({ sessionId, items }: Batch) =>
+    items.some(
+      (i) =>
+        i.read === "lost" && i.sentIn === sessionId && now() - (i.lostAt ?? 0) < READING_AT_MOST_MS,
+    );
+
+  /** The server's batch, started with the first photo that is sent, and another one each time it is full. */
   function ensureSession(batch: Batch): Promise<string | null> {
     const current = store.get();
-    if (current?.id === batch.id && current.sessionId !== undefined)
+    if (current?.id === batch.id && current.sessionId !== undefined && !sessionFull(current))
       return Promise.resolve(current.sessionId);
     if (starting?.batch === batch.id) return starting.promise;
     const promise = (async () => {
@@ -974,10 +1007,8 @@ export function createBatchFlow(deps: {
         const started = await startScanSession(api, requestFor(batch));
         ensure(batch);
         const id = started.session?.id ?? null;
-        patchBatch(batch, {
-          sessionId: id,
-          ...(started.session ? { limit: Math.min(started.session.limit, SCAN_BATCH_LIMIT) } : {}),
-        });
+        if (started.session) perSession = Math.min(started.session.limit, SCAN_BATCH_LIMIT);
+        patchBatch(batch, { sessionId: id });
         return id;
       } catch (error) {
         if (error instanceof BatchGoneError || error instanceof PersonChangedError) throw error;
@@ -1008,14 +1039,15 @@ export function createBatchFlow(deps: {
         }
       }
       const sessionId = await ensureSession(batch);
-      const photo = itemOf(batch, key)?.photo;
-      if (!photo) throw new BatchGoneError();
+      if (!itemOf(batch, key)?.photo) throw new BatchGoneError();
       const bytes = (uri: string) => (kept && isKept(uri) ? kept.read(uri) : files.read(uri));
       const send = async (id: string | null) => {
         // where its answer is asked if it is lost (also after the batch was replaced, or the app was closed)
         patch(batch, key, { sentIn: id });
         if (kept && !(await kept.beforeReading(key))) throw new NotNotedError();
         ensure(batch);
+        const photo = itemOf(batch, key)?.photo; // where it lies now
+        if (!photo) throw new BatchGoneError();
         return scanLabel(api, photo, bytes, {
           session: id ? { sessionId: id, sessionItem: key } : null,
           ...meantFor(batch),
@@ -1031,8 +1063,10 @@ export function createBatchFlow(deps: {
       try {
         result = await send(sessionId);
       } catch (error) {
-        // The batch ended meanwhile (expired, replaced): nothing was read. A new one, and this photo once more.
-        if (!sessionId || !(error instanceof ApiError) || error.code !== "NOT_FOUND") throw error;
+        // The batch ended meanwhile (expired, replaced), or is full by the server's count, which knows of photos left out
+        // before the app was closed: nothing was read. A new one, and this photo once more.
+        if (!sessionId || !(error instanceof ApiError)) throw error;
+        if (error.code !== "NOT_FOUND" && error.code !== "CONFLICT") throw error;
         patch(batch, key, { sentIn: null });
         patchBatch(batch, { sessionId: undefined });
         result = await send(await ensureSession(batch));
@@ -1091,6 +1125,10 @@ export function createBatchFlow(deps: {
           const why = await askAdds();
           if (unasked === batch.id) patchBatch(batch, { stop: { reason: why ?? "unreached" } });
           continue;
+        }
+        if (sessionFull(batch) && mayStillAnswer(batch)) {
+          later(() => void pump(), SETTLE_MS);
+          return;
         }
         await readItem(batch, next.key);
       }
@@ -1239,7 +1277,7 @@ export function createBatchFlow(deps: {
         sessionId: undefined,
         items: [],
         counter: 0,
-        limit: SCAN_BATCH_LIMIT,
+        limit: BATCH_LIMIT,
         stop: null,
         kept: null,
         saving: false,
@@ -1662,7 +1700,7 @@ export function createBatchFlow(deps: {
       await kept?.written(); // off the device too, before a slow connection is asked anything
       if (batch.sessionId && batch.items.length > 0) {
         try {
-          await completeScanSession(api, batch.sessionId, sessionSummaryOf(batch), meantFor(batch));
+          await completeScanSession(api, batch.sessionId, sessionSummaryOf(lastSessionOf(batch)), meantFor(batch));
         } catch {
           // best effort: a batch that is not closed expires by itself; nothing of the person's depends on it
         }

@@ -1,8 +1,7 @@
-import { SCAN_BATCH_LIMIT } from "@cellr/domain";
 import type { SecureStorage } from "../auth/token-store";
 import { utf8Text } from "../features/import/read";
 import type { Cipher, CopyOwner } from "../offline/vault";
-import type { BatchItem } from "./batch-item";
+import { BATCH_LIMIT, type BatchItem } from "./batch-item";
 import {
   filesOf,
   headText,
@@ -270,7 +269,7 @@ export function createBatchKeep(deps: {
       // then a photo that was being read is not taken for one that was never sent
       sessionId: items.some((i) => i.sentIn !== null) ? undefined : null,
       counter: Math.max(...items.map((i) => i.n)),
-      limit: SCAN_BATCH_LIMIT,
+      limit: BATCH_LIMIT,
       stop: null,
       ...leftOf(items),
     };

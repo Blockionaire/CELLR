@@ -1,5 +1,5 @@
 import { headOf, type KeptHead } from "./batch-format";
-import type { Batch, BatchItem, BatchStop } from "./batch-item";
+import { BATCH_LIMIT, stopOver, type Batch, type BatchItem, type BatchStop } from "./batch-item";
 import type { Asker, BatchKeep, Gone, KeptBatch, NewPicture, OpenedItem } from "./batch-keep";
 
 /**
@@ -19,6 +19,8 @@ import type { Asker, BatchKeep, Gone, KeptBatch, NewPicture, OpenedItem } from "
  *   was told (`look`) and it is thrown away (`discard`), or its household is active again. Only the server says which
  *   household is active: a saved copy that names another one is no reason to say anything. A switch made in this app says
  *   it beforehand (`left`), and the batch goes with it (`abandon`).
+ * - A PHOTO THAT WAITS LIES THERE ONCE: its working file goes when it is sealed (`sealedOnly`), and it is opened in memory
+ *   when it is its turn.
  * - THE COUNT IS NEVER TOO LOW: it is written before a photo comes in, and after one is done.
  * - Never in the way: without room on the device the batch goes on in memory, and says so (`Batch.kept`). What could not
  *   be written is tried again with the next new photo or after a while (`RETRY_MS`), not at every change: each try opens
@@ -86,6 +88,8 @@ export function createKeptBatches(deps: {
   };
   /** A working file's bytes. */
   readFile: (uri: string) => Promise<Uint8Array>;
+  /** Deletes a working file. */
+  forgetFile: (uri: string) => Promise<void>;
   /** Puts a small picture where the list can show it, and answers where. */
   show: (key: string, small: Uint8Array) => Promise<string>;
   /** Who is signed in, and their active household. */
@@ -156,6 +160,22 @@ export function createKeptBatches(deps: {
     const small = thumbUri ? await deps.readFile(thumbUri).catch(() => null) : null;
     const { width, height } = photo;
     return { full: await deps.readFile(photo.uri), width, height, small };
+  };
+
+  /**
+   * A photo that waits lies on the device once: sealed, its working file is deleted, so that 150 of them do not take twice
+   * the room. Not while it is being read, as that file is what is being sent.
+   */
+  const sealedOnly = async (at: Mine, key: string) => {
+    const batch = store.get();
+    const item = batch?.items.find((i) => i.key === key);
+    if (batch?.id !== at.id || !item?.photo || isKept(item.photo.uri)) return;
+    if (item.read === "reading" || at.on.get(key) !== item) return;
+    const { uri } = item.photo;
+    const sealed: BatchItem = { ...item, photo: { ...item.photo, uri: `${KEPT}${key}` } };
+    at.on.set(key, sealed); // nothing to write: a record does not say where the working file is
+    store.update(at.id, (b) => ({ ...b, items: b.items.map((i) => (i === item ? sealed : i)) }));
+    await deps.forgetFile(uri).catch(() => undefined);
   };
 
   const writeAll = async () => {
@@ -236,6 +256,7 @@ export function createKeptBatches(deps: {
         }
         if (wrote === "gone") over = true;
       });
+      await sealedOnly(at, key);
     }
     const last = current();
     if (!last) return;
@@ -312,7 +333,7 @@ export function createKeptBatches(deps: {
       items.some((i) => !i.dropped && reads.includes(i.read));
     const { stop } = head;
     const passed = stop && ["unreached", "unchecked", "device"].includes(stop.reason);
-    if (stop && !passed && has("waiting", "paused", "consent")) return stop;
+    if (stop && !passed && !stopOver(stop, now()) && has("waiting", "paused", "consent")) return stop;
     if (has("consent")) return { reason: "consent" };
     return has("waiting", "paused") ? { reason: "resumed" } : null;
   };
@@ -350,7 +371,8 @@ export function createKeptBatches(deps: {
       sessionId: head.sessionId ?? undefined,
       items,
       counter: head.counter,
-      limit: head.limit,
+      // whatever the app that began it held
+      limit: BATCH_LIMIT,
       stop: stopOf(head, items),
       kept: true,
       saving: false,

@@ -239,6 +239,7 @@ export function createRuntime(config: AppConfig): Runtime {
     keep: keptBatch,
     store: batches,
     readFile: (uri) => photoFiles.read(uri),
+    forgetFile: (uri) => photoFiles.forget([uri]),
     show: showSmall(photoFiles),
     who: () => {
       const userId = currentUser();
