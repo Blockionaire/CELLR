@@ -428,9 +428,12 @@ export function createScanService(deps: ScanDeps) {
           .catch(() => {});
 
       if (!result.ok)
-        return unread(
-          result.kind === "budget" ? "budget" : result.kind === "consent" ? "consent" : "ai-down",
-        );
+        return {
+          ...unread(
+            result.kind === "budget" ? "budget" : result.kind === "consent" ? "consent" : "ai-down",
+          ),
+          ...(result.share ? { share: result.share } : {}),
+        };
       const facts = normalizeExtraction(result.value, now());
       if (!facts) return unread("not-a-label");
       const { outcome, matches, resolution } = await matchReading(householdId, facts);

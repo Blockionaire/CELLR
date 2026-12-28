@@ -755,8 +755,12 @@ export function createSommelierService(deps: SommelierDeps) {
           : !result.ok && result.kind === "consent"
             ? ("consent" as const)
             : ("ai-down" as const);
-      const unanswered = async () =>
-        items.length === 0 ? { ...nothing, reason: why } : withoutModel(why);
+      const share = result.ok ? undefined : result.share;
+      const unanswered = async (): Promise<SommelierAnswer> => {
+        const plain = items.length === 0 ? { ...nothing, reason: why } : await withoutModel(why);
+        // the person's own share: the answer says when the AI works again for them
+        return share && plain.reason === "limit" ? { ...plain, share } : plain;
+      };
       if (!result.ok) return unanswered();
 
       const checked = checkSommelierAnswer(result.value.raw, digest);

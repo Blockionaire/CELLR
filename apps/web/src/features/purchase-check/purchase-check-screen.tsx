@@ -15,6 +15,7 @@ import {
   WINE_TYPES,
   type CatalogSearchHit,
   type PurchaseCheckResult,
+  shareWord,
   type PurchaseRecognition,
   type PurchaseWine,
   type SimilarWine,
@@ -491,7 +492,9 @@ function ConfirmStep({
       <StepTitle id="pc-confirm">{t("stepConfirm")}</StepTitle>
       {recognition?.reason ? (
         <>
-          <Note tone="warn">{t(`reason.${recognition.reason}`)}</Note>
+          <Note tone="warn">
+            {t(`reason.${recognition.reason}`, { share: shareWord(recognition.share) })}
+          </Note>
           {/* nothing was sent: the person types the wine in, or allows the AI for the next photo */}
           {recognition.reason === "consent" && <WineConsentCard refused />}
         </>
