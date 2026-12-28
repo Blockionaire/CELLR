@@ -48,6 +48,7 @@ import { keychainStorage } from "./device/secure-storage";
 import { createBatchFlow, createBatchStore, type BatchFlow, type BatchStore } from "./scan/batch";
 import { createBatchKeep, keptBatchKey } from "./scan/batch-keep";
 import { createKeptBatches } from "./scan/batch-kept";
+import { createBatchStart, type BatchStart } from "./scan/batch-start";
 import {
   createAiConsentGate,
   meReader,
@@ -77,6 +78,8 @@ export interface Runtime {
   /** The batch scan in progress (scan/batch.ts): several bottles in a row. */
   batches: BatchStore;
   batch: BatchFlow;
+  /** What was asked about a kept batch since the app started. */
+  batchStart: BatchStart;
   /** Withdrawals of AI consent that got no answer, per person (api/consent.ts): until settled, no photo goes. */
   unsureWithdrawals: UnsureWithdrawals;
   /** The one gate before anything of a wine goes to the AI: a label photo, a wine profile, a value (WP3). */
@@ -332,6 +335,7 @@ export function createRuntime(config: AppConfig): Runtime {
     files: photoFiles,
     batches,
     batch,
+    batchStart: createBatchStart(),
     unsureWithdrawals,
     consentGate,
     insightAsks,

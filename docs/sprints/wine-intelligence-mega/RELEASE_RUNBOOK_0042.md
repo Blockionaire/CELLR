@@ -11,8 +11,9 @@
 > - The six files on `main` still have the sha256 of §1, and 0001–0042 of `248206a` are byte-identical to `main`.
 > - The schema equals the repository at 0046: 473 object groups identical, the 13 accepted deviations at their pinned
 >   hashes (`MIGRATIONS.md` §3).
-> - 0037's search index covers 43 of 43 wines (0 aliases). No provider is registered, so no external source is shown
->   (B6 of `RELEASE_CHECKLIST.md`), and `private.catalog_environment()` is `production` (B5).
+> - 0037's search index covers every wine and alias (counts kept by the owner, not in the repository). No provider
+>   is registered, so no external source is shown (B6 of `RELEASE_CHECKLIST.md`), and
+>   `private.catalog_environment()` is `production` (B5).
 >
 > | Step                         | State                                                                                                                                                                             |
 > | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -106,7 +107,7 @@ empty.
   - the dry run with `--skip-vault` lists exactly 0037–0042;
   - the push applies those six;
   - the history then holds 42 versions and the dry run says the database is up to date.
-- **Post-checks:** all `ok` and equivalent to 0042 (445 groups). 43 of 43 wines and 2 of 2 aliases are indexed, no
+- **Post-checks:** all `ok` and equivalent to 0042 (445 groups). Every seeded wine and alias is indexed, no
   provider is shown, and nothing of 0043–0046 exists.
 - **The new triggers on existing rows:** a renamed producer is found under its new name; deleting wines leaves no
   entries behind.
