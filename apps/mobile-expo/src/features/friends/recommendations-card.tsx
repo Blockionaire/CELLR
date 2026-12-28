@@ -176,6 +176,7 @@ function Item({
           </View>
         ) : (
           <Button
+            needsConnection
             busy={saving}
             disabled={busy && !saving}
             label={t("friends.addToWishlist")}
@@ -183,6 +184,7 @@ function Item({
           />
         )}
         <Button
+          needsConnection
           busy={dismissing}
           disabled={busy && !dismissing}
           kind="quiet"

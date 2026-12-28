@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isMissingTable } from "./repository";
+import { isMissingTable, toImageRef } from "./repository";
 
 describe("a database that has not had the tastings step yet", () => {
   it("is recognised from what PostgREST and Postgres say", () => {
@@ -501,5 +501,60 @@ describe("the active household: the profile and its household in one round trip"
       profiles: { data: null, error: { code: "PGRST200", message: "no relationship" } },
     });
     await expect((await repoFor(db)).getActiveHousehold("u1")).rejects.toBeTruthy();
+  });
+});
+
+describe("a merge undone because the household's members changed at that moment (0089)", () => {
+  it("says so, and that trying again is fine", async () => {
+    const { mergeWinesError } = await import("./repository");
+    const raced = mergeWinesError({ code: "40001", message: "membership_changing" });
+    expect(raced.code).toBe("CONFLICT");
+    expect(raced.retryable).toBe(true);
+    expect(raced.message).toBe(
+      "The members of this household changed at the same moment, so nothing was merged. Try again.",
+    );
+  });
+});
+
+describe("a merge undone because a wish was added at that moment (0089)", () => {
+  it("says so, and that trying again is fine, only for merge_wishes_changed", async () => {
+    const { mergeWinesError } = await import("./repository");
+    const raced = mergeWinesError({ code: "40001", message: "merge_wishes_changed" });
+    expect(raced.code).toBe("CONFLICT");
+    expect(raced.retryable).toBe(true);
+    expect(raced.message).toBe(
+      "Someone changed the wishlist at the same moment, so nothing was merged. Try again.",
+    );
+  });
+  it("does not take another 40001, or that message under another code, for it", async () => {
+    const { mergeWinesError } = await import("./repository");
+    for (const error of [
+      { code: "40001", message: "could not serialize access due to concurrent update" },
+      { code: "P0001", message: "merge_wishes_changed" },
+    ]) {
+      expect(mergeWinesError(error).message).not.toBe(
+        "Someone changed the wishlist at the same moment, so nothing was merged. Try again.",
+      );
+    }
+  });
+});
+
+describe("a picture as the screens get it", () => {
+  const row = { id: "img-1", blur_color: null, width: 800, height: 1000, created_by: "u-1" };
+
+  it("says which straightening of its label it has, so a label straightened again is another texture", () => {
+    const one = toImageRef({ ...row, texture_path: "h/img-1/texture-aaaa.jpg" });
+    const two = toImageRef({ ...row, texture_path: "h/img-1/texture-bbbb.jpg" });
+    expect(one).toMatchObject({ id: "img-1", texture: true });
+    expect(one.textureRev).toMatch(/^[0-9a-f]{8}$/);
+    expect(two.textureRev).not.toBe(one.textureRev);
+    // where the file is kept is not shown
+    expect(JSON.stringify(one)).not.toContain("texture-aaaa");
+  });
+
+  it("has no revision without a straightened label", () => {
+    const plain = toImageRef({ ...row, texture_path: null });
+    expect(plain.texture).toBe(false);
+    expect(plain).not.toHaveProperty("textureRev");
   });
 });

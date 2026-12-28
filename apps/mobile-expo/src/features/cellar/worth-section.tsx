@@ -2,18 +2,24 @@ import {
   currentValueCents,
   currentValueCurrency,
   formatDay,
+  formatOwnDay,
   formatMoney,
+  formatRoughMoney,
   myValueText,
   parseMoneyToCents,
+  sizeUnsure,
   valueBasisOf,
   valueSizeUnsure,
   valueWordsOf,
+  type PriceMiss,
   type VintageInsightView,
   worthAgainstPaid,
+  yearsText,
 } from "@cellr/domain";
 import { useState, type ComponentRef, type Ref } from "react";
 import { View, type Text as NativeText } from "react-native";
 import { useLocale, useTranslations } from "use-intl";
+import { linksOf } from "../../offline/copy-format";
 import { Button } from "../../ui/button";
 import { Field } from "../../ui/field";
 import { Section } from "../../ui/section";
@@ -29,7 +35,8 @@ import { useErrorText } from "./parts";
 /**
  * WHAT A BOTTLE IS WORTH NOW, as the web's page: the household's own number if it gave one, else the latest value
  * looked up on the web with the pages it came from, and how it moved. Looked up only for a tap, and at most once a
- * month (the server's rule: `nextValuationAt`). One's own value needs no AI and no consent.
+ * month, and two weeks after a lookup that found no price (the server's rule: `nextValuationAt`). One's own value needs
+ * no AI and no consent.
  */
 export function WorthSection({
   context,
@@ -61,11 +68,13 @@ export function WorthSection({
   return (
     <Section headingRef={headingRef} title={t("valueTitle")}>
       <WorthFacts view={view} />
+      {view.priceMiss ? <Missed miss={view.priceMiss} /> : null}
       {currentValueCents(view) !== null ? (
         <Button kind="quiet" label={tCellar("ai.aboutValue")} onPress={() => setSheet("about")} />
       ) : null}
       {!view.valuationsReady ? null : view.nextValuationAt === null ? (
         <Button
+          needsConnection
           busy={ask.busy}
           icon="magnifyingglass"
           kind={looked ? "quiet" : "secondary"}
@@ -79,6 +88,7 @@ export function WorthSection({
       )}
       <AskOutcome ask={ask} context={context} />
       <Button
+        needsConnection
         kind="secondary"
         label={t(view.myValueCents === null ? "valueSet" : "valueChange")}
         onPress={() => setSheet("own")}
@@ -118,10 +128,11 @@ function WorthFacts({ view }: { view: VintageInsightView }) {
   const historyMoney = (cents: number) =>
     formatMoney(cents, view.valuation?.currency ?? view.currency, locale);
   const worth = currentValueCents(view);
-  if (worth === null) return <Text tone="ink2">{t("valueNone")}</Text>;
+  if (worth === null) return view.priceMiss ? null : <Text tone="ink2">{t("valueNone")}</Text>;
   const words = valueWordsOf(view);
   const estimated = view.myValueCents === null;
   const looked = estimated ? view.valuation : null;
+  const links = linksOf(looked?.sources ?? []);
   const basis = looked ? looked.basis : estimated ? view.insight?.output.value?.basis : null;
   return (
     <>
@@ -142,21 +153,21 @@ function WorthFacts({ view }: { view: VintageInsightView }) {
       {basis ? <Text variant="small">{basis}</Text> : null}
       {looked ? (
         <View style={styles.group}>
-          {looked.sources.length > 0 ? (
+          {links.length > 0 ? (
             <>
               <Eyebrow accessibilityRole="header">{t("valueSources")}</Eyebrow>
               <Text tone="ink2" variant="caption">
                 {t("valueSourcesNote")}
               </Text>
-              <SourceLinks sources={looked.sources} />
+              <SourceLinks sources={links} />
             </>
-          ) : (
+          ) : looked.sources.length > 0 ? null : ( // there are pages, but a saved copy leaves the links out
             <Text tone="ink2" variant="caption">
               {t("valueNoSources")}
             </Text>
           )}
           <Text tone="ink2" variant="caption">
-            {t("valueAsOf", { day: formatDay(looked.valuedAt, locale) })}
+            {t("valueAsOf", { day: formatOwnDay(looked.valuedAt, locale) })}
           </Text>
         </View>
       ) : null}
@@ -166,7 +177,7 @@ function WorthFacts({ view }: { view: VintageInsightView }) {
           {[...view.valueHistory].reverse().map((point) => (
             <View accessible key={point.valuedAt} style={styles.point}>
               <Text tone="ink2" variant="small">
-                {formatDay(point.valuedAt, locale)}
+                {formatOwnDay(point.valuedAt, locale)}
               </Text>
               <Text variant="small">{historyMoney(point.cents)}</Text>
             </View>
@@ -174,6 +185,36 @@ function WorthFacts({ view }: { view: VintageInsightView }) {
         </View>
       ) : null}
     </>
+  );
+}
+
+/**
+ * The latest lookup found no price: when that was, and what OTHER vintages cost when the pages said so, with those pages.
+ * Never where the value stands, and never counted.
+ */
+function Missed({ miss }: { miss: PriceMiss }) {
+  const styles = useStyles();
+  const t = useTranslations("insights");
+  const locale = useLocale();
+  const other = miss.otherVintages;
+  return (
+    <View style={styles.group}>
+      <Text tone="ink2">{t("valueMissed", { day: formatOwnDay(miss.lookedUpAt, locale) })}</Text>
+      {other ? (
+        <>
+          <Text variant="small">
+            {t("valueOtherVintages", {
+              price: formatRoughMoney(other.cents, other.currency, locale),
+            })}
+            {sizeUnsure(other.sources) ? ` ${t("valueSizeUnsure")}` : ""}
+          </Text>
+          <Text tone="ink2" variant="caption">
+            {t("valueOtherVintagesNote", { years: yearsText(other) })}
+          </Text>
+          <SourceLinks sources={other.sources} />
+        </>
+      ) : null}
+    </View>
   );
 }
 
@@ -218,9 +259,10 @@ function OwnValueSheet({
     <Sheet
       footer={
         <>
-          <Button busy={busy} label={t("valueSave")} onPress={submit} />
+          <Button needsConnection busy={busy} label={t("valueSave")} onPress={submit} />
           {view.myValueCents !== null ? (
             <Button
+              needsConnection
               disabled={busy}
               kind="quiet"
               label={t("valueClear")}

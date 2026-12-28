@@ -3,6 +3,10 @@ import { authed, readForm } from "@/server/http";
 import { LIMITS } from "@/server/ratelimit/service";
 import { servicesFor } from "@/server/services";
 
+/** Far below the 10 minutes an upload is reserved for (AVATAR_RESERVATION_MS): no upload can land after its
+ * reservation ran out, so a deletion never misses a file a slow upload stored. A test holds the two together. */
+export const maxDuration = 60;
+
 /**
  * PUT multipart { photo } → my new profile photo (a small square JPEG made in the browser), then who I am now.
  * DELETE → back to my initials. Only ever my own: the storage policies allow nothing else.

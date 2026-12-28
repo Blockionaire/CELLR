@@ -205,7 +205,7 @@ export function SecurityScreen({ runtime, userId }: { runtime: Runtime; userId: 
     }
   };
 
-  if (status.isPending) return <Loading inset label={t("common.loading")} shape="cards" />;
+  if (status.isPending) return <Loading label={t("common.loading")} />;
 
   if (status.isError)
     return (
@@ -257,6 +257,7 @@ export function SecurityScreen({ runtime, userId }: { runtime: Runtime; userId: 
               ) : null}
               <View style={{ gap: space.sm }}>
                 <Button
+                  needsConnection
                   disabled={busy}
                   kind={current.enabled ? "secondary" : "primary"}
                   label={t(pinStatusKeys(current).action)}
@@ -270,6 +271,7 @@ export function SecurityScreen({ runtime, userId }: { runtime: Runtime; userId: 
                 />
                 {current.enabled ? (
                   <Button
+                    needsConnection
                     busy={busy}
                     kind="danger"
                     label={t("pin.turnOff")}
@@ -287,7 +289,12 @@ export function SecurityScreen({ runtime, userId }: { runtime: Runtime; userId: 
                   <Text tone="ink2" variant="small">
                     {t("pin.stepUpBody", { email })}
                   </Text>
-                  <Button busy={busy} label={t("pin.stepUpSend")} onPress={() => void sendCode()} />
+                  <Button
+                    needsConnection
+                    busy={busy}
+                    label={t("pin.stepUpSend")}
+                    onPress={() => void sendCode()}
+                  />
                 </>
               ) : (
                 <>
@@ -314,11 +321,13 @@ export function SecurityScreen({ runtime, userId }: { runtime: Runtime; userId: 
                     value={code}
                   />
                   <Button
+                    needsConnection
                     busy={busy}
                     label={t("pin.stepUpConfirm")}
                     onPress={() => void confirmCode()}
                   />
                   <Button
+                    needsConnection
                     disabled={busy}
                     kind="quiet"
                     label={t("pin.stepUpResend")}

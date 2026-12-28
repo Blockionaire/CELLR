@@ -145,7 +145,7 @@ function Opening({ runtime }: { runtime: Runtime }) {
   const { signingOut, signOut } = useSignOut(runtime);
   return (
     <Screen>
-      <Loading label={t("mobile.onboarding.loading")} shape="form" />
+      <Loading label={t("mobile.onboarding.loading")} />
       <Button
         busy={signingOut}
         kind="quiet"
@@ -260,7 +260,12 @@ function NameStep({
         textContentType="givenName"
         value={name}
       />
-      <Button busy={busy} label={t("common.continue")} onPress={() => void save()} />
+      <Button
+        needsConnection
+        busy={busy}
+        label={t("common.continue")}
+        onPress={() => void save()}
+      />
     </Card>
   );
 }
@@ -380,6 +385,7 @@ function HouseholdStep({
           <Text tone="ink2">{t("mobile.onboarding.household.existingBody")}</Text>
           {existing.map((household) => (
             <Button
+              needsConnection
               busy={busy}
               key={household.id}
               kind="secondary"
@@ -394,6 +400,7 @@ function HouseholdStep({
           <Text accessibilityLiveRegion="assertive">{outcome.offerText}</Text>
           {outcome.error ? <Text tone="danger">{outcome.error}</Text> : null}
           <Button
+            needsConnection
             busy={busy}
             label={t("mobile.onboarding.household.open", { name: outcome.offer.name })}
             onPress={() => open(outcome.offer!)}
@@ -461,6 +468,7 @@ function HouseholdStep({
         ) : null}
         <View style={styles.submit}>
           <Button
+            needsConnection
             busy={busy}
             label={
               mode === "create" ? t("onboarding.createHousehold") : t("onboarding.joinHousehold")

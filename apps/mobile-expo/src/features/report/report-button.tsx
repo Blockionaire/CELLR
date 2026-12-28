@@ -38,6 +38,7 @@ function ReportAction({ api, userId, target }: ReportButtonProps) {
   return (
     <>
       <Button
+        needsConnection
         accessibilityHint={t(`mobile.report.title.${target.kind}`)}
         kind="quiet"
         label={reported ? t("mobile.report.reported") : t("mobile.report.action")}

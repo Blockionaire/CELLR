@@ -17,12 +17,15 @@ import { pictureHeaders, type PictureToken } from "../../cellar/image-source";
 export const LABEL_EDGE = 1024;
 
 /**
- * Which label a bottle wears: the bottle, its picture and which of its pictures. A new photo, a removed one or a
- * straightened one is another key, so the old texture and an old download are never taken for it.
+ * Which label a bottle wears: the bottle, its picture and which of its pictures, and for a straightened one which
+ * straightening (`textureRev`). A new photo, a removed one, a straightened one or one straightened again is another
+ * key, so the old texture and an old download are never taken for it. (A photo itself never changes under its id.)
  */
 export function labelKey(bottleId: string, image: ImageRef | null): string | null {
   if (!image) return null;
-  return `${bottleId}|${image.id}|${image.texture === true ? "texture" : "photo"}`;
+  const which =
+    image.texture === true ? `texture${image.textureRev ? `@${image.textureRev}` : ""}` : "photo";
+  return `${bottleId}|${image.id}|${which}`;
 }
 
 export interface LabelSource {
@@ -39,7 +42,8 @@ export function labelSource(
   base: string,
   token: PictureToken | null,
 ): LabelSource | null {
-  if (!image || !token) return null;
+  // without a connection the cellar draws its own label: the large picture is not kept on the phone
+  if (!image || !token || token.saved) return null;
   const textured = image.texture === true;
   const size = textured ? "texture" : "photo";
   return {

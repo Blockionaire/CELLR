@@ -102,7 +102,11 @@ function Profile({
           <Text tone="ink2" variant="small">
             {t("taste.onboarding.offerBody")}
           </Text>
-          <Button label={t("taste.onboarding.start")} onPress={() => onSheet("onboarding")} />
+          <Button
+            needsConnection
+            label={t("taste.onboarding.start")}
+            onPress={() => onSheet("onboarding")}
+          />
         </Card>
       ) : null}
 
@@ -137,6 +141,7 @@ function Profile({
             action={
               data.ready.preferences ? (
                 <Button
+                  needsConnection
                   accessibilityHint={t("taste.preferencesTitle")}
                   kind="quiet"
                   label={t("taste.edit.action")}

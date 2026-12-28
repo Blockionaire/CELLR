@@ -1045,6 +1045,9 @@
       "deleteAccountUnfinished": "Deleting your account isn't finished yet: part of it is done. Try again to finish it.",
       "accountDeleting": "Your account is being deleted, so nothing can be added to it right now. Finish deleting it, or try again in 15 minutes.",
       "householdClosing": "That household is being deleted, so it can't be joined.",
+      "mergeRaced": "Someone changed the wishlist at the same moment, so nothing was merged. Try again.",
+      "mergeMembersChanged": "The members of this household changed at the same moment, so nothing was merged. Try again.",
+      "wishNotesDiffer": "Both wines are on your wishlist for the same year, and their notes are not the same. Give both wishes the same note, or clear the note on this wine's wish, then merge again.",
       "saveFailed": "We couldn't save that.",
       "placeExists": "You already have a place with that name.",
       "wineExists": "You already have a wine with that name from this producer.",
@@ -1053,6 +1056,8 @@
       "lastOwner": "You're the last owner, and others are still here. Remove them first, or delete the household.",
       "noPrice": "No price with a trustworthy source was found.",
       "beingAsked": "This is already being looked up. Look again in a minute.",
+      "pricesMonthDone": "This month’s price look-ups are used up. There are new ones next month.",
+      "aiNoRoom": "The AI has no room left for now. Try again tomorrow.",
       "importUneven": "The import came out uneven, so it was taken back.",
       "importsToday": "A lot has been brought into this cellar today. You can bring over more tomorrow.",
       "notAllowed": "That isn't allowed.",
@@ -1889,6 +1894,9 @@
     "researchHint": "This profile was written without its web search (the search did not go through). It can try once more.",
     "valueSourcesNote": "Prices as the AI read them on these pages; check the shop for the details.",
     "valueSizeUnknown": "bottle size not stated",
+    "valueMissed": "Looked up on {day}: no price with a trustworthy source was found.",
+    "valueOtherVintages": "Other vintages: about {price}",
+    "valueOtherVintagesNote": "Seen for {years}. Only an indication: it is not this wine's value and counts in no total.",
     "valueSizeUnsure": "No page says which bottle size this price is for: it may be a half bottle, a magnum or a case. It is not counted in your totals.",
     "valueConverted": "converted from another currency",
     "valueExTax": "without sales tax",
@@ -2007,7 +2015,7 @@
   },
   "merge": {
     "title": "Merge with another wine",
-    "body": "Choose the wine this really is. Every bottle of this wine, of all vintages, what you said about them, and its wish and stars move there. If that wine is already on the same wishlist for the same year, that wish stays and this one goes, with its note.",
+    "body": "Choose the wine this really is. Every bottle of this wine, of all vintages, what you said about them, and its wish and stars move there. If that wine is on the same wishlist for the same year too, its wish stays when this wine's wish has no note or the same note; if the notes differ, you're asked to sort them out first.",
     "searchLabel": "Find the right wine",
     "searchPlaceholder": "Producer or wine name",
     "candidates": "Wines to merge with",
@@ -3428,6 +3436,39 @@
     "batchFull": "A batch takes {limit} photos. Finish this one, then start the next.",
     "tooManyReadings": "This photo has been read {limit} times. Fill the wine in yourself, or take a new photo."
   },
+  "prices": {
+    "title": "Missing prices",
+    "ready": "{count, plural, one {# wine in your cellar has no price yet.} other {# wines in your cellar have no price yet.}}",
+    "howLong": "CELLR searches the web for each wine, one at a time. That can take a while, and not every wine will get a price. You can leave this screen: it goes on while CELLR is open, and picks up where it was when you come back here.",
+    "round": "One round looks up {count} of these {all} wines.",
+    "start": "{count, plural, one {Look up # price} other {Look up # prices}}",
+    "stop": "Stop",
+    "goOn": "Go on",
+    "retry": "Try again",
+    "busy": "Looking up prices: {done} of {total} wines done.",
+    "finished": "{count, plural, =0 {Nothing left to look up in this round.} one {Done: # wine looked up.} other {Done: # wines looked up.}}",
+    "more": "{count, plural, one {# more wine has no price yet.} other {# more wines have no price yet.}}",
+    "found": "{count, plural, one {# price found.} other {# prices found.}}",
+    "none": "{count, plural, one {# wine without a price that can be trusted. It is left alone for two weeks.} other {# wines without a price that can be trusted. They are left alone for two weeks.}}",
+    "open": "{count, plural, one {# wine got no clear answer. It can be looked up again in a day.} other {# wines got no clear answer. They can be looked up again in a day.}}",
+    "allResting": "{count, plural, one {# wine has no price. It was looked up lately, so it is left alone for now.} other {# wines have no price. They were looked up lately, so they are left alone for now.}}",
+    "resting": "{count, plural, one {# other wine was looked up lately and has no price yet. It is left alone for now.} other {# other wines were looked up lately and have no price yet. They are left alone for now.}}",
+    "leftOut": "{count, plural, one {# wine has no price, and can’t be looked up like this.} other {# wines have no price, and can’t be looked up like this.}}",
+    "withoutYear": "{count, plural, one {# wine has no year. With its year filled in, its price can be looked up too.} other {# wines have no year. With the year filled in, their prices can be looked up too.}}",
+    "otherSize": "{count, plural, one {# wine is here in another bottle size only. A price is for a 75 cl bottle.} other {# wines are here in other bottle sizes only. A price is for a 75 cl bottle.}}",
+    "elsewhere": "Prices are being looked up in another tab.",
+    "unread": "The list of wines without a price could not be read.",
+    "stopHour": "You have looked up as many prices as you can this hour. What was found is kept; you can go on later.",
+    "stopHourUntil": "You have looked up as many prices as you can this hour. What was found is kept; you can go on after {time}.",
+    "stopMonth": "This month’s price look-ups are used up. There are new ones from {day}.",
+    "stopBudget": "The AI has no room left for now. What was found is kept; try again tomorrow.",
+    "stopConsent": "Looking up prices needs your permission for the AI. Nothing was sent.",
+    "stopOff": "Looking up prices is not switched on here.",
+    "stopAway": "The AI is not answering right now. What was found is kept; try again later.",
+    "stopOffline": "The connection was lost. What was found is kept.",
+    "stopBarren": "No price was found for several wines in a row. Do you want to go on with the rest?",
+    "stopPerson": "Stopped. What was found is kept."
+  },
   "bulkProfiles": {
     "title": "Wine profiles",
     "list": "Profile per wine",
@@ -3552,11 +3593,11 @@
       },
       "device": {
         "title": "Cookies and storage on your device",
-        "body": "This is about CELLR in your browser; the iPhone app has its own part below. CELLR stores only what it needs to work. There are no advertising or analytics cookies.\n- Sign-in cookies keep you signed in.\n- Cookies remember your language, your light or dark theme and how you view your cellar, for a year.\n- Your browser remembers the e-mail address you last signed in with and whether it has a PIN, so signing in again is quicker.\n- An unfinished batch scan is kept in your browser so you can pick it up again: 7 days after you last touched it, 14 days at most.\n- When the robot check before a sign-in code is switched on, it runs in a frame of Cloudflare's, which can keep something of its own in your browser to do that work."
+        "body": "This is about CELLR in your browser; the iPhone app has its own part below. CELLR stores only what it needs to work. There are no advertising or analytics cookies.\n- Sign-in cookies keep you signed in.\n- Cookies remember your language, your light or dark theme and how you view your cellar, for a year.\n- Your browser remembers the e-mail address you last signed in with and whether it has a PIN, so signing in again is quicker.\n- An unfinished batch scan is kept in your browser so you can pick it up again: 7 days after you last touched it, 14 days at most.\n- If you let CELLR look up missing prices, your browser remembers which wines are still to do and which ones nothing was found for, until you sign out.\n- When the robot check before a sign-in code is switched on, it runs in a frame of Cloudflare's, which can keep something of its own in your browser to do that work."
       },
       "iphone": {
         "title": "The CELLR app for iPhone",
-        "body": "The iPhone app uses the same account, the same server and the same services as CELLR in the browser, so the rest of this page applies to it too. This is what is different.\n\nWhat stays on your iPhone:\n- Your sign-in: the keys that keep you signed in, when they expire and your account id. They are in the iPhone's Keychain, can only be read while the phone is unlocked and are not carried over to another device, also not through a backup.\n- A note in the Keychain if you withdrew your consent for label reading and no answer came back, so that no label photo is sent until it is certain.\n- Copies of wine and label pictures the app has shown, so that they appear faster.\n- A photo you take or choose, in the app's own temporary folder until it is saved or thrown away. If the app is closed before that, it is deleted the next time the app starts.\n\nYour cellar and a batch scan you have not finished are only in the app's memory. The app does not remember your e-mail address for the next sign-in.\n\nSigning out deletes all of this from the phone. If you delete the app without signing out first, the iPhone can keep what is in the Keychain: your sign-in and, if there is one, the note about your consent. The app deletes both the first time it starts after you install it again.\n\nCamera and photos: the app asks for the camera only to photograph labels and, if you want one, your profile photo. It does not ask for access to your photo library: you choose a photo in the iPhone's own picker, and the app receives only that photo. It does not ask for your location, your contacts or the microphone.\n\nPIN: a PIN you type is sent to CELLR to check or set it and is never kept on the phone.\n\nThe AI: the app asks you before the first label photo goes to the AI. The choice is in Profile, under “Label reading”, and also covers wine profiles and value estimates. The app does not read a label's text on the phone itself, and it does not have the Sommelier.\n\nNo tracking: the app has no analytics and no advertising, and CELLR sets no cookies in it. It does not send the notes about which features you use. The records of AI tasks and the counts that prevent abuse are kept for the app too, because our server makes them. The app sends no notifications.\n\nThe robot check: when it is switched on, the app shows a small page of CELLR when you ask for a sign-in code. In it Cloudflare checks that you are a person, as described under “Who else receives your data”. Cloudflare can keep something of its own on the phone for that; it holds nothing about your cellar, stays when you sign out and goes when you delete the app.\n\nPages outside the app: the sources, licences and shop pages you tap open in the iPhone's in-app browser. That site sees a normal visit and may set its own cookies; CELLR adds nothing about you to the address. CELLR's own pages, such as this one, open there too.\n\n“Download my data” makes a file for the iPhone's share sheet, where you choose where it goes. The app deletes its own copy when the sheet closes."
+        "body": "The iPhone app uses the same account, the same server and the same services as CELLR in the browser, so the rest of this page applies to it too. This is what is different.\n\nWhat stays on your iPhone:\n- Your sign-in: the keys that keep you signed in, when they expire and your account id. They are in the iPhone's Keychain, can only be read while the phone is unlocked and are not carried over to another device, also not through a backup.\n- A note in the Keychain if you withdrew your consent for label reading and no answer came back, so that no label photo is sent until it is certain.\n- Copies of wine and label pictures the app has shown, so that they appear faster.\n- A copy of your cellar, in versions of the app that show it without internet: your bottles and places, the pages of wines you opened lately, with prices, the scores and notes you and others in your household gave them, with first names, and who gave a bottle, and your name and your household's. The copy is encrypted, can only be read on this phone while it is unlocked, and is not part of a backup. When the app has a connection, it deletes the page of a wine from the copy as soon as your list of bottles shows that the notes, score, photo or name of that wine were changed, and any page it has not fetched again for 7 days. The app deletes it when you switch household and when it learns that you are no longer in it. A copy older than 30 days is not shown, and is deleted the next time the app looks for it.\n- A photo you take or choose, in the app's own temporary folder until it is saved or thrown away. If the app is closed before that, it is deleted the next time the app starts.\n- If you let CELLR look up missing prices: a small file that says which wines are still to do and which ones nothing was found for.\n\nA batch scan you have not finished is only in the app's memory. The app does not remember your e-mail address for the next sign-in.\n\nSigning out deletes all of this from the phone. If you delete the app without signing out first, the iPhone can keep what is in the Keychain: your sign-in and, if they are there, the note about your consent and the key of the copy of your cellar. The copy itself goes with the app. The app deletes what is left in the Keychain the first time it starts after you install it again.\n\nCamera and photos: the app asks for the camera only to photograph labels and, if you want one, your profile photo. It does not ask for access to your photo library: you choose a photo in the iPhone's own picker, and the app receives only that photo. It does not ask for your location, your contacts or the microphone.\n\nPIN: a PIN you type is sent to CELLR to check or set it and is never kept on the phone.\n\nThe AI: the app asks you before the first label photo goes to the AI. The choice is in Profile, under “Label reading”, and also covers wine profiles and value estimates. The app does not read a label's text on the phone itself, and it does not have the Sommelier.\n\nNo tracking: the app has no analytics and no advertising, and CELLR sets no cookies in it. It does not send the notes about which features you use. The records of AI tasks and the counts that prevent abuse are kept for the app too, because our server makes them. The app sends no notifications.\n\nThe robot check: when it is switched on, the app shows a small page of CELLR when you ask for a sign-in code. In it Cloudflare checks that you are a person, as described under “Who else receives your data”. Cloudflare can keep something of its own on the phone for that; it holds nothing about your cellar, stays when you sign out and goes when you delete the app.\n\nPages outside the app: the sources, licences and shop pages you tap open in the iPhone's in-app browser. That site sees a normal visit and may set its own cookies; CELLR adds nothing about you to the address. CELLR's own pages, such as this one, open there too.\n\n“Download my data” makes a file for the iPhone's share sheet, where you choose where it goes. The app deletes its own copy when the sheet closes."
       },
       "retention": {
         "title": "How long we keep it",

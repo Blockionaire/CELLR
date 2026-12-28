@@ -4,6 +4,7 @@ import { Press } from "./press";
 import { Text } from "./text";
 import { makeStyles, useTheme } from "./theme";
 import { MIN_TOUCH, radii, shadows, space } from "./tokens";
+import { useOffReason } from "./use-connection";
 
 export type ButtonKind = "primary" | "secondary" | "quiet" | "danger";
 
@@ -14,6 +15,11 @@ export interface ButtonProps {
   busy?: boolean;
   disabled?: boolean;
   icon?: IconProps["name"];
+  /**
+   * It changes something, or opens a page that is only for that: without a connection it is off and says why
+   * (docs/mobile/SAVED-CELLAR.md; the wiring is checked in offline/needs-connection.test.ts).
+   */
+  needsConnection?: boolean;
   /** What happens, when the label alone does not say it (VoiceOver reads it after the label). */
   accessibilityHint?: string;
   testID?: string;
@@ -24,9 +30,22 @@ export interface ButtonProps {
  * Primary is the accent fill (burgundy in Maison, brass with a soft glow in Noir); secondary sits on the raised
  * beige fill; quiet is text only, in the second ink; danger is red text, for what cannot be undone. Pressed, it
  * shrinks a little (dims instead under Reduce Motion). While busy it keeps its label for VoiceOver and shows a
- * spinner.
+ * spinner. One that needs a connection and has none is off, flat, with the reason in a second line.
  */
-export function Button({
+export function Button({ needsConnection = false, ...props }: ButtonProps) {
+  // Two components, not a condition in one: the crashed-screen page draws a button outside the language provider.
+  return needsConnection ? <ConnectedButton {...props} /> : <PlainButton {...props} />;
+}
+
+type PlainProps = Omit<ButtonProps, "needsConnection">;
+
+function ConnectedButton(props: PlainProps) {
+  const reason = useOffReason(true);
+  // one already on its way shows its own outcome
+  return <PlainButton {...props} reason={props.busy ? null : reason} />;
+}
+
+function PlainButton({
   label,
   onPress,
   kind = "primary",
@@ -35,16 +54,18 @@ export function Button({
   icon,
   accessibilityHint,
   testID,
-}: ButtonProps) {
+  reason = null,
+}: PlainProps & { reason?: string | null }) {
   const styles = useStyles();
   const { colors } = useTheme();
-  const inactive = disabled || busy;
-  const tone = INK[kind];
+  const off = reason !== null;
+  const inactive = disabled || busy || off;
+  const tone = off ? "ink2" : INK[kind];
   const ink = colors[tone];
   return (
     <Press
-      accessibilityHint={accessibilityHint}
-      accessibilityLabel={label}
+      accessibilityHint={off ? undefined : accessibilityHint}
+      accessibilityLabel={off ? `${label}, ${reason}` : label}
       accessibilityRole="button"
       accessibilityState={{ disabled: inactive, busy }}
       disabled={inactive}
@@ -52,16 +73,27 @@ export function Button({
       onPress={onPress}
       // the web's active:scale-[0.98]
       scale={0.98}
-      style={[styles.base, styles[kind], disabled && !busy ? styles.disabled : null]}
+      style={[
+        styles.base,
+        off ? styles[OFF[kind]] : styles[kind],
+        disabled && !busy && !off ? styles.disabled : null,
+      ]}
       testID={testID}
     >
       {icon ? <Icon color={tone} name={icon} size={18} weight="medium" /> : null}
-      <Text
-        style={[{ color: ink, textAlign: "center" }, busy ? styles.hidden : null]}
-        weight="medium"
-      >
-        {label}
-      </Text>
+      <View style={styles.words}>
+        <Text
+          style={[{ color: ink, textAlign: "center" }, busy ? styles.hidden : null]}
+          weight="medium"
+        >
+          {label}
+        </Text>
+        {off ? (
+          <Text style={styles.reason} tone="ink2" variant="small">
+            {reason}
+          </Text>
+        ) : null}
+      </View>
       {busy ? (
         <View style={styles.spinner}>
           <ActivityIndicator color={ink} />
@@ -78,6 +110,14 @@ const INK = {
   quiet: "ink2",
   danger: "danger",
 } as const satisfies Record<ButtonKind, string>;
+
+/** Off for want of a connection: no accent and no glow, but every word still readable. */
+const OFF = {
+  primary: "secondary",
+  secondary: "secondary",
+  quiet: "quiet",
+  danger: "danger",
+} as const satisfies Record<ButtonKind, ButtonKind>;
 
 const useStyles = makeStyles(({ colors, scheme }) => ({
   base: {
@@ -101,6 +141,8 @@ const useStyles = makeStyles(({ colors, scheme }) => ({
   quiet: { minHeight: MIN_TOUCH, paddingHorizontal: space.md },
   danger: {},
   disabled: { opacity: 0.45 },
+  words: { flexShrink: 1 },
+  reason: { textAlign: "center" },
   // The label keeps the button's size while the spinner shows over it; VoiceOver reads the button's own label.
   hidden: { opacity: 0 },
   spinner: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center" },

@@ -169,7 +169,10 @@ export interface FakeHousehold {
   ratings?: WineRatingsData;
   /** What is stored of a vintage's profile and value (nothing: `NO_INSIGHT`). */
   insights: Map<string, Partial<VintageInsightView>>;
-  /** What the AI would answer when it is asked; null: nothing useful (a 404 for a value). */
+  /**
+   * What the AI would answer when it is asked; null: nothing useful (a 404 for a value). With a `priceMiss` that no price
+   * was found is also kept, as the server does since 0090.
+   */
   ai: (kind: "profile" | "value") => Partial<VintageInsightView> | null;
   wishes: Omit<WishlistItem, "inCellar">[];
 }
@@ -235,6 +238,20 @@ async function readUpload(
   }
   return upload;
 }
+
+/** When to drink a wine nobody knows a window of. */
+const NO_WINDOW: VintageDetail["drink"] = {
+  phase: "unknown",
+  from: null,
+  until: null,
+  urgency: 0,
+  yearsUntilOpen: null,
+  yearsLeft: null,
+  position: null,
+  source: "estimate",
+  reliable: false,
+  uncertain: false,
+};
 
 export function fakeCellr() {
   const households = new Map<string, FakeHousehold>();
@@ -332,6 +349,7 @@ export function fakeCellr() {
           image: null,
           favorite: h.favorites.has(`${userId}:${wine.id}`),
           rating: null,
+          drink: { ...NO_WINDOW },
         } as unknown as Item);
       item.count += 1;
       if (b.locationId === null) item.unplaced += 1;
@@ -383,18 +401,7 @@ export function fakeCellr() {
     };
     return {
       vintageId,
-      drink: {
-        phase: "unknown",
-        from: null,
-        until: null,
-        urgency: 0,
-        yearsUntilOpen: null,
-        yearsLeft: null,
-        position: null,
-        source: "estimate",
-        reliable: false,
-        uncertain: false,
-      },
+      drink: { ...NO_WINDOW },
       wine: { ...wine, appellation: null, favorite: h.favorites.has(`${userId}:${wine.id}`) },
       year: first.year,
       image: photo("front"),
@@ -836,7 +843,8 @@ export function fakeCellr() {
         if (kind === "value" && stored.nextValuationAt) return error(409, "CONFLICT");
         aiCalls.push(`${kind} ${vintageId}`);
         const answer = h.ai(kind);
-        return answer
+        if (answer?.priceMiss) keep(answer);
+        return answer && !answer.priceMiss
           ? keep(answer)
           : value
             ? error(404, "NOT_FOUND", "No price with a trustworthy source was found.")

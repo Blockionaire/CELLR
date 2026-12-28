@@ -17,12 +17,12 @@ here was built with EAS, and no Expo project, account or credential belongs to i
 Routes are files in `src/app` (Expo Router). The root layout (`src/app/_layout.tsx`) loads the fonts, restores the
 session, reads `GET /api/v1/me` and chooses one of three guarded groups (`Stack.Protected`):
 
-| Guard                                   | Shows                                                                                                                                                                                                              |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Signed out                              | `sign-in`                                                                                                                                                                                                          |
-| Signed in, no household yet             | `onboarding` (WP7: the 18+ confirmation, a name and a household; "Home and onboarding" below)                                                                                                                      |
-| Signed in, with a household             | The tabs, and above them `scan`, `scan-batch` and `consent` (modal), `add`, `wine/[vintageId]`, `history`, `wishlist`, `wishlist/add`, `ratings`, `taste-profile`, `insights`, `dinner` and `dinner/[dish]`        |
-| Session being restored, `me` being read | The launch scene (`src/ui/boot.tsx`), over the page that is built underneath, so nobody waits for it; a guard that flips as it dissolves (session ended, no household yet) is a cut, never a slide showing through |
+| Guard                                   | Shows                                                                                                                                                                                                                                                            |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Signed out                              | `sign-in`                                                                                                                                                                                                                                                        |
+| Signed in, no household yet             | `onboarding` (WP7: the 18+ confirmation, a name and a household; "Home and onboarding" below)                                                                                                                                                                    |
+| Signed in, with a household             | The tabs, and above them `scan`, `scan-batch` and `consent` (modal), `add`, `wine/[vintageId]`, `history`, `wishlist`, `wishlist/add`, `ratings`, `taste-profile`, `insights`, `dinner` and `dinner/[dish]`                                                      |
+| Session being restored, `me` being read | The launch scene (`src/ui/boot.tsx`: the splash screen's glass, filling with wine), over the page that is built underneath, so nobody waits for it; a guard that flips as it dissolves (session ended, no household yet) is a cut, never a slide showing through |
 
 Builds with the friends area ("Friends", below) also have `friends/**` above the tabs.
 
@@ -33,8 +33,14 @@ list of its own asks `useTabBarSpace` (`src/ui/tab-bar-space.ts`) or stands in `
 `usePageLight` (`src/ui/page-light.tsx`) is the web's light at the top of the page: `Screen` has it, another page adds
 it to the style that carries its colour.
 
-`Loading` draws what is coming in soft blocks (`src/ui/skeleton.tsx`): give it the `shape` of the page or part, or wrap
-the route in `LoadingAs`. `shape="working"` is a spinner with words, for something being done.
+**Waiting** has one picture: CELLR's glass filling with wine (`src/ui/filling-glass.tsx`), at launch and wherever a whole
+page waits: `<Loading />` without a `shape`. It is drunk and poured again for as long as the wait lasts, so it never looks
+like progress we would have measured; nobody waits for it to finish, and a page that comes within 0.3 seconds never shows
+it, and nothing is poured before the glass itself is on the screen. It stands where the launch left it, whatever comes or
+goes above the page, so one wait goes on into the next. Under Reduce Motion it is a still, full glass;
+VoiceOver hears that the page is loading. A part of a page, and a wine's page (its picture flies in from the card and
+lands there), keep the soft blocks of what is coming (`src/ui/skeleton.tsx`): give `Loading` the `shape`, or wrap the
+route in `LoadingAs`. `shape="working"` is a spinner with words, for something being done.
 
 Who builds what (`docs/mobile/NATIVE-APP-PLAN.md` §3), each in its own files, so packages can run in parallel without
 touching one another's:
@@ -59,9 +65,15 @@ The interfaces a package plugs into:
 
 - **Data.** `src/api/keys.ts` names every query key: `[kind, userId, householdId, …]`. A new kind is added there,
   never written inline, so that `dropOtherHouseholds` and `refreshAfterChange` (`src/api/query-cache.ts`) know it.
-  The query cache is in memory only and is already one of the session's cleaners. A package that keeps anything else
+  The query cache is in memory only and is already one of the session's cleaners. The cellar's list, places and opened
+  wines are also kept in an encrypted file for a start without internet (`src/offline/`,
+  [SAVED-CELLAR.md](../../docs/mobile/SAVED-CELLAR.md)); it has its own cleaner. A package that keeps anything else
   (a file, a stored value, an image cache) registers it as a session cleaner (`src/auth/session.ts`), so sign-out
   wipes it.
+- **Without a connection nothing can be changed.** A button, row or bar button that changes something, or opens a page
+  only for that, gets `needsConnection`: it is then off and says "Needs a connection". Anything else asks `useOffline()`.
+  `src/offline/needs-connection.test.ts` fails for a new button that is neither marked nor listed as only looking. The
+  API client sends nothing but reads then, whatever a screen does.
 - **Copy.** `useTranslations` from `use-intl`, typed against the English catalogue. The web's messages are copied, by
   namespace (`src/i18n/web-namespaces.json`), into `src/i18n/messages/web.{en,nl}.json` with
   `pnpm mobile:messages`; never edit those two by hand. Copy of the app's own goes in
@@ -256,8 +268,10 @@ messages); what only the app says is in `mobile/places.*.json`.
 - **Accessibility**: every spot is its own VoiceOver element ("Shelf 2, spot 5: Producer · Wine 2019", "…: free"); the
   list reads free spots as runs ("Free: 1–4, 6–8"); targets are 44 points or more; text follows Dynamic Type (the
   spot numbers are capped so they stay inside their spot); nothing animates, so there is nothing to reduce.
-- **Not used**: Shared Racks, the Rack Builder and Smart Cellar 3D (`/smart-cellar/*`), gated server features. Only
-  the plain grid templates are offered.
+- **Not used**: Shared Racks, the Rack Builder and every Smart Cellar write (`/smart-cellar/*`), gated server features.
+  Only the plain grid templates are offered. Read only, where it is open: `GET /smart-cellar/storage`
+  (`src/api/smart-places.ts`), so that a wine cooler built on the website (single, dual-zone, undercounter) is drawn
+  as one in Racks and 3D, with its zones; a 404 or 403 there means "not known", and the place is drawn as its kind.
 - **`ApiClient.delete`** (`src/api/client.ts`) was added for `DELETE /storage/:id`: a request without a body, under
   the same rules as the others.
 
@@ -278,8 +292,24 @@ messages); what only the app says is in `mobile/places.*.json`.
 - **Not built here**, on purpose or for later: moving bottles between
   places from the wine's page (WP6), the web's framing of a label for its 3D bottle, sharing a bottle photo with the library, writing,
   reading, publishing and reporting community reviews (the app shows the numbers only), and editing a wine from the
-  shared catalogue, which the API refuses (403): the page says so instead of offering it. The favourite is on the
-  wine's page; the list only marks it.
+  shared catalogue, which the API refuses (403): the page says so instead of offering it. The favourite is a
+  heart to tap on every card, every row of the list and the wine's page.
+- **Adding is one plus, at the top right of every view** (`features/cellar/add-wines.tsx`): the grid, the list, the racks and
+  3D. It stands over the page while that scrolls. What scrolls up goes under a strip with the page's title in small, so nothing
+  to tap lies under the plus; the search pushes that strip out and makes room beside the plus. It opens a sheet with what the app has: scan a label, add by hand, several bottles in a row, bring a cellar over. The chosen page
+  opens when the sheet has gone, because iOS shows no scanner over a sheet that is still going down. An empty cellar has
+  its own three buttons instead, and the 3D page no button of its own any more. Tapping an empty spot of a rack to fill
+  it, as on the web, is not built.
+- **The swipe shows itself once.** In the list a row swiped to the right becomes a favourite, which nobody can guess: the
+  first time someone sees the list with a wine in it, the first row slides open by itself, shows its heart and closes
+  (`features/cellar/swipe-hint.ts`, `Swipe.peek`). It gives way to a finger, and who swipes first never gets it. Under
+  Reduce Motion a line above the list says it; with VoiceOver neither comes, every row has its favourite button.
+  Remembered as an empty file that says nothing of whom, taken away at every wipe, so the next person gets it too
+  (`features/cellar/once-hint.ts`).
+- **So does the bottle that turns.** The first wine's page someone opens, its bottle turns a little by itself once its
+  picture has landed, and swings back (`features/cellar/turn-hint.ts`), under the same rule. Under Reduce Motion the
+  bottle does not turn for a finger either, so nothing is said; with VoiceOver it is decoration. Both leave the hint for
+  later.
 - **What the wine's page asks for.** Besides the wine and its stored value: the extras, the sources and the ratings,
   each its own `GET` and none an AI call. A 404 for sources or ratings means the server does not show them, and the
   section is left out; a section that fails says so with "Try again" and leaves the rest of the page alone. All four
@@ -834,7 +864,9 @@ My ratings; the taste profile leads to the ratings and back.
   When only the taste read fails, My ratings shows a line in place of what the ratings say.
 - **Charts** are drawn with react-native-svg and plain views in the theme's colours. For VoiceOver each row or column
   is an element with its figures in words, and the value over time is one adjustable element: swipe up or down
-  through the months. Columns become rows at large text sizes. Nothing animates.
+  through the months. A finger that slides over it, or taps it, reads a month: its amount stands above the line and
+  rolls along, with a light tick for each month (`features/insights/value-scrub.ts`). A month whose bottles had no known value says so, instead of an amount of nothing. Columns become rows at large
+  text sizes. Nothing else animates.
 - **Left out**: "Not buying it? Save to wishlist" after a scan (the scanner's files were being changed elsewhere), a
   scan button in the wishlist's add flow, and ways in from the Cellar tab.
 
@@ -1121,22 +1153,22 @@ iPhone, `eas go`, builds Expo Go through EAS and needs the paid Apple membership
 | `react-native`, `react`                                                                                                    | 0.88.2, 19.3.0            | The versions SDK 58 is built for. `react` is the same version as the web app, so the workspace holds one copy.                                                                                                  |
 | `expo-router`                                                                                                              | 58.1.1                    | File-based routes in `src/app`, with protected routes for the signed-in / signed-out split.                                                                                                                     |
 | `expo-secure-store`                                                                                                        | 58.0.4                    | The iOS Keychain.                                                                                                                                                                                               |
-| `expo-file-system`                                                                                                         | 58.0.18                   | The install and cleaned markers (empty files), and deleting photo files.                                                                                                                                        |
+| `expo-file-system`                                                                                                         | 58.0.18                   | The install and cleaned markers (empty files), the saved cellar's file, and deleting photo files.                                                                                                               |
 | `expo-image-picker`                                                                                                        | 58.0.10                   | The photo picker, and iOS's own camera when the viewfinder does not start.                                                                                                                                      |
 | `expo-camera`                                                                                                              | 58.0.15                   | The scanner's viewfinder: pictures only, no sound, no barcode reader. Free, and in Expo Go 58.                                                                                                                  |
 | `expo-image-manipulator`                                                                                                   | 58.0.16                   | Shrinks a photo to the web's two JPEGs.                                                                                                                                                                         |
 | `expo-image`                                                                                                               | 58.0.19                   | Shows the photo, with caches the wipe can clear.                                                                                                                                                                |
-| `expo-crypto`                                                                                                              | 58.0.9                    | `randomUUID` for the idempotency key (Hermes has no `crypto.randomUUID`).                                                                                                                                       |
+| `expo-crypto`                                                                                                              | 58.0.9                    | `randomUUID` for the idempotency key (Hermes has no `crypto.randomUUID`), and AES-256-GCM (iOS's CryptoKit) for the saved cellar.                                                                               |
 | `expo-constants`, `expo-linking`, `react-native-screens`, `react-native-safe-area-context`, `react-native-gesture-handler` | the versions SDK 58 names | Peer dependencies Expo Router requires. Declared here so that pnpm does not pick a newer one than Expo Go carries.                                                                                              |
 | `@supabase/supabase-js`                                                                                                    | 2.117.3                   | The same version as the web app. Used for Supabase Auth only.                                                                                                                                                   |
-| `@tanstack/react-query`                                                                                                    | 5.104.1                   | The same version as the web app. In memory only; nothing is persisted.                                                                                                                                          |
+| `@tanstack/react-query`                                                                                                    | 5.104.1                   | The same version as the web app. In memory only; `src/offline/` keeps the cellar's part of it on the phone.                                                                                                     |
 | `use-intl`                                                                                                                 | 4.14.9                    | Translations, with the web's ICU messages. The same version as the web's `next-intl`. MIT.                                                                                                                      |
 | `@formatjs/intl-pluralrules`                                                                                               | 8.0.0                     | `Intl.PluralRules` for English and Dutch, installed only where the engine lacks it (Hermes). MIT.                                                                                                               |
 | `expo-font`, `expo-splash-screen`                                                                                          | 58.0.12, 58.0.15          | Loads the fonts and keeps the splash screen up until they are there. MIT.                                                                                                                                       |
 | `@expo-google-fonts/geist`, `@expo-google-fonts/instrument-serif`                                                          | 0.4.2, 0.4.1              | The web's typefaces as TTF files (iOS cannot load the web's WOFF2). Code MIT, fonts SIL Open Font License 1.1.                                                                                                  |
 | `expo-symbols`                                                                                                             | 58.0.5                    | SF Symbols, the system's own icons. MIT.                                                                                                                                                                        |
 | `expo-localization`                                                                                                        | 58.0.5                    | The phone's languages and time zone. MIT.                                                                                                                                                                       |
-| `expo-network`                                                                                                             | 58.0.6                    | Whether the phone is online, for the offline banner. MIT.                                                                                                                                                       |
+| `expo-network`                                                                                                             | 58.0.6                    | Whether the phone is online (`device/network.ts`): the banner, what may be changed, the saved copy. MIT.                                                                                                        |
 | `react-native-svg`                                                                                                         | 15.16.0                   | The web's bottle (`ui/bottle.tsx`) and soft radial light (`ui/glow.tsx`), drawn with the web's own paths. The version SDK 58 names; in Expo Go. MIT.                                                            |
 | `react-native-webview`                                                                                                     | 14.0.1                    | The robot check before a sign-in code (`ui/robot-check-view.tsx`), and nothing else: a lint rule keeps every other file from importing it. The version SDK 58 names; in Expo Go. MIT.                           |
 | `expo-linear-gradient`                                                                                                     | 58.0.4                    | The deep-wine gradient of the Tonight card. The version SDK 58 names; in Expo Go. MIT.                                                                                                                          |
@@ -1245,6 +1277,7 @@ The tests cover the token store, the single-flight renewal, sign-out and what it
 | AI consent (WP3)            | `api/consent.test.ts`: the shared text's version, every view the server makes, anything else unreadable, the bodies the server's strict schemas accept (generation, userId), a production build without `aiConsent`, generation null, nothing sent or taken for another account, the refusals (also signed in as someone else), the Keychain item of unsure withdrawals (written, loaded, a choice of this launch wins, wiped). `scan/consent-gate.test.ts`: `GET /me` afresh, only a current consent, a server without `aiConsent`, an unsure withdrawal (also one loaded from the Keychain, and settled by a `GET /me` in the cache), a production build. `features/consent/changes.test.ts` (over the fake server's rules): a refused grant not repeated and `GET /me` read again, a newer text never agreed to, a withdrawal unsure without an answer, a generation that moved on, signed in as someone else now (A's answers dropped), no generation yet. `copy.test.ts` (English and Dutch). `scan/flow.test.ts`: reason `consent` keeps the photo. `residue.test.ts`: B never inherits A's consent, A's late grant or A's unsure withdrawal; A's open screen sends nothing for B; another household reads `GET /me` afresh; a withdrawal between the gate and the upload; the consent header on every request; a server without `aiConsent` in a production and another build; an unsure withdrawal across a restart and wiped at sign-out, and one settled at launch.                                                                                                                       |
 | Restart                     | `residue.test.ts`: a second launch that shares only the Keychain with the first is signed in and reads the cellar with the stored token; no token in the caches, the scan, the files or a request body; a renewed pair survives the restart.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | Cleaners after a restart    | `auth/session.cleaned-marker.test.ts`, a launch killed at each step and started again: during a sign-out's server call, while a cleaner runs, after the cleaners but before the marker came back, after a finished wipe; a cleaner that keeps failing keeps the next person out after every restart, with the report, and lets them in once it works, also after a session that ended by itself; a fresh install and an upgrade run the cleaners before the Keychain is read; an unreadable marker counts as missing; a debt that could not be recorded gives no restart advice; a cleaner that hangs at launch holds the launch for the deadline only. `auth/cleanup-record.test.ts`, `device/install-marker-file.test.ts`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Saved cellar                | `offline/copy-format.test.ts` (what is in it and never is, the bounds, a broken or old one refused), `offline/vault.test.ts` (encrypted, one person, the key first), `offline/saved-copy.test.ts` (when it is shown, written and deleted, over the real query cache), `offline/needs-connection.test.ts` (every button), `residue.test.ts` (sign-out and another person), `api/client.test.ts` (only reads are sent).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | No residue                  | `residue.test.ts`: after A signs out (also offline) the Keychain, the answers, the scan, the photo files and the image caches are empty, and B sees nothing of A; a late answer for A lands nowhere; a failed file delete is reported and retried.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | Cellar writes               | `features/cellar/actions.test.ts`, over the real session, API client and query cache: after opening a bottle the list, the wine and History show it with no manual refresh; a tasting appears and goes; Undo puts it back in its spot; a favourite and an edit; a value of one's own; a lost open answer, tried again, opens one bottle and says it went through; a late answer after a sign-out refreshes nothing. `insight-ask.test.ts`: nothing is asked without a tap or without a current consent; one tap is one AI call; a lost or late answer is read from what is stored; the wait ends; leaving, signing out or another household sends and keeps nothing. `write.test.ts`: one request at a time, no retry by itself, uncertain stays uncertain. `api/write-runner.test.ts`: the one runner, with each rule only one old runner had.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | Taking a bottle out         | `features/cellar/take-out.test.ts`, over the real client: the reason is sent once, the bottle stands in History as removed or given away and never among the opened ones; Undo; after a lost answer the next tap reads History first and sends nothing when the bottle is out or History cannot be read; opened by someone else is said, not overwritten.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
@@ -1273,7 +1306,7 @@ own tests' job (`server/cellar/service.test.ts`, `supabase/tests/99_scan_session
 | T8   | Still signed in after a restart        | The session is restored from the Keychain at launch, and the cellar read again from the API; unit-tested over a simulated restart.                                                                                                                                                                                                                   | Run it, including a reboot.                                                                                                |
 | T9   | Storage audit                          | No cookie is sent or stored by this client's calls; tokens are written to the Keychain only. CI runs the secret patterns of `scripts/check-bundle-secrets.sh` over the bundle (B3), over a plain export (`bundle:ios:plain`, `--no-bytecode`), because Hermes bytecode packs its strings end to end and one pattern then matches across two of them. | The debug switch _storage dump_.                                                                                           |
 | T10  | Sign out, then the other account       | Built and unit-tested: after sign-out the Keychain, memory, the scan in progress, the photo files, the image caches and the answer cache hold nothing of the first account.                                                                                                                                                                          | Run it with both fixture households. On E2: the refused refresh token and how long the access token stays valid (R-NAT-1). |
-| T11  | Offline                                | (a) without a network the session is kept and the screen says it is offline; (b) a write that failed offline is retried by the person with the same key.                                                                                                                                                                                             | (c) a queue of writes for later: not built (R-NAT-5).                                                                      |
+| T11  | Offline                                | (a) without a network the session is kept and the screen says it is offline; (b) a write that failed offline is retried by the person with the same key.                                                                                                                                                                                             | The saved cellar is shown after a cold start. (c) a queue of writes for later: not built (R-NAT-5).                        |
 | T12  | Reinstall is signed out                | The install marker, unit-tested.                                                                                                                                                                                                                                                                                                                     | Run it with a packaged build. Expo Go cannot show it: the sandbox belongs to Expo Go, not to this app.                     |
 | T13  | Crash and hang logs                    | Nothing.                                                                                                                                                                                                                                                                                                                                             | After a device run.                                                                                                        |
 
@@ -1282,7 +1315,7 @@ R-NAT-4), resuming an add interrupted by closing the app (R-NAT-5) and linking t
 
 ### Before a public release
 
-- **Store readiness (WP9)**: the icon (light, dark, tinted) and the splash glass are generated by `pnpm icons`
+- **Store readiness (WP9)**: the icon (light, dark, tinted), the splash glass and the wine in it are generated by `pnpm icons`
   (`scripts/generate-icons.mjs`, into `assets/`; never edit them by hand). The camera text in English and Dutch, the
   privacy manifest and export compliance are in `app.config.ts`, held by `src/config/store-config.test.ts` and
   `src/config/privacy-manifest.test.ts` (a new native package, or a new file in `src/api`, fails there until it has been
@@ -1340,8 +1373,8 @@ Do it once in English and once in Dutch (Settings › General › Language & Reg
 in), once in light and once in dark mode.
 
 1. **List.** Sign in as A, open **Places**. Each place shows its kind, its name, "x of y · z free" and a bar. With no
-   places: "Where do your bottles live?" and **New place**. With airplane mode on and the app freshly opened: "You're
-   offline" and **Try again**; with places already loaded, they stay and a line says they may be out of date.
+   places: "Where do your bottles live?" and **New place**. With airplane mode on they stay, and **New place** is off
+   ("Needs a connection"); see "Device test: The cellar without internet".
 2. **New place.** Tap **+** (or **New place**). Pick **Rack**: shelves 5, positions 8, name "Rack" (or "Rack 2" if you
    have one). Change the name, tap **Create place**: the new place opens, empty. Back on the list it is there.
 3. **The name twice.** Create another place with the same name: "You already have a place called …".
@@ -1430,8 +1463,8 @@ with at least three wines, one with two bottles in a place, and one wine from th
 11. **Dutch, dark, larger text.** Set the iPhone to Dutch, dark mode, a larger text size, and Reduce Motion on: the
     list, a wine's page and History are in Dutch, readable, and the sheets appear without sliding. With VoiceOver on,
     each wine in the list is read as one item (name, vintage, count, place), and the stars can be swiped up and down.
-12. **Offline.** Switch on airplane mode: the cellar still shows what it had, with the offline notice; opening a
-    bottle fails with a message and nothing changes. Switch it off and pull to refresh.
+12. **Offline.** Switch on airplane mode: the cellar still shows what it had, with the offline notice; on a wine's page
+    **Open a bottle** is off and says "Needs a connection". Switch it off and pull to refresh.
 13. **No residue.** Sign out, sign in as B: B's cellar and History, and nothing of A's wines, notes or pictures. If
     B belongs to two households, switch: the other household's wines disappear before the new ones show.
 14. **Profile and value.** (Each ask is a real AI call.) With the AI consent withdrawn, open a wine without a profile:
@@ -1452,8 +1485,55 @@ with at least three wines, one with two bottles in a place, and one wine from th
     start once letting go counts; with Reduce Transparency on the bar is plain. Tap a heart in airplane mode's first
     moment: the notice sits under the search, at the largest text at the top of the page. In a cellar of more than 60
     wines the order changes at once, and the bar stays while you scroll to the end and back.
+16. **The plus.** In the grid, the list, the racks and 3D: a round plus at the top right, beside **History**. Scroll far
+    down: it stays. As the big title goes, a strip with **Cellar** in small comes in at the top; the switch, a notice and
+    the 3D view's chips go under it and cannot be tapped there. In the grid and the list the search then pushes the strip
+    out and comes up beside the plus with its filter button, never under it. In 3D, a bottle's card that comes into view
+    is not under the strip. Tap the plus: a light tap in the hand, and a sheet with **Scan a label**, **Add it by hand**, **Several bottles** and **Bring your
+    cellar over**. Each opens its page after the sheet has gone, also when tapped twice; back again, the plus still works,
+    and so it does after the sheet was swiped away. In 3D there is no other button to add with. In airplane mode the plus
+    is grey and does nothing; VoiceOver reads "Add a bottle, Needs a connection". With the sheet open when the connection
+    goes, each row says it. An empty cellar has its three buttons and no plus. Then once with VoiceOver (the plus is
+    found near the top of the page), at the largest text (held down, its name shows large), on the smallest iPhone you
+    have, light and dark, and in Dutch.
 
 Write down per step: worked or not, and anything unexpected, as for Phase 0.
+
+### Device test: the glass that fills, and the swipe that shows itself
+
+Not run yet. The splash screen itself is only the app's own in a build; Expo Go shows its own first.
+
+1. **The launch.** Close the app and open it: the glass stands still in the same place, wine rises in it and its surface
+   moves gently, and the page comes the moment it is ready, wherever the wine has got to. On a slow connection the glass
+   is drunk and poured again. In dark mode the same, with a lighter red. Nowhere does the glass jump or change size.
+2. **A page that waits.** On a slow connection open Profile, Friends and a place for the first time: the same glass in
+   the same spot. On a quick one no glass passes by. A page seen before comes at once.
+3. **What keeps its blocks.** A wine opened from the list: its picture flies in, soft blocks for the rest. A sheet and a
+   part of a page: soft lines.
+4. **Reduce Motion:** a still, full glass. **VoiceOver:** "Loading", once.
+5. **The swipe shows itself.** Sign out and in, open **Cellar** and choose the list: after about a second and a half the
+   first wine slides open by itself, shows its heart and closes; nothing became a favourite. Close and open the app:
+   it does not come back. Again after a sign-out, now touching the row while it moves: it gives way to your finger. Swipe
+   a row yourself before it comes: it does not come.
+6. **With Reduce Motion on**, after a sign-out: a line above the list says it in words, with a cross to close it, once.
+   With VoiceOver neither comes; every row has its favourite button.
+
+### Device test: the bottle that turns once, and the value over time
+
+Not run yet.
+
+1. **The bottle.** Sign out and in, and open a wine from the cellar: its picture lands, and about a second later the
+   bottle turns a little to one side, light gliding over its glass, and swings back. Open another wine, and the app
+   again: it does not come back.
+2. **It gives way.** After another sign-out, touch the bottle and drag it while it turns: it follows the finger from
+   where it is, without a jump. After another, turn it yourself before it does: it does not come. Scroll the page at
+   once after opening it: it waits until the bottle is in sight again.
+3. **The value over time** (Insights, with values known in at least two months): slide over the line. The month and
+   the amount above it follow, the digits rolling, one light tick for each month, a line under the finger. Let go: the
+   month stays. Tap another place: that month. A month in which no
+   bottle had a known value says "No value known", not "€ 0". Start on the chart and go up or down: the page scrolls.
+4. **Reduce Motion:** the bottle stands still and the amount changes at once. **VoiceOver:** the bottle does nothing;
+   the chart is one element, swipe up or down for the next month.
 
 ### Device test: the introduction
 
@@ -1482,7 +1562,7 @@ code under Profile. Do it once in English and once in Dutch, once in light and o
    figures: **Insights**. Back on Home, "… bottles without a place" leads to **Places**; a wine under "Time to open",
    "Recently added" or "Opened lately" opens that wine. Pull down: it refreshes.
 2. **Offline.** With airplane mode on, pull down: Home stays, with a line that it may be out of date. Close the app
-   from the app switcher, open it again still offline: "You're offline" and **Try again**.
+   from the app switcher, open it again still offline: "You're offline", **Try again** and **To the saved cellar**.
 3. **Onboarding.** Sign out, sign in as N. "Welcome to …", step 1 of 3: **Continue** without the tick says to confirm;
    tick "I am 18 or older", **Continue**. Give a name, **Continue**. Step 3: **Start one**, a name, **Create
    household**: Home opens, empty ("Your cellar starts here.", **Scan your first bottle**, **Add a bottle**).
@@ -1824,6 +1904,26 @@ year. Do it once in English and once in Dutch, and once with VoiceOver on.
     spot from the web. **Add**: "That spot was just taken", the place picker and the count stay open; pick another spot
     and **Add** again: both bottles are there once, the first on the new spot. The done screen names a spot only for
     one bottle, and says how many got no place when the place was full.
+
+### Device test: The cellar without internet
+
+What it has to do is in [SAVED-CELLAR.md](../../docs/mobile/SAVED-CELLAR.md). In Expo Go or a preview build, on staging.
+
+1. **Make a copy.** Sign in as A with a connection. Open **Cellar**, scroll so that some pictures show, open two wines,
+   open **Places** and one place. Wait half a minute, or go to the Home Screen.
+2. **Cold start.** Airplane mode on (and Wi-Fi off). Close the app from the app switcher and open it. Home says "You're
+   offline", with **To the saved cellar**. The line over the tab bar says "Saved copy from …" with the day and time.
+3. **Look.** The list, search and filters, the two wines, the racks, the map and the 3D view work, the pictures seen are
+   there, and the others are drawn. A wine's page says when it was saved. A wine not opened before shows its name, how
+   many and where, and that the rest was not saved.
+4. **Nothing can be changed.** On a wine: open, edit, move and rate are grey with "Needs a connection"; there are no
+   hearts to tap. A held bottle in a rack does not lift and says why. With VoiceOver the reason is read with the button.
+5. **An expired sign-in.** Leave it closed in airplane mode for over an hour, open it: the same copy.
+6. **Back.** Airplane mode off: within half a minute, or at once with a pull down, the line goes and the buttons work.
+7. **It goes.** Airplane mode on, sign out (it works), airplane mode off, sign in as B: nothing of A. Sign in as A, make a
+   copy, close the app; remove A from the household as its owner on the website; open the app with a connection: the
+   household and its bottles are gone, and stay gone in airplane mode.
+8. **Light and dark, largest text, Dutch:** the line and the grey buttons can be read in full.
 
 ### Troubleshooting
 

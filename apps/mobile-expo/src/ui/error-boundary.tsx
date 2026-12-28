@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { getLocales } from "expo-localization";
 import type { ErrorBoundaryProps } from "expo-router";
 import { View } from "react-native";
@@ -5,6 +6,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { createTranslator } from "use-intl/core";
 import { catalog } from "../i18n/catalog";
 import { pickLocale } from "../i18n/locale";
+import { getRuntime } from "../runtime";
 import { Button } from "./button";
 import { Icon } from "./icon";
 import { Text } from "./text";
@@ -14,10 +16,15 @@ import { space, spacing } from "./tokens";
 /**
  * What a screen shows when it crashed (Expo Router's `ErrorBoundary` export): the web's own words, "Something went
  * wrong on our side. Your bottles are safe.", and a way to try again. Never the error itself: it may name data.
- * It renders outside the root layout's providers, so it finds the language itself.
+ * It renders outside the root layout's providers, so it finds the language itself. When the saved copy of the cellar
+ * was on screen it may be the reason, so it is thrown away (offline/saved-copy.ts): trying again starts without it.
  */
 export function AppErrorBoundary({ retry }: ErrorBoundaryProps) {
   const styles = useStyles();
+  useEffect(() => {
+    const result = getRuntime();
+    if (result.ok) result.runtime.savedCopies.crashed();
+  }, []);
   const locale = pickLocale(getLocales().map((l) => l.languageTag));
   const t = createTranslator({ locale, messages: catalog[locale], namespace: "errorPage" });
   return (

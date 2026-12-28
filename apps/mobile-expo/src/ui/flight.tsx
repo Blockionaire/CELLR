@@ -132,6 +132,11 @@ export function useFlightPage(key: string) {
   };
 }
 
+/** Whether the picture of `key` is where it belongs: none is on its way there, or fading over it. */
+export function useLanded(key: string): boolean {
+  return useSyncExternalStore(flights.subscribe, () => flights.get()?.key !== key);
+}
+
 /** The picture in the air, over every page (app/_layout.tsx). Nothing when nothing flies. */
 export function FlightLayer() {
   const flight = useSyncExternalStore(flights.subscribe, flights.get);

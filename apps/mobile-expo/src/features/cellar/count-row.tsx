@@ -6,6 +6,7 @@ import { Press } from "../../ui/press";
 import { RollingNumber } from "../../ui/rolling-number";
 import { makeStyles } from "../../ui/theme";
 import { MIN_TOUCH, space } from "../../ui/tokens";
+import { useOffReason } from "../../ui/use-connection";
 
 /**
  * How many bottles of this vintage are in the cellar, between a minus and a plus, as the old Wijnkelder app had them on
@@ -30,19 +31,23 @@ export function CountRow({
 }) {
   const styles = useStyles();
   const t = useTranslations("mobile.cellar.again");
+  // both change the cellar; the reason is on the page (the bar under it, and the line over it), and read here
+  const reason = useOffReason(true);
+  const named = (label: string) => (reason ? `${label}, ${reason}` : label);
+  const off = disabled || reason !== null;
   return (
     <View style={styles.row}>
-      <Step disabled={disabled} icon="minus" label={t("less")} onPress={onLess} />
+      <Step disabled={off} icon="minus" label={named(t("less"))} onPress={onLess} />
       <View accessibilityLabel={t("count", { count })} accessible style={styles.middle}>
         <RollingNumber text={String(count)} variant="title" weight="medium" />
       </View>
       {onMore ? (
         <Step
           busy={adding}
-          disabled={disabled || adding}
+          disabled={off || adding}
           hint={t("moreHint")}
           icon="plus"
-          label={t("more")}
+          label={named(t("more"))}
           onPress={onMore}
         />
       ) : null}

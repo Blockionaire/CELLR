@@ -145,7 +145,12 @@ function AddWish({ scope }: { scope: AddScope }) {
                 tone="info"
               />
             ) : null}
-            <Button busy={pending} label={t("wishlist.save")} onPress={() => void submit()} />
+            <Button
+              needsConnection
+              busy={pending}
+              label={t("wishlist.save")}
+              onPress={() => void submit()}
+            />
             {pending ? null : (
               <Button kind="quiet" label={t("wishlist.back")} onPress={() => setStep("choose")} />
             )}

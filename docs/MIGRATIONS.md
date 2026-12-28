@@ -758,8 +758,9 @@ another. What 0086 keeps about a person follows their sign-in by foreign key: bl
 reports about them go; a report they made stays without their id. 0087 keeps no person at all. So 0085's last check
 (`account_deletion_ready`) does not have to know the tables of the other two.
 
-**0088 and 0084 are not in this release.** 0088 is a release of its own after it (§2i): if the dry run shows it, this is the
-wrong checkout. 0084 (the postponed Sommelier) comes after both and needs a version above `20270107000088`.
+**0088, 0089 and 0084 are not in this release.** 0088 is a release of its own after it (§2i), and 0089 one after 0088
+(§2j): if the dry run shows either, this is the wrong checkout. 0084 (the postponed Sommelier) comes after them and needs
+a version above `20270108000089`.
 
 ## 2f. Release 0085 (deleting an account takes the person's own content too): migration first, then the server
 
@@ -1002,6 +1003,8 @@ tables are on those two, for the foreign keys of the new table. Rerun at a quiet
 
 ## 2i. Release 0088 (reports about a deleted person that came in as feedback): a release of its own, after §2f–2h
 
+**Done:** 0088 is applied on staging and production, and its pull request (#390) is merged. What follows is how.
+
 **Not part of the release of §2f–2h,** which is done: 0085, 0086 and 0087 were applied on staging and production on
 2026-12-24, and #343 is live. 0088 comes from its own pull request, from `release/feedback-reports-0088`. The order, each
 step with the owner's go for that step:
@@ -1136,7 +1139,320 @@ the database does. Rows that were deleted come back from a backup only.
 **If step A aborts.** `db push` applies the file with its history row in one transaction: nothing of 0088 is applied.
 With `canceling statement due to lock timeout` `beta_feedback` was busy, the only table it locks. Rerun later.
 
-**0084** (the postponed Sommelier) needs a version above `20270107000088`.
+**0084** (the postponed Sommelier) comes after 0089 (§2j).
+
+## 2j. Release 0089 (a profile photo during an account deletion; a merge that would drop a wish's note): a release of its own, after 0088
+
+**After 0088 (§2i), a release of its own.** #390 (0088) is merged into `main`, and `main` is merged into the pull
+request of 0089 (#347), whose base is `main`: its difference is 0089 alone. The order, each step with the owner's go for
+that step:
+
+1. 0088 is on both databases (§2i): `migration list` shows `20270107000088` applied on staging and on production;
+2. #347's checks are green on its newest head;
+3. 0089 is applied on staging, then on production minutes before the merge, not hours (step 1 below);
+4. #347 is merged into `main` (step 2 below).
+
+**What it does.** `20270108000089_account_avatar_and_wish_merge.sql` closes two gaps that are older than 0085:
+
+- **A profile photo put on a profile while its owner's account is being deleted.** The server used to remove the photo
+  the profile named and then delete the sign-in; a second device could put a new photo on the profile in between, and
+  its file stayed with nothing pointing to it. Now a trigger on `profiles` refuses a new photo while the deletion runs
+  (`account_deleting`, 0085's hold and lease; taking a photo off stays allowed). A new function for the service role,
+  `account_avatar_take`, locks the profile (so a new photo under way is waited for), takes the photo off and lists its
+  file on 0085's clean-up list (`private.storage_deletions`, whose bucket check now also allows `user-avatars`), in one
+  transaction; the server removes the files and crosses them off with `account_avatar_done`. 0085's last check already
+  counts every file still listed for the person, so the sign-in goes only when they are gone. No function of 0085
+  changes; 0085's file steps name their bucket and do not see these entries.
+- **An upload under way when the deletion begins.** The upload to storage happens outside any lock of the database. A
+  second device could store a photo, have it refused on the profile because the deletion had begun, and fail to
+  remove it; until that failure was written down, the last check could already answer "ready", the sign-in went, and
+  the file was known to no list (with no crash needed). Now every fresh upload is **reserved before it is stored**: a
+  third function, `avatar_file_reserve`, lists its path on the same clean-up list, for the person, with
+  `reserved_until` (a new column of `private.storage_deletions`, null for every other entry) 10 minutes ahead. The
+  reservation takes 0085's shared hold and is refused while the deletion runs (`account_deleting`, so nothing is
+  stored); the last check takes that hold exclusively, so it waits for a reservation being made and then counts it. It
+  is resolved when the photo goes on the profile (a third trigger on `profiles`, `profiles_avatar_assigned`, in that
+  transaction) or when the server has removed the file and crosses it off (`account_avatar_done`). The server crosses a
+  reservation off only when Storage's answer names that file as deleted: Storage answers the removal of a file that is
+  not there without an error, and may still complete a write after the request was dropped (a 502, a lost
+  connection), so "nothing removed" proves nothing and the reservation then stays. Until then the
+  last check is not ready, and neither `account_avatar_take` nor `avatar_files_listed` hands the path out (another
+  device may be putting it on the profile at that moment). **The 10 minutes bound when a reservation may be cleaned,
+  not when Storage is finished with the upload:** once they are over, the path is handed out and removed like any
+  listed file, a file that is not there counting as removed, whether or not Storage is done with it. They are chosen
+  so that the upload has ended by then: the server's request ends within the upload route's `maxDuration` of 60 s (a
+  unit test holds it far below the 10 minutes, and another holds the server's 10 minutes equal to 0089's), and a write
+  Storage completes after a dropped request is assumed to complete long before 10 minutes. **That is an assumption
+  about Storage, not something the database or a test can see.** So a deletion never waits for ever (at most 10
+  minutes for an upload that died), and a file no list knows can only come from a write Storage completes more than
+  10 minutes after its request.
+  When the answer to putting the photo on the profile is lost or uncertain (no answer, a gateway's error, a dropped
+  connection; also a database answer that does not prove a rollback: 08xxx, 40003 "completion unknown", a shutdown
+  57P0x, 53xxx, 58xxx, XX000, PostgREST's own connection errors PGRST0xx, or any code it does not know),
+  the server removes nothing: had the change been committed, it resolved the reservation in the same transaction and
+  the photo is the person's; had it not, the reservation stays and the photo goes once its 10 minutes are over, at the
+  person's next change of photo or by their deletion. Only an upload that failed, or a change the database answered
+  with a refusal it knows (classes 22, 23, 28, 42 and P0; 40001, 40P01, 55P03, 57014; PostgREST's PGRST1xx to
+  PGRST3xx: `profileUpdateRefused` in `server/households/avatar.ts`), has its new file removed at once.
+- **A profile photo replaced or taken off.** The server cleared or replaced the photo first and removed the old file
+  after; when it stopped in between, or two devices replaced the photo at the same moment, no list knew the old file,
+  and it stayed after an account deletion. Now a second trigger on `profiles` lists the photo that is gone whenever
+  the photo changes (also to none), in the same transaction, for its owner. Only the server's own form
+  (`{user}/{uuid}.jpg`) is listed, because the files on the list are removed with the service role. After each change
+  of photo the new server removes every file listed for the person that their profile does not name
+  (`avatar_files_listed`) and crosses them off (`account_avatar_done`); a file that is already gone counts as removed.
+  The deletion's `account_avatar_take` answers whatever is still listed, so the last check waits for it.
+- **Merging two wines that are both wished for the same year.** The extra's wish was not copied and went with the extra,
+  with its note. `merge_wines` (0085's text, one check added; same signature, grants and settings) now refuses the merge
+  (`wish_notes_differ`, a sentence of its own in English and Dutch that names no person and no note) when that note has
+  words the wish that stays does not hold. Empty notes and the same words merge as before. A wish added or edited at
+  the moment of the merge no longer slips past either: both wines are locked, in the order of their ids, and read and
+  checked again (a wine deleted in the meantime is "not found", one that no longer belongs is "not yours"). The
+  person's membership of the household is read again once both wines are held, and held until the merge ends (key
+  share): someone removed from the household while their merge waited is refused ("not yours"), and a removal after
+  that waits for the merge. A removal under way at that very moment is not waited for: the merge is undone
+  (`membership_changing`, SQLSTATE 40001, nothing changed; the server answers it with a sentence of its own, "try
+  again"). The household's row is held first (key share), so a
+  household's deletion and a merge in it wait for each other in one order. A merge is the person's own write: it takes
+  0085's hold, so their account deletion's last check waits for a merge under way, and once their deletion runs a
+  merge is refused (`account_deleting`). A wish
+  being added to either wine is waited for and seen; until the merge ends none can be added and no wish of either
+  wine can change. Two merges of the same two wines in opposite directions wait for each other and never deadlock.
+  The count of the extra's wishes without a counterpart stays, as a guard: should one still not be copied, the whole
+  merge is undone (`merge_wishes_changed`, SQLSTATE 40001, nothing changed), which the server answers with a sentence
+  of its own ("try again").
+  While a merge runs (a moment), adding a bottle or a wish of either wine waits for it, also in other households when
+  the wine that stays is in the shared catalogue; and a merge waits for whatever already holds one of the two wines,
+  their vintages or their wishes, until that ends. **Waiting is not all: a deadlock is possible**, and the database
+  then aborts one side whole (SQLSTATE 40P01; the person gets the generic failure, with nothing changed by that side):
+  - a batch add (0060's `add_bottles_once`) with bottles of both wines: the add holds the higher wine while the merge
+    holds the lower one, and each waits for the other. An aborted merge changed nothing and can be tried again; an
+    aborted add is undone with its key, so a retry with the same key adds once;
+  - (no longer: a household deletion. 0089 holds the household's row before the wines, as the deletion takes it
+    before its members and wines, so the two wait for each other, and a merge after the deletion is "not found".)
+  - an import (0091, once it is released), which runs up to 45 s: a merge waits up to that long for it, or one side is
+    aborted whole in the same way; the import is undone with its key, so a retry with the same key imports once.
+  - (known, from before this release, left for later) another member's account deletion: a merge that copies or
+    holds a wish or bottle that member added (`added_by`, `note_by`) checks their user row while the deletion's last
+    step waits to clear those columns on the rows the merge holds. One of the two is aborted (40P01) and can be tried
+    again; an aborted deletion is finished by trying it again, as any of its steps. The merge before 0089 has the
+    same case.
+
+**What clears the list for people who keep their account.** The new server, after each change of their photo:
+it removes and crosses off everything listed for them that their profile does not name, a reservation once it is
+older than 10 minutes included (an upload whose server stopped before it put the photo on the profile, or before it
+removed it). Nothing else does: the only
+sweep (`lib/bottle-photo-maintenance.ts`, run by hand) is for raw bottle photos. An entry the server could not settle
+(storage refused), or that a server from before this release left, stays until the person's next change of photo or
+their account's deletion. Its file is by then usually gone already, and removing it again counts as done.
+
+**The server works on both sides of it, and the order above still matters.** Without 0089 the new server takes the
+profile photo off as before (it removes the file the profile names), its reservation is answered "not there yet" and
+the upload goes ahead unreserved, and an upload it cannot assign nor remove stays as before. A server from before this
+release, against 0089, reserves nothing: an upload of its own during a deletion keeps the window described above until
+the new server is live (the trigger still refuses that photo on the profile). It has a new photo refused while a
+deletion runs, and a merge refused (`wish_notes_differ`) or undone (`merge_wishes_changed`): it knows neither, so the
+person gets the generic failure, with nothing changed. A photo it replaces or takes off is listed by the trigger; it removes the file but does
+not cross the entry off. That entry is harmless for someone who keeps their account (see above), but an account
+deletion handled by such a server cannot finish while one is listed: a new server finishes it at the next try.
+Otherwise it works unchanged. 0089 goes before the code for the guarantee, and because
+the new merge dialog says that differing notes are to be sorted out first: against a database without 0089 such a merge
+drops the wish silently, and the dialog would be untrue.
+
+**Before you start.** The pull request is approved; a recent production backup is checked (`BACKUP-RECOVERY.md`). On each
+target `pnpm exec supabase migration list --linked` shows `20270107000088` as the last version applied remotely.
+**Anything else: stop**, and compare with §5.
+
+**The bucket check is replaced under a lock.** 0089 drops and adds the check on `private.storage_deletions`; adding it
+reads every row of the table, and while it does nobody can read or write that table (0089 waits at most 5 s for the
+lock, then stops). The table is small: it holds only files waiting to be removed while an account is deleted. See that
+on each target first, read-only:
+
+```sql
+-- a few rows and a few kilobytes: go on. Many thousands of rows: find out why first (deletions that did not finish)
+select count(*) as entries, pg_size_pretty(pg_total_relation_size('private.storage_deletions')) as size
+  from private.storage_deletions;
+```
+
+**Step 1. Apply 0089, staging first, then production,** from a checkout of the pull request's head, as in §2:
+`migration list`, `db push --linked --dry-run --skip-vault` (exactly `20270108000089_account_avatar_and_wish_merge.sql`),
+`db push --linked --skip-vault`, then `migration list` again and `pnpm db:types:check`. Then, read-only:
+
+```sql
+-- four rows, each t, f, f
+select p.proname,
+       has_function_privilege('service_role', p.oid, 'execute')  as server,
+       has_function_privilege('authenticated', p.oid, 'execute') as signed_in,
+       has_function_privilege('anon', p.oid, 'execute')          as visitor
+from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+where n.nspname = 'public'
+  and p.proname in ('account_avatar_take', 'account_avatar_done', 'avatar_file_reserve', 'avatar_files_listed');
+-- one row: CHECK ((bucket = ANY (ARRAY['bottle-images'::text, 'user-avatars'::text])))
+select pg_get_constraintdef(oid) from pg_constraint where conname = 'storage_deletions_bucket_check';
+-- one row: reserved_until, timestamp with time zone, nullable
+select column_name, data_type, is_nullable from information_schema.columns
+ where table_schema = 'private' and table_name = 'storage_deletions' and column_name = 'reserved_until';
+-- three rows: profiles_avatar_assigned, profiles_avatar_replaced, profiles_avatar_while_deleting
+select tgname from pg_trigger where tgrelid = 'public.profiles'::regclass
+   and tgname in ('profiles_avatar_while_deleting', 'profiles_avatar_replaced', 'profiles_avatar_assigned')
+ order by tgname;
+-- f: merge_wines is still for the server only
+select has_function_privilege('authenticated', 'public.merge_wines(uuid, uuid)', 'execute');
+```
+
+On staging, still before the merge, with a test account that has a profile photo: change its photo with the server
+from before this release (a preview of `main` as it is). The trigger lists the old file and that server does not cross
+it off, so it stays listed; that is expected. Step 2 checks that the new server clears it.
+
+**Step 2. Merge the pull request** into `main` (Vercel deploys it), once 0089 is on production. Then check on
+staging, each time **only the test account's own entries**: the paths in its own folder (`<id>` below is its user id,
+from Authentication › Users). Never the whole list: other people's entries may be on it, among them failed uploads
+waiting for their 10 minutes, and they are no part of this check.
+
+```sql
+-- the test account's entries on the clean-up list: each path, and whether it is a reservation still running
+select path, reserved_until, reserved_until > now() as reserved_now from private.storage_deletions
+ where bucket = 'user-avatars' and path like '<id>/%' order by path;
+```
+
+- A test account that has a profile photo: delete the account. Afterwards the query answers no rows for it, and its
+  folder in the `user-avatars` bucket is empty.
+- Another test account: replace its profile photo, then take it off. Afterwards no rows, and its folder is empty.
+- The test account whose photo the old server changed in step 1: change its photo again, now with the new server.
+  Afterwards no rows: the entry the old server left is cleared.
+- **A successful upload apart from a failed one.** A minute after a test account's upload that succeeded (the photo is
+  shown), no row of that account has `reserved_until`: the reservation went with the photo onto the profile. A row
+  with `reserved_until` is an upload that failed or whose answer was lost (for one you broke off on purpose, for
+  example): expected, nothing to do. It stays until `reserved_until`, and after that the account's next change of photo
+  or its deletion removes it; check that with one more change of photo after `reserved_until`: no rows.
+- Two test wines of one household that are both on its wishlist for the same year with different notes: merging them
+  is refused with the new sentence, and nothing moves; with one of the notes cleared it merges.
+
+**Rolling the app back** needs no step in the database: the server from before works against 0089. One thing waits for
+the new server, though: someone whose deletion has a profile photo file listed cannot finish deleting their account
+until a new server is back, because the last check counts that file and only the new server removes it. After a
+rollback that includes everyone who changes or takes off their photo (the trigger lists the old one, and the server
+from before never crosses it off) and then deletes their account, and anyone with a reservation the new server left
+(an upload under way at the rollback). Do not drop the new functions while a server that calls
+them is live; removing them is a later forward migration.
+
+**If step 1 aborts.** `db push` applies the file with its history row in one transaction: nothing of 0089 is applied.
+With `canceling statement due to lock timeout`, `profiles` (the new trigger) or `private.storage_deletions` (the bucket
+check) was busy. Rerun later.
+
+**Known and accepted, not changed here.**
+
+- Two requests of one person's deletion that run at the same moment can be handed the same listed files
+  (`account_files_take`, and now `account_avatar_take`, do not claim what they hand out; `server/account/content.ts`
+  removes and crosses off). Both remove them, which is harmless: a file already gone is no error, and crossing off twice
+  changes nothing. It could only do harm if the path were named again by a new row between one request's taking and its
+  removal; every upload gets a new random name (and a new photo is refused while the deletion runs), so no flow of the
+  apps reuses a path.
+- A process that ends between uploading a profile photo and putting it on the profile leaves its reservation: for 10
+  minutes the person's account deletion cannot finish (it answers "try again"), then the file is removed by the
+  deletion or by the person's next change of photo. Before this release such a file stayed unlisted.
+- A deletion that begins while an upload of the person's is reserved waits up to 10 minutes for that upload: its
+  server resolves it within seconds as a rule. An upload that died, or one that failed without Storage naming its file
+  removed, makes it wait the full 10 minutes (the person is asked to try again).
+- A write that Storage completes more than 10 minutes after its request was dropped lands after its reservation was
+  handed out and removed: that file is known to no list. Storage is assumed never to do this; nothing here can see it.
+- During a deployment, while servers from before and after this release both run: an old server's upload is not
+  reserved, so for that moment the window described under "An upload under way" stays open for it. A reservation of
+  the new server is counted by the last check, and only the new server takes it: a deletion handled by an old server
+  then stays unfinished until a new one handles the next try.
+- The unfinished-accounts purge (0093, its own release) was checked against this window: an account that never
+  signed in has no session, so it cannot upload, and any entry on the clean-up list for it keeps it (reason `data`);
+  the purge also takes 0085's lease and last check before it deletes.
+- A listed profile photo file whose owner's sign-in is deleted outside this flow (by hand in Supabase, or by anything
+  other than the account deletion of `server/account/content.ts`): its list entry loses its person (`user_id` becomes
+  null) and nothing takes it again, so the file stays. As with 0085's bottle photos (R-DEL-1).
+- A profile photo path that is not the server's own form (`{user}/{uuid}.jpg`) is not listed, neither by
+  `avatar_file_reserve` (it refuses one) nor when it is replaced or taken off. Such a photo is still taken off the
+  profile (by a change of photo, or by the deletion's `account_avatar_take`), but its file is not removed and stays
+  in the bucket.
+  Every upload of the apps has that form.
+- An entry listed for someone who keeps their account and never changes their photo again stays until their account
+  is deleted (see "What clears the list"). Its file is usually already gone.
+- A wish of the extra that is not copied because the other wine is wished for that year too goes with the extra, with
+  its maximum price, as before; only its note is guarded. The merge dialog does not say so.
+- Deleting a sign-in clears `wines.created_by` (on delete set null) on that person's wines in the order the database
+  finds them, while a merge locks its two wines in the order of their ids. When both meet on the same two wines, the
+  database aborts one side (40P01): a merge changed nothing and can be tried again, and the deletion finishes at its
+  next try.
+- Applying 0089 can meet a sign-in deletion under way (it takes the same tables' locks): step 1 then stops at its
+  lock timeout with nothing applied. Pick a quiet moment and rerun.
+
+**For a later migration (low, not in this release).**
+
+- **The list can be grown without limit by a hand-made client.** A signed-in person may set their own `avatar_path`
+  directly, and every change to another path of the server's form lists the old one. A client that does this in a
+  loop adds an entry each time; nothing bounds the entries per person. The files named need not exist. Each entry is
+  that person's own, and their deletion answers them all, but the table can grow. A fix: a cap per person, or
+  letting only the server set the path.
+- **A merge loses the extra wine's saved valuations** (`vintage_valuations` of its vintages go with them). The next
+  price look-up for that wine and year is a new paid look-up. A fix: move or keep them in the merge.
+- **`removeAccountAvatar` (`server/account/content.ts`) has no time budget**, unlike the steps around it. A slow
+  Storage can make one request of the deletion run long; the next try carries on. A fix: give it the same budget.
+
+**0084** (the postponed Sommelier) needs a version above `20270108000089`, and above `20270109000090` once 0090 (§2k) is applied.
+
+## 2k. Release 0090 (what a price lookup without a price leaves behind): after 0089, in any order with the app
+
+One pull request ("feat/price-lookup-misses") with one file, `20270109000090_price_lookup_outcomes.sql`, applied with the
+owner's go. It only adds: `public.valuation_misses` (a household's last lookup of a vintage found no price: when, a
+fingerprint of what was asked, and what other vintages cost with their pages), `private.price_lookup_counts` (counts per
+day, without a wine, a person or a household), and two functions for the service role only (`record_valuation_miss`,
+`count_price_lookup`). No existing table, function or right changes.
+
+**The order with the app is free.** Without 0090 the new server works as before it: a lookup that finds no price is told, not kept, and
+may be tried again at once; nothing is counted. **One thing needs 0090 first:** the button that looks up the prices of many
+wines (#410). Without it nobody knows what the household just looked up and would pay for it again, so the server does not
+offer the button, also when `AI_PRICES_HOUSEHOLD_MONTHLY_USD` is set. The server that is live today ignores what 0090 adds. 0090 itself needs
+0087 (it uses that step's check of the person and the vintage). **A database that fails is something else than a missing
+step:** then no lookup is started. The claim of 0087, the person's hourly allowance and the platform's budget hold in
+every case.
+
+**Version order.** 0088 (#390, §2i) and 0089 (#347, §2j) are done: applied on staging and production, and merged. 0090 uses
+nothing of 0089, but goes after it: `db push` refuses a version older than the newest applied one.
+
+**Before you start.** The pull request is approved; a recent production backup is checked (`BACKUP-RECOVERY.md`). On each
+target `pnpm exec supabase migration list --linked` shows `20270108000089` (0089) as the last version applied remotely.
+**Anything else: stop**, and compare with §5.
+
+**The branch contains 0088 and 0089 from `main`.** Look before any push to a database: `ls supabase/migrations` shows both
+files before `20270109000090`, and the checks, `pnpm db:types:check` among them, are green on the head. Push from a checkout
+of exactly that head. Without those files the history of the database and the checkout
+differ, `db push` stops, and `pnpm db:types:check` compares with types that miss their tables and functions. **Never
+answer that with `migration repair`.**
+
+**Apply it, staging first, then production,** as in §2: `migration list`, `db push --linked --dry-run --skip-vault`
+(exactly `20270109000090_price_lookup_outcomes.sql`), `db push --linked --skip-vault`, then `migration list` again and
+`pnpm db:types:check`. Then, read-only:
+
+```sql
+select p.proname,
+       has_function_privilege('service_role', p.oid, 'execute')  as server,
+       has_function_privilege('authenticated', p.oid, 'execute') as signed_in,
+       has_function_privilege('anon', p.oid, 'execute')          as visitor
+from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+where n.nspname = 'public' and p.proname in ('record_valuation_miss', 'count_price_lookup');
+-- two rows, each t, f, f
+
+select has_table_privilege('authenticated', 'public.valuation_misses', 'select')         as member_reads,  -- t (RLS: own)
+       has_table_privilege('authenticated', 'public.valuation_misses', 'insert')         as member_writes, -- f
+       has_table_privilege('anon', 'public.valuation_misses', 'select')                  as visitor_reads, -- f
+       has_table_privilege('service_role', 'private.price_lookup_counts', 'select')      as server_counts; -- f
+```
+
+**A wine that must be looked up again before its two weeks are over:** correct the wine if it was wrong; that is another
+question, which a person may ask at once with the button (nothing asks it by itself in those two weeks). A better search raises `VALUATION_VERSION` in the server, which ends every wait.
+
+**Rolling back: the app only.** The server from before ignores both tables. Removing them is a later forward migration, once
+no deployment uses them. Emptying `valuation_misses` is harmless (every wait ends), but each new try is paid for.
+
+**If it aborts.** `db push` applies the file with its history row in one transaction: nothing of 0090 is applied. With
+`canceling statement due to lock timeout` `households` or `wine_vintages` was busy (the foreign keys of the new table).
+Rerun at a quieter moment.
 
 ## 2l. Release 0091 (a Wijnkelder backup comes over once): after 0088–0090 and before 0092, migration first by preference
 

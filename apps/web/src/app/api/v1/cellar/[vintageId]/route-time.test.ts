@@ -34,4 +34,8 @@ describe("the time of the routes that pay for an AI answer", () => {
   it("a value: one call", () => {
     expect(PAID_CALL_MS.valuation + AROUND_MS).toBeLessThanOrEqual(limitMs("value"));
   });
+
+  it("one wine of a round of prices: as long as a value", () => {
+    expect(limitMs("../prices")).toBe(limitMs("value"));
+  });
 });

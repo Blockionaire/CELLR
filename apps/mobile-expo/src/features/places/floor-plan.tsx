@@ -1,38 +1,44 @@
 import type { PlacedBottle, RackUnit } from "@cellr/domain";
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Animated, Pressable, View, type Insets } from "react-native";
-import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef } from "react";
+import { Animated, Image, Pressable, StyleSheet, View } from "react-native";
+import Svg, {
+  Circle,
+  Defs,
+  Line,
+  LinearGradient,
+  RadialGradient,
+  Rect,
+  Stop,
+  Text as SvgText,
+} from "react-native-svg";
+import mark from "../../../assets/brand/logo-mark.png";
+import { useLocaleChoice } from "../../i18n/provider";
 import { Text } from "../../ui/text";
-import { makeStyles } from "../../ui/theme";
 import { spotLabel, type Translate } from "./copy";
+import { litCount, litOf, type Highlight, type PhaseOf } from "./floor-model";
 import {
-  CELL_GAP,
-  cellSize,
-  FLAT,
-  LEAN,
-  litCount,
-  litOf,
-  PERSPECTIVE,
-  pushed,
-  retentionOf,
+  frontDrawing,
+  frontLayout,
+  RING,
+  RING_EDGE,
+  spotCentre,
   TAP_CELL,
-  type Highlight,
-  type PhaseOf,
-  type Tilt,
-} from "./floor-model";
-import { WINE_TINT } from "./kinds";
+  type FrontDrawing,
+  type FrontLayout,
+  type Shape,
+  type SpotFill,
+} from "./front-model";
 import { shelvesOf, type Cell } from "./model";
+import { tempText, zoneWords, type Cooler } from "./templates";
 
 export interface FloorPlanProps {
   unit: RackUnit;
   t: Translate;
   /** How wide the plan may be, in points. */
   width: number;
-  /** Leaning (the old app's look) or straight from the front. */
-  leaning: boolean;
   highlight: Highlight;
   phaseOf: PhaseOf;
-  /** Reduce Motion: nothing moves, and a finger does not push the plan. */
+  /** Reduce Motion: what a highlight lights is ringed at once, without the pulse. */
   reduced: boolean;
   /** VoiceOver: the plan is one button that opens the place, which reads every spot. */
   screenReader: boolean;
@@ -42,33 +48,30 @@ export interface FloorPlanProps {
   onHold: (bottle: PlacedBottle) => void;
   /** The place itself, spot by spot (and for spots too small to tap). */
   onOpen: () => void;
-  /** A finger pushes the plan: the page holds still under it. */
-  onTouching: (touching: boolean) => void;
+  /** The wine cooler the place is built as on the website (templates.ts), or null: drawn as its kind. */
+  cooler?: Cooler | null;
 }
 
-const deg = (v: Animated.Value) =>
-  v.interpolate({ inputRange: [-360, 360], outputRange: ["-360deg", "360deg"] });
-
-/** The dim of a bottle a highlight leaves out: the old app's. */
-const DIMMED = 0.22;
+/** The CELLR mark's own proportion (assets/brand/logo-mark.png, the website's). */
+const MARK_RATIO = 291 / 547;
 
 /**
- * A PLACE AS A FLOOR PLAN, the old app's one 3D touch done better: every spot of the rack, cabinet or fridge as a small
- * square in its wine's colour (an outline when free), the whole place leaning back a little in perspective. A finger
- * sideways pushes it further (up to 18° either way) and it springs back when let go; "Straight from the front" sets it
- * flat. A highlight ("Ready now", a kind of wine) dims the rest to 22% and gives what it lights a gold ring that
- * pulses once. A tapped bottle opens its wine, a held one is moved; spots too small to tap open the place instead.
+ * A PLACE SEEN STRAIGHT FROM THE FRONT, in the Cellar's racks view: the rack, cabinet, shelving, fridge or wall mount
+ * in its own materials, and in each spot the round end of a bottle lying in it (its glass, its capsule in the wine's
+ * colours, the CELLR mark pressed into the capsule where the spot is big enough) or an empty hollow waiting for one.
+ * The drawing itself is front-model.ts. A highlight ("Ready now", a kind of wine) dims the rest to 22% and rings what
+ * it lights in gold, which glows up once. A tapped bottle opens its wine, a held one is moved, and a pressed one lights
+ * up under the finger; spots too small to tap open the place instead.
  *
- * Light: plain views, no GL (so never a second 3D context beside the 3D view), the lean and the push on the native
- * driver, and nothing runs unless a finger or a change moves it. Under Reduce Motion the plan stands still: no push, no
- * spring, no pulse, and the lean or the flat comes at once. With VoiceOver the plan is one button with what it holds,
- * which opens the place, where each spot is read.
+ * Light: one SVG per place, drawn again only when the place or the highlight changes (no GL, so never a second 3D
+ * context beside the 3D view), the glow on the native driver, nothing running between changes. Under Reduce Motion the
+ * rings come at once. With VoiceOver the plan is one button with what it holds, which opens the place, where each spot
+ * is read.
  */
 export function FloorPlan({
   unit,
   t,
   width,
-  leaning,
   highlight,
   phaseOf,
   reduced,
@@ -76,181 +79,122 @@ export function FloorPlan({
   onBottle,
   onHold,
   onOpen,
-  onTouching,
+  cooler = null,
 }: FloorPlanProps) {
-  const styles = useStyles();
+  const { locale } = useLocaleChoice();
   const shelves = useMemo(() => shelvesOf(unit), [unit]);
-  const size = cellSize(unit.cols, width);
-  const whole = screenReader || size < TAP_CELL;
-  const rest: Tilt = leaning ? LEAN : FLAT;
-  // How far a finger may stray from a spot it holds: the press area turns with the plan but does not follow its
-  // perspective, so the outer rows of a tall leaning place are drawn further out than their press area.
-  const retain = useMemo<Insets>(() => {
-    const r = retentionOf(unit.rows, unit.cols, size);
-    return { top: r, bottom: r, left: r, right: r };
-  }, [unit.rows, unit.cols, size]);
+  const layout = useMemo(
+    () => frontLayout(unit.kind, unit.rows, unit.cols, width, cooler),
+    [unit.kind, unit.rows, unit.cols, width, cooler],
+  );
+  const whole = screenReader || layout.size < TAP_CELL;
+  const drawing = useMemo(() => {
+    const spots: SpotFill[] = [];
+    for (const cells of shelves)
+      for (const cell of cells)
+        spots.push({
+          row: cell.row,
+          col: cell.col,
+          type: cell.bottle?.type ?? null,
+          lit: cell.bottle ? litOf(cell.bottle, highlight, phaseOf) : null,
+        });
+    return frontDrawing(unit.kind, layout, spots, cooler);
+  }, [shelves, highlight, phaseOf, unit.kind, layout, cooler]);
 
-  // The newest handlers, behind callbacks that stay the same, so that a spot is drawn again only when it changes (a
-  // finger on a plan renders the page, and with it every plan, at its start and its end).
-  const latest = useRef({ onBottle, onHold, onTouching });
+  // The newest handlers, behind callbacks that stay the same, so that a spot's press area is made again only when its
+  // bottle changes (a highlight renders the page, and with it every plan).
+  const latest = useRef({ onBottle, onHold });
   useLayoutEffect(() => {
-    latest.current = { onBottle, onHold, onTouching };
+    latest.current = { onBottle, onHold };
   });
   const tapBottle = useCallback((b: PlacedBottle) => latest.current.onBottle(b), []);
   const holdBottle = useCallback((b: PlacedBottle) => latest.current.onHold(b), []);
 
-  const [x] = useState(() => new Animated.Value(rest.x));
-  const [y] = useState(() => new Animated.Value(rest.y));
-  const restRef = useRef(rest);
-  useEffect(() => {
-    restRef.current = rest;
-  });
-  // The lean or the flat: sprung to, or at once under Reduce Motion.
-  useEffect(() => {
-    const to = leaning ? LEAN : FLAT;
-    if (reduced) {
-      x.setValue(to.x);
-      y.setValue(to.y);
-      return;
-    }
-    const go = Animated.parallel([
-      Animated.spring(x, { toValue: to.x, useNativeDriver: true, speed: 10, bounciness: 4 }),
-      Animated.spring(y, { toValue: to.y, useNativeDriver: true, speed: 10, bounciness: 4 }),
-    ]);
-    go.start();
-    return () => go.stop();
-  }, [leaning, reduced, x, y]);
-
-  // The gold ring of what a highlight lights pulses once, for each new highlight.
-  const [pulse] = useState(() => new Animated.Value(0));
+  // The gold rings of what a highlight lights glow up once, for each new highlight: a new value for each, that starts
+  // unseen (so the new rings never flash at full strength for a frame before the glow begins), or at once under
+  // Reduce Motion.
   const key = highlight ? (highlight.kind === "ready" ? "ready" : highlight.type) : null;
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- a new value for each new highlight
+  const glow = useMemo(() => new Animated.Value(reduced ? 1 : 0), [key, reduced]);
   useEffect(() => {
-    if (key === null || reduced) {
-      pulse.setValue(0);
-      return;
-    }
-    pulse.setValue(0);
+    if (key === null || reduced) return;
     const once = Animated.sequence([
-      Animated.timing(pulse, { toValue: 1, duration: 260, useNativeDriver: true }),
-      Animated.timing(pulse, { toValue: 0, duration: 420, useNativeDriver: true }),
+      Animated.timing(glow, { toValue: 1, duration: 260, useNativeDriver: true }),
+      Animated.timing(glow, { toValue: 0.45, duration: 220, useNativeDriver: true }),
+      Animated.timing(glow, { toValue: 1, duration: 300, useNativeDriver: true }),
     ]);
     once.start();
     return () => once.stop();
-  }, [key, reduced, pulse]);
-
-  const holding = useRef(false);
-  /** Where the plan was when the finger took it: mid-spring, not at rest. */
-  const pushFrom = useRef<Tilt>(rest);
-  // Gone while a finger pushes it: the page scrolls again (as the 3D view does).
-  useEffect(
-    () => () => {
-      if (!holding.current) return;
-      holding.current = false;
-      latest.current.onTouching(false);
-    },
-    [],
-  );
-  const springBack = () => {
-    const to = restRef.current;
-    if (reduced) {
-      x.setValue(to.x);
-      y.setValue(to.y);
-      return;
-    }
-    Animated.parallel([
-      Animated.spring(x, { toValue: to.x, useNativeDriver: true, speed: 14, bounciness: 8 }),
-      Animated.spring(y, { toValue: to.y, useNativeDriver: true, speed: 14, bounciness: 8 }),
-    ]).start();
-  };
-  const push = usePanGesture({
-    runOnJS: true,
-    enabled: !reduced && !screenReader,
-    // sideways pushes the plan; up and down stay the page's scroll
-    activeOffsetX: [-10, 10],
-    failOffsetY: [-12, 12],
-    onActivate: () => {
-      holding.current = true;
-      pushFrom.current = { ...restRef.current };
-      // a push during the spring back goes on from where the plan is
-      x.stopAnimation((at) => {
-        pushFrom.current = { ...pushFrom.current, x: at };
-      });
-      y.stopAnimation((at) => {
-        pushFrom.current = { ...pushFrom.current, y: at };
-      });
-      latest.current.onTouching(true);
-    },
-    onUpdate: (event) => {
-      if (!holding.current) return;
-      const next = pushed(pushFrom.current, event.translationX, event.translationY, width);
-      x.setValue(next.x);
-      y.setValue(next.y);
-    },
-    onFinalize: () => {
-      if (!holding.current) return;
-      holding.current = false;
-      latest.current.onTouching(false);
-      springBack();
-    },
-  });
+  }, [key, reduced, glow]);
 
   const lit = litCount(unit, highlight, phaseOf);
+  // a cooler's zones, in words: what its displays show, readable at any text size and by VoiceOver
+  const zones = zoneWords(t, cooler ?? null, locale);
   const label = [
     t("mobile.places.floor.label", { unit: unit.label }),
     t("racks.unitMeta", { used: unit.used, capacity: unit.capacity, free: unit.free }),
+    ...zones,
     highlight ? t("mobile.places.floor.lit", { count: lit }) : null,
   ]
     .filter(Boolean)
     .join(". ");
 
-  const grid = (
-    <Animated.View
-      style={[
-        styles.grid,
-        {
-          transform: [{ perspective: PERSPECTIVE }, { rotateX: deg(x) }, { rotateY: deg(y) }],
-        },
-      ]}
-    >
-      {shelves.map((cells, i) => (
-        <View key={i} style={styles.row}>
-          {cells.map((cell) => (
-            <Spot
-              cell={cell}
-              key={cell.col}
-              lit={cell.bottle ? litOf(cell.bottle, highlight, phaseOf) : null}
-              onBottle={whole ? undefined : tapBottle}
-              onHold={whole ? undefined : holdBottle}
-              pulse={pulse}
-              retain={retain}
-              size={size}
-              t={t}
-            />
-          ))}
-        </View>
-      ))}
-    </Animated.View>
+  const picture = (
+    <View style={{ width: layout.width, height: layout.height }}>
+      <Drawing drawing={drawing} locale={locale} />
+      <Marks drawing={drawing} />
+      {drawing.rings.length > 0 ? (
+        <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: glow }]}>
+          <Rings drawing={drawing} />
+        </Animated.View>
+      ) : null}
+      {whole
+        ? null
+        : shelves.map((cells) =>
+            cells.map((cell) =>
+              cell.bottle ? (
+                <Spot
+                  bottle={cell.bottle}
+                  cell={cell}
+                  key={`${cell.row}:${cell.col}`}
+                  layout={layout}
+                  onBottle={tapBottle}
+                  onHold={holdBottle}
+                  t={t}
+                />
+              ) : null,
+            ),
+          )}
+    </View>
   );
 
   return (
     <View style={styles.plan}>
-      <GestureDetector gesture={push}>
-        {whole ? (
-          <Pressable
-            accessibilityHint={t("mobile.places.openHint")}
-            accessibilityLabel={label}
-            accessibilityRole="button"
-            onPress={onOpen}
-            style={styles.frame}
-          >
-            {grid}
-          </Pressable>
-        ) : (
-          <View collapsable={false} style={styles.frame}>
-            {grid}
-          </View>
-        )}
-      </GestureDetector>
+      {whole ? (
+        <Pressable
+          accessibilityHint={t("mobile.places.openHint")}
+          accessibilityLabel={label}
+          accessibilityRole="button"
+          onPress={onOpen}
+          style={({ pressed }) => [styles.frame, pressed ? styles.pressed : null]}
+        >
+          {picture}
+        </Pressable>
+      ) : (
+        <View style={styles.frame}>{picture}</View>
+      )}
+      {zones.length > 0 ? (
+        <View
+          accessibilityElementsHidden={screenReader}
+          importantForAccessibility={screenReader ? "no-hide-descendants" : "auto"}
+        >
+          {zones.map((line) => (
+            <Text key={line} tone="ink2" variant="small">
+              {line}
+            </Text>
+          ))}
+        </View>
+      ) : null}
       {/* what a tap here does: a spot's wine, or (spots too small to tap) the place; VoiceOver has the button's hint */}
       <Text
         accessibilityElementsHidden={screenReader}
@@ -264,105 +208,247 @@ export function FloorPlan({
   );
 }
 
-interface SpotProps {
-  cell: Cell;
-  t: Translate;
-  size: number;
-  lit: boolean | null;
-  pulse: Animated.Value;
-  onBottle: ((bottle: PlacedBottle) => void) | undefined;
-  onHold: ((bottle: PlacedBottle) => void) | undefined;
-  /** How far a finger may stray from the spot it holds (retentionOf). */
-  retain: Insets;
+/** One SVG shape of the drawing, its gradients under this plan's own ids. */
+function shapeOf(shape: Shape, i: number, ids: string) {
+  const paint = (v: string) => v.replace("url(#", `url(#${ids}`);
+  const common = {
+    fill: shape.fill ? paint(shape.fill) : "none",
+    opacity: shape.opacity ?? 1,
+    // an outline only where the drawing has one
+    ...(shape.stroke ? { stroke: paint(shape.stroke), strokeWidth: shape.strokeWidth ?? 1 } : {}),
+  };
+  if (shape.type === "rect")
+    return (
+      <Rect
+        height={shape.h}
+        key={i}
+        rx={shape.rx ?? 0}
+        width={shape.w}
+        x={shape.x}
+        y={shape.y}
+        {...common}
+      />
+    );
+  if (shape.type === "circle")
+    return <Circle cx={shape.cx} cy={shape.cy} key={i} r={shape.r} {...common} />;
+  return (
+    <Line
+      key={i}
+      strokeLinecap="round"
+      x1={shape.x1}
+      x2={shape.x2}
+      y1={shape.y1}
+      y2={shape.y2}
+      {...common}
+    />
+  );
 }
 
-/** Drawn again only when what it shows changed: a highlight redraws the spots it lights or dims, nothing else. */
+const pct = (v: number) => `${v * 100}%`;
+
+/** The place and its bottles, as one SVG: drawn again only for a new drawing. */
+const Drawing = memo(function Drawing({
+  drawing,
+  locale,
+}: {
+  drawing: FrontDrawing;
+  locale: string;
+}) {
+  const ids = `front${useId().replace(/[^a-zA-Z0-9]/g, "")}-`;
+  return (
+    <Svg
+      accessibilityElementsHidden
+      height={drawing.height}
+      importantForAccessibility="no-hide-descendants"
+      pointerEvents="none"
+      style={StyleSheet.absoluteFill}
+      width={drawing.width}
+    >
+      <Defs>
+        {drawing.gradients.map((g) => {
+          const stops = g.stops.map((s) => (
+            <Stop
+              key={s.offset}
+              offset={s.offset}
+              stopColor={s.color}
+              stopOpacity={s.opacity ?? 1}
+            />
+          ));
+          return g.type === "radial" ? (
+            <RadialGradient
+              cx={pct(g.cx)}
+              cy={pct(g.cy)}
+              fx={pct(g.fx)}
+              fy={pct(g.fy)}
+              id={`${ids}${g.id}`}
+              key={g.id}
+              r={pct(g.r)}
+            >
+              {stops}
+            </RadialGradient>
+          ) : (
+            <LinearGradient
+              id={`${ids}${g.id}`}
+              key={g.id}
+              x1={pct(g.x1)}
+              x2={pct(g.x2)}
+              y1={pct(g.y1)}
+              y2={pct(g.y2)}
+            >
+              {stops}
+            </LinearGradient>
+          );
+        })}
+      </Defs>
+      {drawing.shapes.map((shape, i) => shapeOf(shape, i, ids))}
+      {/* a cooler's displays: the temperature each zone is set to, as its own display shows it */}
+      {drawing.displays.map((d) => (
+        <SvgText
+          fill="#cfe9ff"
+          fontSize={d.size}
+          fontWeight="600"
+          key={d.zone}
+          textAnchor="middle"
+          x={d.x}
+          y={d.y + d.size * 0.36}
+        >
+          {d.tempC === null ? "–" : `${tempText(d.tempC, locale)}°`}
+        </SvgText>
+      ))}
+    </Svg>
+  );
+});
+
+/**
+ * The CELLR mark pressed into each capsule big enough for it: the logo's own shape tinted twice, a dark edge a half
+ * point down and to the right under a light face.
+ */
+const Marks = memo(function Marks({ drawing }: { drawing: FrontDrawing }) {
+  if (drawing.marks.length === 0) return null;
+  return (
+    <View
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      pointerEvents="none"
+      style={StyleSheet.absoluteFill}
+    >
+      {drawing.marks.map((m) => {
+        const w = m.h * MARK_RATIO;
+        const at = { left: m.x - w / 2, top: m.y - m.h / 2, width: w, height: m.h };
+        return [
+          <Image
+            key={`${m.x}:${m.y}:edge`}
+            resizeMode="contain"
+            source={mark}
+            style={[
+              styles.mark,
+              at,
+              {
+                left: at.left + 0.5,
+                top: at.top + 0.5,
+                tintColor: m.shadow,
+                opacity: 0.7 * m.opacity,
+              },
+            ]}
+          />,
+          <Image
+            key={`${m.x}:${m.y}:face`}
+            resizeMode="contain"
+            source={mark}
+            style={[styles.mark, at, { tintColor: m.face, opacity: m.opacity }]}
+          />,
+        ];
+      })}
+    </View>
+  );
+});
+
+/** The gold rings round what a highlight lights: one fixed gold with a dark edge, clear on light wood and dark glass. */
+const Rings = memo(function Rings({ drawing }: { drawing: FrontDrawing }) {
+  return (
+    <Svg height={drawing.height} width={drawing.width}>
+      {drawing.rings.map((r) => [
+        <Circle
+          cx={r.x}
+          cy={r.y}
+          fill="none"
+          key={`${r.x}:${r.y}:edge`}
+          r={r.r}
+          stroke={RING_EDGE}
+          strokeWidth={4}
+        />,
+        <Circle
+          cx={r.x}
+          cy={r.y}
+          fill="none"
+          key={`${r.x}:${r.y}`}
+          r={r.r}
+          stroke={RING}
+          strokeWidth={2}
+        />,
+      ])}
+    </Svg>
+  );
+});
+
+interface SpotProps {
+  cell: Cell;
+  bottle: PlacedBottle;
+  layout: FrontLayout;
+  t: Translate;
+  onBottle: (bottle: PlacedBottle) => void;
+  onHold: (bottle: PlacedBottle) => void;
+}
+
+/** Made again only when what it opens or says changed: a highlight leaves the press areas as they are. */
 const sameSpot = (a: SpotProps, b: SpotProps) =>
-  a.cell.bottle?.bottleId === b.cell.bottle?.bottleId &&
+  a.bottle.bottleId === b.bottle.bottleId &&
   // what a tap opens, and what its label says
-  a.cell.bottle?.vintageId === b.cell.bottle?.vintageId &&
-  a.cell.bottle?.wineName === b.cell.bottle?.wineName &&
-  a.cell.bottle?.producer === b.cell.bottle?.producer &&
-  a.cell.bottle?.year === b.cell.bottle?.year &&
-  a.cell.bottle?.type === b.cell.bottle?.type &&
+  a.bottle.vintageId === b.bottle.vintageId &&
+  a.bottle.wineName === b.bottle.wineName &&
+  a.bottle.producer === b.bottle.producer &&
+  a.bottle.year === b.bottle.year &&
+  a.bottle.type === b.bottle.type &&
   a.cell.row === b.cell.row &&
   a.cell.col === b.cell.col &&
-  a.size === b.size &&
-  a.lit === b.lit &&
+  a.layout === b.layout &&
   a.t === b.t &&
   a.onBottle === b.onBottle &&
-  a.onHold === b.onHold &&
-  a.retain === b.retain;
+  a.onHold === b.onHold;
 
-const Spot = memo(function Spot({
-  cell,
-  t,
-  size,
-  lit,
-  pulse,
-  onBottle,
-  onHold,
-  retain,
-}: SpotProps) {
-  const styles = useStyles();
-  const bottle = cell.bottle;
-  const box = { width: size, height: size, borderRadius: Math.max(2, size * 0.28) };
-  const look = [
-    styles.spot,
-    box,
-    bottle ? [styles.taken, { backgroundColor: WINE_TINT[bottle.type] }] : styles.free,
-    lit === false ? { opacity: DIMMED } : null,
-  ];
-  const ring =
-    lit === true ? (
-      <Animated.View
-        pointerEvents="none"
-        style={[
-          styles.ring,
-          {
-            width: size + 6,
-            height: size + 6,
-            borderRadius: box.borderRadius + 3,
-            transform: [
-              { scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 1.3] }) },
-            ],
-          },
-        ]}
-      />
-    ) : null;
-  if (bottle && onBottle && onHold)
-    return (
-      <View style={[styles.cell, { width: size, height: size }]}>
-        <Pressable
-          accessibilityHint={t("mobile.places.floor.spotHint")}
-          accessibilityLabel={spotLabel(t, cell)}
-          accessibilityRole="button"
-          hitSlop={CELL_GAP / 2}
-          onLongPress={() => onHold(bottle)}
-          onPress={() => onBottle(bottle)}
-          pressRetentionOffset={retain}
-          style={({ pressed }) => [...look, pressed ? styles.pressed : null]}
-        />
-        {ring}
-      </View>
-    );
+/** A bottle's press area over the drawing: a tap opens its wine, a hold moves it, a finger on it lights it up. */
+const Spot = memo(function Spot({ cell, bottle, layout, t, onBottle, onHold }: SpotProps) {
+  const { x, y } = spotCentre(layout, cell.row, cell.col);
+  const size = layout.size;
   return (
-    <View style={[styles.cell, { width: size, height: size }]}>
-      <View style={look} />
-      {ring}
-    </View>
+    <Pressable
+      accessibilityHint={t("mobile.places.floor.spotHint")}
+      accessibilityLabel={spotLabel(t, cell)}
+      accessibilityRole="button"
+      hitSlop={layout.gap / 2}
+      onLongPress={() => onHold(bottle)}
+      onPress={() => onBottle(bottle)}
+      style={({ pressed }) => [
+        styles.spot,
+        {
+          left: x - size / 2,
+          top: y - size / 2,
+          width: size,
+          height: size,
+          borderRadius: size / 2,
+        },
+        pressed ? styles.touched : null,
+      ]}
+    />
   );
 }, sameSpot);
 
-const useStyles = makeStyles(({ colors }) => ({
+const styles = StyleSheet.create({
   plan: { gap: 4 },
-  frame: { alignItems: "center", paddingVertical: 12 },
-  grid: { gap: CELL_GAP },
-  row: { flexDirection: "row", gap: CELL_GAP },
-  cell: { alignItems: "center", justifyContent: "center" },
-  spot: {},
-  taken: { borderWidth: 1, borderColor: colors.hairline },
-  free: { borderWidth: 1, borderColor: colors.ink3, opacity: 0.6 },
-  ring: { position: "absolute", borderWidth: 2, borderColor: colors.bronze },
-  pressed: { opacity: 0.7 },
-}));
+  frame: { alignItems: "center", paddingVertical: 8 },
+  mark: { position: "absolute" },
+  spot: { position: "absolute" },
+  // a bottle under a finger catches the light
+  touched: { backgroundColor: "rgba(255,255,255,0.22)" },
+  pressed: { opacity: 0.85 },
+});

@@ -1,8 +1,12 @@
 import { randomUUID } from "expo-crypto";
+import { AppState } from "react-native";
 import { createApiClient, type ApiClient, type Fetch } from "./api/client";
 import { createUnsureWithdrawals, unsureKey, type UnsureWithdrawals } from "./api/consent";
 import { withWriteFaults, type WriteFaults } from "./api/faults";
-import { queryClient, refreshAfterChange } from "./api/query-cache";
+import { queryClient, refreshAfterChange, refreshKinds } from "./api/query-cache";
+import { connection } from "./offline/connection";
+import { createSavedCopies, type SavedCopies } from "./offline/saved-copy";
+import { createCopyVault, savedCopyKey } from "./offline/vault";
 import { createPersonRecovery, type PersonRecovery } from "./auth/person-recovery";
 import { wipeKeychainOnFreshInstall } from "./auth/install-marker";
 import { createSessionManager, type SessionManager } from "./auth/session";
@@ -11,19 +15,26 @@ import { createSupabaseAuthGateway, type AuthGateway } from "./auth/supabase-gat
 import { createTokenStore } from "./auth/token-store";
 import { ENVIRONMENTS, readConfig, type AppConfig } from "./config/env";
 import { createInsightAsks, type InsightAsks } from "./features/cellar/insight-asks";
+import { createHint, type Hint } from "./features/cellar/once-hint";
 import { createRecommendings, type Recommendings } from "./features/friends/recommend-store";
 import { entrances } from "./features/home/tonight-motion";
 import { createImportMarks, importMarksKey, type ImportMarks } from "./features/import/marks";
+import { createPriceRounds, type PriceRoundsStore } from "./features/insights/price-rounds";
 import { lastTaken } from "./features/places/rack3d/last-taken";
 import { createPinOffer, type PinOffer } from "./features/security/pin-offer";
 import { createCamera, type DeviceCamera } from "./device/camera";
-import { imageCache } from "./device/image-cache";
+import { imageCache, limitPictures } from "./device/image-cache";
+import { watchPhone } from "./device/network";
+import { copyCipher, savedCopyFile } from "./device/saved-copy-file";
 import {
   cleanedMarkerFile,
   installMarkerFile,
   pinOfferMarkerFile,
+  swipeHintMarkerFile,
+  turnHintMarkerFile,
 } from "./device/install-marker-file";
 import { photoFileSystem } from "./device/photo-file-system";
+import { priceRoundsFile } from "./device/price-rounds-file";
 import { keychainStorage } from "./device/secure-storage";
 import { createBatchFlow, createBatchStore, type BatchFlow, type BatchStore } from "./scan/batch";
 import {
@@ -65,8 +76,16 @@ export interface Runtime {
   recommendings: Recommendings;
   /** Which backups of the old Wijnkelder app this phone brought over (features/import): never twice without asking. */
   importMarks: ImportMarks;
+  /** The copy of the cellar on this phone, for when CELLR cannot be reached (docs/mobile/SAVED-CELLAR.md). */
+  savedCopies: SavedCopies;
+  /** The look-ups of missing prices (features/insights): one round per person and household, outside the screens. */
+  priceRounds: PriceRoundsStore;
   /** The offer to set a PIN after signing in: once per install (features/security/pin-offer.ts). */
   pinOffer: PinOffer;
+  /** That a row of the cellar's list can be swiped: shown once to each person (features/cellar/swipe-hint.ts). */
+  swipeHint: Hint;
+  /** That the bottle on a wine's page can be turned: shown once to each person (features/cellar/turn-hint.ts). */
+  turnHint: Hint;
   /** A production build: there a GET /me without `aiConsent` is no consent (api/consent.ts). */
   production: boolean;
   /** The debug switch "drop the next write's answer" (protocol T6): development builds only, else null. */
@@ -100,8 +119,20 @@ export function createRuntime(config: AppConfig): Runtime {
     storage: keychainStorage,
     key: importMarksKey(config.environment),
   });
+  const priceRounds = createPriceRounds(priceRoundsFile);
   const production = config.environment === "production";
   const photoFiles = createPhotoFileRegistry(photoFileSystem);
+  // Made below, once there is a session and a client; a wipe clears the vault itself until then.
+  let savedCopies: SavedCopies | null = null;
+  const vault = createCopyVault({
+    storage: keychainStorage,
+    key: savedCopyKey(config.environment),
+    file: savedCopyFile(config.environment),
+    cipher: copyCipher,
+  });
+  const savedCopy = { forget: () => savedCopies?.forget() ?? vault.delete() };
+  const swipeHint = createHint(swipeHintMarkerFile);
+  const turnHint = createHint(turnHintMarkerFile);
   const session = createSessionManager({
     store,
     refresh: (refreshToken) => auth.refresh(refreshToken),
@@ -120,6 +151,10 @@ export function createRuntime(config: AppConfig): Runtime {
       importMarks,
       entrances,
       lastTaken,
+      savedCopy,
+      swipeHint,
+      turnHint,
+      priceRounds,
     }),
   });
   const platformFetch: Fetch = (input, init) => fetch(input, init);
@@ -140,6 +175,9 @@ export function createRuntime(config: AppConfig): Runtime {
     // owner), after which a scan of the other household is dropped (scan/scope.ts) and the keyed screens start again.
     expectedHousehold: () => scopeOf(session.getSnapshot().userId, queryClient).householdId,
     onHouseholdChanged: () => void recoverPerson.household(),
+    // Without a connection, or with a copy on screen that the server has not confirmed: nothing but reads.
+    mayWrite: () => !connection.readOnly(),
+    onAnswer: connection.answered,
   });
   const endServerSession = createServerSignOut({ baseUrl: config.apiBaseUrl });
 
@@ -153,6 +191,15 @@ export function createRuntime(config: AppConfig): Runtime {
     }),
     unsure: unsureWithdrawals,
     production,
+  });
+  priceRounds.connect({
+    api,
+    gate: consentGate,
+    scope: () => scopeOf(session.getSnapshot().userId, queryClient),
+    found: (userId) => void refreshKinds(queryClient, userId, ["home", "cellar", "wine", "stats"]),
+  });
+  AppState.addEventListener("change", (state) => {
+    if (state === "active") priceRounds.wake();
   });
   const camera = createCamera(photoFiles);
   const currentUser = () => session.getSnapshot().userId;
@@ -197,6 +244,17 @@ export function createRuntime(config: AppConfig): Runtime {
   // The first GET /me that says consent is not current settles a withdrawal that got no answer, also one kept in the
   // Keychain from the launch before (scan/consent-gate.ts).
   settleFromAnswers({ client: queryClient, unsure: unsureWithdrawals, production });
+  // Listens from before the first `GET /me`: it decides when the copy may be shown, and when it must go.
+  savedCopies = createSavedCopies({
+    client: queryClient,
+    session,
+    api,
+    vault,
+    connection,
+    clearPictures: () => imageCache.clear(),
+  });
+  limitPictures();
+  watchPhone(connection, savedCopies);
   // Another person or household: the scan and the batch of the one before are dropped, also while a step of either
   // is on its way.
   for (const flow of [scan, batch])
@@ -233,7 +291,11 @@ export function createRuntime(config: AppConfig): Runtime {
     insightAsks,
     recommendings,
     importMarks,
+    savedCopies,
+    priceRounds,
     pinOffer: createPinOffer(pinOfferMarkerFile),
+    swipeHint,
+    turnHint,
     production,
     faults: debug?.faults ?? null,
     signOut: () => signOut({ session, endServerSession }),
