@@ -54,6 +54,8 @@ function fakeRepo(
 ) {
   const state = {
     inserts: [] as NewBottle[][],
+    /** What was kept as a wine's grapes: the wine, how, and the names. */
+    grapes: [] as string[][],
     vintages: new Map<string, string>(),
     catalogVintages: [] as string[],
     confirmations: [] as Array<{ wineId: string; year: number | null; imageId: string | null }>,
