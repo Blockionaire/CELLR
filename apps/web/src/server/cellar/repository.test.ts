@@ -485,6 +485,41 @@ describe("the active household: the profile and its household in one round trip"
   });
 });
 
+describe("a merge undone because the household's members changed at that moment (0089)", () => {
+  it("says so, and that trying again is fine", async () => {
+    const { mergeWinesError } = await import("./repository");
+    const raced = mergeWinesError({ code: "40001", message: "membership_changing" });
+    expect(raced.code).toBe("CONFLICT");
+    expect(raced.retryable).toBe(true);
+    expect(raced.message).toBe(
+      "The members of this household changed at the same moment, so nothing was merged. Try again.",
+    );
+  });
+});
+
+describe("a merge undone because a wish was added at that moment (0089)", () => {
+  it("says so, and that trying again is fine, only for merge_wishes_changed", async () => {
+    const { mergeWinesError } = await import("./repository");
+    const raced = mergeWinesError({ code: "40001", message: "merge_wishes_changed" });
+    expect(raced.code).toBe("CONFLICT");
+    expect(raced.retryable).toBe(true);
+    expect(raced.message).toBe(
+      "Someone changed the wishlist at the same moment, so nothing was merged. Try again.",
+    );
+  });
+  it("does not take another 40001, or that message under another code, for it", async () => {
+    const { mergeWinesError } = await import("./repository");
+    for (const error of [
+      { code: "40001", message: "could not serialize access due to concurrent update" },
+      { code: "P0001", message: "merge_wishes_changed" },
+    ]) {
+      expect(mergeWinesError(error).message).not.toBe(
+        "Someone changed the wishlist at the same moment, so nothing was merged. Try again.",
+      );
+    }
+  });
+});
+
 describe("a picture as the screens get it", () => {
   const row = { id: "img-1", blur_color: null, width: 800, height: 1000, created_by: "u-1" };
 
