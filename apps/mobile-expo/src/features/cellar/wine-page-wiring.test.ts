@@ -281,7 +281,7 @@ describe("a bottle that left the cellar", () => {
   it("lets no other bottle leave while one is on its way back", () => {
     expect(screen).toContain("if (puttingBack) return;");
     // the bar's Open and Move, the take-out button in the page, "Select bottles", and the count's minus and plus
-    expect(screen.match(/disabled=\{puttingBack\}/g)).toHaveLength(5);
+    expect(screen.match(/disabled=\{puttingBack( \|\| many\.movingBack)?\}/g)).toHaveLength(5);
     expect(screen).toContain('if (puttingBack || more.state.status === "pending") return;');
   });
 
