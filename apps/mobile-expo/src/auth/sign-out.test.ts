@@ -4,7 +4,7 @@ import { describe, expect, it, vi, type Mock } from "vitest";
 import { QueryClient } from "@tanstack/react-query";
 import { cellarKey, meKey } from "../api/keys";
 import { ENVIRONMENTS } from "../config/env";
-import { createSwipeHint } from "../features/cellar/swipe-hint";
+import { createHint } from "../features/cellar/once-hint";
 import { entrances } from "../features/home/tonight-motion";
 import { lastTaken } from "../features/places/rack3d/last-taken";
 import {
@@ -140,18 +140,21 @@ describe("sign-out", () => {
     expect(source("features", "places", "rack3d", "rack-3d-view.tsx")).not.toContain("new Map");
   });
 
-  it("shows the next person on this phone that a row can be swiped", async () => {
-    const marker = fakeHintMarker();
-    const swipeHint = createSwipeHint(marker);
-    const { session } = app(undefined, { swipeHint });
-    await session.adopt(tokens(1));
-    await swipeHint.take();
-    await signOut({ session, endServerSession: ended });
-    expect(marker.there).toBe(false);
-    expect(await swipeHint.take()).toBe(true);
-    const runtime = readFileSync(join(__dirname, "..", "runtime.ts"), "utf8");
-    expect(runtime).toMatch(/wipeCleaners\(\{[^}]*\bswipeHint,/);
-  });
+  it.each(["swipeHint", "turnHint"])(
+    "gives the next person on this phone the %s too",
+    async (name) => {
+      const marker = fakeHintMarker();
+      const hint = createHint(marker);
+      const { session } = app(undefined, { [name]: hint });
+      await session.adopt(tokens(1));
+      await hint.take();
+      await signOut({ session, endServerSession: ended });
+      expect(marker.there).toBe(false);
+      expect(await hint.take()).toBe(true);
+      const runtime = readFileSync(join(__dirname, "..", "runtime.ts"), "utf8");
+      expect(runtime).toMatch(new RegExp(`wipeCleaners\\(\\{[^}]*\\b${name},`));
+    },
+  );
 
   it("never sends the bearer without its person: a token the session cannot name is not sent, the device is still wiped", async () => {
     const { session, storage } = await signedInAsA();

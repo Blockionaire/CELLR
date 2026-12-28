@@ -148,7 +148,7 @@ const components = [
       "A session in the Keychain",
       "An empty file in its own documents directory: this phone has shown the introduction (features/intro)",
       "An encrypted copy of the cellar in its own caches directory, with its key in the Keychain (offline/)",
-      "An empty file in its own documents directory: the list has shown that a row can be swiped (features/cellar/swipe-hint.ts); taken away at every wipe",
+      "Two empty files in its own documents directory: the list has shown that a row can be swiped (features/cellar/swipe-hint.ts), a wine's page that its bottle can be turned (features/cellar/turn-hint.ts); taken away at every wipe",
     ],
     sources: [X],
     env: [

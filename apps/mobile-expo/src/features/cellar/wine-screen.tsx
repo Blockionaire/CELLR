@@ -15,7 +15,7 @@ import {
 } from "@cellr/domain";
 import { randomUUID } from "expo-crypto";
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
-import { Stack, useNavigation, useRouter } from "expo-router";
+import { Stack, useIsFocused, useNavigation, useRouter } from "expo-router";
 import { useEffect, useRef, useState, type ComponentRef, type Ref } from "react";
 import {
   AccessibilityInfo,
@@ -60,7 +60,7 @@ import { Facts, PhasePill, Stars, useErrorText } from "./parts";
 import { tintOf } from "../../ui/bottle";
 import { Section } from "../../ui/section";
 import { usePageLight } from "../../ui/page-light";
-import { FlightTo, useFlightPage } from "../../ui/flight";
+import { FlightTo, useFlightPage, useLanded } from "../../ui/flight";
 import { useOpenOnce } from "../../ui/open-once";
 import { createOpenOnce } from "../../ui/open-once-model";
 import { useScreenReader } from "../../ui/screen-reader";
@@ -71,6 +71,7 @@ import { DrinkChart } from "./drink-chart";
 import { BottlePortrait } from "./portrait";
 import { TiltStage } from "./tilt-stage";
 import { useWineScroll } from "./use-wine-scroll";
+import { mayTurn } from "./turn-hint";
 import { BarButton, BarMain, WineBar } from "./wine-bar";
 import { STAGE_BOTTLE, STAGE_HEIGHT } from "./wine-scroll";
 import { WineTitle } from "./wine-title";
@@ -358,6 +359,10 @@ function Loaded({
     headings.set(to, title);
   };
   const screenReader = useScreenReader();
+  // the bottle turns once by itself, to show that a finger can (turn-hint.ts)
+  const inView = useIsFocused();
+  const landed = useLanded(vintageId);
+  const turns = mayTurn({ inView, landed, reduced, screenReader });
   const [glance, setGlance] = useState<"drink" | "worth" | null>(null);
   const openTile = (to: GlanceTo) => (to === "bottles" ? goTo("bottles") : setGlance(to));
   const tileHint = (to: GlanceTo) =>
@@ -742,7 +747,7 @@ function Loaded({
           </Text>
           {/* A finger turns the bottle (tilt-stage.tsx): its label turns along and light glides over the glass. */}
           <FlightTo id={vintageId}>
-            <TiltStage>
+            <TiltStage shows={turns} take={context.runtime.turnHint.take}>
               {(turn) => (
                 <BottlePortrait
                   accessToken={accessToken}

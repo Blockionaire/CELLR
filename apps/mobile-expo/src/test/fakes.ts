@@ -4,7 +4,7 @@ import type { SecureStorage } from "../auth/token-store";
 import type { TokenSet } from "../auth/tokens";
 import { createPhotoFileRegistry, type PhotoFileSystem } from "../scan/photo-files";
 import { createInsightAsks } from "../features/cellar/insight-asks";
-import { createSwipeHint, type HintMarker } from "../features/cellar/swipe-hint";
+import { createHint, type HintMarker } from "../features/cellar/once-hint";
 import { createRecommendings } from "../features/friends/recommend-store";
 import { Entrances } from "../features/home/tonight-motion";
 import { createImportMarks } from "../features/import/marks";
@@ -124,7 +124,7 @@ export function fakeFiles(initial: string[] = []) {
 }
 
 /** Everything wipe.ts clears besides the query cache, with stand-ins for the device's files and image caches. */
-/** The empty file that says the swipe was shown. */
+/** The empty file that says a hint was shown. */
 export function fakeHintMarker(): HintMarker & { there: boolean } {
   const marker = {
     there: false,
@@ -154,7 +154,8 @@ export function fakeWipeParts(queryClient: QueryClient) {
     entrances: new Entrances(),
     lastTaken: new Map(),
     savedCopy,
-    swipeHint: createSwipeHint(fakeHintMarker()),
+    swipeHint: createHint(fakeHintMarker()),
+    turnHint: createHint(fakeHintMarker()),
   };
   return { parts, disk, photoFiles, imageCache, unsureWithdrawals, savedCopy };
 }

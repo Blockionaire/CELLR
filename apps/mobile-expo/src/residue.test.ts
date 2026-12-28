@@ -87,7 +87,7 @@ import { createRecommendings, recommendKey } from "./features/friends/recommend-
 import { oldBackup } from "./features/import/fixtures";
 import { createImportFlow, SETTLE_MS } from "./features/import/flow";
 import { Entrances } from "./features/home/tonight-motion";
-import { createSwipeHint } from "./features/cellar/swipe-hint";
+import { createHint } from "./features/cellar/once-hint";
 import { createImportMarks, importMarksKey } from "./features/import/marks";
 import { fingerprint } from "./features/import/overlap";
 import { importWijnkelder, lookInCellar } from "./api/import";
@@ -217,7 +217,8 @@ function launch(
       entrances: new Entrances(),
       lastTaken: new Map(),
       savedCopy: { forget: () => savedCopies?.forget() ?? vault.delete() },
-      swipeHint: createSwipeHint(fakeHintMarker()),
+      swipeHint: createHint(fakeHintMarker()),
+      turnHint: createHint(fakeHintMarker()),
     }),
   });
   const network = vi.fn<Fetch>((input, init) => server.fetch(input, init));

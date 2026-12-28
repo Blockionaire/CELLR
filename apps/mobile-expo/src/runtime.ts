@@ -14,7 +14,7 @@ import { createSupabaseAuthGateway, type AuthGateway } from "./auth/supabase-gat
 import { createTokenStore } from "./auth/token-store";
 import { ENVIRONMENTS, readConfig, type AppConfig } from "./config/env";
 import { createInsightAsks, type InsightAsks } from "./features/cellar/insight-asks";
-import { createSwipeHint, type SwipeHint } from "./features/cellar/swipe-hint";
+import { createHint, type Hint } from "./features/cellar/once-hint";
 import { createRecommendings, type Recommendings } from "./features/friends/recommend-store";
 import { entrances } from "./features/home/tonight-motion";
 import { createImportMarks, importMarksKey, type ImportMarks } from "./features/import/marks";
@@ -29,6 +29,7 @@ import {
   installMarkerFile,
   pinOfferMarkerFile,
   swipeHintMarkerFile,
+  turnHintMarkerFile,
 } from "./device/install-marker-file";
 import { photoFileSystem } from "./device/photo-file-system";
 import { keychainStorage } from "./device/secure-storage";
@@ -77,7 +78,9 @@ export interface Runtime {
   /** The offer to set a PIN after signing in: once per install (features/security/pin-offer.ts). */
   pinOffer: PinOffer;
   /** That a row of the cellar's list can be swiped: shown once to each person (features/cellar/swipe-hint.ts). */
-  swipeHint: SwipeHint;
+  swipeHint: Hint;
+  /** That the bottle on a wine's page can be turned: shown once to each person (features/cellar/turn-hint.ts). */
+  turnHint: Hint;
   /** A production build: there a GET /me without `aiConsent` is no consent (api/consent.ts). */
   production: boolean;
   /** The debug switch "drop the next write's answer" (protocol T6): development builds only, else null. */
@@ -121,7 +124,9 @@ export function createRuntime(config: AppConfig): Runtime {
     file: savedCopyFile(config.environment),
     cipher: copyCipher,
   });
-  const swipeHint = createSwipeHint(swipeHintMarkerFile);
+  const savedCopy = { forget: () => savedCopies?.forget() ?? vault.delete() };
+  const swipeHint = createHint(swipeHintMarkerFile);
+  const turnHint = createHint(turnHintMarkerFile);
   const session = createSessionManager({
     store,
     refresh: (refreshToken) => auth.refresh(refreshToken),
@@ -140,8 +145,9 @@ export function createRuntime(config: AppConfig): Runtime {
       importMarks,
       entrances,
       lastTaken,
-      savedCopy: { forget: () => savedCopies?.forget() ?? vault.delete() },
+      savedCopy,
       swipeHint,
+      turnHint,
     }),
   });
   const platformFetch: Fetch = (input, init) => fetch(input, init);
@@ -272,6 +278,7 @@ export function createRuntime(config: AppConfig): Runtime {
     savedCopies,
     pinOffer: createPinOffer(pinOfferMarkerFile),
     swipeHint,
+    turnHint,
     production,
     faults: debug?.faults ?? null,
     signOut: () => signOut({ session, endServerSession }),
