@@ -29,6 +29,7 @@ import { fetchJournal } from "./api/journal";
 import {
   cellarKey,
   blocksKey,
+  contributionKey,
   friendKey,
   friendsKey,
   historyKey,
@@ -58,6 +59,7 @@ import { withWriteFaults } from "./api/faults";
 import { createPlace, deletePlace, moveBottleTo, updatePlace } from "./api/places";
 import { dropOtherHouseholds, refreshAfterChange, refreshKinds } from "./api/query-cache";
 import { fetchBlocks } from "./api/safety";
+import { fetchContribution } from "./api/contribution";
 import { createPersonRecovery, type PersonRecovery } from "./auth/person-recovery";
 import type { LocalPhoto } from "./api/scan";
 import { fetchRatings, fetchSources } from "./api/wines";
@@ -72,6 +74,7 @@ import { createTokenStore } from "./auth/token-store";
 import { RenewalError, type TokenSet } from "./auth/tokens";
 import { ENVIRONMENTS } from "./config/env";
 import { afterSwitch, settleActive } from "./features/account/cache";
+import { saveContribution } from "./features/account/contribution";
 import { deletionMessage } from "./features/account/copy";
 import { createAccountDeletion } from "./features/account/delete-account";
 import { deletionPlan } from "./features/account/model";
@@ -2478,6 +2481,37 @@ describe("friends: what friends share is the person's own, and goes with them", 
     expect((await fetchFriends(app.api)).incoming.map((r) => r.handle)).toEqual(["ann"]);
     for (const trace of ["Fay", "Shared Riesling", "AAAA2345"])
       expect(everything(app)).not.toContain(trace);
+  });
+});
+
+describe("helping the shared wine list: the choice is the person's own", () => {
+  it("A's no goes at the sign-out, a late answer brings nothing back, and B has B's own", async () => {
+    const { server } = world();
+    const app = launch(server, fakeStorage());
+    await app.session.restore();
+    await app.session.adopt(tokens(1));
+    const { api, queryClient: client } = app;
+    await saveContribution(api, client, "user-a", false);
+    expect(client.getQueryData(contributionKey("user-a"))).toMatchObject({ active: false });
+
+    const late = deferred<void>();
+    app.network.mockImplementationOnce(async (input, init) => {
+      const response = await server.fetch(input, init);
+      await late.promise;
+      return response;
+    });
+    const again = saveContribution(api, client, "user-a", true).catch((e: unknown) => e);
+    await settle();
+    await app.signOut();
+    await app.session.adopt(tokens(9, { accessToken: "access-b", userId: "user-b" }));
+    late.resolve();
+    expect(await again).toBeInstanceOf(Error);
+    expect(client.getQueryCache().getAll()).toEqual([]);
+    expect(await fetchContribution(api)).toEqual({
+      mode: "opt_out",
+      contribute: null,
+      active: true,
+    });
   });
 });
 

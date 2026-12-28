@@ -1,7 +1,7 @@
 import { normalizeText } from "./cellar";
 import { identityRelation, type IdentityRelation } from "./catalog-identity";
 import type { CatalogSearchHit } from "./catalog-search";
-import type { LabelFacts } from "./scan";
+import { countryRead, type LabelFacts } from "./scan";
 
 /**
  * A WINE NOBODY IN CELLR HAS ADDED YET (Sprint 004B). When a label is read and no CELLR wine fits (or several do),
@@ -71,17 +71,19 @@ const PRODUCER_ONLY: ReadonlySet<IdentityRelation> = new Set(["same", "variant"]
  * producer is tolerated only as far as the search itself matched it. The search's order breaks ties.
  */
 export function suggestRecordsForReading(
-  facts: Pick<LabelFacts, "producer" | "name" | "type" | "countryCode" | "year">,
+  facts: Pick<LabelFacts, "producer" | "name" | "type" | "countryCode" | "year"> &
+    Partial<Pick<LabelFacts, "region" | "appellation" | "derived">>,
   hits: readonly CatalogSearchHit[],
   most: number = RECORD_SUGGESTIONS.most,
 ): RecordSuggestion[] {
   const producer = facts.producer ?? facts.name ?? "";
   if (normalizeText(producer) === "") return [];
+  const countryCode = countryRead({ region: null, appellation: null, ...facts });
   const out: Array<RecordSuggestion & { rank: number; at: number }> = [];
   hits.forEach((hit, at) => {
     if (hit.kind !== "record" || !hit.provider || !hit.recordId) return;
     if (facts.type && hit.type && facts.type !== hit.type) return;
-    if (facts.countryCode && hit.countryCode && facts.countryCode !== hit.countryCode) return;
+    if (countryCode && hit.countryCode && countryCode !== hit.countryCode) return;
     // the label's producer (or its only big name) against the record. Without a wine name on the label the producer
     // must be the record's: compared with the record's own name on both sides, so only the producer can differ
     // (review of Sprint 004B: "Castello Banfi" must never be offered another Castello's wine). Sprint 004C: and the
@@ -89,7 +91,7 @@ export function suggestRecordsForReading(
     // matches" untrue; a name on the label is what lets a person weigh a slipped letter.
     const relation = facts.name
       ? identityRelation(
-          { producer, name: facts.name, type: facts.type, countryCode: facts.countryCode },
+          { producer, name: facts.name, type: facts.type, countryCode },
           { producer: hit.producer, name: hit.name, type: hit.type, countryCode: hit.countryCode },
         ).relation
       : PRODUCER_ONLY.has(

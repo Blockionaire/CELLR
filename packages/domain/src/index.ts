@@ -18,6 +18,7 @@ export * from "./tonight";
 export * from "./wijnkelder-import";
 export * from "./import-overlap";
 export * from "./image";
+export * from "./wine-places";
 export * from "./scan";
 export * from "./scan-provenance";
 export * from "./wine-type-hint";

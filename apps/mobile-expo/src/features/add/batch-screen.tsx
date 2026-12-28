@@ -1,4 +1,10 @@
-import type { RackUnit, RackView, WineSummary } from "@cellr/domain";
+import {
+  countryName,
+  placeIssue,
+  type RackUnit,
+  type RackView,
+  type WineSummary,
+} from "@cellr/domain";
 import { Image } from "expo-image";
 import { useEffect, useMemo, useRef, useState, type ComponentRef, type Ref } from "react";
 import {
@@ -30,6 +36,7 @@ import {
   sendableOf,
   stateOf,
   summaryOf,
+  workedOutOf,
   type AddResult,
   type Batch,
   type BatchItem,
@@ -72,6 +79,7 @@ import {
 } from "./copy";
 import { CountPriceDate } from "./count-price-date";
 import { checkDetails, type DetailsProblem, type DetailsText } from "./details";
+import { placeIssueText, SourceTag } from "./fields";
 import { useMounted, useOwnCellar, type AddScope } from "./hooks";
 import { ScanConsent } from "./scan-consent";
 import { ScanReview } from "./scan-review";
@@ -472,6 +480,13 @@ function Row({
                 ? unreadText(t, item.result.reason)
                 : null;
   const changeable = editable(item);
+  const derived = workedOutOf(item);
+  const workedOut = [
+    derived.region,
+    derived.countryCode && (countryName(derived.countryCode, locale) ?? derived.countryCode),
+  ]
+    .filter(Boolean)
+    .join(" · ");
   return (
     <Card>
       <View style={styles.row}>
@@ -505,6 +520,12 @@ function Row({
                     .filter(Boolean)
                     .join(" · ")}
             </Text>
+          ) : null}
+          {workedOut ? (
+            <>
+              <Text variant="small">{workedOut}</Text>
+              <SourceTag source="suggested" t={t} />
+            </>
           ) : null}
           {item.saved && replayText(t, item.saved) ? (
             <Text variant="small">{replayText(t, item.saved)}</Text>
@@ -805,6 +826,7 @@ function QuickConfirm({
   t: Translate;
 }) {
   const styles = useStyles();
+  const locale = useLocale();
   const flow = scope.runtime.batch;
   const wine = quick.wine;
   const vintage = item.vintageSet
@@ -822,6 +844,7 @@ function QuickConfirm({
       .join(" · ");
   const facts = item.result?.facts ?? null;
   const hardToRead = facts !== null && Object.values(facts.confidence).includes("low");
+  const place = wine?.choice.kind === "new" ? placeIssue(wine.choice.wine) : null;
   // what the label itself reads, always: a match is never shown without what it was matched from
   const reads = facts
     ? [facts.producer, facts.name, facts.appellation ?? facts.region, facts.year]
@@ -860,6 +883,9 @@ function QuickConfirm({
           </Text>
         ) : null}
         {wine && hardToRead ? <Text variant="small">{t("scan.hardToRead")}</Text> : null}
+        {place?.kind === "differs" ? (
+          <Text variant="small">{placeIssueText(place, locale, t)}</Text>
+        ) : null}
         {near > 0 ? <Text>{t("scan.chooseBody")}</Text> : null}
         {quick.vintageMissing ? <Text>{t("mobile.batch.quick.noYear")}</Text> : null}
       </View>

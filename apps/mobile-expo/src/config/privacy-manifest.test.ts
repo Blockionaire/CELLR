@@ -233,6 +233,7 @@ const SENDS: Record<string, string[]> = {
   cellar: [],
   client: ["UserID"], // the session's token on every call
   consent: ["OtherUserContent"],
+  contribution: ["OtherUserContent"], // a yes or no: whether the wines they add may help the shared list
   export: [],
   extras: ["OtherUserContent"],
   faults: [], // development only: drops an answer

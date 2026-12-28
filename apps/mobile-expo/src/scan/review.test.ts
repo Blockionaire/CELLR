@@ -94,6 +94,7 @@ describe("what the review says first", () => {
       type: "red",
       countryCode: "FR",
       region: "Bourgogne",
+      appellation: "",
     });
   });
 
@@ -214,7 +215,7 @@ describe("where each part of a wine comes from", () => {
   it("groups the parts by source, and names what the label says differently", () => {
     const scan = result({
       outcome: "found",
-      facts: facts({ countryCode: "BE", region: "Côte de Nuits" }),
+      facts: facts({ countryCode: "BE", region: null }),
       matches: [{ wine: WINE, score: 0.9 }],
     });
     const origins = existingOrigins(WINE, scan);
@@ -222,8 +223,17 @@ describe("where each part of a wine comes from", () => {
     expect(groups.flatMap((g) => g.fields).sort()).toEqual(
       ["countryCode", "name", "producer", "region", "type"].sort(),
     );
-    // A region is said at many levels: another one is no conflict. Another country is.
+    // Another country is a conflict. A region is said at many levels: another one is not. And a country that does
+    // not fit the label's own region says nothing about this wine.
     expect(conflictsOf(origins)).toEqual([{ field: "countryCode", value: "BE" }]);
+    for (const countryCode of ["FR", "BE"]) {
+      const other = result({
+        outcome: "found",
+        facts: facts({ countryCode, region: "Côte de Nuits" }),
+        matches: [{ wine: WINE, score: 0.9 }],
+      });
+      expect(conflictsOf(existingOrigins(WINE, other))).toEqual([]);
+    }
     expect(origins.producer.source).toBe("label");
   });
 
@@ -236,5 +246,37 @@ describe("where each part of a wine comes from", () => {
     ).toBe("labelCheck");
     expect(vintageSource(result({ remembered: true }))).toBe("remembered");
     expect(vintageSource(result({ facts: null, outcome: "unread" }))).toBe("unknown");
+  });
+});
+
+describe("the place on the label", () => {
+  const start = (overrides: Record<string, unknown>) =>
+    reviewOf(result({ facts: facts({ region: null, ...overrides }) }));
+
+  it("starts with the appellation, and marks the country and region that follow from it as worked out", () => {
+    const review = start({ appellation: "Pauillac", derived: ["countryCode"] });
+    expect(review.start).toMatchObject({
+      countryCode: "FR",
+      region: "Bordeaux",
+      appellation: "Pauillac",
+    });
+    const origins = newWineOrigins(review, review.start);
+    expect(origins.countryCode.source).toBe("suggested");
+    expect(origins.region.source).toBe("suggested");
+    expect(origins.appellation.source).toBe("label");
+    expect(newWineOf(review.start)).toMatchObject({ region: "Bordeaux", appellation: "Pauillac" });
+    // what the person changes is theirs
+    expect(newWineOrigins(review, { ...review.start, region: "Médoc" }).region.source).toBe(
+      "typed",
+    );
+  });
+
+  it("keeps the country the label reading gave, also when the region is elsewhere", () => {
+    expect(start({ countryCode: "DE", region: "Valais" }).start.countryCode).toBe("DE");
+  });
+
+  it("takes fields kept by an older app, which had no appellation", () => {
+    const { appellation: _none, ...older } = EMPTY_FIELDS;
+    expect(newWineOf({ ...older, producer: "A", name: "B", type: "red" })).not.toBeNull();
   });
 });

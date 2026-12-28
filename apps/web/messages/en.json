@@ -282,7 +282,7 @@
       "cellar": "Your own wine",
       "remembered": "Confirmed by you before",
       "record": "External source, check it",
-      "suggested": "Suggested from the grape, check it",
+      "suggested": "Worked out from the label, check it",
       "typed": "Typed by you",
       "unknown": "Unknown",
       "group": "{source}: {fields}",
@@ -952,7 +952,7 @@
     "leaveLastOwner": "You're the only owner, and others share this cellar. To leave, remove them first, or delete the household under Household settings.",
     "catalog": {
       "title": "Help improve the shared wine list",
-      "body": "When you add a bottle you confirmed, its name, colour and origin may count towards CELLR's shared list of wines, so others recognise it faster. When a scan suggested a wine, whether you kept it or corrected it (for example another vintage or region) also counts, so mistakes in the shared list get noticed. Only counts and the corrected details are kept: nobody can see that it was you.",
+      "body": "When you add a bottle, by scanning its label or by hand, its name, colour and origin may count towards CELLR's shared list of wines, so others recognise it faster. When a scan suggested a wine, whether you kept it or corrected it (for example another vintage or region) also counts, so mistakes in the shared list get noticed. CELLR keeps this with your account, so that you can take it back. Only counts and details of the wine are ever shown, never that it was you.",
       "never": "Never shared: your photos, bottles, prices, notes, ratings or anything else in your cellar.",
       "isOn": "You are helping.",
       "isOff": "You are not helping (your earlier contributions were removed).",
@@ -961,7 +961,10 @@
       "switchedOn": "Thank you: your confirmed wines now help.",
       "switchedOff": "Stopped. What you contributed was removed.",
       "failed": "That didn't work. Try again.",
-      "scanNote": "When you add the wine, its name, colour and origin, and whether you kept or corrected what the scan suggested, may help CELLR's shared wine list (never the photo or your cellar). You can turn this off in Profile."
+      "scanNote": "When you add the wine, its name, colour and origin, and whether you kept or corrected what the scan suggested, may help CELLR's shared wine list (never the photo or your cellar). You can turn this off in Profile.",
+      "addNote": "When you add this wine, its name, colour and origin may help CELLR's shared wine list (never your cellar). You can turn this off in Profile.",
+      "loadFailed": "We couldn't load whether you are helping.",
+      "unknownNote": "CELLR couldn't check whether the wines you add may help its shared wine list. If they may, you can see and change that in Profile."
     },
     "pointsLabel": "CELLR points",
     "pointsHint": "Earned by sharing bottle photos of your wines."
@@ -1167,6 +1170,13 @@
     "regionLabel": "Region",
     "regionPlaceholder": "Bordeaux",
     "regionHint": "Optional",
+    "placeCheck": {
+      "differs": "{name} is in {place}. Please check the country.",
+      "open": "{count, plural, one {{name} is in {place}. Fill in the country?} other {{name} can be in {place}. Which country is it?}}",
+      "word": "{name} is usually from {place}, but it can also be a style. Is this one from there?",
+      "region": "{name} is in {place}. Please check the region.",
+      "use": "Choose {value}"
+    },
     "continue": "Continue",
     "detailsTitle": "How many, and where?",
     "change": "Change",
@@ -3514,7 +3524,7 @@
       "intro": "To read a label, recognise a bottle in a shop, write a wine profile or estimate a value, CELLR sends this to OpenAI, the AI company it works with:",
       "sent1": "the label photo you take or choose for a scan",
       "sent2": "the photo of a bottle in a shop, for a purchase check",
-      "sent3": "for a wine profile or a value estimate: the wine’s producer, name, vintage, type, region, country and appellation as filled in, your currency and language, and for a profile only your household sees, what your household paid on average per bottle",
+      "sent3": "for a wine profile or a value estimate: the wine’s producer, name, vintage, type, region, country and appellation as filled in, and your currency and language",
       "outro": "For a profile or a value estimate OpenAI also searches the web. A photo goes with all that is in it; your account details (name, email address) do not. Without this you fill wines in yourself, and label text this device reads goes only to CELLR."
     },
     "sommelier": {
@@ -3582,7 +3592,7 @@
       },
       "ai": {
         "title": "What is sent to the AI (OpenAI)",
-        "body": "CELLR's AI features use OpenAI, an American company, so this data can be processed outside the EU. Before a feature sends anything, CELLR asks you, for each feature separately: you choose “Allow” or “Not now”, and saying no is as easy as saying yes. Without your consent nothing is sent for that feature: you fill wines in yourself, and the Sommelier still answers, straight from your cellar. Your choice is yours alone; the others in your household choose for themselves. You can withdraw it at any time in Profile, under “The AI”; from then on nothing is sent for that feature. When what a feature sends changes, CELLR asks you again.\n\nWine recognition and wine information:\n- the label photo you take or choose for a scan\n- the photo of a bottle in a shop, for a purchase check\n- for a wine profile or a value estimate: the wine's producer, name, vintage, type, region, country and appellation as filled in, your currency and language, and for a profile only your household sees, what your household paid on average per bottle; for these OpenAI also searches the web\n\nThe Sommelier:\n- your question, the conversation so far and the language to answer in\n- your household's cellar: the wines and vintages, how many bottles, ratings and favourites, your storage places (the names you gave them, their kind, size and free places) and where in them the bottles lie, when to drink them, and how many bottles are kept for an occasion and for which date, but not what the occasion is called\n- your taste, from your ratings and what you said you like, and what you add yourself, such as a budget, guests or a menu\n- no prices you paid\n\nCELLR does not add your account details, such as your name, your e-mail address or your account id. A photo goes with all that is in it, and what you type in a question or in the name of a place goes as you typed it.\n\nSome devices first read the label's text on the device itself. That text goes to CELLR's server to look the wine up in CELLR's own wine list; it is not sent to OpenAI.\n\nHow long OpenAI keeps what it receives, and what it may do with it, is set by OpenAI's terms for its API, not by CELLR."
+        "body": "CELLR's AI features use OpenAI, an American company, so this data can be processed outside the EU. Before a feature sends anything, CELLR asks you, for each feature separately: you choose “Allow” or “Not now”, and saying no is as easy as saying yes. Without your consent nothing is sent for that feature: you fill wines in yourself, and the Sommelier still answers, straight from your cellar. Your choice is yours alone; the others in your household choose for themselves. You can withdraw it at any time in Profile, under “The AI”; from then on nothing is sent for that feature. When what a feature sends changes, CELLR asks you again.\n\nWine recognition and wine information:\n- the label photo you take or choose for a scan\n- the photo of a bottle in a shop, for a purchase check\n- for a wine profile or a value estimate: the wine's producer, name, vintage, type, region, country and appellation as filled in, and your currency and language; for these OpenAI also searches the web\n\nThe Sommelier:\n- your question, the conversation so far and the language to answer in\n- your household's cellar: the wines and vintages, how many bottles, ratings and favourites, your storage places (the names you gave them, their kind, size and free places) and where in them the bottles lie, when to drink them, and how many bottles are kept for an occasion and for which date, but not what the occasion is called\n- your taste, from your ratings and what you said you like, and what you add yourself, such as a budget, guests or a menu\n- no prices you paid\n\nCELLR does not add your account details, such as your name, your e-mail address or your account id. A photo goes with all that is in it, and what you type in a question or in the name of a place goes as you typed it.\n\nSome devices first read the label's text on the device itself. That text goes to CELLR's server to look the wine up in CELLR's own wine list; it is not sent to OpenAI.\n\nHow long OpenAI keeps what it receives, and what it may do with it, is set by OpenAI's terms for its API, not by CELLR."
       },
       "recipients": {
         "title": "Who else receives your data",
@@ -3591,6 +3601,10 @@
       "sees": {
         "title": "Who in CELLR sees what",
         "body": "- The people in your household see its cellars, bottles, photos, wishlist and tastings, tasting notes included, and your name and profile picture.\n- Friends you accept see what your sharing settings allow. Unless you change them, friends see your ratings with their notes and a summary of your taste, but not your cellar.\n- Reviews you publish are shown to other signed-in CELLR users, with your name.\n- The people who run CELLR can see label photos and photos offered to the shared library in their admin tools, to keep the wine list right, and they read the feedback and the reports you send. Someone you block or report is not told.\n\nNobody else in your household sees your Sommelier conversations, your taste preferences, your PIN or your e-mail address."
+      },
+      "wineList": {
+        "title": "The shared wine list",
+        "body": "CELLR has one list of wines for everyone, so that a wine is recognised faster. While CELLR collects for that list, the wines you add can count towards it. Your Profile then has a part called “Help improve the shared wine list”, which says whether you are helping.\n\nWhen you add bottles of a wine that is not on the shared list yet, by scanning its label or by hand, CELLR keeps:\n- the wine as your household has it: its producer, name, colour, country, region, appellation and vintage\n- whether it came from a label scan or was typed in, and when it was first and last confirmed\n- that your account confirmed it, for which household, and which of the household's wines it is\n\nWhen a scan suggested a wine and you then add one, CELLR keeps with your account:\n- whether you kept the suggestion, corrected it or chose another wine, which details you changed (producer, name, colour, country, region or vintage), and when\n- whether the suggestion came from the AI or from the label's text\n- if the suggestion came from the shared list: also your household, the details that were suggested and what you changed them to\n\nYour photos, how many bottles you have and where they are, prices, notes and ratings are not kept for this.\n\nAll of this stays tied to your account until you say no or delete your account; then it is deleted at once. What is tied to a household also goes when that household is deleted. If CELLR stops collecting, what was already kept stays until you delete your account or ask us to remove it.\n\nWhat does stay is the wine itself: its producer, name, colour, country, region and appellation, on the list of wines the people who run CELLR still have to check, or on the shared list, with its vintages, once they have published it. It does not say who added it. In their admin tools they see how many households confirmed or corrected a wine, not which ones or who.\n\nTo turn it off: open Profile, go to “Help improve the shared wine list” and choose “Stop helping”. That works on the website and in the iPhone app."
       },
       "device": {
         "title": "Cookies and storage on your device",
@@ -3602,7 +3616,7 @@
       },
       "retention": {
         "title": "How long we keep it",
-        "body": "- Your account, cellar, photos, tastings and everything else you added: until you delete them or your account.\n- Sommelier conversations: deleted 7 days after you last used them; at most the newest 100 messages are kept.\n- What the AI read from a label photo (producer, wine and type), kept to link a scan to the wine you then confirm: at most 24 hours.\n- An unfinished batch scan on the server: 7 days while it is open; its readings go when it closes, the rest 30 days later.\n- Your choices about the AI: until you delete your account, also after you withdraw one, as the record of what you chose.\n- PIN attempts per internet address: about a day. Each count, in its scrambled form, is deleted at most about 25 hours after the attempt, and each day's random value within about an hour after that day (UTC) ends; from then on no count can be linked to an address.\n- People you block: until you unblock them or one of you deletes their account.\n- Reports: 6 months after we handled them, and never longer than 12 months. A report about something in a household you share, such as a label photo, can come in as feedback: it then says which item it is, whose it is and what the person who sent it added, and is kept until that person deletes their account, or until about a day after the account of the person it is about is deleted.\n- That you sent a friend a recommendation (who sent it, who got it and when), so that it arrives only once: 7 days, or until one of you blocks the other or deletes their account.\n- Usage notes, AI task records and feedback: until you delete your account. There is no shorter limit yet.\n- Backups: our database host keeps a daily backup for 7 days, so deleted data can remain in a backup that long. The team also keeps encrypted backup copies of the photos; how long those are kept is not fixed yet."
+        "body": "- Your account, cellar, photos, tastings and everything else you added: until you delete them or your account.\n- Sommelier conversations: deleted 7 days after you last used them; at most the newest 100 messages are kept.\n- While you help the shared wine list: what a scan read from a label photo and the wine it suggested (producer, name, colour, country, region and vintage), kept to compare the scan with the wine you then add: at most 24 hours.\n- An unfinished batch scan on the server: 7 days while it is open; its readings go when it closes, the rest 30 days later.\n- Your choices about the AI: until you delete your account, also after you withdraw one, as the record of what you chose.\n- PIN attempts per internet address: about a day. Each count, in its scrambled form, is deleted at most about 25 hours after the attempt, and each day's random value within about an hour after that day (UTC) ends; from then on no count can be linked to an address.\n- People you block: until you unblock them or one of you deletes their account.\n- Reports: 6 months after we handled them, and never longer than 12 months. A report about something in a household you share, such as a label photo, can come in as feedback: it then says which item it is, whose it is and what the person who sent it added, and is kept until that person deletes their account, or until about a day after the account of the person it is about is deleted.\n- That you sent a friend a recommendation (who sent it, who got it and when), so that it arrives only once: 7 days, or until one of you blocks the other or deletes their account.\n- Usage notes, AI task records and feedback: until you delete your account. There is no shorter limit yet.\n- Backups: our database host keeps a daily backup for 7 days, so deleted data can remain in a backup that long. The team also keeps encrypted backup copies of the photos; how long those are kept is not fixed yet."
       },
       "deletion": {
         "title": "Deleting your account",

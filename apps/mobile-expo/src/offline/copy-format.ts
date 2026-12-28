@@ -342,6 +342,23 @@ function saysElse(a: CellarItem, b: CellarItem): boolean {
   return before !== undefined && after !== undefined && before !== after;
 }
 
+/** What the list says one bottle is worth; undefined when it says nothing of worth. */
+const price = ({ worth }: CellarItem): number | null | undefined =>
+  worth && (worth.cents === null ? null : worth.cents / worth.counted);
+/**
+ * The wines of which a newer list has another price than an older one: looked up since, here or by someone else. Their
+ * pages stay, since nobody took anything back, but are fetched again soon (filler.ts).
+ */
+export function pricedAnew(before: CellarView, after: CellarView): string[] {
+  const was = new Map(before.items.map((item) => [item.vintageId, item]));
+  return after.items.flatMap((item) => {
+    const last = was.get(item.vintageId);
+    if (!last || last === item) return [];
+    const [then, now] = [price(last), price(item)];
+    return then !== undefined && now !== undefined && then !== now ? [item.vintageId] : [];
+  });
+}
+
 /** The wines about which the household says something else in a newer list than in an older one, or that are gone. */
 export async function changedWines(
   before: CellarView,
@@ -553,7 +570,8 @@ export function parseList(text: string, userId: string, now: number): SavedList 
   const value = parsed(text);
   if (value?.format !== COPY_FORMAT || value.userId !== userId || !hasShape(value)) return null;
   const list = value as unknown as SavedList;
-  const age = now - copyFrom(list);
+  // who this is counts as well: without it there is no copy to show, and it holds their name and the household's
+  const age = now - Math.min(copyFrom(list), list.me.at);
   return age > COPY_MAX_AGE_MS || age < -DAY_MS ? null : list;
 }
 

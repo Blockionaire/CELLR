@@ -57,8 +57,8 @@ The list that is saved has always been compared first, also when it came in whil
 Without a connection nobody knows what was taken back, so nothing is deleted for it: there the 30 days are the limit, for
 each page by itself. A page can be older than the list it is with (the list came through and the pages did not); one that
 was fetched more than 30 days ago is not shown, the wine then stays on what the list knows, and Profile does not count it.
-What is on screen already is held against it as well, every half minute: a page goes by itself, and when the list is that
-old, the whole copy goes.
+What is on screen already is held against it as well, every half minute: a page goes by itself, and when the list, the
+places or `GET /me` is that old, the whole copy goes at once.
 
 ### Bounds
 
@@ -67,7 +67,7 @@ and the places alone may be at most 8 MB. When they are more, there is no copy, 
 it can only be seen with a connection." It is tried again when the cellar holds more or less (wines, bottles, notes), and
 once after every start of the app; not at every answer.
 
-A copy of which the list or the places are older than 30 days is not shown and is thrown away. **That age rests on the phone's own clock.** A clock put back to
+A copy of which the list, the places or the answer of `GET /me` are older than 30 days is not shown and is thrown away, with the pictures. **That age rests on the phone's own clock.** A clock put back to
 more than a day before the copy was made is noticed, and the copy is thrown away; one put back by less, or put back
 while the copy is young, lets it live that much longer. There is no other clock without a connection.
 
@@ -120,21 +120,22 @@ with a connection.
 | Another household becomes active, or the person was removed from this one | The first answer of `GET /me` that says so deletes it, pictures included. What was still waiting to be written for the first one is not written, for neither. A phone that never gets a connection cannot know: there the 30 days are the limit |
 | CELLR names a household and the phone has no record of whose copy it had  | The pictures go too: nobody knows whose they are. "Not answered yet" is never taken for "no household"                                                                                                                                          |
 | CELLR says that a wine on screen is gone or not theirs                    | What the copy had of it leaves the screen at once                                                                                                                                                                                               |
-| Older than 30 days, damaged, an older format, or not this person's        | Deleted when it is read, without a word                                                                                                                                                                                                         |
+| Older than 30 days, damaged, an older format, or not this person's        | Deleted when it is read, with the pictures, without a word                                                                                                                                                                                      |
 | A page made from it crashes                                               | Deleted; "Try again" starts without it                                                                                                                                                                                                          |
 
 ## Keeping it fresh
 
 It is written from answers the app gets anyway, ten seconds after they change and when the app goes to the background.
-On top of that the app asks for the list and the places once when they are older than a day, or older than the last change
-made on this phone.
+On top of that the app asks for `GET /me`, the list and the places once when they are older than a day, and for the last
+two also when they are older than the last change made on this phone.
 
 A wine's page is held against the places when it is shown: a bottle that moved or left since is shown where it is now.
 
 ### How it is filled
 
 `offline/filler.ts` fetches the pages of all wines in the list, also of those that were never opened, with the question
-below. In this order: a wine that is not there, one that changed or is half there, then the one fetched longest ago.
+below. In this order: a wine that is not there, one that changed or is half there, then the one fetched longest ago. A
+price in a newer list that differs from the one before counts as changed: the page stays, and is fetched again soon.
 
 |                                     | On Wi-Fi                                           | On mobile data                              |
 | ----------------------------------- | -------------------------------------------------- | ------------------------------------------- |

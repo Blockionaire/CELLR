@@ -276,8 +276,6 @@ describe.skipIf(process.env.LIVE_AI !== "1")(
             region: "Bordeaux",
             country: "FR",
             appellation: "Margaux",
-            currency: "EUR",
-            paidCents: null,
             language: "Dutch",
           }),
           schemaName: "wine_insight",

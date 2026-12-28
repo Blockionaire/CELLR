@@ -9,7 +9,7 @@ import { bytesOf, isWhole, oldestOf, type Kept, type Shelf } from "./pages";
  * FILLS THE SAVED COPY WITH THE PAGES OF EVERY WINE (docs/mobile/SAVED-CELLAR.md), so that each bottle opens without
  * internet, also one whose page was never opened. Quietly, and never in the way:
  *
- * 1. NEED FIRST: a wine that is not there, then one that changed or is half there, then the ones fetched longest ago.
+ * 1. NEED FIRST: a wine that is not there, then one that changed (its price too) or is half there, then the ones fetched longest ago.
  * 2. ONE QUESTION AT A TIME, for many wines at once (`GET /cellar/pages`), with a pause after each. The answer is
  *    stored pages: nothing here can start an AI call.
  * 3. ONLY WHILE the app is in front, the server has said who this is, and nobody waits for anything: no request of a
@@ -70,6 +70,8 @@ export interface FillView {
   shelf: Shelf;
   /** By wine: a page from before this moment is not kept. */
   notBefore: ReadonlyMap<string, number>;
+  /** By wine: a profile and value from before this moment may be shown, and is fetched again soon. */
+  due: ReadonlyMap<string, number>;
   /** How many bytes there still is room for. */
   room: number;
 }
@@ -95,7 +97,7 @@ export function choose(
   view: FillView,
   { wifi, now, asked }: { wifi: boolean; now: number; asked: ReadonlyMap<string, number> },
 ): { ids: string[]; full: boolean } {
-  const { list, shelf, notBefore, room } = view;
+  const { list, shelf, notBefore, due, room } = view;
   const never: string[] = [];
   const changed: string[] = [];
   const old: { id: string; at: number }[] = [];
@@ -104,10 +106,11 @@ export function choose(
     const kept = shelf.wines.get(id);
     const there = kept !== undefined && isThere(view, id);
     const last = asked.get(id);
-    const news = Math.max(notBefore.get(id) ?? 0, kept && !there ? list.racks.at : 0);
+    const priced = due.get(id) ?? 0;
+    const news = Math.max(notBefore.get(id) ?? 0, priced, kept && !there ? list.racks.at : 0);
     if (last !== undefined && now - last < NOT_AGAIN_MS && news <= last) continue;
     if (!kept) never.push(id);
-    else if (!there) changed.push(id);
+    else if (!there || kept.insight < priced) changed.push(id);
     else if (now - oldestOf(kept) > renewAfter) old.push({ id, at: oldestOf(kept) });
   }
   const { size } = shelf.wines;
