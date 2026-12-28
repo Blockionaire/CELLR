@@ -1246,7 +1246,21 @@ select count(*) from pg_attribute
 select c.conrelid::regclass as auth_table, c.confdeltype from pg_constraint c
   join pg_class t on t.oid = c.conrelid join pg_namespace n on n.oid = t.relnamespace
  where c.contype = 'f' and c.confrelid = 'auth.users'::regclass and n.nspname = 'auth' and c.confdeltype <> 'c';
+-- two rows: owner uuid and name text, the columns of Storage's objects the rule reads by name
+select attname, format_type(atttypid, atttypmod) from pg_attribute
+ where attrelid = 'storage.objects'::regclass and attname in ('owner', 'name') and attnum > 0 and not attisdropped
+ order by attname;
+-- no rows: every table that points at a person (outside Auth's own) can be read by the role that will run the job
+select distinct c.conrelid::regclass as unreadable from pg_constraint c
+  join pg_class t on t.oid = c.conrelid join pg_namespace n on n.oid = t.relnamespace
+ where c.contype = 'f' and c.confrelid in ('auth.users'::regclass, 'public.profiles'::regclass)
+   and n.nspname <> 'auth' and not has_table_privilege(c.conrelid, 'select');
+-- write it down: the accounts that ever confirmed or signed in. It must be the same after the first run (step B)
+select count(*) from auth.users where email_confirmed_at is not null or last_sign_in_at is not null;
 ```
+
+0093 checks the columns, rights and readable tables itself when it is applied, and stops with nothing applied when one
+is missing; these queries show it beforehand, read-only.
 
 **How many accounts would go at first, and why each other one stays, by reason** (no id, no address). This is the rule
 of 0093 as one read-only query; the database test keeps it equal to the function. It reads every account never
@@ -1322,7 +1336,11 @@ not explained:**
   0 or explained;
 - any reason not in the list above.
 
-**Step A. Apply 0093, staging first, then production,** from a checkout of the pull request's head, as in §2:
+**Step A. Apply 0093, staging first, then production,** from a checkout of the pull request's head, as in §2, **and
+only from a head that has `main` with 0088 to 0092 merged in** (`supabase/migrations/` holds every version the target
+has applied). From a head without them `db push` stops on a version that is applied remotely and missing locally, and
+suggests `migration repair`: **never run `migration repair` for this**; it would make the history say something that is
+not true. Merge `main` into the pull request once 0088 to 0092 are released, and start from that head. Then:
 `migration list`, `db push --linked --dry-run --skip-vault` (exactly `20270112000093_unfinished_accounts_purge.sql`),
 `db push --linked --skip-vault`, then `migration list` again. 0093 stops by itself, with nothing applied, when a column
 or a right from the checks above is missing. Then, read-only:
@@ -1367,7 +1385,9 @@ With more than 50 in `would_go`, the first runs take an hour each per 50. The ow
 for that, until it answers `"deleted": 0`: `select private.unfinished_accounts_purge();`. It answers
 `{"examined": n, "deleted": n, "kept": n, "busy": n, "failed": n, "at_limit": …}`, or `{"running": true}` when the
 scheduled run is under way at that moment. `failed` above 0: STOP and look (`kept` and `busy` are fine; they are looked
-at again in a later run). Afterwards `private.unfinished_accounts_report()` shows `"would_go": 0`, or only the accounts
+at again in a later run). After the first run that deleted anything, the count of accounts that ever confirmed or
+signed in (written down before step A) is the same, other than by people deleting their own account in the app at
+that moment: **otherwise STOP**, switch the job off (below), and look. Afterwards `private.unfinished_accounts_report()` shows `"would_go": 0`, or only the accounts
 whose 7 days ended since.
 
 **Step C. Merge the pull request** (Vercel deploys it), only when the gate of step B answers `t` on production: the

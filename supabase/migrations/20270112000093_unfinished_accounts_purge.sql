@@ -101,6 +101,23 @@ begin
      or not has_table_privilege('storage.objects', 'select') then
     raise exception 'the role applying this (%) may not lock and delete rows of auth.users, or not read auth.identities, auth.sessions or storage.objects', current_user;
   end if;
+  -- the two columns of Storage's objects the rule reads by name: who owns a file, and its path
+  if (select count(*) from pg_catalog.pg_attribute a
+       where a.attrelid = 'storage.objects'::regclass and a.attnum > 0 and not a.attisdropped
+         and ((a.attname = 'owner' and a.atttypid = 'uuid'::regtype)
+              or (a.attname = 'name' and a.atttypid = 'text'::regtype))) <> 2 then
+    raise exception 'storage.objects has no owner (uuid) or no name (text): files cannot be told apart safely';
+  end if;
+  -- every table that points at a person (outside Auth's own) can be read by the role that runs the job
+  select string_agg(distinct c.conrelid::regclass::text, ', ') into missing
+    from pg_catalog.pg_constraint c
+    join pg_catalog.pg_class t on t.oid = c.conrelid
+    join pg_catalog.pg_namespace n on n.oid = t.relnamespace
+   where c.contype = 'f' and c.confrelid in ('auth.users'::regclass, 'public.profiles'::regclass)
+     and n.nspname <> 'auth' and not has_table_privilege(c.conrelid, 'select');
+  if missing is not null then
+    raise exception 'the role applying this (%) may not read %, which points at a person: what is left of an account cannot be seen', current_user, missing;
+  end if;
 end $$;
 
 -- ---- 1. The job's place in the list, and its counts ------------------------------------------------------------

@@ -46,7 +46,7 @@ su "create function test.uf_make(n int) returns void language plpgsql as \$\$
     grant execute on all functions in schema test to public" >/dev/null
 
 # The purge's outcome in one line: running, or d<deleted> b<busy> k<kept> f<failed>.
-PURGE="select coalesce(r ->> 'running', 'd' || (r ->> 'deleted') || ' b' || (r ->> 'busy') || ' k' || (r ->> 'kept') || ' f' || (r ->> 'failed'))
+PURGE="select coalesce(case when (r ->> 'running')::boolean then 'running' end, 'd' || (r ->> 'deleted') || ' b' || (r ->> 'busy') || ' k' || (r ->> 'kept') || ' f' || (r ->> 'failed'))
          from (select private.unfinished_accounts_purge() as r) x"
 REQUEST_TO() { echo "insert into public.friendships (requester, addressee) values (test.uid(1), test.uid($1))"; }
 
