@@ -194,7 +194,6 @@ export const GRAPE_ALIASES: Partial<Record<GrapeName, readonly string[]>> = {
  */
 const ALSO_CALLED: Partial<Record<GrapeName, readonly string[]>> = {
   Blaufränkisch: ["Blaufraenkisch"],
-  "Cabernet Franc": ["Bouchet"],
   Carignan: ["Carignane"],
   "Chenin Blanc": ["Chenin", "Steen"],
   Cinsault: ["Cinsaut"],
@@ -208,10 +207,9 @@ const ALSO_CALLED: Partial<Record<GrapeName, readonly string[]>> = {
   Macabeo: ["Maccabeu", "Macabeu"],
   Malbec: ["Côt"],
   "Melon de Bourgogne": ["Melon"],
-  Monastrell: ["Mataro"],
+  Mourvèdre: ["Mataro"],
   "Müller-Thurgau": ["Mueller-Thurgau", "Rivaner"],
   Negroamaro: ["Negro Amaro"],
-  "Nero d'Avola": ["Calabrese"],
   Picpoul: ["Piquepoul", "Picpoul Blanc"],
   "Pinot Blanc": ["Pinot Blanco"],
   "Pinot Meunier": ["Meunier", "Schwarzriesling", "Müllerrebe"],
