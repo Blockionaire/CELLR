@@ -99,6 +99,17 @@ The server is asked first, always. The copy is opened only for the person whose 
 - the app is open already, and a page that is in the copy cannot be loaded; or
 - the app is open already, the iPhone says there is no connection, and a page is opened (or was still loading).
 
+**A wine's page does not wait for the iPhone to notice.** Between the connection going and the iPhone saying so there can be
+seconds, and a request sent in them can hang for up to 20. So a wine's page that has nothing 0.3 seconds after it was opened
+shows its saved page, with a connection as far as anyone knows. From its first moment that page says that it is a saved
+one and from when, and nothing on it can be changed; the rest of the app goes on as usual. The request goes on too, and its answer takes
+the saved page's place, after which the page's other parts are fetched again as well. When the request fails, or the
+iPhone says there is no connection, it becomes the saved copy described here. Closing the page takes it out of
+memory again: nothing saved is ever left looking like an answer.
+
+A page is read from the phone without waiting for a save that is going on: that can take seconds, and a file of the copy is never changed, only
+replaced by another one.
+
 **A page never goes on loading without a connection.** In the last case the copy is not kept waiting for the request to
 fail: over a connection that just went a request can hang, renewing a token keeps trying, and leaving the page stops both
 before they fail. An app that was opened with a connection and then lost it could so stay on a wine's loading picture
@@ -114,8 +125,9 @@ checked by the server, and signing out has deleted the copy.
 iOS is sometimes wrong when it says there is no connection. An answer in CELLR's own words proves that there is one: it
 overrules iOS until iOS says something new.
 
-A line over the tab bar (and on the pages over it) then says that it is a saved copy and from when; a wine's page says when
-that page was fetched.
+A line over the tab bar (and on the pages over it) then says that it is a saved copy and from when. On a wine's page that same
+line says when that page was fetched instead, which can be another moment: one view says one time. It is solid, and the
+page starts below it.
 
 The app has no lock of its own when it opens: the PIN is a way to sign in, checked by the server. So the copy is never
 shown before a sign-in, but whoever holds the unlocked phone of someone who is signed in sees it, as they see the app

@@ -42,7 +42,7 @@ import { Press } from "../../ui/press";
 import { RollingNumber } from "../../ui/rolling-number";
 import { SavedBanner } from "../../ui/banner";
 import { left, NOTHING_SAID, noted, saved as success, say, type Said } from "../../ui/said";
-import { FLOATING_BAR, FloatingBar, RoundButton } from "../../ui/floating";
+import { FLOATING_BAR, FloatingBar, RoundButton, useLineRoom } from "../../ui/floating";
 import { Eyebrow, Text } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
 import { MIN_TOUCH, fonts, radii, space, spacing } from "../../ui/tokens";
@@ -67,7 +67,7 @@ import { useOpenOnce } from "../../ui/open-once";
 import { createOpenOnce } from "../../ui/open-once-model";
 import { useScreenReader } from "../../ui/screen-reader";
 import { LoadFailed, Notice, StaleNote } from "../../ui/states";
-import { usePhoneOffline, useReadOnly } from "../../ui/use-connection";
+import { PageAhead, usePageAhead, usePhoneOffline, useReadOnly } from "../../ui/use-connection";
 import { emptyPage } from "./basics";
 import { useLate, useWineBasics, WineBasics } from "./wine-basics";
 import { DrinkChart } from "./drink-chart";
@@ -76,7 +76,7 @@ import { TiltStage } from "./tilt-stage";
 import { useWineScroll } from "./use-wine-scroll";
 import { mayTurn } from "./turn-hint";
 import { BarButton, BarMain, WineBar } from "./wine-bar";
-import { STAGE_BOTTLE, STAGE_HEIGHT } from "./wine-scroll";
+import { pageTop, STAGE_BOTTLE, STAGE_HEIGHT } from "./wine-scroll";
 import { WineTitle } from "./wine-title";
 import { PairsSection, TasteSection, WineProfile } from "./profile-section";
 import { PurchaseSheet } from "./purchase-sheet";
@@ -137,18 +137,25 @@ export function WineScreen({
   corrected?: boolean;
 }) {
   const context = useCellarContext();
+  const ahead = usePageAhead(vintageId);
   if (!context) return null;
   // A merge or another vintage replaces the page by another one: nothing of the first one's state goes along.
   return (
-    <Wine
-      context={context}
-      corrected={corrected}
-      key={`${context.scope}:${vintageId}`}
-      merged={merged}
-      vintageId={vintageId}
-    />
+    <PageAhead.Provider value={ahead}>
+      <Wine
+        context={context}
+        corrected={corrected}
+        key={`${context.scope}:${vintageId}`}
+        merged={merged}
+        vintageId={vintageId}
+      />
+    </PageAhead.Provider>
   );
 }
+
+/** The page starts so far down, with or without an offline line under its buttons. */
+const topOf = (inset: number, line: number) =>
+  pageTop({ inset, gutter: spacing.gutter, bar: FLOATING_BAR, lift: space.lg }, line);
 
 /** Nothing came from the phone and nothing can be fetched: to the person the same as CELLR not being reached. */
 const NOT_REACHED = new ApiError("NETWORK", "", true);
@@ -218,13 +225,14 @@ function Wine({
     known: known !== null,
   });
   const failure = wine.error ?? NOT_REACHED;
+  const { room, onLine } = useLineRoom();
   // where the stage's bottle will stand (as the loaded page lays it out below); a failed page gives it up
   const landing = (
     <View
       pointerEvents="none"
       style={[
         styles.place,
-        { top: insets.top + spacing.gutter - space.lg + STAGE_HEIGHT - STAGE_BOTTLE.height },
+        { top: topOf(insets.top, room) - space.lg + STAGE_HEIGHT - STAGE_BOTTLE.height },
       ]}
     >
       <FlightTo as="place" failed={shows !== "loading"} id={vintageId} style={STAGE_BOTTLE} />
@@ -236,7 +244,7 @@ function Wine({
         <ScrollView
           contentContainerStyle={{
             padding: spacing.gutter,
-            paddingTop: insets.top + FLOATING_BAR + space.xl,
+            paddingTop: insets.top + FLOATING_BAR + room + space.xl,
             paddingBottom: insets.bottom + space.xl,
           }}
         >
@@ -250,7 +258,7 @@ function Wine({
           />
         </ScrollView>
         {landing}
-        <FloatingBar lit />
+        <FloatingBar lit onLine={onLine} />
       </View>
     );
 
@@ -258,7 +266,7 @@ function Wine({
     return (
       <View style={[styles.screen, light]}>
         {shows === "failure" ? (
-          <View style={[styles.centered, { paddingTop: insets.top + FLOATING_BAR }]}>
+          <View style={[styles.centered, { paddingTop: insets.top + FLOATING_BAR + room }]}>
             <LoadFailed
               error={failure}
               message={errorMessage(failure)}
@@ -272,7 +280,7 @@ function Wine({
           <Loading label={tCellar("loadingWine")} />
         )}
         {landing}
-        <FloatingBar lit />
+        <FloatingBar lit onLine={onLine} />
       </View>
     );
   }
@@ -286,13 +294,14 @@ function Wine({
       facts={wineFacts(wine.data, insight.data)}
       flyBack={flight.back}
       insight={insight}
+      line={{ room, onLine }}
       merged={merged}
       refreshControl={
         <RefreshControl
           onRefresh={() => void refresh()}
           refreshing={pulling}
-          // the page has no bar: the spinner comes below the clock and the Dynamic Island
-          progressViewOffset={insets.top}
+          // the page has no bar: the spinner comes below the clock and the Dynamic Island, or the offline line
+          progressViewOffset={insets.top + (room > 0 ? FLOATING_BAR + room : 0)}
           tintColor={colors.accentFg}
         />
       }
@@ -321,6 +330,7 @@ function Loaded({
   corrected,
   accessToken,
   refreshControl,
+  line: { room, onLine },
   savedAt,
   stale,
   writes,
@@ -335,7 +345,9 @@ function Loaded({
   corrected: boolean;
   accessToken: PictureToken | null;
   refreshControl: React.ReactElement<React.ComponentProps<typeof RefreshControl>>;
-  /** While nothing can be changed: when this page was fetched, which it then says. */
+  /** The offline line under the buttons: how far it reaches, and who measures it (ui/floating.tsx). */
+  line: ReturnType<typeof useLineRoom>;
+  /** While nothing can be changed: when this page was fetched, which that line then says. */
   savedAt: number | undefined;
   stale: unknown;
   writes: CellarContext["writes"];
@@ -368,7 +380,7 @@ function Loaded({
   const openOnce = useOpenOnce();
   const insets = useSafeAreaInsets();
   const reduced = useReducedMotion();
-  const scroll = useWineScroll();
+  const scroll = useWineScroll(room);
   // the pinned bar's height: room at the page's end, and the saved banner floats above it
   const [barHeight, setBarHeight] = useState(0);
   // "At a glance" tiles that have their own part further down go there when pressed, as the web's tiles open theirs
@@ -410,7 +422,7 @@ function Loaded({
     const y = below.current[to];
     if (y === undefined) return;
     scroller.current?.scrollTo({
-      y: Math.max(0, y - insets.top - FLOATING_BAR),
+      y: Math.max(0, y - insets.top - FLOATING_BAR - room),
       animated: !reduced && !screenReader,
     });
     const title = headings.get(to);
@@ -778,7 +790,7 @@ function Loaded({
         ref={scroller}
         contentContainerStyle={[
           styles.content,
-          { paddingTop: insets.top + spacing.gutter, paddingBottom: space.xxl + barHeight },
+          { paddingTop: topOf(insets.top, room), paddingBottom: space.xxl + barHeight },
         ]}
         onScroll={scroll.onScroll}
         refreshControl={refreshControl}
@@ -887,12 +899,9 @@ function Loaded({
           </View>
         </View>
 
-        {stale || savedAt !== undefined ? (
-          <StaleNote
-            message={stale ? errorMessage(stale) : null}
-            stale={tCellar("stale")}
-            {...(savedAt === undefined ? {} : { from: savedAt })}
-          />
+        {/* without a connection, or over a saved page, the line under the buttons says it, with the time */}
+        {stale && savedAt === undefined ? (
+          <StaleNote message={errorMessage(stale)} stale={tCellar("stale")} />
         ) : null}
         {favorite.state.status === "failed" ? (
           <Notice
@@ -1356,6 +1365,8 @@ function Loaded({
       <FloatingBar
         lit
         onBack={() => flyBack(scroll.atTop())}
+        onLine={onLine}
+        savedAt={savedAt}
         title={<WineTitle rise={scroll.rise} text={wine.name} />}
       >
         <RoundButton

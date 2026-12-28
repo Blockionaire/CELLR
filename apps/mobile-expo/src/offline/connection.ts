@@ -24,6 +24,12 @@ export interface ConnectionState {
   wifi: boolean;
   /** The server cannot be reached and there is no copy because the cellar does not fit in one (ui/states.tsx says so). */
   tooLarge: boolean;
+  /**
+   * The wines whose saved page is on screen while the server is still being asked for it, with a connection as far as
+   * anyone knows (saved-copy.ts, rule 6). Only those pages are read only then (ui/use-connection.ts); the rest of the
+   * app goes on.
+   */
+  ahead: readonly string[];
 }
 
 export interface Connection {
@@ -38,9 +44,12 @@ export interface Connection {
   setCopy(copy: "none" | "looking"): void;
   /** There is no copy to show, because the cellar is too large for one. */
   copyTooLarge(): void;
-  /** The copy is on screen, and this is from when it is. */
+  /** The copy is on screen, and this is from when it is. No page is ahead then: everything is read only. */
   showCopy(from: number): void;
+  setAhead(wines: readonly string[]): void;
 }
+
+const NONE: readonly string[] = [];
 
 export function createConnection(): Connection {
   let state: ConnectionState = {
@@ -49,6 +58,7 @@ export function createConnection(): Connection {
     from: null,
     wifi: false,
     tooLarge: false,
+    ahead: NONE,
   };
   const listeners = new Set<() => void>();
   const set = (next: ConnectionState) => {
@@ -57,7 +67,8 @@ export function createConnection(): Connection {
       next.copy === state.copy &&
       next.from === state.from &&
       next.wifi === state.wifi &&
-      next.tooLarge === state.tooLarge
+      next.tooLarge === state.tooLarge &&
+      next.ahead === state.ahead
     )
       return;
     state = next;
@@ -75,7 +86,8 @@ export function createConnection(): Connection {
     answered: () => set({ ...state, phoneOffline: false }),
     setCopy: (copy) => set({ ...state, copy, from: null, tooLarge: false }),
     copyTooLarge: () => set({ ...state, copy: "none", from: null, tooLarge: true }),
-    showCopy: (from) => set({ ...state, copy: "shown", from, tooLarge: false }),
+    showCopy: (from) => set({ ...state, copy: "shown", from, tooLarge: false, ahead: NONE }),
+    setAhead: (wines) => set({ ...state, ahead: wines.length > 0 ? wines : NONE }),
   };
 }
 

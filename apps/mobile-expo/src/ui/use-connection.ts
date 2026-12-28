@@ -1,13 +1,24 @@
-import { useSyncExternalStore } from "react";
+import { createContext, useContext, useSyncExternalStore } from "react";
 import { useTranslations } from "use-intl";
 import { connection } from "../offline/connection";
 
 /**
- * Whether nothing may be changed now (offline/connection.ts): the iPhone has no connection, or a saved copy is on screen
- * that was not fetched again since. Buttons that change something read it through `needsConnection` (ui/button.tsx).
+ * Given by a wine's page to everything on it, its sheets too: it shows its saved page while the server is still being
+ * asked (offline/saved-copy.ts, rule 6), so nothing on it may change anything yet. The rest of the app is not read only.
  */
-export const useReadOnly = (): boolean =>
-  useSyncExternalStore(connection.subscribe, connection.readOnly);
+export const PageAhead = createContext(false);
+export const usePageAhead = (vintageId: string): boolean =>
+  useSyncExternalStore(connection.subscribe, () => connection.get().ahead.includes(vintageId));
+
+/**
+ * Whether nothing may be changed now (offline/connection.ts): the iPhone has no connection, or a saved copy is on screen
+ * that was not fetched again since; on a wine's page also while that page is one. Buttons that change something read it
+ * through `needsConnection` (ui/button.tsx).
+ */
+export const useReadOnly = (): boolean => {
+  const all = useSyncExternalStore(connection.subscribe, connection.readOnly);
+  return useContext(PageAhead) || all;
+};
 
 /** Whether the iPhone itself says it has no connection: not merely that a saved copy is on screen. */
 export const usePhoneOffline = (): boolean =>

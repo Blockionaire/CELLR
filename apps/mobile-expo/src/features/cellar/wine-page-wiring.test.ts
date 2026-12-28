@@ -191,11 +191,13 @@ describe("the wine page as it scrolls, with its actions pinned (the web's page)"
 
   it("brings the name into the bar once its own line has gone under it, moving and never fading its glass", () => {
     expect(wine).toMatch(
-      /<FloatingBar\s+lit\s+onBack=\{\(\) => flyBack\(scroll\.atTop\(\)\)\}\s+title=\{<WineTitle rise=\{scroll\.rise\} text=\{wine\.name\} \/>\}\s+>/,
+      /<FloatingBar\s+lit\s+onBack=\{\(\) => flyBack\(scroll\.atTop\(\)\)\}\s+onLine=\{onLine\}\s+savedAt=\{savedAt\}\s+title=\{<WineTitle rise=\{scroll\.rise\} text=\{wine\.name\} \/>\}\s+>/,
     );
     expect(wine).toContain("onLayout={scroll.hero}");
     expect(wine).toContain("onLayout={scroll.name}");
-    expect(motion).toContain("titleRise(nameBottom, top + FLOATING_BAR, TITLE_SLOT, reduced)");
+    expect(motion).toContain(
+      "titleRise(nameBottom, top + FLOATING_BAR + line, TITLE_SLOT, reduced)",
+    );
     expect(title).toContain("transform: [{ translateY: rise }]");
     expect(title).not.toMatch(/opacity/);
     expect(title).toContain('overflow: "hidden"');

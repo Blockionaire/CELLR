@@ -2,7 +2,7 @@ import type { SFSymbol } from "expo-symbols";
 import * as Haptics from "expo-haptics";
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Animated, View, type AccessibilityRole, type AccessibilityState } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTranslations } from "use-intl";
@@ -17,7 +17,7 @@ import { Press } from "./press";
 import { springsOn } from "./spring-on";
 import { makeStyles, useTheme } from "./theme";
 import { MIN_TOUCH, shadows, space, spacing } from "./tokens";
-import { useOffReason } from "./use-connection";
+import { useOffReason, useReadOnly } from "./use-connection";
 
 /**
  * A round button floating over the page, as the top of a page in Apple's own apps: 44 points, the symbol on frosted
@@ -121,6 +121,21 @@ function useSpringOn(on: boolean | undefined, reduced: boolean): Animated.Value 
 /** The height the floating bar takes at the top of a page, below the status bar: content may start under it. */
 export const FLOATING_BAR = MIN_TOUCH + space.xs * 2;
 
+/** How high the offline line last was, so a page that opens with one starts below it from its first frame. */
+let lastLine = 0;
+/**
+ * How far below the bar the offline line reaches on this page, 0 without one: the page starts below that
+ * (features/cellar/wine-scroll.ts), so the line never lies over a bottle at rest. `onLine` is for the bar.
+ */
+export function useLineRoom(): { room: number; onLine: (height: number) => void } {
+  const there = useReadOnly();
+  const [line, setLine] = useState(lastLine);
+  const onLine = useCallback((height: number) => {
+    if (height > 0) setLine((lastLine = height));
+  }, []);
+  return { room: there && line > 0 ? space.xs + line : 0, onLine };
+}
+
 /**
  * The top of a page without a navigation bar: a round back button on the left, the page's own round buttons on the
  * right, floating over the page; the offline line under them. Behind the clock and the Dynamic Island the page's own
@@ -129,18 +144,22 @@ export const FLOATING_BAR = MIN_TOUCH + space.xs * 2;
  * a double tap goes back once. `title`: what stands between the buttons (a wine's name once its own has scrolled away).
  * `onBack`: just before the back button goes back (a picture flying home, ui/flight.tsx). `lit`: the page stands in
  * the page's light from the top (ui/page-light.tsx), and so does the colour behind the clock: the same light at the
- * same place, so no band shows.
+ * same place, so no band shows. `savedAt`: when this page was fetched, for the offline line; `onLine`: how high that is.
  */
 export function FloatingBar({
   children,
   title,
   onBack,
   lit = false,
+  savedAt,
+  onLine,
 }: {
   children?: ReactNode;
   title?: ReactNode;
   onBack?: () => void;
   lit?: boolean;
+  savedAt?: number | undefined;
+  onLine?: (height: number) => void;
 }) {
   const styles = useStyles();
   const insets = useSafeAreaInsets();
@@ -175,8 +194,8 @@ export function FloatingBar({
           </View>
         </View>
         {/* Read by VoiceOver, but a finger on it drags the page under it. */}
-        <View pointerEvents="none">
-          <OfflineBanner />
+        <View onLayout={(e) => onLine?.(e.nativeEvent.layout.height)} pointerEvents="none">
+          <OfflineBanner page={savedAt} />
         </View>
       </View>
     </>

@@ -70,12 +70,20 @@ import type { CopyVault } from "./vault";
  * 5. ONE QUEUE. Reading, writing and deleting never overlap, and work for a session that has ended writes nothing: a
  *    sign-out's `forget` (wipe.ts) is always the last word. The pages are written before the list they belong to: killed in
  *    between, the older list is there with fewer pages, never the newer list with a page it takes something back from.
+ *    Only reading a page to show it does not wait for its turn (`readAhead`): a save can take seconds, and no file is ever
+ *    changed. When the file went meanwhile, it waits for its turn after all.
+ * 6. A WINE'S PAGE DOES NOT WAIT FOR THE IPHONE TO NOTICE. In the seconds before it says that the connection went, a
+ *    request can hang. So a page that has nothing `AHEAD_AFTER_MS` after it was opened is shown as it was saved
+ *    (`goAhead`), says so, and cannot change anything; its request goes on, and the answer takes its place. When that
+ *    fails, or the iPhone says there is no connection, it becomes the copy of rule 3.
  */
 
 /** After the last page from the copy came from the server: this long until it counts, so that it is on screen by then. */
 export const SETTLE_MS = 50;
 /** How long the server gets before the copy is shown. */
 export const ASK_FIRST_MS = 4_000;
+/** How long the server gets for a wine's page before the saved one is shown. Longer, and one waits; shorter, and every page changes twice. */
+export const AHEAD_AFTER_MS = 300;
 /** How long the launch scene waits for the copy to be read from the phone. */
 export const LOOK_AT_MOST_MS = 5_000;
 export const SAVE_AFTER_MS = 10_000;
@@ -277,14 +285,34 @@ export function createSavedCopies(deps: {
     return copy;
   };
 
-  /** A wine's saved answers, as far as they may be shown (rule 4). In the queue: its file may be replaced. */
-  const pageFrom = async (mine: Visit, copy: Copy, id: string): Promise<CopyEntry[]> => {
+  /** What the copy has of a wine, when that may be shown (rule 4). */
+  const keptOf = (mine: Visit, copy: Copy, id: string): Kept | null => {
     const kept = copy.shelf.wines.get(id);
-    if (!kept || tooOld(kept, now()) || oldestOf(kept) < (mine.notBefore.get(id) ?? 0)) return [];
+    if (!kept || tooOld(kept, now()) || oldestOf(kept) < (mine.notBefore.get(id) ?? 0)) return null;
+    return kept;
+  };
+  /** A wine's saved answers, as far as they may be shown. In the queue: its file may be replaced. */
+  const pageFrom = async (mine: Visit, copy: Copy, id: string): Promise<CopyEntry[]> => {
+    if (!keptOf(mine, copy, id)) return [];
     const wine = await readWine(copy.shelf, id, readPart(copy));
     // not readable: then it is fetched again
     if (!wine) mine.notBefore.set(id, now());
     return wine ? wineEntries(copy.list, wine) : [];
+  };
+
+  /**
+   * The same without waiting for its turn (rule 5). Null when that did not work: then the queue decides. What happened
+   * while the file was read counts: another household, a copy that went, words that were taken back.
+   */
+  const readAhead = async (
+    mine: Visit,
+    id: string,
+  ): Promise<{ copy: Copy; page: CopyEntry[] } | null> => {
+    const { copy } = mine;
+    if (!copy || !keptOf(mine, copy, id)) return null;
+    const wine = await readWine(copy.shelf, id, readPart(copy)).catch(() => null);
+    if (!wine || !alive(mine) || !copyOf(mine, copy.list.householdId)) return null;
+    return keptOf(mine, copy, id) ? { copy, page: wineEntries(copy.list, wine) } : null;
   };
 
   /** Rule 1: what the cache does not have comes from the copy, but nothing the server refused since. */
@@ -302,14 +330,17 @@ export function createSavedCopies(deps: {
   const wineOf = ([kind, , , id]: QueryKey) =>
     kind === "wine" && typeof id === "string" ? id : null;
   /** While the copy is shown: the page that was just opened, before the server fails to answer. */
-  const bring = (mine: Visit, id: string) =>
-    void inOrder(async () => {
+  const bring = async (mine: Visit, id: string) => {
+    const shown = () => alive(mine) && connection.get().copy === "shown";
+    const ready = await readAhead(mine, id);
+    if (ready) return shown() ? fill(mine, ready.page) : undefined;
+    await inOrder(async () => {
       const { copy } = mine;
-      const shown = () => alive(mine) && connection.get().copy === "shown";
       if (!copy || !shown()) return;
       const entries = await pageFrom(mine, copy, id);
       if (shown()) fill(mine, entries);
     }).catch(() => undefined);
+  };
 
   /** What the copy may have of a page, and the page itself has not. */
   const isEmpty = (mine: Visit, { queryKey, state }: Query) =>
@@ -330,7 +361,7 @@ export function createSavedCopies(deps: {
     connection.showCopy(copyFrom(copy.list));
     for (const { queryKey } of emptyPages(mine)) {
       const id = wineOf(queryKey);
-      if (id !== null) bring(mine, id);
+      if (id !== null) void bring(mine, id);
     }
     tell(mine);
     waitAndAsk(mine);
@@ -427,26 +458,40 @@ export function createSavedCopies(deps: {
       cache.find({ queryKey: key, exact: true })?.isActive(),
     );
 
-  /** Rule 3: what is on screen from the copy is asked for again; one that is on its way already is left alone. */
-  const refetchShown = (mine: Visit) => {
+  /** Asks the server for these again; one that is on its way already is left alone. */
+  const askFor = (mine: Visit, keys: QueryKey[]) => {
     const { changedAt } = mine;
-    for (const queryKey of onScreen(mine))
+    for (const queryKey of keys)
       void client
         .invalidateQueries({ queryKey, exact: true }, { cancelRefetch: false })
         .catch(() => undefined);
     mine.changedAt = changedAt; // asked again, not changed
+  };
+  /** Rule 3: what is on screen from the copy is asked for again. */
+  const refetchShown = (mine: Visit) => {
+    askFor(mine, onScreen(mine));
     settle(mine);
   };
 
-  /** The copy leaves the screen, and what is left of it the cache: no page shows that, and it is fetched when one does. */
+  /** These go from the cache: no page shows them, and they are fetched when one does. */
+  const takeOut = (mine: Visit, keys: QueryKey[]) => {
+    for (const queryKey of keys) {
+      const query = cache.find({ queryKey, exact: true });
+      if (query) cache.remove(query);
+      mine.filled.delete(hashKey(queryKey));
+    }
+  };
+  /** Rule 6: no page is ahead any more, whatever came: another household is active. */
+  const endAhead = (mine: Visit) => {
+    for (const id of connection.get().ahead) takeOut(mine, filledOf(mine, id));
+    connection.setAhead([]);
+  };
+
+  /** The copy leaves the screen, and what is left of it the cache. */
   const putAway = (mine: Visit) => {
     stop("again");
     stop("settle");
-    for (const queryKey of mine.filled.values()) {
-      const query = cache.find({ queryKey, exact: true });
-      if (query) cache.remove(query);
-    }
-    mine.filled.clear();
+    takeOut(mine, [...mine.filled.values()]);
     connection.setCopy("none");
   };
 
@@ -454,11 +499,50 @@ export function createSavedCopies(deps: {
   const settle = (mine: Visit) => {
     stop("settle");
     timers.settle = setTimeout(() => {
-      if (!alive(mine) || connection.get().copy !== "shown") return;
+      if (!alive(mine)) return;
+      if (connection.get().copy !== "shown") return settleAhead(mine);
       if (typeof mine.household !== "string" || onScreen(mine).length > 0) return;
       putAway(mine);
       saveSoon(mine);
     }, SETTLE_MS);
+  };
+
+  const isWineOf = (id: string) => (key: QueryKey) => key[0] === "wine" && key[3] === id;
+  /** Rule 6: the answers from the copy that a page ahead of the server shows. */
+  const filledOf = (mine: Visit, id: string) => [...mine.filled.values()].filter(isWineOf(id));
+  /** Rule 6: a page that was just opened, and has nothing yet. */
+  const goAhead = async (mine: Visit, query: Query, id: string) => {
+    const waits = () => {
+      const { copy, phoneOffline } = connection.get();
+      if (!alive(mine) || mine.distrusted || typeof mine.household !== "string") return false;
+      return copy === "none" && !phoneOffline && isEmpty(mine, query) && query.isActive();
+    };
+    if (!waits()) return;
+    const ready = await readAhead(mine, id);
+    if (!ready || !waits() || ready.copy.list.householdId !== mine.household) return;
+    if (!ready.page.some(({ key }) => hashKey(key) === query.queryHash)) return;
+    if (mine.refused.has(query.queryHash)) return;
+    // first that it is a saved one: never on screen as if it came from the server
+    connection.setAhead([...connection.get().ahead.filter((other) => other !== id), id]);
+    fill(mine, ready.page);
+  };
+  /**
+   * Rule 6: a moment after the server answered for a page that was ahead of it, or it was closed. Its other parts are
+   * asked for again as well; when none of what is on screen is saved any more, it is an ordinary page again.
+   */
+  const settleAhead = (mine: Visit) => {
+    const { ahead } = connection.get();
+    const still = ahead.filter((id) => {
+      const shown = onScreen(mine).filter(isWineOf(id));
+      if (shown.length > 0) {
+        // while the page itself is on its way, that is the question; its parts follow
+        if (!shown.some((key) => key.length === 4)) askFor(mine, shown);
+        return true;
+      }
+      takeOut(mine, filledOf(mine, id));
+      return false;
+    });
+    if (still.length < ahead.length) connection.setAhead(still);
   };
 
   /** Rule 2: `GET /me` answered. */
@@ -472,6 +556,7 @@ export function createSavedCopies(deps: {
       mine.household = mine.last = household;
       mine.tooLarge = null;
       count(mine);
+      endAhead(mine);
       if (another) {
         // the lists of two households are not held against each other, so nothing says what changed meanwhile
         mine.list = null;
@@ -796,6 +881,7 @@ export function createSavedCopies(deps: {
     stop("settle");
     filler.stop({ forget: true });
     progress?.set(null);
+    connection.setAhead([]);
     connection.setCopy("none");
   };
 
@@ -809,8 +895,10 @@ export function createSavedCopies(deps: {
     if (event.type === "observerAdded" && isEmpty(mine, event.query)) {
       const id = wineOf(event.query.queryKey);
       const { copy, phoneOffline } = connection.get();
-      if (copy !== "shown" && phoneOffline) void fallBack(mine, event.query.queryKey);
-      else if (copy === "shown" && id !== null) bring(mine, id);
+      const { query } = event;
+      if (copy !== "shown" && phoneOffline) void fallBack(mine, query.queryKey);
+      else if (copy === "shown" && id !== null) void bring(mine, id);
+      else if (id !== null) setTimeout(() => void goAhead(mine, query, id), AHEAD_AFTER_MS);
     }
     if (event.type !== "updated") return;
     const { queryKey, queryHash, state } = event.query;
@@ -849,21 +937,29 @@ export function createSavedCopies(deps: {
       if (!mine.filled.delete(queryHash)) return;
       void client.resetQueries({ queryKey, exact: true }).catch(() => undefined);
       settle(mine);
-    } else if (action.type === "error" && unreachable(action.error)) {
+    } else if (action.type === "error") {
+      // rule 6: whatever went wrong, the server is not being asked for that page any more
+      const ahead =
+        mine.filled.has(queryHash) && connection.get().ahead.some((id) => isWineOf(id)(queryKey));
       if (kind === "me") {
-        if (mine.household === undefined) void open(mine);
-      } else if (state.data === undefined && event.query.getObserversCount() > 0)
-        void fallBack(mine, queryKey);
+        if (unreachable(action.error) && mine.household === undefined) void open(mine);
+      } else if (event.query.getObserversCount() > 0)
+        if (ahead || (state.data === undefined && unreachable(action.error)))
+          void fallBack(mine, queryKey);
     }
   });
   /** A page on screen could not be loaded, or will not be: when the copy has it, the copy is shown after all. */
   const fallBack = async (mine: Visit, key: QueryKey) => {
     if (mine.distrusted) return;
     const id = wineOf(key);
-    const found = await inOrder(async () => {
-      const copy = await load(mine);
-      return copy && { copy, page: id === null ? [] : await pageFrom(mine, copy, id) };
-    }).catch(() => null);
+    const known = mine.copy;
+    const ready = id === null ? known && { copy: known, page: [] } : await readAhead(mine, id);
+    const found =
+      ready ??
+      (await inOrder(async () => {
+        const copy = await load(mine);
+        return copy && { copy, page: id === null ? [] : await pageFrom(mine, copy, id) };
+      }).catch(() => null));
     if (!found || !alive(mine) || mine.distrusted) return;
     const { copy, page } = found;
     if (mine.household !== undefined && mine.household !== copy.list.householdId) return;
@@ -895,6 +991,8 @@ export function createSavedCopies(deps: {
       void open(visit);
       if (visit.household !== undefined) void whyNone(visit);
       for (const { queryKey } of emptyPages(visit)) void fallBack(visit, queryKey);
+      for (const id of connection.get().ahead)
+        for (const key of filledOf(visit, id).slice(0, 1)) void fallBack(visit, key);
     } else if (visit.household === undefined || connection.get().copy === "shown") ask(visit);
     else if (connection.get().tooLarge) connection.setCopy("none");
   });
@@ -927,11 +1025,13 @@ export function createSavedCopies(deps: {
     },
     crashed() {
       const mine = visit;
-      if (!mine || connection.get().copy !== "shown") return;
+      if (!mine || (connection.get().copy !== "shown" && connection.get().ahead.length === 0))
+        return;
       mine.distrusted = true;
       mine.copy = null;
       progress?.set(null);
       const filled = [...mine.filled.values()];
+      connection.setAhead([]);
       connection.setCopy("none");
       drop(mine, filled);
       void inOrder(() => vault.delete()).catch(() => undefined);

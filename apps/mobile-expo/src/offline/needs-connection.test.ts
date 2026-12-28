@@ -1,6 +1,9 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
+import { contrast } from "../features/cellar/bottle-drawing";
+import { over } from "../ui/page-light-model";
+import { maison, noir } from "../ui/tokens";
 
 /**
  * WITHOUT A CONNECTION NOTHING CAN BE CHANGED (docs/mobile/SAVED-CELLAR.md), read from the source: every button of the
@@ -306,10 +309,50 @@ describe("one answer to whether there is a connection", () => {
 
   it("says that it is a saved copy and from when, on the banner and on a wine's page", () => {
     expect(read("ui", "offline-banner.tsx")).toContain('tShell("savedCopy", { when: savedWhen(');
-    expect(read("ui", "states.tsx")).toContain('tShell("savedPage", { when: savedWhen(');
+    // on a wine's page the one line says that page's own time, not the list's as well
+    const banner = read("ui", "offline-banner.tsx");
+    expect(banner).toMatch(/page !== undefined\s+\? tShell\(ahead \? "savedAhead" : "savedPage"/);
+    expect(read("ui", "states.tsx")).not.toContain("savedPage");
+    expect(read("ui", "floating.tsx")).toContain("<OfflineBanner page={savedAt} />");
+    expect(read("features", "cellar", "wine-screen.tsx")).toMatch(
+      /<FloatingBar\s+lit\s+onBack=[\s\S]*?savedAt=\{savedAt\}/,
+    );
     expect(read("features", "cellar", "wine-screen.tsx")).toContain(
       "savedAt={readOnly ? wine.dataUpdatedAt : undefined}",
     );
+  });
+});
+
+describe("a wine's page that is shown before the server answered", () => {
+  it("is read only with everything on it, and nothing else is", () => {
+    expect(read("features", "cellar", "wine-screen.tsx")).toMatch(
+      /const ahead = usePageAhead\(vintageId\);[\s\S]*?<PageAhead\.Provider value=\{ahead\}>\s+<Wine\s/,
+    );
+    const hooks = read("ui", "use-connection.ts");
+    expect(hooks).toContain("return useContext(PageAhead) || all;");
+    expect(read("offline", "connection.ts")).toContain(
+      'readOnly: () => state.phoneOffline || state.copy === "shown",',
+    );
+  });
+});
+
+describe("the offline line", () => {
+  const banner = read("ui", "offline-banner.tsx");
+  it("is solid and readable in light and dark, whatever scrolls under it", () => {
+    expect(banner).toContain("backgroundColor: over(colors.peakBg, colors.canvas),");
+    for (const colors of [maison, noir]) {
+      const under = over(colors.peakBg, colors.canvas);
+      expect(under).toMatch(/^#[0-9a-f]{6}$/);
+      expect(contrast(colors.peakInk, under)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("has the page start below it", () => {
+    const wine = read("features", "cellar", "wine-screen.tsx");
+    expect(wine).toContain("{ paddingTop: topOf(insets.top, room),");
+    expect(wine).toContain("top: topOf(insets.top, room) - space.lg + STAGE_HEIGHT");
+    expect(wine.match(/<FloatingBar/g)).toHaveLength(3);
+    expect(wine.match(/onLine=\{onLine\}/g)).toHaveLength(3);
   });
 });
 

@@ -9,6 +9,7 @@ import type { SessionSnapshot } from "../auth/session";
 import {
   cellarOf,
   fakeCopyFiles,
+  fullPage,
   meOf,
   nodeCipher,
   pageOf,
@@ -38,6 +39,7 @@ import {
 import { INDEX, parseShelf, readWine } from "./pages";
 import { createProgress } from "./progress";
 import {
+  AHEAD_AFTER_MS,
   ASK_AGAIN_MS,
   ASK_FIRST_MS,
   FIRST_SAVE_AFTER_MS,
@@ -573,6 +575,231 @@ describe("the app is open and the connection goes", () => {
     app.openWine("v1");
     await pass();
     expect(app.connection.get().copy).toBe("none");
+  });
+});
+
+describe("the seconds before the iPhone says that the connection went", () => {
+  const hangs = () => new Promise(() => undefined);
+  const page = (app: ReturnType<typeof launch>, id = "v1") =>
+    app.client.getQueryData(wineKey(A, H, id));
+  /** The app is open, the server has said who this is, and v1's page is in the copy. */
+  async function open(on = phone()) {
+    await visited(on);
+    const app = launch(on);
+    app.signIn();
+    app.openCellar();
+    await pass(FIRST_SAVE_AFTER_MS + 10);
+    expect(app.connection.get()).toMatchObject({ copy: "none", phoneOffline: false });
+    return { on, app };
+  }
+
+  /** The pages of all these wines, as long as real ones, are fetched and saved. */
+  async function filled(on: Phone, ids: string[]) {
+    const at = Date.now();
+    on.server.answers = {
+      "/me": meOf(A, H),
+      "/cellar": cellarOf(...ids),
+      "/racks": racksOf(ids.map((id, i) => placed(id, `${id}-1`, 1, i + 1))),
+    };
+    on.server.answerPages = async (asked) => ({
+      householdId: H,
+      items: asked.map((id) => {
+        const { page: own, insight, extras } = fullPage(id, at);
+        return { page: own.data, insight: insight.data, extras: extras.data };
+      }) as CellarPages["items"],
+      missing: [],
+      more: [],
+    });
+    const app = launch(on, { wifi: true });
+    app.signIn();
+    app.openCellar();
+    app.openPlaces();
+    await pass(20_000);
+    expect((await on.saved())?.wines).toHaveLength(ids.length);
+    return app;
+  }
+
+  it("a wine is shown as it was saved after a moment, marked, and the rest of the app goes on", async () => {
+    const { on, app } = await open();
+    on.server.answers["/cellar/v1"] = hangs();
+    app.openWine("v1");
+    await pass(AHEAD_AFTER_MS - 1);
+    expect(page(app)).toBeUndefined();
+    // marked before it is there: never on screen as if the server had said it
+    const marked: boolean[] = [];
+    app.client.getQueryCache().subscribe(() => {
+      if (page(app)) marked.push(app.connection.get().ahead.includes("v1"));
+    });
+    await pass(1);
+    expect(page(app)).toEqual(pageOf("v1"));
+    expect(marked.length).toBeGreaterThan(0);
+    expect(marked).not.toContain(false);
+    const state = app.client.getQueryState(wineKey(A, H, "v1"))!;
+    expect(state.fetchStatus).toBe("fetching"); // its request goes on
+    expect(Date.now() - state.dataUpdatedAt).toBeGreaterThan(FIRST_SAVE_AFTER_MS); // as of when it was fetched
+    expect(app.connection.readOnly()).toBe(false);
+  });
+
+  it("the server's answer takes its place, and it stays marked until its profile was fetched again too", async () => {
+    const on = phone();
+    await filled(on, ["v1"]);
+    const app = launch(on);
+    app.signIn();
+    app.openCellar();
+    await pass(FIRST_SAVE_AFTER_MS + 10);
+    let answer: (value: unknown) => void = () => undefined;
+    on.server.answers["/cellar/v1"] = new Promise((resolve) => (answer = resolve));
+    app.openWine("v1");
+    await pass(AHEAD_AFTER_MS);
+    const profile = [...wineKey(A, H, "v1"), "insight"];
+    expect(app.client.getQueryData(profile)).toBeDefined(); // from the copy as well
+    let profiled: (value: unknown) => void = () => undefined;
+    let asked = 0;
+    new QueryObserver(app.client, {
+      queryKey: profile,
+      queryFn: () => {
+        asked += 1;
+        return new Promise((resolve) => (profiled = resolve));
+      },
+      staleTime: Infinity, // as when it was saved a moment ago
+    }).subscribe(() => undefined);
+    answer(pageOf("v1", ["v1-1", "v1-2"]));
+    await settled();
+    expect(page(app)).toEqual(pageOf("v1", ["v1-1", "v1-2"]));
+    expect(app.connection.get().ahead).toEqual(["v1"]);
+    expect(asked).toBe(1);
+    profiled("fetched");
+    await settled();
+    expect(app.connection.get()).toMatchObject({ ahead: [], copy: "none" });
+    expect(app.client.getQueryData(profile)).toBe("fetched");
+    // the part no page shows is not left behind as if it was fetched
+    expect(app.client.getQueryData([...wineKey(A, H, "v1"), "extras"])).toBeUndefined();
+  });
+
+  it("nothing of it is seen when the server answers in time", async () => {
+    const { app } = await open();
+    const seen: unknown[] = [];
+    app.connection.subscribe(() => seen.push(app.connection.get().ahead));
+    app.openWine("v1");
+    await pass(AHEAD_AFTER_MS * 3);
+    expect(page(app)).toEqual(pageOf("v1"));
+    expect(seen).toEqual([]);
+  });
+
+  it("becomes the saved copy when the iPhone says so after all, or the request fails", async () => {
+    for (const how of ["iphone", "request", "refused for now"]) {
+      const { on, app } = await open();
+      let fail: (error: unknown) => void = () => undefined;
+      on.server.answers["/cellar/v1"] = new Promise((_, reject) => (fail = reject));
+      app.openWine("v1");
+      await pass(AHEAD_AFTER_MS);
+      expect(app.connection.get().ahead, how).toEqual(["v1"]);
+      noServer(on);
+      if (how === "iphone") app.connection.setPhoneOffline(true);
+      else fail(how === "request" ? NOT_REACHED : new ApiError("RATE_LIMITED", "", true));
+      await pass();
+      expect(app.connection.get(), how).toMatchObject({ copy: "shown", ahead: [] });
+      expect(page(app), how).toEqual(pageOf("v1"));
+      expect(app.connection.readOnly()).toBe(true);
+    }
+  });
+
+  it("goes with the page: one that is closed leaves nothing that looks fetched", async () => {
+    const { on, app } = await open();
+    on.server.answers["/cellar/v1"] = hangs();
+    const close = app.openWine("v1");
+    await pass(AHEAD_AFTER_MS);
+    expect(page(app)).toBeDefined();
+    close();
+    await settled();
+    expect(app.connection.get().ahead).toEqual([]);
+    expect(page(app)).toBeUndefined();
+  });
+
+  it("shows nothing the server refuses, nor what a newer list took back", async () => {
+    const { on, app } = await open();
+    let fail: (error: unknown) => void = () => undefined;
+    on.server.answers["/cellar/v1"] = new Promise((_, reject) => (fail = reject));
+    app.openWine("v1");
+    await pass(AHEAD_AFTER_MS);
+    const gone = new ApiError("NOT_FOUND", "", false);
+    on.server.answers["/cellar/v1"] = gone;
+    fail(gone);
+    await settled();
+    expect(page(app)).toBeUndefined();
+    expect(app.connection.get().ahead).toEqual([]);
+
+    const other = await open();
+    const list = cellarOf("v1", "v2");
+    list.items[0]!.notes = ["taken back"];
+    other.on.server.answers["/cellar"] = list;
+    await other.app.client.refetchQueries({ queryKey: cellarKey(A, H) });
+    await pass(10);
+    other.on.server.answers["/cellar/v1"] = hangs();
+    other.app.openWine("v1");
+    await pass(AHEAD_AFTER_MS + 10);
+    expect(page(other.app)).toBeUndefined();
+  });
+
+  it("goes when another household becomes active, and when the session ends", async () => {
+    for (const how of ["household", "session"]) {
+      const { on, app } = await open();
+      on.server.answers["/cellar/v1"] = hangs();
+      app.openWine("v1");
+      await pass(AHEAD_AFTER_MS);
+      expect(app.connection.get().ahead).toEqual(["v1"]);
+      if (how === "household") {
+        on.server.answers["/me"] = meOf(A, "house-other");
+        await app.client.refetchQueries({ queryKey: meKey(A) });
+        await pass();
+        expect(page(app)).toBeUndefined();
+      } else app.sessionEnds();
+      expect(app.connection.get().ahead, how).toEqual([]);
+    }
+  });
+
+  it("a page that is in the copy does not wait for a save that is going on", async () => {
+    const { on, app } = await open();
+    const list = cellarOf("v1", "v2");
+    list.items[1]!.count = 4;
+    let go: () => void = () => undefined;
+    during.compare = () => new Promise((resolve) => (go = resolve));
+    try {
+      on.server.answers["/cellar"] = list;
+      await app.client.refetchQueries({ queryKey: cellarKey(A, H) });
+      await pass(10); // the queue is busy now, and stays so
+      on.server.answers = { "/cellar/v1": hangs(), "/me": hangs() };
+      app.openWine("v1");
+      await pass(AHEAD_AFTER_MS);
+      expect(page(app)).toEqual(pageOf("v1"));
+      app.connection.setPhoneOffline(true);
+      await pass();
+      expect(app.connection.get().copy).toBe("shown");
+    } finally {
+      during.compare = undefined;
+      go();
+    }
+  });
+
+  it("150 wines with full pages: on screen well within a second, measured, while nothing answers", async () => {
+    const on = phone();
+    const ids = Array.from({ length: 150 }, (_, i) => `w${i}`);
+    const app = await filled(on, ids);
+    vi.useRealTimers();
+    const took = async (id: string) => {
+      const from = performance.now();
+      app.openWine(id);
+      while (!page(app, id)) await new Promise((resolve) => setTimeout(resolve, 1));
+      return performance.now() - from;
+    };
+    on.server.answers = Object.fromEntries(ids.map((id) => [`/cellar/${id}`, hangs()]));
+    const before = await took("w77"); // the iPhone has not noticed yet
+    expect(app.connection.get()).toMatchObject({ ahead: ["w77"], phoneOffline: false });
+    app.connection.setPhoneOffline(true);
+    const after = await took("w149");
+    expect(app.connection.get().copy).toBe("shown");
+    expect(before).toBeLessThan(900);
+    expect(after).toBeLessThan(500);
   });
 });
 
