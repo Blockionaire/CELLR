@@ -128,6 +128,19 @@ describe("a call to /api/v1", () => {
       .put("/me", {})
       .catch(() => undefined);
     expect(onWriteFailed).toHaveBeenCalledTimes(2);
+    // it fails after the session ended: not the next person's trouble
+    let epoch = 0;
+    const late = createApiClient({
+      baseUrl: BASE,
+      session: { ...fakeSession(), epoch: () => epoch },
+      fetch: async () => {
+        epoch = 1;
+        throw new TypeError("Network request failed");
+      },
+      onWriteFailed,
+    });
+    await late.post("/bottles", {}).catch(() => undefined);
+    expect(onWriteFailed).toHaveBeenCalledTimes(2);
   });
 
   describe("while the iPhone says there is no connection", () => {

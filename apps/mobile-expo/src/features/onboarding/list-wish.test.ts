@@ -22,6 +22,15 @@ describe("the answer that there is a list to bring over", () => {
     expect(wish.take("ann")).toBe(false);
   });
 
+  it("is taken back by a later No, as after a screen that crashed and began again", () => {
+    const wish = new ListWish();
+    wish.want("ann");
+    wish.clear();
+    expect(wish.take("ann")).toBe(false);
+    const screen = readFileSync(join(__dirname, "onboarding-screen.tsx"), "utf8");
+    expect(screen).toMatch(/if \(bring\) listWish\.want\(userId\);\s+else listWish\.clear\(\);/);
+  });
+
   it("is wiped by the runtime, and opened only once there is a household and the launch scene has gone", () => {
     const source = (...path: string[]) =>
       readFileSync(join(__dirname, "..", "..", ...path), "utf8");

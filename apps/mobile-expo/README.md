@@ -457,16 +457,20 @@ What waits from friends shows in builds with the friends area ("Friends", below)
 before it. **Off** until launch (`REVIEW_PROMPT_ON` in `rules.ts`): until then nothing is asked, counted or kept, and in
 Expo Go never. The rules, all in `rules.ts`:
 
-- after a bottle was opened and all of it went well. The app waits until the message with **Undo** has gone and two
-  seconds more, and asks only when the person is still on that page, without a sheet or the keyboard; an Undo calls it off;
+- after a bottle was opened and all of it went well. It counts only once the message with **Undo** has gone and nothing
+  was put back (`enjoyed.ts`): an opening that was undone, or a page that was left before that, counts nothing. Two
+  seconds later the app may ask, when the person is still on that page, without a sheet or the keyboard;
 - not before 14 days after the first such moment, nor before the third one;
 - 180 days between two asks, with three new good moments. Apple itself shows the prompt three times in 365 days at most,
   and never to someone who switched it off; whether it showed, the app does not get to know;
 - not for a day after a screen crashed or a change failed or was refused;
 - everyone is asked alike: the stars a wine got are never looked at, nobody is sent elsewhere, and nothing is offered.
 
-What is kept is one small file on the phone with three moments and a count, nothing of whom: it goes with the app, and
-stays at sign-out so that signing in again does not lead to asking sooner. iOS shows no prompt in TestFlight, so there the
+What is kept is one small file on the phone with three moments and a count, and it goes with the app. Signing out, another
+person signing in and deleting the account clear the count, the date it began and the date something went wrong
+(`wipe.ts`), so nobody inherits another's. Only the date of the last ask stays, also after an account was deleted: Apple
+counts its prompts for the phone and not for a person, so the 180 days are the phone's too. That date says nothing of
+whom. iOS shows no prompt in TestFlight, so there the
 app does not ask; a development build of our own should show it once the constant is on (not tried yet).
 
 Hermes has no `Intl.RelativeTimeFormat`, so "3 days ago" is a message of the app's own.

@@ -8,8 +8,8 @@ import { aSheetIsOpen } from "../ui/open-sheets";
  * iOS's own prompt for a rating, and the one small file that says when it was last asked for (features/review).
  *
  * The file, "cellr-review.json", is in the app's documents directory, which iOS deletes with the app. It holds three
- * moments and a count, and nothing of whom, so no wipe takes it away: signing out and in again must not lead to asking
- * sooner.
+ * moments and a count. A wipe (signing out, another person, a deleted account) leaves only when it was last asked, since
+ * Apple counts its prompts for the phone: that one date says nothing of whom. Without it, the file goes.
  *
  * expo-store-review is loaded only when there is really something to ask. A build from before it was added does not have
  * its native part, and loading it fails there: then nothing is asked. `requestReview` is called only after
@@ -27,4 +27,8 @@ export const reviewDevice: ReviewDevice = {
     return kept.exists ? kept.textSync() : null;
   },
   write: (text) => file().writeSync(text),
+  remove() {
+    const kept = file();
+    if (kept.exists) kept.delete();
+  },
 };

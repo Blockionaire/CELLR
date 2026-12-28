@@ -3,6 +3,7 @@ import {
   afterAsk,
   afterGood,
   afterTrouble,
+  afterWipe,
   EMPTY_LOG,
   FIRST_DAYS,
   GAP_DAYS,
@@ -66,6 +67,20 @@ describe("when a rating may be asked for", () => {
     expect(mayAsk(corrected, day(10 + GAP_DAYS) - 1)).toBe(false);
     expect(mayAsk(corrected, day(10 + GAP_DAYS))).toBe(true);
     expect(mayAsk({ ...good([20, 20, 20]) }, day(0))).toBe(false);
+  });
+
+  it("a wipe leaves the date of the last ask and nothing else: the next person begins at nothing", () => {
+    expect(afterWipe(EMPTY_LOG)).toBeNull();
+    expect(afterWipe(afterTrouble(good([0, 5, 20]), day(20)))).toBeNull();
+    const left = afterWipe(
+      afterTrouble(good([30, 31], afterAsk(good([0, 5, 20]), day(20))), day(32)),
+    );
+    expect(left).toEqual({ since: null, good: 0, asked: day(20), trouble: null });
+    // one bottle of theirs is one, their first days start then, and the phone's long gap goes on
+    const theirs = good([40], left!);
+    expect(theirs).toMatchObject({ since: day(40), good: 1 });
+    expect(mayAsk(good([41, 42], theirs), day(20 + GAP_DAYS) - 1)).toBe(false);
+    expect(mayAsk(good([41, 42], theirs), day(20 + GAP_DAYS))).toBe(true);
   });
 
   it("keeps three moments and a count, and starts again from text it cannot read", () => {

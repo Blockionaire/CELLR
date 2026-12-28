@@ -71,9 +71,9 @@ name 2 to 30 characters, subtitle 30, promotional text 170, description 4,000, w
 (comma separated). Counts below were made with `String.length` and, for keywords, UTF-8 bytes.
 
 Keywords follow [Apple's advice on search](https://developer.apple.com/app-store/search/) (read 2026-12-28): commas without
-spaces, a space only inside a phrase ("op dronk"), no word of the name or the subtitle again ("wine", "cellar" and
-"wijnkelder" are in the subtitle and count from there), and no other app's name. "op" also stands in the Dutch subtitle: the
-phrase is kept whole, because that is how people say it.
+spaces, no word of the name or the subtitle again ("wine", "cellar" and
+"wijnkelder" are in the subtitle and count from there), and no other app's name. So "op dronk" is
+there as "dronk" alone: "op" is in the Dutch subtitle.
 
 The name is a working name (see the top of this file). The texts promise only what v1 does today. The label reading is described as reading, not as "AI identifies any wine",
 and the consent step is mentioned because the code asks (#298, merged).
@@ -129,7 +129,7 @@ Label photos are sent to an AI service to be read, and a wine's details when you
 | Name             | CELLR                                                                                                                                              | 5        |
 | Subtitle         | Je wijnkelder op orde                                                                                                                              | 21       |
 | Promotional text | Fotografeer een etiket om een wijn toe te voegen, zie welke flessen op dronk zijn en weet waar elke fles ligt: alleen, of samen met je huishouden. | 146      |
-| Keywords         | wijn,wijnklimaatkast,klimaatkast,wijnvoorraad,op dronk,flessen,etiket,scanner,jaargang,wijnrek                                                     | 94 bytes |
+| Keywords         | wijn,wijnklimaatkast,klimaatkast,wijnvoorraad,dronk,flessen,etiket,scanner,jaargang,wijnrek                                                        | 91 bytes |
 | What's new       | De eerste versie van CELLR voor iPhone.                                                                                                            | 39       |
 
 Description (1,617 characters):

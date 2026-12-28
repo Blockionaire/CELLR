@@ -307,7 +307,7 @@ export function createApiClient(options: {
   mayWrite?: () => boolean;
   /** Called for every answer in our server's own words, a refusal too: so there is a connection (offline/connection.ts). */
   onAnswer?: () => void;
-  /** Called for every change that was sent and did not get through, or was refused: not one that was called off. */
+  /** Called for every change that was sent and did not get through, or was refused: not one that was called off, nor of a session that ended. */
   onWriteFailed?: () => void;
   /** How many requests are under way that someone may be waiting for, whenever that changes. */
   onWaiting?: (count: number) => void;
@@ -409,11 +409,12 @@ export function createApiClient(options: {
   async function request<T>(...of: Parameters<typeof answerTo>): Promise<T> {
     const counts = !of[3]?.quiet;
     if (counts) onWaiting?.((waiting += 1));
+    const started = session.epoch();
     try {
       return await answerTo<T>(...of);
     } catch (error) {
-      if (of[0] !== "GET" && error instanceof ApiError && !(error instanceof NotSentError))
-        onWriteFailed?.();
+      const failed = error instanceof ApiError && !(error instanceof NotSentError);
+      if (of[0] !== "GET" && failed && session.epoch() === started) onWriteFailed?.();
       throw error;
     } finally {
       if (counts) onWaiting?.((waiting -= 1));

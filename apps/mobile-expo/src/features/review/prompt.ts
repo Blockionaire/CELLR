@@ -2,6 +2,7 @@ import {
   afterAsk,
   afterGood,
   afterTrouble,
+  afterWipe,
   mayAsk,
   readLog,
   writeLog,
@@ -20,11 +21,12 @@ export interface ReviewDevice {
   ask(): Promise<void>;
   read(): string | null;
   write(text: string): void;
+  remove(): void;
 }
 
 /**
  * ASKING FOR A RATING (rules.ts says when). Nothing here ever throws or rejects, and nothing waits for it: a rating is
- * never worth a failure. That it is asked is written down first, and what cannot be written down is not asked.
+ * never worth a failure (`forget`, the wipe's, is the exception). That it is asked is written down first, and what cannot be written down is not asked.
  */
 export interface ReviewPrompt {
   /** Something went well. Only counted. */
@@ -36,6 +38,11 @@ export interface ReviewPrompt {
    * rules allow one. `still` says whether they are where they were.
    */
   rest(still: () => boolean): Promise<void>;
+  /**
+   * The wipe (wipe.ts): what the person did goes, the date of the last ask stays (rules.ts, `afterWipe`). Also while the
+   * prompt is switched off. This one does throw when it fails: the wipe then has to be done again.
+   */
+  forget(): void;
 }
 
 /** Apple's own example waits two seconds, so that the prompt does not come over the next thing someone does. */
@@ -64,6 +71,13 @@ export function createReviewPrompt({
   return {
     good: () => keep(afterGood),
     trouble: () => keep(afterTrouble),
+    forget() {
+      const text = device.read();
+      if (text === null) return;
+      const rest = afterWipe(readLog(text));
+      if (rest) device.write(writeLog(rest));
+      else device.remove();
+    },
     async rest(still) {
       if (!works() || resting) return;
       resting = true;

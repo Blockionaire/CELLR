@@ -22,6 +22,10 @@ function phone(over: Partial<ReviewDevice> = {}, on = true) {
       done.push("written");
       kept.text = text;
     },
+    remove: () => {
+      done.push("removed");
+      kept.text = null;
+    },
     ...over,
   };
   const review = createReviewPrompt({ on, device, now: () => NOW, pause: async () => undefined });
@@ -106,6 +110,32 @@ describe("asking for a rating", () => {
     expect(unread.done).toEqual([]);
   });
 
+  it("forgets what the person did at a wipe, also while it is switched off, and keeps the date it was asked", async () => {
+    const never = phone();
+    never.review.forget();
+    expect(never.done).toEqual(["removed"]);
+    never.review.forget(); // nothing there: nothing to do
+    expect(never.done).toEqual(["removed"]);
+
+    const { review, kept } = phone();
+    await review.rest(here);
+    review.good();
+    review.trouble();
+    const off = phone({}, false);
+    off.kept.text = kept.text;
+    off.review.forget();
+    expect(readLog(off.kept.text)).toEqual({ ...EMPTY_LOG, asked: NOW });
+  });
+
+  it("tells the wipe when that failed, so that it is done again", () => {
+    const { review } = phone({
+      remove: () => {
+        throw new Error("no access");
+      },
+    });
+    expect(() => review.forget()).toThrow("no access");
+  });
+
   it("asks once when two moments come together", async () => {
     const { review, done } = phone();
     await Promise.all([review.rest(here), review.rest(here)]);
@@ -135,10 +165,11 @@ describe("how it is wired", () => {
       screen.indexOf("const leaveEmpty ="),
     );
     const guard =
-      "if (said.ratingLost || said.ratingUnsure || said.refused > 0) return;\n    context.runtime.review.good();";
+      "if (said.ratingLost || said.ratingUnsure || said.refused > 0) return;\n    enjoyed.opened(";
     expect(opened.replaceAll("\r\n", "\n")).toContain(guard);
     expect(opened).not.toMatch(/stars|\.score/i);
-    expect(screen).toMatch(/const putBack = async \([^)]*\) => \{\s+enjoyed\.current = null;/);
+    expect(screen).toMatch(/const putBack = async \([^)]*\) => \{\s+enjoyed\.undone\(/);
+    expect(screen).not.toMatch(/review\.(good|rest)\(/); // only enjoyed.ts counts and asks
     expect(source("ui", "error-boundary.tsx")).toContain("result.runtime.review.trouble()");
     expect(source("runtime.ts")).toContain("onWriteFailed: review.trouble");
     expect(source("runtime.ts")).toContain("on: REVIEW_PROMPT_ON");

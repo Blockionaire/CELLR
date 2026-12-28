@@ -91,6 +91,7 @@ import { VintageSheet } from "./vintage-sheet";
 import { ValueSheet, WorthSection } from "./worth-section";
 import { DrinkSheet } from "./drink-sheet";
 import { ReportButton } from "../report/report-button";
+import { Enjoyed } from "../review/enjoyed";
 import { useStarsNumber } from "../../i18n/stars";
 
 /** How long the value sheet takes to go before the page scrolls (as the web's 320 ms, plus iOS's slide). */
@@ -522,7 +523,7 @@ function Loaded({
    * Several at once go back one by one, each with its own Undo (undo.ts): one that fails does not stop the rest.
    */
   const putBack = async (...all: Opened[]) => {
-    enjoyed.current = null;
+    enjoyed.undone(all.map((of) => of.bottleId));
     let back = true;
     for (const of of all) {
       const { status } = await undos.run(of, async () => {
@@ -541,13 +542,11 @@ function Loaded({
     label: tOpen("undo"),
     onPress: () => void putBack(...of),
   });
-  /** The pill of a bottle just enjoyed: when it has gone, and nothing was put back, the app may ask for a rating. */
-  const enjoyed = useRef<Said | null>(null);
+  /** The bottles just enjoyed: once their pill has gone with nothing put back, the app may ask for a rating. */
+  const [enjoyed] = useState(() => new Enjoyed<Said>(context.runtime.review));
   const pillGone = (gone: Said) => {
     setSaying((now) => left(now, gone));
-    if (enjoyed.current !== gone) return;
-    enjoyed.current = null;
-    void context.runtime.review.rest(() => mounted.current && navigation.isFocused());
+    enjoyed.gone(gone, () => mounted.current && navigation.isFocused());
   };
 
   /**
@@ -647,10 +646,12 @@ function Loaded({
       .join(" ");
     const pillSaid = success(text, { flourish: "uncork", action: undoOnPill(...fresh) });
     setSaid(pillSaid);
-    // A good moment only when all of it went well. Whether the wine was liked is never looked at (review/rules.ts).
+    // A good moment only when all of it went well, and only once its Undo is over (review/enjoyed.ts). Whether the wine was liked is never looked at (review/rules.ts).
     if (said.ratingLost || said.ratingUnsure || said.refused > 0) return;
-    context.runtime.review.good();
-    enjoyed.current = pillSaid;
+    enjoyed.opened(
+      pillSaid,
+      fresh.map((of) => of.bottleId),
+    );
   };
   /** Nothing is left of this vintage: its page has nothing more to show, and History has the bottle. */
   const leaveEmpty = () => {

@@ -28,7 +28,7 @@ async function signedIn(
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: Infinity } },
   });
-  const { parts, imageCache } = fakeWipeParts(queryClient);
+  const { parts, imageCache, review } = fakeWipeParts(queryClient);
   const marker = { present: true };
   const installMarker: Pick<InstallMarker, "remove" | "write"> = {
     remove: () => {
@@ -56,7 +56,17 @@ async function signedIn(
   });
   await session.adopt(tokens(1));
   queryClient.setQueryData(meKey("user-a"), { userId: "user-a", displayName: "Ann" });
-  return { storage, session, queryClient, imageCache, marker, cleaned, cleanedFile, refresh };
+  return {
+    storage,
+    session,
+    queryClient,
+    imageCache,
+    review,
+    marker,
+    cleaned,
+    cleanedFile,
+    refresh,
+  };
 }
 
 const lost = () => new ApiError("NETWORK", "", true);
@@ -94,6 +104,7 @@ describe("deleting the account (App Store 5.1.1(v))", () => {
     expect(app.storage.items.has(KEY)).toBe(false);
     expect(app.queryClient.getQueryCache().getAll()).toEqual([]);
     expect(app.imageCache.cleared).toBe(1);
+    expect(app.review.forgotten).toBe(1); // what counted towards a rating (features/review)
     expect(app.marker.present).toBe(true); // written back once the Keychain holds nothing old
   });
 

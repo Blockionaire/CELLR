@@ -22,7 +22,10 @@ export const GAP_DAYS = 180;
 /** After something went wrong: not that day, whatever goes well next. */
 export const QUIET_DAYS = 1;
 
-/** What the phone keeps of it: three moments (ms) and a count, nothing of whom or of which bottle. */
+/**
+ * What the phone keeps of it: three moments (ms) and a count, nothing of whom or of which bottle. All but `asked` is what
+ * the person signed in did, and goes with them (`afterWipe`).
+ */
 export interface ReviewLog {
   /** The first good moment. */
   since: number | null;
@@ -44,7 +47,7 @@ const settled = (log: ReviewLog, now: number): ReviewLog => ({
   trouble: notAhead(log.trouble, now),
 });
 
-/** Something went well: a bottle was opened. */
+/** Something went well: a bottle was opened, and stayed so. */
 export function afterGood(log: ReviewLog, now: number): ReviewLog {
   const then = settled(log, now);
   return { ...then, since: then.since ?? now, good: then.good + 1 };
@@ -62,6 +65,14 @@ export const afterAsk = (log: ReviewLog, now: number): ReviewLog => ({
   asked: now,
   good: 0,
 });
+
+/**
+ * Whoever was signed in has gone (signed out, deleted the account, another person): what they did goes too, so that the next
+ * person begins at nothing. Only when it was last asked stays, because Apple counts its prompts for the phone and not for
+ * a person. Null when there is nothing to keep.
+ */
+export const afterWipe = (log: ReviewLog): ReviewLog | null =>
+  log.asked === null ? null : { ...EMPTY_LOG, asked: log.asked };
 
 /** Whether to ask now. A clock that was put back never leads to asking sooner. */
 export function mayAsk(log: ReviewLog, now: number): boolean {

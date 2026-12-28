@@ -156,6 +156,7 @@ export function fakeWipeParts(queryClient: QueryClient) {
   const imageCache = { cleared: 0, clear: async () => void (imageCache.cleared += 1) };
   const savedCopy = { forgotten: 0, forget: async () => void (savedCopy.forgotten += 1) };
   const unsureWithdrawals = createUnsureWithdrawals();
+  const review = { forgotten: 0, forget: () => void (review.forgotten += 1) };
   const parts: WipeParts = {
     queryClient,
     scans: createScanStore(),
@@ -175,6 +176,7 @@ export function fakeWipeParts(queryClient: QueryClient) {
     priceRounds: createPriceRounds(fakeTextFile()),
     keptBatch: { clear: async () => undefined },
     listWish: new ListWish(),
+    review,
   };
-  return { parts, disk, photoFiles, imageCache, unsureWithdrawals, savedCopy };
+  return { parts, disk, photoFiles, imageCache, unsureWithdrawals, savedCopy, review };
 }

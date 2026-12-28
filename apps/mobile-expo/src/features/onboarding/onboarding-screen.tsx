@@ -137,7 +137,9 @@ function Onboarding({ runtime, userId, me }: { runtime: Runtime; userId: string;
       ) : step === "list" ? (
         <ListStep
           onDone={(bring) => {
+            // "No" also takes back an earlier "Yes": this screen may have crashed and begun again since
             if (bring) listWish.want(userId);
+            else listWish.clear();
             setBringing(bring);
             setStep(nextStep(steps, "list"));
           }}

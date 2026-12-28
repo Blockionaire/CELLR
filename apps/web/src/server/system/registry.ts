@@ -152,7 +152,7 @@ const components = [
       "An encrypted copy of the whole cellar in a few dozen files in its own caches directory, with their key in the Keychain (offline/); the label pictures with it in the image view's own disk cache",
       "An unfinished Bulk Scan batch in encrypted files in its own documents directory, with its key in the Keychain (scan/batch-keep.ts); a device back-up can hold those files, never the key",
       "Two empty files in its own documents directory: the list has shown that a row can be swiped (features/cellar/swipe-hint.ts), a wine's page that its bottle can be turned (features/cellar/turn-hint.ts); taken away at every wipe",
-      "One small file in its own documents directory: when a rating was last asked for, three moments and a count, nothing of whom (features/review, device/review-device.ts); not written while REVIEW_PROMPT_ON is off",
+      "One small file in its own documents directory: when a rating was last asked for, three moments and a count (features/review, device/review-device.ts); every wipe leaves only the date of the last ask, which says nothing of whom; not written while REVIEW_PROMPT_ON is off",
     ],
     sources: [X],
     env: [

@@ -239,6 +239,7 @@ function launch(
       priceRounds,
       keptBatch,
       listWish: new ListWish(),
+      review: { forget: () => undefined },
     }),
   });
   const network = vi.fn<Fetch>((input, init) => server.fetch(input, init));

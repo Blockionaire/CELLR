@@ -155,6 +155,7 @@ export function createRuntime(config: AppConfig): Runtime {
   const savedCopy = { forget: () => savedCopies?.forget() ?? vault.delete() };
   const swipeHint = createHint(swipeHintMarkerFile);
   const turnHint = createHint(turnHintMarkerFile);
+  const review = createReviewPrompt({ on: REVIEW_PROMPT_ON, device: reviewDevice });
   const session = createSessionManager({
     store,
     refresh: (refreshToken) => auth.refresh(refreshToken),
@@ -180,10 +181,10 @@ export function createRuntime(config: AppConfig): Runtime {
       priceRounds,
       keptBatch,
       listWish,
+      review,
     }),
   });
   const platformFetch: Fetch = (input, init) => fetch(input, init);
-  const review = createReviewPrompt({ on: REVIEW_PROMPT_ON, device: reviewDevice });
   const debug = __DEV__ ? withWriteFaults(platformFetch) : null;
   /** What the filler of the saved copy gives way to (offline/filler.ts). */
   const busy = createBusy([scans, batches]);

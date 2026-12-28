@@ -24,6 +24,9 @@ vi.mock("expo-file-system", () => {
     writeSync(text: string) {
       now.files.set(this.uri, text);
     }
+    delete() {
+      if (!now.files.delete(this.uri)) throw new Error("no such file");
+    }
   }
   return { File, Paths: { cache: { uri: "caches" }, document: { uri: "documents" } } };
 });
@@ -74,4 +77,7 @@ it("keeps its one file with the app, and is nothing at first", () => {
   reviewDevice.write("one");
   expect(reviewDevice.read()).toBe("one");
   expect([...now.files.keys()]).toEqual(["documents/cellr-review.json"]);
+  reviewDevice.remove();
+  reviewDevice.remove();
+  expect(reviewDevice.read()).toBeNull();
 });
