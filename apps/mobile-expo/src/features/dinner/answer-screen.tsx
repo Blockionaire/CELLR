@@ -142,11 +142,19 @@ function Answer({ context, dish }: { context: CellarContext; dish: DishId }) {
             {answer.considered === 0 ? (
               <EmptyState
                 action={
-                  <Button
-                    icon="camera.viewfinder"
-                    label={t("cellar.emptyScan")}
-                    onPress={() => router.push("/scan")}
-                  />
+                  <>
+                    <Button
+                      icon="camera.viewfinder"
+                      label={t("cellar.emptyScan")}
+                      onPress={() => router.push("/scan")}
+                    />
+                    <Button
+                      needsConnection
+                      kind="quiet"
+                      label={t("cellar.emptyAction")}
+                      onPress={() => router.push("/add")}
+                    />
+                  </>
                 }
                 body={t("mobile.dinner.emptyBody")}
                 title={t("mobile.dinner.emptyTitle")}

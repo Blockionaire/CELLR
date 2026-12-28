@@ -3,9 +3,19 @@
   "byHand": "Met de hand toevoegen",
   "wineGone": {
     "title": "Deze wijn is hier niet meer bij de hand",
-    "body": "Misschien is je huishouden gewisseld. Er is niets toegevoegd. Ga terug en open de wijn opnieuw."
+    "body": "Misschien is je huishouden gewisseld. Er is niets toegevoegd. Ga terug en open de wijn opnieuw, of kies hem hier.",
+    "choose": "Kies een wijn"
   },
   "byHandHint": "Zoek in de catalogus, of typ de wijn zelf in.",
+  "fillIn": "Wijn zelf invullen",
+  "fillInHint": "Opent de velden van de wijn, met je foto ernaast. De foto wordt niet opnieuw gelezen.",
+  "fillInBody": "Vul de wijn zelf in, met je foto als hulp. De foto wordt niet bij de fles bewaard.",
+  "wish": {
+    "action": "Naar verlanglijst",
+    "hint": "Zet deze wijn op de verlanglijst van je huishouden. Er komt geen fles in de kelder.",
+    "as": "Nu niet kopen? Zet {wine}, {vintage}, op de verlanglijst.",
+    "undoHint": "Haalt hem van de verlanglijst en brengt de scan terug"
+  },
   "camera": {
     "denied": "{app} mag de camera niet gebruiken. Sta het toe in Instellingen, of kies een foto.",
     "settings": "Open Instellingen",

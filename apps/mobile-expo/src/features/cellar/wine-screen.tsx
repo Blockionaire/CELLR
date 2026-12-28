@@ -47,6 +47,7 @@ import { Eyebrow, Text } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
 import { MIN_TOUCH, fonts, radii, space, spacing } from "../../ui/tokens";
 import { RecommendButton } from "../friends/recommend";
+import { useText } from "../places/hooks";
 import { CompleteSection } from "./complete-section";
 import { CountRow } from "./count-row";
 import { mineFor, spotOf, wineFacts, type WineFacts } from "./detail";
@@ -77,6 +78,7 @@ import { useWineScroll } from "./use-wine-scroll";
 import { mayTurn } from "./turn-hint";
 import { BarButton, BarMain, WineBar } from "./wine-bar";
 import { STAGE_BOTTLE, STAGE_HEIGHT } from "./wine-scroll";
+import { worthSource } from "./value-trust";
 import { WineTitle } from "./wine-title";
 import { PairsSection, TasteSection, WineProfile } from "./profile-section";
 import { PurchaseSheet } from "./purchase-sheet";
@@ -358,6 +360,7 @@ function Loaded({
   const tAgain = useTranslations("mobile.cellar.again");
   const tFavorite = useTranslations("favorite");
   const tExtras = useTranslations("bottleExtras");
+  const tAny = useText();
   const tMerge = useTranslations("merge");
   const tEdit = useTranslations("editWine");
   const tCellar = useTranslations("mobile.cellar");
@@ -709,6 +712,8 @@ function Loaded({
     key: string;
     value: string;
     label: string;
+    /** What kind of price it is, and from when. */
+    note?: string;
     to?: GlanceTo;
     rolls?: boolean;
   }[] = [];
@@ -748,7 +753,12 @@ function Loaded({
       to: "drink",
     });
   if (facts.averageCents !== null)
-    cells.push({ key: "average", value: money(facts.averageCents), label: t("factAverage") });
+    cells.push({
+      key: "average",
+      value: money(facts.averageCents),
+      label: t("factAverage"),
+      note: tCellar("paidNote"),
+    });
   if (facts.worthCents !== null) {
     const delta =
       facts.delta !== null && Math.round(facts.delta * 100) !== 0
@@ -759,10 +769,12 @@ function Loaded({
           }).format(facts.delta)
         : null;
     const label = delta ? `${tCellar("worth")} ${delta}` : tCellar("worth");
+    const from = worthSource(tAny, facts.worthFrom, locale);
     cells.push({
       key: "worth",
       value: formatMoney(facts.worthCents, facts.worthCurrency, locale),
       label: facts.worthSizeUnsure ? `${label}\n${tInsights("valueSizeUnknown")}` : label,
+      ...(from ? { note: from } : {}),
       to: "worth",
     });
   }
@@ -919,11 +931,23 @@ function Loaded({
                 </Text>
               );
               const label = (
-                <Text style={[styles.center, styles.caps]} tone="ink3" variant="caption">
-                  {cell.label}
-                </Text>
+                <>
+                  <Text style={[styles.center, styles.caps]} tone="ink3" variant="caption">
+                    {cell.label}
+                  </Text>
+                  {cell.note ? (
+                    <Text style={styles.center} tone="ink3" variant="caption">
+                      {cell.note}
+                    </Text>
+                  ) : null}
+                </>
               );
-              const said = `${cell.label.replace("\n", ", ")}: ${cell.value.replace("\n", ", ")}`;
+              const said = [
+                `${cell.label.replace("\n", ", ")}: ${cell.value.replace("\n", ", ")}`,
+                cell.note,
+              ]
+                .filter(Boolean)
+                .join(", ");
               const to = cell.to;
               return to ? (
                 <Press
@@ -1106,7 +1130,8 @@ function Loaded({
                         ? t("spot", { row: spot.row, col: spot.col })
                         : t("notPlaced");
                       // Its own price, in the currency it was entered in.
-                      const price = bottlePrice(bottle, detail.currency, locale);
+                      const paid = bottlePrice(bottle, detail.currency, locale);
+                      const price = paid && tCellar("paid", { price: paid });
                       if (many.selecting)
                         return (
                           <TickRow

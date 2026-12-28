@@ -11,10 +11,32 @@
   "stale": "Dit kon niet ververst worden, dus het kan verouderd zijn.",
   "swipeHint": "Veeg een wijn naar rechts om er een favoriet van te maken, of tik op het hartje.",
   "clearSearch": "Zoekopdracht wissen",
+  "addSearched": "“{query}” met de hand toevoegen",
   "filters": "Filteren en sorteren",
   "favoriteMark": "Favoriet",
   "photoAlt": "Het etiket van {wine}",
   "worth": "Nu waard",
+  "paid": "betaald: {price}",
+  "paidNote": "Wat je betaalde",
+  "trust": {
+    "fair": "Redelijk zeker: drie of meer websites vragen ongeveer hetzelfde.",
+    "few": "Een indicatie: twee websites vragen ongeveer hetzelfde.",
+    "wide": "Een indicatie: de gevonden prijzen liggen ver uit elkaar.",
+    "one": "Niet erg zeker: het komt van één winkel.",
+    "auction": "Niet erg zeker: het komt alleen van veilingen.",
+    "guess": "Een ruwe schatting: er is geen pagina met een prijs.",
+    "size": "Niet zeker: de flesmaat is niet bekend.",
+    "profileOf": "Uit het AI-profiel van de wijn, voor het laatst geschreven op {day}.",
+    "old": "Dit is meer dan een jaar geleden opgezocht, dus de prijs kan veranderd zijn."
+  },
+  "basis": {
+    "own": "Je eigen waardes.",
+    "estimates": "Schattingen, geen biedingen.",
+    "both": "Je eigen waarde voor {own, plural, one {# fles} other {# flessen}}, een schatting voor {estimated}.",
+    "where": "Op de pagina van elke wijn staat waar de waarde vandaan komt.",
+    "oneOwn": "{amount}, je eigen waarde",
+    "oneEstimate": "{amount}, schatting"
+  },
   "glanceGoes": "Gaat naar {part} verderop.",
   "share": "Deel {wine}",
   "again": {

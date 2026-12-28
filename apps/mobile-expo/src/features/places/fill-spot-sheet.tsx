@@ -241,6 +241,8 @@ function FillSpotSheet({
             place: target.unitId,
             row: String(target.row),
             col: String(target.col),
+            // searched for here and not found: looked up there at once
+            ...(query.trim() && found.length === 0 ? { name: query.trim() } : {}),
           },
         });
       }}

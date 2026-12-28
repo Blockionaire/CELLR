@@ -28,9 +28,11 @@ import { Notice } from "../../ui/states";
 import { Eyebrow, Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { radii, space } from "../../ui/tokens";
+import { useText } from "../places/hooks";
 import { AskOutcome, SourceLinks, useInsightAsk } from "./ai-ask";
 import { useWrite, type CellarContext } from "./hooks";
 import { useErrorText } from "./parts";
+import { trustWords } from "./value-trust";
 
 /**
  * WHAT A BOTTLE IS WORTH NOW, as the web's page: the household's own number if it gave one, else the latest value
@@ -118,9 +120,11 @@ export function WorthSection({
   );
 }
 
-/** The value, what it rests on, its pages, when it was looked up and how it went. Looks nothing up. */
+/** The value, what it rests on, how sure it is, its pages, when it was looked up and how it went. Looks nothing up. */
 function WorthFacts({ view }: { view: VintageInsightView }) {
   const styles = useStyles();
+  const tAny = useText();
+  const [now] = useState(() => Date.now());
   const t = useTranslations("insights");
   const locale = useLocale();
   // The value, its range and its history in the currency they were made in, never relabelled (money.ts).
@@ -133,6 +137,7 @@ function WorthFacts({ view }: { view: VintageInsightView }) {
   const estimated = view.myValueCents === null;
   const looked = estimated ? view.valuation : null;
   const links = linksOf(looked?.sources ?? []);
+  const trust = trustWords(tAny, view, { locale, now });
   const basis = looked ? looked.basis : estimated ? view.insight?.output.value?.basis : null;
   return (
     <>
@@ -150,6 +155,11 @@ function WorthFacts({ view }: { view: VintageInsightView }) {
         </Text>
       ) : null}
       {valueSizeUnsure(view) ? <Text variant="small">{t("valueSizeUnsure")}</Text> : null}
+      {trust.length > 0 ? (
+        <Text tone="ink2" variant="small">
+          {trust.join(" ")}
+        </Text>
+      ) : null}
       {basis ? <Text variant="small">{basis}</Text> : null}
       {looked ? (
         <View style={styles.group}>

@@ -1422,3 +1422,69 @@ describe("a photo from the scanner's own viewfinder", () => {
     expect(server.requests.some((r) => r.path === "/scans")).toBe(false);
   });
 });
+
+describe("a photo that was not read is filled in by hand", () => {
+  const typed = {
+    producer: "Domaine Fictif",
+    name: "Vin Tapé",
+    type: "red" as const,
+    countryCode: "FR",
+    region: "",
+    appellation: "",
+  };
+
+  it("after no connection: the review opens empty under the same photo, nothing is sent, and the add has no photo", async () => {
+    const ctx = setup();
+    ctx.network.mockRejectedValueOnce(new TypeError("Network request failed"));
+    await ctx.flow.start("user-a", "camera");
+    const { id, photo, idempotencyKey } = ctx.store.get()!;
+    const before = ctx.network.mock.calls.length;
+    ctx.flow.byHand();
+    expect(ctx.store.get()).toMatchObject({
+      id,
+      photo,
+      idempotencyKey,
+      result: { outcome: "unread", facts: null },
+      editingNew: true,
+      error: null,
+      readUncertain: false,
+    });
+    expect(ctx.network).toHaveBeenCalledTimes(before);
+
+    ctx.flow.editNew(typed);
+    ctx.flow.setYear(2020);
+    await ctx.flow.save();
+    expect(ctx.store.get()!.saved).not.toBeNull();
+    const sent = ctx.server.requests.find((r) => r.path === "/bottles")!.body;
+    expect(sent).toMatchObject({ year: 2020, imageId: null });
+    expect(ctx.server.requests.filter((r) => r.path === "/scans")).toHaveLength(0);
+  });
+
+  it("after a limit, and after an answer that may have arrived: no question first, as nothing is read again", async () => {
+    for (const answer of [
+      () => jsonResponse(429, { error: { code: "RATE_LIMITED", message: "busy" } }),
+      () => jsonResponse(500, { error: { code: "INTERNAL", message: "down" } }),
+    ]) {
+      const ctx = setup();
+      ctx.network.mockResolvedValueOnce(answer());
+      await ctx.flow.start("user-a", "camera");
+      expect(ctx.store.get()!.result).toBeNull();
+      ctx.flow.byHand();
+      expect(ctx.store.get()).toMatchObject({ readUncertain: false, editingNew: true });
+      expect(ctx.network).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("does nothing to a label that was read, while it is being read, or without a scan", async () => {
+    const ctx = setup();
+    ctx.flow.byHand();
+    expect(ctx.store.get()).toBeNull();
+    const started = ctx.flow.start("user-a", "camera");
+    await vi.waitFor(() => expect(ctx.store.get()?.busy).toBe("reading"));
+    ctx.flow.byHand();
+    expect(ctx.store.get()!.result).toBeNull();
+    await started;
+    ctx.flow.byHand();
+    expect(ctx.store.get()!.result!.outcome).toBe("found");
+  });
+});

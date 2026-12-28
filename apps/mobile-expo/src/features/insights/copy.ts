@@ -95,6 +95,20 @@ export const leftOutWords = (t: Translate, leftOut: LeftOut | null | undefined):
     : []),
 ];
 
+/**
+ * What a total of worth is made of: the household's own values, looked-up ones and the AI's estimates, or both kinds,
+ * and where each one's source and date are. Those are not in the answers a total is made from, only on a wine's page.
+ */
+export function basisWords(
+  t: Translate,
+  counted: { own: number; estimated: number } | null,
+): string | null {
+  if (!counted || counted.own + counted.estimated === 0) return null;
+  const { own, estimated } = counted;
+  if (estimated === 0) return t("mobile.cellar.basis.own");
+  return `${own === 0 ? t("mobile.cellar.basis.estimates") : t("mobile.cellar.basis.both", { own, estimated })} ${t("mobile.cellar.basis.where")}`;
+}
+
 export function moneyWords(t: Translate, stats: StatsView, locale: string): MoneyWords {
   const { money: m, currency } = stats;
   const money = (cents: number) => wholeMoney(cents, currency, locale);

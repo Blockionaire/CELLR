@@ -2,6 +2,7 @@ import { formatVintage, shareWord, type AddBottlesResult, type ScanResult } from
 import { ApiError } from "../../api/client";
 import type { StartResult } from "../../scan/flow";
 import { PermissionDeniedError } from "../../scan/flow";
+import { isByHand } from "../../scan/by-hand";
 import type { ScanDraft } from "../../scan/store";
 import { errorText, type Translate } from "../places/copy";
 
@@ -48,11 +49,21 @@ export function addErrorText(
   return errorText(t, error);
 }
 
-/** Why a photo could not be read (ScanResult.reason), as the web says it: the photo itself was kept either way. */
+/**
+ * Why a photo could not be read (ScanResult.reason), as the web says it: the photo itself was kept either way. One the
+ * person fills in instead was never kept, and says so.
+ */
 export const unreadText = (
   t: Translate,
-  { reason, share }: Pick<ScanResult, "reason" | "share">,
-): string => t(`scan.unread.${reason ?? "ai-down"}`, { share: shareWord(share) });
+  {
+    reason,
+    share,
+    image,
+  }: Pick<ScanResult, "reason" | "share"> & Partial<Pick<ScanResult, "image">>,
+): string =>
+  image && isByHand({ image })
+    ? t("mobile.add.fillInBody")
+    : t(`scan.unread.${reason ?? "ai-down"}`, { share: shareWord(share) });
 
 /** What `start` did, when it says anything: the photo could not be taken, or a scan is still unfinished. */
 export function startNotice(t: Translate, result: StartResult): string | null {

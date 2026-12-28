@@ -1,4 +1,5 @@
 import {
+  formatOwnDay,
   formatVintage,
   pressingWindows,
   stageCounts,
@@ -24,6 +25,7 @@ import { Text } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
 import { MIN_TOUCH, radii, space } from "../../ui/tokens";
 import { useAccountScope, useText, type AccountScope } from "../account/hooks";
+import { basisOf } from "../cellar/list";
 import { Stars, usePhaseColours } from "../cellar/parts";
 import { phaseDot, wineFill } from "../mine/colours";
 import { useRead } from "../mine/hooks";
@@ -40,6 +42,7 @@ import {
   WindowTimeline,
 } from "./charts";
 import {
+  basisWords,
   bottlesWord,
   countryLabel,
   decadeLabel,
@@ -123,6 +126,12 @@ function Numbers({
   const { figures, currency } = stats;
   const volume = figures ? volumeWords(t, figures.volume, locale) : null;
   const windows = pressingWindows(cellar?.items ?? []);
+  // whose values they are is only in the cellar's own answer
+  const basis = basisWords(t, cellar ? basisOf(cellar.items) : null);
+  const ownValue = (vintageId: string) => {
+    const worth = cellar?.items.find((item) => item.vintageId === vintageId)?.worth;
+    return worth && worth.own === true;
+  };
   const openWine = (vintageId: string) =>
     router.push({ pathname: "/wine/[vintageId]", params: { vintageId } });
 
@@ -254,12 +263,19 @@ function Numbers({
         </Section>
       ) : null}
 
-      {money.worth !== null ? <Value money={money} stats={stats} t={t} /> : null}
+      {money.worth !== null ? <Value basis={basis} money={money} stats={stats} t={t} /> : null}
 
       {figures ? (
         <>
           <Prices currency={currency} figures={figures} locale={locale} t={t} />
-          <StandOut currency={currency} figures={figures} locale={locale} onOpen={openWine} t={t} />
+          <StandOut
+            currency={currency}
+            figures={figures}
+            locale={locale}
+            onOpen={openWine}
+            ownValue={ownValue}
+            t={t}
+          />
           <Spending currency={currency} figures={figures} locale={locale} t={t} />
         </>
       ) : null}
@@ -409,7 +425,18 @@ function StageTile({ phase, count, t }: { phase: DrinkPhase; count: number; t: T
 
 // ---- What it is worth ------------------------------------------------------------------------------
 
-function Value({ stats, money, t }: { stats: StatsView; money: MoneyWords; t: Translate }) {
+function Value({
+  stats,
+  money,
+  basis,
+  t,
+}: {
+  stats: StatsView;
+  money: MoneyWords;
+  /** What the total is made of; null while the cellar is not at hand. */
+  basis: string | null;
+  t: Translate;
+}) {
   const screenReader = useScreenReader();
   const styles = useStyles();
   const { colors } = useTheme();
@@ -419,10 +446,16 @@ function Value({ stats, money, t }: { stats: StatsView; money: MoneyWords; t: Tr
   // the lowest and the highest that is known: a month without a known value is not a month worth nothing
   const values = months.filter(valueKnown).map((m) => m.cents);
   const { spentCents, worthCents } = stats.money;
+  const from = [
+    basis,
+    t("mobile.mine.insights.workedOut", { day: formatOwnDay(stats.generatedAt, locale) }),
+  ]
+    .filter(Boolean)
+    .join(" ");
   return (
     <Section title={t("insightsPage.valueTitle")} variant="card">
       <View
-        accessibilityLabel={[money.worth, money.gain, money.note, ...money.leftOut]
+        accessibilityLabel={[money.worth, money.gain, money.note, from, ...money.leftOut]
           .filter(Boolean)
           .join(", ")}
         accessible
@@ -440,6 +473,9 @@ function Value({ stats, money, t }: { stats: StatsView; money: MoneyWords; t: Tr
         </View>
         <Text tone={money.tone} variant="small">
           {money.note}
+        </Text>
+        <Text tone="ink2" variant="caption">
+          {from}
         </Text>
         {money.leftOut.length > 0 ? (
           <Text tone="ink3" variant="caption">

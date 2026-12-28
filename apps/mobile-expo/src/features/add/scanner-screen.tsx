@@ -44,10 +44,12 @@ import { KeptBatchCard, NotKept, useKeptBatch } from "./kept-batch";
 import { ReadingPhoto } from "./reading";
 import { ScanConsent } from "./scan-consent";
 import { ScanReview } from "./scan-review";
+import { ToWishlist, useScanWish, WishedDone } from "./scan-wish";
 import { TrayPhoto } from "./tray-photo";
 import { dotOf } from "./tray";
 import { Viewfinder } from "./viewfinder";
 import { createFinder, createOnce, createWays } from "./viewfinder-model";
+import { mayWish } from "./wish-of-scan";
 
 /** One label at a time, or Bulk Scan: a photo per wine, one after another (the web's two modes). */
 export type ScanMode = "single" | "bulk";
@@ -88,6 +90,8 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
   }, [focused, ways]);
   const [mode, setMode] = useState(first);
   const [notice, setNotice] = useState<StartResult | null>(null);
+  /** The scan whose wine went to the wishlist: leaving it is "Done", not "Cancel". */
+  const [wishedId, setWishedId] = useState<number | null>(null);
   const [added, setAdded] = useState<AddResult | null>(null);
   /** A single photo is on its way from the camera or the library to its draft. */
   const [preparing, setPreparing] = useState(false);
@@ -274,7 +278,13 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
         disabled={waiting !== null}
         kind="quiet"
         // Closing the screen, or the app, keeps the batch: "End batch" on its list ends it.
-        label={bulk ? t("common.close") : leaveLabel(t, draft)}
+        label={
+          bulk
+            ? t("common.close")
+            : draft && draft.id === wishedId
+              ? t("mobile.add.leave.done")
+              : leaveLabel(t, draft)
+        }
         onPress={() => void done()}
       />
     </View>
@@ -322,6 +332,7 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
             onAnother={another}
             onCellar={() => void toCellar()}
             onClose={() => void done()}
+            onWished={(wished) => setWishedId(wished ? draft.id : null)}
             scope={scope}
             t={t}
           />
@@ -505,6 +516,7 @@ function Draft(props: {
   onAnother: () => void;
   onCellar: () => void;
   onClose: () => void;
+  onWished: (wished: boolean) => void;
 }) {
   const styles = useStyles();
   const router = useRouter();
@@ -518,6 +530,7 @@ function Draft(props: {
   const [problem, setProblem] = useState<DetailsProblem | null>(null);
   /** undefined: not chosen yet; null: not placed yet. */
   const [place, setPlace] = useState<{ spot: Spot; label: string } | null | undefined>(undefined);
+  const wish = useScanWish(scope, props.onWished);
   const errorOf = (error: unknown) => addErrorText(t, error, { offline, locale });
 
   const save = () => {
@@ -548,7 +561,7 @@ function Draft(props: {
 
   if (draft.busy === "reading") return <ReadingPhoto t={t} uri={draft.photo.uri} />;
 
-  return (
+  const review = (
     <View style={styles.section}>
       <Image
         accessibilityLabel={t("scan.photoAlt")}
@@ -590,16 +603,27 @@ function Draft(props: {
           ) : (
             <Button needsConnection label={t("scan.tryAgain")} onPress={() => void flow.read()} />
           )}
+          {/* never a dead end: the same review, empty, under the photo that could not be read */}
+          <Button
+            accessibilityHint={t("mobile.add.fillInHint")}
+            kind="secondary"
+            label={t("mobile.add.fillIn")}
+            onPress={() => flow.byHand()}
+          />
           <Button kind="quiet" label={t("scan.tryAnother")} onPress={props.onAnother} />
         </Card>
       ) : null}
 
       {result && !draft.saved ? (
         <ScanReview
-          draft={draft}
+          // nothing of the wine changes under a wish on its way
+          draft={wish.busy ? { ...draft, busy: "wishing" } : draft}
           flow={flow}
           footer={(vintageReady) => (
             <View style={styles.section}>
+              {mayWish(draft) ? (
+                <ToWishlist draft={draft} t={t} vintageReady={vintageReady} wish={wish} />
+              ) : null}
               <Text accessibilityRole="header" variant="title">
                 {t("addBottle.detailsTitle")}
               </Text>
@@ -626,7 +650,11 @@ function Draft(props: {
                 needsConnection
                 busy={draft.busy === "saving"}
                 disabled={
-                  !draft.choice || !vintageReady || draft.busy !== null || place === undefined
+                  !draft.choice ||
+                  !vintageReady ||
+                  draft.busy !== null ||
+                  wish.busy ||
+                  place === undefined
                 }
                 label={
                   draft.attempts > 0
@@ -670,6 +698,15 @@ function Draft(props: {
         />
       ) : null}
     </View>
+  );
+  // The review stays behind the wish, out of sight and out of VoiceOver's: Undo shows it as it was left.
+  return (
+    <>
+      {wish.wished ? (
+        <WishedDone onAnother={props.onAnother} t={t} wish={wish} wished={wish.wished} />
+      ) : null}
+      <View style={wish.wished ? styles.hidden : null}>{review}</View>
+    </>
   );
 }
 
@@ -820,6 +857,7 @@ const useStyles = makeStyles(({ colors }) => ({
   under: { textAlign: "center", paddingHorizontal: space.sm },
   section: { gap: space.md },
   saved: { gap: space.xs },
+  hidden: { display: "none" },
   photo: { width: "100%", height: 240, borderRadius: radii.tile, backgroundColor: colors.surface },
   debug: {
     flexDirection: "row",

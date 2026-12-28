@@ -11,6 +11,7 @@ import { addBottle, addBottles, createWine, moveBottle, type Spot } from "../api
 import { ApiError, NotSentError, PersonChangedError, type ApiClient } from "../api/client";
 import { scanLabel, type LocalPhoto } from "../api/scan";
 import type { AiConsentGate } from "./consent-gate";
+import { BY_HAND, photoIdOf } from "./by-hand";
 import { EMPTY_FIELDS, newWineOf, reviewOf } from "./review";
 import type { ScanDraft, ScanStore, WineChoice } from "./store";
 
@@ -197,6 +198,11 @@ export interface ScanFlow {
    * does nothing unless `again` says the person confirmed it (it may count as another scan).
    */
   read(options?: { again?: boolean }): Promise<void>;
+  /**
+   * The photo was not read (a failure, or no consent): the person fills the wine in under it (scan/by-hand.ts). Sends
+   * nothing. The draft, its photo on screen and its key stay.
+   */
+  byHand(): void;
   choose(choice: WineChoice): void;
   /**
    * The new wine's fields were changed, or "a new wine" was picked: the choice becomes the wine these fields make
@@ -421,6 +427,19 @@ export function createScanFlow(deps: {
 
     read,
 
+    byHand() {
+      const draft = store.get();
+      if (!draft || draft.busy || draft.saved || draft.result) return;
+      store.update(draft.id, {
+        result: BY_HAND,
+        fields: EMPTY_FIELDS,
+        editingNew: true,
+        readUncertain: false,
+        consentNeeded: false,
+        error: null,
+      });
+    },
+
     choose(choice) {
       const draft = store.get();
       if (!draft || draft.busy || draft.saved) return;
@@ -476,7 +495,7 @@ export function createScanFlow(deps: {
               : (await createWine(api, choice.wine, current)).id);
           ensureCurrent(draft);
           store.update(draft.id, { wineId });
-          const imageId = draft.result?.image.id ?? null;
+          const imageId = photoIdOf(draft.result);
           const saved = sending
             ? await addBottles(
                 api,
