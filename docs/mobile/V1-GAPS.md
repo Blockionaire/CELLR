@@ -95,13 +95,16 @@ Home moves as on the web, and a little more: "Something else" slides the words i
 foot, the first bottle fades in once, the shelves stop at each bottle, and tonight's bottle leans very slightly as the
 page scrolls (`app/features/home/tonight.tsx`). To look at on a phone; tests cover the rules, not the feel.
 
-The Cellar's racks view is the website's, with the old app's floor plan in it (`app/features/cellar/cellar-racks.tsx`,
-`app/features/places/floor-plan.tsx`): each place as a card that opens to its spots in their wines' colours, leaning
-back as in the old app (perspective 1100, 14° and −13°). A finger sideways pushes it up to 18° and it springs back;
-"Straight from the front" sets it flat. "Ready now" or a kind of wine dims the rest to 22% and rings what it lights in
-gold. A tap opens the wine, a hold moves the bottle, and the place itself is one tap further. Plain views, no GL. Under
-Reduce Motion it stands flat and still; with VoiceOver each plan is one button that opens the place. To look at on a
-phone: whether a tap lands on the leaning spot it is meant for.
+The Cellar's racks view is the website's, with each place seen straight from the front (`app/features/cellar/cellar-racks.tsx`,
+`app/features/places/floor-plan.tsx`, drawn by `front-model.ts`): each place as a card that opens to the rack, cabinet,
+shelving, fridge or wall mount in its own materials, with the round end of each bottle lying in it (glass, a capsule in
+the wine's colours, a cage on sparkling, wax on fortified, a half bottle for dessert) and the CELLR mark pressed into
+the capsule where a spot is 28 points or more; an empty spot is a hollow or a shelf's cradle. The old tilt and its
+switch are gone (the owner, 28 December: it only showed a grid of squares). "Ready now" or a kind of wine (each chip
+with its colour beside the word) dims the rest to 22% and rings what it lights in gold. A tap opens the wine, a hold
+moves the bottle, and the place itself is one tap further. One SVG per place, no GL. Under Reduce Motion the rings come
+at once; with VoiceOver each plan is one button that opens the place. To look at on a phone: the mark on a small
+capsule, and a 30 by 30 place.
 
 Also done: the scanner has the web's own viewfinder, for one label and for Bulk, instead of iOS's camera (#381). No
 iPhone has shown it yet: the steps are in the app's README, "Device test: The viewfinder".
