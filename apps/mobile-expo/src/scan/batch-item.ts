@@ -126,8 +126,12 @@ export type BatchStop =
   /** The AI is used up: this person's own (`share`: for the day or the month) or, without it, everybody's. */
   | { reason: "budget"; share: AiSharePeriod | null }
   | { reason: "consent" }
+  /** The app was closed with photos not read yet, and the batch was opened again (scan/batch-kept.ts). */
+  | { reason: "resumed" }
   /** This household may not scan a batch (the server refused the batch). */
   | { reason: "refused" }
+  /** The device could not note that a photo is being read (it is full), so it was not sent (scan/batch-kept.ts). */
+  | { reason: "device" }
   /** The batch could not be started, or an answer was lost: the connection, probably. */
   | { reason: "unreached" };
 
@@ -144,6 +148,8 @@ export interface Batch {
   /** At most this many photos (not left out) at a time. */
   limit: number;
   stop: BatchStop | null;
+  /** Whether it is on this iPhone too, so that it outlives the app. Null: not tried yet. */
+  kept: boolean | null;
   saving: boolean;
   /**
    * Photos on their way into it: taken (or being taken in the viewfinder), their copies not made yet. While there are
