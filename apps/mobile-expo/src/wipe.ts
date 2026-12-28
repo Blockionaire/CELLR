@@ -33,8 +33,8 @@ import type { ScanStore } from "./scan/store";
  *    (features/import/marks.ts);
  * 9. which bottles Home's Tonight card has shown: the ids of wines, in memory (features/home/tonight-motion.ts);
  * 10. the last bottle taken out of each place in 3D, in memory (features/places/rack3d/last-taken.ts);
- * 11. the copy of the cellar for a phone without internet: its Keychain item first, then its file
- *     (offline/saved-copy.ts).
+ * 11. the copy of the cellar for a phone without internet: its Keychain item first, then all of its files
+ *     (offline/saved-copy.ts). Its label pictures are in the image view's caches: they went with 3.
  * 12. that the swipe in the cellar's list was shown, and
  * 13. that the bottle on a wine's page can be turned: an empty file each (features/cellar/once-hint.ts), so that the
  *     next person is shown them too;

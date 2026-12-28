@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fakeCopyFile, nodeCipher } from "../test/fake-copy";
+import { fakeCopyFiles, nodeCipher } from "../test/fake-copy";
 import { fakeStorage } from "../test/fakes";
 import { createCopyVault, savedCopyKey } from "./vault";
 
@@ -11,8 +11,9 @@ const always = () => true;
 
 function setup() {
   const storage = fakeStorage();
-  const { disk, file } = fakeCopyFile();
-  return { storage, disk, vault: createCopyVault({ storage, key: KEY, file, cipher: nodeCipher }) };
+  const { disk, files } = fakeCopyFiles();
+  const vault = createCopyVault({ storage, key: KEY, files, cipher: nodeCipher });
+  return { storage, disk, vault };
 }
 
 describe("where the copy lies", () => {
@@ -22,7 +23,11 @@ describe("where the copy lies", () => {
     expect(new TextDecoder().decode(disk.bytes!)).not.toContain("wine");
     expect(storage.items.get(KEY)).not.toContain("Château");
     expect(await vault.owner()).toEqual({ ...OWNER, tooLarge: false });
-    expect(await vault.read("user-a")).toEqual({ householdId: "house-a", text: TEXT });
+    expect(await vault.read("user-a")).toEqual({
+      householdId: "house-a",
+      text: TEXT,
+      bytes: COPY.length,
+    });
   });
 
   it("is deleted, key and file, when someone else asks for it", async () => {
@@ -99,5 +104,45 @@ describe("where the copy lies", () => {
     disk.failing.delete = true;
     await expect(vault.delete()).rejects.toThrow("disk delete failed");
     expect(storage.items.size).toBe(0);
+  });
+
+  it("keeps the other parts for the same person and household only, each under its own name", async () => {
+    const { disk, vault } = setup();
+    await vault.write(OWNER, COPY, always);
+    await vault.writePart(OWNER, "pages-1", new Uint8Array([1, 2]), always);
+    await vault.writePart(OWNER, "pages-2", new Uint8Array([3]), () => false);
+    expect(await vault.readPart(OWNER, "pages-1")).toEqual(new Uint8Array([1, 2]));
+    expect(await vault.readPart(OWNER, "pages-2")).toBeNull();
+    expect(await vault.readPart({ ...OWNER, householdId: "house-b" }, "pages-1")).toBeNull();
+    // one put in the place of another cannot be opened
+    disk.files.set("pages-2", disk.files.get("pages-1")!);
+    expect(await vault.readPart(OWNER, "pages-2")).toBeNull();
+    await vault.keepOnly(["pages-1"]);
+    expect([...disk.files.keys()]).toEqual(["list", "pages-1"]);
+  });
+
+  it("no part outlives the list: not another household, not a list that is gone, not one too large", async () => {
+    const start = async () => {
+      const all = setup();
+      await all.vault.write(OWNER, COPY, always);
+      await all.vault.writePart(OWNER, "pages-1", COPY, always);
+      return all;
+    };
+    const switched = await start();
+    await switched.vault.writePart({ ...OWNER, householdId: "house-b" }, "index", COPY, always);
+    expect([...switched.disk.files.keys()]).toEqual(["index"]);
+
+    const listless = await start();
+    listless.disk.files.delete("list");
+    expect(await listless.vault.read("user-a")).toBeNull();
+    expect(listless.disk.files.size).toBe(0);
+
+    const large = await start();
+    await large.vault.write(OWNER, null, always);
+    expect(large.disk.files.size).toBe(0);
+
+    const deleted = await start();
+    await deleted.vault.delete();
+    expect(deleted.disk.files.size).toBe(0);
   });
 });

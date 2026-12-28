@@ -24,6 +24,7 @@ import {
 import { createAddLookup, createKnownAddKeys } from "@/server/cellar/add-lookup";
 import { createFoundBy } from "@/server/cellar/found-by";
 import { createBottleAddOnce, createCellarRepository } from "@/server/cellar/repository";
+import { createCellarPages, createVintagePages } from "@/server/cellar/pages";
 import { createImportOnce } from "@/server/cellar/import-once";
 import { createCellarService } from "@/server/cellar/service";
 import type { RequestContext } from "@/server/context";
@@ -75,8 +76,9 @@ import { recordSommelierExchange } from "@/server/privileged/sommelier-conversat
 import { createPurchaseCheckRepository } from "@/server/purchase-check/repository";
 import { createPurchaseCheckService } from "@/server/purchase-check/service";
 import { createStatsService } from "@/server/stats/service";
-import { createInsightsRepository } from "@/server/insights/repository";
-import { createInsightsService } from "@/server/insights/service";
+import { createInsightPages } from "@/server/insights/pages";
+import { createInsightsRepository, windowOf } from "@/server/insights/repository";
+import { createInsightsService, toInsightView } from "@/server/insights/service";
 import { readPriceMonth } from "@/server/privileged/price-month";
 import {
   getFeatures,
@@ -337,6 +339,17 @@ export function servicesFor(ctx: RequestContext) {
     }),
     households,
     cellar,
+    // Many wines' pages in one answer, for the app's saved copy: reads as the person, with no AI, budget or writes.
+    cellarPages: createCellarPages({
+      userId: ctx.userId,
+      household,
+      vintages: createVintagePages(ctx.db),
+      insights: createInsightPages(ctx.db),
+      favorites: () => cellars.listFavoriteWineIds(ctx.userId),
+      bottleArt: (wineIds) => library.art(wineIds),
+      insightView: toInsightView,
+      windowOf,
+    }),
     images,
     scanSessions,
     // Which adds of a batch already went through (asked when a batch is picked up again): reads only, as this person.

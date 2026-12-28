@@ -144,6 +144,8 @@ export interface RequestOptions {
    * the client's own time (REQUEST_TIMEOUT_MS). Renewing the token keeps the client's own time either way.
    */
   timeoutMs?: number;
+  /** Nobody waits for this one: it does not count in `onWaiting` (offline/filler.ts). */
+  quiet?: boolean;
 }
 
 export interface ApiClient {
@@ -271,9 +273,12 @@ export function createApiClient(options: {
   mayWrite?: () => boolean;
   /** Called for every answer in our server's own words, a refusal too: so there is a connection (offline/connection.ts). */
   onAnswer?: () => void;
+  /** How many requests are under way that someone may be waiting for, whenever that changes. */
+  onWaiting?: (count: number) => void;
 }): ApiClient {
   const { baseUrl, session, onPersonChanged, expectedHousehold, onHouseholdChanged } = options;
-  const { mayWrite = () => true, onAnswer } = options;
+  const { mayWrite = () => true, onAnswer, onWaiting } = options;
+  let waiting = 0;
   const doFetch: Fetch = options.fetch ?? ((input, init) => fetch(input, init));
   const timeoutMs = options.timeoutMs ?? REQUEST_TIMEOUT_MS;
 
@@ -358,7 +363,17 @@ export function createApiClient(options: {
     }
   };
 
-  async function request<T>(
+  async function request<T>(...of: Parameters<typeof answerTo>): Promise<T> {
+    const counts = !of[3]?.quiet;
+    if (counts) onWaiting?.((waiting += 1));
+    try {
+      return await answerTo<T>(...of);
+    } finally {
+      if (counts) onWaiting?.((waiting -= 1));
+    }
+  }
+
+  async function answerTo<T>(
     method: string,
     path: string,
     payload: Payload,
