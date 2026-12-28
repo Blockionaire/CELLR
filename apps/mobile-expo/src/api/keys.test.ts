@@ -16,6 +16,7 @@ const BUILT: readonly (readonly unknown[])[] = [
   keys.recommendationsKey(U),
   keys.blocksKey(U),
   keys.reportedKey(U),
+  keys.contributionKey(U),
   keys.homeKey(U, H),
   keys.remindersKey(U, H),
   keys.cellarKey(U, H),

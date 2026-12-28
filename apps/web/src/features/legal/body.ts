@@ -31,6 +31,7 @@ export const LEGAL_DOCS = {
     "ai",
     "recipients",
     "sees",
+    "wineList",
     "device",
     "iphone",
     "retention",
