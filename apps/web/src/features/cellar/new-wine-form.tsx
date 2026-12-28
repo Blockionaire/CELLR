@@ -194,8 +194,8 @@ export function NewWineForm({
 }
 
 /**
- * The fields that say which wine it is (producer, name, kind, country, region, appellation, grapes), under a live preview of the bottle,
- * controlled by the caller: the add flow's "new wine" step and the scan's review share them.
+ * The fields that say which wine it is (producer, name, kind, country, region, appellation, grapes), under a live
+ * preview of the bottle, controlled by the caller: the add flow's "new wine" step and the scan's review share them.
  */
 export function WineFields({
   value,

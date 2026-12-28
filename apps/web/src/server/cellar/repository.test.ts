@@ -139,7 +139,13 @@ describe("a wine's grapes", () => {
       toVintage({
         id: "v1",
         year: 2019,
-        wines: { id: "w1", name: "Alpha", appellation: null, wine_grapes },
+        wines: {
+          id: "w1",
+          name: "Alpha",
+          appellation: null,
+          producers: { name: "Test" },
+          wine_grapes,
+        },
       } as unknown as Parameters<typeof toVintage>[0]).wine.grapes;
     expect(
       row([
