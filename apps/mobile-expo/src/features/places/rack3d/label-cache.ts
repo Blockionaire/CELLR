@@ -7,7 +7,9 @@ import type { LabelPhoto, LabelSource } from "./label-photo";
  * - A label is known by its key (label-photo.ts, `labelKey`): the bottle, its picture and which picture. Only the
  *   label of the bottle on display is fetched; a new key for it (a new photo, another bottle, put back, the token gone,
  *   the view gone) aborts the request before, and a request that ends after that is thrown away. A refreshed token
- *   is the same key: the request goes on (its header was sent already), and any later request for it sends the new one.
+ *   is the same key: the request goes on (its header was sent already), and any later request for it sends the new one;
+ *   if it fails or runs out of time, it is sent again at once with the new token (the old one may be why), and that
+ *   does not count as its retry.
  * - A request that failed or ran out of time is tried once more when the view comes back from the background. The
  *   same label asked for again while no request runs (the place read again, a new token) is fetched afresh at once;
  *   otherwise the drawn label stays.
@@ -65,6 +67,8 @@ export interface LabelLoader {
 interface Job {
   key: string;
   bottleId: string;
+  /** The headers it was sent with: the token, apart from the key (a refreshed token is the same label). */
+  headers: Record<string, string>;
   /** 1 for the first request, 2 for its one retry. */
   attempt: number;
   /** Fetched again because its first picture was purged while it waited: not a second time. */
@@ -85,11 +89,18 @@ export function createLabelLoader(deps: LabelLoaderDeps): LabelLoader {
   /** The key of a label whose first request failed, fetched once more when the view comes back. */
   let retry: string | null = null;
 
-  const failed = (done: Job) => {
-    if (done.attempt === 1) retry = done.key;
-  };
   /** The label as it is asked for now, if it is still this one. */
   const current = (key: string) => (latest?.key === key ? latest : null);
+  /**
+   * A request ended without its picture (failed, or out of time). Asked for meanwhile with a newer token, it is sent
+   * again at once with that one, as the same attempt; otherwise its first failure is tried once more on return.
+   */
+  const failed = (done: Job) => {
+    const now = current(done.key);
+    if (now && !sameHeaders(now.source.headers, done.headers))
+      return start(now, done.attempt, done.refetched);
+    if (done.attempt === 1) retry = done.key;
+  };
 
   /** A request is over: its timer stops and its files go, whatever happened. */
   const finish = (done: Job) => {
@@ -125,6 +136,7 @@ export function createLabelLoader(deps: LabelLoaderDeps): LabelLoader {
     const started: Job = {
       key: next.key,
       bottleId: next.bottleId,
+      headers: next.source.headers,
       attempt,
       refetched,
       controller,
@@ -191,6 +203,12 @@ export function createLabelLoader(deps: LabelLoaderDeps): LabelLoader {
       if (job) cancel(job);
     },
   };
+}
+
+/** The same credentials: every header the same. */
+function sameHeaders(a: Record<string, string>, b: Record<string, string>): boolean {
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((k) => a[k] === b[k]);
 }
 
 /** What a label texture of this size takes on the GPU: four bytes a pixel, and a third more for its mipmaps. */
