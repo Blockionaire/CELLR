@@ -21,8 +21,8 @@ import { runHealthRound, type RoundResult } from "./round";
  *   GET /api/health/watch   /admin's warnings for an open sign-up, for an external uptime provider, with the same
  *                           CELLR_HEALTH_READY_TOKEN: one word from a stored measurement (no probe runs): 200
  *                           "quiet", 503 "look" (a warning is up: look at /admin) or 503 "unknown" (not measured
- *                           lately, or spending unreadable). Plain: watch.activity (monitor E); ?part=budget:
- *                           watch.budget (monitor F). 404 while no token is configured, or for another part.
+ *                           lately, the previous hour's codes or the spending unreadable). Plain: watch.activity
+ *                           (monitor E); ?part=budget: watch.budget (monitor F, all AI spending). 404 while no token is configured, or for another part.
  *   GET /api/cron/health    runs one round, with CELLR_HEALTH_ROUND_SECRET (or CRON_SECRET when that is not set). Says whether it was recorded and how
  *                           many infrastructure checks failed; 503 when nothing could be recorded.
  *

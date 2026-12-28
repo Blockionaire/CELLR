@@ -476,19 +476,38 @@ describe("the watch on an open sign-up", () => {
       accounts1h: 1,
       codes24h: 9,
       codesPrevHour: 2,
-      budgetDayShare: 0.1,
     });
+    expect(all.get("watch.budget")!.detail).toMatchObject({ budgetDayShare: 0.1 });
   });
-  it("fails on /admin's warnings of the hours, the AI first", async () => {
+  it("fails on /admin's warnings of the hours; the day's AI spending is the budget part's", async () => {
     expect(
       await activity({ signUpWatch: vi.fn(async () => ({ ...QUIET_WATCH, accounts_1h: 10 })) }),
     ).toMatchObject({ status: "failed", reason: "accounts_burst" });
+    const burstAndSpent = {
+      signUpWatch: vi.fn(async () => ({ ...QUIET_WATCH, codes_1h: 20 })),
+      budgetStatus: vi.fn(async () => ({ ...BUDGET, recorded_day: 85 })),
+    };
+    // a day over its spending mark never hides a burst of codes, and is said on its own
+    expect(await activity(burstAndSpent)).toMatchObject({
+      status: "failed",
+      reason: "codes_burst",
+    });
+    expect(await budgetOf(burstAndSpent)).toMatchObject({ status: "failed", reason: "budget_day" });
+    const spentOnly = { budgetStatus: vi.fn(async () => ({ ...BUDGET, recorded_day: 85 })) };
+    expect(await activity(spentOnly)).toMatchObject({ status: "healthy", reason: "ok" });
+  });
+  it("is unknown when only the previous hour's codes cannot be read, unless a warning already says look", async () => {
+    const prevFails = (now: typeof QUIET_WATCH) =>
+      vi.fn(async (at: Date) => {
+        if (at.getTime() < NOW.getTime()) throw new Error("x");
+        return now;
+      });
+    const w = await activity({ signUpWatch: prevFails(QUIET_WATCH) });
+    expect(w).toMatchObject({ status: "unknown", reason: "codes_prev_hour_unreadable" });
+    expect(w.detail).toMatchObject({ codesPrevHour: null });
     expect(
-      await activity({
-        signUpWatch: vi.fn(async () => ({ ...QUIET_WATCH, codes_1h: 20 })),
-        budgetStatus: vi.fn(async () => ({ ...BUDGET, recorded_day: 85 })),
-      }),
-    ).toMatchObject({ status: "failed", reason: "budget_day" });
+      await activity({ signUpWatch: prevFails({ ...QUIET_WATCH, accounts_1h: 10 }) }),
+    ).toMatchObject({ status: "failed", reason: "accounts_burst" });
   });
   it("a burst of codes in the previous clock hour still counts after the hour turned", async () => {
     // the counter of this hour started again a few minutes ago; the hour before had the burst
@@ -520,14 +539,11 @@ describe("the watch on an open sign-up", () => {
     ).toMatchObject({ status: "degraded", reason: "not_counting" });
   });
   it("spending that cannot be read while an AI is on is unknown, never quiet", async () => {
-    const a = await activity({ budgetStatus: unreadable });
-    expect(a).toMatchObject({ status: "unknown", reason: "budget_unreadable" });
-    expect(a.detail).toMatchObject({ budgetRead: false, budgetDayShare: null });
-    expect(await budgetOf({ budgetStatus: unreadable })).toMatchObject({
-      status: "unknown",
-      reason: "budget_unreadable",
-    });
-    // ...but a warning the counts show still says look
+    const b = await budgetOf({ budgetStatus: unreadable });
+    expect(b).toMatchObject({ status: "unknown", reason: "budget_unreadable" });
+    expect(b.detail).toMatchObject({ budgetRead: false, budgetDayShare: null });
+    // activity does not judge spending: its counts still decide
+    expect(await activity({ budgetStatus: unreadable })).toMatchObject({ status: "healthy" });
     expect(
       await activity({
         budgetStatus: unreadable,

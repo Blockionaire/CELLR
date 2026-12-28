@@ -310,13 +310,14 @@ const share = (v: number | null) => (v === null ? null : Math.round(v * 100) / 1
 
 /**
  * /admin's warnings for an open sign-up (docs/OPEN-SIGNUP.md) as two measurements, so outside monitors can alert the
- * owner (OPERATIONS.md §3): `watch.activity` (monitor E: accounts, codes, refusals, the day's AI spending) and
- * `watch.budget` (optional monitor F: the month's AI spending, a missing budget). The same counts and thresholds as
+ * owner (OPERATIONS.md §3): `watch.activity` (monitor E: accounts, codes, refusals) and `watch.budget` (monitor F:
+ * the day's and the month's AI spending, a missing budget). The same counts and thresholds as
  * /admin (watchWarnings), judged by classifyWatch. Counts only in the details, never a person or an address.
  *
  * The codes of the previous full clock hour are read too (the same function, an hour earlier): the hourly count
  * starts again at every full hour, so a burst just before it would otherwise be gone by the next round. A burst split
- * over two clock hours is still judged per hour (and by the 24-hour count).
+ * over two clock hours is still judged per hour (and by the 24-hour count). When only that earlier read fails, a burst
+ * of the hour before could be missed: activity is then unknown, unless a warning already says look.
  *
  * Cost per round (every 10 minutes): admin_sign_up_watch twice (counts over auth.users, the day's sign-in counts and
  * AI calls) and admin_budget_status once: an index range scan of this month's ai_usage rows (ai_usage_at_idx) and
@@ -355,7 +356,11 @@ async function signUpWatch(d: ProbeDeps): Promise<Measurement[]> {
   const codesPrevHour = prev.ok ? prev.value.codes_1h : null;
   const judged = { ...v, codes_1h: Math.max(v.codes_1h, codesPrevHour ?? 0) };
   const warnings = watchWarnings(judged, use, d.watch.ai);
-  const c = classifyWatch(warnings, "activity", budget);
+  const judgedNow = classifyWatch(warnings, "activity", budget);
+  const c =
+    !prev.ok && judgedNow.status !== "failed"
+      ? { status: "unknown" as const, reason: "codes_prev_hour_unreadable" }
+      : judgedNow;
   return [
     m("watch.activity", c.status, c.reason, w.latencyMs, {
       warnings: warnings.filter((x) => watchPartOf(x) === "activity").length,
@@ -368,8 +373,6 @@ async function signUpWatch(d: ProbeDeps): Promise<Measurement[]> {
       codesOneAddressHour: v.code_address_hour,
       refused24h: v.refused_24h,
       counting: v.counting,
-      budgetRead: b.ok,
-      budgetDayShare: spending.budgetDayShare,
     }),
     budgetSample,
   ];

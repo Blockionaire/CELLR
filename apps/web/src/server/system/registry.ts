@@ -1928,7 +1928,7 @@ const components = [
     status: "implemented",
     summary: "Probes, rounds, history; unknown when unmeasured",
     responsibility:
-      "Runs bounded server-side checks (database, Auth, Storage, pg_cron, AI traffic, CI and deployment when configured), stores codes and numbers per round, and judges them: missing, stale or failed is never healthy. Feeds System › Health and the health overlay on this map. Since 1.99.0 it also judges /admin's warnings for an open sign-up, with the same counts and thresholds as /admin, counts only: watch.activity (waves of accounts, bursts of sign-in codes in this or the previous clock hour, refusals, the day's AI spending) and watch.budget (the month's AI spending, a missing budget), and answers each in one word on the token-guarded /api/health/watch (?part=budget for the second), so outside monitors can alert the owner; unknown, never quiet, while an AI is on and its spending cannot be read.",
+      "Runs bounded server-side checks (database, Auth, Storage, pg_cron, AI traffic, CI and deployment when configured), stores codes and numbers per round, and judges them: missing, stale or failed is never healthy. Feeds System › Health and the health overlay on this map. Since 1.99.0 it also judges /admin's warnings for an open sign-up, with the same counts and thresholds as /admin, counts only: watch.activity (waves of accounts, bursts of sign-in codes in this or the previous clock hour, refusals; unknown when the previous hour cannot be read) and watch.budget (the day's and the month's AI spending, a missing budget), and answers each in one word on the token-guarded /api/health/watch (?part=budget for the second), so outside monitors can alert the owner; unknown, never quiet, while an AI is on and its spending cannot be read.",
     inputs: [
       "Round trigger with its secret",
       "ai_usage",
@@ -4043,7 +4043,7 @@ const edges: SystemEdge[] = [
     "health-monitor",
     "data-ops",
     "data-read",
-    "AI calls per task of the last hour (counts only); the platform's AI spending of the day and month, for watch.activity and watch.budget",
+    "AI calls per task of the last hour (counts only); the platform's AI spending of the day and month, for watch.budget",
     ev(M + "20261124000047_system_health.sql", "from public.ai_usage u"),
     web("server/privileged/health.ts", '"admin_budget_status"'),
   ),

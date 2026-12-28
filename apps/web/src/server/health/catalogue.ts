@@ -158,25 +158,25 @@ export const PROBES: readonly ProbeDefinition[] = [
   })),
   {
     id: "watch.activity",
-    label: "Sign-ups, sign-in codes and today's AI spending",
+    label: "Sign-ups and sign-in codes",
     kind: "watch",
-    components: ["svc-auth", "ai-gateway"],
+    components: ["svc-auth"],
     staleAfterSec: stale,
     proves:
-      "None of /admin's warnings that come and go within hours is up: no wave of new accounts, no burst of sign-in codes (in all, in this or the previous clock hour, or to one address), not many refusals, and today's AI spending below 80% of the day's budget. Failed means: look at /admin. Unknown while the AI is on and its spending cannot be read. Outside monitor E alerts on it (OPERATIONS.md §3).",
+      "None of /admin's warnings that come and go within hours is up: no wave of new accounts, no burst of sign-in codes (in all, in this or the previous clock hour, or to one address), and not many refusals. Failed means: look at /admin. Unknown when the previous clock hour's codes cannot be read and nothing else already says look. Outside monitor E alerts on it (OPERATIONS.md §3).",
     doesNotProve:
-      "That nothing is wrong: the thresholds are /admin's (WATCH), a burst split over two clock hours is judged per hour, the iPhone app's codes go to Supabase Auth directly and are not counted, and one person's AI use is bounded by its own limits, not judged here. A failure is a reason to look, not an outage.",
+      "That nothing is wrong: the thresholds are /admin's (WATCH), a burst split over two clock hours is judged per hour, the iPhone app's codes go to Supabase Auth directly and are not counted, and AI spending is watch.budget's. A failure is a reason to look, not an outage.",
   },
   {
     id: "watch.budget",
-    label: "The AI budget for the month",
+    label: "AI spending: the day and the month",
     kind: "watch",
     components: ["ai-gateway"],
     staleAfterSec: stale,
     proves:
-      "The AI has a budget set, and this month's spending is below 80% of the month's budget (/admin's warnings that can stay up for days, kept apart so they never keep monitor E failing). Unknown while the AI is on and its spending cannot be read. Optional outside monitor F alerts on it (OPERATIONS.md §3).",
+      "The AI has a budget set, and today's and this month's spending are below 80% of their budgets (/admin's spending warnings, which can stay up for most of a day or for days, kept apart so they never keep monitor E failing). Unknown while the AI is on and its spending cannot be read. Outside monitor F alerts on it (OPERATIONS.md §3).",
     doesNotProve:
-      "That the budget is the right size, or what any one person spends: only the platform's total against its limits.",
+      "That the budget is the right size, or what any one person spends: only the platform's total against its limits. While it fails, a second spending warning gives no new alert.",
   },
   {
     id: "delivery.ci",

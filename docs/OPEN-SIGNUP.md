@@ -182,7 +182,8 @@ script makes to Supabase Auth directly (gap 1). Off Vercel, or when Vercel names
 | No total for the AI set    | always, while the AI is on                                                       | with open sign-up nothing else bounds the bill                     |
 
 The health round judges the same warnings in two checks (Admin › System › Health, "Unusual activity"): `watch.activity`
-for what comes and goes within hours (monitor E) and `watch.budget` for the month's budget and a missing one (monitor F).
+for what comes and goes within hours (monitor E) and `watch.budget` for all AI spending, the day's and the month's, and a
+missing budget (monitor F).
 All but "codes are not counted" fail them (OPERATIONS.md §3).
 
 ## 5. What is missing

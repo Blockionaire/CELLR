@@ -421,9 +421,9 @@ describe("watching an open sign-up", () => {
       "codes_one_address",
     );
     expect(of({ refused_24h: WATCH.refusedDay }, "activity").reason).toBe("refusals");
-    // the day's spending is activity; no budget at all is the budget part's, and never keeps E failing
-    expect(of({}, "activity", budget(80))).toEqual({ status: "failed", reason: "budget_day" });
-    expect(of({}, "budget", budget(80))).toEqual({ status: "healthy", reason: "ok" });
+    // all spending, the day's too, and no budget at all are the budget part's: they never keep E failing
+    expect(of({}, "budget", budget(80))).toEqual({ status: "failed", reason: "budget_day" });
+    expect(of({}, "activity", budget(80))).toEqual({ status: "healthy", reason: "ok" });
     expect(of({}, "budget", budget(5, null))).toEqual({ status: "failed", reason: "budget_unset" });
     expect(of({}, "activity", budget(5, null))).toEqual({ status: "healthy", reason: "ok" });
     // "not counting" never hides a real warning
@@ -444,15 +444,15 @@ describe("watching an open sign-up", () => {
     });
     expect(classifyWatch(w, "activity", "read")).toEqual({ status: "healthy", reason: "ok" });
   });
-  it("spending that could not be read is unknown, never quiet, unless the counts already warn", () => {
+  it("spending that could not be read makes the budget part unknown, never quiet; activity does not judge it", () => {
     const w = (watch: Partial<AdminSignUpWatch>) =>
       watchWarnings({ ...quiet, ...watch }, null, true);
-    expect(classifyWatch(w({}), "activity", "unread")).toEqual({
+    expect(classifyWatch(w({}), "budget", "unread")).toEqual({
       status: "unknown",
       reason: "budget_unreadable",
     });
-    expect(classifyWatch(w({}), "budget", "unread").status).toBe("unknown");
-    expect(classifyWatch(w({ counting: false }), "activity", "unread").status).toBe("unknown");
+    expect(classifyWatch(w({}), "activity", "unread")).toEqual({ status: "healthy", reason: "ok" });
+    expect(classifyWatch(w({ counting: false }), "activity", "unread").status).toBe("degraded");
     expect(classifyWatch(w({ accounts_1h: WATCH.accountsHour }), "activity", "unread")).toEqual({
       status: "failed",
       reason: "accounts_burst",

@@ -513,24 +513,23 @@ const reasonOfWarning = (w: WatchWarning): string =>
 
 /**
  * Which outside alert carries a warning (docs/sprints/system-health/OPERATIONS.md §3). `activity` (monitor E): what
- * comes and goes within hours: accounts, codes, refusals and the day's AI spending, so that a new wave always raises
- * a new alert. `budget` (optional monitor F): what can stay up for days, the month's AI spending and a missing
- * budget, so that it never keeps E failing and hides a later wave.
+ * comes and goes within hours: accounts, codes and refusals, so that a new wave always raises a new alert. `budget`
+ * (monitor F): all AI spending, the day's and the month's, and a missing budget. The day's spending can stay over its
+ * mark until the UTC day ends, almost 24 hours: in E it would keep E failing and hide a later sign-up burst.
  */
 export type WatchPart = "activity" | "budget";
 
 export const watchPartOf = (w: WatchWarning): WatchPart =>
-  w.kind === "budget-unset" || (w.kind === "budget" && w.period === "month")
-    ? "budget"
-    : "activity";
+  w.kind === "budget-unset" || w.kind === "budget" ? "budget" : "activity";
 
 /**
  * One part of the warnings as one health measurement, for the health round's `watch.activity` and `watch.budget`
  * probes. Every warning of the part fails it, except "not counting yet" (codes cannot be judged before the first
  * clean-up): degraded. The reason is the part's first warning, in the order /admin shows them (AI spending first).
  *
- * `budget`: "read", "unread" (an AI is configured but its spending could not be read) or "no-ai". Unread is unknown,
- * never healthy, so an alert on spending is not cleared by a failed read; a warning the counts do show still fails.
+ * `budget`: "read", "unread" (an AI is configured but its spending could not be read) or "no-ai". For the budget
+ * part, unread is unknown, never healthy, so an alert on spending is not cleared by a failed read. The activity part
+ * does not judge spending, so it does not depend on that read.
  */
 export function classifyWatch(
   warnings: readonly WatchWarning[],
@@ -540,7 +539,8 @@ export function classifyWatch(
   const mine = warnings.filter((w) => watchPartOf(w) === part);
   const alarm = mine.find((w) => w.kind !== "not-counting");
   if (alarm) return { status: "failed", reason: reasonOfWarning(alarm) };
-  if (budget === "unread") return { status: "unknown", reason: "budget_unreadable" };
+  if (part === "budget" && budget === "unread")
+    return { status: "unknown", reason: "budget_unreadable" };
   if (mine.length > 0) return { status: "degraded", reason: reasonOfWarning(mine[0]!) };
   return { status: "healthy", reason: "ok" };
 }
