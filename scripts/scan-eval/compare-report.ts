@@ -30,6 +30,8 @@ export function compareReport(input: {
   pilot: readonly number[];
   answers: Answers;
   candidate: string;
+  /** Whether the key and the scoring are still the ones of the start (plan.ts). */
+  note: string;
   dry: boolean;
 }): { numbers: string; full: string } {
   const { key, pilot, answers } = input;
@@ -136,6 +138,7 @@ export function compareReport(input: {
   const numbers = [
     `# Label readers side by side${input.dry ? " (DRY RUN: made-up answers)" : ""}`,
     `Candidate ${input.candidate}. The pilot photos were used to write it: what counts is the other photos.`,
+    input.note,
     part("The other photos", others),
     part("The pilot", pilot),
     part("All photos", all),

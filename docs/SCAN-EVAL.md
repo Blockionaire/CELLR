@@ -108,7 +108,8 @@ pnpm scan:compare pilot --dir <folder> --pilot 1,2,3 --limit-usd 1 --openai-key-
 
 1. `pilot`: a few photos. The candidate prompt may still change; a changed prompt is asked again.
 2. `rest`: the other photos. From here the candidate is fixed: the script refuses a changed one, because a prompt
-   adjusted to the photos it is judged on proves nothing. The report keeps the two groups apart.
+   adjusted to the photos it is judged on proves nothing. The report keeps the two groups apart, and says when the answer
+   key or the scoring changed after this moment.
 3. `effort`: column G. 4. `repeat`: everything once more (at most twice), to see how much is chance.
 4. `report`: only counts again; asks nothing.
 
@@ -117,10 +118,11 @@ its own.
 
 ### Money, keys and privacy
 
-- `--limit-usd` is one limit for all runs together. Before each request the most it can cost is set aside, and nothing
+- `--limit-usd` is one limit for all runs together, kept with the first request: another amount later is refused. Before each request the most it can cost is set aside, and nothing
   goes out that could pass the limit. A request whose cost never came back keeps its whole amount. No request is
   retried by itself; `--again` asks the ones without an answer once more.
-- Keys are read from the two files only: not from the environment, not from the command line, and never written.
+- Keys are read from the two files only: not from the environment, not from the command line, and never written. Keep
+  those files outside the repository, and delete them after the last run.
 - The photos go to OpenAI and to Anthropic, and nowhere else. The key, the answers and the full report stay in the
   folder you name (`compare/` in it). The terminal shows counts only, no value from a label.
 - Claude is used here only. The app has no Claude provider.

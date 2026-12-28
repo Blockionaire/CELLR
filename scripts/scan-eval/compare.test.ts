@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -6,6 +6,7 @@ import { COLUMNS, filledIn, judgePhoto } from "./columns";
 import { compareReport } from "./compare-report";
 import { compareWithToday, judge, parseKey, tally, type KeyEntry } from "./compare-score";
 import { dryLines, madeUpAnswer } from "./dry-run";
+import { judgedNote, withLimit } from "./plan";
 import { LABEL_V3_SCHEMA, parseLabelV3, withEvidence, type LabelV3 } from "./label-v3";
 import { openPurse, PurseEmpty } from "./purse";
 import { mostItCosts, READERS, readPhoto, type ClaudeClient, type Lines } from "./readers";
@@ -78,11 +79,51 @@ describe("the stop on the money", () => {
     expect(() => second.hold("c", 11)).toThrow(PurseEmpty);
   });
 
+  it("stops at a limit or a line that is no number, rather than let everything through", () => {
+    expect(() => openPurse(null, Number.NaN).hold("a", 1)).toThrow(PurseEmpty);
+    const file = path.join(dir, "purse.jsonl");
+    for (const line of [
+      '{"hold":"a","most":null}',
+      '{"hold":"a","most":"5"}',
+      '{"settle":"a","cost":-5}',
+      '{"settle":"a"}',
+      "null",
+    ]) {
+      writeFileSync(file, `${line}\n`);
+      expect(() => openPurse(file, 100), line).toThrow(/cannot be read/);
+    }
+    const purse = openPurse(null, 100);
+    purse.hold("a", 10);
+    expect(() => purse.settle("a", Number.NaN)).toThrow(/cannot be read/);
+    expect(purse.total()).toBe(10);
+  });
+
   it("stops when a request cost more than was set aside for it", () => {
     const purse = openPurse(null, 100);
     purse.hold("a", 10);
     expect(() => purse.settle("a", 11)).toThrow(/more than/);
     expect(purse.total()).toBe(11);
+  });
+});
+
+describe("what is fixed on the way", () => {
+  const plan = { pilot: [1], frozen: "x", judged: { key: "k", scoring: "s" } };
+
+  it("the first limit stays the limit", () => {
+    const limited = withLimit(plan, 1.8);
+    expect(limited).toEqual({ ...plan, limitUsd: 1.8 });
+    expect(withLimit(limited!, 1.8)).toEqual(limited);
+    expect(withLimit(limited!, 2)).toBeNull();
+  });
+
+  it("the report says when the key or the scoring is another one", () => {
+    expect(judgedNote(plan, { key: "k", scoring: "s" })).toContain("are as they were");
+    expect(judgedNote(plan, { key: "k2", scoring: "s" })).toMatch(/^CHANGED.*: the answer key\./);
+    expect(judgedNote(plan, { key: "k2", scoring: "s2" })).toContain(
+      "the answer key and the scoring",
+    );
+    expect(judgedNote({ pilot: [1], frozen: "x" }, plan.judged)).toContain("Not recorded");
+    expect(judgedNote({ pilot: [1], frozen: null }, plan.judged)).toBe("");
   });
 });
 
@@ -347,7 +388,15 @@ it("reports counts apart from values: only the second one names what a label say
       },
     ]),
   );
-  const { numbers, full } = compareReport({ key, pilot: [1], answers, candidate: "x", dry: false });
+  const { numbers, full } = compareReport({
+    key,
+    pilot: [1],
+    answers,
+    candidate: "x",
+    note: "As it was.",
+    dry: false,
+  });
+  expect(numbers).toContain("As it was.");
   expect(numbers).toContain("The other photos (1 photos)");
   expect(numbers).not.toContain("DE");
   expect(full).toContain("| country | wrong | DE | FR |");
