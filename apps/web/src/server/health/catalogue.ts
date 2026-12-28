@@ -41,6 +41,11 @@ export const EXPECTED_CRON_JOBS = [
       "Deletes sign-in code counts a day old, past days' salts, past months' AI amounts of deleted accounts and week-old marks of settled AI calls",
   },
   { name: "sommelier-conversations-purge", purpose: "Deletes expired sommelier conversations" },
+  {
+    name: "unfinished-accounts-check",
+    purpose:
+      "Fails when a purge of unfinished accounts had a failure in the last day, when the purge is switched on and none was recorded for 2 hours, or when a day of runs all stopped at a limit while an account waited more than a day (the purge itself is switched on by hand, not by a migration)",
+  },
 ] as const;
 
 /** Every AI task the code records in ai_usage, and the components whose features it serves. */
