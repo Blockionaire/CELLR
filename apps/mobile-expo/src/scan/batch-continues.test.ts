@@ -7,6 +7,7 @@ import { bytesOf, fakePhone } from "../test/fake-batch";
 import { nodeCipher } from "../test/fake-copy";
 import { createBatchFlow, createBatchStore, SETTLE_MS, stateOf } from "./batch";
 import { wholeFiles } from "./batch-disk";
+import { BATCH_LIMIT } from "./batch-item";
 import {
   CLOCK_BACK_MS,
   createBatchKeep,
@@ -32,6 +33,8 @@ const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
 function fakeServer() {
   /** Photos read in each batch, with what they say. */
   const sessions = new Map<string, Map<string, ScanResult>>();
+  /** A person has one open batch at most: starting the next one ends it, as in migration 0060. */
+  let open: string | null = null;
   /** How often each photo was read. Every one may cost money. */
   const readings = new Map<string, number>();
   const adds = new Map<string, { body: AddBottles; result: AddBottlesResult | null }>();
@@ -66,14 +69,34 @@ function fakeServer() {
     },
     /** False: this server keeps no batches. */
     batches: true,
+    /** How many photos the app may put in one, and how many the server takes. */
+    holds: 20,
+    takes: 30,
+    /** How many photos may still be read before this person's AI is used up, and for how long it is then. */
+    mayRead: Infinity,
+    share: "day",
+    /** The daily clean-up: the answers of batches that are over go. */
+    clean() {
+      for (const [id, answers] of sessions) if (id !== open) answers.clear();
+    },
     /** The person's household has it: only a new wine is made. */
     start() {
       if (!server.batches) return { session: null };
-      const id = `session-${sessions.size + 1}`;
-      sessions.set(id, new Map());
-      return { session: { id, limit: 20, expiresAt: "2030-01-01T00:00:00Z" } };
+      if (open === null || sessions.get(open)!.size > 0) {
+        open = `session-${sessions.size + 1}`;
+        sessions.set(open, new Map());
+      }
+      return { session: { id: open, limit: server.holds, expiresAt: "2030-01-01T00:00:00Z" } };
     },
     read(key: string, session: string | undefined): ScanResult {
+      if (session && session !== open)
+        throw new ApiError("NOT_FOUND", "that batch is over", false, null, 404);
+      const inIt = session ? sessions.get(session)! : null;
+      if (inIt && !inIt.has(key) && inIt.size >= server.takes)
+        throw new ApiError("CONFLICT", "that batch is full", false, null, 409);
+      if (server.mayRead <= 0)
+        return { outcome: "unread", reason: "budget", share: server.share } as never;
+      server.mayRead -= 1;
       const name = labels[(Number(key.slice(4)) - 1) % labels.length]!;
       readings.set(key, (readings.get(key) ?? 0) + 1);
       const own = name === "Beta" ? [{ wine: wineOf(name), score: 0.97 }] : [];
@@ -102,7 +125,7 @@ function fakeServer() {
       return result;
     },
     items: (id: string) => ({
-      status: "open",
+      status: id === open ? "open" : "expired",
       pending: 0,
       items: [...(sessions.get(id) ?? [])].map(([item, result]) => ({ item, result })),
     }),
@@ -124,9 +147,17 @@ function fakeServer() {
       adds.set(body.idempotencyKey!, { body, result });
       return result;
     },
-    lookup: (keys: string[]) => ({
-      adds: keys.flatMap((key) => (adds.has(key) ? [{ key, result: adds.get(key)!.result }] : [])),
-    }),
+    /** How many keys each question was about. */
+    asked: [] as number[],
+    lookup(keys: string[]) {
+      if (keys.length > 30) throw new ApiError("VALIDATION", "too many keys", false, null, 400);
+      server.asked.push(keys.length);
+      return {
+        adds: keys.flatMap((key) =>
+          adds.has(key) ? [{ key, result: adds.get(key)!.result }] : [],
+        ),
+      };
+    },
     wine: ({ name }: { name: string }) => wineOf(name),
   };
   return server;
@@ -137,7 +168,15 @@ type Server = ReturnType<typeof fakeServer>;
 function world() {
   const phone = fakePhone();
   const server = fakeServer();
-  return { phone, server, clock: T, photos: 0, offline: false };
+  return {
+    phone,
+    server,
+    clock: T,
+    photos: 0,
+    offline: false,
+    /** Requests wait for this. */
+    held: undefined as Promise<void> | undefined,
+  };
 }
 type World = ReturnType<typeof world>;
 
@@ -209,6 +248,7 @@ function launch(at: World, steps = Infinity, owner: { userId: string; householdI
     await alive();
     options?.beforeSend?.();
     if (at.offline) throw new ApiError("NETWORK", "no connection", true);
+    await at.held;
     await step();
     const answer = JSON.parse(JSON.stringify(work())) as unknown;
     await step();
@@ -287,6 +327,7 @@ function launch(at: World, steps = Infinity, owner: { userId: string; householdI
       if (uri.endsWith(".jpg")) app.sealed += 1;
       return files.read(uri);
     },
+    forgetFile: (uri) => files.forget([uri]),
     show: async (key, small) => {
       const uri = `file:///list/${key}.jpg`;
       working.set(uri, small);
@@ -443,6 +484,33 @@ describe("a batch, with the app closed at every step", () => {
     }
   });
 
+  it("nor when it takes more than one of the server's batches, wherever it was closed", async () => {
+    const small = () => {
+      const at = world();
+      at.server.holds = 2;
+      return at;
+    };
+    const whole = small();
+    const alive = launch(whole);
+    await alive.run(() => wholeBatch(alive));
+    once(whole.server);
+    expect([...whole.server.sessions.values()].map((s) => s.size)).toEqual([2, 2]);
+    // the server is told of the last one only: the one before it ended when that was started
+    expect(whole.server.completed).toEqual(["/scan-sessions/session-2/complete"]);
+    for (let step = 0; step < alive.taken; step += 1) {
+      const at = small();
+      const first = launch(at, step);
+      await first.run(() => wholeBatch(first));
+      const kept = keysOn(at);
+      const second = launch(at);
+      await second.run(() => finish(second));
+      once(at.server);
+      const added = [...at.server.adds.keys()];
+      for (const key of kept)
+        if (key !== "key-4") expect([step, added]).toEqual([step, expect.arrayContaining([key])]);
+    }
+  });
+
   it("never reads a photo twice either where the server keeps no batches", async () => {
     for (let step = 0; step < 30; step += 1) {
       const at = world();
@@ -453,6 +521,130 @@ describe("a batch, with the app closed at every step", () => {
       await second.run(() => finish(second));
       once(at.server);
     }
+  });
+});
+
+describe("150 bottles in one batch", () => {
+  const DAY = 86_400_000;
+  const NOON = Date.UTC(2027, 0, 30, 12);
+  const shoot = async (app: App, n: number) => {
+    app.flow.begin("user-a");
+    for (let i = 0; i < n; i += 1) expect(await app.flow.add("camera")).toEqual({ status: "added" });
+    await app.idle();
+  };
+  const bigOnes = (app: App) => [...app.working.keys()].filter((uri) => uri.endsWith(".jpg") && !uri.includes("/list/"));
+  const reads = (app: App) => {
+    const count: Record<string, number> = {};
+    for (const { read } of app.store.get()!.items) count[read] = (count[read] ?? 0) + 1;
+    return count;
+  };
+
+  it("are read once and added once each, in batches of the server's of twenty, also when the app is closed halfway", async () => {
+    const at = world();
+    const app = launch(at);
+    at.offline = true;
+    await app.run(() => shoot(app, BATCH_LIMIT));
+    expect(await app.flow.add("camera")).toEqual({ status: "full" });
+    // all of them wait on the phone, each once: sealed, without its working file
+    expect(keysOn(at)).toHaveLength(150);
+    expect(bigOnes(app)).toEqual([]);
+    expect(app.store.get()!.kept).toBe(true);
+
+    at.offline = false;
+    const next = launch(at, 700);
+    await next.run(() => next.flow.open());
+    await next.run(async () => next.flow.resume());
+    expect(next.dead).toBe(true);
+    const halfway = at.server.readings.size;
+    expect(halfway).toBeGreaterThan(20);
+    expect(halfway).toBeLessThan(150);
+
+    const last = launch(at);
+    at.server.asked.length = 0;
+    await last.run(() => last.flow.open());
+    expect(at.server.asked).toEqual([30, 30, 30, 30, 30]);
+    await last.run(async () => last.flow.resume());
+    // the one that was on its way when the app was closed never arrived: the person is asked, and it is read then
+    expect(reads(last)).toEqual({ read: 149, failed: 1 });
+    await last.run(async () => {
+      for (const item of last.store.get()!.items) last.flow.readAgain(item.key);
+    });
+    expect(reads(last)).toEqual({ read: 150 });
+    expect(bigOnes(last)).toEqual([]);
+    expect([...at.server.sessions.values()].every((s) => s.size <= 20)).toBe(true);
+    await last.run(() => last.flow.save());
+    once(at.server);
+    expect(at.server.readings.size).toBe(150);
+    expect(at.server.bottles).toBe(150);
+    await last.run(() => last.flow.end());
+    expect(at.phone.empty).toBe(true);
+  });
+
+  it("when the day's AI is used up: what was read can be added, and the next day it goes on where it was", async () => {
+    const at = world();
+    at.clock = NOON;
+    at.server.mayRead = 45;
+    const app = launch(at);
+    await app.run(() => shoot(app, 60));
+    expect(app.store.get()!.stop).toEqual({ reason: "budget", share: "day", since: NOON });
+    expect(reads(app)).toEqual({ read: 45, paused: 1, waiting: 14 });
+    // those are added today; the batch stays, for the others
+    await app.run(() => app.flow.save());
+    expect(at.server.bottles).toBe(45);
+    expect(app.store.get()!.stop).toMatchObject({ reason: "budget" });
+
+    // the same evening it still says so, and the server's clean-up goes by in the night
+    at.clock = NOON + 6 * 3_600_000;
+    const evening = launch(at);
+    await evening.run(() => evening.flow.open());
+    expect(evening.store.get()!.stop).toEqual({ reason: "budget", share: "day", since: NOON });
+    at.server.clean();
+
+    at.clock = NOON + DAY;
+    at.server.mayRead = 100;
+    const next = launch(at);
+    expect(await next.flow.kept()).toMatchObject({ status: "kept", photos: 15 });
+    await next.run(() => next.flow.open());
+    expect(next.store.get()!.stop).toEqual({ reason: "resumed" });
+    expect(at.server.readings.size).toBe(45); // nothing by itself
+    await next.run(async () => next.flow.resume());
+    await next.run(() => next.flow.save());
+    once(at.server);
+    expect(at.server.readings.size).toBe(60);
+    expect(at.server.bottles).toBe(60);
+  });
+
+  it("when the month's is: still said the next day, and over on the 1st", async () => {
+    const at = world();
+    at.clock = NOON;
+    at.server.mayRead = 1;
+    at.server.share = "month";
+    const app = launch(at);
+    await app.run(() => shoot(app, 3));
+    const said = { reason: "budget", share: "month", since: NOON };
+    expect(app.store.get()!.stop).toEqual(said);
+    at.clock = NOON + DAY;
+    const next = launch(at);
+    await next.run(() => next.flow.open());
+    expect(next.store.get()!.stop).toEqual(said);
+    at.clock = NOON + 2 * DAY;
+    const first = launch(at);
+    await first.run(() => first.flow.open());
+    expect(first.store.get()!.stop).toEqual({ reason: "resumed" });
+  });
+
+  it("goes on by a tap while the app stays open over midnight, too", async () => {
+    const at = world();
+    at.clock = NOON;
+    at.server.mayRead = 1;
+    const app = launch(at);
+    await app.run(() => shoot(app, 3));
+    at.clock = NOON + DAY;
+    at.server.mayRead = 10;
+    await app.run(async () => app.flow.resume());
+    expect(app.store.get()!.stop).toBeNull();
+    once(at.server);
+    expect(at.server.readings.size).toBe(3);
   });
 });
 
@@ -758,23 +950,25 @@ describe("what the phone cannot do", () => {
     expect(next.store.get()!.items[0]!.quantity).toBe(12);
   });
 
-  it("full once a photo is on it: that photo is taken off the phone before it is sent", async () => {
+  it("full once a photo is on it, before that it is read: it is taken off the phone before it is sent", async () => {
     const at = world();
+    let answer = () => {};
+    at.held = new Promise((resolve) => (answer = resolve));
     const app = launch(at);
-    at.offline = true;
     await app.run(async () => {
       app.flow.begin("user-a");
       await app.flow.add("camera");
     });
     expect(keysOn(at)).toEqual(["key-1"]);
-    at.offline = false;
+    expect(at.server.readings.size).toBe(0);
+    // no room for the note in which batch it is sent
     at.phone.failing.write = true;
-    await app.run(async () => app.flow.resume());
+    await app.run(async () => answer());
     expect(at.server.readings.get("key-1")).toBe(1);
     expect(keysOn(at)).toEqual([]);
   });
 
-  it("nor able to take it off: then it is not sent at all, and the batch says why", async () => {
+  it("full while photos wait: their only copy is not deleted, so none is sent, and the batch says why", async () => {
     const at = world();
     const app = launch(at);
     at.offline = true;
@@ -782,6 +976,9 @@ describe("what the phone cannot do", () => {
       app.flow.begin("user-a");
       await app.flow.add("camera");
     });
+    // on the phone once: sealed, and its working file is gone
+    expect(keysOn(at)).toEqual(["key-1"]);
+    expect([...app.working.keys()]).toEqual(["file:///1s"]);
     at.offline = false;
     at.phone.failing.write = at.phone.failing.delete = true;
     await app.run(async () => app.flow.resume());

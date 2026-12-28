@@ -27,12 +27,14 @@ import {
   savable,
   ready,
   sessionSummaryOf,
+  READING_AT_MOST_MS,
   SETTLE_MS,
   stateOf,
   workedOutOf,
   summaryOf,
   type Batch,
 } from "./batch";
+import { BATCH_LIMIT } from "./batch-item";
 import { dotOf } from "../features/add/tray";
 import { createFinder } from "../features/add/viewfinder-model";
 import type { AiConsentGate, ConsentAnswer } from "./consent-gate";
@@ -441,13 +443,13 @@ describe("the hourly allowance and the AI budget", () => {
     const ctx = setup();
     ctx.handlers.scan = async () => unread("budget");
     await ctx.shoot(2);
-    expect(ctx.batch().stop).toEqual({ reason: "budget", share: null });
+    expect(ctx.batch().stop).toEqual({ reason: "budget", share: null, since: 1_000_000 });
     expect(ctx.scans()).toHaveLength(1);
     // the person's own: for how long
     ctx.handlers.scan = async () => ({ ...unread("budget"), share: "day" });
     ctx.flow.resume();
     await flush();
-    expect(ctx.batch().stop).toEqual({ reason: "budget", share: "day" });
+    expect(ctx.batch().stop).toEqual({ reason: "budget", share: "day", since: 1_000_000 });
   });
 
   it("pauses at a 429 that says when, and fails a photo read too often (no time)", async () => {
@@ -519,10 +521,86 @@ describe("the server's batch", () => {
     expect(stateOf(ctx.batch(), ctx.item(1))).toBe("found");
   });
 
-  it("takes no more photos than the batch holds", async () => {
+  it("replaces one that is full by the server's own count, once, and sends the same photo to the next", async () => {
     const ctx = setup();
-    ctx.handlers.start = async () => ({ session: { id: SESSION, limit: 2, expiresAt: "x" } });
+    const ids = [SESSION, SESSION_2];
+    ctx.handlers.start = async () => ({
+      session: { id: ids.shift() ?? "session-3", limit: 20, expiresAt: "x" },
+    });
+    ctx.handlers.scan = async (fields) => {
+      if (fields.sessionId === SESSION)
+        throw new ApiError("CONFLICT", "that batch is full", false, null, 409);
+      return found();
+    };
+    await ctx.shoot(1);
+    expect(ctx.scans().map((s) => s.sessionId)).toEqual([SESSION, SESSION_2]);
+    expect(stateOf(ctx.batch(), ctx.item(1))).toBe("found");
+
+    // whatever it says after that: no third one
+    ctx.handlers.scan = async () => {
+      throw new ApiError("CONFLICT", "that batch is full", false, null, 409);
+    };
+    await ctx.shoot(1);
+    expect(ctx.scans()).toHaveLength(4);
+    expect(stateOf(ctx.batch(), ctx.item(2))).toBe("failed");
+  });
+
+  it("starts another when one has all its photos, those left out among them", async () => {
+    const ctx = setup();
+    let starts = 0;
+    ctx.handlers.start = async () => ({
+      session: { id: `session-${++starts}`, limit: 2, expiresAt: "x" },
+    });
+    await ctx.shoot(1);
+    await ctx.flow.drop(ctx.item(1).key);
+    await ctx.shoot(4);
+    expect(ctx.scans().map((s) => s.sessionId)).toEqual([
+      "session-1",
+      "session-1",
+      "session-2",
+      "session-2",
+      "session-3",
+    ]);
+  });
+
+  it("does not end one while the answer to a photo in it may still come", async () => {
+    const ctx = setup();
+    let starts = 0;
+    ctx.handlers.start = async () => ({
+      session: { id: `session-${++starts}`, limit: 2, expiresAt: "x" },
+    });
+    let lose = true;
+    ctx.handlers.scan = async () => {
+      if (lose) throw new ApiError("NETWORK", "no answer", true);
+      return found();
+    };
+    ctx.handlers.items = async () => ({
+      status: "open",
+      pending: 1,
+      items: [{ item: key(1), readings: 1, result: null }],
+    });
+    await ctx.shoot(1);
+    expect(ctx.item(1).read).toBe("lost");
+    lose = false;
     await ctx.shoot(2);
+    ctx.flow.resume();
+    await flush();
+    // the second photo filled it; the third waits
+    expect(ctx.scans().map((s) => s.sessionItem)).toEqual([key(1), key(2)]);
+    expect(ctx.item(3).read).toBe("waiting");
+    expect(starts).toBe(1);
+    // nobody waits for ever for an answer that does not come
+    for (let past = 0; past <= READING_AT_MOST_MS; past += SETTLE_MS) await ctx.wait(SETTLE_MS);
+    expect(ctx.scans().map((s) => s.sessionItem)).toEqual([key(1), key(2), key(3)]);
+    expect(starts).toBe(2);
+  });
+
+  it("takes no more photos than the batch holds, whatever one of the server's holds", async () => {
+    const ctx = setup();
+    ctx.handlers.start = async () => ({ session: { id: SESSION, limit: 200, expiresAt: "x" } });
+    await ctx.shoot(2);
+    expect(ctx.batch().limit).toBe(BATCH_LIMIT);
+    ctx.store.update(ctx.batch().id, (b) => ({ ...b, limit: 2 }));
     expect(await ctx.flow.add("camera")).toEqual({ status: "full" });
     expect(ctx.camera.take).toHaveBeenCalledTimes(2);
     // leaving one out makes room
