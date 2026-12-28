@@ -7,6 +7,8 @@ import {
   type AcquiredHow,
   type BottleExtras,
   type BottleExtrasView,
+  type InsightOutput,
+  type Valuation,
 } from "@cellr/domain";
 import type { Db } from "@/server/db/clients";
 import type { Json } from "@/server/db/database.types";
@@ -33,6 +35,63 @@ function readSources(value: unknown): ValuationSource[] {
       ? [{ name: o.name, url: o.url, ...sourceMarks(o) }]
       : [];
   });
+}
+
+// ---- What a wine's page reads of it: one wine at a time here, many at once in ./pages.ts ----------------
+export const INSIGHT_COLUMNS = "output, model, generated_at, my_value_cents";
+export const VALUATION_COLUMNS = "low_cents, high_cents, currency, basis, sources, valued_at";
+export const EXTRAS_COLUMNS = "bottle_id, acquired_how, gift_from, occasion_title, occasion_on";
+
+export function toInsightRow(r: {
+  output: unknown;
+  model: string | null;
+  generated_at: string | null;
+  my_value_cents: number | null;
+}): InsightRow {
+  // What is stored was checked on the way in; check again on the way out, so a bad row can never reach a screen.
+  const parsed = InsightOutputSchema.safeParse(r.output);
+  return {
+    output: parsed.success ? parsed.data : null,
+    model: r.model,
+    generatedAt: r.generated_at,
+    myValueCents: r.my_value_cents,
+  };
+}
+
+export const toValuation = (r: {
+  low_cents: number;
+  high_cents: number;
+  currency: string;
+  basis: string;
+  sources: unknown;
+  valued_at: string;
+}): Valuation => ({
+  lowCents: r.low_cents,
+  highCents: r.high_cents,
+  currency: r.currency,
+  basis: r.basis,
+  sources: readSources(r.sources),
+  valuedAt: r.valued_at,
+});
+
+export const toExtras = (r: {
+  bottle_id: string;
+  acquired_how: string | null;
+  gift_from: string | null;
+  occasion_title: string | null;
+  occasion_on: string | null;
+}): BottleExtrasView => ({
+  bottleId: r.bottle_id,
+  acquiredHow: r.acquired_how as AcquiredHow | null,
+  giftFrom: r.gift_from,
+  occasionTitle: r.occasion_title,
+  occasionOn: r.occasion_on,
+});
+
+/** The AI's drinking window. A guess the AI itself is unsure about is worse than the style table: none then. */
+export function windowOf(output: InsightOutput | null): { from: number; until: number } | null {
+  const w = output?.drinkWindow;
+  return w && output.confidence !== "low" ? { from: w.from, until: w.until } : null;
 }
 
 /**
@@ -150,33 +209,24 @@ export function createInsightsRepository(db: Db, writes?: ProfileWrites): Insigh
     }));
   }
 
-  /** The AI's drinking windows. A guess the AI itself is unsure about is worse than the style table. */
+  /** The AI's drinking windows, where there is one to go by. */
   const windowsOf = (rows: readonly Profile[]) =>
     rows.flatMap(({ vintageId, output }) => {
-      const w = output?.drinkWindow;
-      return w && output.confidence !== "low" ? [{ vintageId, from: w.from, until: w.until }] : [];
+      const w = windowOf(output);
+      return w ? [{ vintageId, ...w }] : [];
     });
 
   return {
     async getInsight(householdId, vintageId) {
       const { data, error } = await db
         .from("vintage_insights")
-        .select("output, model, generated_at, my_value_cents")
+        .select(INSIGHT_COLUMNS)
         .eq("household_id", householdId)
         .eq("vintage_id", vintageId)
         .maybeSingle();
       if (error && isMissingTable(error)) return null;
       if (error) throw mapDbError(error);
-      if (!data) return { row: null };
-      // What is stored was checked on the way in; check again on the way out, so a bad row can never reach a screen.
-      const parsed = InsightOutputSchema.safeParse(data.output);
-      const row: InsightRow = {
-        output: parsed.success ? parsed.data : null,
-        model: data.model,
-        generatedAt: data.generated_at,
-        myValueCents: data.my_value_cents,
-      };
-      return { row };
+      return { row: data ? toInsightRow(data) : null };
     },
 
     // checked by the service before it gets here; written by the server, with whether it came from the shared cache
@@ -213,23 +263,17 @@ export function createInsightsRepository(db: Db, writes?: ProfileWrites): Insigh
     async listValuations(householdId, vintageId) {
       const { data, error } = await db
         .from("vintage_valuations")
-        .select("low_cents, high_cents, currency, basis, sources, valued_at")
+        .select(VALUATION_COLUMNS)
         .eq("household_id", householdId)
         .eq("vintage_id", vintageId)
         // The newest ones are taken, then turned round: the last value decides what is shown and whether another may be
         // looked up (and paid for), so it must never be the one that is cut off.
         .order("valued_at", { ascending: false })
+        .order("id")
         .limit(MAX_VALUATIONS);
       if (error && isMissingTable(error)) return null;
       if (error) throw mapDbError(error);
-      return data.reverse().map((r) => ({
-        lowCents: r.low_cents,
-        highCents: r.high_cents,
-        currency: r.currency,
-        basis: r.basis,
-        sources: readSources(r.sources),
-        valuedAt: r.valued_at,
-      }));
+      return data.reverse().map(toValuation);
     },
 
     addValuation: (householdId, vintageId, v, model) =>
@@ -309,17 +353,12 @@ export function createInsightsRepository(db: Db, writes?: ProfileWrites): Insigh
       if (bottleIds.length === 0) return [];
       const { data, error } = await db
         .from("bottle_extras")
-        .select("bottle_id, acquired_how, gift_from, occasion_title, occasion_on")
-        .in("bottle_id", [...bottleIds]);
+        .select(EXTRAS_COLUMNS)
+        .in("bottle_id", [...bottleIds])
+        .order("bottle_id");
       if (error && isMissingTable(error)) return null;
       if (error) throw mapDbError(error);
-      return data.map((r): BottleExtrasView => ({
-        bottleId: r.bottle_id,
-        acquiredHow: r.acquired_how as AcquiredHow | null,
-        giftFrom: r.gift_from,
-        occasionTitle: r.occasion_title,
-        occasionOn: r.occasion_on,
-      }));
+      return data.map(toExtras);
     },
 
     async saveExtras(householdId, bottleId, extras) {

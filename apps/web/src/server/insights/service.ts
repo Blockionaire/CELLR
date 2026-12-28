@@ -36,7 +36,7 @@ import { VALUATION_LIMITS, valuationRequest } from "@/server/ai/prompts/valuatio
 import type { ActiveHousehold } from "@/server/cellar/types";
 import { logWarn } from "@/server/log";
 import type { AiSpendClaims, AiSpendKey } from "@/server/privileged/ai-spend-claims";
-import type { InsightsRepository } from "./types";
+import type { InsightRow, InsightsRepository } from "./types";
 import { createWaitingRoom } from "./waiters";
 
 export interface InsightsDeps {
@@ -167,6 +167,47 @@ const NOT_READY =
 const standing = (history: readonly Valuation[] | null): string | null =>
   history?.findLast((v) => !sizeUnsure(v.sources))?.valuedAt ?? null;
 
+/**
+ * What is stored about a vintage as its page shows it. The one way to put it together: for one wine here and for many
+ * at once (./pages.ts), so the two can never say something else. Null = that database step has not been taken.
+ */
+export function toInsightView({
+  found,
+  valuations,
+  currency,
+  now,
+}: {
+  found: { row: InsightRow | null } | null;
+  /** Oldest first. */
+  valuations: Valuation[] | null;
+  /** The household's. */
+  currency: string;
+  now: Date;
+}): VintageInsightView {
+  const latest = valuations?.at(-1) ?? null;
+  const row = found?.row;
+  return {
+    ready: found !== null,
+    insight:
+      row?.output && row.model && row.generatedAt
+        ? { output: row.output, model: row.model, generatedAt: row.generatedAt }
+        : null,
+    myValueCents: row?.myValueCents ?? null,
+    currency,
+    valuationsReady: valuations !== null,
+    valuation: latest,
+    // One line in one currency: only the values in the latest one's (never mixed, no conversion; money.ts).
+    // Nor one that may be another bottle size's: that is shown as the latest value, with that said, and nowhere else.
+    valueHistory: (valuations ?? [])
+      .filter((v) => v.currency === latest?.currency && !sizeUnsure(v.sources))
+      .map((v) => ({
+        cents: Math.round((v.lowCents + v.highCents) / 2),
+        valuedAt: v.valuedAt,
+      })),
+    nextValuationAt: nextValuationAt(standing(valuations), now),
+  };
+}
+
 export function createInsightsService(deps: InsightsDeps) {
   const today = deps.today ?? (() => new Date().toISOString().slice(0, 10));
 
@@ -177,39 +218,7 @@ export function createInsightsService(deps: InsightsDeps) {
       deps.repo.getInsight(householdId, vintageId),
       deps.repo.listValuations(householdId, vintageId),
     ]);
-    const latest = valuations?.at(-1) ?? null;
-    const history = {
-      valuationsReady: valuations !== null,
-      valuation: latest,
-      // One line in one currency: only the values in the latest one's (never mixed, no conversion; money.ts).
-      // Nor one that may be another bottle size's: that is shown as the latest value, with that said, and nowhere else.
-      valueHistory: (valuations ?? [])
-        .filter((v) => v.currency === latest?.currency && !sizeUnsure(v.sources))
-        .map((v) => ({
-          cents: Math.round((v.lowCents + v.highCents) / 2),
-          valuedAt: v.valuedAt,
-        })),
-      nextValuationAt: nextValuationAt(standing(valuations), now()),
-    };
-    if (found === null)
-      return {
-        ready: false,
-        insight: null,
-        myValueCents: null,
-        currency,
-        ...history,
-      } satisfies VintageInsightView;
-    const row = found.row;
-    return {
-      ready: true,
-      insight:
-        row?.output && row.model && row.generatedAt
-          ? { output: row.output, model: row.model, generatedAt: row.generatedAt }
-          : null,
-      myValueCents: row?.myValueCents ?? null,
-      currency,
-      ...history,
-    } satisfies VintageInsightView;
+    return toInsightView({ found, valuations, currency, now: now() });
   }
 
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));

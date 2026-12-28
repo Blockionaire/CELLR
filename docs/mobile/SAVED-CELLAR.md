@@ -41,8 +41,8 @@ A note or a tasting that was changed or deleted must not live on in a copy. When
 - as soon as CELLR says that a wine is gone or not theirs, its saved page goes, and it is not shown from the copy again when
   the next answer fails;
 - a page, profile or purchase that was not fetched again for 7 days goes. That covers what the list does not show. One of
-  those is a value the household gave a wine itself: the list has only what the bottles are worth together, not whether
-  that is their own value or a looked-up one.
+  those is a value the household gave a wine itself. The list says since register 1.73.0 whether a worth is their own value
+  (`worth.own`), but the app does not compare that yet.
 
 The list that is saved has always been compared first, also when it came in while the copy was being made.
 
@@ -112,6 +112,24 @@ Comparing two lists and writing the copy are done in stretches of about 8 ms wit
 not held up. A test does it for 2,000 bottles (2 MB) and fails above 50 ms without a pause. That is measured on a
 computer. On an iPhone neither this nor reading a large copy at a cold start, which is one piece behind the launch
 picture, has been measured.
+
+## Many pages in one answer (the server's side)
+
+`GET /api/v1/cellar/pages?ids=a,b,c` answers the pages of up to 50 wines at once. **The app does not use it yet**: it is
+there so that the app can keep every wine's page, also of wines that were never opened, without asking three questions
+per wine. The types are in `packages/domain/src/cellar-pages.ts`.
+
+- `items`: per wine `page`, `insight` and `extras`, exactly what `/cellar/:id`, `/cellar/:id/insight` and
+  `/cellar/:id/extras` answer. They are put together by the same functions, and a test compares the two.
+- `missing`: ids that are not there for this person. Gone, never this household's, or no id at all: the answer does not
+  say which, and one of them never costs the others.
+- `more`: ids that did not fit, in the order asked. An answer has at most 50 wines and stops before 1 MB; the first wine
+  always comes, whatever its size, so asking for `more` always gets further.
+
+It reads as the signed-in person, in the active household, behind the same `x-cellr-person` and `x-cellr-household` checks
+as every route. It never asks the AI and never writes: it is built without anything it could do that with
+(`server/services.ts`). It has no hourly limit of its own; one answer costs about a dozen questions to the database, for one
+wine as for fifty. A server from before it answers 404.
 
 ## Changing something
 

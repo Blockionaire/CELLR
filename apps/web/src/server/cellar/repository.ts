@@ -31,14 +31,21 @@ import type {
   NewWine,
   StorageRow,
   TastingRow,
+  VintageRows,
 } from "./types";
 
 type Tables = Database["public"]["Tables"];
 
 const WINE_COLUMNS =
   "id, name, wine_type, country_code, region, status, producers!inner(name), wine_aliases(alias)";
-const BOTTLE_COLUMNS =
+export const BOTTLE_COLUMNS =
   "id, status, location_id, loc_row, loc_col, purchase_price_cents, currency, purchased_at, created_at, opened_at, format_ml, cellar_locations(label)";
+/** A vintage with its wine, as its page needs it. */
+export const VINTAGE_COLUMNS =
+  "id, year, wines!inner(id, name, wine_type, region, country_code, appellation, producers!inner(name))";
+/** Of one vintage a page reads this many bottles (the first added) and tastings (the newest). */
+export const VINTAGE_BOTTLES = 500;
+export const VINTAGE_TASTINGS = 200;
 const STORAGE_COLUMNS = "id, label, kind, grid_rows, grid_cols";
 /** A household sees its own private rows plus the shared catalogue (owner = null). */
 const visibleTo = (householdId: string) =>
@@ -134,10 +141,10 @@ export const toImageRef = (r: {
   addedBy: r.created_by ?? null,
 });
 
-const TASTING_COLUMNS =
+export const TASTING_COLUMNS =
   "id, vintage_id, bottle_id, user_id, score, descriptors, note, tasted_at, updated_at, profiles(display_name)";
 
-const toTasting = (r: {
+export const toTasting = (r: {
   id: string;
   vintage_id: string;
   bottle_id: string | null;
@@ -159,6 +166,16 @@ const toTasting = (r: {
   note: r.note,
   tastedAt: r.tasted_at,
   updatedAt: r.updated_at,
+});
+
+export const toVintage = (r: {
+  id: string;
+  year: number | null;
+  wines: Parameters<typeof toWine>[0] & { appellation: string | null };
+}): Pick<VintageRows, "vintageId" | "year" | "wine"> => ({
+  vintageId: r.id,
+  year: r.year,
+  wine: { ...toWine(r.wines), appellation: r.wines.appellation },
 });
 
 // Ratings arrive with database step 0008. Until it has been run, the app must not break: reading says
@@ -243,6 +260,7 @@ export function createCellarRepository(
       .eq("vintage_id", vintageId)
       .not(column, "is", null)
       .order("created_at", { ascending: false })
+      .order("id")
       .limit(1)
       .maybeSingle();
     if (newest.error) throw mapDbError(newest.error);
@@ -904,9 +922,7 @@ export function createCellarRepository(
     async getVintage(householdId, vintageId) {
       const vintage = await db
         .from("wine_vintages")
-        .select(
-          "id, year, wines!inner(id, name, wine_type, region, country_code, appellation, producers!inner(name))",
-        )
+        .select(VINTAGE_COLUMNS)
         .eq("id", vintageId)
         .maybeSingle();
       if (vintage.error) throw mapDbError(vintage.error);
@@ -918,13 +934,12 @@ export function createCellarRepository(
         .eq("vintage_id", vintageId)
         .in("status", ["in_cellar", "opened"])
         .order("created_at", { ascending: true })
-        .limit(500);
+        // bottles added together have one time: without a last key their order is anyone's guess
+        .order("id")
+        .limit(VINTAGE_BOTTLES);
       if (bottles.error) throw mapDbError(bottles.error);
-      const w = vintage.data.wines;
       return {
-        vintageId: vintage.data.id,
-        year: vintage.data.year,
-        wine: { ...toWine({ ...w, producers: w.producers }), appellation: w.appellation },
+        ...toVintage(vintage.data),
         bottles: (bottles.data ?? []).map(toBottle),
         image: await latestImage(householdId, vintageId),
       };
@@ -1102,7 +1117,8 @@ export function createCellarRepository(
         .eq("household_id", householdId)
         .eq("vintage_id", vintageId)
         .order("tasted_at", { ascending: false })
-        .limit(200);
+        .order("id")
+        .limit(VINTAGE_TASTINGS);
       if (error && isMissingTable(error)) return [];
       if (error) throw mapDbError(error);
       return (data ?? []).map(toTasting);

@@ -392,7 +392,7 @@ const components = [
     status: "implemented",
     summary: "Bottles, wines, places, tastings, Tonight, import",
     responsibility:
-      "The household's physical bottles and where they are, wines and vintages, tastings, favourites, the Wijnkelder import and \"what shall we drink tonight\" (deterministic ranking from the domain rules, never invented by AI). An add that carries a key happens once: a retry with the same key gets the first answer back (bottle_add_lookup, add_bottles_once; the keys are in private.bottle_add_requests, migration 0060, kept 30 days), adds into one place go one after the other (an advisory lock per place inside add_bottles_once), and without those functions bottles are added as before. A batch that is picked up again asks which of its keys already went through (POST /bottles/lookup, server/cellar/add-lookup.ts, bottle_adds_known): a read as the signed-in person, for their own household only. Since 1.67.0 the cellar's own list (GET /cellar and the web's cellar page, `browse`) also carries each wine's grapes and the household's notes, to search by on the device (server/cellar/found-by.ts), and what its bottles are worth together (the domain's worth.ts); a long note is cut short and all notes together stay within a budget, and when either cannot be read the list still comes and an event without content is logged. The Sommelier reads `inventory`, which has none of these.",
+      "The household's physical bottles and where they are, wines and vintages, tastings, favourites, the Wijnkelder import and \"what shall we drink tonight\" (deterministic ranking from the domain rules, never invented by AI). An add that carries a key happens once: a retry with the same key gets the first answer back (bottle_add_lookup, add_bottles_once; the keys are in private.bottle_add_requests, migration 0060, kept 30 days), adds into one place go one after the other (an advisory lock per place inside add_bottles_once), and without those functions bottles are added as before. A batch that is picked up again asks which of its keys already went through (POST /bottles/lookup, server/cellar/add-lookup.ts, bottle_adds_known): a read as the signed-in person, for their own household only. Since 1.67.0 the cellar's own list (GET /cellar and the web's cellar page, `browse`) also carries each wine's grapes and the household's notes, to search by on the device (server/cellar/found-by.ts), and what its bottles are worth together (the domain's worth.ts); a long note is cut short and all notes together stay within a budget, and when either cannot be read the list still comes and an event without content is logged. The Sommelier reads `inventory`, which has none of these. Since 1.73.0 GET /cellar/pages answers the pages of up to 50 wines at once, for the iPhone app's saved copy (server/cellar/pages.ts with server/insights/pages.ts; no client asks for it yet): per wine what its three own routes answer (the page, the stored profile and values, the extras), put together by the same functions. An id that is gone, another household's or no id is only named, all three alike; what does not fit in 50 wines or 1 MB is named to ask for again. It is given no AI, budget, claim or server write, so it can only read. The list also says when a worth is the household's own value (worth.own).",
     inputs: ["Household scope", "Bottle art", "Drink windows and reservations"],
     outputs: ["Inventory, racks, Tonight picks", "Bottle and tasting writes", "Scan confirmations"],
     sources: [W + "server/cellar/"],
@@ -406,6 +406,7 @@ const components = [
       "/api/v1/cellar/[vintageId]/photo",
       "/api/v1/cellar/[vintageId]/purchase",
       "/api/v1/cellar/history",
+      "/api/v1/cellar/pages",
       "/api/v1/home",
       "/api/v1/import/wijnkelder",
       "/api/v1/racks",
@@ -2527,9 +2528,10 @@ const edges: SystemEdge[] = [
     "svc-cellar",
     "svc-insights",
     "request",
-    "drink windows, reservations; for the cellar's own list, in one reading, the windows, what a bottle is worth now and the grapes in the wine profiles",
+    "drink windows, reservations; for the cellar's own list, in one reading, the windows, what a bottle is worth now and the grapes in the wine profiles; for many pages at once the stored profiles, values and extras, read only",
     web(SERVICES, "drinkWindows: () => insights.windows()"),
     web(SERVICES, "insightsRepo.listForCellar(householdId)"),
+    web(SERVICES, "insights: createInsightPages(ctx.db)"),
   ),
 
   edge(
@@ -4227,7 +4229,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.72.0",
+  version: "1.73.0",
   reviewedOn: "2026-12-28",
   repository: "Blockionaire/CELLR",
   components,
