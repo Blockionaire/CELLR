@@ -58,4 +58,9 @@ export interface ImageRepository {
   getImage(id: string): Promise<ImageRow | null>;
   /** Where every file of this household lives in storage (for taking them away with the household). */
   listPaths(householdId: string): Promise<string[]>;
+  /**
+   * The bytes and files of this household's label photos (0095, service role). "missing" before the migration, null
+   * without the service role; throws when the database does not answer.
+   */
+  photoUse(householdId: string): Promise<{ bytes: number; files: number } | "missing" | null>;
 }

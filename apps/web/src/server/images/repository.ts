@@ -1,6 +1,7 @@
 import "server-only";
 import { type ImageSide } from "@cellr/domain";
 import type { RequestContext } from "@/server/context";
+import { readHouseholdPhotoUse } from "@/server/privileged/photo-storage";
 import { uploadProcessedImage } from "@/server/privileged/processed-images";
 import { recordImageMeasurements } from "@/server/privileged/server-calls";
 import type { Database } from "@/server/db/database.types";
@@ -113,6 +114,8 @@ export function createImageRepository(ctx: RequestContext): ImageRepository {
         [r.original_path, r.web_path, r.texture_path].filter((p) => p !== null),
       );
     },
+
+    photoUse: (householdId) => readHouseholdPhotoUse(householdId),
 
     async getImage(id) {
       const { data, error } = await db

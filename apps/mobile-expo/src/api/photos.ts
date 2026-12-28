@@ -10,6 +10,23 @@ import { photoBody, type LocalPhoto, type ReadFile } from "./scan";
 
 const at = (id: string) => encodeURIComponent(id);
 
+/** What `GET /images/storage` answers: `notice` from 80%, `unknown` when the server could not read it. */
+export interface PhotoStorage {
+  state: "ok" | "notice" | "full" | "unknown";
+  usedBytes: number | null;
+  limitBytes: number;
+}
+
+/** `GET /images/storage`: the household's label-photo storage, for a notice only (the server checks every photo). */
+export const fetchPhotoStorage = (api: ApiClient, signal?: AbortSignal): Promise<PhotoStorage> =>
+  api.get<PhotoStorage>("/images/storage", signal ? { signal } : undefined);
+
+/** The share used, in whole percent rounded down, or null when unknown. */
+export const usedPercent = (s: PhotoStorage): number | null =>
+  s.usedBytes === null || s.limitBytes <= 0
+    ? null
+    : Math.min(100, Math.floor((s.usedBytes / s.limitBytes) * 100));
+
 /**
  * `POST /images { photo, thumb?, side }`: keeps the photo. Not idempotent: after a lost answer another try keeps the
  * photo a second time, unused. As the scan does, the caller takes the session generation before the files are read.

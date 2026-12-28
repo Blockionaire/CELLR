@@ -587,6 +587,7 @@
     "PERSON_CHANGED": "Je bent nu als iemand anders ingelogd. Bekijk je keuze over de AI opnieuw.",
     "ACCOUNT_NOT_DELETED": "Je account bestaat nog: verwijderen lukte deze keer niet. Probeer het opnieuw.",
     "HOUSEHOLD_CHANGED": "Je actieve huishouden is gewisseld, dus dit is daarin niet opgeslagen: kijk of je in het goede zit.",
+    "STORAGE_FULL": "De foto's van je huishouden hebben hun limiet van 1 GB bereikt, dus deze foto is niet bewaard. Je kunt de wijn nog wel zonder foto toevoegen. Meer ruimte nodig? Vraag het ons via Support.",
     "INTERNAL": "Er ging iets mis aan onze kant. Probeer opnieuw.",
     "known": {
       "otpCode": "Vul de hele code uit je e-mail in.",
@@ -1910,7 +1911,8 @@
       "newBatch": "Nieuwe batch beginnen",
       "back": "Terug naar de batch",
       "skipPhoto": "Deze foto overslaan",
-      "pausedLimit": "Lezen gepauzeerd: je uurlimiet is bereikt. {count, plural, one {# foto wacht} other {# foto’s wachten}}, bewaard en zonder kosten. Om {time} kun je verder."
+      "pausedLimit": "Lezen gepauzeerd: je uurlimiet is bereikt. {count, plural, one {# foto wacht} other {# foto’s wachten}}, bewaard en zonder kosten. Om {time} kun je verder.",
+      "pausedStorage": "Lezen gestopt: de foto’s van je huishouden hebben hun limiet van 1 GB bereikt, dus er kunnen geen foto’s meer worden bewaard. {count, plural, one {# foto is} other {# foto’s zijn}} niet verstuurd, en er is niets gerekend. Wat al gelezen is blijft staan. Je kunt wijnen nog wel zonder foto toevoegen; meer ruimte nodig? Vraag het ons via Support."
     },
     "camera": {
       "starting": "Camera starten…",
@@ -2090,6 +2092,8 @@
       "confirmLast": "Bevestigen & afronden",
       "photoLost": "Deze foto staat niet meer op deze telefoon. Maak hem opnieuw of laat hem weg.",
       "offline": "Je bent offline. Je foto’s blijven op deze telefoon; ze worden gelezen zodra je weer online bent en op ‘Probeer opnieuw’ tikt.",
+      "storageNotice": "De etiketfoto’s van je huishouden gebruiken {percent}% van hun 1 GB. Is dat vol, dan kunnen nieuwe foto’s niet worden bewaard, maar je kunt wijnen dan nog wel zonder foto toevoegen.",
+      "storageFull": "De etiketfoto’s van je huishouden hebben hun limiet van 1 GB bereikt, dus nieuwe foto’s kunnen niet worden bewaard. Je kunt wijnen nog wel zonder foto toevoegen. Meer ruimte nodig? Vraag het ons via Support.",
       "restored": "Je batch is terug: {count, plural, one {# foto} other {# foto’s}}. Er is niets dubbel toegevoegd.",
       "restoredOk": "OK",
       "resume": "Verder",

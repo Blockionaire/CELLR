@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { describe, expect, it } from "vitest";
-import { DomainError } from "@cellr/domain";
+import { describe, expect, it, vi } from "vitest";
+import { DomainError, HOUSEHOLD_PHOTO_STORAGE } from "@cellr/domain";
 import { createImageService } from "./service";
 import type { ImageRepository, ImageRow, NewImage } from "./types";
 
@@ -39,7 +39,13 @@ const photo = (w = 640, h = 480, extra: number[][] = [segment(0xe1, "Exif\0\0GPS
     0xd9,
   ]);
 
-function fakeRepo(options: { failInsert?: boolean } = {}) {
+vi.mock("@/server/log", () => ({ logError: vi.fn(), logWarn: vi.fn(), logInfo: vi.fn() }));
+
+/**
+ * `used`: what the household kept before these tests' files (their bytes are added), "missing" before migration 0095,
+ * "throws" when the database does not answer.
+ */
+function fakeRepo(options: { failInsert?: boolean; used?: number | "missing" | "throws" } = {}) {
   const state = {
     files: new Map<string, Uint8Array>(),
     rows: [] as NewImage[],
@@ -75,6 +81,13 @@ function fakeRepo(options: { failInsert?: boolean } = {}) {
       if (!state.rows[Number(id.replace("img", "")) - 1]) return false;
       state.textures.set(id, path);
       return true;
+    },
+    async photoUse() {
+      const used = options.used ?? 0;
+      if (used === "throws") throw new Error("database down");
+      if (used === "missing") return "missing";
+      const files = [...state.files.values()];
+      return { bytes: used + files.reduce((n, f) => n + f.length, 0), files: files.length };
     },
     async listPaths() {
       return [
@@ -295,5 +308,70 @@ describe("the straightened label", () => {
     await again.service.setTexture(again.image.id, photo(300, 400));
     await again.service.removeTexture(again.image.id);
     expect(again.state.textures.get(again.image.id)).toBeNull();
+  });
+});
+
+describe("the household's photo storage (HOUSEHOLD_PHOTO_STORAGE, migration 0095)", () => {
+  const LIMIT = HOUSEHOLD_PHOTO_STORAGE.bytes;
+  const keep = (repo: ImageRepository) =>
+    createImageService(repo, household).upload({
+      side: "front",
+      photo: photo(),
+      thumb: photo(200, 150),
+    });
+
+  it("keeps a photo that fits", async () => {
+    const { repo, state } = fakeRepo({ used: LIMIT - 10_000 });
+    await keep(repo);
+    expect(state.rows).toHaveLength(1);
+  });
+  it("refuses one that does not fit before anything is stored or recorded: STORAGE_FULL", async () => {
+    const { repo, state } = fakeRepo({ used: LIMIT - 10 });
+    await expect(keep(repo)).rejects.toMatchObject({ code: "STORAGE_FULL" });
+    expect(state.files.size).toBe(0);
+    expect(state.rows).toHaveLength(0);
+    // ...and the same photo again is refused the same way: nothing half-kept to come back to
+    await expect(keep(repo)).rejects.toMatchObject({ code: "STORAGE_FULL" });
+  });
+  it("never refuses a photo because the count cannot be read: before 0095, or a database that does not answer", async () => {
+    for (const used of ["missing", "throws"] as const) {
+      const { repo, state } = fakeRepo({ used });
+      await keep(repo);
+      expect(state.rows, used).toHaveLength(1);
+    }
+    const { logError } = await import("@/server/log");
+    expect(logError).toHaveBeenCalledWith("photo_storage_unreadable", expect.any(Error));
+  });
+  it("a label straightened again replaces its texture even when full; a first texture needs room", async () => {
+    const { repo, state } = fakeRepo({ used: 0 });
+    const service = createImageService(repo, household);
+    const image = await service.upload({ side: "front", photo: photo() });
+    await service.setTexture(image.id, photo(300, 200));
+    const full = fakeRepo({ used: LIMIT });
+    // the same rows, now with a household that is full
+    Object.assign(full.state, { rows: state.rows, textures: state.textures, files: state.files });
+    const fullService = createImageService(full.repo, household);
+    await expect(fullService.setTexture(image.id, photo(320, 200))).resolves.toMatchObject({
+      texture: true,
+    });
+    full.state.textures.set(image.id, null);
+    await expect(fullService.setTexture(image.id, photo(320, 200))).rejects.toMatchObject({
+      code: "STORAGE_FULL",
+    });
+  });
+  it("says how full it is: ok, a notice from 80%, full, or unknown", async () => {
+    const state = async (used: number | "missing" | "throws") =>
+      (await createImageService(fakeRepo({ used }).repo, household).storage()).state;
+    expect(await state(0)).toBe("ok");
+    expect(await state(LIMIT * 0.8 - 1)).toBe("ok");
+    expect(await state(LIMIT * 0.8)).toBe("notice");
+    expect(await state(LIMIT)).toBe("full");
+    expect(await state("missing")).toBe("unknown");
+    expect(await state("throws")).toBe("unknown");
+    expect(await createImageService(fakeRepo({ used: 5 }).repo, household).storage()).toEqual({
+      state: "ok",
+      usedBytes: 5,
+      limitBytes: LIMIT,
+    });
   });
 });

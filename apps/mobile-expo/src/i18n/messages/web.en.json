@@ -587,6 +587,7 @@
     "PERSON_CHANGED": "You are signed in as someone else now. Look at your choice about the AI again.",
     "ACCOUNT_NOT_DELETED": "Your account is still there: deleting it didn't work this time. Try again.",
     "HOUSEHOLD_CHANGED": "Your active household changed, so this was not saved in it: check that you are in the right one.",
+    "STORAGE_FULL": "Your household's photos have reached their limit of 1 GB, so this photo wasn't kept. You can still add the wine without a photo. Need more room? Ask us through Support.",
     "INTERNAL": "Something went wrong on our side. Please try again.",
     "known": {
       "otpCode": "Enter the whole code from your email.",
@@ -1910,7 +1911,8 @@
       "newBatch": "Start a new batch",
       "back": "Back to the batch",
       "skipPhoto": "Skip this photo",
-      "pausedLimit": "Reading paused: your hourly limit is reached. {count, plural, one {# photo is} other {# photos are}} waiting, kept and not charged. You can go on at {time}."
+      "pausedLimit": "Reading paused: your hourly limit is reached. {count, plural, one {# photo is} other {# photos are}} waiting, kept and not charged. You can go on at {time}.",
+      "pausedStorage": "Reading stopped: your household's photos have reached their limit of 1 GB, so no more photos can be kept. {count, plural, one {# photo was} other {# photos were}} not sent, and nothing was charged. What was read stays. You can still add wines without a photo; need more room? Ask us through Support."
     },
     "camera": {
       "starting": "Starting the camera…",
@@ -2090,6 +2092,8 @@
       "confirmLast": "Confirm & finish",
       "photoLost": "This photo is no longer on this phone. Take it again, or leave it out.",
       "offline": "You are offline. Your photos stay on this phone; they are read when you are back online and tap “Try again”.",
+      "storageNotice": "Your household's label photos use {percent}% of their 1 GB. When that is full, new photos can't be kept, but you can still add wines without a photo.",
+      "storageFull": "Your household's label photos have reached their limit of 1 GB, so new photos can't be kept. You can still add wines without a photo. Need more room? Ask us through Support.",
       "restored": "Your batch is back: {count, plural, one {# photo} other {# photos}}. Nothing was added twice.",
       "restoredOk": "OK",
       "resume": "Continue",

@@ -84,6 +84,7 @@
     "refused": "Meerdere flessen scannen is nu niet beschikbaar voor dit huishouden. Laat de foto's weg en scan ze een voor een.",
     "unreached": "{app} was niet bereikbaar. De wachtende foto's blijven hier staan.",
     "resumed": "{app} werd afgesloten voordat alle foto's waren gelezen. Er wordt niets verstuurd tot je op de knop tikt.",
+    "storage": "De foto's van je huishouden hebben hun limiet van 1 GB bereikt, dus er kunnen geen etiketten meer worden gelezen. Wat al gelezen is blijft bewaard, en de wachtende foto's blijven hier staan. Je kunt wijnen nog wel zonder foto toevoegen. Meer ruimte nodig? Vraag het ons via Support.",
     "device": "Deze iPhone kon niet vastleggen dat een foto wordt gelezen, dus die is niet verstuurd. Misschien is hij vol: maak wat ruimte en ga dan verder."
   },
   "placeFree": "{count, plural, one {# vrije plek} other {# vrije plekken}}",

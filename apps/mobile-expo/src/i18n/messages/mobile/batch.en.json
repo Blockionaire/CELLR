@@ -84,6 +84,7 @@
     "refused": "Scanning several bottles isn't available for this household right now. Leave the photos out, and scan them one at a time.",
     "unreached": "{app} couldn't be reached. The photos still waiting stay here.",
     "resumed": "{app} was closed before every photo was read. Nothing is sent until you tap the button.",
+    "storage": "Your household's photos have reached their limit of 1 GB, so no more labels can be read. What was read is kept, and the photos still waiting stay here. You can still add wines without a photo. Need more room? Ask us through Support.",
     "device": "This iPhone couldn't save that a photo is being read, so it wasn't sent. It may be full: make some room, then go on."
   },
   "placeFree": "{count, plural, one {# free spot} other {# free spots}}",

@@ -2540,6 +2540,82 @@ group by 1 having count(*) > 500;`), and tell the owner. Getting past it needs t
   account cannot upload anything: it never had a session. (The profile photo window of 0089, an upload during an
   account deletion, cannot open here for the same reason, and any entry on the clean-up list keeps the account.)
 
+## 2o. Release 0095 (the RLS helper closed to client roles, a photo limit per household, old rate events deleted): migration and app in any order
+
+One pull request ("feat/storage-limit-and-rls-helper") with one file, `20270114000095_photo_storage_use_and_rls_helper.sql`,
+applied only with the go of both database reviewers and the owner. Three additive steps, each one that can run again:
+
+1. `revoke execute on function public.rls_auto_enable() from public, anon, authenticated`, guarded: a database without
+   the function (plain Postgres) skips it. The function is Supabase's own helper behind the `ensure_rls` event trigger,
+   which turns RLS on for every new table in `public`; it is **not dropped**. An event trigger runs its function
+   without an EXECUTE check, so new tables keep getting RLS (the test builds an equivalent where the platform's is
+   missing and proves both).
+2. `public.household_photo_use(uuid)`: bytes and files of one household's label photos, read-only, service role only,
+   empty `search_path`. It reads the household's `bottle_images` rows (index `bottle_images_household_idx`) and, for
+   each file they name, Storage's row by its unique `(bucket_id, name)`: the cost grows with that household's photos,
+   never with the bucket.
+3. `public.rate_events_purge()` and the daily job `rate-events-purge` (03:27 UTC): rate events older than 48 hours go,
+   10 000 at a time along `rate_events_at_idx` (0080), at most 500 000 a run (the rest the next day), passing over
+   rows another transaction holds. No limit looks back further than a day. Service role only (the job runs as the
+   owner).
+
+**The order with the app is free.** The server of this release asks `household_photo_use` before it keeps a photo;
+without 0095 the answer is "missing" and every photo goes through, as before (the hourly upload limit holds in both
+cases). A database that does not answer is logged (`photo_storage_unreadable`) and the photo goes through too. The
+server live today never calls the new functions. Until the job has run, System › Health shows
+`cron.rate-events-purge` as not scheduled (a job probe, not readiness).
+
+**Version order.** 0094 (`20270113000094_more_grapes.sql`, its own pull request) goes first: `db push` refuses a version
+older than the newest applied one. If 0094 is not applied yet, stop, and apply it by its own runbook first.
+
+**Before you start, read-only on each target.** `pnpm exec supabase migration list --linked` shows 0094 as the last
+version applied remotely. A recent backup is checked (`BACKUP-RECOVERY.md`). Then:
+
+```sql
+-- the helper and its trigger as the platform made them (expected: one row each; EXECUTE for anon is t before 0095)
+select p.oid::regprocedure, pg_get_userbyid(p.proowner) as owner,
+       has_function_privilege('anon', p.oid, 'execute') as anon_may
+  from pg_proc p where p.oid = to_regprocedure('public.rls_auto_enable()');
+select evtname, evtevent, evtenabled from pg_event_trigger where evtfoid = to_regprocedure('public.rls_auto_enable()');
+-- how many rate events the first run will look at (it deletes at most 500 000; the rest goes on the next days)
+select count(*) filter (where at < now() - interval '48 hours') as to_go, count(*) as total from private.rate_events;
+-- pg_cron is there, and no job of this name yet
+select count(*) from cron.job where jobname = 'rate-events-purge';
+```
+
+**Apply it, staging first, then production,** as in §2: `migration list`, `db push --linked --dry-run --skip-vault`
+(exactly `20270114000095_photo_storage_use_and_rls_helper.sql`), `db push --linked --skip-vault`, then `migration list`
+again and `pnpm db:types:check`. Then, read-only:
+
+```sql
+select p.proname,
+       has_function_privilege('service_role', p.oid, 'execute')  as server,
+       has_function_privilege('authenticated', p.oid, 'execute') as signed_in,
+       has_function_privilege('anon', p.oid, 'execute')          as visitor
+  from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+ where n.nspname = 'public' and p.proname in ('household_photo_use', 'rate_events_purge');
+-- two rows, each t, f, f
+select has_function_privilege('anon', 'public.rls_auto_enable()', 'execute')          as anon_may,   -- f
+       has_function_privilege('authenticated', 'public.rls_auto_enable()', 'execute') as signed_in; -- f
+select evtname, evtenabled from pg_event_trigger where evtfoid = 'public.rls_auto_enable()'::regprocedure; -- as before
+select jobname, schedule, active, command from cron.job where jobname = 'rate-events-purge';
+-- rate-events-purge | 27 3 * * * | t | select public.rate_events_purge()
+```
+
+The first run is the job's own, at 03:27 UTC. To see its answer the next day:
+`select status, return_message, start_time, end_time from cron.job_run_details d join cron.job j using (jobid) where j.jobname = 'rate-events-purge' order by d.runid desc limit 3;`.
+Running it by hand is not needed; if wanted, it is one call with the service role (`select public.rate_events_purge();`),
+which answers `{"deleted": n, "more": false|true}`.
+
+**Rolling back.** The app needs nothing back: without the functions the server lets every photo through. The rollback
+in the migration's header removes the job and the two functions; the revoke is not rolled back (granting EXECUTE to
+client roles again has no use). Deleted rate events are not needed by any limit (none looks back further than a day).
+
+**If it aborts.** `db push` applies the file with its history row in one transaction: nothing of 0095 is applied. With
+`canceling statement due to lock timeout` (5 s) something held a lock on one of the functions: rerun at a quieter
+moment. A warning that pg_cron is not available leaves the function without its job: schedule it by hand
+(`select cron.schedule('rate-events-purge', '27 3 * * *', 'select public.rate_events_purge()');`).
+
 ## 3. Production inventory (verified read-only, 2026-11-02; re-verified 2026-11-17 and 2026-11-18)
 
 Production (the project listed as protected in `scripts/storage-backup/src/config.ts`) was built up to 0036 by pasting every migration into the

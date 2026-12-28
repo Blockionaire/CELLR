@@ -341,6 +341,7 @@ describe("the batch's record", () => {
       { reason: "budget", share: "month" },
       { reason: "budget", share: null },
       { reason: "consent" },
+      { reason: "storage" },
       { reason: "unreached" },
     ] as const)
       expect(readHead(headText({ ...headOf(batch, 2), stop }))).toMatchObject({

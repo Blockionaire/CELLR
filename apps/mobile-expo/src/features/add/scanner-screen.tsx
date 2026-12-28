@@ -7,7 +7,8 @@ import { Alert, Linking, ScrollView, StyleSheet, Switch, View } from "react-nati
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocale } from "use-intl";
 import type { WriteFaults } from "../../api/faults";
-import { scanAccessKey } from "../../api/keys";
+import { photoStorageKey, scanAccessKey } from "../../api/keys";
+import { fetchPhotoStorage, usedPercent } from "../../api/photos";
 import { fetchScanAccess } from "../../api/scan-sessions";
 import type { Spot } from "../../api/bottles";
 import { stateOf, summaryOf, type AddResult } from "../../scan/batch";
@@ -118,6 +119,21 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
     queryFn: ({ signal }) => fetchScanAccess(scope.api, signal),
     enabled: householdId !== null && mode === "bulk",
   });
+
+  // The household's label photos: a line from 80%, and when they are full (the server checks every photo itself).
+  const photoStorage = useQuery({
+    queryKey: photoStorageKey(userId, householdId ?? "none"),
+    queryFn: ({ signal }) => fetchPhotoStorage(scope.api, signal),
+    enabled: householdId !== null && !readOnly,
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+  const storageLine =
+    photoStorage.data?.state === "full" || batch?.stop?.reason === "storage"
+      ? t("mobile.add.storage.full")
+      : photoStorage.data?.state === "notice" && usedPercent(photoStorage.data) !== null
+        ? t("mobile.add.storage.notice", { percent: usedPercent(photoStorage.data)! })
+        : null;
 
   // A batch this iPhone still has from before the app was closed: asked about before a new one is begun.
   const kept = useKeptBatch(scope, scope.me.data !== undefined, readOnly);
@@ -293,6 +309,11 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
         keyboardShouldPersistTaps="handled"
       >
         {runtime.faults ? <DebugSwitch faults={runtime.faults} t={t} /> : null}
+        {storageLine && !(listed && batch?.stop?.reason === "storage") ? (
+          <Text accessibilityLiveRegion="polite" tone="ink2">
+            {storageLine}
+          </Text>
+        ) : null}
         {!bulk && notice ? <StartNotice result={notice} t={t} /> : null}
         {bulk && added ? <AddNotice limit={limit} result={added} t={t} /> : null}
         {/* said once, by whichever way the scanner was opened: the note of it is gone by now */}
