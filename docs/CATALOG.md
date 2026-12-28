@@ -321,13 +321,13 @@ matching, and Sprint H's shared profiles then apply.
 
 ### Data kept
 
-| Where                       | What                                                                                                                     | Who can read it                              |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------- |
-| `catalog_candidates`        | producer, name, colour, country, region, appellation, classification, aliases, state, review note                        | service role only                            |
-| `catalog_evidence`          | candidate, household, person, the household's wine, year, scan or typed, how they wrote the name, region and appellation | service role only; never shown per household |
-| `catalog_scan_reads`        | at most 24 hours, only for people who may count: photo id, household, person, and the producer, name and colour read     | service role only                            |
-| `catalog_candidate_sources` | public source pages you added                                                                                            | service role only                            |
-| `catalog_audit`             | the action, its details (no households), the admin, the time                                                             | service role only                            |
+| Where                       | What                                                                                                                                                                                                           | Who can read it                              |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| `catalog_candidates`        | producer, name, colour, country, region, appellation, classification, aliases, state, review note                                                                                                              | service role only                            |
+| `catalog_evidence`          | candidate, household, person, the household's wine, year, scan or typed, how they wrote the name, region and appellation                                                                                       | service role only; never shown per household |
+| `catalog_scan_reads`        | at most 24 hours, only for people who may count: photo id, household, person, the producer, name and colour read, and what was suggested (also country, region, vintage; `source`: the AI or the label's text) | service role only                            |
+| `catalog_candidate_sources` | public source pages you added                                                                                                                                                                                  | service role only                            |
+| `catalog_audit`             | the action, its details (no households), the admin, the time                                                                                                                                                   | service role only                            |
 
 Never stored for learning:
 

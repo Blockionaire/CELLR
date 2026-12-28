@@ -1,11 +1,11 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import { createApiClient, type Fetch } from "../../api/client";
 import type { ContributionView } from "../../api/contribution";
 import { contributionKey } from "../../api/keys";
-import { contributionNote, saveContribution } from "./contribution";
+import { contributionNote, isUnread, saveContribution } from "./contribution";
 
 const ME = "user-a";
 const KEY = contributionKey(ME);
@@ -142,13 +142,33 @@ describe("where it is said", () => {
 
   it("only while my wines count, and that it could not be checked when it could not", () => {
     const view = (active: boolean) =>
-      ({ data: { mode: "opt_out", contribute: active, active }, isError: false }) as const;
+      ({ data: { mode: "opt_out", contribute: active, active }, errorUpdateCount: 0 }) as const;
     expect(contributionNote(view(true), "scan")).toBe("scanNote");
     expect(contributionNote(view(true), "hand")).toBe("addNote");
     expect(contributionNote(view(false), "scan")).toBeNull();
     // still being read; could not be read; an older answer stands when only the refresh failed
-    expect(contributionNote({ data: undefined, isError: false }, "hand")).toBeNull();
-    expect(contributionNote({ data: undefined, isError: true }, "hand")).toBe("unknownNote");
-    expect(contributionNote({ ...view(false), isError: true }, "hand")).toBeNull();
+    expect(contributionNote({ data: undefined, errorUpdateCount: 0 }, "hand")).toBeNull();
+    expect(contributionNote({ data: undefined, errorUpdateCount: 1 }, "hand")).toBe("unknownNote");
+    expect(contributionNote({ ...view(false), errorUpdateCount: 1 }, "hand")).toBeNull();
+  });
+
+  it("a failed read is still said while it is tried again", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    let answer = (_view: ContributionView) => {};
+    const queryFn = vi
+      .fn<() => Promise<ContributionView>>()
+      .mockRejectedValueOnce(new Error("no answer"))
+      .mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    const observer = new QueryObserver(client, { queryKey: KEY, queryFn });
+    const stop = observer.subscribe(() => {});
+    await vi.waitFor(() => expect(observer.getCurrentResult().isError).toBe(true));
+    const again = observer.refetch();
+    expect(observer.getCurrentResult()).toMatchObject({ isError: false, isFetching: true });
+    expect(isUnread(observer.getCurrentResult())).toBe(true);
+    await vi.waitFor(() => expect(queryFn).toHaveBeenCalledTimes(2));
+    answer({ mode: "opt_out", contribute: null, active: true });
+    await again;
+    expect(isUnread(observer.getCurrentResult())).toBe(false);
+    stop();
   });
 });

@@ -18,15 +18,23 @@ export const useContribution = (scope: {
   });
 
 /**
+ * The choice could not be read. Counted, not `isError`: that is reset while the read is tried again, and what is said
+ * about it would be gone until the answer.
+ */
+export const isUnread = (
+  status: Pick<UseQueryResult<ContributionView>, "data" | "errorUpdateCount">,
+): boolean => status.data === undefined && status.errorUpdateCount > 0;
+
+/**
  * Which of the web's lines (`profile.catalog.*`) an add shows: that the wine may help the shared list, while mine count;
  * that it could not be checked, when it could not; else none.
  */
 export function contributionNote(
-  status: Pick<UseQueryResult<ContributionView>, "data" | "isError">,
+  status: Pick<UseQueryResult<ContributionView>, "data" | "errorUpdateCount">,
   by: "scan" | "hand",
 ): "scanNote" | "addNote" | "unknownNote" | null {
-  if (status.data === undefined) return status.isError ? "unknownNote" : null;
-  if (!status.data.active) return null;
+  if (isUnread(status)) return "unknownNote";
+  if (!status.data?.active) return null;
   return by === "scan" ? "scanNote" : "addNote";
 }
 

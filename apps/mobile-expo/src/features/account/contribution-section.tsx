@@ -6,7 +6,7 @@ import { Section } from "../../ui/section";
 import { Notice } from "../../ui/states";
 import { Text } from "../../ui/text";
 import { errorText } from "../places/copy";
-import { saveContribution } from "./contribution";
+import { isUnread, saveContribution } from "./contribution";
 import { useAccountWrite, useText, type AccountScope } from "./hooks";
 
 /**
@@ -29,7 +29,8 @@ export function ContributionSection({
 
   if (view === undefined) {
     const why = contribution.error ? errorText(t, contribution.error) : null;
-    if (why === null) return null; // on its way, or the session ended
+    // on its way, or the session ended; tried again, it stays (its reason is unknown until the answer)
+    if (!isUnread(contribution) || (contribution.error && why === null)) return null;
     return (
       <Section title={t("profile.catalog.title")} variant="group">
         <Notice

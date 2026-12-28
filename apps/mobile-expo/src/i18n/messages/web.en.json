@@ -1579,6 +1579,7 @@
       "failed": "That didn't work. Try again.",
       "scanNote": "When you add the wine, its name, colour and origin, and whether you kept or corrected what the scan suggested, may help CELLR's shared wine list (never the photo or your cellar). You can turn this off in Profile.",
       "addNote": "When you add this wine, its name, colour and origin may help CELLR's shared wine list (never your cellar). You can turn this off in Profile.",
+      "loadFailed": "We couldn't load whether you are helping.",
       "unknownNote": "CELLR couldn't check whether the wines you add may help its shared wine list. If they may, you can see and change that in Profile."
     },
     "pointsLabel": "CELLR points",

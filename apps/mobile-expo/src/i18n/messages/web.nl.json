@@ -1579,6 +1579,7 @@
       "failed": "Dat lukte niet. Probeer het opnieuw.",
       "scanNote": "Als je de wijn toevoegt, kunnen de naam, kleur en herkomst, en of je het voorstel van de scan hield of verbeterde, helpen bij de gedeelde wijnlijst van CELLR (nooit de foto of je kelder). Je kunt dit uitzetten in Profiel.",
       "addNote": "Als je deze wijn toevoegt, kunnen de naam, kleur en herkomst helpen bij de gedeelde wijnlijst van CELLR (nooit je kelder). Je kunt dit uitzetten in Profiel.",
+      "loadFailed": "We konden niet laden of je meehelpt.",
       "unknownNote": "CELLR kon niet nagaan of de wijnen die je toevoegt mogen helpen bij de gedeelde wijnlijst. Als dat zo is, kun je dat in Profiel zien en wijzigen."
     },
     "pointsLabel": "CELLR-punten",

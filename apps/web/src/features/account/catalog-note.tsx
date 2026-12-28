@@ -18,17 +18,25 @@ export const useContribution = () =>
   });
 
 /**
+ * The choice could not be read. Counted, not `isError`: that is reset while the read is tried again, and what is said
+ * about it would be gone until the answer.
+ */
+export const isUnread = (
+  status: Pick<ReturnType<typeof useContribution>, "data" | "errorUpdateCount">,
+): boolean => status.data === undefined && status.errorUpdateCount > 0;
+
+/**
  * Said plainly while this person's wines help the shared list: on the scan screen, next to "nothing else is shared", and
  * at the last step of adding by hand. When that could not be read, it says so rather than nothing.
  */
 export function CatalogNote({ by }: { by: "scan" | "hand" }) {
   const t = useTranslations("profile.catalog");
   const status = useContribution();
-  const known = status.data !== undefined;
-  if (known ? !status.data.active : !status.isError) return null;
+  const unread = isUnread(status);
+  if (!unread && !status.data?.active) return null;
   return (
     <p className="text-center text-caption text-ink-3" data-testid="catalog-note">
-      {!known ? t("unknownNote") : by === "scan" ? t("scanNote") : t("addNote")}
+      {unread ? t("unknownNote") : by === "scan" ? t("scanNote") : t("addNote")}
     </p>
   );
 }
