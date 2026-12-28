@@ -203,7 +203,7 @@ applied), and the age question on the web. Size: S is up to a day, M a few days.
      not stop a script that calls Supabase directly.
 
 2. **Accounts that never finish stay for ever** (R-AUTH-2), **S**. Asking for a code makes the account before the code is
-   typed, also for an address somebody else typed in. `/admin` counts them ("Unfinished accounts"). **Built, not applied yet:** migration 0093 installs, switched off, a job in the
+   typed, also for an address somebody else typed in. `/admin` counts them ("Unfinished accounts"). **Installed, switched off:** migration 0093 holds a job in the
    database that deletes such an account 7 days after its last code, when it was never confirmed, never signed in, not
    invited, its address may still sign up, its profile is untouched and it holds nothing, whoever made it (in doubt it is kept). The privacy policy
    says so only once the job is switched on: that line is a pull request of its own. It is switched on by hand, a step of its own after its counts were compared. Until then, nothing removes
