@@ -242,10 +242,11 @@ begin
   -- admin, or app metadata beyond how Auth made it
   if u.banned_until is not null or u.role is distinct from 'authenticated' or u.aud is distinct from 'authenticated'
      or coalesce(u.is_super_admin, false)
-     -- (a case, so that nothing is taken apart that is not an object: the order of or is not fixed)
-     or case when pg_catalog.jsonb_typeof(coalesce(u.raw_app_meta_data, '{}'::jsonb)) = 'object'
-             then (coalesce(u.raw_app_meta_data, '{}'::jsonb) - 'provider' - 'providers') <> '{}'::jsonb
-             else true end then
+     -- (a case, so that nothing is taken apart that is not an object: the order of or is not fixed; in brackets, as
+     -- PL/pgSQL ends the condition at the first then outside them)
+     or (case when pg_catalog.jsonb_typeof(coalesce(u.raw_app_meta_data, '{}'::jsonb)) = 'object'
+              then (coalesce(u.raw_app_meta_data, '{}'::jsonb) - 'provider' - 'providers') <> '{}'::jsonb
+              else true end) then
     return 'admin_state';
   end if;
   if u.confirmation_sent_at is null then return 'no_code_sent'; end if;
