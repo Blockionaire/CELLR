@@ -1269,7 +1269,7 @@ const components = [
     status: "implemented",
     summary: "Per-person limits per task, in the database",
     responsibility:
-      "Counts and enforces per-person limits (scans, uploads, chat, insights, search, feedback, export) atomically in Postgres. These are technical safety limits, the same for every plan; commercial Free/Premium limits are a separate, future decision. The database fixes bucket names, windows and default budgets (uploads 500 and scans 200 an hour since migration 0080). The scan limit's size comes from the household's plan (scanLimitOf; the same bucket either way). A refusal says which limit and, through app_rate_limit_retry_after (0080, service role, that person's own events only), when the person can go on. Since 1.98.0 (B9) a label scan (and a Koopcheck photo) takes a ticket instead: the scans budget is looked at read-only before the call and counted only once a label was read, so a refused, timed-out, unreadable or empty reading, or one that failed on our side, never counts; what the AI charged is recorded for the budgets either way. Calls at the same moment can end the hour one burst past the number; failing on purpose stays bounded by the upload limit (every scan is an upload), the person's money share and the platform budget. When the store cannot tell, the scan is counted up front as before.",
+      "Counts and enforces per-person limits (scans, uploads, chat, insights, search, feedback, export) atomically in Postgres. These are technical safety limits, the same for every plan; commercial Free/Premium limits are a separate, future decision. The database fixes bucket names, windows and default budgets (uploads 500 and scans 200 an hour since migration 0080). The scan limit's size comes from the household's plan (scanLimitOf; the same bucket either way). A refusal says which limit and, through app_rate_limit_retry_after (0080, service role, that person's own events only), when the person can go on.",
     inputs: ["Task and person"],
     outputs: [
       "Allow or RATE_LIMITED (with the limit and the seconds until the next call is allowed)",
@@ -2943,7 +2943,7 @@ const edges: SystemEdge[] = [
     "svc-scans",
     "rate-limiter",
     "scan limit, sized by the household's plan",
-    "const scanRoom = async () => limiter.ticket(scanLimitOf(",
+    "const spendScan = async () => limiter.enforce(scanLimitOf(",
   ),
   edge(
     "svc-scans",
@@ -3881,7 +3881,7 @@ const edges: SystemEdge[] = [
     "rate-limiter",
     "request",
     "scan limit",
-    web("server/purchase-check/service.ts", "ticket = await deps.scanRoom()"),
+    web("server/purchase-check/service.ts", "spendScan"),
   ),
   edge(
     "svc-purchase-check",

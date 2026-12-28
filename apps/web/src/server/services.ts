@@ -241,10 +241,7 @@ export function servicesFor(ctx: RequestContext) {
     householdId: async () => (await household()).id,
   });
   // The scan budget follows the household's plan; with the default allowance it is LIMITS.scans, and no plan is read.
-  // A scan is let through while the budget has room and counted only once it read a label (B9): a failed one never
-  // counts. The upload limit (every scan is an upload), the person's AI money share and the platform budget, which
-  // all still count every paid call, keep failing on purpose from being free without end.
-  const scanRoom = async () => limiter.ticket(scanLimitOf(await scanSessions.allowance()));
+  const spendScan = async () => limiter.enforce(scanLimitOf(await scanSessions.allowance()));
   const features = getFeatures();
   // The scanner's two switches for this person: the deployment's, plus the scanner beta's when they are on its list
   // (C5-OWNER-CHECKLIST.md §7). Everyone else keeps exactly CELLR_FEATURES'.
@@ -412,7 +409,7 @@ export function servicesFor(ctx: RequestContext) {
         : {}),
       householdId: async () => (await household()).id,
       llm,
-      scanRoom,
+      spendScan,
       recordUsage: ({ householdId, task, status, usage }) =>
         recordAiUsage({ userId: ctx.userId, householdId, task, status, usage }),
     }),
@@ -551,7 +548,7 @@ export function servicesFor(ctx: RequestContext) {
           }
         : {}),
       llm,
-      scanRoom,
+      spendScan,
       recordUsage: ({ householdId, task, status, usage }) =>
         recordAiUsage({ userId: ctx.userId, householdId, task, status, usage }),
     }),

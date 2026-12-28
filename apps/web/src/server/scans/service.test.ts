@@ -58,8 +58,6 @@ function setup(
     wines?: WineSummary[];
     noAi?: boolean;
     spend?: () => Promise<void>;
-    /** Loading the household's wines fails after the label was read (our own error). */
-    winesFail?: boolean;
     uploadFails?: boolean;
     usageFails?: boolean;
     /** Confirmations per fingerprint (the cache), or how the cache fails. */
@@ -92,10 +90,7 @@ function setup(
     }>,
     lookups: [] as Array<{ householdId: string; phrases: string[] }>,
     recordLookups: 0,
-    /** Scans let through the hourly scan budget (B9: looked at, not counted yet). */
     spent: 0,
-    /** Scans counted against the person's hourly scans: only the ones that read a label. */
-    counted: 0,
     /** How often every wine the household can see was loaded. */
     wineLists: 0,
     recalls: [] as Array<{ householdId: string; fingerprint: string }>,
@@ -198,21 +193,15 @@ function setup(
     },
     wines: async () => {
       state.wineLists += 1;
-      if (options.winesFail) throw new Error("database gone");
       return options.wines ?? [];
     },
     ...(options.resolve ? { resolve: options.resolve } : {}),
     ...(options.wineById ? { wineById: async (id: string) => options.wineById![id] ?? null } : {}),
     householdId: async () => "h1",
     llm: options.noAi ? null : llm,
-    scanRoom: async () => {
+    spendScan: async () => {
       state.spent += 1;
       await (options.spend ?? (async () => {}))();
-      return {
-        count: async () => {
-          state.counted += 1;
-        },
-      };
     },
     recordUsage: async ({ task, status, usage, householdId }) => {
       if (options.usageFails) throw new Error("usage table gone");
@@ -464,81 +453,6 @@ describe("scanning a label", () => {
       },
     });
     await expect(service.scan({ photo })).rejects.toMatchObject({ code: "INTERNAL" });
-  });
-
-  describe("a failed scan never counts against the person's hourly scans (B9)", () => {
-    it("a label read and matched counts once", async () => {
-      const { service, state } = setup({
-        wines: [wine("w1", "Château Margaux", "Pavillon Rouge")],
-      });
-      expect((await service.scan({ photo })).outcome).toBe("found");
-      expect(state.counted).toBe(1);
-    });
-
-    it("the AI refused, timed out, broke or answered nonsense: not counted, and what it charged is recorded", async () => {
-      for (const answer of [
-        "unavailable",
-        "timeout",
-        "invalid",
-        "rate_limited",
-        "refused",
-      ] as const) {
-        const { service, state } = setup({ answer });
-        expect((await service.scan({ photo })).reason, answer).toBe("ai-down");
-        expect(state.counted, answer).toBe(0);
-        expect(state.usage, answer).toHaveLength(1); // the real cost stays in the total budget
-      }
-    });
-
-    it("no wine on the photo: not counted, the call that was paid is recorded", async () => {
-      const { service, state } = setup({ answer: raw({ is_wine_label: false }) });
-      expect((await service.scan({ photo })).reason).toBe("not-a-label");
-      expect(state.counted).toBe(0);
-      expect(state.usage).toEqual([expect.objectContaining({ status: "ok" })]);
-    });
-
-    it("the budget or the consent stopped it: not counted", async () => {
-      for (const options of [
-        { answer: "budget" as const },
-        { consent: "no" as const },
-        { consent: "during" as const },
-      ]) {
-        const { service, state } = setup(options);
-        expect((await service.scan({ photo })).outcome).toBe("unread");
-        expect(state.counted).toBe(0);
-      }
-    });
-
-    it("our own error after the reading: the scan fails and is not counted, the paid call is recorded", async () => {
-      const { service, state } = setup({ winesFail: true });
-      await expect(service.scan({ photo })).rejects.toThrow("database gone");
-      expect(state.counted).toBe(0);
-      expect(state.usage).toEqual([expect.objectContaining({ status: "ok" })]);
-    });
-
-    it("an unreadable photo or the AI switched off: nothing is let through or counted", async () => {
-      const broken = setup({ uploadFails: true });
-      await expect(broken.service.scan({ photo })).rejects.toMatchObject({
-        code: "UPLOAD_REJECTED",
-      });
-      const off = setup({ noAi: true });
-      await off.service.scan({ photo });
-      for (const { state } of [broken, off]) {
-        expect(state.spent).toBe(0);
-        expect(state.counted).toBe(0);
-      }
-    });
-
-    it("the hourly scans used up: nothing is asked and nothing counted", async () => {
-      const { service, state } = setup({
-        spend: async () => {
-          throw new DomainError("RATE_LIMITED");
-        },
-      });
-      expect((await service.scan({ photo })).reason).toBe("limit");
-      expect(state.requests).toHaveLength(0);
-      expect(state.counted).toBe(0);
-    });
   });
 
   it("a photo that cannot be kept is refused before anything is read", async () => {

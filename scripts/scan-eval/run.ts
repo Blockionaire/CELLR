@@ -136,8 +136,7 @@ async function evaluate(
       wines: async () => [],
       householdId: async () => "eval",
       llm: provider,
-      // No hourly scan budget here, as before: the run is bounded by --limit and the photos given.
-      scanRoom: async () => ({ count: async () => {} }),
+      spendScan: async () => {},
       recordUsage: async (entry) => {
         usage = entry.usage;
       },
