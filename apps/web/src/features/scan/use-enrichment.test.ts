@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { VintageInsightView } from "@cellr/domain";
+import { AI_SHARE_USED, type VintageInsightView } from "@cellr/domain";
 import { insightKey, insightPendingKey } from "@/features/insights/hooks";
 import { ApiError } from "@/lib/api";
 import { enrichmentCalls, outcomeOfError, outcomeOfView } from "./use-enrichment";
@@ -63,6 +63,15 @@ describe("what a server answer means for the queue", () => {
     expect(outcomeOfError(new ApiError("AI_UNAVAILABLE", "", true))).toEqual({
       kind: "failed",
       reason: "unavailable",
+    });
+    // the person's own share used up: known by its sentence, for how long
+    expect(outcomeOfError(new ApiError("AI_UNAVAILABLE", AI_SHARE_USED.day, true))).toEqual({
+      kind: "share-used",
+      share: "day",
+    });
+    expect(outcomeOfError(new ApiError("AI_UNAVAILABLE", AI_SHARE_USED.month, true))).toEqual({
+      kind: "share-used",
+      share: "month",
     });
     // no AI configured at all
     expect(outcomeOfError(new ApiError("AI_UNAVAILABLE", "", false))).toEqual({ kind: "off" });

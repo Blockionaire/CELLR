@@ -15,13 +15,16 @@ import {
 export type ErrorKey =
   | `errors.${ErrorCode | "network"}`
   | `errors.known.${KnownKey}`
-  | `errors.limit.short.${HourlyLimit}`;
+  | `errors.limit.short.${NamedLimit}`;
 
-/** The hourly limits a person meets while digitising a cellar; each has its own short message (see limit-message). */
-const HOURLY_LIMITS = ["scans", "uploads", "insights"] as const;
-type HourlyLimit = (typeof HOURLY_LIMITS)[number];
-const isHourlyLimit = (name: string): name is HourlyLimit =>
-  (HOURLY_LIMITS as readonly string[]).includes(name);
+/**
+ * The limits with a short message of their own: the hourly ones a person meets while digitising a cellar (see
+ * limit-message), and the sign-in codes' (server/privileged/sign-in-budget.ts), which take longer than "a minute".
+ */
+const NAMED_LIMITS = ["scans", "uploads", "insights", "sign_in_code", "sign_in_check"] as const;
+type NamedLimit = (typeof NAMED_LIMITS)[number];
+const isNamedLimit = (name: string): name is NamedLimit =>
+  (NAMED_LIMITS as readonly string[]).includes(name);
 
 /** A failed API call, with a code the UI can translate. `NETWORK` means we never reached the server. */
 export class ApiError extends Error {
@@ -92,12 +95,20 @@ export function bindClientHousehold(
   };
 }
 
+/** The household the screens show now, for a screen whose later write must go into this one or nowhere. */
+export const householdShown = (): string | null => householdOfScreens();
+
 /**
  * The household header for a request: on every write that depends on the active household (the domain's rule, the
- * same as the app's), the household the screens show. A new route is covered without doing anything.
+ * same as the app's), the household the screens show, or the one the write was put together for (`meant`). A new route
+ * is covered without doing anything.
  */
-function householdHeaders(method: string, path: string): Record<string, string> {
-  const household = householdOfScreens();
+function householdHeaders(
+  method: string,
+  path: string,
+  meant: string | null = null,
+): Record<string, string> {
+  const household = meant ?? householdOfScreens();
   return household && sendsHousehold(method, path) ? { [CLIENT_HOUSEHOLD_HEADER]: household } : {};
 }
 
@@ -127,6 +138,7 @@ async function request<T>(
   body?: unknown,
   signal?: AbortSignal,
   headers?: Record<string, string>,
+  household?: string | null,
 ): Promise<T> {
   let response: Response;
   // this client asks for consent itself (the server may answer `reason: "consent"` and a 403 CONSENT_REQUIRED) and
@@ -136,7 +148,7 @@ async function request<T>(
   const sent: Record<string, string> = {
     ...headers,
     ...clientHeaders(),
-    ...householdHeaders(method, path),
+    ...householdHeaders(method, path, household),
   };
   try {
     const init: RequestInit = { method, credentials: "same-origin", headers: sent };
@@ -170,7 +182,12 @@ export const api = {
   /** `signal` lets the caller cancel a request that a newer one has replaced (search as you type). */
   get: <T>(path: string, options?: { signal?: AbortSignal }) =>
     request<T>("GET", path, undefined, options?.signal),
-  post: <T>(path: string, body?: unknown) => request<T>("POST", path, body ?? {}),
+  /**
+   * `household`: the one a write was put together for, when the screens may show another by the time it is sent (a
+   * second try after a switch in another tab). Left out or null: the one they show.
+   */
+  post: <T>(path: string, body?: unknown, options?: { household?: string | null }) =>
+    request<T>("POST", path, body ?? {}, undefined, undefined, options?.household),
   /** Sends files (a photo); everything else goes as JSON. */
   upload: <T>(path: string, form: FormData, method: "POST" | "PUT" = "POST") =>
     request<T>(method, path, form),
@@ -221,9 +238,9 @@ export function errorMessage(
 ): string {
   if (error instanceof ApiError) {
     if (error.code === "NETWORK") return t("errors.network");
-    // An hourly limit says which one, everywhere; the screens that know the locale also say at what time
+    // A named limit says which one, everywhere; the screens that know the locale also say at what time
     // (lib/limit-message.ts).
-    if (error.limit && isHourlyLimit(error.limit.name))
+    if (error.limit && isNamedLimit(error.limit.name))
       return t(`errors.limit.short.${error.limit.name}`);
     const known = knownMessage(error.serverMessage);
     if (known) return t(`errors.known.${known}`);

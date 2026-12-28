@@ -22,7 +22,8 @@ import type { ApiClient, RequestOptions } from "./client";
  *   that would leave a bottle without its spot is refused (409); no bottle is ever moved or taken out by it.
  * - `DELETE /storage/:id` deletes an empty place, owner only. A place that still holds bottles is refused (409).
  * - `PATCH /bottles/:id { action: "move" }` puts a bottle on a spot, or takes it off its spot; the same move twice
- *   is answered as it is. `{ action: "swap" }` trades the spots of two placed bottles, both at once: the same swap twice
+ *   is answered as it is. With `from: "unplaced"` it is refused (409) when the bottle was given a place meanwhile; a
+ *   server from before that reads past it. `{ action: "swap" }` trades the spots of two placed bottles, both at once: the same swap twice
  *   is refused (409), because the two are no longer where they were seen.
  */
 
@@ -71,6 +72,26 @@ export const moveBottleTo = (
   api.patch<BottleActionResult>(
     `/bottles/${encodeURIComponent(bottleId)}`,
     { action: "move", to: { locationId: to.locationId, row: to.row, col: to.col } },
+    options,
+  );
+
+/**
+ * The same move for a bottle that was seen without a place: when someone in the household gave it one meanwhile, it stays
+ * there and the server refuses (409, "moved by someone else"). Sent again after a lost answer it is answered as it is.
+ */
+export const placeUnplaced = (
+  api: ApiClient,
+  bottleId: string,
+  to: Spot,
+  options?: RequestOptions,
+): Promise<BottleActionResult> =>
+  api.patch<BottleActionResult>(
+    `/bottles/${encodeURIComponent(bottleId)}`,
+    {
+      action: "move",
+      to: { locationId: to.locationId, row: to.row, col: to.col },
+      from: "unplaced",
+    },
     options,
   );
 

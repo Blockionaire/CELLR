@@ -71,7 +71,9 @@ The producer for a new private wine is chosen explicitly, in this order:
 
 `public.catalog_vintage(wine, year)`:
 
-- Called by the server when someone adds bottles of a catalogue wine they chose.
+- Called by the server when someone adds bottles of a catalogue wine they chose, or confirms an import from Wijnkelder
+  with a catalogue wine in it (never for its review; at most 150 years an import). Where a year is refused
+  or over that, that wine comes in as the household's own instead (`server/cellar/import-years.ts`).
 - It adds only the `(wine, year)` row, only for a canonical wine, only for 1800 to next year (or the non-vintage).
 - It is safe to run twice at once.
 - People still cannot write the catalogue in any other way.
@@ -159,10 +161,10 @@ The import never changes an existing identity. A wrong entry is corrected by han
   `delete from public.wine_aliases where alias = '…' and wine_id = (select id from public.wines where name = '…' and status = 'canonical');`
 - **A wrong detail** (region, appellation, classification):
   `update public.wines set region = '…' where id = '…' and status = 'canonical';`
-- **A wrong vintage nobody has bottles of:** `delete from public.wine_vintages where id = '…';`. The database
-  refuses if bottles use it.
-- **A wine that should not be in the catalogue.** If no household has bottles of it, delete it. Otherwise leave it
-  and ask: households' bottles are never relinked automatically.
+- **A wine or a year that should not be in the catalogue:** leave it and ask. **Never delete a shared wine or a shared
+  year by hand, also not when no household has bottles of it.** The database only refuses when there are bottles:
+  everybody's tastings, valuations and own values of it would go along without a word. Households' bottles are never
+  relinked automatically either.
 
 ## Catalogue learning (Sprint J): confirmed wines become candidates
 
@@ -180,16 +182,23 @@ is a new use of household data, so it ships **off**: `catalog_learning.mode = 'o
    - **Opt-out** (`opt_out`): everyone counts unless they said no. Usually argued as legitimate interest. It
      processes minimal, pseudonymous identity facts, with a clear notice and an easy "no".
    - **Opt-in** (`opt_in`): only people who said yes count. Consent is the safer choice if in doubt.
-2. **Update the privacy information you give testers** (invitation, tester guide) with the text below.
+2. **Update the privacy information you give testers** (invitation, tester guide) with the text below. The privacy page
+   has a section on it ("The shared wine list", `legal.privacy.wineList`): it lists what the tables below keep, so a
+   change there changes that text too.
 3. **Switch it on** at `/admin/catalog` → Collection. You can switch it back off at any time. Already collected
    evidence stays until people or households are deleted, or people say no.
 
 **What people see once it is on:**
 
 - **On the scan screen:** a line under "nothing else is shared": "When you add the wine, its name, colour and
-  origin may help CELLR's shared wine list (never the photo or your cellar). You can turn this off in Profile."
+  origin, and whether you kept or corrected what the scan suggested, may help CELLR's shared wine list (never the photo
+  or your cellar). You can turn this off in Profile."
+- **At the last step of adding by hand:** the same, without the scan. When the person's choice cannot be read, both say
+  that it could not be checked.
 - **In Profile → "Help improve the shared wine list":** what is and is never shared, and a Help / Stop helping
   button. Saying no deletes what that person contributed, straight away.
+- **In the iPhone app:** the same, in the same words: the two lines and the part in Profile. Wines
+  added in the app count like those added on the website.
 
 Normal use is unchanged: nobody submits, approves or waits for anything.
 
@@ -314,13 +323,13 @@ matching, and Sprint H's shared profiles then apply.
 
 ### Data kept
 
-| Where                       | What                                                                                                                     | Who can read it                              |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------- |
-| `catalog_candidates`        | producer, name, colour, country, region, appellation, classification, aliases, state, review note                        | service role only                            |
-| `catalog_evidence`          | candidate, household, person, the household's wine, year, scan or typed, how they wrote the name, region and appellation | service role only; never shown per household |
-| `catalog_scan_reads`        | at most 24 hours, only for people who may count: photo id, household, person, and the producer, name and colour read     | service role only                            |
-| `catalog_candidate_sources` | public source pages you added                                                                                            | service role only                            |
-| `catalog_audit`             | the action, its details (no households), the admin, the time                                                             | service role only                            |
+| Where                       | What                                                                                                                                                                                                           | Who can read it                              |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| `catalog_candidates`        | producer, name, colour, country, region, appellation, classification, aliases, state, review note                                                                                                              | service role only                            |
+| `catalog_evidence`          | candidate, household, person, the household's wine, year, scan or typed, how they wrote the name, region and appellation                                                                                       | service role only; never shown per household |
+| `catalog_scan_reads`        | at most 24 hours, only for people who may count: photo id, household, person, the producer, name and colour read, and what was suggested (also country, region, vintage; `source`: the AI or the label's text) | service role only                            |
+| `catalog_candidate_sources` | public source pages you added                                                                                                                                                                                  | service role only                            |
+| `catalog_audit`             | the action, its details (no households), the admin, the time                                                                                                                                                   | service role only                            |
 
 Never stored for learning:
 

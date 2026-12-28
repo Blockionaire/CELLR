@@ -1003,6 +1003,8 @@ tables are on those two, for the foreign keys of the new table. Rerun at a quiet
 
 ## 2i. Release 0088 (reports about a deleted person that came in as feedback): a release of its own, after §2f–2h
 
+**Done:** 0088 is applied on staging and production, and its pull request (#390) is merged. What follows is how.
+
 **Not part of the release of §2f–2h,** which is done: 0085, 0086 and 0087 were applied on staging and production on
 2026-12-24, and #343 is live. 0088 comes from its own pull request, from `release/feedback-reports-0088`. The order, each
 step with the owner's go for that step:
@@ -1392,7 +1394,551 @@ check) was busy. Rerun later.
 - **`removeAccountAvatar` (`server/account/content.ts`) has no time budget**, unlike the steps around it. A slow
   Storage can make one request of the deletion run long; the next try carries on. A fix: give it the same budget.
 
-**0084** (the postponed Sommelier) needs a version above `20270108000089`.
+**0084** (the postponed Sommelier) needs a version above `20270108000089`, and above `20270109000090` once 0090 (§2k) is applied.
+
+## 2k. Release 0090 (what a price lookup without a price leaves behind): after 0089, in any order with the app
+
+One pull request ("feat/price-lookup-misses") with one file, `20270109000090_price_lookup_outcomes.sql`, applied with the
+owner's go. It only adds: `public.valuation_misses` (a household's last lookup of a vintage found no price: when, a
+fingerprint of what was asked, and what other vintages cost with their pages), `private.price_lookup_counts` (counts per
+day, without a wine, a person or a household), and two functions for the service role only (`record_valuation_miss`,
+`count_price_lookup`). No existing table, function or right changes.
+
+**The order with the app is free.** Without 0090 the new server works as before it: a lookup that finds no price is told, not kept, and
+may be tried again at once; nothing is counted. **One thing needs 0090 first:** the button that looks up the prices of many
+wines (#410). Without it nobody knows what the household just looked up and would pay for it again, so the server does not
+offer the button, also when `AI_PRICES_HOUSEHOLD_MONTHLY_USD` is set. The server that is live today ignores what 0090 adds. 0090 itself needs
+0087 (it uses that step's check of the person and the vintage). **A database that fails is something else than a missing
+step:** then no lookup is started. The claim of 0087, the person's hourly allowance and the platform's budget hold in
+every case.
+
+**Version order.** 0088 (#390, §2i) and 0089 (#347, §2j) are done: applied on staging and production, and merged. 0090 uses
+nothing of 0089, but goes after it: `db push` refuses a version older than the newest applied one.
+
+**Before you start.** The pull request is approved; a recent production backup is checked (`BACKUP-RECOVERY.md`). On each
+target `pnpm exec supabase migration list --linked` shows `20270108000089` (0089) as the last version applied remotely.
+**Anything else: stop**, and compare with §5.
+
+**The branch contains 0088 and 0089 from `main`.** Look before any push to a database: `ls supabase/migrations` shows both
+files before `20270109000090`, and the checks, `pnpm db:types:check` among them, are green on the head. Push from a checkout
+of exactly that head. Without those files the history of the database and the checkout
+differ, `db push` stops, and `pnpm db:types:check` compares with types that miss their tables and functions. **Never
+answer that with `migration repair`.**
+
+**Apply it, staging first, then production,** as in §2: `migration list`, `db push --linked --dry-run --skip-vault`
+(exactly `20270109000090_price_lookup_outcomes.sql`), `db push --linked --skip-vault`, then `migration list` again and
+`pnpm db:types:check`. Then, read-only:
+
+```sql
+select p.proname,
+       has_function_privilege('service_role', p.oid, 'execute')  as server,
+       has_function_privilege('authenticated', p.oid, 'execute') as signed_in,
+       has_function_privilege('anon', p.oid, 'execute')          as visitor
+from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+where n.nspname = 'public' and p.proname in ('record_valuation_miss', 'count_price_lookup');
+-- two rows, each t, f, f
+
+select has_table_privilege('authenticated', 'public.valuation_misses', 'select')         as member_reads,  -- t (RLS: own)
+       has_table_privilege('authenticated', 'public.valuation_misses', 'insert')         as member_writes, -- f
+       has_table_privilege('anon', 'public.valuation_misses', 'select')                  as visitor_reads, -- f
+       has_table_privilege('service_role', 'private.price_lookup_counts', 'select')      as server_counts; -- f
+```
+
+**A wine that must be looked up again before its two weeks are over:** correct the wine if it was wrong; that is another
+question, which a person may ask at once with the button (nothing asks it by itself in those two weeks). A better search raises `VALUATION_VERSION` in the server, which ends every wait.
+
+**Rolling back: the app only.** The server from before ignores both tables. Removing them is a later forward migration, once
+no deployment uses them. Emptying `valuation_misses` is harmless (every wait ends), but each new try is paid for.
+
+**If it aborts.** `db push` applies the file with its history row in one transaction: nothing of 0090 is applied. With
+`canceling statement due to lock timeout` `households` or `wine_vintages` was busy (the foreign keys of the new table).
+Rerun at a quieter moment.
+
+## 2l. Release 0091 (a Wijnkelder backup comes over once): after 0088–0090 and before 0092, migration first by preference
+
+One pull request (#404) and four steps, each with the owner's go for that step.
+`20270110000091_wijnkelder_import_once.sql` only adds: one private table (`private.wijnkelder_imports`, no client role, not even the service role), three private
+helpers, and two functions for a signed-in person on their own household (`import_wijnkelder_once`, which runs with that
+person's own rights and row-level security, and `wijnkelder_import_lookup`). No existing table, function, policy or right
+changes, so the server that is live before the release keeps working against it unchanged.
+
+What it does: an import is one transaction with a claimed key. The same request again gets the first answer; the same file
+into the same household is refused until the person was shown the earlier import and chose to add it once more; an import
+that is cut off leaves nothing and holds nothing. At most 20 imports into one household in 24 hours. Kept per import: a
+SHA-256 of a fixed part of the file (its bottles, notes and history), eight counts, who and when. Nothing of the backup
+itself. It goes with the household. When the person who imported deletes their account only "who" goes (it becomes null),
+so a household that stays still knows the file.
+
+**One pull request.** #404 holds all of it: the import that comes over once, the wishlist and the own values, and the wines
+looked up in groups. It replaces #357 and #364, which were its first two parts: neither is merged, and neither head is what
+goes out. It stays a draft until the owner has agreed to 0091.
+
+**It does not fail closed.** Without the functions the new server imports as the old one did, and the website and the
+iPhone app say and do what they did (risk R-IMP-1). So a merge before the migration breaks nothing; it only protects
+nobody yet.
+
+**The wishlist and own values** of the old app are written by the same function, so they come over only once 0091 is
+applied. Until then the server leaves them behind and the review says so. Someone who brought a cellar over before that
+step can add the wishlist by hand; bringing the file over again would add the bottles a second time.
+
+**Known limit: an own value counts for every bottle of its vintage.** CELLR keeps one per wine and year, whatever the
+size. From the file it is only taken when all bottles of that vintage in it had the same one, and never over a value that
+is there. But bottles of that vintage that stood in the cellar before the import and had no own value get it too, also
+when they are of another size: a value of a normal bottle then counts for an earlier magnum. The person can change it on
+the wine's page. Accepted for this release.
+
+**A catalogue wine that becomes the household's own.** A year that cannot be added to the shared catalogue (refused, or
+over the 150 one import adds) makes that wine the household's own copy. The page after the import says how many, on the
+website and in the app; the review before it cannot, because a dry run looks no wine up. It is not kept with the import: a
+repeat that gets the first answer again does not say it.
+
+**Version order.** `db push` refuses a version older than the newest applied one, so the numbers are the order. 0088 (§2i)
+and 0089 (§2j) are applied on staging and production, and merged. Next is 0090 (§2k, #353), then #410, which has no
+migration, then **0091** with #404, and only then 0092 (#361, whose section comes with that pull request). 0091 needs
+nothing of 0088–0090, and 0092 nothing of 0091. Should 0090 be dropped or have to wait, it takes a version above the newest
+applied one before it ships; 0092 waits for 0091, or 0091 takes a version above it.
+
+**Before you start: the exact commit, before any database gets anything.**
+
+1. #404 is approved, 0090 is applied **and** #353 and #410 are merged, and #404 holds `main` as it is after that (it
+   already holds the heads of both; `main` is merged in once more when it has anything else). Its head from then on
+   (`gh pr view 404 --json headRefOid`) is the one commit that goes out, in every step below: write its full SHA down.
+   `git cat-file -e <that SHA>:apps/web/src/server/cellar/catalogue-groups.ts` says nothing: it is there. An error means
+   that this is the head of #357 or #364, which lack part of the import: stop.
+2. Every check on **that** commit is green, both database jobs included, and so is a full CI run started by hand on it
+   (`gh workflow run ci.yml --ref <branch>`; the browser tests do not run on pull requests).
+3. The migration is the file that was reviewed, byte for byte.
+   `git rev-parse <that SHA>:supabase/migrations/20270110000091_wijnkelder_import_once.sql` gives
+   `5fe2afa9f04b74676515ebabbdf86c9c2bf0a1fe`. Anything else: stop, it needs a new review.
+4. A recent production backup is checked (`BACKUP-RECOVERY.md`).
+5. On each target `pnpm exec supabase migration list --linked` shows `20270109000090` (0090) as the last version applied
+   remotely, and 0092 not applied. **Anything else: stop**, and compare with §5.
+
+**Step 1. Apply 0091 to staging only,** as in §2, from a clean checkout of that commit: `supabase/migrations` must hold
+0088, 0089 and 0090. Without those files `db push` stops with "Remote migration versions not found in local migrations
+directory"; do not repair the history for that, merge `main` and start again at "Before you start". Then:
+`migration list`, `db push --linked --dry-run --skip-vault` (exactly `20270110000091_wijnkelder_import_once.sql`),
+`db push --linked --skip-vault`, then `migration list` again and `pnpm db:types:check`. Then, read-only:
+
+```sql
+select n.nspname || '.' || p.proname as function, p.prosecdef as definer,
+       has_function_privilege('authenticated', p.oid, 'execute') as signed_in,
+       has_function_privilege('anon', p.oid, 'execute')          as visitor,
+       has_function_privilege('service_role', p.oid, 'execute')  as server,
+       (select split_part(c, '=', 2) from unnest(p.proconfig) c where c like 'statement_timeout=%') as own_time
+from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+where p.proname in ('import_wijnkelder_once', 'wijnkelder_import_lookup', 'wijnkelder_import_claim',
+                    'wijnkelder_import_said', 'wijnkelder_import_store') order by 1;
+
+select relrowsecurity as rls,
+       has_table_privilege('authenticated', oid, 'select,insert,update,delete') as signed_in,
+       has_table_privilege('anon', oid, 'select,insert,update,delete')          as visitor,
+       has_table_privilege('service_role', oid, 'select,insert,update,delete')  as server
+from pg_class where oid = 'private.wijnkelder_imports'::regclass;
+```
+
+The first gives exactly these five rows, the second `t, f, f, f`:
+
+| function                          | definer | signed_in | visitor | server | own_time |
+| --------------------------------- | ------- | --------- | ------- | ------ | -------- |
+| `private.wijnkelder_import_claim` | t       | t         | f       | f      |          |
+| `private.wijnkelder_import_said`  | t       | f         | f       | f      |          |
+| `private.wijnkelder_import_store` | t       | t         | f       | f      |          |
+| `public.import_wijnkelder_once`   | f       | t         | f       | f      | 45s      |
+| `public.wijnkelder_import_lookup` | t       | t         | f       | f      |          |
+
+The private ones run for a signed-in person only through the public ones: the `private` schema is not in the API.
+
+**Step 2. The largest import, on staging, with invented data, before production has anything of it.** The function sets
+a time-out of 45 seconds for itself. **That is a setting, not a deadline anyone has seen at work on the hosted project.**
+What CI shows on the real Supabase stack (`scripts/real-stack-smoke.mjs`) is that the function's own setting counts there
+instead of the role's: with the role cut to 1 second, an import that waits about 3 seconds still comes in. No test runs
+into the 45 seconds. The largest plan also goes in through the API there. How long an import takes on the hosted project,
+and what its gateway allows, is only seen here, so two things are written down apart from each other: the **setting** (45
+seconds, `own_time` in step 1) and the **measured time of this run** (3, 5 and 6 below).
+
+1. Make both files, outside the checkout, or delete them afterwards. `apps/web/src/server/cellar/invented-backup.test.ts`
+   holds the numbers below to them.
+   - `node scripts/invented-wijnkelder-backup.mjs > invented-backup.json`
+   - `node scripts/invented-wijnkelder-backup.mjs --largest > invented-largest.json`: as much as one file may hold.
+2. Open the Vercel Preview of #404 at the commit written down: a Preview runs on staging
+   (`review-environment/PREVIEW-ISOLATION.md`). Sign in as a test account made for this, with a household of its own and
+   nobody else in it.
+
+   Before the first import, what the database thinks is in the two wine tables, read-only in staging's SQL editor:
+
+   ```sql
+   select c.relname, c.reltuples, c.relpages, s.last_autovacuum, s.last_autoanalyze, s.last_analyze,
+          case c.relname when 'wines' then (select count(*) from public.wines)
+                         else (select count(*) from public.wine_vintages) end as rows_now
+   from pg_class c join pg_stat_user_tables s on s.relid = c.oid
+   where c.oid in ('public.wines'::regclass, 'public.wine_vintages'::regclass) order by 1;
+   ```
+
+   Write it down. **`reltuples` 0 with `relpages` above 0, while `rows_now` is not 0**: the database plans as if the table
+   were empty, which made the largest import take 15 seconds instead of 4 on CI. Then run
+   `analyze public.wines, public.wine_vintages;` and look again. It changes no data, only what the planner knows, and
+   ordinary use does not wait for it. Anything else: go on (-1 is "never counted": the planner then goes by the table's
+   size).
+
+3. Profile → Bring your cellar over → `invented-backup.json`. The review says 4000 bottles in the cellar, 1000 opened, 500
+   wines, 5 racks, 500 ratings, 100 wishes and 500 own values, and that 46 bottles shared a spot and 8 have none yet.
+   Confirm. It must end in "Your cellar is here", within 60 seconds (the route's own limit). Write down how long it took.
+   **No answer, a lost connection or a time-out does not say that it failed:** the import may have been finished just
+   before the answer was lost. So first press the button again on the same page, without choosing the file again. That
+   sends the same key: when it was in, the page says so and nothing is added; when it was not, it comes in now. For
+   when the page is gone: have the browser's network panel open before you confirm, and write down the `idempotencyKey`
+   of the request as soon as the button is pressed. Then look, read-only in staging's SQL editor, with the test account's
+   address and that key filled in:
+
+   ```sql
+   select i.household_id, i.key, i.created_at, i.counts
+   from private.wijnkelder_imports i
+   join public.household_members m on m.household_id = i.household_id
+   join auth.users u on u.id = m.user_id
+   where u.email = '…' and i.key = '…';
+   ```
+
+   One row with its counts: it is in, all of it. **No row means "not known yet", not "not imported":** the request may still
+   be looking up wines, waiting, or writing, and nothing of that is seen from outside before it is finished. Wait
+   until two minutes after the button was pressed and look again: the route may take 60 seconds, and the call with its own 45
+   can start late in them. Without the key, leave the last condition out: that gives every import of this household, and
+   `created_at` and the counts tell which one it is. Choosing the file again is safe at any moment, also while the first
+   request still runs: imports into one household take their turn, and a file that is in is shown first and not added
+   without the tick of 4. An error that the page does show: keep the message, press the button again once in the same way, and **do not go
+   on to step 3** before it is understood. A cellar with only a part of the file: stop, that must not be possible.
+
+4. The doubles check. Choose the same file again: the review says when it came over and asks for a tick. Do not tick. The
+   cellar still holds 4000 bottles and 5 racks. If the file could be added without that question: stop, as for an error.
+5. `invented-largest.json`, in a second test account with a household of its own. The review says 4000 bottles in the
+   cellar, 1000 opened, 2500 wines, 200 racks, 10,000 ratings, 2500 wishes and 4000 own values, and nothing about spots.
+   Confirm, and write down how long it took. Its 2500 wines in 5000 vintages are found or made before the import itself, in groups of
+   fifty (`server/cellar/catalogue-groups.ts`; CI prints how long that takes next to its own database), in the same 60
+   seconds. Should a try run out of time, press the button again on the same page, as in 3 (six tries an hour): it was in after
+   all, or it left wines without bottles and no bottle at all, and each try finds the wines the one before it made. Write
+   down every try. Not
+   in after three tries: a real file is far smaller, so it does not stop the release by itself, but it is reported to the
+   owner with the times before step 3.
+   A year the catalogue does not list: in the first account, bring over a file with one bottle of a wine that is in
+   staging's catalogue, of a year it does not have
+   (`{"app":"wijnkelder","flessen":[{"id":"1","producent":"…","naam":"…","kleur":"rood","land":"…","jaargang":1999,"aantal":1}]}`).
+   It must come in, as a bottle of the catalogue's wine, and the page after it must say nothing about a copy of your own.
+   That it "comes in" does not prove that: a copy of the household's
+   own would come in as well. So look, read-only in staging's SQL editor, with the wine's name and the test account's
+   address filled in:
+
+   ```sql
+   select w.id, w.name, v.year, v.created_at,
+          (select count(*) from public.bottles b join public.household_members m on m.household_id = b.household_id
+             join auth.users u on u.id = m.user_id where b.vintage_id = v.id and u.email = '…') as bottles_of_the_test
+   from public.wine_vintages v join public.wines w on w.id = v.wine_id
+   where w.owner_household_id is null and w.name = '…' and v.year = 1999;
+   ```
+
+   One row, made just now, with 1 bottle of the test account. No row, or 0 bottles: the household got a copy of its own;
+   stop, as for an error. Run it before the import too: no row then, or the year was there already and another one is
+   needed. The year it added to the catalogue stays.
+
+6. How long the call itself took, read-only in staging's SQL editor, in milliseconds:
+
+   ```sql
+   select calls, round(max_exec_time) as longest_ms
+   from extensions.pg_stat_statements
+   where query ilike '%import_wijnkelder_once%' and query ilike '%pgrst%' and query not ilike '%pg_stat_statements%'
+   order by max_exec_time desc limit 3;
+
+   select unnest(rolconfig) as signed_in_role from pg_roles where rolname = 'authenticated';
+   ```
+
+   Write down `longest_ms` as the measured time of this run, next to the whole times of 3 and 5, and not as "within 45
+   seconds": it only counts calls that finished. What it says:
+
+   - **Over 15,000:** reported to the owner before step 3, with what the query of 2 says then. On CI the check is 15 seconds,
+     with the largest import the app allows; 10 to 21 were seen before the test ran `analyze` after filling the two wine
+     tables. CI also prints how long the whole largest file takes there, as the route does it, next to the route's 60
+     seconds (`catalogue-groups.stack.test.ts`).
+   - **Over 8000, and the import came in:** the signed-in role's own limit of 8 seconds (the second query:
+     `statement_timeout=8s`) did not stop this call on the hosted project. It took this long, and that is all it shows: not
+     that a call may take 45 seconds there.
+   - **Under 8000:** whether the hosted project lets a call go past the role's 8 seconds is not known, and the largest file
+     does not need it.
+   - **Stopped with "canceling statement due to statement timeout"** at about 8 seconds: the function's setting does not
+     count there; stop, and do not go on to step 3. Stopped at any other moment, also by the gateway: write down after how
+     many seconds and with what message, and stop as well.
+
+   With the time before it, the call must stay under the route's 60 seconds.
+
+7. Remove it. Delete both test accounts in the app (Profile → Delete account). Each household goes with it, with the
+   bottles, places, wines, wishes, own values and the record of the import. Then, read-only, both must be 0:
+
+```sql
+select (select count(*) from public.wines where name like 'Invented Cuvée %') as wines,
+       (select count(*) from public.producers where name like 'Invented Estate %') as producers;
+```
+
+The catalogue year that the one-bottle file added stays, on purpose: **do not delete it, or any other wine or year of the
+shared catalogue, by hand.** It is a year of an existing wine and does no harm. Another household may have used it by then,
+and deleting a year takes their tastings, valuations and own values of it along without asking.
+
+Nothing of step 2 is done on production. Only when all of it went as written: step 3.
+
+**Step 3. Apply 0091 to production.** First once more: the checkout is still the commit written down, its checks are green,
+and its blob is the one above. When `main` has moved on since, merge it, and go through "Before you start" again with the
+new commit; the staging step is done again only when the import's own code changed with it. Then the same commands and the
+same two read-only checks as in step 1. Then the query of step 2.2 in production's SQL editor, before anyone brings a cellar
+over: it only reads. When it says that a table is empty (as in step 2.2) while it is not, ask the owner, and run that
+`analyze` only with their OK; without it an import still works, only slower. Once staging has the file it no longer changes: what step 2 finds wrong in it is
+put right by a new migration, reviewed, and step 2 is done again with it before either goes to production.
+
+**Step 4. Merge #404,** at that same commit (Vercel deploys it once), and close #357 and #364 without merging them.
+
+**Rolling back: the app only.** The server from before ignores the functions and works against 0091 unchanged (and can add
+twice again), so the migration stays. Removing it is a later forward migration, after no deployment uses it.
+
+**If step 1 or 3 aborts.** `db push` applies the file with its history row in one transaction: nothing of 0091 is applied. With
+`canceling statement due to lock timeout` `households` or `auth.users` was busy: 0091's only locks on existing tables are
+on those two, for the foreign keys of the new table, and it waits at most 5 seconds for them. Rerun at a quieter moment.
+
+## 2m. Release 0092 (protections for an open sign-up): after 0088-0091; the migration and a run of its job first, then the app
+
+**What it does.** `20270111000092_open_signup_guards.sql` adds five private tables (`private.sign_in_uses` and
+`private.sign_in_salts`: counts and salts; `private.sign_in_clean_up`: one row once the clean-up has run;
+`private.ai_spend_deleted`: one amount per UTC day and AI task, for the running UTC month;
+`private.ai_settled`: which holds were settled, for a week, and paid calls that had no hold), one nullable
+column with an index (`ai_budget_holds.user_id`), a trigger on `ai_usage`, five functions for the service role only
+(`sign_in_budget`, `ai_budget_hold_for`, `ai_usage_settle`, `admin_sign_up_watch`, `sign_in_purge`), four in `private`, and an hourly
+pg_cron job (`sign-in-counts-purge`). It **replaces two functions** with the same name, arguments, kind of answer and rights:
+
+- `ai_budget_hold` (0017), the budget for everybody. It also counts what deleted accounts had used, and reads everything it
+  counts in one statement, so a call that is being settled at that moment is never missed. A hold in a person's name now
+  stays after its month until its call is recorded, so nobody gets their start twice; the ones from before 0092 have no name
+  and go as before;
+- `admin_budget_status` (0018), the same total on `/admin`.
+
+No row is changed. What accounts deleted before 0092 had used is gone and does not come back: in the month it is applied the
+total can still be too low by that much.
+
+**The server from before** keeps working on both sides of it: it never calls the new functions, and the replaced ones answer
+as before, more completely. It goes on writing a call's usage and removing its hold in two steps, dated when the call ends;
+until step 3 a call that runs over midnight can therefore still count for the next day, as it always could.
+
+**The order: the migration, then a run of its clean-up job, and only then the app, on each database.** The new server
+asks the database to count every sign-in code. Only the hourly job deletes those counts and their salts, and the privacy
+policy says "about a day". So the job is proved first, on staging and on production, and the pull request is merged after
+that. (The new server does run without 0092: it then counts nothing, and applies no limit per person. That is for a
+rollback, not an order to choose.)
+
+**On production, steps 1 to 3 are done on one day.** The trigger works from step 1 on: from then on an amount stays behind
+when somebody deletes their account, and the privacy policy that says so is live only after step 3. So begin when there is
+time to finish, and set `LEGAL_TEXT_DATE` (`apps/web/src/features/legal/body.ts`) to that day in the pull request before it
+is merged. If step 3 cannot follow the same day, nothing breaks, but say so to the owner.
+
+**Previews that already have the new code** use staging and call the new functions from the moment step 1 is done there. They
+record nothing too early: the database counts no code, makes no salt and refuses nobody until `sign_in_purge` has completed
+once on it (`private.sign_in_clean_up`); `/admin` says so until then. The job's first run does that by itself. **Never call `sign_in_purge` by hand on a
+hosted database to go faster:** counting would begin without a job that is known to run. This is a safety net and does not
+replace the gate of step 2, which also proves the schedule and that the newest run succeeded.
+
+**Order of the versions.** 0088-0091 are done: applied on staging and production, and merged. `db push` refuses a version
+older than the newest applied one, so anything that still has to come after 0092 gets a new, later version (§1). 0092
+depends on nothing in them. Never `--include-all`.
+
+**Before you start.** The owner has said yes to applying this file; the pull request is approved, its checks are green and
+it has no conflict with `main`; a recent production backup is checked (`BACKUP-RECOVERY.md`). `pnpm exec supabase migration
+list --linked` shows, on each target, `20270110000091` (0091) as the last version applied remotely.
+**Anything else: stop**, and compare with §5.
+
+**The branch contains 0088 to 0091 from `main`.** Look before any push to a database: `ls supabase/migrations` shows the
+files of 0088, 0089, 0090 and 0091 before `20270111000092`, and the checks, `pnpm db:types:check` among them, are green on
+the head. After another merge of `main`: look again, and wait for green checks on that head. Push from a checkout of exactly that head. Without those files the history of the
+database and the checkout differ, `db push` stops, and `pnpm db:types:check` compares with types that miss their tables and
+functions. **Never answer that with `migration repair`.**
+
+**Before step 1, on each database, as the role that applies it:** both must be `t`. The migration checks the same and
+refuses to be applied without them; asked first, it is no surprise.
+
+```sql
+select has_table_privilege('auth.users', 'select') as reads_accounts,
+       has_table_privilege('auth.users', 'update') as may_lock_account;
+```
+
+**Step 1. Apply it, staging first, then production,** as in §2: `migration list`, `db push --linked --dry-run
+--skip-vault` (exactly `20270111000092_open_signup_guards.sql`), `db push --linked --skip-vault`, `migration list` again
+and `pnpm db:types:check`. Then, read-only:
+
+```sql
+-- five rows, all true
+select relname, relrowsecurity from pg_class
+ where oid in ('private.sign_in_uses'::regclass, 'private.sign_in_salts'::regclass,
+               'private.sign_in_clean_up'::regclass, 'private.ai_spend_deleted'::regclass,
+               'private.ai_settled'::regclass);
+-- before the job's first run: 0, 0, 0 (nothing is recorded yet)
+select (select count(*) from private.sign_in_clean_up) as clean_up_ran,
+       (select count(*) from private.sign_in_uses) as counts, (select count(*) from private.sign_in_salts) as salts;
+-- seven rows, each t, f, f
+select p.proname, has_function_privilege('service_role', p.oid, 'execute')  as server,
+       has_function_privilege('authenticated', p.oid, 'execute') as signed_in,
+       has_function_privilege('anon', p.oid, 'execute')          as visitor
+  from pg_proc p where p.pronamespace = 'public'::regnamespace
+   and p.proname in ('sign_in_budget', 'ai_budget_hold_for', 'ai_usage_settle', 'admin_sign_up_watch', 'sign_in_purge',
+                     'ai_budget_hold', 'admin_budget_status');
+-- one row: ai_usage_deleted, O (on)
+select tgname, tgenabled from pg_trigger where tgrelid = 'public.ai_usage'::regclass and not tgisinternal;
+```
+
+**Then settle one real call: not optional.** On staging after step 1, with the preview of this pull request; on production
+after step 3. **`AI_BUDGET_DAILY_USD` or `AI_BUDGET_MONTHLY_USD` has to be set where the call is made** (Preview for staging,
+Production), before that deployment was built: without a limit no hold is taken, so nothing is settled and the check below says
+nothing. When a call cannot be settled its hold stays, so within a short time the holds **fill the day's total and stop
+the AI for everybody**. Scan one label that was not scanned before (a known photo is answered without a call), wait until the
+answer is there, and ask:
+
+```sql
+-- at least 1, at least 1, 0, 0
+select (select count(*) from private.ai_settled s where s.settled_at > now() - interval '15 minutes' and s.task is null) as settled,
+       (select count(*) from public.ai_usage u where u.at > now() - interval '15 minutes') as recorded,
+       (select count(*) from public.ai_budget_holds h where h.at > now() - interval '15 minutes') as still_held,
+       (select count(*) from private.ai_settled s where s.task is not null) as without_hold;
+```
+
+`still_held` can be more than 0 while somebody's call runs: ask again after a minute. And the server's log has no
+`ai_usage_not_recorded` and no `ai_usage_without_hold` since. **Anything else on staging: stop, no step 3. On production:
+roll the app back at once** (the server from before settles in its own way on this database), and look for the cause. What was
+held meanwhile keeps counting for that day. With the owner's go the holds of that time can be removed. **First wait a minute
+after the app was rolled back:** a call that is still running takes up to that long, and one whose hold is removed under it
+ends up in `without_hold`. Look at them first, and remove exactly those, by their `id`:
+
+```sql
+select id, at, task, estimate_usd_micro from public.ai_budget_holds
+ where at > '<when the app was deployed>' and at < now() - interval '2 minutes' order by at;
+delete from public.ai_budget_holds where id in ('<id>', '<id>') and at < now() - interval '2 minutes';
+```
+
+**Step 2. The gate: the clean-up job has run, on both databases. If not: STOP. The app is not deployed.** The migration only
+warns when it cannot schedule the job, and still counts as applied. **On each of the two databases,** read-only, after the
+first 12 minutes past the hour since step 1:
+
+```sql
+-- exactly one row: '12 * * * *', active = true, command 'select public.sign_in_purge()'
+select jobid, username, schedule, active, command, database from cron.job where jobname = 'sign-in-counts-purge';
+-- its last runs, newest first, each with the command and database it ran (a job whose command was corrected keeps its history)
+select d.runid, d.status, d.start_time, d.command, d.database, d.return_message
+  from cron.job_run_details d join cron.job j using (jobid)
+ where j.jobname = 'sign-in-counts-purge' order by d.runid desc limit 3;
+-- the gate, t or f: one job, active, and its newest run succeeded, not more than about an hour ago, with this command here
+select (select count(*) = 1 and bool_and(j.active and j.schedule = '12 * * * *'
+                                         and j.command = 'select public.sign_in_purge()' and j.database = current_database())
+          from cron.job j where j.jobname = 'sign-in-counts-purge')
+   and coalesce((
+    select d.status = 'succeeded' and d.start_time > now() - interval '70 minutes'
+           and d.command = 'select public.sign_in_purge()' and d.database = current_database()
+      from cron.job_run_details d join cron.job j using (jobid)
+     where j.jobname = 'sign-in-counts-purge' order by d.runid desc limit 1), false) as ready;
+```
+
+Only `t` passes. A success matched by the job alone is not enough: a run from before its command was corrected, or in another
+database, says nothing about the job as it is now. "Newest" is the highest `runid`: a run without a start time sorts first
+under `start_time desc`.
+
+**When the job is missing, there twice, inactive or failing.** With the owner's go for that database:
+
+- `relation "cron.job" does not exist`: pg_cron is off. Turn it on (Supabase dashboard, Database › Extensions, or
+  `create extension if not exists pg_cron;`), then schedule the job as below;
+- no row, or another schedule or command: schedule it. Not active: switch it on. **Do both as the role that owns the existing job**
+  (`username` in the first query; see who you are with `select current_user;`): a job's name is unique per role, so
+  `cron.schedule` replaces it only for its own role, and as another role it adds a second one. With no row yet, use the role the
+  migrations are applied with (`postgres`):
+
+  ```sql
+  select cron.schedule('sign-in-counts-purge', '12 * * * *', 'select public.sign_in_purge()');
+  select cron.alter_job(jobid, active := true) from cron.job where jobname = 'sign-in-counts-purge';
+  ```
+
+- two rows: keep the one that is right and remove the other by its `jobid`, as the role that owns that one. Never by name:
+
+  ```sql
+  select cron.unschedule(<jobid of the extra one>);
+  ```
+
+- no run yet: wait until 12 minutes past the hour, and look again;
+- the newest run `failed`: read `return_message`, and fix the cause first.
+
+**After any repair here** (the job scheduled, switched on, its schedule, command or database changed, a second one removed,
+the cause of a failure fixed): wait for a run of the job as it now is, and go on only when the gate answers `t` for that run,
+its `start_time` after the repair. An older success under the same `jobid` does not count.
+
+If pg_cron cannot be used on a database at all, the app is not deployed and sign-up does not open: another hourly schedule
+comes first, in a pull request of its own.
+
+**Step 3. Merge the pull request** (Vercel deploys it), with the gate `t` on both databases within the last hour. First settle
+one real call, as after step 1. Then look:
+`/admin` shows "Sign-up and spending" with numbers. Ask for a code on the web: the number of codes goes up by one. Six codes
+for one address, 30 seconds apart, within one quarter of the clock: **start just after a quarter** (:00, :15, :30, :45),
+because the count begins again at the next one. The sixth is refused with a sentence that says how long to wait. An hour later System › Health shows the job as `succeeded`, and the gate still answers `t`.
+
+**Step 4. The limits per person** are off until `AI_BUDGET_PERSON_DAILY_USD` or `AI_BUDGET_PERSON_MONTHLY_USD` is set in Vercel
+(`SETUP.md`) and the app is redeployed; `AI_BUDGET_PERSON_START_USD` sets what a person uses first. The owner decides the
+amounts. What somebody used before 0092 counts towards their start. The month for price look-ups
+(`AI_PRICES_HOUSEHOLD_MONTHLY_USD`, §2k) stays as it is and holds beside them (`METRICS.md`, "A household's price look-ups").
+
+**On the day sign-up opens** the gate is asked once more, on both databases (`OPEN-SIGNUP.md` §2).
+
+**Rolling the app back** is safe and needs no step; the migration stays, and the job goes on. **Too strict after all?** The
+numbers for codes are in `sign_in_budget`: a later migration replaces it. At once, without one: `delete from
+private.sign_in_uses;` gives everybody a fresh start.
+
+**If step 1 aborts.** The file goes in one transaction with its history row: nothing of it is applied. With `canceling
+statement due to lock timeout` `ai_budget_holds`, `ai_usage` or `auth.users` was busy: rerun at a quieter moment.
+
+**What the 5 seconds of `lock_timeout` bound, and what not.** They bound how long **one statement waits** to get a lock: then
+the file stops and nothing of it stays. They do not bound:
+
+- the sum of it: each statement that takes a lock can wait up to 5 seconds, one after the other;
+- how long a lock is **held**: once taken, until the whole file is done. From then on nobody can read or write
+  `ai_budget_holds` (its new column), nobody can write `ai_usage` (its trigger; reading goes on), and nobody can be added or
+  changed in `auth.users` (the reference to it; a sign-in waits). While the file itself waits for such a lock, requests that
+  come after it wait behind it;
+- how long a statement **runs**. `ai_usage` gets no new column and no index, so its size does not matter. The one index on a
+  table that exists is on `ai_budget_holds`, which has a row for each open call and few more.
+
+**"AI calls never settled" on `/admin`.** A call that was cut off, or whose usage could not be written after two tries. What
+it cost is not known here. Leaving it is safe: it counts for no day or month after its own, and lowers that person's start by
+what was held. A few need nothing. When the number grows, first look for `ai_usage_not_recorded` in the server's log and mend
+the cause. To look at them, read-only and without a name:
+
+```sql
+select id, at, task, estimate_usd_micro from public.ai_budget_holds
+ where user_id is not null and at < now() - interval '1 day' order by at;
+```
+
+Compare the time and the task with the usage page at OpenAI. A call is there, or it cannot be told: leave the hold. Certainly
+no call was made: with the owner's go it can be removed, which gives that person this part of their start back:
+
+```sql
+delete from public.ai_budget_holds where id = '<id>' and at < now() - interval '1 day';
+```
+
+**"AI spent outside the limits" on `/admin`.** A call that was paid for, and when it was settled its hold was not there and had
+not been settled before: it was cleared, or removed by hand, while the call ran. When it began is then only claimed, so it
+counts for no day, no month and no person; the amount is kept until somebody looks. It should be 0. More: look for
+`ai_usage_without_hold` in the server's log, and who removed holds. Read-only: `select * from private.ai_settled where task is
+not null order by settled_at;`. Once explained, and with the owner's go, such a row can be deleted by its `hold_id`. **Nothing
+else deletes it:** the hourly clean-up leaves these rows alone, however old. A row holds a hold's id, a moment, a task and an
+amount, and no person.
+
+**A call is settled once, for seven days.** The mark that a hold was settled is kept for a week. The server tries at most
+twice, directly after each other, so it never meets the end of that. Settling the same hold by hand after more than a week
+would not be recognised: it would come in as a paid call without a hold, in the list above, and still count for no day.
+
+**A hold whose id never arrived.** The database makes the id and answers with it. When exactly that answer is lost, the room
+is taken, the server does not know the id and goes on as when the budget cannot be checked; its usage is then written without
+a hold, and the hold stays: that call counts twice for its day and month, and in that person's start. It is rare, and at worst
+too careful; it shows as "AI calls never settled". A later migration can let the server make the id, so that it can ask or
+settle by it in every case. That needs another argument on `ai_budget_hold_for` and `ai_budget_hold`, so it is not part of this one.
+
+**The limits do not hold when they cannot be checked.** If the database cannot answer, the five AI tasks go on without asking
+(`METRICS.md`, "Platform AI budget"), on purpose. So the monthly limit at OpenAI itself stays necessary, also after this release
+(`OPEN-SIGNUP.md` §2).
 
 ## 2n. Release 0093 (accounts that were never finished are deleted after 7 days): migration first, then the text
 

@@ -92,11 +92,26 @@ describe("an existing wine: its record, confirmed by the label where the label a
   it("a label that disagrees is shown beside the record, never applied", () => {
     const o = existingWineOrigins(
       wine({ catalog: true }),
-      facts({ name: "Pavillon Blanc", type: "white", countryCode: "IT" }),
+      facts({
+        name: "Pavillon Blanc",
+        type: "white",
+        countryCode: "IT",
+        region: null,
+        appellation: null,
+      }),
     );
     expect(o.name).toEqual({ source: "catalog", conflict: "Pavillon Blanc" });
     expect(o.type).toEqual({ source: "catalog", conflict: "white" });
     expect(o.countryCode).toEqual({ source: "catalog", conflict: "IT" });
+  });
+
+  it("a country that is not where the label's own names are, or was worked out, is held against no wine", () => {
+    const doubted = facts({ countryCode: "DE", region: "Alsace", appellation: null });
+    expect(existingWineOrigins(wine(), doubted).countryCode).toEqual({ source: "cellar" });
+    const derived = facts({ countryCode: "FR", derived: ["countryCode"] });
+    expect(existingWineOrigins(wine({ countryCode: "IT" }), derived).countryCode).toEqual({
+      source: "cellar",
+    });
   });
 
   it("an alias of a catalogue wine is the same name", () => {
@@ -144,6 +159,7 @@ describe("a new wine's fields", () => {
       type: { source: "unknown" },
       countryCode: { source: "label" },
       region: { source: "unknown" },
+      appellation: { source: "unknown" },
     });
     const changed = draftOrigins(
       { ...start, name: "Grande Année", type: "sparkling" },

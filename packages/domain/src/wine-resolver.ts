@@ -1,6 +1,7 @@
 import { normalizeText, type WineSummary } from "./cellar";
 import { identityRelation, type IdentityRelation } from "./catalog-identity";
 import {
+  countryRead,
   isCatalogIdentity,
   matchLabel,
   type LabelFacts,
@@ -89,18 +90,19 @@ function explain(
     name !== "" &&
     !sameName &&
     (wine.aliases ?? []).some((a) => normalizeText(a) === normalizeText(name));
+  // held to the country only where it was read and fits the names beside it (./scan)
+  const country = countryRead(facts);
   const exact = wine.catalog
     ? isCatalogIdentity(facts, wine)
     : sameProducer &&
       sameName &&
       !(facts.type && facts.type !== wine.type) &&
-      !(facts.countryCode && wine.countryCode && facts.countryCode !== wine.countryCode);
+      !(country && wine.countryCode && country !== wine.countryCode);
 
   if (exact) reasons.push(wine.catalog ? "catalog_identity" : "own_identity");
   if (viaAlias) reasons.push("alias");
   if (facts.type && facts.type !== wine.type) reasons.push("type_differs");
-  if (facts.countryCode && wine.countryCode && facts.countryCode !== wine.countryCode)
-    reasons.push("country_differs");
+  if (country && wine.countryCode && country !== wine.countryCode) reasons.push("country_differs");
   if (!exact) {
     if (name === "") reasons.push("producer_only");
     else {

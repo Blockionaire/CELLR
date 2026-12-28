@@ -1,4 +1,5 @@
 import "server-only";
+import type { AiSharePeriod } from "@cellr/domain";
 
 export type AiTask =
   | "label_extraction"
@@ -78,7 +79,7 @@ export type AiErrorKind =
   | "rate_limited" // the provider's limit, not ours
   | "refused" // the model declined to answer
   | "invalid" // the answer did not fit the shape, even after one repair
-  | "budget" // the platform-wide AI budget is used up (no request was made)
+  | "budget" // the AI budget is used up, everybody's or this person's share (no request was made)
   | "consent"; // the person has no current consent for this purpose (./consent.ts): nothing (more) was sent
 
 export type AiResult<T> =
@@ -93,7 +94,13 @@ export type AiResult<T> =
        */
       consulted?: string[];
     }
-  | { ok: false; kind: AiErrorKind; usage: AiUsage };
+  | {
+      ok: false;
+      kind: AiErrorKind;
+      usage: AiUsage;
+      /** With "budget": it was the person's own share, of the day or the month. Absent: everybody's. */
+      share?: AiSharePeriod;
+    };
 
 export interface LlmProvider {
   generateObject<T>(request: GenerateObjectRequest<T>): Promise<AiResult<T>>;

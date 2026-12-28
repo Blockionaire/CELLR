@@ -35,6 +35,11 @@ export const EXPECTED_CRON_JOBS = [
     name: "scan-sessions-purge",
     purpose: "Expires old Bulk Scan sessions and deletes used add-request keys",
   },
+  {
+    name: "sign-in-counts-purge",
+    purpose:
+      "Deletes sign-in code counts a day old, past days' salts, past months' AI amounts of deleted accounts and week-old marks of settled AI calls",
+  },
   { name: "sommelier-conversations-purge", purpose: "Deletes expired sommelier conversations" },
   {
     name: "unfinished-accounts-check",

@@ -11,6 +11,7 @@ import {
   findBottle,
   holdsBottles,
   placeNamed,
+  freeButtons,
   runs,
   shelfSummaries,
   shelvesOf,
@@ -90,6 +91,21 @@ describe("a place as a map", () => {
     expect(runs([])).toBe("");
     expect(runs([3])).toBe("3");
     expect(runs([7, 1, 2, 3, 5, 8, 2])).toBe("1–3, 5, 7–8");
+  });
+
+  it("gives many free spots a button per run, and a few a button each", () => {
+    const each = (free: number[]) => free.map((n) => ({ from: n, to: n }));
+    const six = [1, 2, 3, 4, 6, 7];
+    expect(freeButtons(six, true)).toEqual(each(six));
+    const many = [1, 2, 3, 4, 6, 8, 9, 10];
+    expect(freeButtons(many, true)).toEqual([
+      { from: 1, to: 4 },
+      { from: 6, to: 6 },
+      { from: 8, to: 10 },
+    ]);
+    // where the one spot is what is being chosen, every spot stays a button
+    expect(freeButtons(many, false)).toEqual(each(many));
+    expect(freeButtons([], true)).toEqual([]);
   });
 
   it("says how full a place is, from 0 to 1", () => {

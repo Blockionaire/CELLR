@@ -29,6 +29,7 @@ import { fetchJournal } from "./api/journal";
 import {
   cellarKey,
   blocksKey,
+  contributionKey,
   friendKey,
   friendsKey,
   historyKey,
@@ -58,6 +59,7 @@ import { withWriteFaults } from "./api/faults";
 import { createPlace, deletePlace, moveBottleTo, updatePlace } from "./api/places";
 import { dropOtherHouseholds, refreshAfterChange, refreshKinds } from "./api/query-cache";
 import { fetchBlocks } from "./api/safety";
+import { fetchContribution } from "./api/contribution";
 import { createPersonRecovery, type PersonRecovery } from "./auth/person-recovery";
 import type { LocalPhoto } from "./api/scan";
 import { fetchRatings, fetchSources } from "./api/wines";
@@ -72,6 +74,7 @@ import { createTokenStore } from "./auth/token-store";
 import { RenewalError, type TokenSet } from "./auth/tokens";
 import { ENVIRONMENTS } from "./config/env";
 import { afterSwitch, settleActive } from "./features/account/cache";
+import { saveContribution } from "./features/account/contribution";
 import { deletionMessage } from "./features/account/copy";
 import { createAccountDeletion } from "./features/account/delete-account";
 import { deletionPlan } from "./features/account/model";
@@ -89,8 +92,9 @@ import { createImportFlow, SETTLE_MS } from "./features/import/flow";
 import { Entrances } from "./features/home/tonight-motion";
 import { createHint } from "./features/cellar/once-hint";
 import { createImportMarks, importMarksKey } from "./features/import/marks";
+import { createPriceRounds } from "./features/insights/price-rounds";
 import { fingerprint } from "./features/import/overlap";
-import { importWijnkelder, lookInCellar } from "./api/import";
+import { importStatus, importWijnkelder, lookInCellar } from "./api/import";
 import { createFriendWriter } from "./features/friends/writes";
 import { reportAndRemember, reportedIn } from "./features/report/report";
 import { createHouseholdChooser } from "./features/onboarding/household";
@@ -107,6 +111,8 @@ import { createInsightAsks } from "./features/cellar/insight-asks";
 import { createConnection } from "./offline/connection";
 import { createSavedCopies, type SavedCopies } from "./offline/saved-copy";
 import { createCopyVault, savedCopyKey } from "./offline/vault";
+import { createBatchKeep, keptBatchKey } from "./scan/batch-keep";
+import { bytesOf, photoItem } from "./test/fake-batch";
 import { nodeCipher } from "./test/fake-copy";
 import { createBatchStore } from "./scan/batch";
 import { createScanStore } from "./scan/store";
@@ -116,6 +122,7 @@ import {
   fakeFiles,
   fakeHintMarker,
   fakeStorage,
+  fakeTextFile,
   jsonResponse,
   settle,
   tokens,
@@ -189,6 +196,7 @@ function launch(
   // As runtime.ts keeps them: in the Keychain, across a restart, wiped with everything else.
   const unsureWithdrawals = createUnsureWithdrawals({ storage: keychain, key: unsureKey("local") });
   const importMarks = createImportMarks({ storage: keychain, key: importMarksKey("local") });
+  const priceRounds = createPriceRounds(fakeTextFile());
   const production = options.production ?? false;
   const refresh = vi.fn<(...args: [string]) => Promise<TokenSet>>(async () => tokens(2));
   // As runtime.ts wires it: the copy for a phone without internet, in a file of the device and its Keychain.
@@ -196,10 +204,16 @@ function launch(
   const vault = createCopyVault({
     storage: keychain,
     key: savedCopyKey("local"),
-    file: disk.copy.file,
+    files: disk.copy.files,
     cipher: nodeCipher,
   });
   let savedCopies: SavedCopies | null = null;
+  const keptBatch = createBatchKeep({
+    storage: keychain,
+    key: keptBatchKey("local"),
+    files: disk.batch.batchFiles,
+    cipher: nodeCipher,
+  });
   const session = createSessionManager({
     store,
     refresh,
@@ -219,6 +233,8 @@ function launch(
       savedCopy: { forget: () => savedCopies?.forget() ?? vault.delete() },
       swipeHint: createHint(fakeHintMarker()),
       turnHint: createHint(fakeHintMarker()),
+      priceRounds,
+      keptBatch,
     }),
   });
   const network = vi.fn<Fetch>((input, init) => server.fetch(input, init));
@@ -399,6 +415,7 @@ function launch(
     pinSignIn,
     connection,
     savedCopies,
+    keptBatch,
     signOut: () => signOut({ session, endServerSession }),
   };
 }
@@ -481,7 +498,7 @@ describe("after a restart (protocol T8)", () => {
     for (const name of others)
       expect(keychain.items.get(name) ?? "").not.toMatch(/access-1|refresh-1/);
     const { key } = JSON.parse(keychain.items.get(savedCopyKey("local"))!) as { key: string };
-    const context = new TextEncoder().encode(`${savedCopyKey("local")}:user-a:${a.id}`);
+    const context = new TextEncoder().encode(`${savedCopyKey("local")}:user-a:${a.id}:list`);
     const copy = await nodeCipher.open(app.disk.copy.disk.bytes!, key, context);
     expect(new TextDecoder().decode(copy)).not.toMatch(/access-1|refresh-1/);
   });
@@ -555,7 +572,14 @@ describe("the copy for a phone without internet: one person's, in one household,
     expect(app.queryClient.getQueryData(cellarKey("user-a", at.a.id))).toMatchObject({
       items: [{ wineName: "Cuvée Alpha" }],
     });
-    expect(app.queryClient.getQueryData(wineKey("user-a", at.a.id, at.wineId))).toBeDefined();
+    // the wine's page is read from the phone when it is opened
+    const page = wineKey("user-a", at.a.id, at.wineId);
+    const queryFn = () => fetchVintage(app.api, at.wineId);
+    const close = new QueryObserver(app.queryClient, { queryKey: page, queryFn }).subscribe(
+      () => undefined,
+    );
+    await vi.waitFor(() => expect(app.queryClient.getQueryData(page)).toBeDefined());
+    close();
     expect(everything(app)).not.toMatch(/access-|refresh-|aiConsent/);
     // and still there when nothing could be renewed or read
     await expect(fetchMe(app.api)).rejects.toMatchObject({ code: "NETWORK" });
@@ -658,6 +682,47 @@ describe("sign out from A, sign in as B: nothing of A's household is left (proto
     expect(app.disk.files.size).toBe(0);
     expect(app.photoFiles.pending()).toEqual([]);
     expect(app.imageCache.cleared).toBe(cleared + 1);
+  });
+
+  /** A batch scan kept on the device, as it is while someone works on it. */
+  async function keepABatch(app: ReturnType<typeof launch>) {
+    const now = Date.now();
+    const head = { touchedAt: now, sessionId: "session-1", counter: 1, limit: 20 };
+    const batch = await app.keptBatch.begin({ userId: "user-a", householdId: "household-a" }, now, {
+      ...head,
+      stop: null,
+      photos: 1,
+      bottles: 1,
+    });
+    const full = bytesOf("a photo of a label");
+    await batch!.add(photoItem("a", 1), { full, width: 3, height: 4, small: full });
+    return batch!;
+  }
+
+  it("a batch kept on the device: its key, its photos and all else are gone, and stay gone", async () => {
+    const { app, keychain } = await aWithEverything();
+    const batch = await keepABatch(app);
+    expect(app.disk.batch.files.size).toBe(4);
+    await app.signOut();
+    expect(keychain.items.size).toBe(0);
+    expect(app.disk.batch.files.size).toBe(0);
+    // what was still at work for it writes nothing any more
+    expect(await batch.writeItem(photoItem("a", 1))).toBe("gone");
+    expect(app.disk.batch.files.size).toBe(0);
+  });
+
+  it("a kept batch whose photos could not be deleted keeps B out until they are", async () => {
+    const { app, keychain } = await aWithEverything();
+    await keepABatch(app);
+    app.disk.batch.failing.delete = true;
+    await expect(app.signOut()).rejects.toThrow();
+    expect(keychain.items.has(keptBatchKey("local"))).toBe(false);
+    expect(app.disk.batch.files.size).toBe(4);
+    const b = tokens(9, { accessToken: "access-b", userId: "user-b" });
+    await expect(app.session.adopt(b)).rejects.toThrow(); // tried again, and still there
+    app.disk.batch.failing.delete = false;
+    await app.session.adopt(b);
+    expect(app.disk.batch.files.size).toBe(0);
   });
 
   it("B then sees only B's household", async () => {
@@ -2419,10 +2484,42 @@ describe("friends: what friends share is the person's own, and goes with them", 
   });
 });
 
+describe("helping the shared wine list: the choice is the person's own", () => {
+  it("A's no goes at the sign-out, a late answer brings nothing back, and B has B's own", async () => {
+    const { server } = world();
+    const app = launch(server, fakeStorage());
+    await app.session.restore();
+    await app.session.adopt(tokens(1));
+    const { api, queryClient: client } = app;
+    await saveContribution(api, client, "user-a", false);
+    expect(client.getQueryData(contributionKey("user-a"))).toMatchObject({ active: false });
+
+    const late = deferred<void>();
+    app.network.mockImplementationOnce(async (input, init) => {
+      const response = await server.fetch(input, init);
+      await late.promise;
+      return response;
+    });
+    const again = saveContribution(api, client, "user-a", true).catch((e: unknown) => e);
+    await settle();
+    await app.signOut();
+    await app.session.adopt(tokens(9, { accessToken: "access-b", userId: "user-b" }));
+    late.resolve();
+    expect(await again).toBeInstanceOf(Error);
+    expect(client.getQueryCache().getAll()).toEqual([]);
+    expect(await fetchContribution(api)).toEqual({
+      mode: "opt_out",
+      contribute: null,
+      active: true,
+    });
+  });
+});
+
 describe("bringing the old Wijnkelder app's cellar over", () => {
   /** A signed in with the cellar open, and the import screen for household A with an invented backup chosen. */
-  async function aWithABackup(keychain = fakeStorage()) {
+  async function aWithABackup(keychain = fakeStorage(), once = false) {
     const w = world();
+    if (once) w.a.imports = [];
     const app = launch(w.server, keychain);
     await app.session.restore();
     await app.session.adopt(tokens(1));
@@ -2437,14 +2534,16 @@ describe("bringing the old Wijnkelder app's cellar over", () => {
         value: { name: "old.json", backup, file: fingerprint(backup) },
       }),
       plan: (b, scoreScale) =>
-        importWijnkelder(app.api, { backup: b, scoreScale, dryRun: true }, options),
-      write: (b, scoreScale, onSend) =>
+        importWijnkelder(app.api, { backup: b, scoreScale, language: "en", dryRun: true }, options),
+      write: (b, scoreScale, onSend, once) =>
         importWijnkelder(
           app.api,
-          { backup: b, scoreScale, dryRun: false },
+          { backup: b, scoreScale, language: "en", dryRun: false, once },
           { ...options, beforeSend: onSend },
         ),
       look: () => lookInCellar(app.api, w.a.id),
+      status: (key) => importStatus(app.api, w.a.id, key),
+      newKey: () => "00000000-0000-4000-8000-000000000001",
       marks: app.importMarks,
       owner: { userId: "user-a", householdId: w.a.id },
       refresh: () => refreshAfterChange(app.queryClient, "user-a"),
@@ -2475,6 +2574,18 @@ describe("bringing the old Wijnkelder app's cellar over", () => {
     expect(flow.state()).toEqual({ step: "done", outcome: null, bottles: 5 });
     expect(a.bottles).toHaveLength(6); // and the opened one
     expect(imports(server)).toHaveLength(2); // the dry run, and one import
+  });
+
+  it("a server that keeps imports: a lost answer is asked for, and the same file asks first after a sign-out too", async () => {
+    const { a, app, flow, keychain, server } = await aWithABackup(undefined, true);
+    app.faults.dropNextWriteResponse();
+    await flow.confirm();
+    await flow.check();
+    expect(flow.state()).toMatchObject({ step: "done", outcome: { written: { bottles: 5 } } });
+    expect(a.bottles).toHaveLength(6);
+    expect(imports(server).filter((r) => r.method === "POST")).toHaveLength(2);
+    expect(keychain.items.has(importMarksKey("local"))).toBe(false);
+    expect((await importStatus(app.api, a.id, "no-such-key")).state).toBe("unknown");
   });
 
   it("a sign-out forgets what was brought over, also in the Keychain", async () => {

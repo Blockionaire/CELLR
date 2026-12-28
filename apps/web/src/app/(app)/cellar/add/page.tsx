@@ -61,7 +61,16 @@ export default async function AddBottlePage({ searchParams }: Props) {
       : null;
 
   return (
-    <ClientMessages namespaces={["quickAdd", "wineSearch", "wishlist"]}>
+    <ClientMessages
+      namespaces={[
+        "profile.catalog.addNote",
+        "profile.catalog.scanNote",
+        "profile.catalog.unknownNote",
+        "quickAdd",
+        "wineSearch",
+        "wishlist",
+      ]}
+    >
       <AddBottleFlow
         currency={currency}
         initialWine={initialWine}

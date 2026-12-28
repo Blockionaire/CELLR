@@ -43,6 +43,15 @@
     "pageTitle": "Sign in"
   },
   "onboarding": {
+    "age": {
+      "title": "First, one question",
+      "body": "CELLR is about wine, so it is only for people who are 18 or older.",
+      "confirm": "I am 18 or older",
+      "required": "Confirm that you are 18 or older to go on.",
+      "continue": "Continue",
+      "notKept": "CELLR doesn't keep this answer yet, so you may be asked again later.",
+      "under": "Under 18? Then CELLR isn't for you yet. You can sign out below."
+    },
     "householdTitle": "Who shares this cellar?",
     "householdSubtitle": "A household is the people who share one cellar. You can invite others any time.",
     "modeLabel": "Household",
@@ -176,7 +185,7 @@
       "ai-down": "We couldn’t read this label just now. Your photo is saved: fill the wine in below, or try another photo.",
       "limit": "You have scanned a lot in a short while. Your photo is saved: fill the wine in below.",
       "not-a-label": "That doesn’t look like a wine label. Try another photo, or fill the wine in below.",
-      "budget": "Reading labels is paused for now. Your photo is saved: fill the wine in below.",
+      "budget": "Reading labels is paused for now. Your photo is saved: fill the wine in below. {share, select, day {You've used up your AI for today. It works again tomorrow morning.} month {You've used up your AI for this month. It works again on the 1st of next month.} other {If you've used the AI a lot today, it's back tomorrow.}}",
       "consent": "Reading the label needs your permission to send the photo to the AI. Your photo is saved: fill the wine in below, or allow it."
     },
     "unreadTitle": "Fill it in yourself",
@@ -201,7 +210,7 @@
         "done": "Added"
       },
       "photoN": "Photo {n}",
-      "paused": "Reading stopped: the scan limit or budget is reached. {count, plural, one {# photo was} other {# photos were}} not sent, and nothing was charged for {count, plural, one {it} other {them}}.",
+      "paused": "Reading stopped: the scan limit or budget is reached. {count, plural, one {# photo was} other {# photos were}} not sent, and nothing was charged for {count, plural, one {it} other {them}}. {share, select, day {You've used up your AI for today. It works again tomorrow morning.} month {You've used up your AI for this month. It works again on the 1st of next month.} other {If you've used the AI a lot today, it's back tomorrow.}}",
       "resume": "Read {count, plural, one {it} other {them}} now",
       "pausedHint": "Waiting until you resume",
       "notSent": "Not read yet",
@@ -282,7 +291,7 @@
       "cellar": "Your own wine",
       "remembered": "Confirmed by you before",
       "record": "External source, check it",
-      "suggested": "Suggested from the grape, check it",
+      "suggested": "Worked out from the label, check it",
       "typed": "Typed by you",
       "unknown": "Unknown",
       "group": "{source}: {fields}",
@@ -466,7 +475,7 @@
     "reason": {
       "ai-off": "The AI sommelier isn’t switched on yet, so this answer comes straight from your cellar.",
       "ai-down": "The sommelier couldn’t be reached just now, so this answer comes straight from your cellar.",
-      "limit": "You have asked a lot in a short while, so this answer comes straight from your cellar.",
+      "limit": "{share, select, day {You've reached today's AI limit for this. It works again tomorrow morning. Until then the answers come straight from your cellar.} month {You've reached this month's AI limit for this. It works again on the 1st of next month. Until then the answers come straight from your cellar.} other {You have asked a lot in a short while, so this answer comes straight from your cellar.}}",
       "consent": "You haven’t allowed the AI sommelier, so this answer comes straight from your cellar."
     },
     "failed": "That didn’t work.",
@@ -952,7 +961,7 @@
     "leaveLastOwner": "You're the only owner, and others share this cellar. To leave, remove them first, or delete the household under Household settings.",
     "catalog": {
       "title": "Help improve the shared wine list",
-      "body": "When you add a bottle you confirmed, its name, colour and origin may count towards CELLR's shared list of wines, so others recognise it faster. When a scan suggested a wine, whether you kept it or corrected it (for example another vintage or region) also counts, so mistakes in the shared list get noticed. Only counts and the corrected details are kept: nobody can see that it was you.",
+      "body": "When you add a bottle, by scanning its label or by hand, its name, colour and origin may count towards CELLR's shared list of wines, so others recognise it faster. When a scan suggested a wine, whether you kept it or corrected it (for example another vintage or region) also counts, so mistakes in the shared list get noticed. CELLR keeps this with your account, so that you can take it back. Only counts and details of the wine are ever shown, never that it was you.",
       "never": "Never shared: your photos, bottles, prices, notes, ratings or anything else in your cellar.",
       "isOn": "You are helping.",
       "isOff": "You are not helping (your earlier contributions were removed).",
@@ -961,7 +970,10 @@
       "switchedOn": "Thank you: your confirmed wines now help.",
       "switchedOff": "Stopped. What you contributed was removed.",
       "failed": "That didn't work. Try again.",
-      "scanNote": "When you add the wine, its name, colour and origin, and whether you kept or corrected what the scan suggested, may help CELLR's shared wine list (never the photo or your cellar). You can turn this off in Profile."
+      "scanNote": "When you add the wine, its name, colour and origin, and whether you kept or corrected what the scan suggested, may help CELLR's shared wine list (never the photo or your cellar). You can turn this off in Profile.",
+      "addNote": "When you add this wine, its name, colour and origin may help CELLR's shared wine list (never your cellar). You can turn this off in Profile.",
+      "loadFailed": "We couldn't load whether you are helping.",
+      "unknownNote": "CELLR couldn't check whether the wines you add may help its shared wine list. If they may, you can see and change that in Profile."
     },
     "pointsLabel": "CELLR points",
     "pointsHint": "Earned by sharing bottle photos of your wines."
@@ -974,12 +986,12 @@
     "VALIDATION": "Something in that doesn't look right. Please check it and try again.",
     "CONFLICT": "That can't be done right now.",
     "RATE_LIMITED": "That's a lot of tries in a short time. Give it a minute and try again.",
-    "AI_UNAVAILABLE": "Our sommelier is taking a break. Please try again in a moment.",
+    "AI_UNAVAILABLE": "Our sommelier is taking a break. Please try again in a moment. If you've used the AI a lot today, it's back tomorrow.",
     "UPLOAD_REJECTED": "We couldn't use that photo. Try another one.",
     "INVITE_INVALID": "That invite code didn't work. Check it, or ask for a new one.",
     "OTP_INVALID": "That code didn't work. Check it, or ask for a new one.",
     "PIN_INVALID": "That PIN didn't work. After five wrong tries the PIN switches off and you sign in with an email code.",
-    "CHECK_FAILED": "We couldn't check that you're not a robot, so no code was sent. Try again. If it keeps happening, turn off your ad blocker or try another network.",
+    "CHECK_FAILED": "We couldn't check that you're not a robot, so no code was sent. Reload the page and try again. If it keeps happening, turn off your ad blocker or try another network.",
     "REAUTH_REQUIRED": "First confirm it's you with a code we email you.",
     "SIGNUP_CLOSED": "CELLR is invite-only for now, and this email isn't on the list yet.",
     "CONSENT_REQUIRED": "This uses the AI, which needs your permission first. You can allow it, or carry on without it.",
@@ -1056,11 +1068,18 @@
       "lastOwner": "You're the last owner, and others are still here. Remove them first, or delete the household.",
       "noPrice": "No price with a trustworthy source was found.",
       "beingAsked": "This is already being looked up. Look again in a minute.",
+      "aiShareDay": "You've reached today's AI limit for this. It works again tomorrow morning.",
+      "aiShareMonth": "You've reached this month's AI limit for this. It works again on the 1st of next month.",
+      "pricesMonthDone": "This month’s price look-ups are used up. There are new ones next month.",
+      "aiNoRoom": "The AI has no room left for now. Try again tomorrow.",
       "importUneven": "The import came out uneven, so it was taken back.",
+      "importsToday": "A lot has been brought into this cellar today. You can bring over more tomorrow.",
       "notAllowed": "That isn't allowed.",
       "notReady": "This part isn't quite ready yet. Please try again later.",
       "notSwitchedOn": "This isn't switched on yet.",
       "onlyOwnerOf": "You are the only owner of a household that still has other people in it. Remove them or delete the household first.",
+      "importedBefore": "This file was brought over into this cellar before. Look at that first, then choose.",
+      "importOtherFile": "This import was started for another file. Choose your file again.",
       "importTooBig": "That is more than we can bring in at once. Try a smaller file.",
       "settingNotYet": "This setting is not available yet.",
       "aiConsentChanged": "The text about the AI has changed. Read it again and choose.",
@@ -1115,7 +1134,9 @@
       "short": {
         "scans": "You've reached the hourly limit for label readings. You can go on within the hour; everything you did so far is kept.",
         "uploads": "You've reached the hourly limit for photos. You can go on within the hour; everything you did so far is kept.",
-        "insights": "You've reached the hourly limit for wine profiles. You can go on within the hour; everything you did so far is kept."
+        "insights": "You've reached the hourly limit for wine profiles. You can go on within the hour; everything you did so far is kept.",
+        "sign_in_code": "That's a lot of codes in a short time. Wait at least a quarter of an hour, then ask for a new one. If you have a PIN, you can sign in with that now.",
+        "sign_in_check": "That's a lot of tries in a short time. Wait at least a quarter of an hour, then ask for a new code. If you have a PIN, you can sign in with that now."
       }
     }
   },
@@ -1162,6 +1183,13 @@
     "regionLabel": "Region",
     "regionPlaceholder": "Bordeaux",
     "regionHint": "Optional",
+    "placeCheck": {
+      "differs": "{name} is in {place}. Please check the country.",
+      "open": "{count, plural, one {{name} is in {place}. Fill in the country?} other {{name} can be in {place}. Which country is it?}}",
+      "word": "{name} is usually from {place}, but it can also be a style. Is this one from there?",
+      "region": "{name} is in {place}. Please check the region.",
+      "use": "Choose {value}"
+    },
     "continue": "Continue",
     "detailsTitle": "How many, and where?",
     "change": "Change",
@@ -1583,7 +1611,7 @@
   },
   "import": {
     "title": "Bring your cellar over",
-    "subtitle": "From the Wijnkelder app, with your bottles, spots, ratings and notes.",
+    "subtitle": "From the Wijnkelder app, with your bottles, spots, ratings, notes and wishlist.",
     "step1": "In the Wijnkelder app, open its settings and make a backup. You get a small file.",
     "step2": "Choose that file here. First we only read it, and show you what would come over.",
     "step3": "Happy with it? Confirm, and your cellar is here in a moment.",
@@ -1600,19 +1628,40 @@
     "countPlaces": "Racks",
     "countTastings": "Ratings and notes",
     "countFavorites": "Favourites",
+    "countWishes": "Wishlist",
+    "countValues": "Your own values",
     "unplaced": "{count, plural, one {# bottle has no spot yet} other {# bottles have no spot yet}}. You can place {count, plural, one {it} other {them}} later.",
     "scaleQuestion": "What were your old scores out of?",
     "scaleLabel": "Score scale",
     "scaleOption": "Out of {max}",
-    "scaleHint": "We worked it out from your scores. Change it if we got it wrong; everything becomes half stars.",
+    "scaleHint": "We worked it out from your scores. Change it if we got it wrong; everything becomes stars, to a tenth.",
     "warningsTitle": "Worth knowing",
     "skippedTitle": "Left out",
+    "notOverTitle": "Stays behind",
+    "notOver": "Label photos, classifications, alcohol percentages and the log of bottles you added or removed don’t come over.",
     "confirm": "Bring it all over",
     "nothingToBring": "There is nothing to bring over",
     "chooseOther": "Choose another file",
+    "earlier": {
+      "title": "This file came over before",
+      "mine": "You brought it over on {date}: {count, plural, one {# bottle} other {# bottles}}.",
+      "other": "Someone else here brought it over on {date}: {count, plural, one {# bottle} other {# bottles}}.",
+      "twice": "Nothing is replaced: whatever is still here would be here twice.",
+      "accept": "Add everything once more"
+    },
+    "here": {
+      "title": "This may be here already",
+      "already": "{already, plural, one {# bottle} other {# bottles}} out of the {count, plural, one {# bottle} other {# bottles}} in this file {already, plural, one {is} other {are}} already in your cellar.",
+      "accept": "Add everything anyway"
+    },
+    "safeAgain": "If the connection drops, press the button again. Nothing comes in twice.",
     "onlyOnce": "Do this once. Doing it again would add everything a second time.",
     "doneTitle": "Your cellar is here",
     "doneBody": "{bottles, plural, one {# bottle} other {# bottles}} now in your cellar, {opened, plural, =0 {none} other {# more}} already opened, with {tastings, plural, =0 {no ratings} one {# rating or note} other {# ratings and notes}}.",
+    "doneWishes": "{count, plural, one {# wine} other {# wines}} came onto your wishlist.",
+    "doneValues": "{count, plural, one {# value of your own} other {# values of your own}} came along.",
+    "doneKept": "{count, plural, one {# wish or value was} other {# wishes or values were}} here already and stayed as {count, plural, one {it was} other {they were}}.",
+    "doneOwn": "{count, plural, one {# wine} other {# wines}} came in as a copy of your own, not as the wine in CELLR's shared catalogue. Is a wine in your cellar twice now? Open your own copy and merge it with the other one.",
     "tastingsSkipped": "Your ratings and notes are waiting for one more database step before they can be kept. Everything else came over. The setup guide, “Updating the database”, shows what to do.",
     "openCellar": "Open my cellar",
     "warning": {
@@ -1625,7 +1674,11 @@
       "format-unknown": "{count, plural, one {# bottle size} other {# bottle sizes}} we didn’t recognise, like “{example}”. They count as 75 cl.",
       "quantity-capped": "{count, plural, one {# wine has} other {# wines have}} an enormous number of bottles, like {example}. At most 200 per wine come over.",
       "rack-too-big": "{count, plural, one {# rack is} other {# racks are}} bigger than the biggest we can draw, like {example}. The bottles that don’t fit have no spot yet.",
-      "spot-taken": "{count, plural, one {# bottle shared} other {# bottles shared}} a spot, like {example}. They took the next free one."
+      "spot-taken": "{count, plural, one {# bottle shared} other {# bottles shared}} a spot, like {example}. They took the next free one.",
+      "currency-differs": "{count, plural, one {# amount is} other {# amounts are}} in {example}, and this cellar counts in another currency. Prices you paid stay in {example}; your own values and wishlist prices go into the notes. Nothing is converted.",
+      "currency-unknown": "The file doesn’t say which currency {count, plural, one {its amount is} other {its # amounts are}} in. We read {count, plural, one {it} other {them}} as {example}.",
+      "value-differs": "In {count, plural, one {# vintage} other {# vintages}} not every bottle has the same value of your own, like {example}. We keep one value per vintage, so there your values go into the notes of the bottles that had one.",
+      "text-cut": "{count, plural, one {# wine has} other {# wines have}} more text than fits here, like {example}. Your own words come first; we keep the first part."
     },
     "skipped": {
       "bottle-no-name": "A bottle without a name was left out.",
@@ -1636,7 +1689,10 @@
       "note-no-content": "A note without a score or words was left out.",
       "history-no-name": "A history entry without a wine name was left out.",
       "history-unknown-bottle": "A history entry about a bottle that isn’t in the backup was left out ({example}).",
-      "history-no-content": "A history entry without details was left out."
+      "history-no-content": "A history entry without details was left out.",
+      "wish-no-name": "A wine without a name on your wishlist was left out.",
+      "wish-not-yet": "Your wishlist can’t come over yet. It stays in the Wijnkelder app.",
+      "value-not-yet": "The values you gave your bottles can’t come over yet. They stay in the Wijnkelder app."
     }
   },
   "photo": {
@@ -1862,6 +1918,9 @@
     "researchHint": "This profile was written without its web search (the search did not go through). It can try once more.",
     "valueSourcesNote": "Prices as the AI read them on these pages; check the shop for the details.",
     "valueSizeUnknown": "bottle size not stated",
+    "valueMissed": "Looked up on {day}: no price with a trustworthy source was found.",
+    "valueOtherVintages": "Other vintages: about {price}",
+    "valueOtherVintagesNote": "Seen for {years}. Only an indication: it is not this wine's value and counts in no total.",
     "valueSizeUnsure": "No page says which bottle size this price is for: it may be a half bottle, a magnum or a case. It is not counted in your totals.",
     "valueConverted": "converted from another currency",
     "valueExTax": "without sales tax",
@@ -2565,7 +2624,7 @@
       "ai-off": "Label reading isn't available right now. Type the wine in below.",
       "ai-down": "The label couldn't be read just now. Type the wine in below.",
       "limit": "You've read many labels in a short while. Type the wine in below.",
-      "budget": "Label reading is paused for now. Type the wine in below.",
+      "budget": "Label reading is paused for now. Type the wine in below. {share, select, day {You've used up your AI for today. It works again tomorrow morning.} month {You've used up your AI for this month. It works again on the 1st of next month.} other {If you've used the AI a lot today, it's back tomorrow.}}",
       "not-a-label": "That doesn't look like a wine label. Type the wine in below.",
       "consent": "Reading the label needs your permission to send the photo to the AI. Type the wine in below, or allow it."
     },
@@ -3401,6 +3460,39 @@
     "batchFull": "A batch takes {limit} photos. Finish this one, then start the next.",
     "tooManyReadings": "This photo has been read {limit} times. Fill the wine in yourself, or take a new photo."
   },
+  "prices": {
+    "title": "Missing prices",
+    "ready": "{count, plural, one {# wine in your cellar has no price yet.} other {# wines in your cellar have no price yet.}}",
+    "howLong": "CELLR searches the web for each wine, one at a time. That can take a while, and not every wine will get a price. You can leave this screen: it goes on while CELLR is open, and picks up where it was when you come back here.",
+    "round": "One round looks up {count} of these {all} wines.",
+    "start": "{count, plural, one {Look up # price} other {Look up # prices}}",
+    "stop": "Stop",
+    "goOn": "Go on",
+    "retry": "Try again",
+    "busy": "Looking up prices: {done} of {total} wines done.",
+    "finished": "{count, plural, =0 {Nothing left to look up in this round.} one {Done: # wine looked up.} other {Done: # wines looked up.}}",
+    "more": "{count, plural, one {# more wine has no price yet.} other {# more wines have no price yet.}}",
+    "found": "{count, plural, one {# price found.} other {# prices found.}}",
+    "none": "{count, plural, one {# wine without a price that can be trusted. It is left alone for two weeks.} other {# wines without a price that can be trusted. They are left alone for two weeks.}}",
+    "open": "{count, plural, one {# wine got no clear answer. It can be looked up again in a day.} other {# wines got no clear answer. They can be looked up again in a day.}}",
+    "allResting": "{count, plural, one {# wine has no price. It was looked up lately, so it is left alone for now.} other {# wines have no price. They were looked up lately, so they are left alone for now.}}",
+    "resting": "{count, plural, one {# other wine was looked up lately and has no price yet. It is left alone for now.} other {# other wines were looked up lately and have no price yet. They are left alone for now.}}",
+    "leftOut": "{count, plural, one {# wine has no price, and can’t be looked up like this.} other {# wines have no price, and can’t be looked up like this.}}",
+    "withoutYear": "{count, plural, one {# wine has no year. With its year filled in, its price can be looked up too.} other {# wines have no year. With the year filled in, their prices can be looked up too.}}",
+    "otherSize": "{count, plural, one {# wine is here in another bottle size only. A price is for a 75 cl bottle.} other {# wines are here in other bottle sizes only. A price is for a 75 cl bottle.}}",
+    "elsewhere": "Prices are being looked up in another tab.",
+    "unread": "The list of wines without a price could not be read.",
+    "stopHour": "You have looked up as many prices as you can this hour. What was found is kept; you can go on later.",
+    "stopHourUntil": "You have looked up as many prices as you can this hour. What was found is kept; you can go on after {time}.",
+    "stopMonth": "This month’s price look-ups are used up. There are new ones from {day}.",
+    "stopBudget": "The AI has no room left for now. What was found is kept; try again tomorrow.",
+    "stopConsent": "Looking up prices needs your permission for the AI. Nothing was sent.",
+    "stopOff": "Looking up prices is not switched on here.",
+    "stopAway": "The AI is not answering right now. What was found is kept; try again later.",
+    "stopOffline": "The connection was lost. What was found is kept.",
+    "stopBarren": "No price was found for several wines in a row. Do you want to go on with the rest?",
+    "stopPerson": "Stopped. What was found is kept."
+  },
   "bulkProfiles": {
     "title": "Wine profiles",
     "list": "Profile per wine",
@@ -3418,7 +3510,9 @@
     "elsewhere": "These profiles are being written in another tab.",
     "halt": {
       "limit": "Your hourly limit for profiles is reached. The rest can be written later.",
-      "unavailable": "The AI isn't answering right now. Nothing is lost: try again in a while.",
+      "shareDay": "You've reached today's AI limit for this. It works again tomorrow morning. The rest can be written then.",
+      "shareMonth": "You've reached this month's AI limit for this. It works again on the 1st of next month. The rest can be written then.",
+      "unavailable": "The AI isn't answering right now. Nothing is lost: try again in a while. If you've used the AI a lot today, it's back tomorrow.",
       "offline": "No connection. This goes on when you're back online.",
       "aiOff": "Wine profiles aren't switched on here yet.",
       "error": "Something went wrong. Nothing is lost: try again in a while.",
@@ -3445,7 +3539,7 @@
       "intro": "To read a label, recognise a bottle in a shop, write a wine profile or estimate a value, CELLR sends this to OpenAI, the AI company it works with:",
       "sent1": "the label photo you take or choose for a scan",
       "sent2": "the photo of a bottle in a shop, for a purchase check",
-      "sent3": "for a wine profile or a value estimate: the wine’s producer, name, vintage, type, region, country and appellation as filled in, your currency and language, and for a profile only your household sees, what your household paid on average per bottle",
+      "sent3": "for a wine profile or a value estimate: the wine’s producer, name, vintage, type, region, country and appellation as filled in, and your currency and language",
       "outro": "For a profile or a value estimate OpenAI also searches the web. A photo goes with all that is in it; your account details (name, email address) do not. Without this you fill wines in yourself, and label text this device reads goes only to CELLR."
     },
     "sommelier": {
@@ -3505,15 +3599,15 @@
       },
       "data": {
         "title": "What we keep",
-        "body": "Your account:\n- your e-mail address, to sign in with a one-time code\n- your name, your profile picture if you add one, your account name and friend code, and your language\n- a PIN if you set one; we keep only a scrambled form of it (a hash), never the PIN itself\n- your choices about the AI: for each AI feature whether you allowed it, which version of its text you agreed to, and when you allowed or withdrew it\n\nWhat you put in CELLR:\n- your household's cellars, places and bottles: the wine, where a bottle is, what you paid, when and where you bought it, notes, gifts and occasions\n- label photos you take or choose when you scan or add a bottle; hidden details in the photo, such as where it was taken, are removed before it is stored\n- tastings: scores, descriptions and notes\n- your wishlist, favourites and taste preferences\n- the wine profiles, drinking windows and value estimates CELLR makes for your wines\n- your questions to the Sommelier and its answers\n- feedback you send: the message, the screen you were on and, if you include it, a short description of your device\n\nIf you choose to use these:\n- friends: who your friends are, what you share with them, and the wines you recommend to each other\n- the people you block\n- a report you make about a person or something they wrote: the reason, what you add, and a copy of the name and text you report\n- reviews you publish for other CELLR users\n- bottle photos you offer to CELLR's shared photo library\n- reminders on your phone or computer: your browser's push address for that device\n\nWhat the app notes while you use it:\n- which features are used (for example “a bottle was added”), linked to your account; these notes hold no IP address, no browser fingerprint and no advertising identifier\n- every AI task: which task it was, its size and cost, and whether it worked\n- how often certain actions were done in a short time, to prevent abuse\n- for every sign-in with a PIN, how many attempts came from the same internet address, to stop anyone guessing PINs: never the address itself, only a scrambled form of it (a hash) made with a random value that is replaced every day (UTC); of an IPv6 address only its first half is used. These counts are not linked to your account\n\nImproving the shared wine list: when CELLR switches this on, the wines you confirm can count towards CELLR's shared wine list. Your profile then shows it and lets you say no; saying no also removes what was counted."
+        "body": "Your account:\n- your e-mail address, to sign in with a one-time code\n- your name, your profile picture if you add one, your account name and friend code, and your language\n- a PIN if you set one; we keep only a scrambled form of it (a hash), never the PIN itself\n- your choices about the AI: for each AI feature whether you allowed it, which version of its text you agreed to, and when you allowed or withdrew it\n\nWhat you put in CELLR:\n- your household's cellars, places and bottles: the wine, where a bottle is, what you paid, when and where you bought it, notes, gifts and occasions\n- label photos you take or choose when you scan or add a bottle; hidden details in the photo, such as where it was taken, are removed before it is stored\n- tastings: scores, descriptions and notes\n- your wishlist, favourites and taste preferences\n- the wine profiles, drinking windows and value estimates CELLR makes for your wines\n- your questions to the Sommelier and its answers\n- feedback you send: the message, the screen you were on and, if you include it, a short description of your device\n\nIf you choose to use these:\n- friends: who your friends are, what you share with them, and the wines you recommend to each other\n- the people you block\n- a report you make about a person or something they wrote: the reason, what you add, and a copy of the name and text you report\n- reviews you publish for other CELLR users\n- bottle photos you offer to CELLR's shared photo library\n- reminders on your phone or computer: your browser's push address for that device\n\nWhat the app notes while you use it:\n- which features are used (for example “a bottle was added”), linked to your account; these notes hold no IP address, no browser fingerprint and no advertising identifier\n- every AI task: which task it was, its size and cost, and whether it worked\n- how often certain actions were done in a short time, to prevent abuse\n- for every sign-in with a PIN, how many attempts came from the same internet address, to stop anyone guessing PINs: never the address itself, only a scrambled form of it (a hash) made with a random value that is replaced every day (UTC); of an IPv6 address only its first half is used. These counts are not linked to your account\n- when you ask for a sign-in code on the website, or type one in: how many times that was done from the same internet address and for the same e-mail address, to stop abuse. Both only in the same scrambled form, never as they are\n\nImproving the shared wine list: when CELLR switches this on, the wines you confirm can count towards CELLR's shared wine list. Your profile then shows it and lets you say no; saying no also removes what was counted."
       },
       "why": {
         "title": "Why we use it",
-        "body": "To give you CELLR: to keep your cellar, share it with your household and the friends you choose, read labels, and answer your questions. The usage notes and AI records help us keep CELLR working, stop abuse and keep the cost of the AI in check.\n\nUnder the GDPR the basis for this is our agreement with you (the terms of use); for sending data to the AI, your consent, which you give for each feature and can withdraw at any time; and, for the usage notes, AI records, PIN attempt counts, reports and the robot check before a sign-in code, our legitimate interest in a service that works, stays safe and stays affordable. We do not use your data for advertising and we do not sell it."
+        "body": "To give you CELLR: to keep your cellar, share it with your household and the friends you choose, read labels, and answer your questions. The usage notes and AI records help us keep CELLR working, stop abuse and keep the cost of the AI in check.\n\nUnder the GDPR the basis for this is our agreement with you (the terms of use); for sending data to the AI, your consent, which you give for each feature and can withdraw at any time; and, for the usage notes, AI records, counts of PIN attempts and sign-in codes, reports and the robot check before a sign-in code, our legitimate interest in a service that works, stays safe and stays affordable. We do not use your data for advertising and we do not sell it."
       },
       "ai": {
         "title": "What is sent to the AI (OpenAI)",
-        "body": "CELLR's AI features use OpenAI, an American company, so this data can be processed outside the EU. Before a feature sends anything, CELLR asks you, for each feature separately: you choose “Allow” or “Not now”, and saying no is as easy as saying yes. Without your consent nothing is sent for that feature: you fill wines in yourself, and the Sommelier still answers, straight from your cellar. Your choice is yours alone; the others in your household choose for themselves. You can withdraw it at any time in Profile, under “The AI”; from then on nothing is sent for that feature. When what a feature sends changes, CELLR asks you again.\n\nWine recognition and wine information:\n- the label photo you take or choose for a scan\n- the photo of a bottle in a shop, for a purchase check\n- for a wine profile or a value estimate: the wine's producer, name, vintage, type, region, country and appellation as filled in, your currency and language, and for a profile only your household sees, what your household paid on average per bottle; for these OpenAI also searches the web\n\nThe Sommelier:\n- your question, the conversation so far and the language to answer in\n- your household's cellar: the wines and vintages, how many bottles, ratings and favourites, your storage places (the names you gave them, their kind, size and free places) and where in them the bottles lie, when to drink them, and how many bottles are kept for an occasion and for which date, but not what the occasion is called\n- your taste, from your ratings and what you said you like, and what you add yourself, such as a budget, guests or a menu\n- no prices you paid\n\nCELLR does not add your account details, such as your name, your e-mail address or your account id. A photo goes with all that is in it, and what you type in a question or in the name of a place goes as you typed it.\n\nSome devices first read the label's text on the device itself. That text goes to CELLR's server to look the wine up in CELLR's own wine list; it is not sent to OpenAI.\n\nHow long OpenAI keeps what it receives, and what it may do with it, is set by OpenAI's terms for its API, not by CELLR."
+        "body": "CELLR's AI features use OpenAI, an American company, so this data can be processed outside the EU. Before a feature sends anything, CELLR asks you, for each feature separately: you choose “Allow” or “Not now”, and saying no is as easy as saying yes. Without your consent nothing is sent for that feature: you fill wines in yourself, and the Sommelier still answers, straight from your cellar. Your choice is yours alone; the others in your household choose for themselves. You can withdraw it at any time in Profile, under “The AI”; from then on nothing is sent for that feature. When what a feature sends changes, CELLR asks you again.\n\nWine recognition and wine information:\n- the label photo you take or choose for a scan\n- the photo of a bottle in a shop, for a purchase check\n- for a wine profile or a value estimate: the wine's producer, name, vintage, type, region, country and appellation as filled in, and your currency and language; for these OpenAI also searches the web\n\nThe Sommelier:\n- your question, the conversation so far and the language to answer in\n- your household's cellar: the wines and vintages, how many bottles, ratings and favourites, your storage places (the names you gave them, their kind, size and free places) and where in them the bottles lie, when to drink them, and how many bottles are kept for an occasion and for which date, but not what the occasion is called\n- your taste, from your ratings and what you said you like, and what you add yourself, such as a budget, guests or a menu\n- no prices you paid\n\nCELLR does not add your account details, such as your name, your e-mail address or your account id. A photo goes with all that is in it, and what you type in a question or in the name of a place goes as you typed it.\n\nSome devices first read the label's text on the device itself. That text goes to CELLR's server to look the wine up in CELLR's own wine list; it is not sent to OpenAI.\n\nHow long OpenAI keeps what it receives, and what it may do with it, is set by OpenAI's terms for its API, not by CELLR."
       },
       "recipients": {
         "title": "Who else receives your data",
@@ -3523,17 +3617,21 @@
         "title": "Who in CELLR sees what",
         "body": "- The people in your household see its cellars, bottles, photos, wishlist and tastings, tasting notes included, and your name and profile picture.\n- Friends you accept see what your sharing settings allow. Unless you change them, friends see your ratings with their notes and a summary of your taste, but not your cellar.\n- Reviews you publish are shown to other signed-in CELLR users, with your name.\n- The people who run CELLR can see label photos and photos offered to the shared library in their admin tools, to keep the wine list right, and they read the feedback and the reports you send. Someone you block or report is not told.\n\nNobody else in your household sees your Sommelier conversations, your taste preferences, your PIN or your e-mail address."
       },
+      "wineList": {
+        "title": "The shared wine list",
+        "body": "CELLR has one list of wines for everyone, so that a wine is recognised faster. While CELLR collects for that list, the wines you add can count towards it. Your Profile then has a part called “Help improve the shared wine list”, which says whether you are helping.\n\nWhen you add bottles of a wine that is not on the shared list yet, by scanning its label or by hand, CELLR keeps:\n- the wine as your household has it: its producer, name, colour, country, region, appellation and vintage\n- whether it came from a label scan or was typed in, and when it was first and last confirmed\n- that your account confirmed it, for which household, and which of the household's wines it is\n\nWhen a scan suggested a wine and you then add one, CELLR keeps with your account:\n- whether you kept the suggestion, corrected it or chose another wine, which details you changed (producer, name, colour, country, region or vintage), and when\n- whether the suggestion came from the AI or from the label's text\n- if the suggestion came from the shared list: also your household, the details that were suggested and what you changed them to\n\nYour photos, how many bottles you have and where they are, prices, notes and ratings are not kept for this.\n\nAll of this stays tied to your account until you say no or delete your account; then it is deleted at once. What is tied to a household also goes when that household is deleted. If CELLR stops collecting, what was already kept stays until you delete your account or ask us to remove it.\n\nWhat does stay is the wine itself: its producer, name, colour, country, region and appellation, on the list of wines the people who run CELLR still have to check, or on the shared list, with its vintages, once they have published it. It does not say who added it. In their admin tools they see how many households confirmed or corrected a wine, not which ones or who.\n\nTo turn it off: open Profile, go to “Help improve the shared wine list” and choose “Stop helping”. That works on the website and in the iPhone app."
+      },
       "device": {
         "title": "Cookies and storage on your device",
-        "body": "This is about CELLR in your browser; the iPhone app has its own part below. CELLR stores only what it needs to work. There are no advertising or analytics cookies.\n- Sign-in cookies keep you signed in.\n- Cookies remember your language, your light or dark theme and how you view your cellar, for a year.\n- Your browser remembers the e-mail address you last signed in with and whether it has a PIN, so signing in again is quicker.\n- An unfinished batch scan is kept in your browser so you can pick it up again: 7 days after you last touched it, 14 days at most.\n- When the robot check before a sign-in code is switched on, it runs in a frame of Cloudflare's, which can keep something of its own in your browser to do that work."
+        "body": "This is about CELLR in your browser; the iPhone app has its own part below. CELLR stores only what it needs to work. There are no advertising or analytics cookies.\n- Sign-in cookies keep you signed in.\n- Cookies remember your language, your light or dark theme and how you view your cellar, for a year.\n- Your browser remembers the e-mail address you last signed in with and whether it has a PIN, so signing in again is quicker.\n- An unfinished batch scan is kept in your browser so you can pick it up again: 7 days after you last touched it, 14 days at most.\n- If you let CELLR look up missing prices, your browser remembers which wines are still to do and which ones nothing was found for, until you sign out.\n- When the robot check before a sign-in code is switched on, it runs in a frame of Cloudflare's, which can keep something of its own in your browser to do that work."
       },
       "iphone": {
         "title": "The CELLR app for iPhone",
-        "body": "The iPhone app uses the same account, the same server and the same services as CELLR in the browser, so the rest of this page applies to it too. This is what is different.\n\nWhat stays on your iPhone:\n- Your sign-in: the keys that keep you signed in, when they expire and your account id. They are in the iPhone's Keychain, can only be read while the phone is unlocked and are not carried over to another device, also not through a backup.\n- A note in the Keychain if you withdrew your consent for label reading and no answer came back, so that no label photo is sent until it is certain.\n- Copies of wine and label pictures the app has shown, so that they appear faster.\n- A copy of your cellar, in versions of the app that show it without internet: your bottles and places, the pages of wines you opened lately, with prices, the scores and notes you and others in your household gave them, with first names, and who gave a bottle, and your name and your household's. The copy is encrypted, can only be read on this phone while it is unlocked, and is not part of a backup. When the app has a connection, it deletes the page of a wine from the copy as soon as your list of bottles shows that the notes, score, photo or name of that wine were changed, and any page it has not fetched again for 7 days. The app deletes it when you switch household and when it learns that you are no longer in it. A copy older than 30 days is not shown, and is deleted the next time the app looks for it.\n- A photo you take or choose, in the app's own temporary folder until it is saved or thrown away. If the app is closed before that, it is deleted the next time the app starts.\n\nA batch scan you have not finished is only in the app's memory. The app does not remember your e-mail address for the next sign-in.\n\nSigning out deletes all of this from the phone. If you delete the app without signing out first, the iPhone can keep what is in the Keychain: your sign-in and, if they are there, the note about your consent and the key of the copy of your cellar. The copy itself goes with the app. The app deletes what is left in the Keychain the first time it starts after you install it again.\n\nCamera and photos: the app asks for the camera only to photograph labels and, if you want one, your profile photo. It does not ask for access to your photo library: you choose a photo in the iPhone's own picker, and the app receives only that photo. It does not ask for your location, your contacts or the microphone.\n\nPIN: a PIN you type is sent to CELLR to check or set it and is never kept on the phone.\n\nThe AI: the app asks you before the first label photo goes to the AI. The choice is in Profile, under “Label reading”, and also covers wine profiles and value estimates. The app does not read a label's text on the phone itself, and it does not have the Sommelier.\n\nNo tracking: the app has no analytics and no advertising, and CELLR sets no cookies in it. It does not send the notes about which features you use. The records of AI tasks and the counts that prevent abuse are kept for the app too, because our server makes them. The app sends no notifications.\n\nThe robot check: when it is switched on, the app shows a small page of CELLR when you ask for a sign-in code. In it Cloudflare checks that you are a person, as described under “Who else receives your data”. Cloudflare can keep something of its own on the phone for that; it holds nothing about your cellar, stays when you sign out and goes when you delete the app.\n\nPages outside the app: the sources, licences and shop pages you tap open in the iPhone's in-app browser. That site sees a normal visit and may set its own cookies; CELLR adds nothing about you to the address. CELLR's own pages, such as this one, open there too.\n\n“Download my data” makes a file for the iPhone's share sheet, where you choose where it goes. The app deletes its own copy when the sheet closes."
+        "body": "The iPhone app uses the same account, the same server and the same services as CELLR in the browser, so the rest of this page applies to it too. This is what is different.\n\nWhat stays on your iPhone:\n- Your sign-in: the keys that keep you signed in, when they expire and your account id. They are in the iPhone's Keychain, can only be read while the phone is unlocked and are not carried over to another device, also not through a backup.\n- A note in the Keychain if you withdrew your consent for label reading and no answer came back, so that no label photo is sent until it is certain.\n- Copies of wine and label pictures: those the app has shown, so that they appear faster, and small label pictures of all your wines, so that you see them without internet.\n- A copy of your cellar, in versions of the app that show it without internet: your bottles and places and the pages of all your wines, also of those you did not open, with prices, the scores and notes you and others in your household gave them, with first names, and who gave a bottle, and your name and your household's. The app fetches those pages and label pictures by itself while it is open, the pictures only on Wi-Fi. The copy is encrypted, can only be read on this phone while it is unlocked, and is not part of a backup. When the app has a connection, it deletes the page of a wine from the copy as soon as your list of bottles shows that the notes, score, photo or name of that wine or the value you gave it were changed, and any page it has not fetched again for 7 days, or for at most 14 days if the phone was without a connection. Without a connection the app cannot know what was changed or taken back, so it deletes nothing for that reason then. The app deletes the copy when you switch household and when it learns that you are no longer in it. Nothing in it that was fetched more than 30 days ago is shown, with or without a connection, and a copy that old is deleted the next time the app looks for it.\n- A photo you take or choose, in the app's own temporary folder until it is saved or thrown away. If the app is closed before that, it is deleted the next time the app starts.\n- If you let CELLR look up missing prices: a small file that says which wines are still to do and which ones nothing was found for.\n\nA batch scan you have not finished is only in the app's memory. The app does not remember your e-mail address for the next sign-in.\n\nSigning out deletes all of this from the phone. If you delete the app without signing out first, the iPhone can keep what is in the Keychain: your sign-in and, if they are there, the note about your consent and the key of the copy of your cellar. The copy itself goes with the app. The app deletes what is left in the Keychain the first time it starts after you install it again.\n\nCamera and photos: the app asks for the camera only to photograph labels and, if you want one, your profile photo. It does not ask for access to your photo library: you choose a photo in the iPhone's own picker, and the app receives only that photo. It does not ask for your location, your contacts or the microphone.\n\nPIN: a PIN you type is sent to CELLR to check or set it and is never kept on the phone.\n\nThe AI: the app asks you before the first label photo goes to the AI. The choice is in Profile, under “Label reading”, and also covers wine profiles and value estimates. The app does not read a label's text on the phone itself, and it does not have the Sommelier.\n\nNo tracking: the app has no analytics and no advertising, and CELLR sets no cookies in it. It does not send the notes about which features you use. The records of AI tasks and the counts that prevent abuse are kept for the app too, because our server makes them. The app sends no notifications.\n\nThe robot check: when it is switched on, the app shows a small page of CELLR when you ask for a sign-in code. In it Cloudflare checks that you are a person, as described under “Who else receives your data”. Cloudflare can keep something of its own on the phone for that; it holds nothing about your cellar, stays when you sign out and goes when you delete the app.\n\nPages outside the app: the sources, licences and shop pages you tap open in the iPhone's in-app browser. That site sees a normal visit and may set its own cookies; CELLR adds nothing about you to the address. CELLR's own pages, such as this one, open there too.\n\n“Download my data” makes a file for the iPhone's share sheet, where you choose where it goes. The app deletes its own copy when the sheet closes."
       },
       "retention": {
         "title": "How long we keep it",
-        "body": "- Your account, cellar, photos, tastings and everything else you added: until you delete them or your account.\n- An account that was never finished: a sign-in code was sent for an e-mail address, but no code was ever entered, so the address was never confirmed. It is deleted, with the empty profile it got, once 7 days have passed since the last code was sent: we look for such accounts every hour and delete them one after another. An account that was ever signed in to, that was invited, whose profile was changed, that an administrator marked, or that holds anything, is never deleted this way, and neither is one whose address could not be used to sign up again at that moment. Whoever has the address can then ask for a new code, if sign-up is open to them then; that makes a new account.\n- Sommelier conversations: deleted 7 days after you last used them; at most the newest 100 messages are kept.\n- What the AI read from a label photo (producer, wine and type), kept to link a scan to the wine you then confirm: at most 24 hours.\n- An unfinished batch scan on the server: 7 days while it is open; its readings go when it closes, the rest 30 days later.\n- Your choices about the AI: until you delete your account, also after you withdraw one, as the record of what you chose.\n- PIN attempts per internet address: about a day. Each count, in its scrambled form, is deleted at most about 25 hours after the attempt, and each day's random value within about an hour after that day (UTC) ends; from then on no count can be linked to an address.\n- People you block: until you unblock them or one of you deletes their account.\n- Reports: 6 months after we handled them, and never longer than 12 months. A report about something in a household you share, such as a label photo, can come in as feedback: it then says which item it is, whose it is and what the person who sent it added, and is kept until that person deletes their account, or until about a day after the account of the person it is about is deleted.\n- That you sent a friend a recommendation (who sent it, who got it and when), so that it arrives only once: 7 days, or until one of you blocks the other or deletes their account.\n- Usage notes, AI task records and feedback: until you delete your account. There is no shorter limit yet.\n- Backups: our database host keeps a daily backup for 7 days, so deleted data can remain in a backup that long. The team also keeps encrypted backup copies of the photos; how long those are kept is not fixed yet."
+        "body": "- Your account, cellar, photos, tastings and everything else you added: until you delete them or your account.\n- An account that was never finished: a sign-in code was sent for an e-mail address, but no code was ever entered, so the address was never confirmed. It is deleted, with the empty profile it got, once 7 days have passed since the last code was sent: we look for such accounts every hour and delete them one after another. An account that was ever signed in to, that was invited, whose profile was changed, that an administrator marked, or that holds anything, is never deleted this way, and neither is one whose address could not be used to sign up again at that moment. Whoever has the address can then ask for a new code, if sign-up is open to them then; that makes a new account.\n- Sommelier conversations: deleted 7 days after you last used them; at most the newest 100 messages are kept.\n- While you help the shared wine list: what a scan read from a label photo and the wine it suggested (producer, name, colour, country, region and vintage), kept to compare the scan with the wine you then add: at most 24 hours.\n- An unfinished batch scan on the server: 7 days while it is open; its readings go when it closes, the rest 30 days later.\n- Your choices about the AI: until you delete your account, also after you withdraw one, as the record of what you chose.\n- PIN attempts per internet address: about a day. Each count, in its scrambled form, is deleted at most about 25 hours after the attempt, and each day's random value within about an hour after that day (UTC) ends; from then on no count can be linked to an address.\n- Counts of sign-in codes, per internet address and per e-mail address: the same, about a day, in scrambled form.\n- People you block: until you unblock them or one of you deletes their account.\n- Reports: 6 months after we handled them, and never longer than 12 months. A report about something in a household you share, such as a label photo, can come in as feedback: it then says which item it is, whose it is and what the person who sent it added, and is kept until that person deletes their account, or until about a day after the account of the person it is about is deleted.\n- That you sent a friend a recommendation (who sent it, who got it and when), so that it arrives only once: 7 days, or until one of you blocks the other or deletes their account.\n- Usage notes, AI task records and feedback: until you delete your account. There is no shorter limit yet. What the AI had cost this month stays until the month is over, added up per day and kind of task for everyone who left, without anything that says who.\n- Backups: our database host keeps a daily backup for 7 days, so deleted data can remain in a backup that long. The team also keeps encrypted backup copies of the photos; how long those are kept is not fixed yet."
       },
       "deletion": {
         "title": "Deleting your account",

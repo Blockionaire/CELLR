@@ -112,6 +112,7 @@ function world(
         return { eligible: canonical.has(v), profile: found };
       },
       listValuations: async () => [],
+      getPriceMiss: async () => null,
     } as unknown as InsightsRepository;
     const llm: LlmProvider = {
       async generateObject<T>(request: GenerateObjectRequest<T>) {
@@ -273,14 +274,14 @@ describe("research a wine once, reuse it in every household", () => {
     expect(w.shared.get("vNV:en")?.output.drinkWindow).toBeNull();
   });
 
-  it("a household's own wine is researched privately and never shared, and keeps the price hint private", async () => {
+  it("a household's own wine is researched privately and never shared, and what was paid stays here", async () => {
     const w = world();
     await w.household("A").generate("vOwn");
     expect(w.calls).toHaveLength(1);
     expect(w.shared.size).toBe(0);
     expect(w.privateRows.get("A:vOwn")?.cacheResult).toBeUndefined();
-    // For its own wine the household's price may still help the private profile, as before.
-    expect(w.calls[0]!.user).toContain("paid about 28 EUR");
+    // Not for its own wine either: the price says nothing about the wine, and a profile may be shared one day.
+    expect(w.calls[0]!.user).not.toMatch(/paid|28/);
   });
 
   it("a shareable wine is researched from public facts only: what the household paid never reaches the prompt", async () => {
@@ -352,6 +353,7 @@ describe("research a wine once, reuse it in every household", () => {
         saveInsight: async () => true,
         getShared: async () => ({ eligible: true, profile: published }),
         listValuations: async () => [],
+        getPriceMiss: async () => null,
       } as unknown as InsightsRepository,
       household: async () => ({ id: "B", currency: "EUR" }),
       vintage: async () =>

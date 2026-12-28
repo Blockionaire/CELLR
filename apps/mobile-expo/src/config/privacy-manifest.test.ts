@@ -233,6 +233,7 @@ const SENDS: Record<string, string[]> = {
   cellar: [],
   client: ["UserID"], // the session's token on every call
   consent: ["OtherUserContent"],
+  contribution: ["OtherUserContent"], // a yes or no: whether the wines they add may help the shared list
   export: [],
   extras: ["OtherUserContent"],
   faults: [], // development only: drops an answer
@@ -253,7 +254,7 @@ const SENDS: Record<string, string[]> = {
   safety: ["CustomerSupport"],
   scan: ["PhotosorVideos", "ProductInteraction"],
   "scan-sessions": ["OtherUserContent"],
-  "smart-places": [], // reads only: a GET without content
+  "smart-places": ["OtherUserContent"], // a new place's design: its shelves, zones and set temperatures
   stats: [],
   taste: ["OtherUserContent"],
   tastings: ["OtherUserContent"],

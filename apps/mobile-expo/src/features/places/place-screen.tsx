@@ -27,6 +27,7 @@ import {
   type SentDrop,
 } from "./drag-model";
 import { DragPage } from "./drag-page";
+import { useFillSpot } from "./fill-spot-sheet";
 import {
   usePlacesScope,
   usePlaceWrite,
@@ -53,7 +54,8 @@ type Reason =
  * ONE PLACE: its shelves and spots as a flat map (or a list), which wine sits where. A taken spot is tapped for what
  * to do with that bottle: move it, or see the wine. On the map a bottle is also held and dragged (drag.tsx): to a free
  * spot, or onto another bottle to trade places with it; it is shown there at once and put back when the server says
- * no. Renaming and deleting the place are one screen further.
+ * no. A free spot is tapped to put a bottle in it (fill-spot-sheet.tsx), on the map and in the list. Renaming and
+ * deleting the place are one screen further.
  */
 export function PlaceScreen() {
   const scope = usePlacesScope();
@@ -70,6 +72,8 @@ function Place({ scope, id }: { scope: PlacesScope; id: string }) {
   const racks = useRacks(scope);
   const [view, setView] = usePlaceView();
   const write = usePlaceWrite(scope);
+  // on the map a bottle that comes in is felt already as it settles (spot-map.tsx)
+  const { fill, sheet } = useFillSpot(scope, { quiet: view === "map" });
   const offline = useOffline();
   const reduced = useReducedMotion();
   const screenReader = useScreenReader();
@@ -166,7 +170,17 @@ function Place({ scope, id }: { scope: PlacesScope; id: string }) {
       ],
     );
   };
+  const tapFree = (cell: Cell) => {
+    if (drag.dragging()) return;
+    // the last drag may still be on its way to this very spot
+    if (write.busy) {
+      setSwapped(null);
+      return setSaid({ kind: "saving" });
+    }
+    fill?.(id, cell);
+  };
   const tapCell = (cell: Cell) => {
+    if (cell.bottle === null) tapFree(cell);
     if (cell.bottle && !drag.dragging()) bottleActions(cell.bottle, cell);
   };
 
@@ -229,6 +243,7 @@ function Place({ scope, id }: { scope: PlacesScope; id: string }) {
   // Dragging is on the map only, and not with VoiceOver, which has the taps.
   const hints = [
     t("mobile.places.place.tapHint"),
+    fill && unit.free > 0 ? t("mobile.places.fill.tapHint") : null,
     view === "map" && !screenReader ? t("racks.dragHint") : null,
   ];
 
@@ -238,6 +253,7 @@ function Place({ scope, id }: { scope: PlacesScope; id: string }) {
       floating={
         <>
           <SavedBanner onGone={() => setSwapped(null)} said={swapped} />
+          {sheet}
           {over ? null : (
             <View pointerEvents="box-none" style={styles.said}>
               <View style={styles.saidCard}>
@@ -262,7 +278,7 @@ function Place({ scope, id }: { scope: PlacesScope; id: string }) {
       <ViewToggle onChange={setView} t={t} value={view} />
       {unit.used === 0 ? (
         <Text tone="ink2" variant="small">
-          {t("mobile.places.place.empty")}
+          {t(fill ? "mobile.places.fill.tapHint" : "mobile.places.place.empty")}
         </Text>
       ) : (
         <Text tone="ink2" variant="small">
@@ -283,17 +299,25 @@ function Place({ scope, id }: { scope: PlacesScope; id: string }) {
       {view === "map" ? (
         <View style={styles.map}>
           <SpotMap
-            canTap={(cell) => cell.bottle !== null}
+            canTap={(cell) => cell.bottle !== null || fill !== undefined}
             drag={drag}
+            freeHint={t("mobile.places.fill.hint")}
             hint={t("mobile.places.list.takenHint")}
             onTap={tapCell}
             t={t}
             unit={unit}
           />
-          <Legend t={t} />
+          <Legend fill={fill !== undefined} t={t} />
         </View>
       ) : (
-        <SpotList onTaken={tapCell} t={t} unit={unit} />
+        <SpotList
+          byRun
+          freeHint={t("mobile.places.fill.hint")}
+          onFree={fill ? tapFree : undefined}
+          onTaken={tapCell}
+          t={t}
+          unit={unit}
+        />
       )}
       <Button
         needsConnection
@@ -331,7 +355,7 @@ function Summary({ unit, t }: { unit: RackUnit; t: Translate }) {
  * What the spots mean, for the eye (VoiceOver reads each spot's own label): drawn small with the map's own look, a
  * free spot's dashed outline and a taken one's stage with its bottle, so that the legend says what the map shows.
  */
-function Legend({ t }: { t: Translate }) {
+function Legend({ fill, t }: { fill: boolean; t: Translate }) {
   const styles = useStyles();
   const look = useSpotLook();
   const stage = useStage("red");
@@ -342,7 +366,7 @@ function Legend({ t }: { t: Translate }) {
       style={styles.legend}
     >
       <View style={styles.legendItem}>
-        <View style={[look.swatch, look.idle]} />
+        <View style={[look.swatch, fill ? look.free : look.idle]} />
         <Text tone="ink2" variant="caption">
           {t("placement.legend.free")}
         </Text>

@@ -169,23 +169,42 @@ export function getAiEnv(): AiEnv {
 
 /**
  * The platform-wide AI budget, in micro-USD (from AI_BUDGET_DAILY_USD / AI_BUDGET_MONTHLY_USD, plain dollar
- * amounts like "5" or "2.50"). Unset, empty or nonsense = no limit of that kind, never a lockout. Server only.
+ * amounts like "5" or "2.50"), and what one person may use of it per UTC day and UTC month (AI_BUDGET_PERSON_DAILY_USD,
+ * AI_BUDGET_PERSON_MONTHLY_USD), after an amount to start with, once per person (AI_BUDGET_PERSON_START_USD). Unset, empty
+ * or nonsense = no limit of that kind (no start), never a lockout. Server only.
  */
 export interface AiBudgetEnv {
+  personDailyUsdMicro: number | null;
+  personMonthlyUsdMicro: number | null;
+  personStartUsdMicro: number | null;
   dailyUsdMicro: number | null;
   monthlyUsdMicro: number | null;
 }
 
+/** A plain dollar amount ("5", "2.50") in micro-USD; null for anything else. */
+function usdMicro(v: string | undefined): number | null {
+  if (!v || v.trim() === "") return null;
+  const n = Number(v.trim());
+  return Number.isFinite(n) && n > 0 ? Math.round(n * 1_000_000) : null;
+}
+
 export function getAiBudgetEnv(): AiBudgetEnv {
-  const usd = (v: string | undefined) => {
-    if (!v || v.trim() === "") return null;
-    const n = Number(v.trim());
-    return Number.isFinite(n) && n > 0 ? Math.round(n * 1_000_000) : null;
-  };
   return {
-    dailyUsdMicro: usd(process.env.AI_BUDGET_DAILY_USD),
-    monthlyUsdMicro: usd(process.env.AI_BUDGET_MONTHLY_USD),
+    personDailyUsdMicro: usdMicro(process.env.AI_BUDGET_PERSON_DAILY_USD),
+    personMonthlyUsdMicro: usdMicro(process.env.AI_BUDGET_PERSON_MONTHLY_USD),
+    personStartUsdMicro: usdMicro(process.env.AI_BUDGET_PERSON_START_USD),
+    dailyUsdMicro: usdMicro(process.env.AI_BUDGET_DAILY_USD),
+    monthlyUsdMicro: usdMicro(process.env.AI_BUDGET_MONTHLY_USD),
   };
+}
+
+/**
+ * What one household, and one person, may spend on price look-ups in a calendar month (UTC), in micro-USD: from
+ * AI_PRICES_HOUSEHOLD_MONTHLY_USD, a plain dollar amount. Unset, empty, zero or nonsense: null, and then looking up the
+ * prices of many wines at once is not offered (server/privileged/price-month.ts). Server only; never shown.
+ */
+export function getPriceMonthUsdMicro(): number | null {
+  return usdMicro(process.env.AI_PRICES_HOUSEHOLD_MONTHLY_USD);
 }
 
 /** The keys that let this app send Web Push messages (VAPID). Null = reminders on the phone are not switched on. */

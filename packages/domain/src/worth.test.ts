@@ -26,7 +26,20 @@ describe("what bottles are worth together", () => {
     });
     // of several sizes it can only be meant for the standard one
     expect(worthEach([MAGNUM, bottle()], own(5000), "EUR")).toEqual(["unknown", 5000]);
-    expect(worthOf([MAGNUM, HALF], own(5000), "EUR")).toEqual({ ...none, unknown: 2 });
+    expect(worthOf([MAGNUM, HALF], own(5000), "EUR")).toEqual({
+      ...{ ...none, unknown: 2 },
+      own: true,
+    });
+  });
+
+  it("says when the value is the household's own, and says nothing of it otherwise, nor of a sum", () => {
+    expect(worthOf([bottle()], own(5000), "EUR")).toEqual({
+      ...{ ...none, cents: 5000, counted: 1 },
+      own: true,
+    });
+    for (const other of [lookedUp(5000), null])
+      expect(worthOf([bottle()], other, "EUR")).not.toHaveProperty("own");
+    expect(addWorth([worthOf([bottle()], own(1000), "EUR")])).not.toHaveProperty("own");
   });
 
   it("a value in another currency is never added, and said apart from one that is not known", () => {

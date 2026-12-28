@@ -1,7 +1,7 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
-import { bottlePrice, formatDay, formatMoney, type BottleView } from "@cellr/domain";
+import { bottlePrice, formatDay, formatMoney, formatOwnDay, type BottleView } from "@cellr/domain";
 
 /** "Wine fridge · Shelf 2 · Position 3", or "Not placed yet". */
 export function BottleSpot({
@@ -36,4 +36,10 @@ export function useBottlePrice(household: string | null) {
 export function useDay() {
   const locale = useLocale();
   return (iso: string): string => formatDay(iso, locale);
+}
+
+/** The day something happened, for the person who reads it (their own time zone). Not for a page the server renders. */
+export function useOwnDay() {
+  const locale = useLocale();
+  return (iso: string): string => formatOwnDay(iso, locale);
 }

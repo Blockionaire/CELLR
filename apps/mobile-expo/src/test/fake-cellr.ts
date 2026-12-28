@@ -11,6 +11,7 @@ import {
   buildStats,
   buildTasteProfile,
   planWijnkelderImport,
+  withoutExtras,
   slotsFor,
   summarizeJournal,
   type AddWish,
@@ -25,9 +26,12 @@ import {
   type HomeView,
   type HouseholdSummary,
   type ImageRef,
+  IMPORTED_BEFORE,
+  type ImportCounts,
   type ImportRequest,
   type JournalView,
   type Me,
+  type PlacedBottle,
   type Reminder,
   type RackUnit,
   type RackView,
@@ -58,7 +62,8 @@ import { parseMultipart, partBytes } from "./parse-multipart";
  *   `replayedDifferent` when the repeat asked for something else (server/cellar/service.ts, `add_bottles_once`);
  * - `POST /wines` answers the existing wine when the household already has it;
  * - `PATCH /bottles/:id { action: "move" }` answers a bottle already on that spot as it is, and 409 for a spot
- *   another bottle holds; `to` with no place takes it off its spot;
+ *   another bottle holds; `to` with no place takes it off its spot; `from: "unplaced"` is refused (409) for a bottle
+ *   that has another place by then;
  * - `POST /bottles` with a place: the first bottle on the spot asked for and the others on the next free ones
  *   (`slotsFor`, the server's own rule), 409 when that spot is taken, never another spot instead;
  * - `GET /catalog/search`: the household's wines and its `catalog` records whose producer and name hold the query,
@@ -95,6 +100,7 @@ import { parseMultipart, partBytes } from "./parse-multipart";
  *   the owner's (403); `DELETE /households/:id/members/:userId` is leaving with my own id, else the owner's (403);
  * - `POST /import/wijnkelder` only reports while `dryRun` is set, and otherwise ADDS EVERYTHING EVERY TIME, as the real
  *   one does (server/cellar/import-run.ts): it has no idempotency key;
+ * - `GET` and `PUT /catalog-contribution`: each person's own choice, where the owner collects unless someone says no;
  * - friends, sharing and recommendations: fake-friends.ts.
  *
  * So the tests prove what the CLIENT does (one key per add, kept across retries; the right routes; the bearer). That
@@ -110,6 +116,8 @@ export interface FakeBottle {
   locationId: string | null;
   row: number | null;
   col: number | null;
+  /** Its size, in millilitres; not told by the places when left out (a server from before it was). */
+  formatMl?: number;
   priceCents?: number | null;
   purchasedAt?: string | null;
   /** In the cellar unless set. */
@@ -125,6 +133,15 @@ export interface FakeTasting {
   note: string | null;
 }
 
+/** An import this household keeps (migration 0091). */
+interface FakeImport {
+  key: string;
+  file: string;
+  by: string;
+  at: string;
+  counts: ImportCounts;
+}
+
 export interface FakeHousehold {
   id: string;
   name: string;
@@ -133,6 +150,8 @@ export interface FakeHousehold {
   units: Omit<RackUnit, "bottles" | "used" | "free" | "capacity">[];
   /** idempotencyKey → the request it came with and the first answer. */
   adds: Map<string, { request: string; answer: AddBottlesResult }>;
+  /** The Wijnkelder backups brought over; undefined: a server from before migration 0091. */
+  imports?: FakeImport[];
   /** What the next photo is read as. */
   scan: (imageId: string) => Omit<ScanResult, "image">;
   /** Records of external sources the search finds besides the household's wines. */
@@ -155,7 +174,10 @@ export interface FakeHousehold {
   ratings?: WineRatingsData;
   /** What is stored of a vintage's profile and value (nothing: `NO_INSIGHT`). */
   insights: Map<string, Partial<VintageInsightView>>;
-  /** What the AI would answer when it is asked; null: nothing useful (a 404 for a value). */
+  /**
+   * What the AI would answer when it is asked; null: nothing useful (a 404 for a value). With a `priceMiss` that no price
+   * was found is also kept, as the server does since 0090.
+   */
   ai: (kind: "profile" | "value") => Partial<VintageInsightView> | null;
   wishes: Omit<WishlistItem, "inCellar">[];
 }
@@ -271,6 +293,7 @@ export function fakeCellr() {
   let next = 1;
   const id = (prefix: string) => `${prefix}-${next++}`;
   const friends = fakeFriends(id);
+  const contributions = new Map<string, boolean>(); // user id → their choice
 
   const household = (name: string, wines: WineSummary[] = []): FakeHousehold => {
     const h: FakeHousehold = {
@@ -419,30 +442,33 @@ export function fakeCellr() {
       }),
   });
 
+  const racked = (h: FakeHousehold, b: FakeBottle): PlacedBottle => {
+    const wine = wineOf(h, b.wineId);
+    return {
+      bottleId: b.id,
+      vintageId: vintageOf(b),
+      producer: wine.producer,
+      wineName: wine.name,
+      type: wine.type,
+      year: b.year,
+      region: wine.region,
+      countryCode: wine.countryCode,
+      row: b.row,
+      col: b.col,
+      ...(b.formatMl === undefined ? {} : { formatMl: b.formatMl }),
+      image: null,
+    };
+  };
+
   const racks = (h: FakeHousehold): RackView => ({
     units: h.units.map((u) => {
-      const bottles = h.bottles
-        .filter((b) => b.locationId === u.id)
-        .map((b) => {
-          const wine = wineOf(h, b.wineId);
-          return {
-            bottleId: b.id,
-            vintageId: `vintage-${b.wineId}:${b.year}`,
-            producer: wine.producer,
-            wineName: wine.name,
-            type: wine.type,
-            year: b.year,
-            region: wine.region,
-            countryCode: wine.countryCode,
-            row: b.row,
-            col: b.col,
-            image: null,
-          };
-        });
+      const bottles = h.bottles.filter((b) => b.locationId === u.id).map((b) => racked(h, b));
       const capacity = u.rows * u.cols;
       return { ...u, bottles, capacity, used: bottles.length, free: capacity - bottles.length };
     }),
-    unplaced: [],
+    unplaced: h.bottles
+      .filter((b) => inCellar(b) && b.locationId === null)
+      .map((b) => racked(h, b)),
   });
 
   const error = (status: number, code: string, message = "", extra: Record<string, unknown> = {}) =>
@@ -687,6 +713,11 @@ export function fakeCellr() {
   /** The routes a person without a household can use (onboarding). Null: not one of them. */
   function personRoute(userId: string, method: string, path: string, body: unknown) {
     if (method === "GET" && path === "/me") return jsonResponse(200, meOf(userId));
+    if (path === "/catalog-contribution") {
+      if (method === "PUT") contributions.set(userId, (body as { contribute: boolean }).contribute);
+      const contribute = contributions.get(userId) ?? null;
+      return jsonResponse(200, { mode: "opt_out", contribute, active: contribute !== false });
+    }
     if (method === "PATCH" && path === "/me") {
       if ((body as Record<string, unknown>).aiConsent !== undefined)
         return changeConsent(userId, body as Record<string, unknown>);
@@ -826,7 +857,8 @@ export function fakeCellr() {
         if (kind === "value" && stored.nextValuationAt) return error(409, "CONFLICT");
         aiCalls.push(`${kind} ${vintageId}`);
         const answer = h.ai(kind);
-        return answer
+        if (answer?.priceMiss) keep(answer);
+        return answer && !answer.priceMiss
           ? keep(answer)
           : value
             ? error(404, "NOT_FOUND", "No price with a trustworthy source was found.")
@@ -1168,10 +1200,30 @@ export function fakeCellr() {
       return jsonResponse(201, answer);
     }
     if (method === "POST" && path === "/import/wijnkelder") {
-      const { backup, dryRun, scoreScale } = body as ImportRequest;
-      const plan = planWijnkelderImport(backup, { scoreScale });
+      const { backup, dryRun, scoreScale, language, idempotencyKey, again } = body as ImportRequest;
+      const whole = planWijnkelderImport(backup, { scoreScale, language });
+      const plan = h.imports ? whole : withoutExtras(whole);
+      const file = JSON.stringify(backup);
+      const tell = ({ file: _, by, ...kept }: FakeImport) => ({ ...kept, mine: by === userId });
+      const before = h.imports?.findLast((i) => i.file === file) ?? null;
+      const once = (replayed: boolean) =>
+        h.imports ? { once: { earlier: before && !replayed ? tell(before) : null, replayed } } : {};
       if (dryRun)
-        return jsonResponse(200, { committed: false, report: plan.report, written: null });
+        return jsonResponse(200, {
+          committed: false,
+          report: plan.report,
+          written: null,
+          ...once(false),
+        });
+      const same = h.imports?.find((i) => i.key === idempotencyKey);
+      if (same)
+        return jsonResponse(200, {
+          committed: true,
+          report: plan.report,
+          written: { ...same.counts, tastingsSkipped: false },
+          ...once(true),
+        });
+      if (before && before.key !== again) return error(409, "CONFLICT", IMPORTED_BEFORE);
       const wineIds = new Map<string, string>();
       for (const wine of plan.wines) {
         const known = h.wines.find((w) => w.producer === wine.producer && w.name === wine.name);
@@ -1199,18 +1251,38 @@ export function fakeCellr() {
           openedAt: bottle.openedAt,
         });
       const { counts } = plan.report;
+      const written = {
+        units: counts.units,
+        wines: counts.wines,
+        bottles: counts.bottlesInCellar,
+        opened: counts.bottlesOpened,
+        tastings: counts.tastings,
+        favorites: counts.favorites,
+        wishes: plan.wishes.length,
+        values: plan.values.length,
+      };
+      h.imports?.push({
+        key: idempotencyKey ?? id("import"),
+        file,
+        by: userId,
+        at: "2027-01-10T12:00:00.000Z",
+        counts: written,
+      });
       return jsonResponse(200, {
         committed: true,
         report: plan.report,
-        written: {
-          units: counts.units,
-          wines: counts.wines,
-          bottles: counts.bottlesInCellar,
-          opened: counts.bottlesOpened,
-          tastings: counts.tastings,
-          favorites: counts.favorites,
-          tastingsSkipped: false,
-        },
+        written: { ...written, tastingsSkipped: false },
+        ...once(false),
+      });
+    }
+    if (method === "GET" && path === "/import/wijnkelder") {
+      const kept = h.imports?.find((i) => i.key === query.get("key"));
+      if (!kept)
+        return jsonResponse(200, { state: h.imports ? "unknown" : "unavailable", import: null });
+      const { key, at, counts, by } = kept;
+      return jsonResponse(200, {
+        state: "done",
+        import: { key, at, counts, mine: by === userId },
       });
     }
 
@@ -1218,7 +1290,8 @@ export function fakeCellr() {
     if (method === "PATCH" && move) {
       const bottle = h.bottles.find((b) => b.id === decodeURIComponent(move[1]!));
       if (!bottle) return error(404, "NOT_FOUND");
-      const { action, to, year, reason } = body as {
+      const { action, to, from, year, reason } = body as {
+        from?: "unplaced";
         action: "move" | "open" | "remove" | "restore" | "setYear";
         reason?: "removed" | "gifted";
         year: number | null;
@@ -1259,6 +1332,12 @@ export function fakeCellr() {
       }
       if (bottle.locationId === to.locationId && bottle.row === to.row && bottle.col === to.col)
         return jsonResponse(200, view());
+      if (from === "unplaced" && bottle.locationId !== null)
+        return error(
+          409,
+          "CONFLICT",
+          "That bottle was moved by someone else. Nothing was changed.",
+        );
       if (to.locationId === null) {
         Object.assign(bottle, { locationId: null, row: null, col: null });
         return jsonResponse(200, view());

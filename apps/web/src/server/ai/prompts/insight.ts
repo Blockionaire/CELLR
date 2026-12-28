@@ -42,8 +42,6 @@ export function insightUserMessage(facts: {
   region: string | null;
   country: string | null;
   appellation: string | null;
-  currency: string;
-  paidCents: number | null;
   language: "English" | "Dutch";
   /** False when asked without web search: then there is nothing to research and no sources to give. */
   research?: boolean;
@@ -60,11 +58,6 @@ export function insightUserMessage(facts: {
     ...(facts.region ? [`Region: ${facts.region}`] : []),
     ...(facts.appellation ? [`Appellation: ${facts.appellation}`] : []),
     ...(facts.country ? [`Country: ${facts.country}`] : []),
-    ...(facts.paidCents !== null
-      ? [
-          `The person paid about ${(facts.paidCents / 100).toFixed(0)} ${facts.currency} per bottle.`,
-        ]
-      : []),
   ].join("\n");
 }
 

@@ -17,12 +17,13 @@ import { cellarKey, meKey, racksKey, wineExtrasKey, wineInsightKey, wineKey } fr
 
 /**
  * WHAT THE SAVED COPY OF A CELLAR IS (docs/mobile/SAVED-CELLAR.md): one person's view of one household, as the API
- * answered it, with when each part was fetched. Plain data and its rules; where it lies is vault.ts, when it is
- * written, shown and thrown away is saved-copy.ts.
+ * answered it, with when each part was fetched. Two things: the list with the places (`SavedList`), and the wines'
+ * pages (`SavedWine`), which are many and are read one by one (pages.ts). Plain data and its rules; where it lies is
+ * vault.ts, when it is written, shown and thrown away is saved-copy.ts, how it is filled is filler.ts.
  *
  * In it, because the household sees it anyway: what its members wrote about a wine, with their first names, and who gave
  * a bottle. What someone takes back must not live on here, so a wine's page goes as soon as a newer list shows that
- * the wine changed (`changedWines`), and after `COPY_PAGE_UNCONFIRMED_MS` on a phone that has been online since.
+ * the wine changed (`changedWines`), and after a week on a phone that has been online since (`unconfirmed`).
  *
  * Not in it, on purpose: tokens, the e-mail address, the photo, the choices about the AI (a copy must never count as
  * consent), other households, who wrote something or added a photo by their user id, the web pages a profile or a price was read from, and
@@ -34,17 +35,33 @@ import { cellarKey, meKey, racksKey, wineExtrasKey, wineInsightKey, wineKey } fr
  * Goes up with every change of what is stored that an older app wrote differently, also when only the API's own shapes
  * change (@cellr/domain): a copy with another number is thrown away, never converted.
  */
-export const COPY_FORMAT = 1;
+export const COPY_FORMAT = 2;
 
 const DAY_MS = 86_400_000;
 /** Older than this it is not shown any more: a cellar changes. By the phone's own clock, the only one there is offline. */
 export const COPY_MAX_AGE_MS = 30 * DAY_MS;
-/** A wine's page (or a part of it) not fetched again for this long is not kept when a copy is written: then the phone is online. */
+/** A wine's page not fetched again for this long goes, once the phone had the time to fetch it since (`unconfirmed`). */
 export const COPY_PAGE_UNCONFIRMED_MS = 7 * DAY_MS;
-/** The whole copy, as text. The pages fetched longest ago go first. */
-export const COPY_MAX_BYTES = 8 * 1024 * 1024;
-/** How many wines keep their page. */
-export const COPY_MAX_WINES = 300;
+/** That time: this long with a connection, all together. And however short the connections were, a page this old goes. */
+export const CATCH_UP_MS = 10 * 60_000;
+export const COPY_PAGE_AT_MOST_MS = 14 * DAY_MS;
+/** Everything together: the list, the places and the pages. The pages fetched longest ago go first. */
+export const COPY_MAX_BYTES = 16 * 1024 * 1024;
+/** The list and the places alone, which are written and read whole. */
+export const LIST_MAX_BYTES = 8 * 1024 * 1024;
+
+/**
+ * Whether a page last fetched at `at` may no longer be kept. `connected`: how long the phone had a connection since a
+ * moment. Someone who comes back after ten days gets the time to fetch it again first: thrown away at the first sign of a
+ * connection, the cellar would be empty when that connection is gone again a moment later.
+ */
+export const unconfirmed = (
+  at: number,
+  now: number,
+  connected: (since: number) => number,
+): boolean =>
+  now - at > COPY_PAGE_AT_MOST_MS ||
+  (now - at > COPY_PAGE_UNCONFIRMED_MS && connected(at + COPY_PAGE_UNCONFIRMED_MS) > CATCH_UP_MS);
 
 /** An answer of the API and when it came (ms). */
 export interface Saved<T> {
@@ -58,7 +75,8 @@ export interface SavedWine {
   extras?: Saved<ExtrasView>;
 }
 
-export interface SavedCopy {
+/** The list and the places, and whose they are. */
+export interface SavedList {
   format: typeof COPY_FORMAT;
   userId: string;
   householdId: string;
@@ -66,12 +84,10 @@ export interface SavedCopy {
   me: Saved<Me>;
   cellar: Saved<CellarView>;
   racks: Saved<RackView>;
-  /** The page fetched last first. */
-  wines: SavedWine[];
 }
 
 /** From when the copy is: its older half. */
-export const copyFrom = (copy: Pick<SavedCopy, "cellar" | "racks">): number =>
+export const copyFrom = (copy: Pick<SavedList, "cellar" | "racks">): number =>
   Math.min(copy.cellar.at, copy.racks.at);
 
 /** Only what the cellar's screens need of a person, and of their households only this one. Null: not theirs. */
@@ -143,13 +159,16 @@ function slimSources(sources: ValuationSource[]): ValuationSource[] {
 }
 
 /**
- * The stored profile and value, without the pages they were read from: opening one needs a connection. Nor what the AI
+ * The stored profile and value, and what other years cost when no price was found, without the pages they were read from: opening one needs a connection. Nor what the AI
  * wrote about what a value rests on (`basis`): free text, which can name a shop.
  */
 function slimInsight(view: VintageInsightView): VintageInsightView {
-  const { insight, valuation } = view;
+  const { insight, valuation, priceMiss } = view;
+  const other = priceMiss?.otherVintages;
   const value = insight?.output.value;
-  const links = insight?.output.sources.length || linksOf(valuation?.sources ?? []).length;
+  const links =
+    insight?.output.sources.length ||
+    linksOf([...(valuation?.sources ?? []), ...(other?.sources ?? [])]).length;
   if (!links && !value?.basis && !valuation?.basis) return view;
   return {
     ...view,
@@ -162,6 +181,12 @@ function slimInsight(view: VintageInsightView): VintageInsightView {
       basis: "",
       sources: slimSources(valuation.sources),
     },
+    ...(other && {
+      priceMiss: {
+        ...priceMiss,
+        otherVintages: { ...other, sources: slimSources(other.sources) },
+      },
+    }),
   };
 }
 
@@ -249,22 +274,37 @@ function pricesLeft(
   };
 }
 
-/** What a copy is made of: the answers the app has now. */
-export interface CopyParts {
+/**
+ * Which bottles these are, in a few characters: to see without reading a wine's page whether the places know other
+ * bottles of it than the page does (FNV-1a over the sorted ids).
+ */
+export function bottlesMark(ids: Iterable<string>): string {
+  let hash = 0x811c9dc5;
+  for (const id of [...ids].sort())
+    for (let i = 0; i <= id.length; i += 1)
+      hash = Math.imul(hash ^ (i < id.length ? id.charCodeAt(i) : 0x2c), 0x01000193);
+  return (hash >>> 0).toString(36);
+}
+/** That of every wine, as the places know it; a wine without bottles is not in it. */
+export const marksOf = (racks: RackView): ReadonlyMap<string, string> =>
+  new Map([...spotsOf(racks)].map(([id, spots]) => [id, bottlesMark(spots.keys())]));
+/** That of a wine the places know no bottle of. */
+export const NO_BOTTLES = bottlesMark([]);
+
+/** What the list of a copy is made of: the answers the app has now. */
+export interface ListParts {
   me: Saved<Me>;
   householdId: string;
   cellar: Saved<CellarView>;
   racks: Saved<RackView>;
-  /** By vintage id. */
-  wines: ReadonlyMap<string, SavedWine>;
 }
 
 /** Gives the screen its turn (a tap, a frame) between two pieces of work. */
 export type Pause = () => Promise<void>;
-const nextTurn: Pause = () => new Promise((resolve) => setTimeout(resolve, 0));
+export const nextTurn: Pause = () => new Promise((resolve) => setTimeout(resolve, 0));
 /** A large cellar is compared and written in pieces: no longer than this at a stretch, plus one piece. */
 const STRETCH_MS = 8;
-function stretches(pause: Pause) {
+export function stretches(pause: Pause) {
   let since = performance.now();
   return async () => {
     if (performance.now() - since < STRETCH_MS) return;
@@ -276,9 +316,8 @@ function stretches(pause: Pause) {
 /**
  * What the household itself says about a wine in the list: what it wrote, scored, photographed, keeps for an occasion, and
  * how it named the wine or set its window. Not what changes by itself, or a new month would empty the copy: an estimated
- * window's phase and position, what is worked out (`worth`, which is also absent when it could not be read), and where
- * the bottles are (`withPlaces`). A field left out here lives at most `COPY_PAGE_UNCONFIRMED_MS`. That goes for the
- * household's own value too: the list has only the total, not whether it is their value or a looked-up one.
+ * window's phase and position, a looked-up value, and where the bottles are (`withPlaces`). A field left out here lives
+ * at most `COPY_PAGE_AT_MOST_MS`.
  */
 const householdSays = (item: CellarItem): string =>
   JSON.stringify([
@@ -290,6 +329,35 @@ const householdSays = (item: CellarItem): string =>
     item.notes ?? [],
     item.drink.source === "own" ? [item.drink.from, item.drink.until] : null,
   ]);
+
+/**
+ * The household's own value of one bottle, as far as the list tells (`worth.own`): 0 when it gave none, null when it did
+ * and it fits none of these bottles. Undefined when the list says nothing of worth at all (it could not be read).
+ */
+const ownValue = ({ worth }: CellarItem): number | null | undefined =>
+  worth && (worth.own ? (worth.cents === null ? null : worth.cents / worth.counted) : 0);
+function saysElse(a: CellarItem, b: CellarItem): boolean {
+  if (householdSays(a) !== householdSays(b)) return true;
+  const [before, after] = [ownValue(a), ownValue(b)];
+  return before !== undefined && after !== undefined && before !== after;
+}
+
+/** What the list says one bottle is worth; undefined when it says nothing of worth. */
+const price = ({ worth }: CellarItem): number | null | undefined =>
+  worth && (worth.cents === null ? null : worth.cents / worth.counted);
+/**
+ * The wines of which a newer list has another price than an older one: looked up since, here or by someone else. Their
+ * pages stay, since nobody took anything back, but are fetched again soon (filler.ts).
+ */
+export function pricedAnew(before: CellarView, after: CellarView): string[] {
+  const was = new Map(before.items.map((item) => [item.vintageId, item]));
+  return after.items.flatMap((item) => {
+    const last = was.get(item.vintageId);
+    if (!last || last === item) return [];
+    const [then, now] = [price(last), price(item)];
+    return then !== undefined && now !== undefined && then !== now ? [item.vintageId] : [];
+  });
+}
 
 /** The wines about which the household says something else in a newer list than in an older one, or that are gone. */
 export async function changedWines(
@@ -303,39 +371,16 @@ export async function changedWines(
   for (const item of before.items) {
     const next = now.get(item.vintageId);
     // an answer that did not change keeps its objects (query-core)
-    if (next !== item && (!next || householdSays(next) !== householdSays(item)))
-      changed.add(item.vintageId);
+    if (next !== item && (!next || saysElse(item, next))) changed.add(item.vintageId);
     await breathe();
   }
   return changed;
 }
 
-/**
- * The copy to write: only wines still in the list, no page unconfirmed for longer than `COPY_PAGE_UNCONFIRMED_MS`, each
- * held against the places, the newest `COPY_MAX_WINES`. Null when it would not be this person's in this household.
- */
-export function buildCopy(parts: CopyParts, now: number): SavedCopy | null {
+/** The list to write. Null when it would not be this person's in this household. */
+export function buildList(parts: ListParts): SavedList | null {
   const me = meForCopy(parts.me.data, parts.householdId);
   if (!me) return null;
-  const listed = new Set(parts.cellar.data.items.map((item) => item.vintageId));
-  const where = spotsOf(parts.racks.data);
-  const recent = (part: Saved<unknown>) => now - part.at <= COPY_PAGE_UNCONFIRMED_MS;
-  const wines = [...parts.wines.values()]
-    .filter((w) => listed.has(w.page.data.vintageId) && recent(w.page))
-    .sort((a, b) => b.page.at - a.page.at)
-    .flatMap((wine): SavedWine[] => {
-      const data = withPlaces(wine.page, parts.racks, where);
-      if (!data) return [];
-      const { page, insight, extras } = wine;
-      return [
-        {
-          page: slim(data === page.data ? page : { at: page.at, data }, slimPage),
-          ...(insight && recent(insight) && { insight: slim(insight, slimInsight) }),
-          ...(extras && recent(extras) && { extras }),
-        },
-      ];
-    })
-    .slice(0, COPY_MAX_WINES);
   return {
     format: COPY_FORMAT,
     userId: me.userId,
@@ -343,12 +388,18 @@ export function buildCopy(parts: CopyParts, now: number): SavedCopy | null {
     me: { at: parts.me.at, data: me },
     cellar: slim(parts.cellar, slimCellar),
     racks: slim(parts.racks, slimRacks),
-    wines,
   };
 }
 
+/** A wine's page as it is kept: without what a copy must not hold. */
+export const slimWine = ({ page, insight, extras }: SavedWine): SavedWine => ({
+  page: slim(page, slimPage),
+  ...(insight && { insight: slim(insight, slimInsight) }),
+  ...(extras && { extras }),
+});
+
 /** About how much the list and the places hold, at no cost: whether one that was too large is worth another try. */
-export function bulkOf({ cellar, racks }: Pick<SavedCopy, "cellar" | "racks">): string {
+export function bulkOf({ cellar, racks }: Pick<SavedList, "cellar" | "racks">): string {
   const { items } = cellar.data;
   const written = items.reduce(
     (sum, i) => sum + (i.notes ?? []).reduce((n, t) => n + t.length, 0),
@@ -389,50 +440,38 @@ function* jsonPieces(value: unknown, depth = 5): Generator<string> {
   }
 }
 
-/**
- * The copy as JSON in UTF-8, at most `maxBytes`: wine pages are left out, the oldest first, until it fits. Null when the
- * list and the places alone are too much: then there is no copy, rather than half a cellar that looks whole. Made in
- * pieces with a `pause` between them, so that saving a cellar of thousands never holds up a tap.
- */
-export async function serializeCopy(
-  copy: SavedCopy,
-  maxBytes = COPY_MAX_BYTES,
-  pause: Pause = nextTurn,
-): Promise<Uint8Array | null> {
-  const encoder = new TextEncoder();
-  const breathe = stretches(pause);
-  const parts: Uint8Array[] = [];
-  let size = 0;
-  const add = (part: Uint8Array) => {
-    parts.push(part);
-    size += part.length;
-  };
-  const { wines, ...head } = copy;
-  // the head without its last brace: `wines` is the last field
-  for (const piece of jsonPieces(head)) {
-    add(encoder.encode(piece));
-    if (size > maxBytes) return null;
-    await breathe();
-  }
-  const last = parts.pop()!;
-  size -= last.length;
-  add(encoder.encode(',"wines":['));
-  const end = encoder.encode("]}");
-  if (size + end.length > maxBytes) return null;
-  for (const [i, wine] of wines.entries()) {
-    const page = encoder.encode((i ? "," : "") + JSON.stringify(wine));
-    if (size + page.length + end.length > maxBytes) break;
-    add(page);
-    await breathe();
-  }
-  add(end);
-  const bytes = new Uint8Array(size);
+/** Pieces of bytes put together. */
+export function joined(parts: readonly Uint8Array[]): Uint8Array {
+  const bytes = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
   let at = 0;
   for (const part of parts) {
     bytes.set(part, at);
     at += part.length;
   }
   return bytes;
+}
+
+/**
+ * The list as JSON in UTF-8. Null when it is more than `maxBytes`: then there is no copy, rather than half a cellar that
+ * looks whole. Made in pieces with a `pause` between them, so that saving a cellar of thousands never holds up a tap.
+ */
+export async function serializeList(
+  list: SavedList,
+  maxBytes = LIST_MAX_BYTES,
+  pause: Pause = nextTurn,
+): Promise<Uint8Array | null> {
+  const encoder = new TextEncoder();
+  const breathe = stretches(pause);
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for (const piece of jsonPieces(list)) {
+    const part = encoder.encode(piece);
+    size += part.length;
+    if (size > maxBytes) return null;
+    parts.push(part);
+    await breathe();
+  }
+  return joined(parts);
 }
 
 type Loose = Record<string, unknown>;
@@ -512,26 +551,34 @@ const hasShape = (c: Loose): boolean =>
           isNumber(unit.cols) &&
           allOf(unit.bottles, isPlaced),
       ) && allOf(view.unplaced, isPlaced),
-  ) &&
-  allOf(c.wines, isWine);
+  );
 
-/**
- * A copy's text read back for this person, or null: damaged, another format, someone else's, too old, or from the
- * future (more than a day: then its age means nothing). Whoever gets null throws the copy away.
- */
-export function parseCopy(text: string, userId: string, now: number): SavedCopy | null {
-  let value: unknown;
+function parsed(text: string): Loose | null {
   try {
-    value = JSON.parse(text);
+    const value: unknown = JSON.parse(text);
+    return isObject(value) ? value : null;
   } catch {
     return null;
   }
-  if (!isObject(value) || value.format !== COPY_FORMAT || value.userId !== userId) return null;
-  if (!hasShape(value)) return null;
-  const copy = value as unknown as SavedCopy;
-  const age = now - copyFrom(copy);
-  if (age > COPY_MAX_AGE_MS || age < -DAY_MS) return null;
-  return { ...copy, wines: copy.wines.filter((w) => now - w.page.at <= COPY_MAX_AGE_MS) };
+}
+
+/**
+ * A list's text read back for this person, or null: damaged, another format, someone else's, too old, or from the
+ * future (more than a day: then its age means nothing). Whoever gets null throws the copy away.
+ */
+export function parseList(text: string, userId: string, now: number): SavedList | null {
+  const value = parsed(text);
+  if (value?.format !== COPY_FORMAT || value.userId !== userId || !hasShape(value)) return null;
+  const list = value as unknown as SavedList;
+  // who this is counts as well: without it there is no copy to show, and it holds their name and the household's
+  const age = now - Math.min(copyFrom(list), list.me.at);
+  return age > COPY_MAX_AGE_MS || age < -DAY_MS ? null : list;
+}
+
+/** A wine's page read back, or null when it is not one. */
+export function parseWine(text: string): SavedWine | null {
+  const value = parsed(text);
+  return value && isWine(value) ? (value as unknown as SavedWine) : null;
 }
 
 /** One answer of the copy, under the key its screen asks for (api/keys.ts). */
@@ -541,19 +588,25 @@ export interface CopyEntry {
   data: unknown;
 }
 
-/** Every answer the copy holds, for the cache of API answers. */
-export function copyEntries(copy: SavedCopy): CopyEntry[] {
-  const { userId, householdId } = copy;
-  const entries: CopyEntry[] = [
-    { key: meKey(userId), ...copy.me },
-    { key: cellarKey(userId, householdId), ...copy.cellar },
-    { key: racksKey(userId, householdId), ...copy.racks },
+/** The answers of the list, for the cache of API answers. */
+export const listEntries = (list: SavedList): CopyEntry[] => [
+  { key: meKey(list.userId), ...list.me },
+  { key: cellarKey(list.userId, list.householdId), ...list.cellar },
+  { key: racksKey(list.userId, list.householdId), ...list.racks },
+];
+
+/**
+ * The answers of one wine's page, held against the places of that list (`withPlaces`). None when the places know a bottle
+ * the page does not.
+ */
+export function wineEntries(list: SavedList, { page, insight, extras }: SavedWine): CopyEntry[] {
+  const data = withPlaces(page, list.racks);
+  if (!data) return [];
+  const { userId, householdId } = list;
+  const id = data.vintageId;
+  return [
+    { key: wineKey(userId, householdId, id), at: page.at, data },
+    ...(insight ? [{ key: wineInsightKey(userId, householdId, id), ...insight }] : []),
+    ...(extras ? [{ key: wineExtrasKey(userId, householdId, id), ...extras }] : []),
   ];
-  for (const { page, insight, extras } of copy.wines) {
-    const id = page.data.vintageId;
-    entries.push({ key: wineKey(userId, householdId, id), ...page });
-    if (insight) entries.push({ key: wineInsightKey(userId, householdId, id), ...insight });
-    if (extras) entries.push({ key: wineExtrasKey(userId, householdId, id), ...extras });
-  }
-  return entries;
 }

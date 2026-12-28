@@ -87,8 +87,8 @@ behaviour.
 0. **The robot check** (`docs/OPEN-SIGNUP.md` §6), before every request for a code, also "send again" and the code for a PIN
    (§3.1.2). The client asks `GET /api/v1/auth/check` (no token). A `check` of `null`: there is none, go on. Kind `turnstile`, version `1`: show `/api/v1/auth/robot-check` in a web view and send the token it hands back as `options.captchaToken` in step 1,
    or as `captchaToken` to `POST /api/v1/me/pin/code`. A kind or version the client does not know: "please update", and no code is asked
-   for. No answer, or a check that fails: ask for the code without a token; Auth decides, and its `captcha_failed` gets the web's
-   `CHECK_FAILED` copy.
+   for. No answer, or a check that fails: ask for the code without a token; Auth decides, and its `captcha_failed` gets the
+   `CHECK_FAILED` copy (the app's own words: the web's say to reload the page).
 1. The client calls `supabase.auth.signInWithOtp({ email, options: { shouldCreateUser: true } })`, the same call the
    server makes in [`gateway.ts`](../../apps/web/src/server/auth/gateway.ts). Supabase Auth sends the code with the
    project's template ([`otp.html`](../../supabase/templates/otp.html), `{{ .Token }}`). The template and the code
@@ -232,7 +232,7 @@ answers and the same five tries per account. What remains is in §5, S4, and the
   show. The server refuses it with a 409 `HOUSEHOLD_CHANGED` when that is not the active one, before it does
   anything (S8). Which writes is one rule for both clients (`sendsHousehold`, packages/domain/src/client-household.ts):
   every write except those about the person (`/auth`, `/me`, `/feedback`, `/events`, `/push`, `/friends`, `/sharing`, `/blocks`,
-  `/reports`) and about which household is active (`/households`).
+  `/reports`, `/catalog-contribution`) and about which household is active (`/households`).
 
 ### 3.4 Renew
 

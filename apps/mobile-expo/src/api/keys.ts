@@ -25,6 +25,7 @@ export const USER_KINDS = [
   "recommendations",
   "blocks",
   "reported",
+  "contribution",
 ] as const;
 
 /** Kinds that belong to one household. */
@@ -89,6 +90,8 @@ export const recommendationsKey = (userId: string) => ["recommendations", userId
 export const blocksKey = (userId: string) => ["blocks", userId] as const;
 /** What I reported in this session (features/report/report.ts): kept here to go at sign-out, never fetched. */
 export const reportedKey = (userId: string) => ["reported", userId] as const;
+/** `GET /catalog-contribution`: whether my confirmed wines help CELLR's shared list (api/contribution.ts). */
+export const contributionKey = (userId: string) => ["contribution", userId] as const;
 
 // ---- the active household ----
 
@@ -145,6 +148,9 @@ export const storageKey = (userId: string, householdId: string) =>
  */
 export const smartPlacesKey = (userId: string, householdId: string) =>
   ["storage", userId, householdId, "templates"] as const;
+/** `GET /smart-cellar`: whether this server saves a new place's design (api/smart-places.ts). Of the `storage` kind too. */
+export const smartCellarKey = (userId: string, householdId: string) =>
+  ["storage", userId, householdId, "smart-cellar"] as const;
 /**
  * `GET /households/:id`: one of my households with its members (WP8, api/households.ts). Any household of mine, so
  * the household is the one asked for, not always the active one; `dropOtherHouseholds` drops it when another becomes

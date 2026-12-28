@@ -7,10 +7,12 @@ import {
   type WineType,
 } from "./cellar";
 import type { BottleArtRef } from "./bottle-library";
+import type { AiSharePeriod } from "./ai-share";
 import type { RateLimitInfo } from "./errors";
 import type { ImageRef } from "./image";
 import type { Quad } from "./label-crop";
 import type { RecordSuggestion } from "./record-suggestions";
+import { derivePlace, placeIssue } from "./wine-places";
 
 /**
  * SCANNING A LABEL. A vision model reads what is printed; everything after that is ordinary, testable code:
@@ -63,6 +65,11 @@ export interface LabelFacts {
   abv: number | null;
   volumeMl: number | null;
   confidence: { producer: Confidence; name: Confidence; year: Confidence };
+  /**
+   * Fields above that were not read but follow from what was (./wine-places): the country of an appellation that is
+   * in one country only. The review marks them as worked out. Absent when there are none, and from older servers.
+   */
+  derived?: readonly "countryCode"[];
 }
 
 /** The countries the app lets you choose, so a code read off a label can always be shown and edited. */
@@ -97,7 +104,15 @@ export function normalizeExtraction(raw: RawExtraction, now: Date = new Date()):
   const type = (WINE_TYPES as readonly string[]).includes(wanted) ? (wanted as WineType) : null;
 
   const country = (raw.country_code ?? "").trim().toUpperCase();
-  const countryCode = COUNTRY_CODES.has(country) ? country : null;
+  const readCountry = COUNTRY_CODES.has(country) ? country : null;
+  const region = clean(raw.region, MAX.region);
+  const appellation = clean(raw.appellation, MAX.appellation);
+  // A country that was read stays as read, also where the names beside it say another one: the review points at it
+  // and the person decides (`placeIssue`). Only where the label shows none may the names give it (a country the app
+  // does not know is still a country: nothing takes its place).
+  const derived = country === "" ? derivePlace({ region, appellation }).countryCode : null;
+  const derivedCountry = derived !== null && COUNTRY_CODES.has(derived) ? derived : null;
+  const countryCode = readCountry ?? derivedCountry;
 
   const ceiling = now.getUTCFullYear() + 1;
   let year: number | null = null;
@@ -123,7 +138,7 @@ export function normalizeExtraction(raw: RawExtraction, now: Date = new Date()):
       : null;
 
   // The words must exist before a place can be trusted.
-  const droppedPlace = raw.country_code !== null && countryCode === null;
+  const droppedPlace = raw.country_code !== null && readCountry === null;
   return {
     producer,
     name,
@@ -131,8 +146,8 @@ export function normalizeExtraction(raw: RawExtraction, now: Date = new Date()):
     nonVintage,
     type,
     countryCode,
-    region: clean(raw.region, MAX.region),
-    appellation: clean(raw.appellation, MAX.appellation),
+    region,
+    appellation,
     grapes: raw.grapes
       .map((g) => clean(g, MAX.grape))
       .filter((g): g is string => g !== null)
@@ -144,7 +159,21 @@ export function normalizeExtraction(raw: RawExtraction, now: Date = new Date()):
       name: raw.confidence.wine_name,
       year: yearConfidence,
     },
+    ...(derivedCountry ? { derived: ["countryCode"] as const } : {}),
   };
+}
+
+/**
+ * The country a reading may be held to: the one that was read, unless the region or appellation beside it is in
+ * another country. A derived or doubted country says nothing against a wine that is already there: that would make a
+ * second one of it.
+ */
+export function countryRead(
+  facts: Pick<LabelFacts, "countryCode" | "region" | "appellation" | "derived">,
+): string | null {
+  if (facts.derived?.includes("countryCode")) return null;
+  const issue = placeIssue(facts);
+  return issue?.field === "countryCode" && issue.kind === "differs" ? null : facts.countryCode;
 }
 
 /** What to start the "new wine" form with: the best name the label gives, never an empty one. */
@@ -154,15 +183,22 @@ export function suggestWine(facts: LabelFacts): {
   type: WineType | null;
   countryCode: string | null;
   region: string | null;
+  appellation: string | null;
+  /** What was worked out from the names on the label rather than read: to show as such. */
+  derived: readonly ("countryCode" | "region")[];
 } {
   const producer = facts.producer ?? facts.name ?? "";
   const name = facts.name ?? facts.appellation ?? facts.region ?? producer;
+  // The region the appellation lies in, where that is known; else the appellation stands in for it, as before.
+  const region = facts.region ? null : derivePlace(facts).region;
   return {
     producer,
     name,
     type: facts.type,
     countryCode: facts.countryCode,
-    region: facts.region ?? facts.appellation,
+    region: facts.region ?? region ?? facts.appellation,
+    appellation: facts.appellation,
+    derived: [...(facts.derived ?? []), ...(region ? (["region"] as const) : [])],
   };
 }
 
@@ -281,8 +317,8 @@ export function scoreWine(facts: LabelFacts, wine: WineSummary): number {
     : 0;
   // Without a name on the label, the estate has to carry the match on its own.
   let score = nameText ? producer * 0.55 + name * 0.4 : producer * 0.8;
-  if (facts.countryCode && wine.countryCode)
-    score += facts.countryCode === wine.countryCode ? 0.05 : -0.3;
+  const country = countryRead(facts);
+  if (country && wine.countryCode) score += country === wine.countryCode ? 0.05 : -0.3;
   if (facts.type && facts.type !== wine.type) score -= 0.12; // red and white of one estate are different wines
   return Math.max(0, Math.min(1, score));
 }
@@ -331,7 +367,8 @@ export function matchLabel(
  * contradicts it (the colour, the country). Similar names are never enough.
  */
 export function isCatalogIdentity(
-  facts: Pick<LabelFacts, "producer" | "name" | "type" | "countryCode">,
+  facts: Pick<LabelFacts, "producer" | "name" | "type" | "countryCode"> &
+    Partial<Pick<LabelFacts, "region" | "appellation" | "derived">>,
   wine: WineSummary,
 ): boolean {
   if (!facts.producer || !facts.name) return false;
@@ -340,7 +377,8 @@ export function isCatalogIdentity(
   const names = [wine.name, ...(wine.aliases ?? [])].map(normalizeText);
   if (!names.includes(name)) return false;
   if (facts.type && facts.type !== wine.type) return false;
-  if (facts.countryCode && wine.countryCode && facts.countryCode !== wine.countryCode) return false;
+  const country = countryRead({ region: null, appellation: null, ...facts });
+  if (country && wine.countryCode && country !== wine.countryCode) return false;
   return true;
 }
 
@@ -395,7 +433,7 @@ export interface ScanResult {
   matches: LabelMatch[];
   /**
    * Why there is no reading, when `outcome` is `unread`. "limit": this household's scan limit; "budget": the
-   * platform's AI budget is spent. Both mean: send no more photos for now (the photo itself is kept). "consent": the
+   * platform's AI budget is spent, or this person's share of it (`share`). Both mean: send no more photos for now (the photo itself is kept). "consent": the
    * person has not agreed (or no longer agrees) to send label photos to the AI (./ai-consent, purpose `wine`); nothing
    * was sent, the photo is kept, and no more photos are sent until they agree.
    */
@@ -405,6 +443,8 @@ export interface ScanResult {
    * Absent otherwise, and from servers before this field.
    */
   limit?: RateLimitInfo | null;
+  /** With `reason: "budget"`: the person's own share is used up, for the day or the month. Absent: everybody's. */
+  share?: AiSharePeriod;
   /** Where the model found the label in the photo, if it is believable: the start of the person's own framing. */
   labelCorners: Quad | null;
   /**

@@ -1,9 +1,12 @@
 import { randomUUID } from "expo-crypto";
+import { AppState } from "react-native";
 import { createApiClient, type ApiClient, type Fetch } from "./api/client";
 import { createUnsureWithdrawals, unsureKey, type UnsureWithdrawals } from "./api/consent";
 import { withWriteFaults, type WriteFaults } from "./api/faults";
-import { queryClient, refreshAfterChange } from "./api/query-cache";
+import { queryClient, refreshAfterChange, refreshKinds } from "./api/query-cache";
+import { createBusy } from "./offline/busy";
 import { connection } from "./offline/connection";
+import { copyProgress } from "./offline/progress";
 import { createSavedCopies, type SavedCopies } from "./offline/saved-copy";
 import { createCopyVault, savedCopyKey } from "./offline/vault";
 import { createPersonRecovery, type PersonRecovery } from "./auth/person-recovery";
@@ -18,12 +21,15 @@ import { createHint, type Hint } from "./features/cellar/once-hint";
 import { createRecommendings, type Recommendings } from "./features/friends/recommend-store";
 import { entrances } from "./features/home/tonight-motion";
 import { createImportMarks, importMarksKey, type ImportMarks } from "./features/import/marks";
+import { createPriceRounds, type PriceRoundsStore } from "./features/insights/price-rounds";
 import { lastTaken } from "./features/places/rack3d/last-taken";
 import { createPinOffer, type PinOffer } from "./features/security/pin-offer";
 import { createCamera, type DeviceCamera } from "./device/camera";
 import { imageCache, limitPictures } from "./device/image-cache";
 import { watchPhone } from "./device/network";
-import { copyCipher, savedCopyFile } from "./device/saved-copy-file";
+import { createLabelPictures } from "./device/label-pictures";
+import { batchFiles } from "./device/batch-files";
+import { copyCipher, savedCopyFiles } from "./device/saved-copy-file";
 import {
   cleanedMarkerFile,
   installMarkerFile,
@@ -32,8 +38,10 @@ import {
   turnHintMarkerFile,
 } from "./device/install-marker-file";
 import { photoFileSystem } from "./device/photo-file-system";
+import { priceRoundsFile } from "./device/price-rounds-file";
 import { keychainStorage } from "./device/secure-storage";
 import { createBatchFlow, createBatchStore, type BatchFlow, type BatchStore } from "./scan/batch";
+import { createBatchKeep, keptBatchKey } from "./scan/batch-keep";
 import {
   createAiConsentGate,
   meReader,
@@ -75,6 +83,8 @@ export interface Runtime {
   importMarks: ImportMarks;
   /** The copy of the cellar on this phone, for when CELLR cannot be reached (docs/mobile/SAVED-CELLAR.md). */
   savedCopies: SavedCopies;
+  /** The look-ups of missing prices (features/insights): one round per person and household, outside the screens. */
+  priceRounds: PriceRoundsStore;
   /** The offer to set a PIN after signing in: once per install (features/security/pin-offer.ts). */
   pinOffer: PinOffer;
   /** That a row of the cellar's list can be swiped: shown once to each person (features/cellar/swipe-hint.ts). */
@@ -114,6 +124,7 @@ export function createRuntime(config: AppConfig): Runtime {
     storage: keychainStorage,
     key: importMarksKey(config.environment),
   });
+  const priceRounds = createPriceRounds(priceRoundsFile);
   const production = config.environment === "production";
   const photoFiles = createPhotoFileRegistry(photoFileSystem);
   // Made below, once there is a session and a client; a wipe clears the vault itself until then.
@@ -121,7 +132,13 @@ export function createRuntime(config: AppConfig): Runtime {
   const vault = createCopyVault({
     storage: keychainStorage,
     key: savedCopyKey(config.environment),
-    file: savedCopyFile(config.environment),
+    files: savedCopyFiles(config.environment),
+    cipher: copyCipher,
+  });
+  const keptBatch = createBatchKeep({
+    storage: keychainStorage,
+    key: keptBatchKey(config.environment),
+    files: batchFiles(config.environment),
     cipher: copyCipher,
   });
   const savedCopy = { forget: () => savedCopies?.forget() ?? vault.delete() };
@@ -148,10 +165,14 @@ export function createRuntime(config: AppConfig): Runtime {
       savedCopy,
       swipeHint,
       turnHint,
+      priceRounds,
+      keptBatch,
     }),
   });
   const platformFetch: Fetch = (input, init) => fetch(input, init);
   const debug = __DEV__ ? withWriteFaults(platformFetch) : null;
+  /** What the filler of the saved copy gives way to (offline/filler.ts). */
+  const busy = createBusy([scans, batches]);
   // Set once the scan flow exists, below: the client is made first.
   let recoverPerson: PersonRecovery = Object.assign(async () => undefined, {
     household: async () => undefined,
@@ -171,6 +192,7 @@ export function createRuntime(config: AppConfig): Runtime {
     // Without a connection, or with a copy on screen that the server has not confirmed: nothing but reads.
     mayWrite: () => !connection.readOnly(),
     onAnswer: connection.answered,
+    onWaiting: busy.waiting,
   });
   const endServerSession = createServerSignOut({ baseUrl: config.apiBaseUrl });
 
@@ -184,6 +206,15 @@ export function createRuntime(config: AppConfig): Runtime {
     }),
     unsure: unsureWithdrawals,
     production,
+  });
+  priceRounds.connect({
+    api,
+    gate: consentGate,
+    scope: () => scopeOf(session.getSnapshot().userId, queryClient),
+    found: (userId) => void refreshKinds(queryClient, userId, ["home", "cellar", "wine", "stats"]),
+  });
+  AppState.addEventListener("change", (state) => {
+    if (state === "active") priceRounds.wake();
   });
   const camera = createCamera(photoFiles);
   const currentUser = () => session.getSnapshot().userId;
@@ -236,6 +267,9 @@ export function createRuntime(config: AppConfig): Runtime {
     vault,
     connection,
     clearPictures: () => imageCache.clear(),
+    labelPictures: createLabelPictures({ baseUrl: config.apiBaseUrl, session }),
+    busy,
+    progress: copyProgress,
   });
   limitPictures();
   watchPhone(connection, savedCopies);
@@ -276,6 +310,7 @@ export function createRuntime(config: AppConfig): Runtime {
     recommendings,
     importMarks,
     savedCopies,
+    priceRounds,
     pinOffer: createPinOffer(pinOfferMarkerFile),
     swipeHint,
     turnHint,

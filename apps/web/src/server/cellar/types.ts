@@ -106,8 +106,8 @@ export interface OpenedRow {
   openedAt: string;
 }
 
-/** A wine to find or create; an import also knows the appellation. */
-export type NewWine = CreateWine & { appellation?: string | null | undefined };
+/** A wine to find or create; an import may say outright that there is no appellation. */
+export type NewWine = Omit<CreateWine, "appellation"> & { appellation?: string | null | undefined };
 
 export interface NewBottle {
   vintageId: string;
@@ -166,6 +166,25 @@ export interface PurchasePatch {
   purchasedFrom?: string | null;
 }
 
+/** What an import looks up or makes many of at once. */
+export interface WantedProducer {
+  name: string;
+  countryCode: string | null;
+}
+export interface WantedWine {
+  producerId: string;
+  input: NewWine;
+}
+/** `catalog`: it is the shared catalogue's, so the household cannot add a year to it. */
+export interface FoundWine {
+  id: string;
+  catalog: boolean;
+}
+export interface WantedVintage {
+  wineId: string;
+  year: number | null;
+}
+
 /**
  * Data access for the cellar. Every call runs AS the signed-in user, so row-level security is the
  * final authority: another household's rows are simply invisible, and writes into them are refused.
@@ -193,16 +212,30 @@ export interface CellarRepository {
     countryCode: string | null,
     exactCountry?: boolean,
   ): Promise<string>;
-  /** `created`: this call made the wine (false: it found one the household or the catalogue already had). */
+  /**
+   * `created`: this call made the wine (false: it found one the household or the catalogue already had). `own`: only the
+   * household's own wine will do, also when the catalogue has the same one.
+   */
   findOrCreateWine(
     householdId: string,
     producerId: string,
     input: NewWine,
+    own?: boolean,
   ): Promise<WineSummary & { created?: boolean }>;
   /** R-27: keep that this household's own wine was filled in from an external record. Null = not deployed. */
   recordWineOrigin(householdId: string, wineId: string, recordId: string): Promise<string | null>;
   /** `year` null = non-vintage. Returns the vintage id. */
   findOrCreateVintage(wineId: string, year: number | null): Promise<string>;
+  /** The same three for many at once (catalogue-groups.ts): the ids in the order asked, as one by one would give. */
+  findOrCreateProducers(householdId: string, wanted: readonly WantedProducer[]): Promise<string[]>;
+  findOrCreateWines(
+    householdId: string,
+    wanted: readonly WantedWine[],
+    own?: boolean,
+  ): Promise<FoundWine[]>;
+  findOrCreateVintages(wanted: readonly WantedVintage[]): Promise<string[]>;
+  /** The vintages there are, in the order asked, and null where there is none. Reads only. */
+  findVintages(wanted: readonly WantedVintage[]): Promise<Array<string | null>>;
   /** The vintage of a wine and year, if there is one: reads only, never writes (a repeated add is answered so). */
   findVintage(wineId: string, year: number | null): Promise<string | null>;
   /**
@@ -290,12 +323,16 @@ export interface CellarRepository {
     a: { bottleId: string } & Spot,
     b: { bottleId: string } & Spot,
   ): Promise<"swapped" | "stale" | "gone" | "not_found">;
-  /** Updates one bottle, only if it is currently in one of `fromStatuses`. Null = no such bottle in that state. */
+  /**
+   * Updates one bottle, only if it is currently in one of `fromStatuses` (and, with `unplaced`, has no place), checked
+   * by the write itself. Null = no such bottle in that state.
+   */
   updateBottle(
     householdId: string,
     bottleId: string,
     patch: BottlePatch,
     fromStatuses: readonly BottleStatus[],
+    only?: { unplaced: boolean },
   ): Promise<BottleRow | null>;
   /** A label photo of this household, if it exists (and is theirs to see). */
   getImageRef(householdId: string, imageId: string): Promise<ImageRef | null>;

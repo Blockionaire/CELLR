@@ -14,11 +14,16 @@ import { CLIENT_HOUSEHOLD_HEADER, sendsHousehold } from "@cellr/domain";
  * the API client (api/client.ts), from the scope the runtime gives it; a new write gets it without doing anything. A
  * write whose work began earlier for a household of its own (a scan's steps) passes that one (`household` in
  * RequestOptions), so that it is never sent for a household it was not made for.
+ *
+ * One read names it too (`HOUSEHOLD_READS`): the pages for the saved copy are kept for one household, and nobody looks at
+ * them when they come.
  */
 export const HOUSEHOLD_HEADER = CLIENT_HOUSEHOLD_HEADER;
 
-/** Whether a request names the household it is meant for (the domain's rule). */
+/** Whether a write names the household it is meant for (the domain's rule). */
 export const isHouseholdWrite = sendsHousehold;
+/** `GET /cellar/pages` (api/cellar.ts, `fetchPages`). */
+const HOUSEHOLD_READS = /^\/cellar\/pages\?/;
 
 /**
  * The header for this request: the household it is meant for, on a household write. Nothing when that is not known
@@ -29,7 +34,9 @@ export function householdHeader(
   path: string,
   expected: string | null | undefined,
 ): Record<string, string> {
-  return typeof expected === "string" && expected.length > 0 && isHouseholdWrite(method, path)
+  return typeof expected === "string" &&
+    expected.length > 0 &&
+    (isHouseholdWrite(method, path) || (method === "GET" && HOUSEHOLD_READS.test(path)))
     ? { [HOUSEHOLD_HEADER]: expected }
     : {};
 }
