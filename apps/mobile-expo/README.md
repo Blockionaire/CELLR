@@ -290,7 +290,12 @@ messages); what only the app says is in `mobile/places.*.json`.
   first time someone sees the list with a wine in it, the first row slides open by itself, shows its heart and closes
   (`features/cellar/swipe-hint.ts`, `Swipe.peek`). It gives way to a finger, and who swipes first never gets it. Under
   Reduce Motion a line above the list says it; with VoiceOver neither comes, every row has its favourite button.
-  Remembered as an empty file that says nothing of whom, taken away at every wipe, so the next person gets it too.
+  Remembered as an empty file that says nothing of whom, taken away at every wipe, so the next person gets it too
+  (`features/cellar/once-hint.ts`).
+- **So does the bottle that turns.** The first wine's page someone opens, its bottle turns a little by itself once its
+  picture has landed, and swings back (`features/cellar/turn-hint.ts`), under the same rule. Under Reduce Motion the
+  bottle does not turn for a finger either, so nothing is said; with VoiceOver it is decoration. Both leave the hint for
+  later.
 - **What the wine's page asks for.** Besides the wine and its stored value: the extras, the sources and the ratings,
   each its own `GET` and none an AI call. A 404 for sources or ratings means the server does not show them, and the
   section is left out; a section that fails says so with "Try again" and leaves the rest of the page alone. All four
@@ -845,7 +850,9 @@ My ratings; the taste profile leads to the ratings and back.
   When only the taste read fails, My ratings shows a line in place of what the ratings say.
 - **Charts** are drawn with react-native-svg and plain views in the theme's colours. For VoiceOver each row or column
   is an element with its figures in words, and the value over time is one adjustable element: swipe up or down
-  through the months. Columns become rows at large text sizes. Nothing animates.
+  through the months. A finger that slides over it, or taps it, reads a month: its amount stands above the line and
+  rolls along, with a light tick for each month (`features/insights/value-scrub.ts`). Columns become rows at large
+  text sizes. Nothing else animates.
 - **Left out**: "Not buying it? Save to wishlist" after a scan (the scanner's files were being changed elsewhere), a
   scan button in the wishlist's add flow, and ways in from the Cellar tab.
 
@@ -1468,6 +1475,22 @@ Not run yet. The splash screen itself is only the app's own in a build; Expo Go 
    a row yourself before it comes: it does not come.
 6. **With Reduce Motion on**, after a sign-out: a line above the list says it in words, with a cross to close it, once.
    With VoiceOver neither comes; every row has its favourite button.
+
+### Device test: the bottle that turns once, and the value over time
+
+Not run yet.
+
+1. **The bottle.** Sign out and in, and open a wine from the cellar: its picture lands, and about a second later the
+   bottle turns a little to one side, light gliding over its glass, and swings back. Open another wine, and the app
+   again: it does not come back.
+2. **It gives way.** After another sign-out, touch the bottle and drag it while it turns: it follows the finger from
+   where it is, without a jump. After another, turn it yourself before it does: it does not come. Scroll the page at
+   once after opening it: it waits until the bottle is in sight again.
+3. **The value over time** (Insights, with values known in at least two months): slide over the line. The month and
+   the amount above it follow, the digits rolling, one light tick for each month, a line under the finger. Let go: the
+   month stays. Tap another place: that month. Start on the chart and go up or down: the page scrolls.
+4. **Reduce Motion:** the bottle stands still and the amount changes at once. **VoiceOver:** the bottle does nothing;
+   the chart is one element, swipe up or down for the next month.
 
 ### Device test: the introduction
 

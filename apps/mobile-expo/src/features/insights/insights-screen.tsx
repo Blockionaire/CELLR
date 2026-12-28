@@ -18,6 +18,7 @@ import { Button } from "../../ui/button";
 import { EmptyState } from "../../ui/empty-state";
 import { ListRow } from "../../ui/list-row";
 import { RollingNumber } from "../../ui/rolling-number";
+import { useScreenReader } from "../../ui/screen-reader";
 import { Section } from "../../ui/section";
 import { Text } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
@@ -403,6 +404,7 @@ function StageTile({ phase, count, t }: { phase: DrinkPhase; count: number; t: T
 // ---- What it is worth ------------------------------------------------------------------------------
 
 function Value({ stats, money, t }: { stats: StatsView; money: MoneyWords; t: Translate }) {
+  const screenReader = useScreenReader();
   const styles = useStyles();
   const { colors } = useTheme();
   const locale = useLocale();
@@ -450,6 +452,12 @@ function Value({ stats, money, t }: { stats: StatsView; money: MoneyWords; t: Tr
               text: amount(m.cents),
             }))}
           />
+          {/* with VoiceOver the chart says itself how it is read */}
+          {screenReader ? null : (
+            <Text tone="ink3" variant="caption">
+              {t("mobile.mine.insights.valueSlide")}
+            </Text>
+          )}
           <Text tone="ink2" variant="caption">
             {t("insightsPage.valueOverTimeNote")}
           </Text>

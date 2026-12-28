@@ -1,13 +1,23 @@
 import { ringSegments, valueLineShape, windowAxis, type WineType } from "@cellr/domain";
-import { useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Pressable, useWindowDimensions, View } from "react-native";
-import Svg, { Circle, Defs, G, LinearGradient, Path, Stop } from "react-native-svg";
+import {
+  GestureDetector,
+  GestureHandlerRootView,
+  useExclusiveGestures,
+  usePanGesture,
+  useTapGesture,
+} from "react-native-gesture-handler";
+import Svg, { Circle, Defs, G, Line, LinearGradient, Path, Stop } from "react-native-svg";
 import { BottleTile, labelMark } from "../../ui/bottle";
+import { tick } from "../../ui/feel";
 import { Meter, MeterRow } from "../../ui/meter";
+import { RollingNumber } from "../../ui/rolling-number";
 import { Text } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
 import { MIN_TOUCH, space } from "../../ui/tokens";
 import { faded } from "../mine/mix";
+import { monthUnder, SLIDE_SLANT, SLIDE_START } from "./value-scrub";
 
 /**
  * THE CHARTS OF INSIGHTS, as the web's (apps/web/src/features/stats/charts.tsx), drawn with react-native-svg and
@@ -391,11 +401,15 @@ const TICK = 34;
 // ---- A value over time -----------------------------------------------------------------------------
 
 const LINE_HEIGHT = 144;
+/** Room around the line, so that the ring under a finger is whole at both ends. */
+const LINE_PAD = 12;
 
 /**
  * The value month by month: a calm area under a line, with the first and last month and the lowest and highest
- * amount written out. For VoiceOver one adjustable element: swiping up or down walks through the months, the dot
- * going along.
+ * amount written out. Above it stands the month that is read, the latest at first: a finger that slides over the chart
+ * (or taps it) reads the month under it, with a light tick for each one, and the amount rolls along. A touch that goes
+ * up or down is the page's scroll. For VoiceOver one adjustable element: swiping up or down walks through the months,
+ * the dot going along.
  */
 export function ValueLine({
   label,
@@ -418,10 +432,37 @@ export function ValueLine({
   const index = Math.min(chosen ?? last, last);
   const shape = valueLineShape(
     points.map((p) => p.cents),
-    { width: Math.max(1, width), height: LINE_HEIGHT },
+    { width: Math.max(1, width), height: LINE_HEIGHT, pad: LINE_PAD },
   );
   const dot = shape.points[index];
   const point = points[index];
+  // the month that is read, for a finger that goes faster than the page draws: one tick for each
+  const read = useRef(index);
+  useLayoutEffect(() => {
+    read.current = index;
+  }, [index]);
+  const [held, setHeld] = useState(false);
+  const to = (x: number) => {
+    const month = width > 0 ? monthUnder(shape.points, x, read.current) : null;
+    if (month === null) return;
+    read.current = month;
+    tick();
+    setChosen(month);
+  };
+  const slide = usePanGesture({
+    runOnJS: true,
+    maxPointers: 1,
+    activeOffsetX: [-SLIDE_START, SLIDE_START],
+    failOffsetY: [-SLIDE_SLANT, SLIDE_SLANT],
+    onActivate: (event) => {
+      setHeld(true);
+      to(event.x);
+    },
+    onUpdate: (event) => to(event.x),
+    onFinalize: () => setHeld(false),
+  });
+  const tap = useTapGesture({ runOnJS: true, onActivate: (event) => to(event.x) });
+  const touch = useExclusiveGestures(slide, tap);
   if (!point) return null;
   return (
     <View
@@ -438,31 +479,61 @@ export function ValueLine({
       }
       style={styles.gap}
     >
-      <View
-        onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
-        style={{ height: LINE_HEIGHT }}
-      >
-        {width > 0 && dot ? (
-          <Svg height={LINE_HEIGHT} width={width}>
-            <Defs>
-              <LinearGradient id="value-area" x1="0" x2="0" y1="0" y2="1">
-                <Stop offset="0" stopColor={colors.accent} stopOpacity={0.28} />
-                <Stop offset="1" stopColor={colors.accent} stopOpacity={0} />
-              </LinearGradient>
-            </Defs>
-            <Path d={shape.area} fill="url(#value-area)" />
-            <Path
-              d={shape.line}
-              fill="none"
-              stroke={colors.accentFg}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2.25}
-            />
-            <Circle cx={dot.x} cy={dot.y} fill={colors.accentFg} r={3.5} />
-          </Svg>
-        ) : null}
+      <View>
+        <RollingNumber text={point.text} variant="headline" />
+        <Text tone="ink2" variant="caption">
+          {point.month}
+        </Text>
       </View>
+      <GestureHandlerRootView style={styles.touch}>
+        <GestureDetector gesture={touch}>
+          <View
+            collapsable={false}
+            onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
+            style={{ height: LINE_HEIGHT }}
+          >
+            {width > 0 && dot ? (
+              <Svg height={LINE_HEIGHT} width={width}>
+                <Defs>
+                  <LinearGradient id="value-area" x1="0" x2="0" y1="0" y2="1">
+                    <Stop offset="0" stopColor={colors.accent} stopOpacity={0.28} />
+                    <Stop offset="1" stopColor={colors.accent} stopOpacity={0} />
+                  </LinearGradient>
+                </Defs>
+                <Path d={shape.area} fill="url(#value-area)" />
+                <Path
+                  d={shape.line}
+                  fill="none"
+                  stroke={colors.accentFg}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2.25}
+                />
+                {held ? (
+                  <>
+                    <Line
+                      stroke={colors.ink}
+                      strokeOpacity={0.4}
+                      x1={dot.x}
+                      x2={dot.x}
+                      y1={0}
+                      y2={LINE_HEIGHT}
+                    />
+                    <Circle
+                      cx={dot.x}
+                      cy={dot.y}
+                      fill={colors.accentFg}
+                      fillOpacity={0.2}
+                      r={LINE_PAD}
+                    />
+                  </>
+                ) : null}
+                <Circle cx={dot.x} cy={dot.y} fill={colors.accentFg} r={held ? 6 : 3.5} />
+              </Svg>
+            ) : null}
+          </View>
+        </GestureDetector>
+      </GestureHandlerRootView>
       <View style={styles.between}>
         <Text tone="ink3" variant="caption">
           {points[0]!.month}
@@ -494,6 +565,7 @@ export function LegendItem({ colour, children }: { colour: string; children: Rea
 const useStyles = makeStyles(({ colors }) => ({
   list: { gap: space.md },
   gap: { gap: space.sm },
+  touch: { flex: 0 },
   meter: { flexDirection: "row" },
   between: {
     flexDirection: "row",
