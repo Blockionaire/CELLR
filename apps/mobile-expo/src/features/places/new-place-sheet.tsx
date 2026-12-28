@@ -34,7 +34,7 @@ export function NewPlaceSheet({
         onClose();
       }}
       open={open}
-      pinned={<NewPlacePreview form={form} />}
+      pinned={<NewPlacePreview form={form} where="sheet" />}
       title={t("newPlace.title")}
     >
       <NewPlaceFields form={form} />

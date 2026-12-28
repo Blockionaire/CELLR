@@ -7,9 +7,9 @@ import { makeDesignedPlace, makePlace, type PlaceDraft } from "./new-place";
 import { designConfig, designOf } from "./place-design";
 import type { WriteResult } from "./writes";
 
-/** A place as the list has it: by default a wine fridge with nothing in it. */
+/** A place as the list has it: by default an empty wine fridge of the draft's 6 shelves of 8 spots. */
 const unit = (id: string, label: string, over: Partial<RackUnit> = {}) =>
-  ({ id, label, kind: "fridge", used: 0, bottles: [], ...over }) as RackUnit;
+  ({ id, label, kind: "fridge", rows: 6, cols: 8, used: 0, bottles: [], ...over }) as RackUnit;
 const draft: PlaceDraft = { label: "Wine fridge", kind: "fridge", rows: 6, cols: 8 };
 const exists = () => new ApiError("CONFLICT", "You already have a place with that name.", false);
 const lost = () => new ApiError("NETWORK", "", true);
@@ -223,9 +223,11 @@ describe("making a place from a template", () => {
       expect(d.saveLayout).not.toHaveBeenCalled();
     });
 
-    it("nor to a new place of that name that cannot be the attempt's: another kind, or bottles in it", async () => {
+    it("nor to a new place of that name that cannot be the attempt's: another kind or size, or bottles in it", async () => {
       for (const other of [
         unit("p8", "Wine fridge", { kind: "rack" }),
+        unit("p8", "Wine fridge", { rows: 5 }),
+        unit("p8", "Wine fridge", { cols: 4 }),
         unit("p8", "Wine fridge", { used: 2 }),
         unit("p8", "Wine fridge", { bottles: [{}] as RackUnit["bottles"] }),
       ]) {
@@ -288,6 +290,10 @@ describe("the new-place form", () => {
   });
   it("keeps the ids from before the first attempt, and locks what was sent until its outcome is known", () => {
     expect(form).toContain("if (!pending && !write.uncertain) {");
+    // read fresh at the first press, never from what the screen had
+    expect(form).toMatch(
+      /if \(!pending && !write\.uncertain\) \{[\s\S]*?const read = await racks\.refetch\(\);\s+known = read\.isError \? undefined : read\.data\?\.units;/,
+    );
     expect(form).toContain("before.current = new Set(known.map((unit) => unit.id));");
     expect(form).toContain("before: before.current,");
     expect(form).toContain("locked: busy || write.uncertain || pending !== null,");
@@ -299,12 +305,29 @@ describe("the new-place form", () => {
 });
 
 describe("the new-place screen and sheet", () => {
+  const form = readFileSync(join(__dirname, "new-place-form.tsx"), "utf8");
   const screen = readFileSync(join(__dirname, "new-screen.tsx"), "utf8");
   const sheet = readFileSync(join(__dirname, "new-place-sheet.tsx"), "utf8");
-  it("keep the preview in sight at the top, except while the keyboard is up", () => {
-    expect(screen).toContain("stickyHeaderIndices={typing ? undefined : [0]}");
+  const ui = readFileSync(join(__dirname, "..", "..", "ui", "sheet.tsx"), "utf8");
+  it("keep the preview in sight at the top, except while the keyboard is up or VoiceOver is on", () => {
+    expect(screen).toContain("stickyHeaderIndices={typing || reader ? undefined : [0]}");
     expect(screen.indexOf("<NewPlacePreview")).toBeLessThan(screen.indexOf("<NewPlaceFields"));
-    expect(sheet).toContain("pinned={<NewPlacePreview form={form} />}");
+    expect(sheet).toContain('pinned={<NewPlacePreview form={form} where="sheet" />}');
+    expect(ui).toContain("pinned && !typing && !reader ?");
+  });
+  it("draw the pinned preview on an opaque band of the full width, in the page's own colour", () => {
+    expect(form).toMatch(
+      /band: \{\s+backgroundColor: colors\.canvas,\s+marginHorizontal: -spacing\.gutter,/,
+    );
+    expect(form).toContain("<View style={[styles.band, light]}>{preview}</View>");
+    expect(form).toContain('const light = usePageLight("bar");');
+    expect(ui).toMatch(
+      /pinned: \{\s+backgroundColor: colors\.canvas,\s+marginHorizontal: -spacing\.gutter,/,
+    );
+  });
+  it("only a sheet that pins something listens to the keyboard and VoiceOver", () => {
+    expect(ui).toContain("useKeyboardShown(pinned !== undefined)");
+    expect(ui).toContain("useScreenReader(pinned !== undefined)");
   });
   it("hold the page while the place and its design are being saved", () => {
     expect(screen).toContain("usePreventRemove(form.busy");

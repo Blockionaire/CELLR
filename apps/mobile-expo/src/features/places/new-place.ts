@@ -9,7 +9,7 @@ import { createdAfterAll, type WriteResult } from "./writes";
  * - after an attempt that may have gone through, the places are read first: one of this name is that attempt's;
  * - a refusal "you already have a place with that name" after such an attempt is read the same way.
  * Only when it can be that attempt's, though (`madeByUs`): a place that was not there before the first attempt, of the
- * kind asked for, with no bottle in it. Any other place of that name (one that was there, renamed meanwhile, or made
+ * kind, shelves and spots asked for, with no bottle in it. Any other place of that name (one that was there, renamed meanwhile, or made
  * by someone else) is not taken for it: the name is then taken, and nothing is sent to it.
  */
 export interface PlaceDraft {
@@ -22,15 +22,21 @@ export interface PlaceDraft {
 type Named = Pick<RackUnit, "id" | "label">;
 
 /**
- * Whether a place of the draft's name can be the one an earlier attempt made: it was not among the places known before
- * the first attempt (`before`: their ids), it is of the kind asked for, and it holds no bottle.
+ * Whether a place of the draft's name can be the one an earlier attempt made: it was not among the places read just
+ * before the first attempt (`before`: their ids), it is of the kind, shelves and spots asked for, and it holds no
+ * bottle.
  */
 export const madeByUs = (
-  unit: Pick<RackUnit, "id" | "kind" | "used" | "bottles">,
-  draft: Pick<PlaceDraft, "kind">,
+  unit: Pick<RackUnit, "id" | "kind" | "rows" | "cols" | "used" | "bottles">,
+  draft: Pick<PlaceDraft, "kind" | "rows" | "cols">,
   before: ReadonlySet<string>,
 ): boolean =>
-  !before.has(unit.id) && unit.kind === draft.kind && unit.used === 0 && unit.bottles.length === 0;
+  !before.has(unit.id) &&
+  unit.kind === draft.kind &&
+  unit.rows === draft.rows &&
+  unit.cols === draft.cols &&
+  unit.used === 0 &&
+  unit.bottles.length === 0;
 
 export type NewPlaceOutcome =
   /** It is there: made now, or by the attempt before. */
@@ -51,7 +57,7 @@ export async function makePlace(
     reread: () => Promise<readonly RackUnit[] | null>;
     /** The one write (usePlaceWrite), around `POST /storage`. */
     create: (place: CreateStorage) => Promise<WriteResult<Named>>;
-    /** The ids of the places known before the first attempt (madeByUs). */
+    /** The ids of the places read just before the first attempt (madeByUs). */
     before: ReadonlySet<string>;
   },
 ): Promise<NewPlaceOutcome> {

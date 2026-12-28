@@ -1,6 +1,6 @@
 import { ZONE_TEMP_C, type ZonePurpose } from "@cellr/domain";
 import { useRef, useState } from "react";
-import { AccessibilityInfo, useWindowDimensions } from "react-native";
+import { AccessibilityInfo, useWindowDimensions, View } from "react-native";
 import { saveLayout } from "../../api/smart-places";
 import { createPlace } from "../../api/places";
 import { useLocaleChoice } from "../../i18n/provider";
@@ -8,7 +8,9 @@ import { Button } from "../../ui/button";
 import { Choice, ChoiceGroup, Segmented } from "../../ui/choice";
 import { Notice } from "../../ui/states";
 import { Stepper } from "../../ui/stepper";
+import { usePageLight } from "../../ui/page-light";
 import { Text } from "../../ui/text";
+import { makeStyles } from "../../ui/theme";
 import { spacing } from "../../ui/tokens";
 import { errorText, problemText } from "./copy";
 import { NameField } from "./form";
@@ -41,7 +43,8 @@ import {
   type PlaceDesign,
   type PlaceType,
 } from "./place-design";
-import { PlacePreview, PREVIEW_SHARE } from "./place-preview";
+import { PlacePreview } from "./place-preview";
+import { previewHeight } from "./preview-size";
 import { WriteFailed } from "./states";
 import { tempWords } from "./templates";
 
@@ -132,12 +135,11 @@ export function useNewPlace(
   async function attempt() {
     let known = racks.data?.units;
     if (!pending && !write.uncertain) {
-      // a first attempt: the places it starts from, read first if they are not here yet
-      if (!known) {
-        const read = await racks.refetch();
-        known = read.data?.units;
-        if (!known) return setProblem(errorText(t, read.error) ?? t("errors.INTERNAL"));
-      }
+      // a first attempt: the places it starts from, read fresh, so that a place someone else made a moment ago is
+      // among them and can never be taken for this attempt's
+      const read = await racks.refetch();
+      known = read.isError ? undefined : read.data?.units;
+      if (!known) return setProblem(errorText(t, read.error) ?? t("errors.INTERNAL"));
       before.current = new Set(known.map((unit) => unit.id));
     }
     // The name is fixed from the first attempt on: a place that attempt made must not turn the default name into
@@ -240,24 +242,39 @@ export function useNewPlace(
 export type NewPlaceForm = ReturnType<typeof useNewPlace>;
 
 /**
- * The preview of the form's place, in a box of a fixed height (PREVIEW_SHARE of the window), for the top of the screen
- * or sheet, where it stays in sight while the controls under it are used (Screen's `stickyHeaderIndices`, Sheet's
- * `pinned`).
+ * The preview of the form's place, in a box of a fixed height (preview-size.ts), for the top of the page or the sheet,
+ * where it stays in sight while the controls under it are used (Screen's `stickyHeaderIndices`, Sheet's `pinned`).
+ *
+ * On the page it is a band of its own, the page's full width and opaque, so what scrolls under it does not show
+ * through, in the page's own colour: on dark the page's light under the navigation bar (ui/page-light.tsx), which
+ * starts where the band starts, so the band does not stand out. The sheet gives it its band itself.
  */
-export function NewPlacePreview({ form }: { form: NewPlaceForm }) {
+export function NewPlacePreview({ form, where }: { form: NewPlaceForm; where: "page" | "sheet" }) {
   const t = useText();
-  const { width, height } = useWindowDimensions();
-  return (
+  const styles = useStyles();
+  const light = usePageLight("bar");
+  const { width, height, fontScale } = useWindowDimensions();
+  const preview = (
     <PlacePreview
       design={form.design}
-      height={Math.round(height * PREVIEW_SHARE)}
+      height={previewHeight({ height, fontScale }, where)}
       name={form.label}
       t={t}
       width={Math.max(160, width - 2 * spacing.gutter)}
       writes={form.writes}
     />
   );
+  if (where === "sheet") return preview;
+  return <View style={[styles.band, light]}>{preview}</View>;
 }
+
+const useStyles = makeStyles(({ colors }) => ({
+  band: {
+    backgroundColor: colors.canvas,
+    marginHorizontal: -spacing.gutter,
+    paddingHorizontal: spacing.gutter,
+  },
+}));
 
 export function NewPlaceFields({ form }: { form: NewPlaceForm }) {
   const t = useText();

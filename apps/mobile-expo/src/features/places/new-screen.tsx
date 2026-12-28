@@ -2,6 +2,7 @@ import { Stack, usePreventRemove, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { useKeyboardShown } from "../../ui/keyboard";
 import { Screen } from "../../ui/screen";
+import { useScreenReader } from "../../ui/screen-reader";
 import { usePlacesScope, type PlacesScope } from "./hooks";
 import { CreatePlaceButton, NewPlaceFields, NewPlacePreview, useNewPlace } from "./new-place-form";
 
@@ -9,8 +10,9 @@ import { CreatePlaceButton, NewPlaceFields, NewPlacePreview, useNewPlace } from 
  * A NEW PLACE, from a template: pick what it is (a wine fridge, a rack…), change what you like, then create it
  * (new-place-form.tsx). `POST /storage`, then its design; the new place opens.
  *
- * The preview stays at the top while the controls under it are used, except while the keyboard is up: then it scrolls
- * away with the rest, so the name field has the room. The page is held (no back button, no swipe) while the place and
+ * The preview stays at the top while the controls under it are used, except while the keyboard is up (it scrolls away
+ * with the rest, so the name field has the room) and while VoiceOver is on (a view that stays put while the rest
+ * scrolls confuses its reading order). The page is held (no back button, no swipe) while the place and
  * its design are being saved.
  */
 export function NewPlaceScreen() {
@@ -22,6 +24,7 @@ export function NewPlaceScreen() {
 function NewPlace({ scope }: { scope: PlacesScope }) {
   const router = useRouter();
   const typing = useKeyboardShown();
+  const reader = useScreenReader();
   const [made, setMade] = useState<string | null>(null);
   const form = useNewPlace(scope, ({ id }) => setMade(id));
   // opened once the page is free again: while it is held, iOS would keep it
@@ -33,8 +36,8 @@ function NewPlace({ scope }: { scope: PlacesScope }) {
   return (
     <>
       <Stack.Screen options={{ gestureEnabled: !form.busy, headerBackVisible: !form.busy }} />
-      <Screen edges={[]} stickyHeaderIndices={typing ? undefined : [0]}>
-        <NewPlacePreview form={form} />
+      <Screen edges={[]} stickyHeaderIndices={typing || reader ? undefined : [0]}>
+        <NewPlacePreview form={form} where="page" />
         <NewPlaceFields form={form} />
         <CreatePlaceButton form={form} />
       </Screen>
