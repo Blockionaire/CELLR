@@ -365,9 +365,13 @@ begin
   insert into public.wishlist_items (household_id, wine_id, year, note) values (h1, wc, 2015, 'two''s last wish');
   perform test.su();
   insert into private.account_deletions (user_id) values (test.uid(2));
+  -- the merge is user 1's (since 0089 a person whose own deletion runs cannot merge): user 1's deletion, begun above,
+  -- is let lapse for this one merge and taken up again after it
+  update private.account_deletions set seen_at = clock_timestamp() - interval '1 hour' where user_id = test.uid(1);
   perform test.as_service();
-  perform public.merge_wines_as_user(test.uid(2), wc, wt);
+  perform public.merge_wines_as_user(test.uid(1), wc, wt);
   perform test.su();
+  update private.account_deletions set seen_at = clock_timestamp() where user_id = test.uid(1);
   perform test.rec('a wish copied while its note''s writer is being deleted: the copy has no note, nobody''s words carried on',
     (select note is null and note_by is null from public.wishlist_items where wine_id = wt and year = 2015)
     and not exists (select 1 from public.wishlist_items where note = 'two''s last wish'));
