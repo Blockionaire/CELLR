@@ -5,6 +5,7 @@ import {
   checkValuation,
   mergeInsight,
   nextValuationAt,
+  priceGaps as gapsIn,
   profileUpgrade,
   profileLanguage,
   reusableInsight,
@@ -20,6 +21,10 @@ import {
   type RemindersView,
   type VintageDetail,
   type InsightOutput,
+  type PriceGapBottle,
+  type PriceGapsView,
+  type PriceHalt,
+  type PriceStep,
   type ProfileLanguage,
   type Valuation,
   type VintageInsightView,
@@ -34,8 +39,9 @@ import {
 } from "@/server/ai/prompts/insight";
 import { VALUATION_LIMITS, valuationRequest } from "@/server/ai/prompts/valuation";
 import type { ActiveHousehold } from "@/server/cellar/types";
-import { logWarn } from "@/server/log";
+import { logError, logWarn } from "@/server/log";
 import type { AiSpendClaims, AiSpendKey } from "@/server/privileged/ai-spend-claims";
+import type { PriceMonth } from "@/server/privileged/price-month";
 import type { InsightsRepository } from "./types";
 import { createWaitingRoom } from "./waiters";
 
@@ -52,6 +58,10 @@ export interface InsightsDeps {
   spend: () => Promise<void>;
   /** Spends from the (smaller) budget for looking up prices on the web. */
   spendValuation?: () => Promise<void>;
+  /** What the household and the person may still look up this month. Without it many wines at once are not offered. */
+  priceMonth?: (householdId: string) => Promise<PriceMonth>;
+  /** The bottles in the cellar now, for which of its wines have no price. */
+  stock?: (householdId: string) => Promise<PriceGapBottle[]>;
   now?: () => Date;
   recordUsage: (entry: {
     householdId: string | null;
@@ -156,6 +166,49 @@ const claimRefused = (error: unknown): never => {
 const NO_PRICE = "No price with a trustworthy source was found.";
 const isNoPrice = (error: unknown): error is DomainError =>
   error instanceof DomainError && error.message === NO_PRICE;
+
+/** The month's bound for looking up prices is reached (server/privileged/price-month.ts). Nothing was spent. */
+const MONTH_DONE = "This month's price look-ups are used up. There are new ones next month.";
+class MonthDoneError extends DomainError {
+  constructor(readonly until: string) {
+    super("AI_UNAVAILABLE", MONTH_DONE, { retryable: false });
+  }
+}
+
+/** The platform's budget for the day or the month has no room for this call. Nothing was sent. */
+const NO_ROOM = "The AI has no room left for now. Try again tomorrow.";
+const noRoom = () => new DomainError("AI_UNAVAILABLE", NO_ROOM, { retryable: true });
+
+/** What an error means for a round of many wines; null for one that nobody expects. */
+function stepOf(error: unknown, now: Date): PriceStep | null {
+  if (!(error instanceof DomainError)) return null;
+  const stop = (why: PriceHalt, until: string | null = null): PriceStep => ({
+    result: "stop",
+    why,
+    until,
+  });
+  if (error instanceof MonthDoneError) return stop("month", error.until);
+  if (error.message === NO_ROOM) return stop("budget");
+  if (error.message === NOT_READY) return stop("off");
+  if (error.message === BEING_ASKED) return { result: "busy" };
+  if (isNoPrice(error)) return { result: "none" };
+  switch (error.code) {
+    case "RATE_LIMITED": {
+      const seconds = error.limit?.retryAfterSeconds;
+      return stop("hour", seconds ? new Date(now.getTime() + seconds * 1_000).toISOString() : null);
+    }
+    case "CONSENT_REQUIRED":
+      return stop("consent");
+    // it got a price meanwhile, or it is gone
+    case "CONFLICT":
+    case "NOT_FOUND":
+      return { result: "known" };
+    case "AI_UNAVAILABLE":
+      return error.retryable ? { result: "failed" } : stop("off");
+    default:
+      return null;
+  }
+}
 
 /** One for every service of this process: each request builds a service of its own. */
 const waitingRoom = createWaitingRoom();
@@ -272,7 +325,33 @@ export function createInsightsService(deps: InsightsDeps) {
     }
   }
 
-  return {
+  async function priceGaps(): Promise<PriceGapsView> {
+    const { id } = await deps.household();
+    const nothing: PriceGapsView = {
+      householdId: id,
+      offered: false,
+      monthDoneUntil: null,
+      wines: [],
+      withoutYear: 0,
+      otherSize: 0,
+    };
+    if (!deps.llm || !deps.priceMonth || !deps.stock) return nothing;
+    const month = await deps.priceMonth(id);
+    if (month.kind === "unset") return nothing;
+    const [stock, priced] = await Promise.all([deps.stock(id), deps.repo.listPriced(id)]);
+    if (priced === null) return nothing;
+    const skip = new Set(priced.valued);
+    for (const u of priced.unsure)
+      if (nextValuationAt(u.valuedAt, now()) !== null) skip.add(u.vintageId);
+    return {
+      ...nothing,
+      offered: true,
+      monthDoneUntil: month.kind === "done" ? month.until : null,
+      ...gapsIn(stock, skip),
+    };
+  }
+
+  const service = {
     /** The saved profile and own value for a vintage. */
     async get(vintageId: string): Promise<VintageInsightView> {
       const { id, currency } = await deps.household();
@@ -545,8 +624,11 @@ export function createInsightsService(deps: InsightsDeps) {
     /**
      * Looks up what one bottle sells for today, on the web, and keeps it with its sources. At most once a month
      * per vintage: prices move slowly, and every lookup costs money. Without a real source nothing is kept.
+     *
+     * `many`: it is one of a round of many wines (`priceStep`), which never goes ahead without the month's bound. A tap
+     * on one wine does when none is set or it cannot be read, as with the platform budget.
      */
-    async valuate(vintageId: string): Promise<VintageInsightView> {
+    async valuate(vintageId: string, many = false): Promise<VintageInsightView> {
       const { id, currency } = await deps.household();
       const detail = await deps.vintage(vintageId);
       if (!deps.llm)
@@ -583,6 +665,13 @@ export function createInsightsService(deps: InsightsDeps) {
 
       async function lookUp(leftMs: () => number): Promise<void> {
         if (leftMs() < PAID_CALL_MS.valuation) throw beingAsked();
+        // Before the hour's allowance: a month that is used up costs the person nothing of it.
+        const month = await deps.priceMonth?.(id).catch((error: unknown) => {
+          logError("price_month_not_read", error);
+          return null;
+        });
+        if (month?.kind === "done") throw new MonthDoneError(month.until);
+        if (many && month?.kind !== "room") throw aiAway();
         await (deps.spendValuation ?? deps.spend)();
         // the allowance took time too: never a paid call that could outlive its claim
         if (leftMs() < PAID_CALL_MS.valuation) throw aiAway();
@@ -613,6 +702,7 @@ export function createInsightsService(deps: InsightsDeps) {
             })
             .catch(() => {});
         if (!result.ok && result.kind === "consent") throw consentRequired();
+        if (!result.ok && result.kind === "budget") throw noRoom();
         if (!result.ok) throw new DomainError("AI_UNAVAILABLE", undefined, { retryable: true });
         if (!pages) throw aiAway();
         const { valuation } = checkValuation(result.value, currency, pages, detail.year);
@@ -620,6 +710,31 @@ export function createInsightsService(deps: InsightsDeps) {
         // as with a profile: a lookup that cannot be kept (its database step missing) is said so, not shown as kept
         if (!(await deps.repo.addValuation(id, vintageId, valuation, result.usage.model)))
           throw new DomainError("INTERNAL", NOT_READY);
+      }
+    },
+
+    /** Which wines in the cellar have no price, and whether they can be looked up here (packages/domain, price-rounds). */
+    priceGaps,
+
+    /**
+     * One wine of a round of many (`PriceRounds`). Everything that is expected is an answer and no error, so that the
+     * round knows what to do. Whether the wine has no price is decided here, again for every wine: a client that asks
+     * twice, or for a wine that has one, pays for nothing. It goes ahead only when the month's bound is known and leaves
+     * room.
+     */
+    async priceStep(vintageId: string): Promise<PriceStep> {
+      const gaps = await priceGaps();
+      if (!gaps.offered) return { result: "stop", why: "off", until: null };
+      if (gaps.monthDoneUntil) return { result: "stop", why: "month", until: gaps.monthDoneUntil };
+      if (!gaps.wines.some((w) => w.vintageId === vintageId)) return { result: "known" };
+      try {
+        const { valuation } = await service.valuate(vintageId, true);
+        // one of an unsure bottle size is kept and shown with that said, and is no price of this wine
+        return { result: valuation && !sizeUnsure(valuation.sources) ? "found" : "none" };
+      } catch (error) {
+        const step = stepOf(error, now());
+        if (!step) throw error;
+        return step;
       }
     },
 
@@ -696,6 +811,7 @@ export function createInsightsService(deps: InsightsDeps) {
       };
     },
   };
+  return service;
 }
 
 export type InsightsService = ReturnType<typeof createInsightsService>;

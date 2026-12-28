@@ -255,6 +255,18 @@ export function createInsightsRepository(db: Db, writes?: ProfileWrites): Insigh
       return new Map(data.map((r) => [r.vintage_id, r.my_value_cents!]));
     },
 
+    async listPriced(householdId) {
+      const [rows, history] = await Promise.all([profiles(householdId), lookedUp(householdId)]);
+      if (!rows || !history) return null;
+      return {
+        valued: valuesOf(rows, history).map((v) => v.vintageId),
+        // oldest first, so the last one of a vintage is the one that stays
+        unsure: [
+          ...new Map(history.filter((v) => v.unsure).map((v) => [v.vintageId, v.valuedAt])),
+        ].map(([vintageId, valuedAt]) => ({ vintageId, valuedAt })),
+      };
+    },
+
     async listValues(householdId) {
       const rows = await profiles(householdId);
       return rows && valuesOf(rows, (await lookedUp(householdId)) ?? []);

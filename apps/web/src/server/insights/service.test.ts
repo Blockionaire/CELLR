@@ -70,6 +70,7 @@ function setup(
     saveInsight: vi.fn(async (_h, _v, i) => (saved.push(i), true)),
     saveMyValue: vi.fn(async () => true),
     listValues: vi.fn(async () => []),
+    listPriced: vi.fn(async () => ({ valued: [], unsure: [] })),
     listWindows: vi.fn(async () => []),
     listForCellar: vi.fn(async () => null),
     reservedBottles: vi.fn(async () => []),

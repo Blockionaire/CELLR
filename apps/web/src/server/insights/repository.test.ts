@@ -55,6 +55,31 @@ function history(count: number, vintageId = "v1"): Row[] {
   return [...rows.filter((_, i) => i % 2 === 1), ...rows.filter((_, i) => i % 2 === 0)];
 }
 
+describe("the vintages that need no look-up", () => {
+  it("those with a value, and apart those with only one of an unsure bottle size", async () => {
+    const page = { name: "Shop", url: "https://shop.example/w" };
+    const [value] = history(1);
+    const unsure = { ...value, sources: [{ ...page, sizeUnknown: true }] };
+    const repo = createInsightsRepository(
+      database({
+        vintage_insights: [
+          { household_id: "h1", vintage_id: "own", my_value_cents: 900, output: null },
+          { household_id: "h1", vintage_id: "nothing", my_value_cents: null, output: null },
+          { household_id: "h2", vintage_id: "theirs", my_value_cents: 900, output: null },
+        ],
+        vintage_valuations: [
+          value!,
+          { ...unsure, vintage_id: "size", valued_at: "2026-12-01T00:00:00Z" },
+          { ...unsure, vintage_id: "size", valued_at: "2026-12-15T00:00:00Z" },
+        ],
+      }),
+    );
+    const priced = await repo.listPriced("h1");
+    expect(priced?.valued.sort()).toEqual(["own", "v1"]);
+    expect(priced?.unsure).toEqual([{ vintageId: "size", valuedAt: "2026-12-15T00:00:00Z" }]);
+  });
+});
+
 describe("the values looked up for a vintage", () => {
   it("a short history comes whole, oldest first", async () => {
     const repo = createInsightsRepository(

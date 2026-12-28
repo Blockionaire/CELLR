@@ -65,6 +65,15 @@ export interface InsightsRepository {
   listOwnValues(householdId: string): Promise<Map<string, number> | null>;
 
   /**
+   * The vintages that need no look-up, for asking for many prices at once (null = not switched on): those with a value
+   * (`listValues`), and those whose last look-up found only a price of an unsure bottle size (`sizeUnsure`), with when.
+   */
+  listPriced(householdId: string): Promise<{
+    valued: string[];
+    unsure: Array<{ vintageId: string; valuedAt: string }>;
+  } | null>;
+
+  /**
    * What one bottle of each vintage is worth now, where the household or the AI said so (null = not switched on):
    * a looked-up value or the AI's in the currency it was made in, the household's own without one (money.ts). A
    * looked-up value of an unsure bottle size (`sizeUnsure`) is none.
