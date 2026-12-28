@@ -178,6 +178,8 @@ picture, has been measured.
 `GET /api/v1/cellar/pages?ids=a,b,c` answers the pages of up to 50 wines at once. It is
 there so that the app can keep every wine's page without asking three questions per wine. The types are in `packages/domain/src/cellar-pages.ts`.
 
+- `householdId`: whose pages these are, from the one read everything in the answer was asked with. Another household can
+  become active after the `x-cellr-household` check: the app does not keep an answer that names another one than it asked for;
 - `items`: per wine `page`, `insight` and `extras`, exactly what `/cellar/:id`, `/cellar/:id/insight` and
   `/cellar/:id/extras` answer. They are put together by the same functions, and a test compares the two.
 - `missing`: ids that are not there for this person. Gone, never this household's, or no id at all: the answer does not

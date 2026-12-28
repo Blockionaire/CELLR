@@ -66,6 +66,7 @@ test("the pages of many wines at once are each wine's own answers; another house
   expect(answer.items).toEqual([await one(call, plain.vintageId), await one(call, full.vintageId)]);
   expect(answer.missing).toEqual([theirs.vintageId, nobodys, "no-id"]);
   expect(answer.more).toEqual([]);
+  expect(answer.householdId).toBe(householdId);
   expect(JSON.stringify(answer)).not.toContain("Privée");
   expect(answer.items[1]).toMatchObject({
     page: {

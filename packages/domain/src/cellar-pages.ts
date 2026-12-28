@@ -24,6 +24,11 @@ export interface CellarPage {
 }
 
 export interface CellarPages {
+  /**
+   * Whose pages these are: the household that was active when they were read. A client that keeps them for one household
+   * holds this against the one it asked for: another one can become active while the question is on its way.
+   */
+  householdId: string;
   /** In the order they were asked for. */
   items: CellarPage[];
   /**

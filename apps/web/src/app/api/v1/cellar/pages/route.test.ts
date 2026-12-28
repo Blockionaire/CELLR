@@ -6,7 +6,12 @@ import { CLIENT_HOUSEHOLD_HEADER, CLIENT_PERSON_HEADER } from "@cellr/domain";
 const HOUSE = "00000000-0000-4000-8000-0000000000b1";
 const OTHER = "00000000-0000-4000-8000-0000000000b2";
 const { pages } = vi.hoisted(() => ({
-  pages: vi.fn(async (ids: string[]) => ({ items: [], missing: ids, more: [] })),
+  pages: vi.fn(async (ids: string[]) => ({
+    householdId: HOUSE,
+    items: [],
+    missing: ids,
+    more: [],
+  })),
 }));
 vi.mock("@/server/services", () => ({ servicesFor: () => ({ cellarPages: { pages } }) }));
 vi.mock("@/server/cellar/repository", () => ({
@@ -43,7 +48,12 @@ describe("GET /api/v1/cellar/pages", () => {
     const res = await get("?ids=B,a,b,,not-an-id");
     expect(res.status).toBe(200);
     expect(pages).toHaveBeenCalledExactlyOnceWith(["b", "a", "not-an-id"]);
-    expect(await res.json()).toEqual({ items: [], missing: ["b", "a", "not-an-id"], more: [] });
+    expect(await res.json()).toEqual({
+      householdId: HOUSE,
+      items: [],
+      missing: ["b", "a", "not-an-id"],
+      more: [],
+    });
     expect(res.headers.get("cache-control")).toBe("private, no-store");
   });
 

@@ -392,7 +392,7 @@ const components = [
     status: "implemented",
     summary: "Bottles, wines, places, tastings, Tonight, import",
     responsibility:
-      "The household's physical bottles and where they are, wines and vintages, tastings, favourites, the Wijnkelder import and \"what shall we drink tonight\" (deterministic ranking from the domain rules, never invented by AI). An add that carries a key happens once: a retry with the same key gets the first answer back (bottle_add_lookup, add_bottles_once; the keys are in private.bottle_add_requests, migration 0060, kept 30 days), adds into one place go one after the other (an advisory lock per place inside add_bottles_once), and without those functions bottles are added as before. A batch that is picked up again asks which of its keys already went through (POST /bottles/lookup, server/cellar/add-lookup.ts, bottle_adds_known): a read as the signed-in person, for their own household only. Since 1.67.0 the cellar's own list (GET /cellar and the web's cellar page, `browse`) also carries each wine's grapes and the household's notes, to search by on the device (server/cellar/found-by.ts), and what its bottles are worth together (the domain's worth.ts); a long note is cut short and all notes together stay within a budget, and when either cannot be read the list still comes and an event without content is logged. The Sommelier reads `inventory`, which has none of these. Since 1.73.0 GET /cellar/pages answers the pages of up to 50 wines at once, for the iPhone app's saved copy (server/cellar/pages.ts with server/insights/pages.ts): per wine what its three own routes answer (the page, the stored profile and values, the extras), put together by the same functions. An id that is gone, another household's or no id is only named, all three alike; what does not fit in 50 wines or 1 MB is named to ask for again. It is given no AI, budget, claim or server write, so it can only read. The list also says when a worth is the household's own value (worth.own).",
+      "The household's physical bottles and where they are, wines and vintages, tastings, favourites, the Wijnkelder import and \"what shall we drink tonight\" (deterministic ranking from the domain rules, never invented by AI). An add that carries a key happens once: a retry with the same key gets the first answer back (bottle_add_lookup, add_bottles_once; the keys are in private.bottle_add_requests, migration 0060, kept 30 days), adds into one place go one after the other (an advisory lock per place inside add_bottles_once), and without those functions bottles are added as before. A batch that is picked up again asks which of its keys already went through (POST /bottles/lookup, server/cellar/add-lookup.ts, bottle_adds_known): a read as the signed-in person, for their own household only. Since 1.67.0 the cellar's own list (GET /cellar and the web's cellar page, `browse`) also carries each wine's grapes and the household's notes, to search by on the device (server/cellar/found-by.ts), and what its bottles are worth together (the domain's worth.ts); a long note is cut short and all notes together stay within a budget, and when either cannot be read the list still comes and an event without content is logged. The Sommelier reads `inventory`, which has none of these. Since 1.73.0 GET /cellar/pages answers the pages of up to 50 wines at once, for the iPhone app's saved copy (server/cellar/pages.ts with server/insights/pages.ts): per wine what its three own routes answer (the page, the stored profile and values, the extras), put together by the same functions. An id that is gone, another household's or no id is only named, all three alike; what does not fit in 50 wines or 1 MB is named to ask for again. The answer says whose household it is (householdId, from the read it was made with), and the app keeps none that names another one than it asked for. It is given no AI, budget, claim or server write, so it can only read. The list also says when a worth is the household's own value (worth.own).",
     inputs: ["Household scope", "Bottle art", "Drink windows and reservations"],
     outputs: ["Inventory, racks, Tonight picks", "Bottle and tasting writes", "Scan confirmations"],
     sources: [W + "server/cellar/"],
@@ -518,7 +518,7 @@ const components = [
     status: "implemented",
     summary: "Who am I, account deletion with all files",
     responsibility:
-      "The signed-in person's account view and deleting an account: households, photos, avatar, bottle photos and finally the auth user (service role). Since 1.44.1 the last step tells a certain refusal (Supabase Auth answered one of an allowlist of refusals that delete nothing, 400, 401, 403 or 429: 409 ACCOUNT_NOT_DELETED) from an unknown outcome (no answer, any 5xx, a 404, any other status: the plain server error, which promises nothing), so a client restores a session only when the sign-in certainly still exists. Since 1.52.0 (migration 0085, App Store guideline 5.1.1(v)) the person's own content is taken out of every household by their verified user id through service-role functions, also households they left or were removed from: their label photos (rows, and through the durable list private.storage_deletions every file no surviving row names), the notes they alone wrote on bottles and wishes (bottles.notes_by, wishlist_items.note_by, kept by a trigger: a note someone else also wrote in, or whose writer is unknown, has no single author and stays; older notes get no author and stay, as the texts say; a wish copied by merging two wines locks its source and takes no note of a person whose deletion runs; the rows' updated_at is kept, also when deleting the sign-in at the end clears who added, opened or wrote them), and the catalogue pictures made from their library photos (private.bottle_art_sources; others' photos in a mixed picture go back to review; admin_publish_bottle_art locks the photos before checking them and refuses a contributor whose deletion runs). Files are locked per path, so two deletions sharing one file list it once, and no row may name a file on the clean-up list. A household only they are in is claimed first (private.household_closures, against a join at that moment, which join_household then answers as an unknown code, still counted against its rate limit; a claim left by someone no longer in it is taken over) and then deleted in batches. While a deletion runs (private.account_deletions, a 15-minute lease) no new content of theirs is accepted, and the sign-in goes only after account_deletion_ready finds nothing left. Each request works for at most 10 seconds (server/account/content.ts, ACCOUNT_CONTENT_BUDGET_MS) in bounded steps; work left is the certain ACCOUNT_NOT_DELETED with its own sentence, and trying again carries on.",
+      "The signed-in person's account view and deleting an account: households, photos, avatar, bottle photos and finally the auth user (service role). Since 1.44.1 the last step tells a certain refusal (Supabase Auth answered one of an allowlist of refusals that delete nothing, 400, 401, 403 or 429: 409 ACCOUNT_NOT_DELETED) from an unknown outcome (no answer, any 5xx, a 404, any other status: the plain server error, which promises nothing), so a client restores a session only when the sign-in certainly still exists. Since 1.52.0 (migration 0085, App Store guideline 5.1.1(v)) the person's own content is taken out of every household by their verified user id through service-role functions, also households they left or were removed from: their label photos (rows, and through the durable list private.storage_deletions every file no surviving row names), the notes they alone wrote on bottles and wishes (bottles.notes_by, wishlist_items.note_by, kept by a trigger: a note someone else also wrote in, or whose writer is unknown, has no single author and stays; older notes get no author and stay, as the texts say; a wish copied by merging two wines locks its source and takes no note of a person whose deletion runs; the rows' updated_at is kept, also when deleting the sign-in at the end clears who added, opened or wrote them), and the catalogue pictures made from their library photos (private.bottle_art_sources; others' photos in a mixed picture go back to review; admin_publish_bottle_art locks the photos before checking them and refuses a contributor whose deletion runs). Files are locked per path, so two deletions sharing one file list it once, and no row may name a file on the clean-up list. A household only they are in is claimed first (private.household_closures, against a join at that moment, which join_household then answers as an unknown code, still counted against its rate limit; a claim left by someone no longer in it is taken over) and then deleted in batches. While a deletion runs (private.account_deletions, a 15-minute lease) no new content of theirs is accepted, and the sign-in goes only after account_deletion_ready finds nothing left. Each request works for at most 10 seconds (server/account/content.ts, ACCOUNT_CONTENT_BUDGET_MS) in bounded steps; work left is the certain ACCOUNT_NOT_DELETED with its own sentence, and trying again carries on. Since 1.68.0 (migration 0089) the profile photo goes the same way: a new photo is refused while the deletion runs (a trigger on profiles, the 0085 hold), and account_avatar_take, after the content, locks the profile (waiting for a photo being put on it), takes the photo off and lists its file in private.storage_deletions (bucket user-avatars) in one transaction; the server removes and crosses off (account_avatar_done), and the last check counts what is still listed. Every fresh upload is reserved on that list before it is stored (avatar_file_reserve, refused while the deletion runs, at most 10 minutes, far above the upload route's 60 s maxDuration): until a trigger resolves it when it goes on the profile, or the server crosses it off once Storage names the file as deleted (a removal that finds nothing proves nothing: Storage may still complete a write after a dropped request), the last check is not ready, so an upload whose assignment was refused and whose removal failed still keeps the sign-in; an older reservation is handed out and removed like any listed file, and a photo replaced or taken off is listed by a second trigger on profiles, in the same transaction (only the server's own form, {user}/{uuid}.jpg); after each change of photo the server removes what is listed for the person and their profile does not name (avatar_files_listed) and crosses it off, a file already gone counting as removed. Without 0089 the server removes the file the profile names, as before. merge_wines refuses (wish_notes_differ) a merge that would drop a wish's note with words the wish that stays does not hold; both wines are locked in the order of their ids and checked again (deleted meanwhile: not found), so a wish being added to either is waited for and seen, none changes until the merge ends, and two merges in opposite directions never deadlock; a wish still not copied undoes the whole merge (40001 merge_wishes_changed, a guard, which server/cellar/repository.ts answers as a retryable CONFLICT: try again). Its maximum price still goes with a wish that is not copied, as before.",
     inputs: ["Verified user"],
     outputs: ["Deleted rows and files", "Deleted auth user"],
     sources: [W + "server/account/"],
@@ -537,6 +537,13 @@ const components = [
         title: "A deletion step and a change of a bottle's photo can deadlock",
         detail:
           "A step locks the person's photos and then the bottles wearing them; changing a bottle's photo locks the bottle and then the photo it names. Postgres then aborts one of the two; the step is certain and tried again, and the change can be sent again. Not seen yet; noted for later.",
+      },
+      {
+        id: "R-DEL-3",
+        severity: "low",
+        title: "Two requests of one deletion can be handed the same listed files (accepted)",
+        detail:
+          "account_files_take and account_avatar_take do not claim what they hand out, so two requests of one person's deletion at the same moment remove the same files and cross them off twice, which is harmless. It could only do harm if a path were named again by a new row between one request's taking and its removal; every upload gets a new random name and a new photo is refused while the deletion runs, so no flow reuses a path. Known and accepted (docs/MIGRATIONS.md §2j).",
       },
     ],
   },
@@ -2706,14 +2713,12 @@ const edges: SystemEdge[] = [
     "svc-account",
     "privileged-ops",
     "request",
-    "delete the auth user; take the person's own content out by their id and check that nothing is left (0085)",
+    "delete the auth user; take the person's own content out by their id and check that nothing is left (0085); the profile photo off the profile, its file listed (0089)",
     web(SERVICES, "deleteUser: deleteAuthUser"),
+    web(SERVICES, "removeAccountAvatar(createAccountAvatarStore(), ctx.userId"),
     web(SERVICES, "const store = createAccountContentStore();"),
     web(SERVICES, "createAccountContentStore()?.ready(ctx.userId)"),
-    web(
-      "server/account/content.ts",
-      'import type { AccountContentStore } from "@/server/privileged/account-content";',
-    ),
+    web("server/account/content.ts", '} from "@/server/privileged/account-content";'),
   ),
   edge(
     "svc-auth",
@@ -3322,6 +3327,9 @@ const edges: SystemEdge[] = [
     // account deletion (0085): the label photo files the database listed as freed
     web("server/privileged/account-content.ts", 'BUCKET = "bottle-images"'),
     web("server/privileged/account-content.ts", "db.storage.from(BUCKET).remove(paths)"),
+    // account deletion (0089): the profile photo files the database listed
+    web("server/privileged/account-content.ts", 'AVATAR_BUCKET = "user-avatars"'),
+    web("server/privileged/account-content.ts", "db.storage.from(AVATAR_BUCKET).remove(paths)"),
   ),
   edge(
     "privileged-ops",
@@ -3412,6 +3420,23 @@ const edges: SystemEdge[] = [
       M + "20270104000085_account_content_deletion.sql",
       "create table if not exists private.storage_deletions",
     ),
+    // 0089: profile photo files on the same list
+    web("server/privileged/account-content.ts", 'db.rpc("account_avatar_take"'),
+    web("server/privileged/account-content.ts", 'db.rpc("account_avatar_done"'),
+    web("server/privileged/account-content.ts", 'db.rpc("avatar_file_reserve"'),
+    web("server/privileged/account-content.ts", 'db.rpc("avatar_files_listed"'),
+    ev(
+      M + "20270108000089_account_avatar_and_wish_merge.sql",
+      "create trigger profiles_avatar_replaced after update of avatar_path on public.profiles",
+    ),
+    ev(
+      M + "20270108000089_account_avatar_and_wish_merge.sql",
+      "create trigger profiles_avatar_assigned after update of avatar_path on public.profiles",
+    ),
+    ev(
+      M + "20270108000089_account_avatar_and_wish_merge.sql",
+      "check (bucket in ('bottle-images', 'user-avatars'))",
+    ),
     ev(
       M + "20270104000085_account_content_deletion.sql",
       "create table if not exists private.bottle_art_sources",
@@ -3448,7 +3473,7 @@ const edges: SystemEdge[] = [
     "privileged-ops",
     "data-identity",
     "data-write",
-    "account PINs, attempts, budgets and proofs of an e-mail code; a person's AI consent and its withdrawal, for the verified person only (0082)",
+    "account PINs, attempts, budgets and proofs of an e-mail code; a person's AI consent and its withdrawal, for the verified person only (0082); an account deletion takes the person's profile photo off their profile (0089)",
     web("server/privileged/pin.ts", '.from("account_pins")'),
     web("server/privileged/pin.ts", 'db.rpc("pin_attempt_begin"'),
     web("server/privileged/pin.ts", 'db.rpc("pin_attempt_finish"'),
@@ -3458,6 +3483,12 @@ const edges: SystemEdge[] = [
     web("server/privileged/pin.ts", 'rpc("pin_step_up_allowed"'),
     ev(M + "20270102000083_pin_attempts.sql", "create table if not exists private.pin_proofs"),
     web("server/privileged/server-calls.ts", 'rpc("set_ai_consent"'),
+    // an account deletion takes the profile photo off the profile (0089)
+    web("server/privileged/account-content.ts", 'db.rpc("account_avatar_take"'),
+    ev(
+      M + "20270108000089_account_avatar_and_wish_merge.sql",
+      "update public.profiles x set avatar_path = null where x.id = p_user",
+    ),
   ),
   edge(
     "privileged-ops",
@@ -3625,20 +3656,26 @@ const edges: SystemEdge[] = [
     "github-actions",
     "svc-cellar",
     "verifies",
-    "adding bottles exactly once under real concurrency, on a throwaway database, on every PR",
+    "adding bottles exactly once under real concurrency, on a throwaway database, on every PR; and merging two wines while a wish is added to either of them, which never drops a note unseen (0089)",
     ev(".github/workflows/ci.yml", "bash scripts/db-add-once-concurrency.sh"),
     ev("package.json", '"db:test:add-once": "bash scripts/db-add-once-concurrency.sh"'),
     ev("scripts/db-add-once-concurrency.sh", "add_bottles_once"),
+    // 0089: a wish added to the wine that stays, and to the extra, at the moment of the merge
+    ev(".github/workflows/ci.yml", "bash scripts/db-avatar-and-merge-concurrency.sh"),
+    ev("scripts/db-avatar-and-merge-concurrency.sh", "merge_wines_as_user"),
   ),
   edge(
     "github-actions",
     "svc-account",
     "verifies",
-    "an account deletion under real concurrency, on a throwaway database, on every PR: a join while a household is claimed, content added during the last check, two deletions at once and one run twice, a wish copied and a picture published at the moment of a deletion, two deletions sharing a file (0085), the purge of reports about someone who is gone against their sender's deletion (0088); and 0085 on a database already holding households of every history: no existing note gets an author, every row as it was, updated_at included, also after a member's sign-in is deleted",
+    "an account deletion under real concurrency, on a throwaway database, on every PR: a join while a household is claimed, content added during the last check, two deletions at once and one run twice, a wish copied and a picture published at the moment of a deletion, two deletions sharing a file (0085), the purge of reports about someone who is gone against their sender's deletion (0088); a profile photo put on while the deletion takes it, in both orders (0089); and 0085 on a database already holding households of every history: no existing note gets an author, every row as it was, updated_at included, also after a member's sign-in is deleted",
     ev(".github/workflows/ci.yml", "bash scripts/db-account-deletion-concurrency.sh"),
     ev("scripts/db-account-deletion-concurrency.sh", "account_deletion_step"),
     ev(".github/workflows/ci.yml", "bash scripts/db-account-deletion-upgrade.sh"),
     ev("scripts/db-account-deletion-upgrade.sh", "account_content_deletion.sql"),
+    // 0089: a profile photo put on at the moment the deletion takes it, in both orders
+    ev(".github/workflows/ci.yml", "bash scripts/db-avatar-and-merge-concurrency.sh"),
+    ev("scripts/db-avatar-and-merge-concurrency.sh", "account_avatar_take"),
   ),
   edge(
     "github-actions",
