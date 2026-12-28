@@ -174,7 +174,7 @@ test.describe("the Architecture Control Center, as an admin", () => {
     );
 
     // it fetched nothing of its own after the page loaded: nothing else needs to be up
-    expect(requests.filter((u) => /\/api\/|supabase|:54321/.test(u))).toEqual([]);
+    expect(requests.filter((u) => /\/api\/|supabase|:54321|:26321/.test(u))).toEqual([]);
 
     await page.getByRole("tab", { name: "Map" }).click();
     expect(await audit(page)).toEqual([]);

@@ -1,6 +1,20 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { chooseFile, makeJpeg, STACK } from "./helpers";
 
+/** A successful single scan can create the wine before it writes the bottles. Check
+ * the write itself before starting the assertion on the confirmation screen. */
+export async function addFromReview(button: Locator) {
+  const [added] = await Promise.all([
+    button
+      .page()
+      .waitForResponse(
+        (r) => r.request().method() === "POST" && r.url().endsWith("/api/v1/bottles"),
+      ),
+    button.click(),
+  ]);
+  expect(added.status()).toBe(201);
+}
+
 /** The shutter (and the library button) sit fully inside the screen, above the tab bar. */
 export async function expectReachable(page: Page) {
   const shutter = page.getByTestId("shutter");

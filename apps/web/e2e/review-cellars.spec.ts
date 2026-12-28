@@ -25,7 +25,7 @@ test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
 const OUT = process.env.SHOTS_DIR ?? "test-results/review-cellars";
 const TOOLS = path.resolve(import.meta.dirname, "../../../scripts/catalog-tools");
 // the local stack's own Postgres (scripts/local-stack/up.sh)
-const LOCAL_DB = "postgresql://postgres@127.0.0.1:54997/postgres?sslmode=disable";
+const LOCAL_DB = `postgresql://postgres@127.0.0.1:${Number(process.env.LOCAL_STACK_PG_PORT ?? 54997)}/postgres?sslmode=disable`;
 
 const tool = (mode: string, email: string) =>
   execFileSync(

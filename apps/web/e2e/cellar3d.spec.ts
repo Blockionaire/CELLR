@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { apiClient, arrive, audit, sql, wineBody } from "./helpers";
+import { apiClient, arrive, audit, settled, sql, wineBody } from "./helpers";
 
 const shot = (name: string) => `test-results/shots/${name}.png`;
 const project = () => test.info().project.name;
@@ -186,10 +186,19 @@ test.describe("the 3D cellar", () => {
       const over = c.top + c.height / 2 - (window.innerHeight - 160);
       if (over > 0) window.scrollBy(0, over);
     });
-    await page.waitForTimeout(300);
-    const box = (await scene.locator("canvas[data-engine]").boundingBox())!;
+    // The picture can move when the showcase opens and closes. Each click checks
+    // that the live canvas is stable, receives events and still has the bottle in its slot.
+    const inSlot = scene.locator('canvas[data-engine][data-out=""]');
+    const tapMiddle = async () => {
+      // The centre of the visible part can miss the bottle on a tall canvas.
+      const position = await inSlot.evaluate((canvas) => ({
+        x: canvas.clientWidth / 2,
+        y: canvas.clientHeight / 2,
+      }));
+      await inSlot.click({ position });
+    };
     const panel = page.getByRole("dialog", { name: /Pavillon Rouge 2015/ });
-    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await tapMiddle();
     await expect(panel).toHaveAttribute("data-open", "true");
     await expect(panel.getByRole("heading", { name: "Pavillon Rouge" })).toBeVisible();
     await expect(scene).toHaveAttribute("data-showcase", "open");
@@ -203,19 +212,20 @@ test.describe("the 3D cellar", () => {
     // again (the still goes as it lies down in front of the slot; until it has slid in, the slot is empty and a tap
     // there meets nothing: that was this test's race, on main too).
     const home = page.getByTestId("rack-backdrop");
-    const inSlot = scene.locator('canvas[data-engine][data-out=""]');
     await expect(home).toHaveCount(0, { timeout: 10_000 });
     await expect(inSlot).toHaveCount(1, { timeout: 10_000 });
-    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await tapMiddle();
     await expect(panel).toHaveAttribute("data-open", "true");
     await page.keyboard.press("Escape");
     await expect(panel).toHaveAttribute("data-open", "false");
 
     await expect(home).toHaveCount(0, { timeout: 10_000 });
     await expect(inSlot).toHaveCount(1, { timeout: 10_000 });
-    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await tapMiddle();
     await expect(panel).toHaveAttribute("data-open", "true");
-    await page.waitForTimeout(2500); // it has settled on display
+    // The rack backdrop replaces the live rack once the bottle has cleared its slot.
+    await expect(home).toBeVisible({ timeout: 10_000 });
+    await settled(home);
     // (on a phone the picture now fills the screen, so the point is measured now)
     const away = await besideTheBottle(page, scene);
     await page.mouse.click(away.x, away.y);
@@ -223,6 +233,7 @@ test.describe("the 3D cellar", () => {
 
     // A tap on empty background with nothing on display does nothing.
     await expect(home).toHaveCount(0, { timeout: 10_000 });
+    await expect(inSlot).toHaveCount(1, { timeout: 10_000 });
     const empty = await besideTheBottle(page, scene);
     await page.mouse.click(empty.x, empty.y);
     await expect(panel).toHaveAttribute("data-open", "false");

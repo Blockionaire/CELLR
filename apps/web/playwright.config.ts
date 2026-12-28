@@ -10,6 +10,7 @@ import {
 } from "../../scripts/local-stack/push-receiver.mjs";
 import { resolveProfile } from "./e2e/profiles/production-profile";
 import { INTERACTIVE_ENV, MILESTONE1_ENV } from "./e2e/profiles/servers";
+import { STACK as STACK_URL } from "./e2e/stack";
 
 const PORT = 3100;
 // A second copy of the same build with every Wine Intelligence feature switched on (CELLR_FEATURES=all). The default
@@ -41,7 +42,6 @@ const INTERACTIVE_PORT = 3104;
 // switches that are on together and proves every other module off. Started for the core suite (and the whole suite)
 // when a valid profile is configured; without one the spec fails in CI (and skips locally when none is set).
 const PRODUCTION_PORT = 3105;
-const STACK_URL = "http://localhost:54321";
 // The sandbox ships Chromium at a fixed path; CI lets Playwright find its own browser. That is not the same browser:
 // without a path Playwright runs its "headless shell", and a path to the full Chrome runs that instead. They differ
 // where a test can see it (the headless shell reports notifications as blocked, for one). To reproduce a CI failure

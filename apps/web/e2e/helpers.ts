@@ -7,7 +7,9 @@ import {
   type Request,
 } from "@playwright/test";
 
-export const STACK = "http://localhost:54321";
+import { STACK } from "./stack";
+
+export { STACK };
 
 /**
  * Where the app under test is served: the default server, or the one `E2E_BASE_URL` names (playwright.config.ts
