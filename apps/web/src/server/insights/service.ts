@@ -654,6 +654,8 @@ export function createInsightsService(deps: InsightsDeps) {
             temperature: 0.2,
             // One bounded research call per profile: it must search (at most twice) before it answers.
             ...(research ? { webSearch: true, maxSearches: 2, requireSearch: true } : {}),
+            // Nobody asked (A5): only with a held share and budget, for the fallback as well; never fail-open.
+            ...(automatic ? { requireHold: true } : {}),
           });
         };
         const record = async (r: Awaited<ReturnType<typeof ask>>) => {
