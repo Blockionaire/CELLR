@@ -292,7 +292,7 @@
     "withdraw_bottle_photos",
     "withdraw_bottle_photos_as_user"
   ],
-  "migrations": { "count": 74, "latest": "20270106000087_ai_spend_claim.sql" },
+  "migrations": { "count": 75, "latest": "20270107000088_deleted_people_in_feedback_reports.sql" },
   "buckets": [
     "bottle-art",
     "bottle-images",
