@@ -135,8 +135,16 @@ describe("the pictures", () => {
     const shas = all.map((file) => png(file).sha);
     expect(new Set(shas).size).toBe(5);
     for (const sha of shas) expect(EXPO_DEFAULTS).not.toContain(sha);
-    expect(readdirSync(new URL("assets", root)).map((f) => `./assets/${f}`)).toHaveLength(5);
+    // the five, and the brand folder with the CELLR mark the Racks view presses into a capsule (below)
+    expect(readdirSync(new URL("assets", root)).filter((f) => f !== "brand")).toHaveLength(5);
     // `pnpm icons` draws them from this.
     expect(existsSync(new URL("../../brand/cellr-logo.png", root))).toBe(true);
+  });
+
+  it("the CELLR mark in assets/brand is the website's own, and the only file there", () => {
+    expect(readdirSync(new URL("assets/brand", root))).toEqual(["logo-mark.png"]);
+    expect(png("./assets/brand/logo-mark.png").sha).toBe(
+      png("../web/public/brand/logo-mark.png").sha,
+    );
   });
 });
