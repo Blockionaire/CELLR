@@ -49,3 +49,5 @@ export const swipeHintMarkerFile: InstallMarker = markerFile(
   "cellr-swipe-shown",
   "swipe hint marker",
 );
+
+export const turnHintMarkerFile: InstallMarker = markerFile("cellr-turn-shown", "turn hint marker");

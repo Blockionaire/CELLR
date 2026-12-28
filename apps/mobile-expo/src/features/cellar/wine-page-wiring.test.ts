@@ -18,7 +18,7 @@ const pkg = JSON.parse(read("..", "package.json")) as { dependencies: Record<str
 
 describe("the bottle a finger turns", () => {
   it("is the wine page's, with the light on its glass", () => {
-    expect(wine).toContain("<TiltStage>");
+    expect(wine).toContain("<TiltStage shows={turns} take={context.runtime.turnHint.take}>");
     expect(wine).toContain("turn={turn}");
     expect(portrait).toContain("<Sheen glass={drawnGlass(wine.type, height)} turn={turn} />");
     // a library picture may have a background of its own: only the shade, kept to the picture as it is fitted

@@ -3,7 +3,7 @@ import type { UnsureWithdrawals } from "./api/consent";
 import { createQueryCacheCleaner } from "./api/query-cache";
 import type { Cleaner } from "./auth/session";
 import type { InsightAsks } from "./features/cellar/insight-asks";
-import type { SwipeHint } from "./features/cellar/swipe-hint";
+import type { Hint } from "./features/cellar/once-hint";
 import type { Recommendings } from "./features/friends/recommend-store";
 import type { Entrances } from "./features/home/tonight-motion";
 import type { ImportMarks } from "./features/import/marks";
@@ -31,8 +31,9 @@ import type { ScanStore } from "./scan/store";
  *    (features/import/marks.ts);
  * 9. which bottles Home's Tonight card has shown: the ids of wines, in memory (features/home/tonight-motion.ts);
  * 10. the last bottle taken out of each place in 3D, in memory (features/places/rack3d/last-taken.ts);
- * 11. that the swipe in the cellar's list was shown: an empty file (features/cellar/swipe-hint.ts), so that the next
- *     person is shown it too.
+ * 11. that the swipe in the cellar's list was shown, and
+ * 12. that the bottle on a wine's page can be turned: an empty file each (features/cellar/once-hint.ts), so that the
+ *     next person is shown them too.
  *
  * Every cleaner must also be safe to run at launch, with nobody signed in yet: when a wipe may not have finished (a
  * cleaner failed, the app was killed halfway, a fresh install, an upgrade), the next launch runs them all again before
@@ -59,7 +60,8 @@ export interface WipeParts {
   importMarks: Pick<ImportMarks, "clear">;
   entrances: Pick<Entrances, "clear">;
   lastTaken: Pick<typeof lastTaken, "clear">;
-  swipeHint: Pick<SwipeHint, "clear">;
+  swipeHint: Pick<Hint, "clear">;
+  turnHint: Pick<Hint, "clear">;
 }
 
 export function wipeCleaners(parts: WipeParts): Cleaner[] {
@@ -76,5 +78,6 @@ export function wipeCleaners(parts: WipeParts): Cleaner[] {
     () => parts.entrances.clear(),
     () => parts.lastTaken.clear(),
     () => parts.swipeHint.clear(),
+    () => parts.turnHint.clear(),
   ];
 }

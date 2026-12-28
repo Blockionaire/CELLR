@@ -4,42 +4,8 @@
  * sentence above the list says it instead. With VoiceOver on nothing does: the heart on the row is a button of its own
  * there, and a swipe is VoiceOver's.
  *
- * What is kept is an empty file that says "shown" and nothing of whom (device/install-marker-file.ts). A wipe takes
- * it away (wipe.ts), so the next person who signs in on this phone is shown it too. It is written before the row
- * moves, and a hint that cannot be remembered is not given: it never comes a second time. Someone who swipes a row
- * before that has found it already, and is shown nothing.
+ * Once for each person, and never for someone who swiped a row before it came (once-hint.ts).
  */
-export interface HintMarker {
-  exists(): Promise<boolean>;
-  write(): Promise<void>;
-  remove(): Promise<void>;
-}
-
-export function createSwipeHint(marker: HintMarker) {
-  /** Given, or not needed, since the last wipe. */
-  let known = false;
-  return {
-    /** Takes the one hint: true exactly once for each person. Never rejects. */
-    async take(): Promise<boolean> {
-      if (known) return false;
-      known = true;
-      try {
-        if (await marker.exists()) return false;
-        await marker.write();
-        return true;
-      } catch {
-        return false;
-      }
-    },
-    /** For the next person. */
-    async clear(): Promise<void> {
-      known = false;
-      await marker.remove();
-    },
-  };
-}
-
-export type SwipeHint = ReturnType<typeof createSwipeHint>;
 
 /** How long the list has been there, its wines risen in, before its first row opens; and again if it was not seen. */
 export const HINT_AFTER = 1400;
