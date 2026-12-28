@@ -65,7 +65,7 @@ export const SOURCE_LINKS = {
 } as const satisfies Record<(typeof LEGAL_DOCS)["sources"][number], Record<string, string>>;
 
 /** The date the texts were last changed: bump it with every change to a `legal.*` text. */
-export const LEGAL_TEXT_DATE = "2026-12-28";
+export const LEGAL_TEXT_DATE = "2026-12-29";
 
 /** The pages with a text that changes on the day sign-up opens (`bodyOpen`, docs/OPEN-SIGNUP.md). */
 export const DOCS_THAT_CHANGE: readonly LegalDoc[] = ["terms", "support"];
