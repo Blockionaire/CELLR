@@ -1,11 +1,12 @@
-import type { ImportReport, ScoreScale } from "@cellr/domain";
+import { profileLanguage, type ImportReport, type ScoreScale } from "@cellr/domain";
 import { useQueryClient } from "@tanstack/react-query";
+import { randomUUID } from "expo-crypto";
 import { Stack, useRouter } from "expo-router";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Alert, View } from "react-native";
 import { useLocale } from "use-intl";
 import { ApiError } from "../../api/client";
-import { importWijnkelder, lookInCellar } from "../../api/import";
+import { importStatus, importWijnkelder, lookInCellar } from "../../api/import";
 import { meKey } from "../../api/keys";
 import { refreshAfterChange, stillInHousehold } from "../../api/query-cache";
 import { SignedOutError } from "../../auth/tokens";
@@ -17,7 +18,7 @@ import { Choice, ChoiceGroup, TickBox } from "../../ui/choice";
 import { Loading } from "../../ui/loading";
 import { Screen } from "../../ui/screen";
 import { Section } from "../../ui/section";
-import { Notice } from "../../ui/states";
+import { Notice, useOffline } from "../../ui/states";
 import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { space } from "../../ui/tokens";
@@ -25,7 +26,16 @@ import { useAccountScope, useText, type AccountScope } from "../account/hooks";
 import { LoadFailed } from "../account/parts";
 import type { Translate } from "../places/copy";
 import { chooseBackup } from "./backup";
-import { cautionLines, lookText, problemText, skippedTexts, warningTexts } from "./copy";
+import {
+  cautionLines,
+  extrasText,
+  lookText,
+  notOverTexts,
+  ownCopiesText,
+  problemText,
+  skippedTexts,
+  warningTexts,
+} from "./copy";
 import {
   createImportFlow,
   importLocked,
@@ -79,6 +89,7 @@ const STEPS = ["stepOpen", "stepSave", "stepFiles", "stepChoose"] as const;
 /** One flow per screen, for the person and household it was opened with. */
 function useImportFlow(scope: AccountScope, t: Translate): ImportFlow {
   const client = useQueryClient();
+  const language = profileLanguage(useLocale());
   const [flow] = useState(() => {
     const { api, userId, householdId, runtime } = scope;
     const generation = api.generation();
@@ -95,11 +106,11 @@ function useImportFlow(scope: AccountScope, t: Translate): ImportFlow {
       choose: (onReading) =>
         chooseBackup({ device: backupDevice, files: runtime.files, onReading }),
       plan: (backup, scoreScale) =>
-        importWijnkelder(api, { backup, scoreScale, dryRun: true }, options),
-      write: (backup, scoreScale, onSend) =>
+        importWijnkelder(api, { backup, scoreScale, language, dryRun: true }, options),
+      write: (backup, scoreScale, onSend, once) =>
         importWijnkelder(
           api,
-          { backup, scoreScale, dryRun: false },
+          { backup, scoreScale, language, dryRun: false, once },
           {
             ...options,
             beforeSend: () => {
@@ -109,6 +120,8 @@ function useImportFlow(scope: AccountScope, t: Translate): ImportFlow {
           },
         ),
       look: () => lookInCellar(api, owner.householdId),
+      status: (key) => importStatus(api, owner.householdId, key),
+      newKey: randomUUID,
       marks: runtime.importMarks,
       owner,
       refresh: () => refreshAfterChange(client, userId),
@@ -194,7 +207,7 @@ function Pick({ flow, state, t }: { flow: ImportFlow; state: Step<"pick">; t: Tr
         {t("import.privacy")}
       </Text>
       <Text tone="ink3" variant="small">
-        {t("mobile.import.notOver")}
+        {t("import.notOver")}
       </Text>
     </>
   );
@@ -214,9 +227,10 @@ function Review({
 }) {
   const locale = useLocale();
   const { review, busy, problem } = state;
+  const offline = useOffline();
   const { report, caution } = review;
   const { counts } = report;
-  const nothing = counts.bottlesInCellar + counts.bottlesOpened === 0;
+  const nothing = counts.bottlesInCellar + counts.bottlesOpened + (counts.wishes ?? 0) === 0;
   const warnings = warningTexts(t, report);
   const skipped = skippedTexts(t, report);
   return (
@@ -238,7 +252,7 @@ function Review({
           <ChoiceGroup label={t("import.scaleQuestion")}>
             {SCALES.map((scale) => (
               <Choice
-                disabled={busy !== null}
+                disabled={busy !== null || offline}
                 key={scale}
                 label={t("import.scaleOption", { max: scale })}
                 onPress={() => void flow.rescale(scale)}
@@ -251,7 +265,7 @@ function Review({
 
       <Lines lines={warnings} title={t("import.warningsTitle")} />
       <Lines lines={skipped} title={t("import.skippedTitle")} />
-      <Lines lines={[t("mobile.import.notOver")]} title={t("mobile.import.notOverTitle")} />
+      <Lines lines={notOverTexts(t, report)} title={t("import.notOverTitle")} />
 
       {caution && !nothing ? (
         <Careful
@@ -287,7 +301,7 @@ function Review({
       />
       {nothing || caution ? null : (
         <Text tone="ink3" variant="small">
-          {t("import.onlyOnce")}
+          {t(review.key ? "import.safeAgain" : "import.onlyOnce")}
         </Text>
       )}
     </>
@@ -304,6 +318,8 @@ function Counts({ report, t }: { report: ImportReport; t: Translate }) {
     [t("import.countPlaces"), counts.units],
     [t("import.countTastings"), counts.tastings],
     [t("import.countFavorites"), counts.favorites],
+    ...(counts.wishes === undefined ? [] : [[t("import.countWishes"), counts.wishes] as const]),
+    ...(counts.values === undefined ? [] : [[t("import.countValues"), counts.values] as const]),
   ] as const;
   return (
     <View style={styles.gap}>
@@ -405,6 +421,9 @@ function Done({ state, t }: { state: Step<"done">; t: Translate }) {
   const router = useRouter();
   const styles = useStyles();
   const written = state.outcome?.written ?? null;
+  const onlyWishes = written !== null && written.bottles + written.opened === 0;
+  const extras = state.outcome ? extrasText(t, state.outcome) : null;
+  const ownCopies = state.outcome ? ownCopiesText(t, state.outcome) : null;
   return (
     <>
       <Card>
@@ -412,17 +431,21 @@ function Done({ state, t }: { state: Step<"done">; t: Translate }) {
           <Text accessibilityRole="header" serif variant="headline">
             {t("import.doneTitle")}
           </Text>
-          <Text tone="ink2">
-            {written
-              ? t("import.doneBody", {
-                  bottles: written.bottles,
-                  opened: written.opened,
-                  tastings: written.tastings,
-                })
-              : t("mobile.import.found", { count: state.bottles })}
-          </Text>
+          {onlyWishes ? null : (
+            <Text tone="ink2">
+              {written
+                ? t("import.doneBody", {
+                    bottles: written.bottles,
+                    opened: written.opened,
+                    tastings: written.tastings,
+                  })
+                : t("mobile.import.found", { count: state.bottles })}
+            </Text>
+          )}
+          {extras ? <Text tone="ink2">{extras}</Text> : null}
         </View>
       </Card>
+      {ownCopies ? <Notice message={ownCopies} tone="info" /> : null}
       {written?.tastingsSkipped ? (
         <Notice message={t("mobile.import.tastingsSkipped")} tone="info" />
       ) : null}

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { CELLAR_PAGES_MAX, cellarPageIds, utf8Bytes, type BottleArtRef } from "@cellr/domain";
+import { NO_ANSWER, valuationQuestion } from "@/server/ai/prompts/valuation";
 import type { Db } from "@/server/db/clients";
 import { PAGE_SIZE } from "@/server/db/paging";
 import { createInsightPages } from "@/server/insights/pages";
@@ -147,6 +148,15 @@ const valuation = (n: number, of: number, over: Row = {}): Row => ({
   ...{ low_cents: 1000 + n, high_cents: 2000 + n, basis: "Shops", sources: [] },
   ...{ valued_at: "2026-06-01T10:00:00Z", ...over },
 });
+/** A look-up that found no price; without anything else: about the wine as it is now. */
+const miss = (of: number, over: Row = {}): Row => ({
+  ...{ household_id: HOUSE, vintage_id: id("v", of), other_vintages: null },
+  question: valuationQuestion({
+    ...{ producer: `Producer ${of === 2 ? 1 : of}`, wine: `Wine ${of === 2 ? 1 : of}` },
+    ...{ year: 2018, region: "Rhône", country: "FR", currency: "EUR" },
+  }),
+  ...{ looked_up_at: "2026-12-20T10:00:00Z", ...over },
+});
 const extras = (n: number, of: number, over: Row = {}): Row => ({
   ...{ bottle_id: id("b", n), household_id: HOUSE, acquired_how: "gift", gift_from: "A friend" },
   ...{ occasion_title: null, occasion_on: null },
@@ -211,6 +221,19 @@ function cellar(): Tables {
       valuation(2, 1, { valued_at: "2026-12-10T10:00:00Z" }),
       valuation(3, 1, { valued_at: "2026-05-01T10:00:00Z", currency: "USD" }),
       valuation(4, 1, { household_id: OTHER_HOUSE, valued_at: "2026-12-20T10:00:00Z" }),
+    ],
+    // 1: from before the last value; 2: about the wine as it is; 3: about what it was called before; 4: no answer
+    valuation_misses: [
+      miss(1, { looked_up_at: "2026-05-15T10:00:00Z" }),
+      miss(2, {
+        other_vintages: {
+          ...{ cents: 2500, currency: "EUR", fromYear: 2018, toYear: 2020 },
+          sources: [{ name: "Shop", url: "https://shop.example/wine" }],
+        },
+      }),
+      miss(3, { question: "0".repeat(64) }),
+      miss(4, { question: NO_ANSWER }),
+      miss(5, { household_id: OTHER_HOUSE }),
     ],
     bottle_extras: [
       extras(3, 1),
@@ -315,6 +338,13 @@ describe("the pages of many wines in one answer", () => {
     });
     expect(second!.page.opened).toHaveLength(12);
     expect(second!.insight.myValueCents).toBe(4200);
+    // no price was found for it, and it can be looked up again two weeks later; the other ones say nothing any more
+    expect(second!.insight.priceMiss).toMatchObject({
+      lookedUpAt: "2026-12-20T10:00:00Z",
+      otherVintages: { cents: 2500, fromYear: 2018, toYear: 2020 },
+    });
+    expect(second!.insight.nextValuationAt).not.toBeNull();
+    for (const item of [answer.items[0], first, opened]) expect(item!.insight.priceMiss).toBeNull();
     expect(answer.items[0]!.page.wine.favorite).toBe(true);
   });
 
@@ -432,7 +462,7 @@ describe("the pages of many wines in one answer", () => {
     const missing = { code: "PGRST205" };
     const off = {
       ...{ vintage_insights: missing, vintage_valuations: missing, bottle_extras: missing },
-      tastings: missing,
+      ...{ tastings: missing, valuation_misses: missing },
     };
     const { pages, one } = services(cellar(), off);
     const answer = await pages.pages(ids(1));
@@ -446,6 +476,7 @@ describe("the pages of many wines in one answer", () => {
       "bottles",
       "tastings",
       "vintage_insights",
+      "valuation_misses",
       "bottle_extras",
     ])
       await expect(

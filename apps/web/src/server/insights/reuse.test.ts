@@ -74,6 +74,7 @@ function world(options: { sharedDown?: boolean; notSetUp?: boolean; saveFails?: 
         return { eligible: v !== "vOwn", profile: shared.get(`${v}:${language}`) ?? null };
       },
       listValuations: async () => [],
+      getPriceMiss: async () => null,
       listWindows: async () => [],
     } as unknown as InsightsRepository;
     const llm: LlmProvider = {
@@ -261,6 +262,7 @@ describe("reuse: a profile from what already exists", () => {
       repo: {
         getInsight: async () => ({ row }),
         listValuations: async () => [],
+        getPriceMiss: async () => null,
       } as unknown as InsightsRepository,
       household: async () => ({ id: "A", currency: "EUR" }),
       vintage: async () =>

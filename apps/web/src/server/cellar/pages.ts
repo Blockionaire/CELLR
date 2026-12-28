@@ -207,14 +207,16 @@ export function createCellarPages(deps: CellarPagesDeps) {
       const real = ids.filter(isId);
       if (real.length === 0) return { householdId, items: [], missing: ids, more };
 
-      const [vintages, tastings, insights, valuations, extras, favorites] = await Promise.all([
-        deps.vintages.vintages(householdId, real),
-        deps.vintages.tastings(householdId, real),
-        deps.insights.insights(householdId, real),
-        deps.insights.valuations(householdId, real),
-        deps.insights.extras(householdId, real),
-        deps.favorites(),
-      ]);
+      const [vintages, tastings, insights, valuations, misses, extras, favorites] =
+        await Promise.all([
+          deps.vintages.vintages(householdId, real),
+          deps.vintages.tastings(householdId, real),
+          deps.insights.insights(householdId, real),
+          deps.insights.valuations(householdId, real),
+          deps.insights.priceMisses(householdId, real),
+          deps.insights.extras(householdId, real),
+          deps.favorites(),
+        ]);
       // A vintage without a bottle of this household is not theirs to look at, also when the catalogue has it.
       const theirs = [...vintages.values()].filter((v) => v.bottles.length > 0);
       const art = theirs.length
@@ -246,6 +248,8 @@ export function createCellarPages(deps: CellarPagesDeps) {
           insight: deps.insightView({
             found: insights && { row },
             valuations: valuations && (valuations.get(id) ?? []),
+            kept: misses.get(id) ?? null,
+            detail: page,
             currency,
             now: at,
           }),

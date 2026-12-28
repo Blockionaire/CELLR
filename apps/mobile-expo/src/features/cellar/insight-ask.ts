@@ -65,9 +65,11 @@ export const ASK_WAIT = { everyMs: 6_000, forMs: { profile: 150_000, value: 60_0
 /** An ask that has no answer after this long shows `waiting`: that it takes a while, and that the page may be left. */
 export const ASK_SLOW_MS = 15_000;
 
-/** Changes when a new answer of this kind was stored. */
+/** Changes when a new answer of this kind was stored; that no price was found is one too (it is newer than any value). */
 export const markOf = (kind: AskKind, view: VintageInsightView | undefined): string | null =>
-  (kind === "profile" ? view?.insight?.generatedAt : view?.valuation?.valuedAt) ?? null;
+  (kind === "profile"
+    ? view?.insight?.generatedAt
+    : (view?.priceMiss?.lookedUpAt ?? view?.valuation?.valuedAt)) ?? null;
 
 /** What to show of an ask: an uncertain failure is over once an answer stored since is on the page. */
 export const settledAsk = (
@@ -263,13 +265,17 @@ export function createInsightAsk(options: {
       if (!mine()) return away(error);
     }
     // A definite answer of the AI, also after an ask that ended unclear: that one stored nothing either, or this one
-    // would have been refused as looked up already. Nothing is left to wait for.
+    // would have been refused as looked up already. Nothing is left to wait for. The server keeps this answer with its
+    // day, and the page then shows that; when it is not kept (or cannot be read) the notice says it.
     if (askProblem(kind, error) === "noPrice") {
+      const view = await fetchInsight(api, vintageId).catch(() => null);
+      if (view?.priceMiss && view.nextValuationAt) return finish(view);
+      if (!mine()) return away(error);
       unclear = null;
       write.reset();
       return set({ step: "failed", error, uncertain: false, before });
     }
-    // Looked up less than a month ago, by a first try or by someone else: that value, and from when it can be again.
+    // Looked up already, by a first try or by someone else: that answer, and from when it can be again.
     if (askProblem(kind, error) === "lookedUp") {
       const view = await fetchInsight(api, vintageId).catch(() => null);
       if (view) return finish(view);

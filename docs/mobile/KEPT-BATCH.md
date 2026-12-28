@@ -75,7 +75,8 @@ There is one version number, in the Keychain item and in every record.
 - **What this version does not know is kept.** A name in a record that is not one of ours is written again as it was, also
   inside what the server read, the new wine's fields, the place, what was sent to add it, where its bottles went and why
   the batch stopped, and so is a picture of another side of the bottle. A later version can add to a photo that way without
-  a new version number. What was sent goes out again with those names too: the same key, the same body.
+  a new version number. This version keeps such names but does not use them: an add that is sent again holds only what this
+  version knows, and its key keeps it from adding twice.
 - **A new field in what the server answers** (`ScanResult`, `WineSummary`, `AddBottlesResult` in `packages/domain`) is
   optional, or the version number goes up. One that is not optional does not compile until `scan/batch-format.ts` checks it.
   A kept reading without it then counts as a lost answer, which the server gives again for free; it is never read by the AI

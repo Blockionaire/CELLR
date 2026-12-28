@@ -358,7 +358,7 @@ function sentOf(value: unknown): SentAdd | null {
   const slot = objectOf(raw.slot);
   const row = whole(slot?.row, 1);
   const col = whole(slot?.col, 1);
-  // an unknown name was sent too: the same key goes with the same body
+  // an unknown name is kept in the record; what goes out is what `addBottles` knows (api/bottles.ts)
   return withRest(raw, {
     wineId,
     year: whole(raw.year, 1),

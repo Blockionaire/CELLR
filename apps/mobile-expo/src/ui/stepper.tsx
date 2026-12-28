@@ -8,7 +8,7 @@ import { makeStyles } from "./theme";
 import { MIN_TOUCH, radii, space } from "./tokens";
 
 /**
- * A whole number from `min` to `max` with − and + (the web's Stepper): for VoiceOver one adjustable value, swiped up
+ * A number from `min` to `max` in steps of `step` (1: a whole number) with − and + (the web's Stepper): for VoiceOver one adjustable value, swiped up
  * or down, whose buttons are not separate stops. The buttons are 44 points, give under the finger as the web's do
  * (`active:scale-95`), and each step is felt as a small tick.
  */
@@ -18,6 +18,8 @@ export function Stepper({
   onChange,
   min = 1,
   max,
+  step = 1,
+  format,
   disabled = false,
 }: {
   label: string;
@@ -25,6 +27,10 @@ export function Stepper({
   onChange: (value: number) => void;
   min?: number;
   max: number;
+  /** How much one tap changes it (a set temperature goes in half degrees). */
+  step?: number;
+  /** The value as shown and as VoiceOver says it ("12,5 °C"); the number itself without. */
+  format?: (value: number) => string;
   disabled?: boolean;
 }) {
   const styles = useStyles();
@@ -41,10 +47,10 @@ export function Stepper({
       accessibilityLabel={label}
       accessibilityRole="adjustable"
       accessibilityState={{ disabled }}
-      accessibilityValue={{ min, max, now: value }}
+      accessibilityValue={format ? { text: format(value) } : { min, max, now: value }}
       accessible
       onAccessibilityAction={(event) =>
-        set(value + (event.nativeEvent.actionName === "increment" ? 1 : -1))
+        set(value + (event.nativeEvent.actionName === "increment" ? step : -step))
       }
       style={styles.row}
     >
@@ -54,16 +60,16 @@ export function Stepper({
           disabled={disabled || value <= min}
           label={t("oneFewer")}
           name="minus"
-          onPress={() => set(value - 1)}
+          onPress={() => set(value - step)}
         />
         <Text style={styles.value} variant="title" weight="semibold">
-          {value}
+          {format ? format(value) : value}
         </Text>
         <StepButton
           disabled={disabled || value >= max}
           label={t("oneMore")}
           name="plus"
-          onPress={() => set(value + 1)}
+          onPress={() => set(value + step)}
         />
       </View>
     </View>

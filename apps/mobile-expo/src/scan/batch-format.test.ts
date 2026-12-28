@@ -174,7 +174,6 @@ describe("a photo's record", () => {
       },
     };
     const first = again(decided, (raw) => void Object.assign(raw, later));
-    // the same key is sent again with the same body, whatever this version knows of it
     expect(first.item.sent).toEqual(later.sent);
     const text = itemText({ ...first.item, quantity: 2 }, PICTURE, first.extra);
     expect(JSON.parse(text)).toMatchObject({ ...later, quantity: 2 });

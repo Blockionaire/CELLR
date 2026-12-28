@@ -36,7 +36,10 @@
     "spot": "Spot {col}",
     "free": "Free: {spots}",
     "noneFree": "No free spots",
-    "takenHint": "Move this bottle, or see the wine"
+    "takenHint": "Move this bottle, or see the wine",
+    "run": "Spots {from}–{to}",
+    "runLabel": "Shelf {row}, spots {from} to {to}: free",
+    "runHint": "Puts a bottle in the first of these, spot {from}"
   },
   "picker": {
     "free": "({count} free)",
@@ -53,7 +56,19 @@
     "goneBody": "It may have been deleted, here or on the web."
   },
   "new": {
-    "title": "New place"
+    "title": "New place",
+    "preview": "Preview of “{name}”: {type}, {rows, plural, one {# shelf} other {# shelves}} of {cols, plural, one {# spot} other {# spots}}",
+    "checking": "Checking whether this design can be saved…",
+    "closed": "This design can't be saved yet, so it will be made as a plain {kind} with these shelves and spots.",
+    "closedZones": "Its temperature zones won't be saved for now.",
+    "plainKind": "Made as a plain place with these shelves and spots, as before.",
+    "twoSteps": "If its design can't be saved straight away, the place is kept and you can try again: nothing is made twice.",
+    "tempLabel": "Set temperature, zone {n}",
+    "undone": "Undone.",
+    "designSaved": "“{name}” is ready, with its design.",
+    "intro": "Choose what it is and how many shelves and spots it has; for a wine cooler, its temperature zones too. The picture shows it as it will be.",
+    "unchecked": "We couldn't check whether this design can be saved. For now it would be made as a plain {kind}; check again to keep the design.",
+    "checkAgain": "Check again"
   },
   "edit": {
     "uncertain": "We couldn't hear back from {app}. The change may be saved already; saving it again is harmless.",
@@ -79,5 +94,16 @@
     "saving": "The last move is still being saved. One moment.",
     "uncertain": "We couldn't hear back from {app}, so the bottle may have moved already. Pull down to see where it is now; moving it again is harmless.",
     "unplacedHint": "Hold a bottle and drag it to a free spot, or tap it to choose one."
+  },
+  "fill": {
+    "hint": "Puts a bottle in this spot",
+    "tapHint": "Tap an empty spot to put a bottle in it.",
+    "taken": "{wine} is in this spot now. Choose another one.",
+    "gone": "This spot is no longer there. The place was changed or deleted.",
+    "uncertain": "We couldn't hear back from {app}, so the bottle may be in this spot already. Tap the same bottle again: putting it here twice is harmless.",
+    "size": "Size: {cl, number} cl",
+    "sizeReading": "Looking up the size…",
+    "sizeUnknown": "Size not known",
+    "count": "{count, plural, one {# bottle} other {# bottles}}"
   }
 }

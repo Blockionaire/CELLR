@@ -1,4 +1,5 @@
 import "server-only";
+import { after } from "next/server";
 import { createFeedbackRepository } from "@/server/feedback/repository";
 import { createFeedbackService } from "@/server/feedback/service";
 import { getLlmProvider } from "@/server/ai";
@@ -24,10 +25,12 @@ import { createAddLookup, createKnownAddKeys } from "@/server/cellar/add-lookup"
 import { createFoundBy } from "@/server/cellar/found-by";
 import { createBottleAddOnce, createCellarRepository } from "@/server/cellar/repository";
 import { createCellarPages, createVintagePages } from "@/server/cellar/pages";
+import { createImportOnce } from "@/server/cellar/import-once";
 import { createCellarService } from "@/server/cellar/service";
 import type { RequestContext } from "@/server/context";
 import { aiConsentCheck, createHouseholdRepository } from "@/server/households/repository";
 import { recordAiUsage } from "@/server/privileged/ai-usage";
+import { countPriceLookup } from "@/server/privileged/price-lookups";
 import { createImageRepository } from "@/server/images/repository";
 import { createImageService } from "@/server/images/service";
 import { createExportRepository } from "@/server/export/repository";
@@ -76,6 +79,7 @@ import { createStatsService } from "@/server/stats/service";
 import { createInsightPages } from "@/server/insights/pages";
 import { createInsightsRepository, windowOf } from "@/server/insights/repository";
 import { createInsightsService, toInsightView } from "@/server/insights/service";
+import { readPriceMonth } from "@/server/privileged/price-month";
 import {
   getFeatures,
   getScanBeta,
@@ -155,6 +159,8 @@ export function servicesFor(ctx: RequestContext) {
     userId: ctx.userId,
     // an "add" that carries a key is done once (Scanner 2.0); without the database step: as before
     addOnce: createBottleAddOnce(ctx.db),
+    // a Wijnkelder backup comes over once (0091); without the database step: as before
+    importOnce: createImportOnce(ctx.db),
     bottleArt: (wineIds) => library.art(wineIds),
     // `insights` is built further down; it is only asked when a suggestion is made, never here.
     reservations: () => insights.reservations(),
@@ -190,9 +196,14 @@ export function servicesFor(ctx: RequestContext) {
     llm,
     spend: () => limiter.enforce(LIMITS.insights),
     spendValuation: () => limiter.enforce(LIMITS.valuations),
+    // what this household, and this person, may still look up this month (AI_PRICES_HOUSEHOLD_MONTHLY_USD)
+    priceMonth: (householdId) => readPriceMonth({ householdId, userId: ctx.userId }),
+    stock: (householdId) => cellars.listInventory(householdId),
     publishShared: publishSharedProfile,
     // one paid call at a time per household, vintage and kind (0087): without this claim nothing is spent
     spendClaims: aiSpendClaims(ctx.userId),
+    // after the answer went out: counting never holds a lookup up
+    countPriceLookup: (count) => after(() => countPriceLookup(count)),
     claimShared: claimSharedProfileResearch,
     releaseShared: releaseSharedProfileResearch,
     recordUsage: ({ householdId, task, status, usage }) =>

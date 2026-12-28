@@ -4,8 +4,7 @@ import type { SecureStorage } from "../../auth/token-store";
  * WHICH BACKUPS THIS PHONE SENT, so that the same file is never brought over a second time without a word: also when
  * the app was closed before the answer came, and for a backup with only opened bottles, which the cellar cannot show
  * (overlap.ts). Per person and household: the file's fingerprint, when it was sent and whether an answer came.
- * Nothing of the file itself. In one Keychain item (the app has no other storage that outlives a restart), wiped with
- * everything else (wipe.ts).
+ * Nothing of the file itself. In one Keychain item, wiped with everything else (wipe.ts).
  *
  * It also holds that a backup is being read right now: iOS ends an app that takes too much memory without a word, and
  * the next launch can then say what happened (`interrupted`).
@@ -84,7 +83,11 @@ const isKept = (value: unknown): value is Kept => {
 export interface Clocks {
   /** The phone's clock (epoch milliseconds): the only one that means something in the next launch. */
   now: () => number;
-  /** Milliseconds since some moment in this launch: never set, never back. */
+  /**
+   * Milliseconds since some moment in this launch: never set, never back. It runs on while the phone is locked: React
+   * Native's `performance.now()` is C++'s steady_clock (react/timing/primitives.h), which counts sleep on Apple's
+   * systems (libc++, CLOCK_MONOTONIC_RAW).
+   */
   running: () => number;
 }
 

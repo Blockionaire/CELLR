@@ -11,6 +11,7 @@ import {
   buildList,
   bulkOf,
   changedWines,
+  COPY_MAX_AGE_MS,
   COPY_MAX_BYTES,
   COPY_PAGE_UNCONFIRMED_MS,
   copyFrom,
@@ -347,10 +348,40 @@ export function createSavedCopies(deps: {
       })
       .catch(() => undefined);
   };
+  /** Back to the start: a page that still shows it asks the server, and says so when that cannot be reached. */
+  const drop = (mine: Visit, keys: QueryKey[]) => {
+    for (const queryKey of keys) {
+      mine.filled.delete(hashKey(queryKey));
+      void client.resetQueries({ queryKey, exact: true }).catch(() => undefined);
+    }
+  };
+  /** What is on screen from the copy grows older too: past `COPY_MAX_AGE_MS` it goes, also without a connection. */
+  const expire = (mine: Visit) => {
+    if (connection.get().copy !== "shown") return;
+    const old = [...mine.filled.values()].filter(
+      (key) => now() - (stateOf(key)?.dataUpdatedAt ?? 0) > COPY_MAX_AGE_MS,
+    );
+    if (!old.some(([kind]) => kind === "cellar" || kind === "racks")) {
+      if (old.length === 0) return;
+      drop(mine, old);
+      tell(mine);
+      return settle(mine);
+    }
+    // the list itself: then the whole copy is over, as when it is read from the phone (`parseList`)
+    mine.copy = undefined;
+    const all = [...mine.filled.values()];
+    connection.setCopy("none");
+    drop(mine, all);
+    void inOrder(() => load(mine))
+      .catch(() => null)
+      .then(() => alive(mine) && tell(mine));
+  };
   const waitAndAsk = (mine: Visit) => {
     stop("again");
     timers.again = setTimeout(() => {
-      if (!alive(mine) || connection.get().copy !== "shown") return;
+      if (!alive(mine)) return;
+      expire(mine);
+      if (connection.get().copy !== "shown") return;
       if (!connection.get().phoneOffline) ask(mine);
       waitAndAsk(mine);
     }, ASK_AGAIN_MS);
@@ -835,11 +866,8 @@ export function createSavedCopies(deps: {
       mine.copy = null;
       progress?.set(null);
       const filled = [...mine.filled.values()];
-      mine.filled.clear();
       connection.setCopy("none");
-      // back to the start: what is still on screen asks the server, and says so when it cannot be reached
-      for (const queryKey of filled)
-        void client.resetQueries({ queryKey, exact: true }).catch(() => undefined);
+      drop(mine, filled);
       void inOrder(() => vault.delete()).catch(() => undefined);
     },
   };
