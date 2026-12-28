@@ -67,7 +67,7 @@ and the places alone may be at most 8 MB. When they are more, there is no copy, 
 it can only be seen with a connection." It is tried again when the cellar holds more or less (wines, bottles, notes), and
 once after every start of the app; not at every answer.
 
-A copy of which the list, the places or the answer of `GET /me` are older than 30 days is not shown and is thrown away. **That age rests on the phone's own clock.** A clock put back to
+A copy of which the list, the places or the answer of `GET /me` are older than 30 days is not shown and is thrown away, with the pictures. **That age rests on the phone's own clock.** A clock put back to
 more than a day before the copy was made is noticed, and the copy is thrown away; one put back by less, or put back
 while the copy is young, lets it live that much longer. There is no other clock without a connection.
 
@@ -120,14 +120,14 @@ with a connection.
 | Another household becomes active, or the person was removed from this one | The first answer of `GET /me` that says so deletes it, pictures included. What was still waiting to be written for the first one is not written, for neither. A phone that never gets a connection cannot know: there the 30 days are the limit |
 | CELLR names a household and the phone has no record of whose copy it had  | The pictures go too: nobody knows whose they are. "Not answered yet" is never taken for "no household"                                                                                                                                          |
 | CELLR says that a wine on screen is gone or not theirs                    | What the copy had of it leaves the screen at once                                                                                                                                                                                               |
-| Older than 30 days, damaged, an older format, or not this person's        | Deleted when it is read, without a word                                                                                                                                                                                                         |
+| Older than 30 days, damaged, an older format, or not this person's        | Deleted when it is read, with the pictures, without a word                                                                                                                                                                                      |
 | A page made from it crashes                                               | Deleted; "Try again" starts without it                                                                                                                                                                                                          |
 
 ## Keeping it fresh
 
 It is written from answers the app gets anyway, ten seconds after they change and when the app goes to the background.
-On top of that the app asks for the list and the places once when they are older than a day, or older than the last change
-made on this phone.
+On top of that the app asks for `GET /me`, the list and the places once when they are older than a day, and for the last
+two also when they are older than the last change made on this phone.
 
 A wine's page is held against the places when it is shown: a bottle that moved or left since is shown where it is now.
 
