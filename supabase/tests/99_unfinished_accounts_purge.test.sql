@@ -332,25 +332,45 @@ begin
 
   -- ---- one account's failure is its own, the first look included, and the check job fails on it --------------------
   perform test.rec('0093 check: a run without failures passes', (private.unfinished_accounts_check() ->> 'runs')::int > 0);
-  -- a Storage whose owner_id the first look cannot compare: the first look of every account that gets that far errs
-  -- (62, and those kept for their data); the others are kept before it, 63 for its session
-  alter table storage.objects add column owner_id int;
+  -- the deletion of 62 errs (a trigger on its profile, which the deletion cascades to); 63 is kept for its session
+  create function test.uf_refuse() returns trigger language plpgsql as $f$
+  begin
+    if old.id = test.uid(62) then raise exception 'unfinished test: this deletion is refused'; end if;
+    return old;
+  end $f$;
+  create trigger uf_refuse before delete on public.profiles for each row execute function test.uf_refuse();
   perform test.uf_user(62, interval '10 days');
   perform test.uf_user(63, interval '10 days 1 hour');
   insert into auth.sessions (id, user_id) values (gen_random_uuid(), test.uid(63));
   r := private.unfinished_accounts_purge();
-  perform test.rec('0093 purge: an error in the first look fails that account alone, and the run goes on and counts it',
-                   (r ->> 'failed')::int >= 1 and (r ->> 'kept')::int >= 1 and (r ->> 'deleted')::int = 0
+  perform test.rec('0093 purge: an error in one deletion fails that account alone, and the run goes on and counts it',
+                   (r ->> 'failed')::int = 1 and (r ->> 'kept')::int >= 1 and (r ->> 'deleted')::int = 0
                    and (r ->> 'examined')::int = (r ->> 'failed')::int + (r ->> 'kept')::int
                    and test.uf_exists(62) and test.uf_exists(63)
-                   and (select failed from private.unfinished_accounts_runs order by id desc limit 1) = (r ->> 'failed')::int);
+                   and (select failed from private.unfinished_accounts_runs order by id desc limit 1) = 1);
   perform test.rec('0093 check: the newest run had a failure: the check job fails, with counts only',
                    test.error_of('select private.unfinished_accounts_check()') like 'P0001:unfinished_accounts_failed: % of % looked at failed in the newest run');
-  alter table storage.objects drop column owner_id;
+  drop trigger uf_refuse on public.profiles;
   r := private.unfinished_accounts_purge();
   perform test.rec('0093 purge: once that is mended the account goes, and the check passes again',
                    (r ->> 'deleted')::int = 1 and not test.uf_exists(62)
                    and (private.unfinished_accounts_check() ->> 'runs')::int > 0);
+  -- the first look errs too: a Storage whose owner_id it cannot compare fails every account that gets that far (64,
+  -- and those kept for their data). Altering storage.objects needs its owner: the permission suite's database (every
+  -- pull request) runs this; on the real Supabase stack Storage owns the table and this part is left out.
+  if exists (select 1 from pg_catalog.pg_class c
+              where c.oid = 'storage.objects'::regclass and pg_catalog.pg_has_role(c.relowner, 'USAGE')) then
+    alter table storage.objects add column owner_id int;
+    perform test.uf_user(64, interval '10 days');
+    r := private.unfinished_accounts_purge();
+    perform test.rec('0093 purge: an error in the first look fails that account alone, and the run goes on',
+                     (r ->> 'failed')::int >= 1 and (r ->> 'deleted')::int = 0 and test.uf_exists(64) and test.uf_exists(63)
+                     and (r ->> 'examined')::int = (r ->> 'failed')::int + (r ->> 'kept')::int);
+    alter table storage.objects drop column owner_id;
+    r := private.unfinished_accounts_purge();
+    perform test.rec('0093 purge: once Storage is mended that account goes as well',
+                     (r ->> 'deleted')::int = 1 and not test.uf_exists(64));
+  end if;
   -- a backlog that does not shrink: the last 24 runs all stopped at their limit
   insert into private.unfinished_accounts_runs (examined, deleted, kept, busy, failed, at_limit)
   select 50, 50, 0, 0, 0, true from generate_series(1, 24);
