@@ -210,6 +210,7 @@ describe("the pages in their files", () => {
       list,
       shelf,
       notBefore: new Map<string, number>(),
+      due: new Map<string, number>(),
       room: COPY_MAX_BYTES - total,
     };
     const index = shelfBytes(shelf);
