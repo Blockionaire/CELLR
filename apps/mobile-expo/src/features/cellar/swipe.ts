@@ -36,6 +36,8 @@ export interface SwipeView {
   home(): void;
   /** The same under Reduce Motion: everything is at its place at once. */
   still(): void;
+  /** No finger at all: the row opens as far as letting go would count, waits a moment and springs home. */
+  peek(): void;
 }
 
 /** The row as it is now: it may change while the finger is on it (the cellar is read again, the phone goes offline). */
@@ -71,6 +73,16 @@ export class Swipe {
   readonly update = (now: SwipeNow) => {
     this.now = now;
   };
+
+  /**
+   * The row shows by itself that it can be swiped (swipe-hint.ts). Nothing is sent. Not during a swipe, not where one
+   * would do nothing, and not under Reduce Motion.
+   */
+  peek() {
+    if (this.wanted !== null || this.now.onSwipe === null || this.now.reduced) return;
+    this.view.take(!this.now.favorite);
+    this.view.peek();
+  }
 
   begin(event: { absoluteX: number }) {
     this.down = event.absoluteX;

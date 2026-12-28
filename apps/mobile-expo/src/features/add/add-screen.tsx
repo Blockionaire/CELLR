@@ -96,7 +96,7 @@ function WineGone({ waiting }: { waiting: boolean }) {
   return (
     <Screen edges={["bottom"]}>
       {waiting ? (
-        <Loading label={t("common.loading")} shape="form" />
+        <Loading label={t("common.loading")} />
       ) : (
         <Card>
           <Text variant="title">{t("mobile.add.wineGone.title")}</Text>

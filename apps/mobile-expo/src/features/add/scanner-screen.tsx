@@ -216,10 +216,10 @@ function Scanner({ scope, first }: { scope: AddScope; first: ScanMode }) {
       scope.me.error ? (
         <LoadFailed error={scope.me.error} onRetry={() => void scope.me.refetch()} t={t} />
       ) : (
-        <Loading label={t("common.loading")} shape="page" />
+        <Loading label={t("common.loading")} />
       )
     ) : !bulk ? null : access.isPending ? (
-      <Loading label={t("common.loading")} shape="page" />
+      <Loading label={t("common.loading")} />
     ) : access.data === undefined ? (
       <View style={styles.section}>
         <Text tone="danger">{t("mobile.batch.accessFailed")}</Text>

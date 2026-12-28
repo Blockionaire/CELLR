@@ -48,7 +48,7 @@ function Move({ scope, bottleId }: { scope: PlacesScope; bottleId: string }) {
             t={t}
           />
         ) : (
-          <Loading label={t("mobile.places.loading")} shape="rack" />
+          <Loading label={t("mobile.places.loading")} />
         )}
       </Screen>
     );

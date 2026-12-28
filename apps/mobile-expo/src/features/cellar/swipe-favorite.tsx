@@ -1,5 +1,5 @@
-import { useLayoutEffect, useMemo, useState, type ReactNode } from "react";
-import { Animated, View } from "react-native";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Animated, Easing, useWindowDimensions, View, type HostInstance } from "react-native";
 import {
   GestureDetector,
   usePanGesture,
@@ -9,6 +9,7 @@ import { Icon } from "../../ui/icon";
 import { makeStyles } from "../../ui/theme";
 import { feel } from "../places/feel";
 import { ROW_AT, Swipe, SWIPE_SLANT, SWIPE_START, type SwipeView } from "./swipe";
+import { HINT_AFTER, inSight } from "./swipe-hint";
 
 /**
  * Swipe a row to the right to star its wine, or to un-star it, as on the web and as Mail does. The heart comes in
@@ -16,18 +17,21 @@ import { ROW_AT, Swipe, SWIPE_SLANT, SWIPE_START, type SwipeView } from "./swipe
  * back. The row then springs home either way. Under Reduce Motion the row stays where it is and the heart is simply
  * there, on its start, while letting go counts. What is sent and when is `Swipe`'s (swipe.ts). Only a shortcut: the
  * heart on the row does the same for a tap and for VoiceOver, so this is hidden from it. A touch that goes up or down
- * is the list's scroll.
+ * is the list's scroll. The first row of someone's first list opens once by itself, to show it (swipe-hint.ts).
  */
 export function SwipeFavorite({
   favorite,
   onSwipe,
   reduced,
+  hint = null,
   children,
 }: {
   favorite: boolean;
   /** Sends the new value. Null when there is no way to change it now (offline, or a heart is being sent). */
   onSwipe: ((on: boolean) => void) | null;
   reduced: boolean;
+  /** This row may show how it works: takes the one hint, and says whether it is this row's. */
+  hint?: (() => Promise<boolean>) | null;
   children: ReactNode;
 }) {
   const styles = useStyles();
@@ -40,6 +44,26 @@ export function SwipeFavorite({
     () => swipe.update({ favorite, onSwipe, reduced }),
     [swipe, favorite, onSwipe, reduced],
   );
+  const view = useRef<HostInstance>(null);
+  const { height: screen } = useWindowDimensions();
+  useEffect(() => {
+    if (!hint) return;
+    let here = true;
+    const look = setInterval(() => {
+      view.current?.measureInWindow((_x, y, _width, height) => {
+        if (!here || !inSight(y, height, screen)) return;
+        here = false;
+        clearInterval(look);
+        void hint().then((ours) => {
+          if (ours) swipe.peek();
+        });
+      });
+    }, HINT_AFTER);
+    return () => {
+      here = false;
+      clearInterval(look);
+    };
+  }, [hint, screen, swipe]);
   // The same object while nothing in it changes: the handler sends a new one to the native side, for every row.
   const enabled = onSwipe !== null;
   const gesture = useMemo<PanGestureConfig>(
@@ -59,7 +83,7 @@ export function SwipeFavorite({
   );
   const pan = usePanGesture(gesture);
   return (
-    <View style={styles.clip}>
+    <View collapsable={false} ref={view} style={styles.clip}>
       <GestureDetector gesture={pan}>
         <Animated.View
           collapsable={false}
@@ -95,9 +119,13 @@ class SwipedRow implements SwipeView {
     extrapolate: "clamp",
   });
   readonly take: (on: boolean) => void;
+  private opening: Animated.CompositeAnimation | null = null;
 
   constructor(show: (on: boolean) => void) {
     this.take = (on) => {
+      // a finger takes over from a row that is showing itself
+      this.opening?.stop();
+      this.opening = null;
       // a second swipe may start while the row still springs home from the first
       this.size.setValue(SMALL);
       show(on);
@@ -128,6 +156,30 @@ class SwipedRow implements SwipeView {
     );
   }
 
+  peek() {
+    const opening = Animated.sequence([
+      Animated.parallel([
+        Animated.timing(this.x, {
+          toValue: ROW_AT,
+          duration: OPEN_MS,
+          easing: Easing.bezier(0.2, 0.8, 0.2, 1),
+          useNativeDriver: true,
+        }),
+        Animated.spring(this.size, {
+          toValue: 1,
+          delay: OPEN_MS / 2,
+          useNativeDriver: true,
+          ...POP,
+        }),
+      ]),
+      Animated.delay(SHOWN_MS),
+    ]);
+    this.opening = opening;
+    opening.start(({ finished }) => {
+      if (finished) this.home();
+    });
+  }
+
   still() {
     this.x.setValue(0);
     this.size.setValue(SMALL);
@@ -140,6 +192,10 @@ const SMALL = 0.8;
 /** The web's `snap` for what springs home, and a small overshoot for the heart. */
 const HOME = { stiffness: 420, damping: 34, mass: 1 } as const;
 const POP = { speed: 30, bounciness: 12 } as const;
+
+/** How slowly a row opens by itself, and how long its heart is then there to see. */
+const OPEN_MS = 520;
+const SHOWN_MS = 750;
 
 /** Wider than a row ever moves, so that its own edge never shows. */
 const BEHIND = 240;

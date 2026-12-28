@@ -4,7 +4,8 @@
 //   apps/web/public/brand/logo-mark.png    the glass alone
 //   apps/web/public/icons/*                home-screen / favicon icons: the glass in burgundy on ivory
 //   apps/web/public/icons/admin/*          the CELLR Admin home-screen app: the same glass, ivory on burgundy, framed
-//   apps/mobile-expo/assets/*              the iPhone app: its icon (light, dark, tinted) and the splash screen's glass
+//   apps/mobile-expo/assets/*              the iPhone app: its icon (light, dark, tinted), the splash screen's glass and
+//                                          the wine that fills it while something loads
 // The artwork stays inside the central 80% — the "safe zone" Android's maskable icons may crop to.
 import fs from "node:fs";
 import path from "node:path";
@@ -226,7 +227,48 @@ async function splash(colour, name) {
     .png({ compressionLevel: 9 })
     .toFile(path.join(appOut, name));
 }
+/**
+ * The inside of the glass's bowl, white on transparent and in the splash glass's own frame, so that the one laid over
+ * the other is a full glass (apps/mobile-expo/src/ui/filling-glass.tsx colours it and shows as much as is poured).
+ * The outline is a drawing, not a closed line: each row of the bowl is filled from the middle of its outermost stroke
+ * on the left to the middle of the one on the right, down to the middle of the stroke that is the bowl's bottom.
+ */
+async function wine(name) {
+  const height = 600;
+  const { data: glass, info: size } = await sharp(await ink_png(mark).toBuffer())
+    .resize({ height })
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  const strokes = (y) => {
+    const found = [];
+    for (let x = 0, from = -1; x <= size.width; x++) {
+      const on = x < size.width && glass[(y * size.width + x) * 4 + 3] > 100;
+      if (on && from < 0) from = x;
+      if (!on && from >= 0) {
+        found.push((from + x - 1) / 2);
+        from = -1;
+      }
+    }
+    return found;
+  };
+  const out = Buffer.alloc(size.width * height * 4);
+  // from below the rim, where no wine comes, to the lowest row that still has the bowl's left half
+  const rows = [];
+  for (let y = Math.round(height * 0.22); ; y++) {
+    const across = strokes(y);
+    if (across.length < 2 || across[0] > size.width / 2) break;
+    rows.push([y, Math.round(across[0]), across.at(-1)]);
+  }
+  const halfStroke = Math.round(height * 0.01);
+  for (const [y, left, right] of rows.slice(0, -halfStroke))
+    for (let x = left; x <= right; x++)
+      out.fill(255, (y * size.width + x) * 4, (y * size.width + x) * 4 + 4);
+  return sharp(out, { raw: { width: size.width, height, channels: 4 } })
+    .png({ palette: true, compressionLevel: 9 })
+    .toFile(path.join(appOut, name));
+}
 await Promise.all([
+  wine("splash-wine.png"),
   appIcon(ink, IVORY, "icon.png"),
   appIcon(NOIR_LOGO, NOIR_CANVAS, "icon-dark.png"),
   appIcon([255, 255, 255], { r: 0, g: 0, b: 0 }, "icon-tinted.png"),

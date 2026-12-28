@@ -147,6 +147,7 @@ const components = [
       "Sign-in and renewal calls to Supabase Auth",
       "A session in the Keychain",
       "An empty file in its own documents directory: this phone has shown the introduction (features/intro)",
+      "An empty file in its own documents directory: the list has shown that a row can be swiped (features/cellar/swipe-hint.ts); taken away at every wipe",
     ],
     sources: [X],
     env: [
@@ -4218,7 +4219,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.71.0",
+  version: "1.71.3",
   reviewedOn: "2026-12-28",
   repository: "Blockionaire/CELLR",
   components,
