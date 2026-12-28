@@ -1787,7 +1787,7 @@ dark mode.
     your wishlist", with the vintage, and nothing in the cellar. **Undo**: it is off the list and your scan is back as it was.
     Tap again, then **See your wishlist**: it is there once. Scan the same wine and vintage again: it says it is on your
     wishlist already. With **Drop the next write's answer** on: it says it may have gone through; again: once on the list.
-17. **Every dead end has a way on.** Scan in airplane mode: under the photo, next to trying again, **Fill in the wine
+17. **Every dead end has a way on.** Scan, and turn airplane mode on while the label is being read: under the photo, next to trying again, **Fill in the wine
     myself**: the fields open with your photo above them; back online, add it: the bottle is there without a label photo.
     In the cellar's list search for a wine you do not have: **Add "…" by hand** opens the add with those words
     searched. Do the same from an empty spot of a rack. Deny the camera: **Add it by hand** is under the view.
