@@ -96,7 +96,8 @@ One JSON file next to the photos: `{ "photos": [{ "photo": 1, "fields": { … } 
 }
 ```
 
-The number is the last number in the photo's file name. Write the key before you run anything, and have a second person
+`"unjudged": ["…"]` under `true` names an answer that was agreed beforehand to be neither right nor wrong, for every
+reader. The number is the last number in the photo's file name. Write the key before you run anything, and have a second person
 (or model) write one too without seeing the first.
 
 ### Running it

@@ -15,6 +15,8 @@ const Printed = z.object({ value: Value, sure: z.boolean() });
 const True = Printed.extend({
   /** Other ways to write the same true value. */
   accept: z.array(z.union([z.string(), z.number(), z.array(z.string())])).optional(),
+  /** Answers agreed beforehand to be neither right nor wrong, for every reader. */
+  unjudged: z.array(z.string()).optional(),
 });
 const Entry = z.object({ printed: Printed, true: True });
 export type KeyEntry = z.infer<typeof Entry>;
@@ -128,6 +130,8 @@ export function judge(
   const printed = entry.printed.value as One | null;
   if (given === null) return printed !== null ? "missed" : "empty";
   const got = given as One;
+  const exact = normalizeText(String(got));
+  if (entry.true.unjudged?.some((v) => normalizeText(v) === exact)) return "unjudged";
   if (printed !== null && same(field, printed, got)) return "right";
   const truths = [entry.true.value, ...(entry.true.accept ?? [])].filter(
     (v): v is One => v !== null && !Array.isArray(v),
