@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createHeldPress, heldNow } from "./held-press";
+import { createHeldPress, fromLate, heldNow } from "./held-press";
 
 describe("a press that waits for the server's answer", () => {
   const open = {};
@@ -34,6 +34,21 @@ describe("a press that waits for the server's answer", () => {
     held.hold(open, "Open a bottle"); // and by the answer there is none left: the button adds one
     expect(held.take(open, "Add more bottles")).toBe(false);
     expect(held.has(open)).toBe(false);
+  });
+
+  it("waits for a part of the page that is still the saved one, and stops when that could not be fetched", () => {
+    const now = (late: boolean, fetching: boolean) => fromLate({ page: "no", late, fetching });
+    const press = ({ stage, off }: ReturnType<typeof now>) =>
+      heldNow({ stage, readOnly: false, off });
+    expect(press(now(true, true))).toBe("waits");
+    expect(press(now(false, false))).toBe("goes");
+    expect(now(true, false)).toEqual({ stage: "no", off: true });
+    expect(press(now(true, false))).toBe("stops");
+    // an ordinary refresh of what came from the server keeps nobody waiting
+    expect(now(false, true)).toEqual({ stage: "no", off: false });
+    // while the page itself waits, or is a saved one, that decides
+    for (const page of ["quiet", "said"] as const)
+      expect(fromLate({ page, late: true, fetching: false })).toEqual({ stage: page, off: false });
   });
 
   it("waits only while the page says nothing yet, and never goes when nothing can be changed", () => {

@@ -377,6 +377,24 @@ describe("a press on a page that waits in silence", () => {
     }
   });
 
+  it("a form filled from a part of the page waits until that part itself was fetched again", () => {
+    const wine = read("features", "cellar", "wine-screen.tsx");
+    expect(wine).toMatch(
+      /<UntilFetched\s+fetching=\{extras\.isFetching\}\s+part="extras"[\s\S]{0,200}?\{\(off\) => \(\s+<Button\s+needsConnection[\s\S]{0,400}?disabled=\{off\}[\s\S]{0,200}?setAbout\(bottle\)/,
+    );
+    expect(wine.match(/setAbout\(bottle\)/g)).toHaveLength(1);
+    expect(wine).toContain("fetching={insight.isFetching}");
+    expect(read("features", "cellar", "worth-section.tsx")).toMatch(
+      /<UntilFetched fetching=\{fetching\} part="insight" [\s\S]{0,120}?disabled=\{off\}[\s\S]{0,200}?setSheet\("own"\)/,
+    );
+  });
+
+  it("ends with the session and when the app leaves the front", () => {
+    const runtime = read("runtime.ts");
+    expect(runtime).toContain("watchPhone(connection, savedCopies, kept, heldPress);");
+    expect(runtime).toContain("dropPress: () => heldPress.drop(),");
+  });
+
   it("stops with another press, and when the page is left", () => {
     expect(read("ui", "press.tsx")).toContain("heldPress.drop();");
     expect(read("ui", "list-row.tsx")).toContain("heldPress.drop();");
@@ -512,6 +530,6 @@ describe("the shell", () => {
   });
 
   it("hands on what the iPhone says of its connection and of the app being in front", () => {
-    expect(read("runtime.ts")).toContain("watchPhone(connection, savedCopies, kept)");
+    expect(read("runtime.ts")).toContain("watchPhone(connection, savedCopies, kept, heldPress)");
   });
 });

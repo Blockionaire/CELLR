@@ -6,7 +6,7 @@ import { ApiError, type ApiClient } from "../api/client";
 import { cellarKey, meKey, racksKey } from "../api/keys";
 import type { SessionManager } from "../auth/session";
 import { createBusy, type Busy } from "./busy";
-import type { Connection } from "./connection";
+import { lateOf, type Connection } from "./connection";
 import {
   buildList,
   bulkOf,
@@ -205,10 +205,13 @@ export function createSavedCopies(deps: {
   /** The person waits for an answer or is using the camera: nothing is fetched for the copy then. */
   busy?: Busy;
   progress?: Pick<ProgressStore, "set">;
+  /** A press that waits for a page's own answer (ui/held-press.ts) must not go on: that answer will not come. */
+  dropPress?: () => void;
   now?: () => number;
 }): SavedCopies {
   const { client, session, api, vault, connection, progress } = deps;
   const now = deps.now ?? Date.now;
+  const dropPress = deps.dropPress ?? (() => undefined);
   const cache = client.getQueryCache();
   let visit: Visit | null = null;
   /** The copy is being put in the cache now (synchronously): what comes in is not the server's. */
@@ -514,6 +517,7 @@ export function createSavedCopies(deps: {
   /** Rule 6: no page is ahead any more, whatever came: another household is active. */
   const endAhead = (mine: Visit) => {
     if (connection.get().copy === "shown") return;
+    dropPress(); // before the page is an ordinary one: that is what a press waits for
     takeOut(mine, savedParts(mine));
     connection.setAhead([]);
   };
@@ -540,6 +544,14 @@ export function createSavedCopies(deps: {
 
   /** Rule 6: the answers from the copy of the wines whose page went ahead of the server. */
   const savedParts = (mine: Visit) => [...mine.filled.values()].filter(([kind]) => kind === "wine");
+  /** Which pages are ahead from now on, and with it which parts of the others are still from the copy. */
+  const setAhead = (mine: Visit, ahead: readonly string[]) =>
+    connection.setAhead(
+      ahead,
+      savedParts(mine)
+        .filter((key) => key.length > 4 && !ahead.includes(String(key[3])))
+        .map((key) => lateOf(String(key[3]), String(key[4]))),
+    );
   const isAhead = (id: string | null): id is string =>
     id !== null && connection.get().ahead.includes(id);
   /** Rule 6: a page that has been open for a moment, and has nothing yet. */
@@ -557,7 +569,7 @@ export function createSavedCopies(deps: {
     if (!ready || !waits() || ready.copy.list.householdId !== mine.household) return;
     if (!ready.page.some(({ key }) => hashKey(key) === query.queryHash)) return;
     // first that it is a saved one: never on screen as if it came from the server
-    connection.setAhead([...connection.get().ahead.filter((other) => other !== id), id]);
+    setAhead(mine, [...connection.get().ahead.filter((other) => other !== id), id]);
     fill(mine, ready.page);
     clearTimeout(silent.get(id));
     silent.set(
@@ -574,15 +586,18 @@ export function createSavedCopies(deps: {
       if (now() - (opened.get(query) ?? Infinity) >= AHEAD_AFTER_MS) void goAhead(mine, query);
   };
   /**
-   * Rule 6: the page's own answer came. It is an ordinary page from now on, and its other parts are older answers of the
-   * server's like any other, asked for again at once.
+   * Rule 6: the page's own answer came. It is an ordinary page from now on. Its other parts are asked for again at once;
+   * until they came they are named (`late`), so that no form is filled from them.
    */
   const caughtUp = (mine: Visit, id: string) => {
     askFor(
       mine,
       onScreen(mine).filter((key) => key[3] === id && key.length > 4),
     );
-    connection.setAhead(connection.get().ahead.filter((other) => other !== id));
+    setAhead(
+      mine,
+      connection.get().ahead.filter((other) => other !== id),
+    );
   };
   /** Rule 6: the server would not give the page for now. It says that it is a saved one, and is asked for again. */
   const askLater = (mine: Visit, id: string, key: QueryKey, error: unknown) => {
@@ -604,7 +619,7 @@ export function createSavedCopies(deps: {
       mine,
       savedParts(mine).filter((key) => !shown.has(hashKey(key))),
     );
-    if (still.length < ahead.length) connection.setAhead(still);
+    setAhead(mine, still);
   };
 
   /** Rule 2: `GET /me` answered. */
@@ -943,6 +958,7 @@ export function createSavedCopies(deps: {
     stop("settle");
     filler.stop({ forget: true });
     progress?.set(null);
+    dropPress();
     connection.setAhead([]);
     connection.setCopy("none");
   };
@@ -981,6 +997,8 @@ export function createSavedCopies(deps: {
       if (mine.filled.delete(queryHash)) {
         const id = wineOf(queryKey);
         if (isAhead(id) && queryKey.length === 4) caughtUp(mine, id);
+        else if (id !== null && connection.get().copy !== "shown")
+          setAhead(mine, connection.get().ahead);
         settle(mine);
       }
       if (kind === "cellar") {
@@ -1112,6 +1130,7 @@ export function createSavedCopies(deps: {
       mine.copy = null;
       progress?.set(null);
       const filled = [...mine.filled.values()];
+      dropPress();
       connection.setAhead([]);
       connection.setCopy("none");
       drop(mine, filled);

@@ -103,12 +103,14 @@ The server is asked first, always. The copy is opened only for the person whose 
 seconds, and a request sent in them can hang for up to 20. So a wine's page that has nothing 0.3 seconds after it was opened
 shows its saved page, with a connection as far as anyone knows. Nothing on it can be changed; the rest of the app goes on
 as usual. The request goes on too, and the page's own answer takes the saved page's place and ends this at once: its
-profile and extras are fetched again after it, and do not hold it up.
+profile and extras are fetched again after it, and do not hold it up. Only the two forms that are filled from those, "About
+this bottle" and the household's own value, wait for that part itself (`ui/until-fetched.tsx`): they could save old words over
+newer ones. When it could not be fetched, their button is off.
 
 With a connection that is mostly over within a second, so for the first 2 seconds the page says nothing of it: no line,
 and its buttons look as always. A press in that time is not lost: the button shows that it waits, and does what it does once
 the answer is there (`ui/held-press.ts`). Only the last press waits; another press or leaving the page ends it, and so
-does an answer that makes it another button. After 2 seconds the page says that it is a saved one and from when, and its
+does an answer that makes it another button, the app leaving the front, or signing out. After 2 seconds the page says that it is a saved one and from when, and its
 buttons say that they need a connection. Nothing on the page moves then.
 
 - **CELLR is not reached, or the iPhone says there is no connection:** it becomes the saved copy described here, at once.

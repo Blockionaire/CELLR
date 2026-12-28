@@ -4,8 +4,8 @@
  * second. A press in that time is not lost: its button shows that it waits, and does what it does once the page is the
  * server's. When the answer does not come, the button is off and says why, and nothing happens later by surprise.
  *
- * One press waits at a time, the last one. Any other press on the page takes its place (ui/press.tsx), and so does
- * leaving the page.
+ * One press waits at a time, the last one. Any other press on the page takes its place (ui/press.tsx), and leaving the
+ * page, the app leaving the front (device/network.ts) and the end of the session (offline/saved-copy.ts) end it.
  */
 export interface HeldPress {
   /** `by`: the button. `what`: what it does, in words. A button that does something else by then does not do it. */
@@ -61,3 +61,15 @@ export const heldNow = (now: {
   off: boolean;
 }): "waits" | "goes" | "stops" =>
   now.readOnly ? "stops" : now.stage === "quiet" ? "waits" : now.off ? "stops" : "goes";
+
+/** Where a button stands that needs a part of the page which may still be the saved one (ui/until-fetched.tsx). */
+export const fromLate = (now: {
+  page: PageStage;
+  late: boolean;
+  fetching: boolean;
+}): { stage: PageStage; off: boolean } =>
+  now.page !== "no" || !now.late
+    ? { stage: now.page, off: false }
+    : now.fetching
+      ? { stage: "quiet", off: false }
+      : { stage: "no", off: true };

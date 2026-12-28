@@ -32,7 +32,15 @@ export interface ConnectionState {
   ahead: readonly string[];
   /** Those of them that say so by now: the answer took too long, or the server would not give it. */
   said: readonly string[];
+  /**
+   * What is still a saved answer on a wine's page that has its own answer since (`lateOf`): its profile or its bottles'
+   * details, being fetched again. A form filled from one could save old words over newer ones (ui/until-fetched.tsx).
+   */
+  late: readonly string[];
 }
+
+/** A part of a wine's page, as `late` names it. */
+export const lateOf = (wine: string, part: string): string => `${wine}/${part}`;
 
 export interface Connection {
   get(): ConnectionState;
@@ -48,12 +56,16 @@ export interface Connection {
   copyTooLarge(): void;
   /** The copy is on screen, and this is from when it is. No page is ahead then: everything is read only. */
   showCopy(from: number): void;
-  setAhead(wines: readonly string[]): void;
+  /** `late`: in the same moment, so that nothing takes a saved part for a fetched one in between. */
+  setAhead(wines: readonly string[], late?: readonly string[]): void;
   /** A page that is ahead says from now on that it is a saved one. */
   sayAhead(wine: string): void;
 }
 
 const NONE: readonly string[] = [];
+/** The same names stay the same list: nobody is told of a change that is none. */
+const kept = (last: readonly string[], next: readonly string[]): readonly string[] =>
+  last.length === next.length && next.every((name, i) => name === last[i]) ? last : next;
 
 export function createConnection(): Connection {
   let state: ConnectionState = {
@@ -64,6 +76,7 @@ export function createConnection(): Connection {
     tooLarge: false,
     ahead: NONE,
     said: NONE,
+    late: NONE,
   };
   const listeners = new Set<() => void>();
   const set = (next: ConnectionState) => {
@@ -74,7 +87,8 @@ export function createConnection(): Connection {
       next.wifi === state.wifi &&
       next.tooLarge === state.tooLarge &&
       next.ahead === state.ahead &&
-      next.said === state.said
+      next.said === state.said &&
+      next.late === state.late
     )
       return;
     state = next;
@@ -93,15 +107,17 @@ export function createConnection(): Connection {
     setCopy: (copy) => set({ ...state, copy, from: null, tooLarge: false }),
     copyTooLarge: () => set({ ...state, copy: "none", from: null, tooLarge: true }),
     showCopy: (from) =>
-      set({ ...state, copy: "shown", from, tooLarge: false, ahead: NONE, said: NONE }),
-    setAhead: (wines) => {
-      const said = state.said.filter((id) => wines.includes(id));
+      set({ ...state, copy: "shown", from, tooLarge: false, ahead: NONE, said: NONE, late: NONE }),
+    setAhead: (wines, late = NONE) =>
       set({
         ...state,
-        ahead: wines.length > 0 ? wines : NONE,
-        said: said.length > 0 ? said : NONE,
-      });
-    },
+        ahead: kept(state.ahead, wines),
+        said: kept(
+          state.said,
+          state.said.filter((id) => wines.includes(id)),
+        ),
+        late: kept(state.late, late),
+      }),
     sayAhead: (wine) => {
       if (state.ahead.includes(wine) && !state.said.includes(wine))
         set({ ...state, said: [...state.said, wine] });

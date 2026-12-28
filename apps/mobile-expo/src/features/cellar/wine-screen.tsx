@@ -69,6 +69,7 @@ import { useOpenOnce } from "../../ui/open-once";
 import { createOpenOnce } from "../../ui/open-once-model";
 import { useScreenReader } from "../../ui/screen-reader";
 import { LoadFailed, Notice, StaleNote } from "../../ui/states";
+import { UntilFetched } from "../../ui/until-fetched";
 import { PageAhead, usePageAhead, usePhoneOffline, useReadOnly } from "../../ui/use-connection";
 import { emptyPage } from "./basics";
 import { useLate, useWineBasics, WineBasics } from "./wine-basics";
@@ -1172,15 +1173,24 @@ function Loaded({
                             </View>
                           )}
                           {extras.data?.ready ? (
-                            <Button
-                              needsConnection
-                              accessibilityHint={tExtras("editLabel", {
-                                spot: bottle.locationLabel ?? tExtras("unplaced"),
-                              })}
-                              kind="quiet"
-                              label={tExtras("edit")}
-                              onPress={() => setAbout(bottle)}
-                            />
+                            <UntilFetched
+                              fetching={extras.isFetching}
+                              part="extras"
+                              vintageId={detail.vintageId}
+                            >
+                              {(off) => (
+                                <Button
+                                  needsConnection
+                                  accessibilityHint={tExtras("editLabel", {
+                                    spot: bottle.locationLabel ?? tExtras("unplaced"),
+                                  })}
+                                  disabled={off}
+                                  kind="quiet"
+                                  label={tExtras("edit")}
+                                  onPress={() => setAbout(bottle)}
+                                />
+                              )}
+                            </UntilFetched>
                           ) : null}
                         </View>
                       );
@@ -1245,6 +1255,7 @@ function Loaded({
             <WorthSection
               averageCents={facts.averageCents}
               context={context}
+              fetching={insight.isFetching}
               headingRef={heading("worth")}
               key={`worth-${detail.vintageId}`}
               onSaid={(message) => setSaid(success(message))}

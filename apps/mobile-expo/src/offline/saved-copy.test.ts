@@ -18,7 +18,7 @@ import {
 } from "../test/fake-copy";
 import { fakeStorage } from "../test/fakes";
 import { createBusy, type Busy } from "./busy";
-import { createConnection } from "./connection";
+import { createConnection, lateOf } from "./connection";
 import {
   CATCH_UP_MS,
   COPY_MAX_AGE_MS,
@@ -135,6 +135,7 @@ function launch(
     wifi?: boolean;
     busy?: Busy;
     pictures?: LabelPictures;
+    dropPress?: () => void;
   } = {},
 ) {
   const client = new QueryClient({
@@ -188,6 +189,7 @@ function launch(
     clearPictures: async () => void (on.cleared.pictures += 1),
     progress,
     ...(options.busy && { busy: options.busy }),
+    ...(options.dropPress && { dropPress: options.dropPress }),
     ...(options.pictures && { labelPictures: options.pictures }),
   });
   const watch = (queryKey: readonly unknown[], queryFn: () => Promise<unknown>) => {
@@ -643,6 +645,86 @@ describe("the seconds before the iPhone says that the connection went", () => {
     expect(state.fetchStatus).toBe("fetching"); // its request goes on
     expect(Date.now() - state.dataUpdatedAt).toBeGreaterThan(FIRST_SAVE_AFTER_MS); // as of when it was fetched
     expect(app.connection.readOnly()).toBe(false);
+  });
+
+  it("names the bottles' details as saved ones until they were fetched again themselves", async () => {
+    for (const how of ["answered", "failed", "refused", "closed"]) {
+      const on = phone();
+      await filled(on, ["v1"]);
+      const app = launch(on);
+      app.signIn();
+      app.openCellar();
+      await pass(FIRST_SAVE_AFTER_MS + 10);
+      let answer: (value: unknown) => void = () => undefined;
+      on.server.answers["/cellar/v1"] = new Promise((resolve) => (answer = resolve));
+      app.openWine("v1");
+      await pass(AHEAD_AFTER_MS);
+      const key = [...wineKey(A, H, "v1"), "extras"];
+      const saved = app.client.getQueryData(key);
+      expect(saved).toBeDefined();
+      let come: (value: unknown) => void = () => undefined;
+      let fail: (error: unknown) => void = () => undefined;
+      const details = new QueryObserver(app.client, {
+        queryKey: key,
+        queryFn: () => new Promise((resolve, reject) => ((come = resolve), (fail = reject))),
+      });
+      const close = details.subscribe(() => undefined);
+      // never a moment in which the page is an ordinary one and its saved details are not named
+      const wrong: unknown[] = [];
+      app.connection.subscribe(() => {
+        const { ahead, late } = app.connection.get();
+        if (ahead.length === 0 && late.length === 0 && app.client.getQueryData(key) === saved)
+          wrong.push(app.connection.get());
+      });
+      answer(pageOf("v1"));
+      await settled();
+      const late = [lateOf("v1", "extras")];
+      expect(app.connection.get(), how).toMatchObject({ ahead: [], late });
+      expect(details.getCurrentResult().isFetching).toBe(true);
+      expect(wrong, how).toEqual([]);
+      if (how === "answered") come("fetched");
+      else if (how === "closed") close();
+      else fail(new ApiError(how === "failed" ? "INTERNAL" : "NOT_FOUND", "", true));
+      await settled();
+      if (how === "failed") {
+        // still the saved ones, until they come after all
+        expect(app.connection.get().late).toEqual(late);
+        void details.refetch();
+        await pass();
+        expect(app.connection.get().late).toEqual(late);
+        come("fetched");
+        await settled();
+      }
+      expect(app.connection.get(), how).toMatchObject({ copy: "none", late: [] });
+      expect(app.client.getQueryData(key), how).not.toEqual(saved);
+    }
+  });
+
+  it("a press that waits is dropped before the page ends for another reason than its answer", async () => {
+    for (const how of ["session", "household", "crash"]) {
+      const on = phone();
+      await visited(on);
+      const ahead: number[] = [];
+      let dropped: () => void = () => undefined;
+      const app = launch(on, { dropPress: () => dropped() });
+      dropped = () => void ahead.push(app.connection.get().ahead.length);
+      app.signIn();
+      app.openCellar();
+      await pass(FIRST_SAVE_AFTER_MS + 10);
+      on.server.answers["/cellar/v1"] = hangs();
+      app.openWine("v1");
+      await pass(AHEAD_AFTER_MS);
+      ahead.length = 0;
+      if (how === "session") app.sessionEnds();
+      else if (how === "crash") app.copies.crashed();
+      else {
+        on.server.answers["/me"] = meOf(A, "house-other");
+        await app.client.refetchQueries({ queryKey: meKey(A) });
+        await pass();
+      }
+      expect(ahead[0], how).toBe(1); // the page was still ahead
+      expect(app.connection.get().ahead, how).toEqual([]);
+    }
   });
 
   it("says nothing of it for two seconds, and then that it is a saved one", async () => {
