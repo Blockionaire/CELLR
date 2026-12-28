@@ -52,3 +52,40 @@ this.
 
 The lost answer of a single (non-batch) scan is still one counted reading. Remembering it without a batch would need
 a stored record (a migration). Report first if that is wanted.
+
+## Review: the read-only check is not enough (design 0096, not shipped)
+
+The strict money review found the gap above unacceptable: with one scan left, parallel requests all pass the
+read-only look and all read. The fix is to **reserve atomically first and give the reservation back when the reading
+fails**. That cannot be done with the functions that exist: `consume_app_rate_limit` returns only true or false, and
+nothing can take one event back. So B9 waits for a migration. This branch is kept as the starting point and is not
+merged.
+
+Smallest migration, **0096 `scan_reservation`** (a new file; no existing migration changes):
+
+1. `public.reserve_app_rate_limit(p_user uuid, p_bucket text, p_scan_limit integer default null) returns bigint`.
+   - Locks, checks and inserts exactly as `consume_app_rate_limit` does (same budgets, `private.app_rate_limits()`,
+     the scan allowance between 1 and 500).
+   - Returns the new `private.rate_events.id`, or null when the budget is spent.
+   - `security definer`, `search_path = ''`, execute for `service_role` only.
+2. `public.release_app_rate_limit(p_user uuid, p_event bigint) returns boolean`.
+   - Deletes that one event only if it is `p_user`'s, in bucket `app:scans`, and at most 120 s old (a reading takes at
+     most 60 s).
+   - Anything else changes nothing and returns false.
+   - Same security as above.
+3. Tests (pgTAP, `supabase/tests`):
+   - a parallel burst with one scan left gets exactly one reservation;
+   - a release gives the place back once;
+   - releasing someone else's event, another bucket's or an old one does nothing;
+   - neither function can be executed by anon or authenticated.
+
+In the app:
+
+- `limiter.reserve(limit)` returns `{ release() }` or throws RATE_LIMITED.
+- The scan service calls `release()` on every failed path in the table above, and never after a read label.
+- When 0096 is missing (`PGRST202` / `42883`), it is counted up front as on main, never more open.
+- Errors are logged with `logError`.
+
+Abuse guard: unchanged. Every attempt is still an upload under the 500-an-hour limit, every sent call is held and
+recorded against the person's share and the platform budget, a give-back only works for a reservation of the last
+two minutes, and Bulk Scan's caps per photo and batch stay.

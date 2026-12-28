@@ -5,7 +5,7 @@ import {
   type RateLimitSetting,
   type ScanAllowanceOverrides,
 } from "@cellr/domain";
-import { logWarn } from "@/server/log";
+import { logError, logWarn } from "@/server/log";
 import type { RateLimitRepository } from "./repository";
 
 export interface RateLimit {
@@ -124,7 +124,7 @@ export function createRateLimiter(repo: RateLimitRepository) {
             if (!(await repo.consume(rate.bucket, rate.limit, rate.windowSeconds)))
               logWarn("rate_limit_counted_over", { bucket: rate.bucket });
           } catch (error) {
-            logWarn("rate_limit_not_counted", { bucket: rate.bucket, reason: String(error) });
+            logError("rate_limit_not_counted", error, { bucket: rate.bucket });
           }
         },
       };
