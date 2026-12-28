@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { IMPORTED_BEFORE, slimWijnkelderBackup, type EarlierImport } from "@cellr/domain";
+import {
+  DomainError,
+  IMPORTED_BEFORE,
+  slimWijnkelderBackup,
+  type EarlierImport,
+} from "@cellr/domain";
 import { backupHash, createImportOnce, type ImportOnce } from "./import-once";
 import { createCellarService } from "./service";
 import type { CellarRepository, WantedProducer, WantedVintage, WantedWine } from "./types";
@@ -269,6 +274,30 @@ describe("bringing a backup over once", () => {
     expect(again).toMatchObject({ committed: true, written: counts, once: { replayed: true } });
     expect(plans).toHaveLength(1);
     expect(asked).toEqual([]);
+  });
+
+  it("says how many catalogue wines became their own copy, with the first answer only", async () => {
+    const { repo } = cellar();
+    const { once } = memory();
+    const s = service(repo, once);
+    const shared = {
+      // the catalogue has the red one, without its year, and the step that adds one refuses it
+      findOrCreateWines: async (_: string, wanted: WantedWine[], ownOnly?: boolean) =>
+        wanted.map(({ input: { name } }) => ({
+          id: `w:${name}`,
+          catalog: name === "Rood" && !ownOnly,
+        })),
+      findVintages: async (wanted: WantedVintage[]) => wanted.map(() => null),
+      catalogVintage: async () => Promise.reject(new DomainError("VALIDATION")),
+    };
+    Object.assign(repo, shared);
+    expect(await s.importWijnkelder(real({ idempotencyKey: K1 }))).toMatchObject({ ownCopies: 1 });
+    const again = await s.importWijnkelder(real({ idempotencyKey: K1 }));
+    expect(again).toMatchObject({ once: { replayed: true } });
+    expect(again).not.toHaveProperty("ownCopies");
+    expect(await s.importWijnkelder(real({ dryRun: true }))).not.toHaveProperty("ownCopies");
+    // the way from before the database step says it too
+    expect(await service(repo).importWijnkelder(real())).toMatchObject({ ownCopies: 1 });
   });
 
   it("the same file with another key, or without one, is refused until that import was seen", async () => {

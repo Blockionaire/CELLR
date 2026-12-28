@@ -107,3 +107,7 @@ export function extrasText(t: Translate, { report, written }: ImportOutcome): st
   ];
   return lines.filter(Boolean).join(" ") || null;
 }
+
+/** After the import: wines of the shared catalogue that came in as a copy of their own. Nothing when not known. */
+export const ownCopiesText = (t: Translate, { ownCopies = 0 }: ImportOutcome): string | null =>
+  ownCopies > 0 ? t("import.doneOwn", { count: ownCopies }) : null;

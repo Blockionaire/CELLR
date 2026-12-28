@@ -376,9 +376,9 @@ function Before({
   );
 }
 
-function Done({ outcome }: { outcome: ImportOutcome }) {
+export function Done({ outcome }: { outcome: ImportOutcome }) {
   const t = useTranslations("import");
-  const { written, report } = outcome;
+  const { written, report, ownCopies = 0 } = outcome;
   const { wishes = 0, values = 0 } = written ?? {};
   // What the file had beyond what came in was here already: a wish or an own value is never replaced.
   const kept = (report.counts.wishes ?? 0) + (report.counts.values ?? 0) - wishes - values;
@@ -407,6 +407,11 @@ function Done({ outcome }: { outcome: ImportOutcome }) {
           </p>
         )}
       </section>
+      {ownCopies > 0 && (
+        <p className="rounded-card bg-raised p-4 ring-1 ring-hairline text-small text-ink-2">
+          {t("doneOwn", { count: ownCopies })}
+        </p>
+      )}
       {written?.tastingsSkipped && (
         <p className="rounded-card bg-raised p-4 ring-1 ring-hairline text-small text-ink-2">
           {t("tastingsSkipped")}

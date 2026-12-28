@@ -836,6 +836,7 @@
     "doneWishes": "{count, plural, one {# wijn} other {# wijnen}} op je verlanglijst gezet.",
     "doneValues": "{count, plural, one {# eigen waarde} other {# eigen waardes}} meegekomen.",
     "doneKept": "{count, plural, one {# wens of waarde stond} other {# wensen of waardes stonden}} hier al en {count, plural, one {bleef zoals die was} other {bleven zoals ze waren}}.",
+    "doneOwn": "{count, plural, one {# wijn kwam} other {# wijnen kwamen}} binnen als eigen exemplaar, niet als de wijn uit de gedeelde catalogus van CELLR. Staat een wijn nu dubbel in je kelder? Open je eigen exemplaar en voeg het samen met de andere.",
     "tastingsSkipped": "Je beoordelingen en notities wachten op nog één databasestap voordat ze bewaard kunnen worden. Al het andere is overgekomen. In de installatiegids, “Updating the database”, staat wat je moet doen.",
     "openCellar": "Open mijn kelder",
     "warning": {

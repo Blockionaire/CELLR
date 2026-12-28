@@ -19,6 +19,7 @@ import {
   importErrorText,
   lookText,
   notOverTexts,
+  ownCopiesText,
   problemText,
   skippedTexts,
   warningTexts,
@@ -136,6 +137,19 @@ describe("what the import says", () => {
     expect(extrasText(en, outcome({ wishes: 0, values: 0 }, { wishes: 0, values: 0 }))).toBeNull();
     expect(extrasText(en, outcome({}, {}))).toBeNull();
     expect(extrasText(en, outcome(both, null))).toBeNull();
+  });
+
+  it("says which wines became a copy of their own, when the server says so", () => {
+    const outcome = (more: object) => ({ committed: true, ...more }) as unknown as ImportOutcome;
+    expect(ownCopiesText(en, outcome({ ownCopies: 2 }))).toBe(
+      "2 wines came in as a copy of your own, not as the wine in CELLR's shared catalogue. Is a wine in your cellar twice now? Open your own copy and merge it with the other one.",
+    );
+    expect(ownCopiesText(nl, outcome({ ownCopies: 1 }))).toMatch(
+      /^1 wijn kwam binnen als eigen exemplaar, .* voeg het samen met de andere\.$/,
+    );
+    expect(ownCopiesText(en, outcome({ ownCopies: 0 }))).toBeNull();
+    // a repeat, or a server from before: not known, so not said
+    expect(ownCopiesText(en, outcome({}))).toBeNull();
   });
 
   it("a server from before leaves the wishlist and own values behind too, and that is said", () => {

@@ -119,10 +119,11 @@ describe("years of wines in the shared catalogue", () => {
 
   it("a year that cannot be is not even asked for", async () => {
     const { bring, step } = setup({ Future: [], Coming: [] });
-    const { wineIds } = await bring([
+    const { wineIds, ownCopies } = await bring([
       ["Future", next + 1],
       ["Coming", next],
     ]);
+    expect(ownCopies).toBe(1);
     expect(step.mock.calls).toEqual([["shared:Coming", next]]);
     expect(wineIds.get("Future")).toBe("own:Future");
   });
@@ -130,7 +131,7 @@ describe("years of wines in the shared catalogue", () => {
   it("one import adds so many years at most; what is over it is their own", async () => {
     const wines = Array.from({ length: 2500 }, (_, i) => `W${i}`);
     const { bring, step } = setup(Object.fromEntries(wines.map((w) => [w, []])));
-    const { wineIds, vintageIds } = await bring(
+    const { wineIds, vintageIds, ownCopies } = await bring(
       wines.flatMap((w): Array<[string, number]> => [
         [w, 2000],
         [w, 2001],
@@ -139,6 +140,7 @@ describe("years of wines in the shared catalogue", () => {
     expect(step).toHaveBeenCalledTimes(NEW_YEARS);
     const shared = [...wineIds.values()].filter((id) => id.startsWith("shared:"));
     expect(shared).toHaveLength(NEW_YEARS / 2);
+    expect(ownCopies).toBe(wines.length - NEW_YEARS / 2);
     expect(vintageIds.size).toBe(5000);
   });
 });

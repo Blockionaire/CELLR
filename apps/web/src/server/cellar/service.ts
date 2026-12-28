@@ -1279,11 +1279,12 @@ export function createCellarService(
             report,
             written: { ...done.import.counts, tastingsSkipped: false },
             once: { earlier: done.before, replayed: done.replayed },
+            ...(done.ownCopies === null ? {} : { ownCopies: done.ownCopies }),
           };
       }
       const plain = withoutExtras(plan);
-      const written = await runImport(repo, active, userId, plain);
-      return { committed: true, report: plain.report, written };
+      const { written, ownCopies } = await runImport(repo, active, userId, plain);
+      return { committed: true, report: plain.report, written, ownCopies };
     },
 
     /** What became of an import whose answer was lost, by the key it was sent with. Reads only. */

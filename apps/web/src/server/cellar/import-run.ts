@@ -54,6 +54,8 @@ export function planWithinLimits(backup: WijnkelderBackup, options: PlanOptions)
 interface PlannedIds {
   wineIds: ReadonlyMap<string, string>;
   vintageIds: ReadonlyMap<string, string>;
+  /** Wines of the shared catalogue that became the household's own copy (import-years.ts). */
+  ownCopies: number;
 }
 
 /**
@@ -117,7 +119,7 @@ export async function findCatalogue(
     .filter((v) => !catalogue.has(v.wineId));
   const restIds = await repo.findOrCreateVintages(rest);
   for (const [i, v] of rest.entries()) vintageIds.set(v.key, restIds[i]!);
-  return { wineIds, vintageIds };
+  return { wineIds, vintageIds, ownCopies: theirs.length };
 }
 
 /** The plan's places by names that are still free in the household, in the plan's order. */
@@ -165,7 +167,13 @@ export async function runImportOnce(
   household: ActiveHousehold,
   plan: ImportPlan,
   claim: { key: string; hash: string; seen: string | null },
-): Promise<{ replayed: boolean; import: EarlierImport; before: EarlierImport | null } | null> {
+): Promise<{
+  replayed: boolean;
+  import: EarlierImport;
+  before: EarlierImport | null;
+  /** Null for a repeat: it is not kept with the import. */
+  ownCopies: number | null;
+} | null> {
   const otherFile = () =>
     new DomainError(
       "CONFLICT",
@@ -176,12 +184,12 @@ export async function runImportOnce(
   if (!known) return null;
   if (known.byKey) {
     if (known.byKey.hash !== claim.hash) throw otherFile();
-    return { replayed: true, import: known.byKey.import, before: null };
+    return { replayed: true, import: known.byKey.import, before: null, ownCopies: null };
   }
   if (known.byFile && known.byFile.key !== claim.seen)
     throw new DomainError("CONFLICT", IMPORTED_BEFORE);
 
-  const { wineIds, vintageIds } = await findCatalogue(repo, household.id, plan);
+  const { wineIds, vintageIds, ownCopies } = await findCatalogue(repo, household.id, plan);
   const unitOf = new Map(plan.units.map((u, i) => [u.key, i]));
   const bottleOf = new Map(plan.bottles.map((b, i) => [b.key, i]));
   const vintage = (of: { wineKey: string; year: number | null }) =>
@@ -231,7 +239,12 @@ export async function runImportOnce(
       if (outcome.status === "mismatch") throw otherFile();
       if (outcome.status === "same_file") throw new DomainError("CONFLICT", IMPORTED_BEFORE);
       const replayed = outcome.status === "replayed";
-      return { replayed, import: outcome.import, before: replayed ? null : known.byFile };
+      return {
+        replayed,
+        import: outcome.import,
+        before: replayed ? null : known.byFile,
+        ownCopies: replayed ? null : ownCopies,
+      };
     } catch (error) {
       // Someone made a place with one of these names in between: the whole import was undone, key and all.
       const nameTaken =
@@ -255,9 +268,9 @@ export async function runImport(
   household: ActiveHousehold,
   userId: string,
   plan: ImportPlan,
-): Promise<NonNullable<ImportOutcome["written"]>> {
+): Promise<{ written: NonNullable<ImportOutcome["written"]>; ownCopies: number }> {
   const hid = household.id;
-  const { wineIds, vintageIds } = await findCatalogue(repo, hid, plan);
+  const { wineIds, vintageIds, ownCopies } = await findCatalogue(repo, hid, plan);
 
   // ---- Places and bottles: undone again if anything goes wrong -------------------------------------------------
   const createdUnits: string[] = [];
@@ -324,7 +337,7 @@ export async function runImport(
     await repo.addFavorites(userId, starred);
     const tastings = await repo.insertTastings(tastingRows);
 
-    return {
+    const written = {
       units: createdUnits.length,
       wines: plan.report.counts.wines,
       bottles: plan.bottles.filter((b) => b.status === "in_cellar").length,
@@ -335,6 +348,7 @@ export async function runImport(
       values: 0,
       tastingsSkipped: tastings === null && tastingRows.length > 0,
     };
+    return { written, ownCopies };
   } catch (error) {
     // Best effort: the original error is what the person needs to hear about.
     try {

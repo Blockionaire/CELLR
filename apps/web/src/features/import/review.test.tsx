@@ -5,7 +5,7 @@ import type { EarlierImport, ImportOutcome, WijnkelderBackup } from "@cellr/doma
 import { api, bindClientHousehold } from "@/lib/api";
 import en from "../../../messages/en.json";
 import nl from "../../../messages/nl.json";
-import { Review } from "./import-screen";
+import { Done, Review } from "./import-screen";
 import { reviewBackup, sendImport } from "./review";
 
 /** An invented backup: three bottles of one wine and two of another, and one that was opened. */
@@ -189,5 +189,25 @@ describe("the review", () => {
   it("a server that keeps no imports always says to do it once", () => {
     expect(draw({ once: null })).toContain(ONCE);
     expect(draw({ once: null, here: { already: 5, of: 5 } })).toContain(ONCE);
+  });
+});
+
+describe("the result", () => {
+  const draw = (
+    over: Partial<ImportOutcome>,
+    [locale, messages]: ["en", typeof en] | ["nl", typeof nl] = ["en", en],
+  ) =>
+    renderToStaticMarkup(
+      <NextIntlClientProvider locale={locale} messages={messages} timeZone="Europe/Amsterdam">
+        <Done outcome={{ committed: true, report: REPORT, written: null, ...over }} />
+      </NextIntlClientProvider>,
+    );
+
+  it("says which wines of the shared catalogue became a copy of their own, and only when there are any", () => {
+    expect(draw({ ownCopies: 1 })).toContain("1 wine came in as a copy of your own");
+    expect(draw({ ownCopies: 3 }, ["nl", nl])).toContain(
+      "3 wijnen kwamen binnen als eigen exemplaar",
+    );
+    for (const none of [{}, { ownCopies: 0 }]) expect(draw(none)).not.toContain("copy of your own");
   });
 });

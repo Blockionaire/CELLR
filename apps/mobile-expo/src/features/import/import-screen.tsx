@@ -18,7 +18,7 @@ import { Choice, ChoiceGroup, TickBox } from "../../ui/choice";
 import { Loading } from "../../ui/loading";
 import { Screen } from "../../ui/screen";
 import { Section } from "../../ui/section";
-import { Notice } from "../../ui/states";
+import { Notice, useOffline } from "../../ui/states";
 import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { space } from "../../ui/tokens";
@@ -31,6 +31,7 @@ import {
   extrasText,
   lookText,
   notOverTexts,
+  ownCopiesText,
   problemText,
   skippedTexts,
   warningTexts,
@@ -226,6 +227,7 @@ function Review({
 }) {
   const locale = useLocale();
   const { review, busy, problem } = state;
+  const offline = useOffline();
   const { report, caution } = review;
   const { counts } = report;
   const nothing = counts.bottlesInCellar + counts.bottlesOpened + (counts.wishes ?? 0) === 0;
@@ -250,7 +252,7 @@ function Review({
           <ChoiceGroup label={t("import.scaleQuestion")}>
             {SCALES.map((scale) => (
               <Choice
-                disabled={busy !== null}
+                disabled={busy !== null || offline}
                 key={scale}
                 label={t("import.scaleOption", { max: scale })}
                 onPress={() => void flow.rescale(scale)}
@@ -421,6 +423,7 @@ function Done({ state, t }: { state: Step<"done">; t: Translate }) {
   const written = state.outcome?.written ?? null;
   const onlyWishes = written !== null && written.bottles + written.opened === 0;
   const extras = state.outcome ? extrasText(t, state.outcome) : null;
+  const ownCopies = state.outcome ? ownCopiesText(t, state.outcome) : null;
   return (
     <>
       <Card>
@@ -442,6 +445,7 @@ function Done({ state, t }: { state: Step<"done">; t: Translate }) {
           {extras ? <Text tone="ink2">{extras}</Text> : null}
         </View>
       </Card>
+      {ownCopies ? <Notice message={ownCopies} tone="info" /> : null}
       {written?.tastingsSkipped ? (
         <Notice message={t("mobile.import.tastingsSkipped")} tone="info" />
       ) : null}

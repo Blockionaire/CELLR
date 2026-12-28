@@ -1487,14 +1487,21 @@ is there. But bottles of that vintage that stood in the cellar before the import
 when they are of another size: a value of a normal bottle then counts for an earlier magnum. The person can change it on
 the wine's page. Accepted for this release.
 
-**Version order.** `db push` refuses a version older than the newest applied one, so the numbers are the order: 0088 and
-0089 (§2i–2j), 0090 (§2k), **0091**, and only then 0092 (§2m). 0091 needs nothing of the three before it, and 0092 nothing
-of 0091. When one of 0088–0090 is dropped or must wait, it takes a version above the newest applied one before it ships;
-0092 waits for 0091 or 0091 takes a version above it.
+**A catalogue wine that becomes the household's own.** A year that cannot be added to the shared catalogue (refused, or
+over the 150 one import adds) makes that wine the household's own copy. The page after the import says how many, on the
+website and in the app; the review before it cannot, because a dry run looks no wine up. It is not kept with the import: a
+repeat that gets the first answer again does not say it.
+
+**Version order.** `db push` refuses a version older than the newest applied one, so the numbers are the order. 0088 (§2i)
+and 0089 (§2j) are applied on staging and production, and merged. Next is 0090 (§2k, #353), then #410, which has no
+migration, then **0091** with #404, and only then 0092 (#361, whose section comes with that pull request). 0091 needs
+nothing of 0088–0090, and 0092 nothing of 0091. Should 0090 be dropped or have to wait, it takes a version above the newest
+applied one before it ships; 0092 waits for 0091, or 0091 takes a version above it.
 
 **Before you start: the exact commit, before any database gets anything.**
 
-1. #404 is approved, and `main` is merged into it after 0088–0090 were applied **and merged**. Its head from then on
+1. #404 is approved, 0090 is applied **and** #353 and #410 are merged, and #404 holds `main` as it is after that (it
+   already holds the heads of both; `main` is merged in once more when it has anything else). Its head from then on
    (`gh pr view 404 --json headRefOid`) is the one commit that goes out, in every step below: write its full SHA down.
    `git cat-file -e <that SHA>:apps/web/src/server/cellar/catalogue-groups.ts` says nothing: it is there. An error means
    that this is the head of #357 or #364, which lack part of the import: stop.
@@ -1615,7 +1622,8 @@ seconds, `own_time` in step 1) and the **measured time of this run** (3, 5 and 6
    A year the catalogue does not list: in the first account, bring over a file with one bottle of a wine that is in
    staging's catalogue, of a year it does not have
    (`{"app":"wijnkelder","flessen":[{"id":"1","producent":"…","naam":"…","kleur":"rood","land":"…","jaargang":1999,"aantal":1}]}`).
-   It must come in, as a bottle of the catalogue's wine. That it "comes in" does not prove that: a copy of the household's
+   It must come in, as a bottle of the catalogue's wine, and the page after it must say nothing about a copy of your own.
+   That it "comes in" does not prove that: a copy of the household's
    own would come in as well. So look, read-only in staging's SQL editor, with the wine's name and the test account's
    address filled in:
 

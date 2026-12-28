@@ -578,6 +578,12 @@ export interface ImportOutcome {
    * request that had already gone through; nothing was added now.
    */
   once?: { earlier: EarlierImport | null; replayed: boolean };
+  /**
+   * How many wines of the shared catalogue came in as the household's own copy, because a year of them could not be
+   * added to the catalogue (refused, or over the most one import adds). Only in the answer to the request that wrote
+   * them: a dry run looks no wine up, and it is not kept with the import, so a repeat does not have it.
+   */
+  ownCopies?: number;
 }
 
 /** What became of an import, by its key. */

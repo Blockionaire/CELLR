@@ -836,6 +836,7 @@
     "doneWishes": "{count, plural, one {# wine} other {# wines}} came onto your wishlist.",
     "doneValues": "{count, plural, one {# value of your own} other {# values of your own}} came along.",
     "doneKept": "{count, plural, one {# wish or value was} other {# wishes or values were}} here already and stayed as {count, plural, one {it was} other {they were}}.",
+    "doneOwn": "{count, plural, one {# wine} other {# wines}} came in as a copy of your own, not as the wine in CELLR's shared catalogue. Is a wine in your cellar twice now? Open your own copy and merge it with the other one.",
     "tastingsSkipped": "Your ratings and notes are waiting for one more database step before they can be kept. Everything else came over. The setup guide, “Updating the database”, shows what to do.",
     "openCellar": "Open my cellar",
     "warning": {

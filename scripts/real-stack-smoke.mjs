@@ -742,7 +742,7 @@ const late = await bringOver(one, "b", NOTHING);
 const waited = Date.now() - waitedFrom;
 await released;
 check(
-  "REST: ...an import that takes longer than that comes in: the function's own 45 seconds are honoured",
+  "REST: ...an import that waits about 3 seconds comes in: the function's own setting counts, not the role's 1 second",
   held === "1" && late?.status === "added" && waited > 1500,
   `held ${held}, waited ${waited} ms, ${say(late)}`,
 );
