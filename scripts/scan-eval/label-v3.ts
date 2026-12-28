@@ -28,15 +28,15 @@ Step 1, text_lines: copy every line of text you can read on the bottle, from top
 Step 2: fill the other fields from text_lines only. What is not in text_lines is not known: give an empty string (or an empty list). An empty field is a good answer. A value you know or suspect, but that is not printed, is a wrong answer, even when it is true.
 
 - producer: the estate, house or brand that made the wine ("Château Margaux", "Bollinger", "Antinori").
-- wine_name: the name of this particular wine or cuvée ("Pavillon Rouge", "Special Cuvée", "Tignanello"). Empty when the label only shows the producer and a place.
+- wine_name: the name of this particular wine or cuvée ("Pavillon Rouge", "Special Cuvée", "Tignanello"). When the only name beside the producer is a grape ("Riesling"), that is the name. Empty when the label only shows the producer and a place.
 - vintage: the four digits of the harvest year. Not the year a house was founded, a medal was won or a bottle was filled.
 - non_vintage: true only when the label says so (NV, "sans année", "senza annata", "sin añada").
 - wine_type: one of ${WINE_TYPES.join(", ")}, or empty. A colour or style word anywhere on the label decides, also inside the name (Rouge, Blanc, Rosé, Rosso, Bianco, Tinto, Brut, Porto). Do not work it out from the producer, the place or the grape.
 - wine_type_words: the printed words wine_type rests on. "bottle" when no word says it but the bottle itself makes it certain. Empty when wine_type is empty.
 - country_words: the printed words that name the country ("Product of Italy", "Mis en bouteille en France", "Wine of Chile"). Only words that name a country. A region, an appellation, a language, an address without a country or a quality term is not one. Empty when no country is named: that is common, and fine.
 - country_code: the ISO 3166-1 alpha-2 code of the country in country_words. Empty when country_words is empty.
-- region: the wine region, as printed. Empty when only an appellation is printed.
-- appellation: the protected name of origin, as printed, without the legal words around it ("Margaux", not "Appellation Margaux Contrôlée").
+- region: the wine region, as printed. A protected name that is itself the name of a whole region ("Rioja", "Toscana") goes here as well as in appellation. Empty when only a smaller place is printed.
+- appellation: the protected name of origin, as printed, without the legal words around it ("Margaux", not "Appellation Margaux Contrôlée"; "Toscana", not "IGT Toscana"). A place next to AOC, AOP, DOC, DOCG, DO, IGP, IGT, PDO or PGI is one.
 - grapes: the grape varieties printed on the label, each as printed.
 - abv_percent and volume_ml: the numbers printed, or 0.
 - label_corners: where the front label itself is in the picture, as 8 numbers x1, y1, x2, y2, x3, y3, x4, y4 for its corners in the order top-left, top-right, bottom-right, bottom-left, each a fraction of the picture's width (x) or height (y) between 0 and 1. Follow the label's own edges, not the bottle. An empty list when you cannot see one clear label.

@@ -66,12 +66,15 @@ type One = string | number;
 
 /** The words the law puts around an appellation's name. */
 const LEGAL = new Set(
-  "appellation controlee protegee aoc aop doc docg dop do doca doq igt igp ava dac denominazione denominacion denominacao di de origine origen origem controllata garantita protetta protegida calificada controlada".split(
+  "appellation controlee protegee aoc aop doc docg dop do doca doq igt igp pdo pgi ava dac denominazione denominacion denominacao di de origine origen origem controllata garantita protetta protegida calificada controlada".split(
     " ",
   ),
 );
 const nameOfPlace = (text: string) =>
-  normalizeText(text)
+  // (D.O. and D.O.C.G. as one word)
+  normalizeText(
+    text.replace(/\b(?:\p{L}{1,2}\.){2,}/gu, (short) => `${short.replaceAll(".", "")} `),
+  )
     .split(" ")
     .filter((w) => !LEGAL.has(w))
     .join(" ");
