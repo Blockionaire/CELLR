@@ -14,6 +14,7 @@ import { Screen } from "../../ui/screen";
 import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { space } from "../../ui/tokens";
+import { useBatchWarning } from "./batch-warning";
 import { settleActive } from "./cache";
 import { useAccessToken } from "../cellar/hooks";
 import { PersonAvatar } from "./avatar";
@@ -24,6 +25,7 @@ import {
   useText,
   type AccountScope,
 } from "./hooks";
+import type { LeavingBatch } from "./leaving-batch";
 import { CurrencyChoice } from "./currency-choice";
 import { householdChanges, householdNameMatches, leaveBlock, needsSettling } from "./model";
 import { Field } from "../../ui/field";
@@ -41,7 +43,8 @@ import { createRemovals } from "./writes";
  * Every write is the person's: never sent twice by the app. After I left or deleted one, the active household is
  * settled (cache.ts `settleActive`): another of mine becomes active, or none is left and onboarding follows. A
  * removal that went through is remembered, so "Try again" after a failed settling only settles; one that may have
- * gone through and is answered 404 the second time is done (writes.ts `createRemovals`).
+ * gone through and is answered 404 the second time is done (writes.ts `createRemovals`). An unfinished Bulk Scan of that
+ * household is named in the question, and goes once I am out (batch-warning.ts).
  */
 export function HouseholdScreen() {
   const scope = useAccountScope();
@@ -126,6 +129,7 @@ function Details({
   const invite = useAccountWrite(scope);
   const members = useAccountWrite(scope);
   const removal = useAccountWrite(scope);
+  const warn = useBatchWarning(scope, removal.current);
   const [code, setCode] = useState<string | null>(null);
   const [typed, setTyped] = useState("");
   const [removals] = useState(createRemovals);
@@ -149,13 +153,16 @@ function Details({
   }
 
   /** Remove someone, or leave (my own id). A second try answered 404 is done. */
-  async function remove(member: HouseholdMemberView) {
+  async function remove(member: HouseholdMemberView, batch?: LeavingBatch) {
     const result = await members.run(() =>
       removals.run(
         `member:${member.userId}`,
         () => removeMember(scope.api, detail.id, member.userId),
         member.isYou
-          ? () => settleActive({ api: scope.api, client: members.client, userId: scope.userId })
+          ? async () => {
+              await batch?.gone();
+              await settleActive({ api: scope.api, client: members.client, userId: scope.userId });
+            }
           : undefined,
       ),
     );
@@ -173,27 +180,37 @@ function Details({
 
   const confirmRemove = (member: HouseholdMemberView) =>
     Alert.alert(
-      member.isYou ? t("profile.leave") : t("profile.remove"),
-      member.isYou
-        ? t("profile.leaveConfirm", { household: detail.name })
-        : t("profile.removeConfirm", { name: member.displayName ?? unnamed }),
+      t("profile.remove"),
+      t("profile.removeConfirm", { name: member.displayName ?? unnamed }),
       [
         { text: t("common.cancel"), style: "cancel" },
-        {
-          text: member.isYou ? t("profile.leave") : t("profile.remove"),
-          style: "destructive",
-          onPress: () => void remove(member),
-        },
+        { text: t("profile.remove"), style: "destructive", onPress: () => void remove(member) },
       ],
     );
+  const confirmLeave = (you: HouseholdMemberView) =>
+    warn(detail.id, (batch) => void remove(you, batch), {
+      own: {
+        title: t("profile.leave"),
+        body: t("profile.leaveConfirm", { household: detail.name }),
+        confirm: t("profile.leave"),
+      },
+    });
 
-  async function destroy() {
+  /** The name typed is the confirmation; only an unfinished batch is asked about apart. */
+  const askDestroy = () => {
     if (anyBusy || !householdNameMatches(typed, detail)) return;
+    void warn(detail.id, (batch) => void destroy(batch), { deletes: true });
+  };
+  async function destroy(batch: LeavingBatch) {
+    if (anyBusy) return;
     const result = await removal.run(() =>
       removals.run(
         "household",
         () => deleteHousehold(scope.api, detail.id),
-        () => settleActive({ api: scope.api, client: removal.client, userId: scope.userId }),
+        async () => {
+          await batch.gone();
+          await settleActive({ api: scope.api, client: removal.client, userId: scope.userId });
+        },
       ),
     );
     if (result.status !== "done") return;
@@ -296,7 +313,7 @@ function Details({
               disabled={anyBusy || !me}
               kind="danger"
               label={t("profile.leave")}
-              onPress={() => me && confirmRemove(me)}
+              onPress={() => me && void confirmLeave(me)}
             />
           </>
         )}
@@ -336,7 +353,7 @@ function Details({
                 ? t("mobile.profile.tryAgain")
                 : t("profile.deleteHouseholdConfirm")
             }
-            onPress={() => void destroy()}
+            onPress={askDestroy}
           />
         </Section>
       ) : null}

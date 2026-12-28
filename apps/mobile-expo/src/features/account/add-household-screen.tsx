@@ -4,9 +4,11 @@ import { AccessibilityInfo } from "react-native";
 import { Button } from "../../ui/button";
 import { Screen } from "../../ui/screen";
 import { Text } from "../../ui/text";
+import { useBatchWarning } from "./batch-warning";
 import { afterSwitch } from "./cache";
 import { CurrencyChoice, useDeviceCurrency } from "./currency-choice";
 import { useAccountScope, useAccountWrite, useText, type AccountScope } from "./hooks";
+import type { LeavingBatch } from "./leaving-batch";
 import { checkHouseholdName, checkInviteCode } from "./model";
 import { Segmented } from "../../ui/choice";
 import { Field } from "../../ui/field";
@@ -16,7 +18,7 @@ import { createHouseholdAdder, type AddMode as Mode } from "./writes";
 /**
  * ANOTHER HOUSEHOLD, as the web's "Start or join another household": a new one by name (`POST /households`, me as
  * its owner), or one I was invited to (`POST /households/join { code }`). Either way it becomes the active one, as on
- * the web, and the tabs start again.
+ * the web, and the tabs start again. An unfinished Bulk Scan is warned about first (batch-warning.ts).
  *
  * Neither write may happen twice by accident (writes.ts `createHouseholdAdder`): one that was made or joined but
  * could not be made active yet is only made active by "Try again", and after an attempt that may have gone through,
@@ -31,6 +33,7 @@ export function AddHouseholdScreen() {
 function AddHousehold({ scope, me }: { scope: AccountScope; me: Me }) {
   const t = useText();
   const write = useAccountWrite(scope);
+  const warn = useBatchWarning(scope, write.current);
   const [adder] = useState(() => createHouseholdAdder(scope.api, me.households));
   const [mode, setMode] = useState<Mode>("create");
   const [name, setName] = useState("");
@@ -44,8 +47,12 @@ function AddHousehold({ scope, me }: { scope: AccountScope; me: Me }) {
     setProblem(null);
     const checked = mode === "create" ? checkHouseholdName(name) : checkInviteCode(code);
     if (!checked.ok) return setProblem(problemText(t, checked.problem));
+    await warn(scope.householdId, (batch) => void send(checked.value, batch));
+  }
+  async function send(value: string, batch: LeavingBatch) {
+    if (write.busy) return;
     await write.run(async () => {
-      const { household, me: next } = await adder.add(mode, checked.value, currency);
+      const { household, me: next } = await batch.switching(() => adder.add(mode, value, currency));
       AccessibilityInfo.announceForAccessibility(
         t("mobile.profile.households.switched", { household: household.name }),
       );

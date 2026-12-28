@@ -66,12 +66,12 @@ consider rolling back.
   `db push --dry-run`, `db push`, then the read-only `compare.sh` check), before (or right after) merging the code that
   uses them. CELLR keeps working without the newest step (the affected feature says so or is hidden), so the order is
   forgiving. Never paste a migration into the SQL Editor, and never run `db push` on a database without a checked
-  migration history (`docs/MIGRATIONS.md` §5). Production has one: since 2026-11-18 it holds all 46 migrations
-  (0001–0046), and nothing is pending. Every new database change is a new, forward-only migration. A migration on
+  migration history (`docs/MIGRATIONS.md` §5). Production has one; which migrations it holds, and which are
+  pending, is recorded in `docs/MIGRATIONS.md`. Every new database change is a new, forward-only migration. A migration on
   `main` is never edited; CI refuses it.
 - **A migration does not switch a feature on.** `CELLR_FEATURES` (Wine Intelligence), `CELLR_SMART_CELLAR` and 3D
-  depth placement (`private.cellar_settings`, off) are separate owner decisions. What is open after 0046:
-  `docs/MIGRATIONS.md`, the notice at the top.
+  depth placement (`private.cellar_settings`, off) are separate owner decisions. What each release opened:
+  `docs/MIGRATIONS.md`, the notices at the top.
 - **Rollback** of the app: Vercel → Deployments → the previous production deployment → _Instant Rollback_
   (or _Promote to Production_). This does not touch the database.
 - **Migrations are not rolled back** in a hurry. They are additive; leave a new table in place and roll back
@@ -112,9 +112,10 @@ change (a migration, a bulk admin action) and at least weekly during the beta, t
 checks it: `docs/BACKUP-RECOVERY.md` §9 (GO/NO-GO list, commands for Windows). Restores are tested into an isolated
 project only, never into production (§5, §7).
 
-**State on 2026-11-18:** the first production Storage backup has **not** been run. It is planned for **Saturday
-21 November 2026**. Until it has run and verified, the photos have no backup at all. The releases of 0037–0046 went out
-before it; migrations do not touch Storage files.
+**State:** the first production Storage backup was **not** run for milestone 1: the owner deliberately deferred it
+(B1.2) on 2026-11-30, R-BAK-1 in [`sprints/ratings/ACTIVATION.md`](sprints/ratings/ACTIVATION.md). The follow-up and
+its record are issue #161. Until a backup has run and verified, the photos have no backup at all; migrations do not
+touch Storage files.
 
 ## 9. A request to remove an older bottle note (by hand, before an account deletion)
 
