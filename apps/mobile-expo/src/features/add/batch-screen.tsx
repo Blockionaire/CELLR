@@ -1,6 +1,7 @@
 import {
   countryName,
   placeIssue,
+  shareWord,
   type RackUnit,
   type RackView,
   type WineSummary,
@@ -81,6 +82,7 @@ import { CountPriceDate } from "./count-price-date";
 import { checkDetails, type DetailsProblem, type DetailsText } from "./details";
 import { placeIssueText, SourceTag } from "./fields";
 import { useMounted, useOwnCellar, type AddScope } from "./hooks";
+import { NotKept } from "./kept-batch";
 import { ScanConsent } from "./scan-consent";
 import { ScanReview } from "./scan-review";
 
@@ -90,8 +92,8 @@ import { ScanReview } from "./scan-review";
  * corrected, counted with another of the same wine or left out, confirmed, a place for every bottle (proposed by the
  * app, changed with a tap; "Put all in…" as the shortcut), everything ready added with one button, and a summary that
  * names every bottle without a place and places it, with a way to the cellar. The batch lives outside the screen
- * (runtime.ts), so the screen can be closed and opened again; it ends with "End batch", a switch of person or household,
- * a sign-out, or closing the app (the screen says so).
+ * (runtime.ts), so the screen can be closed and opened again, and the app too (scan/batch-kept.ts, kept-batch.tsx); it
+ * ends with "End batch", a switch of person or household, or a sign-out.
  */
 export function BatchList({
   scope,
@@ -162,6 +164,15 @@ export function BatchList({
   const landedFull = active >= batch.limit;
   useAnnounce(landedFull ? t("mobile.batch.full", { limit: batch.limit }) : null);
 
+  const said =
+    batch.preparing > 0
+      ? t("mobile.batch.preparing")
+      : landedFull
+        ? t("mobile.batch.full", { limit: batch.limit })
+        : batch.kept === false
+          ? null // the line below says otherwise
+          : t("mobile.batch.closing");
+
   const summary = summaryOf(batch);
   const done = summary.saved > 0 || summary.unsure > 0 || summary.setAside > 0;
   return (
@@ -187,13 +198,12 @@ export function BatchList({
             onPress={onLibrary}
           />
         </View>
-        <Text tone="ink2" variant="small">
-          {batch.preparing > 0
-            ? t("mobile.batch.preparing")
-            : landedFull
-              ? t("mobile.batch.full", { limit: batch.limit })
-              : t("mobile.batch.closing")}
-        </Text>
+        {said ? (
+          <Text tone="ink2" variant="small">
+            {said}
+          </Text>
+        ) : null}
+        <NotKept batch={batch} t={t} />
       </View>
 
       {items.length > 0 ? <Progress batch={batch} own={own} t={t} viewRef={progressRef} /> : null}
@@ -333,7 +343,9 @@ export const stopText = (t: Translate, stop: BatchStop, locale: string): string 
       ? stop.until !== null
         ? t("mobile.batch.stop.limitUntil", { time: clockTime(stop.until, locale) })
         : t("mobile.batch.stop.limit")
-      : t(`mobile.batch.stop.${stop.reason}`);
+      : stop.reason === "budget"
+        ? t("mobile.batch.stop.budget", { share: shareWord(stop.share) })
+        : t(`mobile.batch.stop.${stop.reason}`);
 
 /** Why the batch sends no more photos, and the tap that goes on. Consent is asked right here. */
 function Stopped({ batch, scope, t }: { batch: Batch; scope: AddScope; t: Translate }) {
@@ -341,6 +353,9 @@ function Stopped({ batch, scope, t }: { batch: Batch; scope: AddScope; t: Transl
   const flow = scope.runtime.batch;
   const stop = batch.stop!;
   const text = stopText(t, stop, locale);
+  const unread = batch.items.filter(
+    (i) => !i.dropped && (i.read === "waiting" || i.read === "paused"),
+  ).length;
   // the pause, a refusal of the whole batch, a connection lost: VoiceOver hears it once
   useAnnounce(text);
   if (stop.reason === "consent")
@@ -356,7 +371,14 @@ function Stopped({ batch, scope, t }: { batch: Batch; scope: AddScope; t: Transl
   return (
     <Card>
       <Text>{text}</Text>
-      {stop.reason !== "refused" ? (
+      {stop.reason === "resumed" ? (
+        <Button
+          needsConnection
+          disabled={batch.saving}
+          label={t("mobile.batch.actions.readRest", { count: unread })}
+          onPress={flow.resume}
+        />
+      ) : stop.reason !== "refused" ? (
         <Button
           disabled={batch.saving}
           kind="secondary"
@@ -465,7 +487,7 @@ function Row({
             : state === "setAside"
               ? t("mobile.batch.setAsideBody")
               : item.read === "read" && item.result?.outcome === "unread"
-                ? unreadText(t, item.result.reason)
+                ? unreadText(t, item.result)
                 : null;
   const changeable = editable(item);
   const derived = workedOutOf(item);

@@ -1,9 +1,11 @@
 import {
+  AI_SHARE_USED,
   MAX_BOTTLES_PER_ADD,
   SCAN_OUTCOMES,
   VintageYearSchema,
   WINE_TYPES,
   type AddBottlesResult,
+  type AiSharePeriod,
   type DraftFields,
   type LabelFacts,
   type LabelMatch,
@@ -121,6 +123,10 @@ const oneOf =
   (value) =>
     values.includes(value);
 
+/** Whose AI limit it was: the person's own, for the day or the month. Null for anything else: everybody's. */
+const shareOf = (value: unknown): AiSharePeriod | null =>
+  typeof value === "string" && has(AI_SHARE_USED, value) ? (value as AiSharePeriod) : null;
+
 // ---- The batch ---------------------------------------------------------------------------------------------------
 
 /** What is still to do of these photos. */
@@ -151,10 +157,13 @@ function stopOf(value: unknown): BatchStop | null {
   const raw = objectOf(value);
   switch (raw?.reason) {
     case "limit":
-    case "budget":
       return withRest(raw, { reason: raw.reason, until: whole(raw.until, 0) });
+    case "budget":
+      return withRest(raw, { reason: raw.reason, share: shareOf(raw.share) });
     case "consent":
+    case "device":
     case "refused":
+    case "resumed":
     case "unreached":
       return withRest(raw, { reason: raw.reason });
     default:
@@ -293,9 +302,13 @@ const RESULT: Needed<ScanResult> = {
   reason: orNull(isText),
   labelCorners: orNull(listOf(() => true)),
 };
-/** What the server answered, whole, when it is what this version works with. */
-const resultOf = (value: unknown): ScanResult | null =>
-  fits<ScanResult>(value, RESULT) ? (value as ScanResult) : null;
+/** What the server answered, whole, when it is what this version works with. A share we have no words for is left out. */
+function resultOf(value: unknown): ScanResult | null {
+  if (!fits<ScanResult>(value, RESULT)) return null;
+  const { share, ...result } = value as ScanResult;
+  const known = shareOf(share);
+  return known ? { ...result, share: known } : result;
+}
 
 function choiceOf(value: unknown): WineChoice | null {
   const raw = objectOf(value);
@@ -424,11 +437,13 @@ export function readItem(json: string): Read<KeptItem> | typeof NEWER | null {
 
   const result = resultOf(raw.result);
   const sentIn = text(raw.sentIn);
-  // read, but its answer cannot be, or does not fit any more: asked again for free where it was sent, never simply read a second time
-  const known = READS.includes(raw.read) && (raw.read !== "read" || result !== null);
+  const saved = savedOf(raw.saved);
+  // read, but its answer cannot be, or does not fit any more: asked again for free where it was sent, never simply read a
+  // second time. One whose bottles are in needs none
+  const known =
+    READS.includes(raw.read) && (raw.read !== "read" || result !== null || saved !== null);
   const read = known ? (raw.read as ReadState) : result ? "read" : "lost";
   const year = VintageYearSchema.nullable().safeParse(raw.year);
-  const saved = savedOf(raw.saved);
   const sent = sentOf(raw.sent);
   const quantity = whole(raw.quantity, 1, MAX_BOTTLES_PER_ADD);
   const price = raw.priceCents === null ? null : (whole(raw.priceCents, 0) ?? undefined);

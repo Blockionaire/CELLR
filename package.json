@@ -28,6 +28,7 @@
     "e2e": "pnpm --filter @cellr/web e2e",
     "price:eval": "pnpm --filter @cellr/price-eval run --silent start",
     "scan:eval": "pnpm --filter @cellr/scan-eval start",
+    "scan:compare": "pnpm --filter @cellr/scan-eval run --silent compare",
     "scan:bench": "pnpm --filter @cellr/scan-eval bench",
     "sommelier:eval": "pnpm --filter @cellr/sommelier-eval run --silent start",
     "db:test:budget": "bash scripts/db-budget-concurrency.sh",

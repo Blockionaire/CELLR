@@ -3,6 +3,7 @@ export * from "./auth";
 export * from "./robot-check";
 export * from "./households";
 export * from "./ai-consent";
+export * from "./ai-share";
 export * from "./client-person";
 export * from "./client-household";
 export * from "./analytics";
@@ -95,5 +96,6 @@ export * from "./local-date";
 export * from "./format";
 export * from "./maturity";
 export * from "./countries";
+export * from "./grapes";
 /** The 3D cellar's geometry, as one namespace: its short names (SLOT, SHAPES, GLASS) stay out of the main list. */
 export * as rack3d from "./rack-3d";

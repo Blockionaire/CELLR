@@ -196,9 +196,12 @@ export function createPurchaseCheckService(deps: PurchaseCheckDeps) {
           })
           .catch(() => {});
       if (!result.ok)
-        return unread(
-          result.kind === "budget" ? "budget" : result.kind === "consent" ? "consent" : "ai-down",
-        );
+        return {
+          ...unread(
+            result.kind === "budget" ? "budget" : result.kind === "consent" ? "consent" : "ai-down",
+          ),
+          ...(result.share ? { share: result.share } : {}),
+        };
       const facts = normalizeExtraction(result.value, now());
       const read = facts ? purchaseWineFrom(facts) : null;
       if (!facts || !read) return unread("not-a-label");

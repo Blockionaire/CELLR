@@ -25,7 +25,13 @@ export const BACKUP_FOLDER = "BackupImport";
  */
 export const LABEL_FOLDER = "Labels3D";
 
-const SWEPT_FOLDERS = [...MODULE_FOLDERS, EXPORT_FOLDER, BACKUP_FOLDER, LABEL_FOLDER];
+/**
+ * Where the small pictures of a Bulk Scan batch that is opened again lie for its list (device/batch-files.ts): the batch
+ * itself keeps them sealed, so these go like any other photo file.
+ */
+export const BATCH_FOLDER = "BulkScanList";
+
+const SWEPT_FOLDERS = [...MODULE_FOLDERS, EXPORT_FOLDER, BACKUP_FOLDER, LABEL_FOLDER, BATCH_FOLDER];
 
 /** A photo file's name, as the picker and the manipulator write them (JPEG, PNG, HEIC). */
 export const isLoosePhoto = (name: string): boolean => /\.(jpe?g|png|heic|heif)$/i.test(name);

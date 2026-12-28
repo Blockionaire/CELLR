@@ -441,8 +441,13 @@ describe("the hourly allowance and the AI budget", () => {
     const ctx = setup();
     ctx.handlers.scan = async () => unread("budget");
     await ctx.shoot(2);
-    expect(ctx.batch().stop).toEqual({ reason: "budget", until: null });
+    expect(ctx.batch().stop).toEqual({ reason: "budget", share: null });
     expect(ctx.scans()).toHaveLength(1);
+    // the person's own: for how long
+    ctx.handlers.scan = async () => ({ ...unread("budget"), share: "day" });
+    ctx.flow.resume();
+    await flush();
+    expect(ctx.batch().stop).toEqual({ reason: "budget", share: "day" });
   });
 
   it("pauses at a 429 that says when, and fails a photo read too often (no time)", async () => {
@@ -1943,6 +1948,7 @@ describe("the wipe list", () => {
       counter: 0,
       limit: 20,
       stop: null,
+      kept: null,
       saving: false,
       preparing: 0,
     });

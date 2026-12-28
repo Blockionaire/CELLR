@@ -25,11 +25,13 @@ export type PriceMonth = { kind: "unset" } | { kind: "room" } | { kind: "done"; 
 export function lookUpEstimateUsdMicro(): number {
   const facts = { producer: "", wine: "", year: 2000, region: null, country: null };
   const request = valuationRequest({ ...facts, currency: "EUR", language: "English" });
+  // the room to think that this model gets counts too, as in what is held
+  const { model, maxOutputTokens } = planCall(getAiEnv(), request);
   return estimateCost({
-    model: planCall(getAiEnv(), request).model,
+    model,
     promptChars: VALUATION_SYSTEM.length + 600,
     images: 0,
-    maxOutputTokens: VALUATION_LIMITS.maxOutputTokens,
+    maxOutputTokens,
     webSearch: true,
     searches: VALUATION_LIMITS.maxSearches,
   });

@@ -43,7 +43,8 @@ export const outcomeOfView = (view: VintageInsightView): Outcome =>
 /**
  * What a failed call means for the queue. The platform's AI budget being used up answers like any moment the AI is
  * away (503, retryable), so both are `unavailable`; the queue stops after two of them in a row. "This is already being
- * looked up" has the same code and is told apart by its sentence: the AI is at work on it, for another request.
+ * looked up" has the same code and is told apart by its sentence: the AI is at work on it, for another request. So is the
+ * person's own share being used up: the queue stops at once, since every other wine would hear the same.
  */
 export function outcomeOfError(error: unknown): Outcome {
   if (!(error instanceof ApiError)) return { kind: "failed", reason: "error" };
@@ -54,9 +55,13 @@ export function outcomeOfError(error: unknown): Outcome {
       return { kind: "failed", reason: "limit" };
     case "NOT_FOUND":
       return { kind: "gone" };
-    case "AI_UNAVAILABLE":
-      if (knownMessage(error.serverMessage) === "beingAsked") return { kind: "running" };
+    case "AI_UNAVAILABLE": {
+      const known = knownMessage(error.serverMessage);
+      if (known === "beingAsked") return { kind: "running" };
+      if (known === "aiShareDay") return { kind: "share-used", share: "day" };
+      if (known === "aiShareMonth") return { kind: "share-used", share: "month" };
       return error.retryable ? { kind: "failed", reason: "unavailable" } : { kind: "off" };
+    }
     case "CONSENT_REQUIRED":
       return { kind: "consent" };
     default:
