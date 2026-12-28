@@ -1,5 +1,6 @@
 import type {
   BottleActionResult,
+  CellarPages,
   CellarView,
   HistoryView,
   Me,
@@ -43,6 +44,22 @@ export const fetchInsight = (
   signal?: AbortSignal,
 ): Promise<VintageInsightView> =>
   api.get<VintageInsightView>(`/cellar/${at(vintageId)}/insight`, signalOnly(signal));
+
+/**
+ * `GET /cellar/pages?ids=`: the pages of many wines at once, for the saved copy only (offline/filler.ts): what the three
+ * reads of a wine answer, as stored, never an AI call. For that household only: the server refuses it for another one.
+ */
+export const fetchPages = (
+  api: ApiClient,
+  vintageIds: readonly string[],
+  householdId: string,
+  signal: AbortSignal,
+): Promise<CellarPages> =>
+  api.get<CellarPages>(`/cellar/pages?ids=${vintageIds.map(at).join()}`, {
+    signal,
+    household: householdId,
+    quiet: true,
+  });
 
 /** `GET /cellar/history`: bottles that left the cellar (opened, given away, removed), newest first. */
 export const fetchHistory = (api: ApiClient, signal?: AbortSignal): Promise<HistoryView> =>

@@ -4,6 +4,7 @@ import { createUnsureWithdrawals, unsureKey, type UnsureWithdrawals } from "./ap
 import { withWriteFaults, type WriteFaults } from "./api/faults";
 import { queryClient, refreshAfterChange } from "./api/query-cache";
 import { connection } from "./offline/connection";
+import { copyProgress } from "./offline/progress";
 import { createSavedCopies, type SavedCopies } from "./offline/saved-copy";
 import { createCopyVault, savedCopyKey } from "./offline/vault";
 import { createPersonRecovery, type PersonRecovery } from "./auth/person-recovery";
@@ -23,7 +24,8 @@ import { createPinOffer, type PinOffer } from "./features/security/pin-offer";
 import { createCamera, type DeviceCamera } from "./device/camera";
 import { imageCache, limitPictures } from "./device/image-cache";
 import { watchPhone } from "./device/network";
-import { copyCipher, savedCopyFile } from "./device/saved-copy-file";
+import { createLabelPictures } from "./device/label-pictures";
+import { copyCipher, savedCopyFiles } from "./device/saved-copy-file";
 import {
   cleanedMarkerFile,
   installMarkerFile,
@@ -121,7 +123,7 @@ export function createRuntime(config: AppConfig): Runtime {
   const vault = createCopyVault({
     storage: keychainStorage,
     key: savedCopyKey(config.environment),
-    file: savedCopyFile(config.environment),
+    files: savedCopyFiles(config.environment),
     cipher: copyCipher,
   });
   const savedCopy = { forget: () => savedCopies?.forget() ?? vault.delete() };
@@ -152,6 +154,8 @@ export function createRuntime(config: AppConfig): Runtime {
   });
   const platformFetch: Fetch = (input, init) => fetch(input, init);
   const debug = __DEV__ ? withWriteFaults(platformFetch) : null;
+  /** How many requests someone may be waiting for (offline/filler.ts gives way to them). */
+  let waiting = 0;
   // Set once the scan flow exists, below: the client is made first.
   let recoverPerson: PersonRecovery = Object.assign(async () => undefined, {
     household: async () => undefined,
@@ -171,6 +175,7 @@ export function createRuntime(config: AppConfig): Runtime {
     // Without a connection, or with a copy on screen that the server has not confirmed: nothing but reads.
     mayWrite: () => !connection.readOnly(),
     onAnswer: connection.answered,
+    onWaiting: (count) => (waiting = count),
   });
   const endServerSession = createServerSignOut({ baseUrl: config.apiBaseUrl });
 
@@ -236,6 +241,9 @@ export function createRuntime(config: AppConfig): Runtime {
     vault,
     connection,
     clearPictures: () => imageCache.clear(),
+    labelPictures: createLabelPictures({ baseUrl: config.apiBaseUrl, session }),
+    busy: () => waiting > 0 || scans.get() !== null || batches.get() !== null,
+    progress: copyProgress,
   });
   limitPictures();
   watchPhone(connection, savedCopies);

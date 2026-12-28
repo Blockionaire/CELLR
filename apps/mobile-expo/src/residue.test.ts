@@ -196,7 +196,7 @@ function launch(
   const vault = createCopyVault({
     storage: keychain,
     key: savedCopyKey("local"),
-    file: disk.copy.file,
+    files: disk.copy.files,
     cipher: nodeCipher,
   });
   let savedCopies: SavedCopies | null = null;
@@ -481,7 +481,7 @@ describe("after a restart (protocol T8)", () => {
     for (const name of others)
       expect(keychain.items.get(name) ?? "").not.toMatch(/access-1|refresh-1/);
     const { key } = JSON.parse(keychain.items.get(savedCopyKey("local"))!) as { key: string };
-    const context = new TextEncoder().encode(`${savedCopyKey("local")}:user-a:${a.id}`);
+    const context = new TextEncoder().encode(`${savedCopyKey("local")}:user-a:${a.id}:list`);
     const copy = await nodeCipher.open(app.disk.copy.disk.bytes!, key, context);
     expect(new TextDecoder().decode(copy)).not.toMatch(/access-1|refresh-1/);
   });
@@ -555,7 +555,14 @@ describe("the copy for a phone without internet: one person's, in one household,
     expect(app.queryClient.getQueryData(cellarKey("user-a", at.a.id))).toMatchObject({
       items: [{ wineName: "Cuvée Alpha" }],
     });
-    expect(app.queryClient.getQueryData(wineKey("user-a", at.a.id, at.wineId))).toBeDefined();
+    // the wine's page is read from the phone when it is opened
+    const page = wineKey("user-a", at.a.id, at.wineId);
+    const queryFn = () => fetchVintage(app.api, at.wineId);
+    const close = new QueryObserver(app.queryClient, { queryKey: page, queryFn }).subscribe(
+      () => undefined,
+    );
+    await vi.waitFor(() => expect(app.queryClient.getQueryData(page)).toBeDefined());
+    close();
     expect(everything(app)).not.toMatch(/access-|refresh-|aiConsent/);
     // and still there when nothing could be renewed or read
     await expect(fetchMe(app.api)).rejects.toMatchObject({ code: "NETWORK" });

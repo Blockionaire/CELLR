@@ -11,7 +11,7 @@ import { createImportMarks } from "../features/import/marks";
 import { createBatchStore } from "../scan/batch";
 import { createScanStore } from "../scan/store";
 import type { WipeParts } from "../wipe";
-import { fakeCopyFile } from "./fake-copy";
+import { fakeCopyFiles } from "./fake-copy";
 
 /** Test doubles. The token values are plain words on purpose: nothing here should look like a real credential. */
 
@@ -120,7 +120,7 @@ export function fakeFiles(initial: string[] = []) {
       return [...files].filter((uri) => /\.(jpe?g|png|heic|heif)$/i.test(uri));
     },
   };
-  return { files, failing, fs, copy: fakeCopyFile() };
+  return { files, failing, fs, copy: fakeCopyFiles() };
 }
 
 /** Everything wipe.ts clears besides the query cache, with stand-ins for the device's files and image caches. */

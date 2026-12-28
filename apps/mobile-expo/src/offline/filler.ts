@@ -1,0 +1,323 @@
+import type { CellarItem } from "@cellr/domain";
+import { fetchPages } from "../api/cellar";
+import { ApiError, type ApiClient } from "../api/client";
+import { marksOf, NO_BOTTLES, type SavedList, type SavedWine } from "./copy-format";
+import { bytesOf, isWhole, oldestOf, type Kept, type Shelf } from "./pages";
+
+/**
+ * FILLS THE SAVED COPY WITH THE PAGES OF EVERY WINE (docs/mobile/SAVED-CELLAR.md), so that each bottle opens without
+ * internet, also one whose page was never opened. Quietly, and never in the way:
+ *
+ * 1. NEED FIRST: a wine that is not there, then one that changed or is half there, then the ones fetched longest ago.
+ * 2. ONE QUESTION AT A TIME, for many wines at once (`GET /cellar/pages`), with a pause after each. The answer is
+ *    stored pages: nothing here can start an AI call.
+ * 3. ONLY WHILE the app is in front, the server has said who this is, and nobody waits for anything: no request of a
+ *    screen is under way, no label is being scanned. One that is on its way when the person asks something gets
+ *    `GIVE_WAY_MS` more and is then stopped.
+ * 4. LESS ON MOBILE DATA: what is new, changed or about to be thrown away, and no pictures. Everything else on Wi-Fi.
+ * 5. IT STEPS BACK when the server is busy, cannot be reached or is slow (`BACK_OFF_MS`, or as long as the server says), and
+ *    stops for this start of the app when the server does not know the question (an older one).
+ * 6. IT ENDS AT ONCE with the session, with another household, and when the app leaves the screen. What still comes
+ *    in then is not kept (saved-copy.ts, rule 5).
+ *
+ * At rest it does nothing: no timer runs when there is nothing to fetch. saved-copy.ts wakes it when something changed.
+ */
+
+const MINUTE_MS = 60_000;
+const DAY_MS = 86_400_000;
+/** How many wines in one question. */
+export const WINES_AT_ONCE = { wifi: 50, mobile: 20 };
+/** From how old a page is fetched again: well before it goes (`COPY_PAGE_UNCONFIRMED_MS`, seven days). */
+export const RENEW_AFTER_MS = { wifi: 4 * DAY_MS, mobile: 6 * DAY_MS };
+/** Between two questions, and until it looks again while the person is doing something. */
+export const PAUSE_MS = 1_500;
+export const GIVE_WAY_MS = 1_000;
+const LOOK_EVERY_MS = 250;
+/** After the first, the second and every later failure in a row. */
+export const BACK_OFF_MS = [MINUTE_MS, 5 * MINUTE_MS, 30 * MINUTE_MS];
+/** An answer that took longer is a weak signal: then a minute's rest. */
+export const SLOW_MS = 8_000;
+/** The same wine is not asked for again within this time, unless it changed since: no answer can make a loop. */
+export const NOT_AGAIN_MS = 60 * MINUTE_MS;
+/** A page is about this large while there is none to measure. */
+const PAGE_BYTES = 5_000;
+
+/** Label pictures: small ones, on Wi-Fi only, after the pages (device/label-pictures.ts). */
+export const PICTURES_MAX_BYTES = 60 * 1024 * 1024;
+/** iOS's picture cache drops one a week after it was put there: then it is put there again, from the phone itself. */
+export const PICTURE_RENEW_MS = 4 * DAY_MS;
+export const PICTURE_PAUSE_MS = 150;
+
+export interface LabelPictures {
+  /** The one on this phone, or null. */
+  find(imageId: string): Promise<{ bytes: number; at: number } | null>;
+  /** Fetches it to a file of its own; nothing is in the picture cache yet. */
+  download(imageId: string, signal: AbortSignal): Promise<void>;
+  /** Puts what was downloaded in the picture cache, and says how large it is. */
+  store(imageId: string): Promise<number>;
+  /** Puts the one that is there in again, so that it counts as new. */
+  renew(imageId: string): Promise<void>;
+}
+
+/** What is there and what is known, of one session in one household. */
+export interface FillView {
+  /** Another one with another session. */
+  visit: object;
+  householdId: string;
+  list: SavedList;
+  shelf: Shelf;
+  /** By wine: a page from before this moment is not kept. */
+  notBefore: ReadonlyMap<string, number>;
+  /** How many bytes there still is room for. */
+  room: number;
+}
+
+const marks = new WeakMap<object, ReadonlyMap<string, string>>();
+/** Whether the places, fetched later, know other bottles of this wine than its page does. */
+function otherBottles({ list }: Pick<FillView, "list">, id: string, kept: Kept): boolean {
+  const { at, data } = list.racks;
+  if (at <= kept.page) return false;
+  let of = marks.get(data);
+  if (!of) marks.set(data, (of = marksOf(data)));
+  return (of.get(id) ?? NO_BOTTLES) !== kept.bottles;
+}
+
+/** Whether the whole page of this wine can be shown without internet. */
+export const isThere = (view: Pick<FillView, "list" | "shelf">, id: string): boolean => {
+  const kept = view.shelf.wines.get(id);
+  return kept !== undefined && isWhole(kept) && !otherBottles(view, id, kept);
+};
+
+/** What to ask for, the most needed first; `full`: there are wines that do not fit any more. */
+export function choose(
+  view: FillView,
+  { wifi, now, asked }: { wifi: boolean; now: number; asked: ReadonlyMap<string, number> },
+): { ids: string[]; full: boolean } {
+  const { list, shelf, notBefore, room } = view;
+  const never: string[] = [];
+  const changed: string[] = [];
+  const old: { id: string; at: number }[] = [];
+  const renewAfter = wifi ? RENEW_AFTER_MS.wifi : RENEW_AFTER_MS.mobile;
+  for (const { vintageId: id } of list.cellar.data.items) {
+    const kept = shelf.wines.get(id);
+    const there = kept !== undefined && isThere(view, id);
+    const last = asked.get(id);
+    const news = Math.max(notBefore.get(id) ?? 0, kept && !there ? list.racks.at : 0);
+    if (last !== undefined && now - last < NOT_AGAIN_MS && news <= last) continue;
+    if (!kept) never.push(id);
+    else if (!there) changed.push(id);
+    else if (now - oldestOf(kept) > renewAfter) old.push({ id, at: oldestOf(kept) });
+  }
+  const { size } = shelf.wines;
+  const fit = Math.max(0, Math.floor(room / (size > 0 ? bytesOf(shelf) / size : PAGE_BYTES)));
+  old.sort((a, b) => a.at - b.at);
+  return {
+    ids: [...never.slice(0, fit), ...changed, ...old.map(({ id }) => id)],
+    full: never.length > fit,
+  };
+}
+
+export interface Filler {
+  /** Something changed that may give it work: a copy was saved, the connection came back. */
+  wake(): void;
+  /** Stops what is under way. `forget`: with what it remembers of this session. */
+  stop(options?: { forget?: boolean }): void;
+  /** Whether the app is in front. */
+  setActive(active: boolean): void;
+  /** Wi-Fi came: what failed on mobile data is tried again now. */
+  onWifi(): void;
+  /** Whether more pages are to come; `full`: not all of them fit. */
+  progress(view: FillView): { filling: boolean; full: boolean };
+}
+
+export function createFiller(deps: {
+  api: ApiClient;
+  now: () => number;
+  wifi: () => boolean;
+  /** The person waits for something, or is busy with the camera. */
+  busy: () => boolean;
+  /** Null: nobody signed in, not confirmed by the server, or a copy on screen. */
+  view: () => FillView | null;
+  /** Keeps the answered pages, fetched at `at`; what is `missing` goes. */
+  keep: (view: FillView, wines: SavedWine[], missing: string[], at: number) => Promise<void>;
+  /** It will not go on in this start of the app. */
+  stopped: () => void;
+  pictures?: LabelPictures | undefined;
+  /** Does this in the one queue of the copy, and only while that session lasts (saved-copy.ts, rule 5). */
+  write: <T>(view: FillView, work: () => Promise<T>) => Promise<T | null>;
+}): Filler {
+  const { api, now, wifi, busy, view: viewNow, keep, stopped, pictures, write } = deps;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let running: AbortController | null = null;
+  let active = true;
+  let failures = 0;
+  let restUntil = 0;
+  /** The server does not know the question. */
+  let unknown = false;
+  let visit: object | null = null;
+  /** By wine: when it was last asked for. */
+  const asked = new Map<string, number>();
+  /** The label pictures looked at in this session, and how large they are together. */
+  const looked = new Set<string>();
+  let pictureBytes = 0;
+
+  const forget = () => {
+    asked.clear();
+    looked.clear();
+    pictureBytes = 0;
+    failures = 0;
+    restUntil = 0;
+    visit = null;
+  };
+  const plan = (ms: number) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      timer = undefined;
+      void step();
+    }, ms);
+  };
+  const failed = (error: unknown) => {
+    const wait = BACK_OFF_MS[Math.min(failures, BACK_OFF_MS.length - 1)]!;
+    const told = error instanceof ApiError ? (error.retryAfterSeconds ?? 0) * 1000 : 0;
+    failures += 1;
+    restUntil = now() + Math.max(wait, told);
+  };
+
+  /** Runs `work` until it is done, is stopped, or the person has waited `GIVE_WAY_MS` next to it. */
+  const giveWay = async (work: (signal: AbortSignal) => Promise<void>) => {
+    const control = new AbortController();
+    running = control;
+    let since: number | null = null;
+    const look = setInterval(() => {
+      since = busy() ? (since ?? now()) : null;
+      if (since !== null && now() - since >= GIVE_WAY_MS) control.abort();
+    }, LOOK_EVERY_MS);
+    try {
+      await work(control.signal);
+    } catch (error) {
+      if (!control.signal.aborted) failed(error);
+    } finally {
+      clearInterval(look);
+      if (running === control) running = null;
+    }
+  };
+
+  const pages = (view: FillView, ids: string[]) =>
+    giveWay(async (signal) => {
+      const at = now();
+      const answer = await fetchPages(api, ids, view.householdId, signal).catch((error) => {
+        if (error instanceof ApiError && error.code === "NOT_FOUND") {
+          unknown = true;
+          stopped();
+        }
+        throw error;
+      });
+      if (signal.aborted) return;
+      const slow = now() - at > SLOW_MS;
+      const later = new Set(answer.more);
+      for (const id of ids) if (!later.has(id)) asked.set(id, at);
+      // what was kept of it goes as of `at + 1` (saved-copy.ts): that is no reason to ask again
+      for (const id of answer.missing) asked.set(id, at + 1);
+      await keep(
+        view,
+        answer.items.map(({ page, insight, extras }) => ({
+          page: { at, data: page },
+          insight: { at, data: insight },
+          extras: { at, data: extras },
+        })),
+        answer.missing,
+        at,
+      );
+      const kept = viewNow()?.shelf.wines;
+      // the phone's disk said no: that is no reason to ask for all the others now
+      if (answer.items.length > 0 && !answer.items.some(({ page }) => kept?.has(page.vintageId)))
+        throw new Error("nothing was kept");
+      failures = 0;
+      if (slow) restUntil = now() + MINUTE_MS;
+    });
+
+  /** The label pictures that were not looked at yet; none when they take as much as they may. */
+  const picturesLeft = (view: FillView): string[] =>
+    !pictures || !wifi() || pictureBytes >= PICTURES_MAX_BYTES
+      ? []
+      : view.list.cellar.data.items.flatMap(({ image }: CellarItem) =>
+          image !== null && !looked.has(image.id) ? [image.id] : [],
+        );
+  /** Until one had to be fetched or put there again: those that are there cost nothing. */
+  const nextPicture = (view: FillView, ids: string[], of: LabelPictures) =>
+    giveWay(async (signal) => {
+      let id: string | undefined;
+      let there: Awaited<ReturnType<LabelPictures["find"]>> = null;
+      for (const one of ids) {
+        there = await of.find(one);
+        if (signal.aborted) return;
+        id = one;
+        if (!there || now() - there.at > PICTURE_RENEW_MS) break;
+        looked.add(one);
+        pictureBytes += there.bytes;
+        id = undefined;
+        if (pictureBytes >= PICTURES_MAX_BYTES) break;
+      }
+      if (id === undefined) return;
+      let bytes = there?.bytes ?? 0;
+      if (!there) {
+        await of.download(id, signal).catch((error: unknown) => {
+          // this one cannot be had now: the next start asks again, and the others are not kept waiting for it
+          looked.add(id!);
+          throw error;
+        });
+        if (signal.aborted) return;
+        bytes = (await write(view, () => of.store(id!))) ?? 0;
+      } else await write(view, () => of.renew(id!));
+      looked.add(id);
+      pictureBytes += bytes;
+      failures = 0;
+    });
+
+  const step = async (): Promise<void> => {
+    if (running || !active) return;
+    const view = viewNow();
+    if (!view) return;
+    if (visit !== view.visit) {
+      forget();
+      visit = view.visit;
+    }
+    const { ids } = unknown ? { ids: [] } : choose(view, { wifi: wifi(), now: now(), asked });
+    const labels = ids.length > 0 ? [] : picturesLeft(view);
+    if (ids.length === 0 && labels.length === 0) return;
+    if (now() < restUntil) return plan(restUntil - now());
+    if (busy()) return plan(PAUSE_MS);
+    if (labels.length > 0 && pictures) await nextPicture(view, labels, pictures);
+    else await pages(view, ids.slice(0, wifi() ? WINES_AT_ONCE.wifi : WINES_AT_ONCE.mobile));
+    if (!timer) plan(labels.length > 0 ? PICTURE_PAUSE_MS : PAUSE_MS);
+  };
+
+  return {
+    wake() {
+      if (!timer && !running && active) plan(PAUSE_MS);
+    },
+    stop(options) {
+      clearTimeout(timer);
+      timer = undefined;
+      running?.abort();
+      running = null;
+      if (options?.forget) forget();
+    },
+    setActive(next) {
+      active = next;
+      if (next) this.wake();
+      else this.stop();
+    },
+    onWifi() {
+      failures = 0;
+      restUntil = 0;
+      this.stop();
+      this.wake();
+    },
+    progress(view) {
+      const { ids, full } = choose(view, { wifi: wifi(), now: now(), asked });
+      const missing = ids.some((id) => !isThere(view, id));
+      return { filling: missing && !unknown, full };
+    },
+  };
+}

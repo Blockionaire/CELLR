@@ -1,4 +1,4 @@
-import type { Me } from "@cellr/domain";
+import type { CellarPages, Me } from "@cellr/domain";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, type ApiClient } from "../api/client";
@@ -8,7 +8,7 @@ import { fetchRacks } from "../api/bottles";
 import type { SessionSnapshot } from "../auth/session";
 import {
   cellarOf,
-  fakeCopyFile,
+  fakeCopyFiles,
   meOf,
   nodeCipher,
   pageOf,
@@ -17,7 +17,19 @@ import {
 } from "../test/fake-copy";
 import { fakeStorage } from "../test/fakes";
 import { createConnection } from "./connection";
-import { parseCopy } from "./copy-format";
+import { parseList, type SavedWine } from "./copy-format";
+import {
+  BACK_OFF_MS,
+  GIVE_WAY_MS,
+  NOT_AGAIN_MS,
+  PAUSE_MS,
+  PICTURE_RENEW_MS,
+  RENEW_AFTER_MS,
+  WINES_AT_ONCE,
+  type LabelPictures,
+} from "./filler";
+import { INDEX, parseShelf, readWine } from "./pages";
+import { createProgress } from "./progress";
 import {
   ASK_AGAIN_MS,
   ASK_FIRST_MS,
@@ -43,9 +55,9 @@ vi.mock("./copy-format", async (original) => {
       await during.compare?.();
       return changed;
     },
-    serializeCopy: (...of: Parameters<typeof real.serializeCopy>) => {
+    serializeList: (...of: Parameters<typeof real.serializeList>) => {
       during.serialized += 1;
-      return tooLarge.now ? Promise.resolve(null) : real.serializeCopy(...of);
+      return tooLarge.now ? Promise.resolve(null) : real.serializeList(...of);
     },
   };
 });
@@ -61,9 +73,15 @@ type Answers = Record<string, unknown>;
 /** The phone: its file and Keychain outlive a launch. */
 function phone() {
   const storage = fakeStorage();
-  const { disk, file } = fakeCopyFile();
+  const { disk, files } = fakeCopyFiles();
   const cleared = { pictures: 0 };
-  const server: { answers: Answers; asked: string[] } = {
+  const server: {
+    answers: Answers;
+    asked: string[];
+    /** The questions of the filler, and what answers them: by default a server that does not know them. */
+    pages: string[];
+    answerPages: (ids: string[]) => CellarPages | Promise<CellarPages>;
+  } = {
     answers: {
       "/me": meOf(A, H),
       "/cellar": cellarOf("v1", "v2"),
@@ -71,25 +89,46 @@ function phone() {
       "/cellar/v1": pageOf("v1"),
     },
     asked: [],
+    pages: [],
+    answerPages: async () => {
+      throw new ApiError("NOT_FOUND", "", false);
+    },
   };
-  const vault = () => createCopyVault({ storage, key: KEY, file, cipher: nodeCipher });
+  const vault = () => createCopyVault({ storage, key: KEY, files, cipher: nodeCipher });
   const saved = async (userId = A) => {
     const found = await vault().read(userId);
-    return found && parseCopy(found.text, userId, Date.now());
+    const list = found && parseList(found.text, userId, Date.now());
+    if (!list) return null;
+    const owner = { userId, householdId: list.householdId };
+    const read = (name: string) => vault().readPart(owner, name);
+    const shelf = parseShelf(await read(INDEX));
+    const wines: SavedWine[] = [];
+    for (const id of shelf.wines.keys()) wines.push((await readWine(shelf, id, read))!);
+    wines.sort((a, b) => b.page.at - a.page.at);
+    return { ...list, wines };
   };
-  return { storage, disk, file, cleared, server, vault, saved };
+  return { storage, disk, files, cleared, server, vault, saved };
 }
 type Phone = ReturnType<typeof phone>;
 
 const NOT_REACHED = new ApiError("NETWORK", "", true);
 
 /** One launch of the app on that phone: a new process, so nothing of the last one's memory. */
-function launch(on: Phone, options: { offline?: boolean } = {}) {
+function launch(
+  on: Phone,
+  options: {
+    offline?: boolean;
+    wifi?: boolean;
+    busy?: () => boolean;
+    pictures?: LabelPictures;
+  } = {},
+) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: 30_000 } },
   });
   const connection = createConnection();
   if (options.offline) connection.setPhoneOffline(true);
+  connection.setWifi(options.wifi ?? false);
   let snapshot: SessionSnapshot = { status: "restoring", userId: null };
   let epoch = 0;
   const listeners = new Set<() => void>();
@@ -108,7 +147,15 @@ function launch(on: Phone, options: { offline?: boolean } = {}) {
   };
   const api = {
     generation: () => epoch,
-    get: async (path: string) => {
+    get: async (path: string, { signal }: { signal?: AbortSignal } = {}) => {
+      if (path.startsWith("/cellar/pages")) {
+        on.server.pages.push(path);
+        const stopped = new Promise<never>((_, reject) =>
+          signal?.addEventListener("abort", () => reject(new Error("aborted"))),
+        );
+        const answer = Promise.resolve(on.server.answerPages(path.split("=")[1]!.split(",")));
+        return structuredClone(await Promise.race([answer, stopped]));
+      }
       on.server.asked.push(path);
       const answer = on.server.answers[path];
       const value = answer instanceof Promise ? await answer : answer;
@@ -117,6 +164,7 @@ function launch(on: Phone, options: { offline?: boolean } = {}) {
       return structuredClone(value);
     },
   } as unknown as ApiClient;
+  const progress = createProgress();
   const copies = createSavedCopies({
     client,
     session,
@@ -124,6 +172,9 @@ function launch(on: Phone, options: { offline?: boolean } = {}) {
     vault: on.vault(),
     connection,
     clearPictures: async () => void (on.cleared.pictures += 1),
+    progress,
+    ...(options.busy && { busy: options.busy }),
+    ...(options.pictures && { labelPictures: options.pictures }),
   });
   const watch = (queryKey: readonly unknown[], queryFn: () => Promise<unknown>) => {
     const observer = new QueryObserver(client, { queryKey, queryFn });
@@ -133,6 +184,7 @@ function launch(on: Phone, options: { offline?: boolean } = {}) {
     client,
     connection,
     copies,
+    progress,
     /** The root layout and the cellar's screens. */
     signIn(userId = A) {
       become({ status: "signedIn", userId });
@@ -191,6 +243,8 @@ describe("a cold start without internet", () => {
     expect(app.me()?.activeHouseholdId).toBe(H);
     expect(app.client.getQueryData(cellarKey(A, H))).toEqual(cellarOf("v1", "v2"));
     expect(app.client.getQueryData(racksKey(A, H))).toBeDefined();
+    app.openWine("v1"); // read from the phone when it is opened
+    await pass();
     expect(app.client.getQueryData(wineKey(A, H, "v1"))).toEqual(pageOf("v1"));
     const at = app.client.getQueryState(cellarKey(A, H))!.dataUpdatedAt;
     expect(at).toBeLessThanOrEqual(then);
@@ -231,6 +285,8 @@ describe("a cold start without internet", () => {
     noServer(on);
     const app = launch(on, { offline: true });
     app.signIn();
+    await pass();
+    app.openWine("v1")();
     await pass(60 * 60_000);
     expect(app.client.getQueryData(wineKey(A, H, "v1"))).toBeDefined();
   });
@@ -913,5 +969,384 @@ describe("keeping it fresh costs next to nothing", () => {
     await pass(10 * SAVE_AFTER_MS);
     await app.copies.leaving();
     expect(on.disk.writes).toBe(writes);
+  });
+});
+
+describe("the pages of every wine", () => {
+  const ids = (from: number, to: number) =>
+    Array.from({ length: to - from }, (_, i) => `w${String(from + i).padStart(4, "0")}`);
+  const answerOf = (id: string): CellarPages["items"][number] => ({
+    page: pageOf(id),
+    insight: { ready: true, insight: null, valuation: null, myValueCents: null } as never,
+    extras: { ready: true, items: [] },
+  });
+  const racks = (of: string[]) => racksOf(of.map((id, i) => placed(id, `${id}-1`, 1, i + 1)));
+  /** A cellar of so many wines, on a server that knows the question. */
+  function cellar(count: number) {
+    const on = phone();
+    const all = ids(0, count);
+    on.server.answers = { "/me": meOf(A, H), "/cellar": cellarOf(...all), "/racks": racks(all) };
+    on.server.answerPages = async (asked) => ({
+      items: asked.map(answerOf),
+      missing: [],
+      more: [],
+    });
+    return { on, all };
+  }
+  const askedFor = (on: Phone) => on.server.pages.map((path) => path.split("=")[1]!.split(","));
+  /** From the start until the first question may go. */
+  const FIRST = SAVE_AFTER_MS + PAUSE_MS + 10;
+
+  it("come a few at a time, and then every wine opens without internet and the line says so", async () => {
+    const { on, all } = cellar(120);
+    const app = launch(on, { wifi: true });
+    app.signIn();
+    await pass(FIRST);
+    expect(askedFor(on)).toEqual([all.slice(0, WINES_AT_ONCE.wifi)]);
+    expect(app.progress.get()).toEqual({ wines: 120, saved: 50, filling: true, full: false });
+    await pass(2 * PAUSE_MS + 20);
+    expect(askedFor(on)).toHaveLength(3);
+    expect(app.progress.get()).toEqual({ wines: 120, saved: 120, filling: false, full: false });
+    await pass(DAY / 2);
+    expect(on.server.pages).toHaveLength(3); // nothing more to do, and nothing is asked
+    expect(vi.getTimerCount()).toBe(0);
+    // none of it went through the cache of the screens
+    expect(app.client.getQueryCache().findAll({ queryKey: ["wine"] })).toEqual([]);
+
+    noServer(on);
+    const offline = launch(on, { offline: true });
+    offline.signIn();
+    await pass();
+    expect(offline.progress.get()).toMatchObject({ wines: 120, saved: 120, filling: false });
+    offline.openWine(all[77]!);
+    await pass();
+    expect(offline.client.getQueryData(wineKey(A, H, all[77]!))).toEqual(pageOf(all[77]!));
+    expect(offline.client.getQueryData([...wineKey(A, H, all[77]!), "extras"])).toBeDefined();
+  });
+
+  it("the ones never saved first, then what changed, then the oldest; on mobile data only what must", async () => {
+    const { on, all } = cellar(60);
+    const app = launch(on, { wifi: true });
+    app.signIn();
+    await pass(FIRST + PAUSE_MS + 10);
+    expect(app.progress.get()?.saved).toBe(60);
+    on.server.pages.length = 0;
+    await pass(RENEW_AFTER_MS.wifi + 1000);
+    // a new wine, and a bottle more of one there was
+    const now = [...all, "new"];
+    on.server.answers["/cellar"] = cellarOf(...now);
+    const places = racks(now);
+    places.unplaced = [placed(all[40]!, "another", null)];
+    on.server.answers["/racks"] = places;
+
+    const mobile = launch(on);
+    mobile.signIn();
+    await pass(FIRST);
+    expect(askedFor(on)).toEqual([["new", all[40]!]]);
+    await pass(DAY / 24);
+    expect(on.server.pages).toHaveLength(1);
+    on.server.pages.length = 0;
+    mobile.connection.setWifi(true);
+    await pass(PAUSE_MS + 10);
+    expect(askedFor(on)[0]).toEqual(all.filter((id) => id !== all[40]).slice(0, 50));
+    await mobile.copies.leaving();
+    // about to be thrown away: then on mobile data too
+    on.server.pages.length = 0;
+    await pass(RENEW_AFTER_MS.mobile - RENEW_AFTER_MS.wifi);
+    launch(on).signIn();
+    await pass(FIRST);
+    // nine, and the one of which the places still know a bottle that its page does not have
+    expect(askedFor(on)[0]).toHaveLength(10);
+  });
+
+  it("nothing while someone waits for an answer or scans, and a question under way gives way", async () => {
+    const { on } = cellar(60);
+    let busy = true;
+    const app = launch(on, { wifi: true, busy: () => busy });
+    app.signIn();
+    await pass(FIRST + 60_000);
+    expect(on.server.pages).toEqual([]);
+    const { answerPages } = on.server;
+    on.server.answerPages = () => new Promise(() => undefined);
+    busy = false;
+    await pass(PAUSE_MS + 10);
+    expect(on.server.pages).toHaveLength(1);
+    busy = true;
+    await pass(GIVE_WAY_MS + 600);
+    on.server.answerPages = answerPages;
+    busy = false;
+    await pass(PAUSE_MS + 10);
+    expect(app.progress.get()?.saved).toBe(50); // asked again, without a rest first: nothing had failed
+  });
+
+  it("nothing in the background, and at the front again it goes on", async () => {
+    const { on } = cellar(120);
+    const app = launch(on, { wifi: true });
+    app.signIn();
+    await pass(FIRST);
+    await app.copies.leaving();
+    await pass(DAY / 24);
+    expect(on.server.pages).toHaveLength(1);
+    app.copies.askAgain();
+    await pass(PAUSE_MS + 10);
+    expect(on.server.pages).toHaveLength(2);
+  });
+
+  it("steps back longer and longer when the server is busy or not reached, and starts afresh on Wi-Fi", async () => {
+    const { on } = cellar(30);
+    const { answerPages } = on.server;
+    let error = new ApiError("RATE_LIMITED", "", true, null, 429);
+    on.server.answerPages = async () => {
+      throw error;
+    };
+    const app = launch(on);
+    app.signIn();
+    await pass(FIRST);
+    const tries = async (ms: number) => {
+      const before = on.server.pages.length;
+      await pass(ms);
+      return on.server.pages.length - before;
+    };
+    expect(await tries(BACK_OFF_MS[0]! - 1000)).toBe(0);
+    expect(await tries(1010)).toBe(1);
+    expect(await tries(BACK_OFF_MS[1]! - 1000)).toBe(0);
+    error = new ApiError("RATE_LIMITED", "", true, 7200, 429); // the server says how long
+    expect(await tries(1010)).toBe(1);
+    expect(await tries(7190_000)).toBe(0);
+    expect(app.progress.get()).toMatchObject({ saved: 0, filling: true });
+    on.server.answerPages = answerPages;
+    app.connection.setWifi(true);
+    expect(await tries(PAUSE_MS + 10)).toBe(1);
+    expect(app.progress.get()?.saved).toBe(30);
+  });
+
+  it("stops at an older server that does not know the question, and the pages that are opened are still kept", async () => {
+    const { on, all } = cellar(3);
+    on.server.answerPages = async () => {
+      throw new ApiError("NOT_FOUND", "", false, null, 404);
+    };
+    on.server.answers[`/cellar/${all[1]}`] = pageOf(all[1]!);
+    const app = launch(on, { wifi: true });
+    app.signIn();
+    app.openWine(all[1]!);
+    await pass(DAY / 2);
+    expect(on.server.pages).toHaveLength(1);
+    expect((await on.saved())?.wines).toHaveLength(1);
+    expect(app.progress.get()).toMatchObject({ filling: false });
+  });
+
+  it("asks again for what did not fit in the answer, and not for what is gone: its saved page goes", async () => {
+    const { on, all } = cellar(4);
+    const app = launch(on, { wifi: true });
+    app.signIn();
+    await pass(FIRST);
+    expect((await on.saved())?.wines).toHaveLength(4);
+    on.server.pages.length = 0;
+    await pass(RENEW_AFTER_MS.wifi);
+    on.server.answerPages = async (asked) => ({
+      items: asked.slice(0, 1).map(answerOf),
+      missing: asked.includes(all[1]!) && asked[0] !== all[1] ? [all[1]!] : [],
+      more: asked.slice(1).filter((id) => id !== all[1]),
+    });
+    const again = launch(on, { wifi: true });
+    again.signIn();
+    await pass(FIRST + 5 * PAUSE_MS);
+    expect(askedFor(on)).toEqual([all, [all[2], all[3]], [all[3]]]);
+    expect((await on.saved())?.wines.map((w) => w.page.data.vintageId).sort()).toEqual([
+      all[0],
+      all[2],
+      all[3],
+    ]);
+    expect(again.progress.get()).toMatchObject({ wines: 4, saved: 3, filling: false });
+    await pass(NOT_AGAIN_MS / 2);
+    expect(on.server.pages).toHaveLength(3);
+  });
+
+  it("words taken back while an answer was on its way are not kept with it", async () => {
+    const { on, all } = cellar(2);
+    const list = (note: string[]) => {
+      const view = cellarOf(...all);
+      view.items[0]!.notes = note;
+      return view;
+    };
+    on.server.answers["/cellar"] = list(["Ben: plums"]);
+    let answer!: (pages: CellarPages) => void;
+    const { answerPages } = on.server;
+    on.server.answerPages = () => new Promise((resolve) => (answer = resolve));
+    const app = launch(on, { wifi: true });
+    app.signIn();
+    app.openCellar();
+    await pass(FIRST);
+    expect(on.server.pages).toHaveLength(1);
+    on.server.answers["/cellar"] = list([]);
+    await app.client.refetchQueries({ queryKey: cellarKey(A, H) });
+    on.server.answerPages = answerPages;
+    answer({ items: all.map(answerOf), missing: [], more: [] });
+    await pass(10);
+    expect((await on.saved())?.wines.map((w) => w.page.data.vintageId)).toEqual([all[1]]);
+    await pass(PAUSE_MS); // and it is asked for again
+    expect(askedFor(on).at(-1)).toEqual([all[0]]);
+    expect((await on.saved())?.wines).toHaveLength(2);
+  });
+
+  it.each([
+    ["sign-out", async (app: ReturnType<typeof launch>) => app.signOut()],
+    [
+      "another household",
+      async (app: ReturnType<typeof launch>) => {
+        app.client.setQueryData(meKey(A), meOf(A, H, { activeHouseholdId: "house-other" }));
+        await pass();
+      },
+    ],
+  ])("%s stops it at once, and no file is left, whenever it comes", async (_, end) => {
+    // while the answer is on its way, and at every moment of the writing
+    for (let wait = 0; wait < 12; wait += 1) {
+      const { on, all } = cellar(120);
+      let answer!: (pages: CellarPages) => void;
+      on.server.answerPages = () => new Promise((resolve) => (answer = resolve));
+      const app = launch(on, { wifi: true });
+      app.signIn();
+      await pass(FIRST);
+      if (wait > 0) answer({ items: all.slice(0, 50).map(answerOf), missing: [], more: [] });
+      for (let i = 0; i < wait * 3; i += 1) await Promise.resolve();
+      const asked = on.server.pages.length;
+      await end(app);
+      answer({ items: all.slice(0, 50).map(answerOf), missing: [], more: [] });
+      await pass(5);
+      expect([on.disk.files.size, on.storage.items.size]).toEqual([0, 0]);
+      expect(on.server.pages).toHaveLength(asked);
+      expect(app.progress.get()).toBeNull();
+    }
+  });
+
+  it("killed at any moment of a change, the next start has a whole copy and no stray file", async () => {
+    for (const at of ["pages", INDEX, "keepOnly", "list"]) {
+      const { on, all } = cellar(30);
+      const app = launch(on, { wifi: true });
+      app.signIn();
+      app.openCellar();
+      await pass(FIRST);
+      const before = (await on.saved())!;
+      // the first wine's note is taken back, and the phone dies while that is saved
+      const view = cellarOf(...all);
+      view.items[0]!.notes = ["changed"];
+      on.server.answers["/cellar"] = view;
+      let dead = false;
+      on.disk.killAt = (what) => (dead ||= what.startsWith(at));
+      await pass(SAME_FOR_MS);
+      await app.client.refetchQueries({ queryKey: cellarKey(A, H) });
+      await pass(SAVE_AFTER_MS + 10);
+      expect(dead).toBe(true);
+      await app.copies.leaving();
+      on.disk.killAt = null;
+
+      noServer(on);
+      const next = launch(on, { offline: true });
+      next.signIn();
+      await pass();
+      expect(next.connection.get().copy).toBe("shown");
+      const shelf = parseShelf(await on.vault().readPart({ userId: A, householdId: H }, INDEX));
+      expect([...on.disk.files.keys()].sort()).toEqual(
+        ["list", INDEX, ...new Set([...shelf.wines.values()].map((k) => `pages-${k.file}`))].sort(),
+      );
+      const after = (await on.saved())!;
+      // never the newer list with the page of before it
+      const changed = after.cellar.data.items[0]!.notes !== undefined;
+      const page = after.wines.find((w) => w.page.data.vintageId === all[0]);
+      if (changed) expect(page).toBeUndefined();
+      expect(after.wines.length).toBeGreaterThanOrEqual(before.wines.length - 1);
+    }
+  });
+
+  it("a wine whose page is not there yet stays on what the list knows", async () => {
+    const { on, all } = cellar(60);
+    const app = launch(on, { wifi: true });
+    app.signIn();
+    await pass(FIRST);
+    noServer(on);
+    const offline = launch(on, { offline: true });
+    offline.signIn();
+    await pass();
+    offline.openWine(all[55]!);
+    await pass();
+    expect(offline.client.getQueryData(wineKey(A, H, all[55]!))).toBeUndefined();
+    expect(offline.connection.get().copy).toBe("shown");
+    expect(offline.progress.get()).toMatchObject({ wines: 60, saved: 50, filling: false });
+  });
+
+  describe("the label pictures", () => {
+    const labelled = (count: number) => {
+      const { on, all } = cellar(count);
+      const view = cellarOf(...all);
+      for (const [i, item] of view.items.entries())
+        item.image = { id: `photo-${i}`, blurColor: null, width: 1, height: 1 };
+      on.server.answers["/cellar"] = view;
+      const cache = new Map<string, number>();
+      const calls: string[] = [];
+      const pictures: LabelPictures = {
+        find: async (id) => (cache.has(id) ? { bytes: 30_000, at: cache.get(id)! } : null),
+        download: async (id) => void calls.push(`get ${id}`),
+        store: async (id) => (cache.set(id, Date.now()), 30_000),
+        renew: async (id) => {
+          calls.push(`renew ${id}`);
+          cache.set(id, Date.now());
+        },
+      };
+      return { on, cache, calls, pictures };
+    };
+
+    it("come after the pages, on Wi-Fi only, once, and are put there again before iOS drops them", async () => {
+      const { on, cache, calls, pictures } = labelled(4);
+      cache.set("photo-2", Date.now()); // seen already
+      const app = launch(on, { pictures });
+      app.signIn();
+      await pass(DAY / 24);
+      expect(on.server.pages).toHaveLength(1);
+      expect(calls).toEqual([]);
+      app.connection.setWifi(true);
+      await pass(60_000);
+      expect(calls).toEqual(["get photo-0", "get photo-1", "get photo-3"]);
+      calls.length = 0;
+      await pass(PICTURE_RENEW_MS);
+      const next = launch(on, { wifi: true, pictures });
+      next.signIn();
+      await pass(FIRST + 60_000);
+      expect(calls).toEqual([0, 1, 2, 3].map((i) => `renew photo-${i}`));
+    });
+
+    it("stay below their limit", async () => {
+      const { on, cache, pictures } = labelled(10);
+      const large = {
+        ...pictures,
+        store: async (id: string) => (cache.set(id, 0), 25 * 1024 * 1024),
+      };
+      launch(on, { wifi: true, pictures: large }).signIn();
+      await pass(DAY / 24);
+      expect(cache.size).toBe(3);
+    });
+
+    it("one being stored at sign-out goes too, and none is stored after it", async () => {
+      const { on, cache, pictures } = labelled(4);
+      let store!: () => void;
+      const slow: LabelPictures = {
+        ...pictures,
+        store: (id) =>
+          new Promise((resolve) => {
+            store = () => resolve((cache.set(id, 0), 1));
+          }),
+      };
+      const app = launch(on, { wifi: true, pictures: slow });
+      app.signIn();
+      await pass(FIRST + PAUSE_MS + 60_000);
+      const { pictures: cleared } = on.cleared;
+      const out = app.signOut();
+      await pass();
+      expect(on.cleared.pictures).toBe(cleared); // waits for it
+      store();
+      await out;
+      expect(on.cleared.pictures).toBe(cleared + 1);
+      await pass(DAY / 24);
+      expect(cache.size).toBe(1);
+    });
   });
 });
