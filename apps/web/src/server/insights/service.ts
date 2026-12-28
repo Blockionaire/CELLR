@@ -321,7 +321,14 @@ export function toInsightView({
     ready: found !== null,
     insight:
       row?.output && row.model && row.generatedAt
-        ? { output: row.output, model: row.model, generatedAt: row.generatedAt }
+        ? {
+            // the grapes kept with the wine come from the label or a person: they go before the profile's
+            output: detail.wine.grapes?.length
+              ? { ...row.output, grapes: detail.wine.grapes }
+              : row.output,
+            model: row.model,
+            generatedAt: row.generatedAt,
+          }
         : null,
     myValueCents: row?.myValueCents ?? null,
     currency,

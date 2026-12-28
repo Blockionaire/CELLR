@@ -81,6 +81,11 @@ const nameOfPlace = (text: string) =>
     .filter((w) => !LEGAL.has(w))
     .join(" ");
 
+/** The legal form of a company at the end of its name says nothing about which producer it is. */
+const COMPANY =
+  /(?: (?:gmbh|ag|kg|s ?a ?r ?l|s ?r ?l|s ?p ?a|s ?l ?u?|s ?a ?s?|s ?c ?e ?a|e ?a ?r ?l|gaec|b ?v|n ?v|lda|ltda?|inc|llc|co))+$/;
+const withoutCompany = (text: string) => normalizeText(text).replace(COMPANY, "");
+
 function same(field: Exclude<Compared, "grapes">, expected: One, got: One): boolean {
   if (field === "vintage") return Number(expected) === Number(got);
   const a = String(expected);
@@ -97,6 +102,8 @@ function same(field: Exclude<Compared, "grapes">, expected: One, got: One): bool
       const region = knownPlace(a)?.region;
       return matchName(a, b).ok || (!!region && region === knownPlace(b)?.region);
     }
+    case "producer":
+      return matchName(withoutCompany(a), withoutCompany(b)).ok;
     default:
       return matchName(a, b).ok;
   }

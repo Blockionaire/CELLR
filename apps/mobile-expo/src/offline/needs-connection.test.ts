@@ -163,9 +163,12 @@ const ONLY_LOOKS: Record<string, readonly string[]> = {
   "cellar/parts.tsx": ['tCellar("noStars")'],
   "cellar/ratings-section.tsx": ['t("howWeScore")', 't("citationLink")'],
   "cellar/sources-section.tsx": ['t("creditMore")'],
+  "cellar/many-bottles.tsx": ['t("done")', 't("done")'],
   "cellar/take-out-sheet.tsx": ['tBulk("done")', 'tCommon("back")'],
-  "cellar/wine-basics.tsx": ['t("offline.retry")'],
-  "cellar/wine-screen.tsx": ['tCellar("share", { wine: name })'],
+  // where it lies is in the saved copy too
+  "cellar/where-screen.tsx": ['t("mobile.places.floor.open")'],
+  "cellar/wine-basics.tsx": ['t("vintage.whereShow")', 't("offline.retry")'],
+  "cellar/wine-screen.tsx": ["many.selectAll.label", 'tCellar("share", { wine: name })'],
   "cellar/worth-section.tsx": [
     'tCellar("ai.aboutValue")',
     'worth === null ? tInsights("valueSet") : t("manage")',
@@ -205,6 +208,7 @@ const ONLY_LOOKS: Record<string, readonly string[]> = {
   ],
   "photo/photo-steps.tsx": ["words.discard", 'tCommon("cancel")'],
   "places/edit-screen.tsx": ['t("mobile.places.backToPlaces")', "wineLine(bottle)"],
+  "places/move-many-screen.tsx": ['t("common.back")'],
   "places/move-screen.tsx": ['t("mobile.places.backToPlaces")'],
   // taking back a change to the form, and keeping a place already made as it is: on the phone only
   "places/new-place-form.tsx": ['t("builder.undo")', 't("builder.keepBasic")'],
@@ -259,6 +263,7 @@ describe("what is not a plain button", () => {
     expect(of("cellar/count-row.tsx")).toContain("const off = disabled || reason !== null;");
     expect(of("places/list-screen.tsx").match(/disabled=\{reason !== null\}/g)).toHaveLength(2);
     expect(of("places/move-screen.tsx")).toContain("disabled={write.busy || offline}");
+    expect(of("places/move-many-screen.tsx")).toContain("disabled={write.busy || offline}");
     expect(of("places/place-screen.tsx")).toContain("heldBack({ offline, saving: write.busy })");
     expect(of("places/place-screen.tsx")).toMatch(/if \(offline\) \{[^}]*kind: "offline"/);
     // an empty spot of a rack is not even a button: nothing to add or move is offered
@@ -319,6 +324,40 @@ describe("what a copy cannot say", () => {
     expect(read("ui", "states.tsx")).toContain('useCopyTooLarge() ? tShell("copyTooLarge") : null');
     expect(read("features", "cellar", "worth-section.tsx")).toMatch(
       /\{links\.length > 0 \? \([\s\S]*\) : looked\.sources\.length > 0 \? null : \([^)]*<Text tone="ink2" variant="caption">\s*\{t\("valueNoSources"\)\}/,
+    );
+  });
+});
+
+describe("a wine's page without a connection", () => {
+  const wine = read("features", "cellar", "wine-screen.tsx");
+  const basics = read("features", "cellar", "wine-basics.tsx");
+  it("is there or says it is not saved, a moment later, whether or not its request ever fails", () => {
+    // what it shows and says is `emptyPage` (features/cellar/basics.test.ts)
+    expect(wine).toMatch(
+      /emptyPage\(\{\s+failed: wine\.error !== null,\s+phoneOffline: usePhoneOffline\(\),\s+readOnly,\s+late: useLate\(readOnly && !wine\.data\),\s+known: known !== null,/,
+    );
+    expect(wine).toContain('if (!wine.data && known && shows === "basics")');
+    expect(wine).toMatch(
+      /\{shows === "failure" \? \([\s\S]*?notSaved=\{tShell\("notSaved"\)\}[\s\S]*?<Loading /,
+    );
+    // nor does a picture on its way hang over it
+    expect(wine).toContain('failed={shows !== "loading"}');
+    expect(basics).toMatch(/READ_WITHIN_MS = (\d{1,3});/);
+    expect(basics).toMatch(/<View style=\{styles\.page\}>\s+\{missing \? \(\s+<Notice/);
+    expect(read("runtime.ts")).toContain("offline: { now: () => connection.get().phoneOffline,");
+  });
+
+  it("is busy, and does not say it is not saved, while its request is still on its way", () => {
+    expect(wine).toContain("missing={missing}");
+    expect(basics).toContain("busy={retrying || !missing}");
+  });
+
+  it("does not say 'not saved yet' of a cellar that is too large to save", () => {
+    expect(read("ui", "states.tsx")).toMatch(
+      /offline \? \(!tooLarge && notSaved\) \|\| t\("body"\) : message/,
+    );
+    expect(basics).toContain(
+      't(tooLarge ? "mobile.shell.copyTooLarge" : "mobile.shell.savedPartly")',
     );
   });
 });

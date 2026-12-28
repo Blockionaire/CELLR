@@ -52,19 +52,22 @@ export function BarButton({
   label,
   onPress,
   needsConnection = false,
+  disabled = false,
 }: {
   icon: SFSymbol;
   label: string;
   onPress: () => void;
   /** Off without a connection (ui/button.tsx): the main action beside it says why in words, this one to VoiceOver. */
   needsConnection?: boolean;
+  /** Nothing to do it to yet. */
+  disabled?: boolean;
 }) {
   const styles = useStyles();
   const reason = useOffReason(needsConnection);
-  const off = reason !== null;
+  const off = disabled || reason !== null;
   return (
     <Press
-      accessibilityLabel={off ? `${label}, ${reason}` : label}
+      accessibilityLabel={reason !== null ? `${label}, ${reason}` : label}
       accessibilityRole="button"
       accessibilityState={{ disabled: off }}
       disabled={off}

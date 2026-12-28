@@ -256,6 +256,28 @@ describe("bottle actions", () => {
   });
 });
 
+describe("a wine's grapes as they are sent", () => {
+  const wine = { producer: "Domaine Test", name: "Alpha", type: "red" };
+  const added = (grapes: unknown) => CreateWineSchema.parse({ ...wine, grapes }).grapes;
+
+  it("under the names they are kept by, each once; one we do not know never refuses the wine", () => {
+    expect(added(["Shiraz", "syrah", "Merlot 40%"])).toEqual(["Syrah", "Merlot"]);
+    expect(added(["Merlot", "Onbekend"])).toEqual(["Merlot"]);
+    // none known is not "no grapes": what the wine has stays
+    expect(added(["Onbekend"])).toBeUndefined();
+    expect(CreateWineSchema.parse(wine).grapes).toBeUndefined();
+    expect(CreateWineSchema.safeParse({ ...wine, grapes: Array(21).fill("Merlot") }).success).toBe(
+      false,
+    );
+  });
+
+  it("an edit can empty them, and only when it says so", () => {
+    expect(UpdateWineSchema.parse({ grapes: [] })).toEqual({ grapes: [] });
+    expect(UpdateWineSchema.parse({ grapes: ["Onbekend"] }).grapes).toBeUndefined();
+    expect("grapes" in UpdateWineSchema.parse({ name: "Beta" })).toBe(false);
+  });
+});
+
 describe("editing", () => {
   it("wine edits: a name that is not blank, optional text becomes null when emptied, at least one field", () => {
     expect(UpdateWineSchema.parse({ region: "  " })).toEqual({ region: null });

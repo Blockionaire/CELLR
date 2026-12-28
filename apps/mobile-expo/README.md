@@ -148,9 +148,20 @@ are built, each described below, in English and Dutch. The other areas show what
 | Leave nothing behind        | On every sign-out, on a session that ends by itself and before another account is taken on: the scan in progress (with its pending add), every photo file the camera wrote, expo-image's caches and the in-memory cache of API answers, whose keys start with the person and the household.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | `src/wipe.ts`, `src/scan/photo-files.ts`, `src/device/image-cache.ts`                                                                          |
 | Configuration problem       | A build without valid configuration shows which variables are wrong, by name, and does nothing else. A value that looks like a secret or service-role key is refused.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | `src/config/env.ts`                                                                                                                            |
 
-Out of scope, on purpose: placing a bottle in 3D (placement is a flat grid of spots; the Cellar screen's 3D view,
-`src/features/places/rack3d/`, is for looking at a place and taking a bottle out), the back label during a scan, reading
-text on the phone and push notifications.
+Out of scope, on purpose: moving a bottle in 3D (the Cellar screen's 3D view, `src/features/places/rack3d/`, is for
+looking at a place, taking a bottle out and filling an empty spot, below), the back label during a scan, reading text on
+the phone and push notifications.
+
+- **An empty spot in 3D is a ghost bottle** (`rack3d/scene-model.ts` `ghosts`, `three-scene.ts`, `camera.ts` `tapAt`):
+  every empty spot of the place shows the website's quick-add placeholder, a see-through Bordeaux outline lying where a
+  bottle would, fainter the more of them there are, so the real bottles stay what the eye goes to. A tap on one opens the
+  same sheet as an empty spot in the racks (fill-spot-sheet.tsx), with the same rules for a spot taken meanwhile, a lost
+  answer and no connection; its ghost is lit in gold while the sheet is open, and a bottle put there fills in from that
+  gold into itself once the sheet has gone (at once under Reduce Motion). Without a connection there are no ghosts.
+  A tap that lands on a real bottle always takes the bottle out: a ghost is only looked for where no bottle is hit
+  (ghosts.test.ts walks the screen at four angles). One instanced mesh and one material for all of them, plus one small
+  mesh for the lit one: a 200-spot place costs one more draw call. A spot too small on the screen brings that part closer
+  first, as for a bottle. VoiceOver keeps the racks and the place's page as the way in.
 
 The boundaries are lint errors, not guidelines (`eslint.config.js`): only one file may import Supabase, only one the
 Keychain, only one the camera modules, only one reads the build-time configuration; AsyncStorage, the domain's
@@ -227,7 +238,7 @@ messages); what only the app says is in `mobile/places.*.json`.
 | `places/[id]`         | One place as a flat map: shelves top to bottom, positions left to right, numbered on both edges; a wide place scrolls sideways (30 by 30 is the largest the database allows). Or as a list, shelf by shelf, the default while VoiceOver is on. A taken spot: move the bottle, or see the wine. On the map a bottle is also held and dragged to another spot (below). |
 | `places/new`          | A kind, which brings its template's shelves and positions (`DEFAULT_TEMPLATE_FOR_KIND`, the web's starting grids) and a free name ("Wine fridge 2"); then `POST /storage`.                                                                                                                                                                                           |
 | `places/edit?id=`     | The name, the kind and the size (`PATCH /storage/:id`, only what changed), and delete (`DELETE /storage/:id`).                                                                                                                                                                                                                                                       |
-| `places/move?bottle=` | The real `PlacePicker` over every place: a free spot (`PATCH /bottles/:id { action: "move" }`), or off its spot.                                                                                                                                                                                                                                                     |
+| `places/move?bottle=` | The real `PlacePicker` over every place: a free spot (`PATCH /bottles/:id { action: "move" }`), or off its spot. With `?bottles=` several of one wine at once, chosen on its page.                                                                                                                                                                                   |
 
 - **Writes** (`features/places/writes.ts`, over the app's one write runner, `src/api/write-runner.ts`): one at a time (a second tap sends nothing), never resent by the app, and
   after one that went through `refreshAfterChange`. A failure says whether it may have happened (no answer, a server
@@ -246,6 +257,15 @@ messages); what only the app says is in `mobile/places.*.json`.
   tries gets the server's own sentence, translated ("Only the household's owner can delete a place.").
 - **Moving**: a spot taken meanwhile (409) is certain: the places are reloaded and the person picks another. After no
   answer, "tap the same spot again" (harmless). A bottle gone meanwhile says so.
+- **Several bottles at once** (`features/places/move-many-screen.tsx`, the rules in `move-many.ts`), chosen on a wine's page:
+  the same picker. A tap on a free spot puts the first there and the others on the next free ones after it, one request each,
+  the same one a single bottle gets. A spot that was just taken leaves that bottle where it is and the rest go on; after a lost
+  answer the places are read, and a bottle that lies there counts as moved; without a connection the run stops there. Then the
+  page stays, says how many moved and why each of the others did not, and the next tap is for exactly those. When the bottles are not all
+  ordinary ones, their sizes are named in the order they go, so a magnum is not placed unseen. A move that was not heard of
+  and turns out to have gone through counts as moved as soon as the places say so. What moved is
+  handed to the wine's page (`moved.ts`, in memory, for that household only, wiped), which says it with one Undo for all, also when the person went back
+  before the last one.
 - **An empty spot takes a bottle** (`features/places/fill-spot-sheet.tsx`, the rules in `fill-spot.ts` and `fill-spot-flow.ts`), the website's
   "Place a bottle here": a tap on it in the Cellar's racks, or on a place's own map or list, opens a sheet with the bottles
   that have no place, one tap each, and **Add a new bottle here**, which opens adding by hand with the spot chosen
@@ -306,8 +326,20 @@ messages); what only the app says is in `mobile/places.*.json`.
 - **Nothing of the previous person or household stays.** No module keeps cellar state; every screen's state is keyed
   by person and household and starts over when either changes; query keys carry both; writes use no mutation cache;
   the picture's token lives only in the screen's state. The wipe empties the query cache and the image caches.
-- **Not built here**, on purpose or for later: moving bottles between
-  places from the wine's page (WP6), the web's framing of a label for its 3D bottle, sharing a bottle photo with the library, writing,
+- **Where is it?** (`where-screen.tsx`, the rules in `wine-places.ts`) opens from the "Where" tile (every bottle of the wine
+  lit) and from a bottle's own row (that one alone, its place on top): the same drawing as the racks view, gold rings round
+  the bottles and the rest dimmed, or 3D with the same rings when the places were last looked at that way (`last-look.ts`).
+  In 3D a place too big to see one spot in opens close to it. The website shows it in a sheet to look at only; here a
+  bottle is moved from it too, and the spots are in words under each place, so nothing is told by light alone. It is read
+  from `GET /racks`, so it works from the saved copy, also for a wine whose page was never opened. With VoiceOver there is
+  no 3D and each drawing is one button to its place.
+- **Several bottles at once** (`many-bottles.tsx`): **Select bottles**, or **Move** with more than one bottle, turns the bottles into
+  boxes to tick and the bar at the foot into Move and Take out. Moving is the Places' own move screen (above). Taking out
+  (`take-many.ts`) is the single bottle's request for each, one after the other, with one refresh: a bottle that had left is
+  passed over and said; any other failure stops there, and trying again goes on with the rest, after History was read for the
+  one that was not heard of. Closing the sheet then keeps that one try: the page says so, with a way to try again. One Undo is for all that went. Undo of a move first reads the places and leaves alone what
+  someone moved since.
+- **Not built here**, on purpose or for later: the web's framing of a label for its 3D bottle, sharing a bottle photo with the library, writing,
   reading, publishing and reporting community reviews (the app shows the numbers only), and editing a wine from the
   shared catalogue, which the API refuses (403): the page says so instead of offering it. The favourite is a
   heart to tap on every card, every row of the list and the wine's page.
@@ -1467,6 +1499,15 @@ in), once in light and once in dark mode.
     list reads "Shelf 2, spot 5: free. Puts a bottle in this spot", or for a shelf with many "Shelf 2, spots 1 to 4: free.
     Puts a bottle in the first of these, spot 1", and says where the bottle went. The sheet at the
     largest text, on the smallest iPhone, light and dark, in Dutch. Drag a bottle over empty spots: no sheet opens.
+23. **Ghost bottles in 3D.** **Cellar** → 3D, a place with some bottles and some empty spots: every empty spot shows a
+    faint see-through bottle lying where a bottle would, and the real bottles stand out. The caption under the view says
+    what they are. Tap a ghost: it turns gold and the same sheet opens as in step 19. Place a bottle: the sheet goes and
+    the gold fills into the real bottle. Tap a real bottle right next to a ghost, from the front and turned: the bottle is
+    taken out every time. Close the sheet without choosing: the ghost goes back to pale.
+24. **Ghosts: big, offline, Reduce Motion.** An empty 20 by 10 place: the ghosts are fainter still, turning and pinching
+    stay smooth (also on the oldest iPhone at hand), and a tap on a far ghost brings that part closer first. Airplane mode
+    on: the ghosts go, a tap on an empty spot does nothing. Reduce Motion on: the bottle is there at once, without the
+    fill. Light and dark, Dutch, largest text: the caption reads in full.
 
 Write down per step: worked or not, and anything unexpected.
 
@@ -1541,6 +1582,33 @@ with at least three wines, one with two bottles in a place, and one wine from th
     goes, each row says it. An empty cellar has its three buttons and no plus. Then once with VoiceOver (the plus is
     found near the top of the page), at the largest text (held down, its name shows large), on the smallest iPhone you
     have, light and dark, and in Dutch.
+17. **Where is it?** Have five bottles of one wine: three in a rack, one in the fridge, one without a place. On its page tap
+    **Where**: both places open with these bottles ringed in gold and the rest dim; the rings glow up once. Tap a spot
+    under a rack: only that one stays lit; again: all of them. Back, and tap one bottle's row: its place is on top and
+    only it is lit. Tap a dim bottle: its wine opens. Choose **3D**: the same rings, and with one bottle lit in a 30 by 30
+    place the view opens close to it, with **Front view** to see it whole; take another bottle out and put it back, the
+    rings stay. Go back and open another wine's **Where**: 3D again. Choose **Racks** in the Cellar: racks again. In
+    airplane mode both open too, also for a wine whose page you never opened, and **Move** says "Needs a connection".
+18. **Move from the wine's page.** On a wine with one bottle **Move** opens the places at once; tap a free spot: the wine's
+    page comes back and says where it went, with **Undo**, which puts it back. On the wine with five, **Move** asks which:
+    tick three, **Move 3 bottles**, tap a free spot in the middle of a shelf: the first lies there and the others on the next
+    free spots after it. **Undo** puts all three back on their own spots. Then a place with room for only two: it says so,
+    one bottle is left, and a spot in another place takes it; back on the page one message and one **Undo** cover all three.
+    With a magnum among them, each row to tick says its size, and the move screen the order ("2 of 75 cl, one of 150 cl").
+    While an **Undo** is on its way **Move** is off. In **Where is it?** a fast double tap on **Move** opens it once.
+19. **When some fail.** Tick three, open the places, fill the spot after the one you will tap on the web, and tap: two
+    moved, one stayed, with the reason. With **Drop the next write's answer** on: all three moved, none twice. Switch on
+    airplane mode while ten are on their way: it stops, says how many moved, and goes on with the rest once you are back
+    online. Go back while ten are on their way: the wine's page says how many moved when they are done. Before **Undo**,
+    move one of them on the web: that one is left alone, and it says so.
+20. **Take several out.** Tick three, the tray button, **Gave away**: the sheet counts along and goes; the pill says three,
+    with **Undo** for all. Again with one of them opened on the web first: two went, one had left already. With **Drop the
+    next write's answer** on: it stops and says one may have left; try again: each is out once. And once more, but close the sheet instead: the page
+    keeps saying that one bottle may have left, **Try again** settles that one only, and it is out once. Tick every bottle of a wine
+    nobody opened: the sheet stays with **Undo**; **Done** goes back to the cellar.
+21. **Everyone.** 17 to 20 with VoiceOver (each box says its spot and whether it is ticked; the drawings are one button
+    each), with Reduce Motion (the rings are there at once), at the largest text on the smallest iPhone, light and
+    dark, in Dutch.
 
 Write down per step: worked or not, and anything unexpected, as for Phase 0.
 

@@ -13,8 +13,22 @@ import {
  * front-model.ts.
  */
 
-/** What the plan lights: the bottles ready now, or one kind of wine. Null: everything as it is. */
-export type Highlight = { kind: "ready" } | { kind: "type"; type: WineType } | null;
+/** Bottles looked for by name: "Where is it?" of a wine's page (features/cellar/where-screen.tsx). */
+export interface TheseBottles {
+  kind: "bottles";
+  ids: ReadonlySet<string>;
+}
+
+/** What the plan lights: the bottles ready now, one kind of wine, or these very ones. Null: everything as it is. */
+export type Highlight = { kind: "ready" } | { kind: "type"; type: WineType } | TheseBottles | null;
+
+/** One word for a highlight, the same for as long as it lights the same (floor-plan.tsx: the rings glow up once). */
+export function highlightKey(highlight: Highlight): string | null {
+  if (highlight === null) return null;
+  if (highlight.kind === "ready") return "ready";
+  if (highlight.kind === "type") return highlight.type;
+  return [...highlight.ids].sort().join(" ");
+}
 
 /** The stage of ripeness of a vintage, as the cellar's own list knows it; undefined when it does not. */
 export type PhaseOf = (vintageId: string) => DrinkPhase | undefined;
@@ -27,6 +41,7 @@ export function litOf(
 ): boolean | null {
   if (!highlight) return null;
   if (highlight.kind === "type") return bottle.type === highlight.type;
+  if (highlight.kind === "bottles") return highlight.ids.has(bottle.bottleId);
   const phase = phaseOf(bottle.vintageId);
   return phase !== undefined && DRINK_GROUPS.ready.includes(phase);
 }
@@ -61,16 +76,13 @@ export function highlightsOf(
 
 /** The same highlight, for a chip that compares them. */
 export const sameHighlight = (a: Highlight, b: Highlight): boolean =>
-  a === b ||
-  (a !== null &&
-    b !== null &&
-    a.kind === b.kind &&
-    (a.kind === "ready" || (b.kind === "type" && a.type === b.type)));
+  a === b || (a?.kind === b?.kind && highlightKey(a) === highlightKey(b));
 
 /** A highlight that no longer has a chip (its last bottle left) is let go. */
 export function stillThere(highlight: Highlight, chips: Highlights): Highlight {
   if (!highlight) return null;
   if (highlight.kind === "ready") return chips.ready ? highlight : null;
+  if (highlight.kind === "bottles") return null; // never a chip
   return chips.types.some((c) => c.type === highlight.type) ? highlight : null;
 }
 

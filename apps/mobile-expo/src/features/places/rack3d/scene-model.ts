@@ -48,6 +48,37 @@ export interface SceneBottle {
 }
 
 /**
+ * AN EMPTY SPOT, drawn as a see-through bottle where a bottle would lie (the website's quick-add placeholder,
+ * apps/web .../three/ghost-bottle.ts: the outline of a Bordeaux bottle, pale glass): tapped, it opens the sheet that puts
+ * a bottle there (fill-spot-sheet.tsx). Drawn only where a bottle can be added (with a connection).
+ */
+export interface SceneGhost {
+  row: number;
+  col: number;
+  /** The middle of where a bottle lies in this spot, as SceneBottle.at. */
+  at: readonly [number, number, number];
+}
+
+/** The shape a ghost is drawn and hit-tested as: the website's placeholder. */
+export const GHOST_SHAPE: rack3d.BottleShape = "bordeaux";
+
+/**
+ * How see-through the ghosts are: quiet, so the real bottles stay what the eye goes to. The more of them there are, the
+ * fainter each is, so a mostly empty place of 200 spots reads as furniture with glass in it, not a wall of glass: that
+ * is why there is no switch to hide them (the place's Racks view stays the plain way in, too).
+ */
+export function ghostOpacity(count: number): number {
+  const most = 0.22;
+  const least = 0.11;
+  if (count <= 12) return most;
+  if (count >= 200) return least;
+  return most - ((most - least) * (count - 12)) / (200 - 12);
+}
+
+/** A spot's key, for a ghost or a bottle: "row:col". */
+export const spotKey = (row: number, col: number): string => `${row}:${col}`;
+
+/**
  * How finely the bottles are drawn: `full` while a place is small enough to look at bottle by bottle; `light` for a
  * big place (a 30 by 30 rack is 900 bottles): fewer sides and a coarser profile, which at that distance looks the same.
  */
@@ -63,6 +94,8 @@ export interface RackScene {
   kind: RackUnit["kind"];
   boards: Board[];
   bottles: SceneBottle[];
+  /** Every spot of the place without a bottle, top to bottom, left to right. */
+  ghosts: SceneGhost[];
   /** The box around the furniture (the bottles lie inside it). */
   bounds: { min: [number, number, number]; max: [number, number, number] };
   detail: Detail;
@@ -294,6 +327,13 @@ export function rackScene(unit: RackUnit, cooler: Cooler | null = null): RackSce
       bottle: b,
     });
   }
+  const ghosts: SceneGhost[] = [];
+  for (let row = 1; row <= rows; row += 1)
+    for (let col = 1; col <= cols; col += 1) {
+      if (seen.has(`${row}:${col}`)) continue;
+      const [x, y] = slotPosition(row, col, rows, cols);
+      ghosts.push({ row, col, at: [x, y, 0] });
+    }
   const min: [number, number, number] = [Infinity, Infinity, Infinity];
   const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
   for (const board of boards)
@@ -308,18 +348,19 @@ export function rackScene(unit: RackUnit, cooler: Cooler | null = null): RackSce
     kind: unit.kind,
     boards,
     bottles,
+    ghosts,
     bounds: { min, max },
     detail: detailFor(rows, cols),
     shell: cooler ? { tone: cooler.tone, light: cooler.light } : null,
   };
 }
 
-/** A bottle's box, as it lies in its spot: what a tap is tested against. */
-export function bottleBox(b: SceneBottle): {
+/** A bottle's box, as it lies in its spot: what a tap is tested against. A ghost's is its Bordeaux outline's. */
+export function bottleBox(b: Pick<SceneBottle, "at"> & { shape?: rack3d.BottleShape }): {
   min: [number, number, number];
   max: [number, number, number];
 } {
-  const r = SHAPES[b.shape].radius;
+  const r = SHAPES[b.shape ?? GHOST_SHAPE].radius;
   const [x, y, z] = b.at;
   const half = BOTTLE_LENGTH / 2;
   return {

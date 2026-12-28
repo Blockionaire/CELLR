@@ -16,6 +16,10 @@ describe("the query cache", () => {
     expect(queryClient.getDefaultOptions().queries?.retry).toBe(false);
   });
 
+  it("a question is never held back for want of a connection: it would load for ever", () => {
+    expect(queryClient.getDefaultOptions().queries?.networkMode).toBe("always");
+  });
+
   it("is empty after its cleaner ran", async () => {
     const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
     client.setQueryData(meKey("user-a"), { userId: "user-a" });

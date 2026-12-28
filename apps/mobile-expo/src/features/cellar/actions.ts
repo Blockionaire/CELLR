@@ -51,8 +51,16 @@ import { takeOut, type OutReason, type TakeOutBottle, type Taken } from "./take-
 export interface CellarWrites {
   /** `quiet`: no refresh after it, for several in a row that refresh once at the end. */
   open(bottleId: string, quiet?: boolean): Promise<BottleActionResult>;
-  /** Out of the cellar without being opened. `uncertain`: an earlier try may have gone through, so it looks first. */
-  takeOut(bottle: TakeOutBottle, reason: OutReason, uncertain: boolean): Promise<Taken>;
+  /**
+   * Out of the cellar without being opened. `uncertain`: an earlier try may have gone through, so it looks first.
+   * `quiet`: as for `open`.
+   */
+  takeOut(
+    bottle: TakeOutBottle,
+    reason: OutReason,
+    uncertain: boolean,
+    quiet?: boolean,
+  ): Promise<Taken>;
   /** Undo of an open or of taking out, or "put back" from History: back in the cellar, in `to` when it is still free. */
   restore(bottleId: string, to?: Place): Promise<BottleActionResult>;
   saveTasting(bottleId: string, tasting: SaveTasting): Promise<TastingView>;
@@ -115,15 +123,16 @@ export function createCellarWrites(deps: {
   return {
     open: (bottleId, quiet = false) =>
       quiet ? openBottle(api, bottleId) : changed(() => openBottle(api, bottleId)),
-    takeOut: (bottle, reason, uncertain) =>
-      changed(() =>
+    takeOut: (bottle, reason, uncertain, quiet = false) => {
+      const send = () =>
         takeOut(
           { remove: (id, why) => removeBottle(api, id, why), history: () => fetchHistory(api) },
           bottle,
           reason,
           uncertain,
-        ),
-      ),
+        );
+      return quiet ? send() : changed(send);
+    },
     restore: (bottleId, to) => changed(() => restoreBottle(api, bottleId, to)),
     saveTasting: (bottleId, tasting) => changed(() => saveTasting(api, bottleId, tasting)),
     deleteTasting: (bottleId, only) => changed(() => deleteTasting(api, bottleId, only)),
