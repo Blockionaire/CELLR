@@ -140,8 +140,8 @@ export interface BatchKeep {
   /** The kept batch, to go on with. */
   open(owner: Asker): Promise<Opened | NotThere>;
   /**
-   * A new batch, begun at `startedAt`. Null, and nothing is kept, while there is one that `look` finds: it is opened or
-   * cleared first, never written over.
+   * A new batch, begun at `startedAt`. Null, and nothing is kept, while `look` finds anything: one that is there is opened
+   * or cleared first, and its person is told first (`told`) of one that is not. Neither is ever written over.
    */
   begin(owner: CopyOwner, startedAt: number, head: KeptHead): Promise<KeptBatch | null>;
   /** This person has been told that their batch is gone: the note of it goes. */
@@ -478,7 +478,7 @@ export function createBatchKeep(deps: {
       const asked = clears;
       return inOrder(async () => {
         const found = await find({ userId, household: { id: householdId } });
-        if (found.status !== "none" && found.status !== "gone") return null;
+        if (found.status !== "none") return null;
         await files.clear();
         const item: Item = { key: await cipher.newKey(), userId, householdId, startedAt };
         if (clears !== asked) return null;
