@@ -12,7 +12,7 @@ import { createPriceRounds, type TextFile } from "../features/insights/price-rou
 import { createBatchStore } from "../scan/batch";
 import { createScanStore } from "../scan/store";
 import type { WipeParts } from "../wipe";
-import { fakeCopyFile } from "./fake-copy";
+import { fakeCopyFiles } from "./fake-copy";
 
 /** Test doubles. The token values are plain words on purpose: nothing here should look like a real credential. */
 
@@ -121,7 +121,7 @@ export function fakeFiles(initial: string[] = []) {
       return [...files].filter((uri) => /\.(jpe?g|png|heic|heif)$/i.test(uri));
     },
   };
-  return { files, failing, fs, copy: fakeCopyFile() };
+  return { files, failing, fs, copy: fakeCopyFiles() };
 }
 
 /** A small text file of the app's own (device/price-rounds-file.ts), in memory. */

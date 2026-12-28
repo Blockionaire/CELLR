@@ -2,6 +2,7 @@ import "server-only";
 import {
   checkInsight,
   checkOrigin,
+  fillPlace,
   checkValuation,
   mergeInsight,
   nextValuationAt,
@@ -22,7 +23,6 @@ import {
   type RemindersView,
   type VintageDetail,
   type InsightOutput,
-  type PriceMiss,
   type PriceGapBottle,
   type PriceGapsView,
   type PriceHalt,
@@ -50,7 +50,7 @@ import { logError, logWarn } from "@/server/log";
 import type { AiSpendClaims, AiSpendKey } from "@/server/privileged/ai-spend-claims";
 import type { PriceLookupCount } from "@/server/privileged/price-lookups";
 import type { PriceMonth } from "@/server/privileged/price-month";
-import type { InsightsRepository, StoredPriceMiss } from "./types";
+import type { InsightRow, InsightsRepository, StoredPriceMiss } from "./types";
 import { createWaitingRoom } from "./waiters";
 
 export interface InsightsDeps {
@@ -272,6 +272,61 @@ function restOf(kept: Pick<StoredPriceMiss, "lookedUpAt" | "question"> | null, a
   return since < PRICE_REST_DAYS.open * 86_400_000 ? ("open" as const) : null;
 }
 
+/**
+ * What is stored about a vintage as its page shows it. The one way to put it together: for one wine here and for many
+ * at once (./pages.ts), so the two can never say something else. Null = that database step has not been taken.
+ */
+export function toInsightView({
+  found,
+  valuations,
+  kept,
+  detail,
+  currency,
+  now,
+}: {
+  found: { row: InsightRow | null } | null;
+  /** Oldest first. */
+  valuations: Valuation[] | null;
+  /** The last look-up that found no price, as stored: shown only while it still says something (`standingMiss`). */
+  kept: StoredPriceMiss | null;
+  /** The wine as it is now: what a look-up would ask about. */
+  detail: VintageDetail;
+  /** The household's. */
+  currency: string;
+  now: Date;
+}): VintageInsightView {
+  const latest = valuations?.at(-1) ?? null;
+  const row = found?.row;
+  const miss =
+    kept &&
+    standingMiss(
+      kept,
+      valuationQuestion(valuationFacts(detail, currency)),
+      latest?.valuedAt ?? null,
+    );
+  return {
+    ready: found !== null,
+    insight:
+      row?.output && row.model && row.generatedAt
+        ? { output: row.output, model: row.model, generatedAt: row.generatedAt }
+        : null,
+    myValueCents: row?.myValueCents ?? null,
+    currency,
+    valuationsReady: valuations !== null,
+    valuation: latest,
+    // One line in one currency: only the values in the latest one's (never mixed, no conversion; money.ts).
+    // Nor one that may be another bottle size's: that is shown as the latest value, with that said, and nowhere else.
+    valueHistory: (valuations ?? [])
+      .filter((v) => v.currency === latest?.currency && !sizeUnsure(v.sources))
+      .map((v) => ({
+        cents: Math.round((v.lowCents + v.highCents) / 2),
+        valuedAt: v.valuedAt,
+      })),
+    nextValuationAt: nextValuationAt(standing(valuations), now, miss?.lookedUpAt ?? null),
+    priceMiss: miss && { lookedUpAt: miss.lookedUpAt, otherVintages: miss.otherVintages },
+  };
+}
+
 export function createInsightsService(deps: InsightsDeps) {
   const today = deps.today ?? (() => new Date().toISOString().slice(0, 10));
 
@@ -288,49 +343,7 @@ export function createInsightsService(deps: InsightsDeps) {
       deps.repo.listValuations(householdId, vintageId),
       deps.repo.getPriceMiss(householdId, vintageId),
     ]);
-    const latest = valuations?.at(-1) ?? null;
-    const miss = standingMiss(
-      kept,
-      valuationQuestion(valuationFacts(detail, currency)),
-      latest?.valuedAt ?? null,
-    );
-    const priceMiss: PriceMiss | null = miss && {
-      lookedUpAt: miss.lookedUpAt,
-      otherVintages: miss.otherVintages,
-    };
-    const history = {
-      valuationsReady: valuations !== null,
-      valuation: latest,
-      // One line in one currency: only the values in the latest one's (never mixed, no conversion; money.ts).
-      // Nor one that may be another bottle size's: that is shown as the latest value, with that said, and nowhere else.
-      valueHistory: (valuations ?? [])
-        .filter((v) => v.currency === latest?.currency && !sizeUnsure(v.sources))
-        .map((v) => ({
-          cents: Math.round((v.lowCents + v.highCents) / 2),
-          valuedAt: v.valuedAt,
-        })),
-      nextValuationAt: nextValuationAt(standing(valuations), now(), priceMiss?.lookedUpAt ?? null),
-      priceMiss,
-    };
-    if (found === null)
-      return {
-        ready: false,
-        insight: null,
-        myValueCents: null,
-        currency,
-        ...history,
-      } satisfies VintageInsightView;
-    const row = found.row;
-    return {
-      ready: true,
-      insight:
-        row?.output && row.model && row.generatedAt
-          ? { output: row.output, model: row.model, generatedAt: row.generatedAt }
-          : null,
-      myValueCents: row?.myValueCents ?? null,
-      currency,
-      ...history,
-    } satisfies VintageInsightView;
+    return toInsightView({ found, valuations, kept, detail, currency, now: now() });
   }
 
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
@@ -595,10 +608,7 @@ export function createInsightsService(deps: InsightsDeps) {
               region: detail.wine.region,
               country: detail.wine.countryCode,
               appellation: detail.wine.appellation,
-              currency,
-              // A wine whose profile may be shared is researched from public facts only: what this household paid
-              // is private and must not shape a text other households will read.
-              paidCents: shareable ? null : detail.averagePriceCents,
+              // public facts only: what this household paid is private, and says nothing about the wine
               language: language === "nl" ? "Dutch" : "English",
               research,
             }),
@@ -685,13 +695,9 @@ export function createInsightsService(deps: InsightsDeps) {
         // the checked profile's confidence and evidence (not the model's own claim); what they typed is never
         // overwritten. A wine from the shared catalogue refuses edits, and that is fine.
         if (deps.fillWine) {
-          const known = checkOrigin(result.value, fresh);
+          // as one place, never field by field: "Alsace" from the label with the AI's Germany is no place at all
           const w = detail.wine;
-          const patch = {
-            ...(known.countryCode && !w.countryCode ? { countryCode: known.countryCode } : {}),
-            ...(known.region && !w.region ? { region: known.region } : {}),
-            ...(known.appellation && !w.appellation ? { appellation: known.appellation } : {}),
-          };
+          const patch = fillPlace(w, checkOrigin(result.value, fresh));
           if (Object.keys(patch).length > 0) await deps.fillWine(w.id, patch).catch(() => {});
         }
       }

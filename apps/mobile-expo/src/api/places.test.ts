@@ -6,6 +6,7 @@ import {
   createPlace,
   deletePlace,
   moveBottleTo,
+  placeUnplaced,
   NO_PLACE,
   swapBottles,
   updatePlace,
@@ -56,6 +57,18 @@ describe("the place calls", () => {
     expect(sent[0]![1]).toEqual({ action: "move", to: { locationId: PLACE_ID, row: 2, col: 3 } });
     expect(sent[1]![1]).toEqual({ action: "move", to: { locationId: null, row: null, col: null } });
     for (const [, body] of sent) expect(BottleActionSchema.safeParse(body).success).toBe(true);
+  });
+
+  it("say of a bottle without a place that it was seen so, as the server's schema reads it", async () => {
+    const r = recordingApi();
+    await placeUnplaced(r.api, "bottle-1", { locationId: PLACE_ID, row: 2, col: 3 });
+    const body = {
+      action: "move",
+      to: { locationId: PLACE_ID, row: 2, col: 3 },
+      from: "unplaced",
+    };
+    expect(r.patch.mock.calls).toEqual([["/bottles/bottle-1", body, undefined]]);
+    expect(BottleActionSchema.parse(body)).toEqual(body);
   });
 
   it("swap two bottles in one request, with the spots they were seen on", async () => {

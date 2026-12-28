@@ -245,6 +245,18 @@ messages); what only the app says is in `mobile/places.*.json`.
   tries gets the server's own sentence, translated ("Only the household's owner can delete a place.").
 - **Moving**: a spot taken meanwhile (409) is certain: the places are reloaded and the person picks another. After no
   answer, "tap the same spot again" (harmless). A bottle gone meanwhile says so.
+- **An empty spot takes a bottle** (`features/places/fill-spot-sheet.tsx`, the rules in `fill-spot.ts` and `fill-spot-flow.ts`), the website's
+  "Place a bottle here": a tap on it in the Cellar's racks, or on a place's own map or list, opens a sheet with the bottles
+  that have no place, one tap each, and **Add a new bottle here**, which opens adding by hand with the spot chosen
+  (`/add?place=&row=&col=`, looked up in the places again before it is filled in). One row per wine, vintage and size with
+  how many there are; a size other than 75 cl is named, and one that is not known says so (`GET /racks` tells each bottle's
+  size; for an older answer the cellar's list and at most ten wines' pages are asked). More than ten rows have a search. In
+  the place's list a shelf with more than six free spots has one button per run ("Spots 1–4"), for the first of them.
+  Spots too small to tap, and VoiceOver, go by the place's own page. What the sheet shows is worked out from the newest
+  places: a spot taken meanwhile names the bottle in it and offers nothing. After no answer the places are read again: the
+  bottle in the spot is done, one without a place can be tapped again, and it is the same bottle that is sent. A bottle
+  someone else gave a place meanwhile stays there: the move says it was seen without one, and the server refuses. Without a
+  connection an empty spot is no button at all.
 - **Dragging** (`features/places/drag.tsx`, `drag-page.tsx`; what a drop does, the hit test and the scrolling at the
   edges in `drag-model.ts`): hold a bottle on a place's map for 300 ms and it lifts; its old spot shows an outline, the
   free spots light up and the spot under the finger is marked. Let go on a free spot and it is there at once, saved with
@@ -266,7 +278,7 @@ messages); what only the app says is in `mobile/places.*.json`.
   placed yet", or another label: no place at all). The screen that shows it fetches `GET /racks` and sends the write,
   so it owns the loading, error and 409 states. WP5 and WP4 use it as it is.
 - **Accessibility**: every spot is its own VoiceOver element ("Shelf 2, spot 5: Producer · Wine 2019", "…: free"); the
-  list reads free spots as runs ("Free: 1–4, 6–8"); targets are 44 points or more; text follows Dynamic Type (the
+  list reads free spots as runs ("Free: 1–4, 6–8") where they cannot be tapped, and as buttons where they can; targets are 44 points or more; text follows Dynamic Type (the
   spot numbers are capped so they stay inside their spot); nothing animates, so there is nothing to reduce.
 - **Not used**: Shared Racks, the website's Rack Builder screens and every other Smart Cellar write
   (`/smart-cellar/*`), gated server features. Used where it is open (`src/api/smart-places.ts`):
@@ -302,8 +314,8 @@ messages); what only the app says is in `mobile/places.*.json`.
   3D. It stands over the page while that scrolls. What scrolls up goes under a strip with the page's title in small, so nothing
   to tap lies under the plus; the search pushes that strip out and makes room beside the plus. It opens a sheet with what the app has: scan a label, add by hand, several bottles in a row, bring a cellar over. The chosen page
   opens when the sheet has gone, because iOS shows no scanner over a sheet that is still going down. An empty cellar has
-  its own three buttons instead, and the 3D page no button of its own any more. Tapping an empty spot of a rack to fill
-  it, as on the web, is not built.
+  its own three buttons instead, and the 3D page no button of its own any more. An empty spot of a
+  rack that is tapped takes a bottle too (Places, above).
 - **The swipe shows itself once.** In the list a row swiped to the right becomes a favourite, which nobody can guess: the
   first time someone sees the list with a wine in it, the first row slides open by itself, shows its heart and closes
   (`features/cellar/swipe-hint.ts`, `Swipe.peek`). It gives way to a finger, and who swipes first never gets it. Under
@@ -889,15 +901,31 @@ the domain's own parser, on the web's route (`POST /api/v1/import/wijnkelder`).
   the next visit says so. A picker that fails says so; only closing it is silent. **Not proven**: the time and memory
   a large file takes on a real iPhone.
 - **Nothing is written before the confirm.** A dry run on the server gives the review: the counts, what was understood
-  only partly, what is left out, the scale of the old scores. The app also says what the old app has and CELLR does not
-  take: label photos, the wishlist, own drinking dates and values.
-- **Never twice without asking.** The server adds everything again for every import (register: R-IMP-1). So the app sends
+  only partly, what is left out, the scale of the old scores (the old app's were out of 100, in whole stars; a file
+  changed by hand keeps a tenth of a star), and what never comes over: label photos, classifications, alcohol
+  percentages and the log of bottles added or removed.
+- **More than bottles.** With migration 0091 the wishlist and the own current values come along; without it the server
+  says that they stay behind. A wish that is on the list already and an own value that is there already are never
+  replaced. CELLR keeps one own value per vintage, so one is only taken when every bottle of it in the file had that
+  value; else each value goes in the note of its own bottles. What CELLR has no field for becomes a line in the bottle's note, in the app's language (`language` in the
+  request): grapes, the own drinking window, the occasion, whether they would buy it again, and the rack's name for a bottle
+  without an exact spot. The person's own words are never shortened for such a line. When
+  the old app counted in another currency than the household, prices paid keep that currency, own values and wishlist
+  prices go into the notes, and the review says so: nothing is converted. A file that does not say its currency (the old
+  app always does) is read in the household's, and the review says that too.
+- **Never twice without asking, with migration 0091 on the server** (the dry run's answer says so: `once`). The review
+  has a key that goes with every try of it. The server knows the file again (by a fixed part of it, `wijnkelderFileText`
+  in the domain, so also from an older or newer build), also when another member or the website brought it over, and
+  refuses it (409) until the person saw that import and ticked it. After a lost answer the app asks
+  what became of the key (`GET /import/wijnkelder?key=`): in, being written, or not in, and then it may be tried again
+  at once: with the same key it never comes in twice. Nothing is kept on the phone.
+- **Without 0091** the server adds everything again for every import (register: R-IMP-1). So the app sends
   once and never resends (only a refused token is renewed and the request sent again, as everywhere); compares the
   backup with `GET /cellar` before the review and again right before the send, with `GET /me` before and after each
   look, so that it is never another household's cellar; and remembers in a Keychain item
   (`cellr.imports.<environment>`: person, household, a fingerprint, when it was sent, for how long the server may be
   busy with it, whether an answer came) which files this phone sent. Anything found has to be ticked first.
-- **A lost answer** leads to a step without a second try: "Look in my cellar". It concludes nothing while the
+- **A lost answer, without 0091,** leads to a step without a second try: "Look in my cellar". It concludes nothing while the
   server may still be working on it: until 75 s after the phone gave up (not after it began: a wait for a token, a
   renewal and the upload come first), as the route may run for 60. The server can still take everything back until
   then, so all bottles there is "look again in two minutes". After it: all there is done; a part, or opened bottles that
@@ -1371,7 +1399,7 @@ in), once in light and once in dark mode.
    **once**.
 5. **The map.** Open a place with bottles. Taken spots are filled in their wine's colour, numbered by shelf and spot;
    a wide place scrolls sideways. Tap a taken spot: **Move**, **Details**, **Cancel**. Switch to **List**: shelf by
-   shelf, the bottles by spot and "Free: …".
+   shelf, the bottles by spot and each free spot as a button.
 6. **Move.** **Move** a bottle, tap a free spot in another place: back on the place, the bottle is gone from its old
    spot; in the other place it is on the new one. Move one with **Take it out of its place**: it appears under "Not
    placed yet" on the list; tap it there and give it a spot.
@@ -1410,6 +1438,23 @@ in), once in light and once in dark mode.
     back, "it may have moved already", and the map shows where it is after a moment.
 18. **Reduce Motion and VoiceOver.** With Reduce Motion on, nothing grows or glides. With VoiceOver on, the map (choose
     **Map**) reads each spot, a double tap on a bottle offers **Move**, and nothing speaks of dragging above the map.
+19. **An empty spot.** Have three bottles of one wine, one of them a magnum, and one other wine, all without a place.
+    **Cellar** → racks: tap an empty spot. The sheet names the spot and has a row for the wine with "2 bottles", one with
+    "150 cl", and one for the other wine. Tap the magnum: the sheet goes, a light tap in the hand, and it lies in that
+    spot. Do the same on the place's own page, on the map and in the list. With every bottle placed the sheet says so and
+    offers **Add a bottle**. With more than ten rows there is a search; type with the keyboard open and tap a row.
+20. **A new bottle for that spot.** In the sheet, **Add a new bottle here**: adding by hand opens after the sheet has gone.
+    Choose a wine; under "Where does it go?" the spot is chosen already. Pick another spot, go **Back** and forward:
+    your own pick is still chosen. Save: it lies there. **Add another** starts without the spot. Once more, but fill the spot on the web first: nothing is chosen, or the save says it was taken.
+21. **Taken meanwhile, no answer, no connection.** With the sheet open, put a bottle on that spot on the web, then tap a
+    row: the sheet names the bottle that is there and has nothing left to tap. With **Drop the next write's answer** on:
+    the sheet goes, or says the bottle may be there already, and it is there once. With the sheet open, give a bottle a
+    place on the web and tap its row at once: it says someone moved it, and it stays there. In airplane mode an empty spot does
+    nothing and has no plus on the map; with the sheet open when the connection goes, only the reason is left.
+22. **Small spots, and everyone.** In a 30 by 30 place a tap in the racks view opens the place. With VoiceOver the place's
+    list reads "Shelf 2, spot 5: free. Puts a bottle in this spot", or for a shelf with many "Shelf 2, spots 1 to 4: free.
+    Puts a bottle in the first of these, spot 1", and says where the bottle went. The sheet at the
+    largest text, on the smallest iPhone, light and dark, in Dutch. Drag a bottle over empty spots: no sheet opens.
 
 Write down per step: worked or not, and anything unexpected.
 

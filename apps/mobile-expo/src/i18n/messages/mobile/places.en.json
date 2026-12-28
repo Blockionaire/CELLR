@@ -36,7 +36,10 @@
     "spot": "Spot {col}",
     "free": "Free: {spots}",
     "noneFree": "No free spots",
-    "takenHint": "Move this bottle, or see the wine"
+    "takenHint": "Move this bottle, or see the wine",
+    "run": "Spots {from}–{to}",
+    "runLabel": "Shelf {row}, spots {from} to {to}: free",
+    "runHint": "Puts a bottle in the first of these, spot {from}"
   },
   "picker": {
     "free": "({count} free)",
@@ -91,5 +94,16 @@
     "saving": "The last move is still being saved. One moment.",
     "uncertain": "We couldn't hear back from {app}, so the bottle may have moved already. Pull down to see where it is now; moving it again is harmless.",
     "unplacedHint": "Hold a bottle and drag it to a free spot, or tap it to choose one."
+  },
+  "fill": {
+    "hint": "Puts a bottle in this spot",
+    "tapHint": "Tap an empty spot to put a bottle in it.",
+    "taken": "{wine} is in this spot now. Choose another one.",
+    "gone": "This spot is no longer there. The place was changed or deleted.",
+    "uncertain": "We couldn't hear back from {app}, so the bottle may be in this spot already. Tap the same bottle again: putting it here twice is harmless.",
+    "size": "Size: {cl, number} cl",
+    "sizeReading": "Looking up the size…",
+    "sizeUnknown": "Size not known",
+    "count": "{count, plural, one {# bottle} other {# bottles}}"
   }
 }

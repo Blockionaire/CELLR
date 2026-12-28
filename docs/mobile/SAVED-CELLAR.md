@@ -1,21 +1,22 @@
 # The cellar without internet
 
-Many cellars have no signal. The iPhone app therefore keeps a copy of what it showed last, and shows that when CELLR
-cannot be reached. **Looking only:** whatever changes something is off until there is a connection, and nothing is
+Many cellars have no signal. The iPhone app therefore keeps a copy of the whole cellar, and shows that when CELLR
+cannot be reached: every bottle with its page, notes, drinking window, value and place. **Looking only:** whatever changes something is off until there is a connection, and nothing is
 kept to be sent later.
 
 ## What is stored
 
-| What                                   | From                                                                                                         | Bound                                                                                |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------ |
-| Who and which household                | `GET /me`: the person's id, name and language; of the active household its id, name, currency, role and size | One person, one household                                                            |
-| The bottle list                        | `GET /cellar`                                                                                                | Whole                                                                                |
-| The places, and what sits in each spot | `GET /racks` (the list, the racks, the map and the 3D view)                                                  | Whole                                                                                |
-| The pages of wines that were opened    | `GET /cellar/:id`, and its stored profile and value, and extras (purchase, occasion, who gave a bottle)      | The 300 opened last, only wines still in the list, and see "What someone takes back" |
-| Label and bottle pictures already seen | The picture view's own disk cache, small sizes                                                               | 150 MB; iOS's picture cache drops one a week after it came                           |
+| What                                                          | From                                                                                                                                                                               | Bound                                                                                                |
+| ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Who and which household                                       | `GET /me`: the person's id, name and language; of the active household its id, name, currency, role and size                                                                       | One person, one household                                                                            |
+| The bottle list                                               | `GET /cellar`                                                                                                                                                                      | Whole                                                                                                |
+| The places, and what sits in each spot                        | `GET /racks` (the list, the racks, the map and the 3D view)                                                                                                                        | Whole                                                                                                |
+| The pages of all wines in the list                            | `GET /cellar/pages`, or `GET /cellar/:id` and its two companions when a page is opened: the wine, its stored profile and value, and extras (purchase, occasion, who gave a bottle) | Only wines still in the list, at most 16 MB with the list, and see "What someone takes back"         |
+| Label pictures of all wines, and bottle pictures already seen | The picture view's own disk cache, small sizes                                                                                                                                     | 60 MB of label pictures, 150 MB for all; iOS's picture cache drops one a week after it was put there |
 
-Of a wine whose page was never opened, the page shows what the list and the places know: the wine, when to drink it, how
-many there are and where they are.
+Of a wine whose page is not saved yet, the page shows what the list and the places know: the wine, when to drink it, how
+many there are and where they are. Profile says how far it is, in one line: "All 214 wines are available without
+internet", or "Still saving for use without internet: 40 of 214 wines".
 
 **It holds words of the other members of the household.** A wine's page has everyone's tastings (first name, score, note),
 the list has the notes the household wrote about a wine, and the extras say who gave a bottle. Everyone in the household
@@ -28,7 +29,8 @@ and address of the web pages a profile or a price was read from, what the AI wro
 text, which can name a shop), and what other sites and people outside the household say about a wine (its sources and
 community ratings, which can be withdrawn at any moment). Where links are missing the page does not say that there are
 none. Of a price's pages stays what the price says about itself (no bottle size given, an auction, converted, without
-tax) and from how many different sites it is, as a number: without those an unsure price would look sure.
+tax) and from how many different sites it is, as a number: without those an unsure price would look sure. The same goes for
+what other years cost, when a look-up found no price for this one.
 
 ### What someone takes back
 
@@ -37,35 +39,56 @@ A note or a tasting that was changed or deleted must not live on in a copy. When
 - as soon as the household says something else about a wine in a newer list than in the one before, the saved page of that
   wine goes: its notes, score, photo, occasion, name or own drinking window. It is kept again when it is opened again. After
   a change made on this phone, a page read after that change stays. What changes by itself does not count, or a new month
-  would empty the copy: an estimated window's phase, a worked-out value, where the bottles are;
+  would empty the copy: an estimated window's phase, a worked-out value, where the bottles are. A value the household
+  gave a wine itself does count (the list says so since register 1.78.0, `worth.own`; with an older server it is one of
+  the things the list does not show);
 - as soon as CELLR says that a wine is gone or not theirs, its saved page goes, and it is not shown from the copy again when
   the next answer fails;
-- a page, profile or purchase that was not fetched again for 7 days goes. That covers what the list does not show. One of
-  those is a value the household gave a wine itself: the list has only what the bottles are worth together, not whether
-  that is their own value or a looked-up one.
+- a page that was not fetched again for 7 days goes, with its profile and purchase. That covers what the list does not
+  show: what was paid, who gave a bottle, a tasting's own words. The app fetches every page again well before that (see
+  "How it is filled"). Only a phone that was without a connection for more than a week has older ones when it is back:
+  those get ten minutes to be fetched again first, or the cellar would be empty when that connection is gone a moment
+  later. Only time counts in which the app was in front, had a connection and knew who this is, all together since the page
+  was a week old and since the app was started. After 14 days a page goes at the first change that is saved, whatever the
+  connection was.
 
 The list that is saved has always been compared first, also when it came in while the copy was being made.
 
-A phone that never gets a connection cannot know: there the 30 days are the limit.
+Without a connection nobody knows what was taken back, so nothing is deleted for it: there the 30 days are the limit, for
+each page by itself. A page can be older than the list it is with (the list came through and the pages did not); one that
+was fetched more than 30 days ago is not shown, the wine then stays on what the list knows, and Profile does not count it.
+What is on screen already is held against it as well, every half minute: a page goes by itself, and when the list is that
+old, the whole copy goes.
 
 ### Bounds
 
-At most 8 MB; the pages opened longest ago go first. When the list and the places alone are more than that, there is no
-copy, and the screen says so when CELLR cannot be reached: "Your cellar is too large for a saved copy on this iPhone, so
+At most 16 MB together; the pages fetched longest ago go first, and Profile then says how many wines are there. The list
+and the places alone may be at most 8 MB. When they are more, there is no copy, and the screen says so when CELLR cannot be reached: "Your cellar is too large for a saved copy on this iPhone, so
 it can only be seen with a connection." It is tried again when the cellar holds more or less (wines, bottles, notes), and
 once after every start of the app; not at every answer.
 
-A copy older than 30 days is not shown and is thrown away. **That age rests on the phone's own clock.** A clock put back to
+A copy of which the list or the places are older than 30 days is not shown and is thrown away. **That age rests on the phone's own clock.** A clock put back to
 more than a day before the copy was made is noticed, and the copy is thrown away; one put back by less, or put back
 while the copy is young, lets it live that much longer. There is no other clock without a connection.
 
 ## Where, and how it is protected
 
-One file in the app's own `Library/Caches`, which iOS leaves out of iCloud and computer back-ups. iOS may also clear that
+In a folder of the app's own `Library/Caches`, which iOS leaves out of iCloud and computer back-ups. iOS may also clear that
 folder when the phone is full; the copy is then gone until the next time the app has a connection.
 
-The file is encrypted (AES-256-GCM, by iOS's own CryptoKit through `expo-crypto`, which the app already has). Its key is
-in the iPhone's Keychain, readable only while the phone is unlocked and never carried to another phone. So the copy can
+- `list`: who, the list and the places, written and read whole;
+- `pages-1`, `pages-2`, …: the wines' pages, about a hundred in each, at most 512 KB. A page is read from its file when
+  it is opened. A file is never changed: what goes from it or is added makes a new one;
+- `index`: which of those files count, and where in them each wine lies.
+
+A change is written in this order: the new files, the index, then every file the index does not name is deleted, and the
+list last. A phone that dies in between has the older list with fewer pages, never the newer list with a page it takes
+something back from. A file that is not named is also deleted when the copy is first read after a start: that covers what
+such a death left, and the one file an app from before this kept (`<environment>.bin`). That older copy is not converted:
+it is thrown away and fetched again.
+
+Every file is encrypted (AES-256-GCM, by iOS's own CryptoKit through `expo-crypto`, which the app already has), and can
+only be opened under its own name, for its own person and household. The one key is in the iPhone's Keychain, readable only while the phone is unlocked and never carried to another phone. So the copy can
 be read only on this phone, by this app, unlocked. The pictures lie in iOS's own protected storage, as they did before.
 
 ## When it is shown
@@ -91,33 +114,99 @@ with a connection.
 
 ## When it goes
 
-| When                                                                      | How                                                                                                                                                                   |
-| ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Sign-out, a deleted account, another person signs in, the session is over | It is on the one list of what a wipe clears (`wipe.ts`): the key first, then the file. A wipe that was cut off is finished at the next start, before anything is read |
-| Another household becomes active, or the person was removed from this one | The first answer of `GET /me` that says so deletes it, pictures included. A phone that never gets a connection cannot know: there the 30 days are the limit           |
-| CELLR names a household and the phone has no record of whose copy it had  | The pictures go too: nobody knows whose they are. "Not answered yet" is never taken for "no household"                                                                |
-| CELLR says that a wine on screen is gone or not theirs                    | What the copy had of it leaves the screen at once                                                                                                                     |
-| Older than 30 days, damaged, an older format, or not this person's        | Deleted when it is read, without a word                                                                                                                               |
-| A page made from it crashes                                               | Deleted; "Try again" starts without it                                                                                                                                |
+| When                                                                      | How                                                                                                                                                                                                                                             |
+| ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sign-out, a deleted account, another person signs in, the session is over | It is on the one list of what a wipe clears (`wipe.ts`): the key first, then the whole folder. A wipe that was cut off is finished at the next start, before anything is read                                                                   |
+| Another household becomes active, or the person was removed from this one | The first answer of `GET /me` that says so deletes it, pictures included. What was still waiting to be written for the first one is not written, for neither. A phone that never gets a connection cannot know: there the 30 days are the limit |
+| CELLR names a household and the phone has no record of whose copy it had  | The pictures go too: nobody knows whose they are. "Not answered yet" is never taken for "no household"                                                                                                                                          |
+| CELLR says that a wine on screen is gone or not theirs                    | What the copy had of it leaves the screen at once                                                                                                                                                                                               |
+| Older than 30 days, damaged, an older format, or not this person's        | Deleted when it is read, without a word                                                                                                                                                                                                         |
+| A page made from it crashes                                               | Deleted; "Try again" starts without it                                                                                                                                                                                                          |
 
 ## Keeping it fresh
 
 It is written from answers the app gets anyway, ten seconds after they change and when the app goes to the background.
 On top of that the app asks for the list and the places once when they are older than a day, or older than the last change
-made on this phone. That is at most a few small reads a day per phone.
+made on this phone.
 
-A wine's page is held against the places when it is kept: a bottle that moved or left since is shown where it is now.
+A wine's page is held against the places when it is shown: a bottle that moved or left since is shown where it is now.
+
+### How it is filled
+
+`offline/filler.ts` fetches the pages of all wines in the list, also of those that were never opened, with the question
+below. In this order: a wine that is not there, one that changed or is half there, then the one fetched longest ago.
+
+|                                     | On Wi-Fi                                           | On mobile data                              |
+| ----------------------------------- | -------------------------------------------------- | ------------------------------------------- |
+| Never saved, or changed             | Yes                                                | Yes                                         |
+| Fetched again when it is older than | 4 days                                             | 6 days, just before it would be thrown away |
+| Wines in one question               | 50                                                 | 20                                          |
+| Label pictures                      | Yes, after the pages; again in the cache at 4 days | No                                          |
+
+What the iPhone does not say counts as mobile data. The app cannot see Low Data Mode or that a Wi-Fi is another phone's
+hotspot: `expo-network` does not tell.
+
+**Never in the way.** One question at a time, with a second and a half after each. Only while the app is in front, the
+server has said who this is, no request of a screen is under way and no scan or batch of labels is open; it goes on when the
+last of those ends, without looking in between. A question under way when
+the person asks for something gets one second more and is then stopped. At rest no timer runs.
+
+**It steps back.** After a failure, a refusal for asking too much (429) or an error of the server it waits 1, then 5, then
+30 minutes, or as long as the server says; after an answer that took more than 8 seconds, a minute. Wi-Fi that comes
+starts afresh, but does not shorten what the server said. A server that does not know the question (404) is not asked again in this start of the app. No wine is
+asked for twice within an hour unless it changed.
+
+**It stops at once** at sign-out, when another household becomes active, without a connection and when the app leaves the
+screen. What still comes in then is not kept.
+
+**It can start no AI call**: the question only reads what is stored.
+
+What it costs, with pages in which every text is about as long as a real one:
+
+| Wines | Questions the first time (Wi-Fi / mobile data) | Size on the phone | Label pictures (estimated) |
+| ----- | ---------------------------------------------- | ----------------- | -------------------------- |
+| 100   | 2 / 5                                          | 0.7 MB            | 2 to 4 MB                  |
+| 500   | 10 / 25                                        | 3.4 MB            | 10 to 20 MB                |
+| 2,000 | 40 / 100                                       | 13.6 MB           | 40 to 60 MB                |
+
+After that the same number of questions every four days on Wi-Fi. A label picture is asked for once, one at a time, and is
+put in iOS's picture cache again from the phone itself before iOS drops it. They stop at 60 MB, within the 150 MB for all
+pictures. Bottle pictures of the library are not fetched: without a connection such a wine shows its label photo when the
+bottle picture was not seen before.
 
 Comparing two lists and writing the copy are done in stretches of about 8 ms with a pause in between, so that a tap is
-not held up. A test does it for 2,000 bottles (2 MB) and fails above 50 ms without a pause. That is measured on a
+not held up. Tests do it for 2,000 wines, for the list
+(9 ms at a stretch) and for the pages (9 ms, also when every file has to be made again; reading the index is 20 ms in one
+piece), and fail above 50 ms without a pause. That is measured on a
 computer. On an iPhone neither this nor reading a large copy at a cold start, which is one piece behind the launch
 picture, has been measured.
+
+## Many pages in one answer (the server's side)
+
+`GET /api/v1/cellar/pages?ids=a,b,c` answers the pages of up to 50 wines at once. It is
+there so that the app can keep every wine's page without asking three questions per wine. The types are in `packages/domain/src/cellar-pages.ts`.
+
+- `householdId`: whose pages these are, from the one read everything in the answer was asked with. Another household can
+  become active after the `x-cellr-household` check: the app does not keep an answer that names another one than it asked for;
+- `items`: per wine `page`, `insight` and `extras`, exactly what `/cellar/:id`, `/cellar/:id/insight` and
+  `/cellar/:id/extras` answer. They are put together by the same functions, and a test compares the two.
+- `missing`: ids that are not there for this person. Gone, never this household's, or no id at all: the answer does not
+  say which, and one of them never costs the others.
+- `more`: ids that did not fit, in the order asked. An answer has at most 50 wines and stops before 1 MB; the first wine
+  always comes, whatever its size, so asking for `more` always gets further.
+
+It reads as the signed-in person, in the active household, behind the same `x-cellr-person` and `x-cellr-household` checks
+as every route. It never asks the AI and never writes: it is built without anything it could do that with
+(`server/services.ts`). It has no hourly limit of its own; one answer costs about a dozen questions to the database, for one
+wine as for fifty. A server from before it answers 404; one that does not say `householdId` is treated the same, and not
+asked again in that start of the app.
 
 ## Changing something
 
 While the phone has no connection, or a copy is shown:
 
-- every button that writes is off and says "Needs a connection"; reading one label is off too, while photos for a batch can
+- every button that writes is off and says "Needs a connection", bringing a Wijnkelder backup over included (choosing the
+  file too: it is read by the server); reading one label is off too, while photos for a batch can
   still be taken: they wait in the app's memory, as always, until the person has them read;
 - the one API client refuses to send anything but a read, so nothing leaves by a door that was missed;
 - nothing is queued. Signing out always works.

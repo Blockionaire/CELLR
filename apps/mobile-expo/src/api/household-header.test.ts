@@ -51,6 +51,13 @@ describe("which requests write into the active household (R-NAT-7; the domain's 
       expect(isHouseholdWrite(method!, path!)).toBe(false);
   });
 
+  it("one read does: the pages for the saved copy, which are kept for that household", () => {
+    const named = { [HOUSEHOLD_HEADER]: "h1" };
+    expect(householdHeader("GET", "/cellar/pages?ids=a,b", "h1")).toEqual(named);
+    expect(householdHeader("GET", "/cellar/pages", "h1")).toEqual({});
+    expect(householdHeader("GET", "/cellar/v1", "h1")).toEqual({});
+  });
+
   it("names the household only when the app knows one", () => {
     expect(householdHeader("POST", "/bottles", HOUSE)).toEqual({ [HOUSEHOLD_HEADER]: HOUSE });
     expect(householdHeader("POST", "/bottles", null)).toEqual({});

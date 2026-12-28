@@ -101,6 +101,20 @@ describe("a call to /api/v1", () => {
     }
   });
 
+  it("says how many requests someone may be waiting for, without the quiet ones", async () => {
+    const onWaiting = vi.fn();
+    const fetch = vi
+      .fn<Fetch>()
+      .mockResolvedValueOnce(jsonResponse(200, {}))
+      .mockRejectedValueOnce(new TypeError("Network request failed"))
+      .mockResolvedValue(jsonResponse(200, {}));
+    const api = createApiClient({ baseUrl: BASE, session: fakeSession(), fetch, onWaiting });
+    await Promise.all([api.get("/me"), api.get("/cellar").catch(() => undefined)]);
+    expect(onWaiting.mock.calls.flat()).toEqual([1, 2, 1, 0]);
+    await api.get("/cellar/pages?ids=a", { quiet: true });
+    expect(onWaiting).toHaveBeenCalledTimes(4);
+  });
+
   it("renews once and retries once on a 401", async () => {
     const session = fakeSession();
     const fetch = vi

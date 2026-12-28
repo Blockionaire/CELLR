@@ -34,6 +34,25 @@ describe("a back label before the attach-if-empty step has been run", () => {
   });
 });
 
+describe("a year asked of the shared catalogue", () => {
+  const ask = async (code: string) => {
+    const { createCellarRepository } = await import("./repository");
+    const repo = createCellarRepository(
+      {} as Parameters<typeof createCellarRepository>[0],
+      {
+        catalogVintage: async () => ({ data: null, error: { code, message: "no such function" } }),
+      } as never,
+    );
+    return repo.catalogVintage("w1", 1999);
+  };
+  it("before the step has been run there is none", async () => {
+    expect(await ask("PGRST202")).toBeNull();
+  });
+  it("a step that is there but misses something inside is an error, never 'not run yet'", async () => {
+    await expect(ask("42883")).rejects.toMatchObject({ code: "INTERNAL" });
+  });
+});
+
 describe("a swap before the swap step has been run", () => {
   it("is never done as two moves: the missing function is an error, and no bottle is written", async () => {
     const { createCellarRepository } = await import("./repository");
@@ -55,6 +74,32 @@ describe("a swap before the swap step has been run", () => {
       ).rejects.toBeTruthy();
       expect(writes).toEqual([]);
     }
+  });
+});
+
+describe("a write to one bottle", () => {
+  it("asks for a bottle without a place only when told to, in the write itself", async () => {
+    const { createCellarRepository } = await import("./repository");
+    const filters: string[] = [];
+    const chain = {
+      update: () => chain,
+      eq: (c: string, v: unknown) => (filters.push(`${c}=${String(v)}`), chain),
+      in: (c: string, v: string[]) => (filters.push(`${c} in ${v.join()}`), chain),
+      is: (c: string, v: unknown) => (filters.push(`${c} is ${String(v)}`), chain),
+      select: () => chain,
+      maybeSingle: async () => ({ data: null, error: null }),
+    };
+    const repo = createCellarRepository({ from: () => chain } as unknown as Parameters<
+      typeof createCellarRepository
+    >[0]);
+    const to = { locationId: "u1", row: 1, col: 1 };
+    const always = ["id=a", "household_id=h1", "status in in_cellar"];
+    await repo.updateBottle("h1", "a", to, ["in_cellar"]);
+    expect(filters.splice(0)).toEqual(always);
+    await repo.updateBottle("h1", "a", to, ["in_cellar"], { unplaced: false });
+    expect(filters.splice(0)).toEqual(always);
+    await repo.updateBottle("h1", "a", to, ["in_cellar"], { unplaced: true });
+    expect(filters.splice(0)).toEqual([...always, "location_id is null"]);
   });
 });
 
