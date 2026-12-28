@@ -7,7 +7,7 @@ type Overview = Awaited<ReturnType<typeof adminOverview>>;
 type Watch = Overview["watch"];
 type PersonLimits = Overview["personLimits"];
 
-/** What one person may use, in words: "$0.50 a day, $1.00 a month, after the first $7.00". */
+/** What one person may use, in words: "$2 a day, $3 a month, after the first $4". */
 export function personLimitText({ daily, monthly, start }: PersonLimits): string {
   const limits = [
     ...(daily === null ? [] : [`${usd(daily)} a day`]),
